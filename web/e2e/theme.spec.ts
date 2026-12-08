@@ -135,7 +135,6 @@ for (const retired of ["carbon", "glass", "forest", "bento"]) {
 }
 
 const SELECTED_PROBES = [
-  '<button class="icon-btn" aria-pressed="true"></button>',
   '<button class="window-action" aria-pressed="true"></button>',
   '<button class="replay-btn" aria-pressed="true"></button>',
   '<button class="dock-chart-settings" aria-pressed="true"></button>',

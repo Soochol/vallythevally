@@ -1,14 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { THEME_KEYS } from "../src/persist/theme";
-import { contrastOf, contrastRatio, inkAndFill, resolveColors } from "./contrast";
+import { contrastOf, inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const MIN_EDGE_CONTRAST = 3;
-const MIN_EDGE_PX = 2;
 const MIN_TEXT_CONTRAST = 4.5;
 
 interface Edge { color: string; width: number }
@@ -38,18 +36,10 @@ async function surfaceColor(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim());
 }
 
-async function expectEdgeReadable(page: Page, target: Locator, label: string): Promise<void> {
-  await expect(target, label).toBeVisible();
-  const edge = await selectedEdge(target);
-  expect(edge.width, `${label} 가장자리 두께`).toBeGreaterThanOrEqual(MIN_EDGE_PX);
-  const [edgeColor, surface] = await resolveColors(page, [edge.color, await surfaceColor(page)]);
-  expect(contrastRatio(edgeColor!, surface!), `${label} 가장자리 대비`).toBeGreaterThanOrEqual(MIN_EDGE_CONTRAST);
-}
-
-async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string): Promise<void> {
+async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, ringWidth = 0): Promise<void> {
   await expect(selected, label).toBeVisible();
   const edge = await selectedEdge(selected);
-  expect(edge.width, `${label} 가장자리 없음`).toBe(0);
+  expect(edge.width, `${label} 가장자리 두께`).toBe(ringWidth);
   await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
   const [on] = await inkAndFill(selected);
   const [off] = await inkAndFill(other);
@@ -62,11 +52,12 @@ async function expectFaceSelected(page: Page, selected: Locator, other: Locator,
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
 for (const themeKey of THEME_KEYS) {
-  test(`${themeKey}: 위 막대 봉 주기 조각의 고른 상태가 2px 가장자리와 3:1 이상 대비다`, async ({ page }) => {
+  test(`${themeKey}: 위 막대 봉 주기의 고른 조각은 1px 고리·면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await expectEdgeReadable(page, page.getByRole("group", { name: "봉 주기" }).locator("[aria-pressed='true']").first(), `${themeKey} 봉 주기`);
+    const periods = page.getByRole("group", { name: "봉 주기" });
+    await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`, 1);
   });
 
   test(`${themeKey}: 시스템 설정 고른 메뉴는 가장자리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {

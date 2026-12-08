@@ -791,7 +791,7 @@ for (const [width, expectedReplayW] of [[1280, 320], [1024, 240], [832, 224], [7
       };
     });
     expect(segContrast.segBg).not.toBe(segContrast.popBg);
-    expect(segContrast.segBorder).toBe("1px");
+    expect(segContrast.segBorder).toBe("0px");
 
     await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
     await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
