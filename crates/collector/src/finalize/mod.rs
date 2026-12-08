@@ -15,6 +15,7 @@ mod chunk;
 mod complete;
 mod coverage;
 pub mod daily_micro;
+mod manifest;
 mod merge;
 pub mod micro_minutes;
 mod observation;
@@ -24,9 +25,11 @@ mod raw_files;
 mod scan;
 pub mod schema;
 
+pub(crate) use complete::list_complete_days;
 pub use complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, CompleteFile, REPLACED_SUFFIX, publish_store, recover_all_interrupted_swaps, recover_interrupted_swap};
 pub use coverage::{CoverageInput, Gap, Handoff, JournalFact, KeyTimeline, KeyTimelines, StockCoverage, build_coverage};
 pub use daily_micro::{DailyMicroReport, DailyMicroRow, write_daily_micro};
+pub use manifest::{ManifestOutcome, check_manifest, fill_manifest, require_sealed, write_manifest};
 pub use micro_minutes::{
     MicroMinutesBackfillReport, MicroMinutesDayOptions, MicroMinutesDayOutcome, MicroMinutesRangeOptions, MicroMinutesReport,
     backfill_micro_minutes, write_micro_minutes, write_micro_minutes_day,
@@ -371,6 +374,7 @@ pub fn seal_day(options: &Options, report: &VerifyReport, raw_files: RawFiles) -
     }
     let temporary = temporary_store_dir(&options.data_dir, options.date);
     complete::write_complete(&temporary, &complete::build_complete(&options.data_dir, options.date, report, raw_files)?)?;
+    write_manifest(&temporary, options.date)?;
     publish_store(&options.data_dir, options.date)?;
     Ok(true)
 }

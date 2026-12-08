@@ -6,7 +6,7 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
-import type { EngineView } from "../../features/order/orderStage";
+import type { EngineView } from "./orderView";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";

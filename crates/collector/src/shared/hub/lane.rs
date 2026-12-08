@@ -222,6 +222,10 @@ impl Batch {
         self.generation_starts.clear();
     }
 
+    fn holds_frames_since(&self, link_generation: u64) -> bool {
+        self.offset_of_first_frame_after(link_generation) < self.bytes.len()
+    }
+
     fn offset_of_first_frame_after(&self, link_generation: u64) -> usize {
         self.generation_starts.iter().find(|(generation, _)| *generation >= link_generation).map_or(self.bytes.len(), |(_, offset)| *offset)
     }
@@ -335,13 +339,13 @@ fn encode_link(out: &mut Vec<u8>, state: LinkState) {
 }
 
 impl Lane {
-    fn connect(&mut self, stream: UnixStream) {
+    fn connect(&mut self, stream: UnixStream, frames: &mpsc::Receiver<FrameInput>) {
         self.close_link();
         self.link = Some(Link::new(stream));
         self.poll = Some(delayed_interval(BATCH_WINDOW));
         self.sent_generation = 0;
         self.stats.connected.store(true, Ordering::Relaxed);
-        self.flush();
+        self.flush(frames);
         self.report();
     }
 
@@ -375,21 +379,21 @@ impl Lane {
                 match frames.try_recv() {
                     Ok(input) => self.receive(&input),
                     Err(TryRecvError::Empty) => {
-                        self.flush();
+                        self.flush(frames);
                         return false;
                     }
                     Err(TryRecvError::Disconnected) => {
-                        self.flush();
+                        self.flush(frames);
                         return true;
                     }
                 }
             }
-            self.flush();
+            self.flush(frames);
         }
     }
 
-    fn flush(&mut self) {
-        let pending_link = self.link_slot.load_if_newer(self.sent_generation);
+    fn flush(&mut self, frames: &mpsc::Receiver<FrameInput>) {
+        let pending_link = self.link_slot.load_if_newer(self.sent_generation).filter(|state| self.batch.holds_frames_since(state.generation) || frames.is_empty());
         if self.batch.records == 0 && pending_link.is_none() {
             return;
         }
@@ -425,12 +429,12 @@ impl Lane {
         }
     }
 
-    fn on_writable(&mut self) {
+    fn on_writable(&mut self, frames: &mpsc::Receiver<FrameInput>) {
         let Some(link) = self.link.as_mut() else { return };
         match link.flush_unsent() {
             Flush::Done => {
                 link.blocked_since = None;
-                self.flush();
+                self.flush(frames);
             }
             Flush::Blocked => {}
             Flush::Broken => self.close_link(),
@@ -486,7 +490,7 @@ async fn run(mut frames: mpsc::Receiver<FrameInput>, link_slot: Arc<LinkSlot>, l
         let waiting_for_input = lane.link.is_none();
         tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => lane.connect(stream),
+                Ok((stream, _)) => lane.connect(stream, &frames),
                 Err(error) => tracing::warn!(%error, "허브 탭 연결을 받지 못했습니다"),
             },
             received = queued(&mut frames, waiting_for_input) => match received {
@@ -502,12 +506,12 @@ async fn run(mut frames: mpsc::Receiver<FrameInput>, link_slot: Arc<LinkSlot>, l
                 tracing::warn!("허브 탭 연결이 1초 넘게 막혀 끊습니다");
                 lane.close_link();
             }
-            Ok(()) = writable(&lane.link) => lane.on_writable(),
+            Ok(()) = writable(&lane.link) => lane.on_writable(&frames),
             Ok(()) = readable(&lane.link) => lane.on_readable(),
             _ = report.tick() => lane.report(),
         }
     }
-    lane.flush();
+    lane.flush(&frames);
     drop(lane);
     let _ = std::fs::remove_file(&path);
 }

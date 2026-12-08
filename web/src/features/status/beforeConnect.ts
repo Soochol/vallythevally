@@ -1,8 +1,8 @@
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { useFeedLink, useKiwoomLinkStore } from "../../stores/kiwoomLink";
-import { BROKERS } from "../system-settings/brokers";
+import { useFeedLink, useKiwoomLinkStore, useSourceBroker } from "../../stores/kiwoomLink";
+import { brokerSubject } from "../system-settings/brokers";
 import { KEPT_DISCONNECTED_NOTE } from "../system-settings/kiwoomPanel";
 import { type LinkAction, linkAction, STEP_NAMES } from "./linkAction";
 import { linkUserText } from "./linkText";
@@ -28,8 +28,6 @@ export const OPEN_SETTINGS_LABEL = "시스템 설정 열기";
 
 const base: BeforeConnect = { title: "", detail: "", next: null, steps: [], settingsLabel: OPEN_SETTINGS_LABEL, note: null, waitingUntil: null, action: null, canOpenSettings: false };
 
-const currentBroker = (): Broker | null => useKiwoomLinkStore.getState().source?.broker ?? null;
-
 function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<BeforeConnect, "title" | "next"> {
   switch (problem) {
     case "authBlocked8050":
@@ -52,9 +50,9 @@ function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<Be
   }
 }
 
-export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker | null = currentBroker()): BeforeConnect | null {
+export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker | null): BeforeConnect | null {
   if (!link) return null;
-  const name = broker === null ? "증권사" : BROKERS[broker].shortName;
+  const name = brokerSubject(broker);
   switch (link.state) {
     case "noKey":
       return {
@@ -98,12 +96,10 @@ export const NOT_CONNECTED_FALLBACK: BeforeConnect = { ...base, title: "시세�
 
 export function useBeforeConnect(): BeforeConnect | null {
   const link = useKiwoomLinkStore((s) => s.status);
-  const broker = useKiwoomLinkStore((s) => s.source?.broker ?? null);
-  return beforeConnect(link, broker);
+  return beforeConnect(link, useSourceBroker());
 }
 
 export function useFeedBeforeConnect(): BeforeConnect | null {
   const link = useFeedLink();
-  const broker = useKiwoomLinkStore((s) => s.source?.broker ?? null);
-  return beforeConnect(link, broker);
+  return beforeConnect(link, useSourceBroker());
 }

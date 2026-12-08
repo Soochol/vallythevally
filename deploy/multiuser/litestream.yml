@@ -1,0 +1,9 @@
+snapshot:
+  interval: 24h
+  retention: 48h
+dbs:
+  - path: ${TIKK_API_DB_PATH}
+    replica:
+      type: file
+      path: ${TIKK_LITESTREAM_DIR}
+      sync-interval: 10s

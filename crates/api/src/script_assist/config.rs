@@ -10,6 +10,9 @@ pub const DEFAULT_DAILY_BUDGET_MICROS: i64 = 10_000_000;
 pub const DEFAULT_WARN_PERCENT: i64 = 80;
 pub const DEFAULT_MAX_CONCURRENT: usize = 4;
 const MAX_CONCURRENT_CEILING: usize = 64;
+pub const PUBLIC_DAY_CALLS: u32 = 10;
+pub const PUBLIC_MONTH_CALLS: u32 = 100;
+pub const PUBLIC_MIN_ACCOUNT_AGE_SECS: i64 = 86_400;
 const DEPENDENT_NAMES: [&str; 14] = [
     "TIKK_API_AI_MODEL",
     "TIKK_API_AI_FALLBACKS",
@@ -35,6 +38,7 @@ pub struct AssistConfig {
     pub max_concurrent: usize,
     pub breaker_failures: u32,
     pub breaker_cooldown_secs: i64,
+    pub min_account_age_secs: i64,
 }
 
 impl Default for AssistConfig {
@@ -46,6 +50,7 @@ impl Default for AssistConfig {
             max_concurrent: DEFAULT_MAX_CONCURRENT,
             breaker_failures: DEFAULT_FAILURES,
             breaker_cooldown_secs: DEFAULT_COOLDOWN_SECS,
+            min_account_age_secs: 0,
         }
     }
 }
@@ -82,8 +87,8 @@ impl AssistConfig {
             Some(_) => return Err(ConfigError("TIKK_API_AI_FALLBACKS는 0 또는 1입니다".into())),
         };
         let limits = AssistLimits {
-            day_calls: count("TIKK_API_AI_DAY_CALLS", defaults.limits.day_calls)?,
-            month_calls: count("TIKK_API_AI_MONTH_CALLS", defaults.limits.month_calls)?,
+            day_calls: count("TIKK_API_AI_DAY_CALLS", PUBLIC_DAY_CALLS)?,
+            month_calls: count("TIKK_API_AI_MONTH_CALLS", PUBLIC_MONTH_CALLS)?,
             day_tokens: count("TIKK_API_AI_DAY_TOKENS", defaults.limits.day_tokens)?,
             month_tokens: count("TIKK_API_AI_MONTH_TOKENS", defaults.limits.month_tokens)?,
         };
@@ -115,6 +120,6 @@ impl AssistConfig {
             return Err(ConfigError("TIKK_API_AI_BREAKER_*는 1 이상입니다".into()));
         }
         let daily_budget_micros = get("TIKK_API_AI_DAILY_BUDGET_USD").map_or(Ok(DEFAULT_DAILY_BUDGET_MICROS), |value| dollars_to_micros("TIKK_API_AI_DAILY_BUDGET_USD", value))?;
-        Ok(AssistConfig { settings, daily_budget_micros, warn_percent, max_concurrent, breaker_failures, breaker_cooldown_secs })
+        Ok(AssistConfig { settings, daily_budget_micros, warn_percent, max_concurrent, breaker_failures, breaker_cooldown_secs, min_account_age_secs: PUBLIC_MIN_ACCOUNT_AGE_SECS })
     }
 }

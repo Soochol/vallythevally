@@ -9,6 +9,7 @@ use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind, TimeOfDay};
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
 use super::samples::{Sample, SampleValue};
+use super::sector_taxonomy::filter_sectors_card;
 use super::session::{observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
@@ -354,7 +355,7 @@ fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {
 pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = Params::parse(&query)?;
     if let Some(shared) = shared::answer(&st, policy, params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await {
-        return shared;
+        return shared.map(|Json(card)| Json(filter_sectors_card(card)));
     }
     let picked = overview_source(&st);
     let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
@@ -368,11 +369,11 @@ pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSe
     let sectors = part(levels.map(|rows| rows.into_iter().map(sector_dto).collect()));
     let flows = part(flows.map(|rows| rows.into_iter().map(sector_flow_dto).collect()));
     let latest = level_answers.latest.max(flow_answers.latest);
-    MarketOverviewSectorsCard { context: Answers { latest, source: env.broker }.context(env, market), sectors, flows }
+    filter_sectors_card(MarketOverviewSectorsCard { context: Answers { latest, source: env.broker }.context(env, market), sectors, flows })
 }
 
 fn sector_dto(row: IndexLevel) -> MarketOverviewSector {
-    MarketOverviewSector { code: row.code, name: row.name, level: row.level, change_rate: row.change_rate, trade_value_eok: row.trade_value_eok }
+    MarketOverviewSector { code: row.code, name: row.name, level: row.level, change_rate: row.change_rate, trade_value_eok: row.trade_value_eok, part_of: None }
 }
 
 fn sector_flow_dto(row: SectorFlow) -> MarketOverviewSectorFlow {

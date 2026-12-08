@@ -17,13 +17,17 @@ export const useAccountSourceStore = create<AccountSourceState>()((set) => ({
   setGatewayAccounts: (count, at) => set({ gatewayAccounts: count, checkedAt: at }),
 }));
 
+type VaultAccounts = Pick<ReturnType<typeof useKeyPresenceStore.getState>, "keys" | "appOnlyAccounts">;
+
+const holdsVaultAccount = (state: VaultAccounts): boolean => state.keys.length > 0 || state.appOnlyAccounts.some((account) => account.brokerAccount !== null);
+
 export function useHasAccountSource(): boolean {
-  const engineKeys = useKeyPresenceStore((state) => state.keys.length > 0);
+  const vaultAccounts = useKeyPresenceStore(holdsVaultAccount);
   const gatewayAccounts = useAccountSourceStore((state) => state.gatewayAccounts > 0);
-  return engineKeys || gatewayAccounts;
+  return vaultAccounts || gatewayAccounts;
 }
 
-export const hasAccountSource = (): boolean => useKeyPresenceStore.getState().keys.length > 0 || useAccountSourceStore.getState().gatewayAccounts > 0;
+export const hasAccountSource = (): boolean => holdsVaultAccount(useKeyPresenceStore.getState()) || useAccountSourceStore.getState().gatewayAccounts > 0;
 
 export function paletteAccountSource(): boolean {
   void refreshAccountSources();

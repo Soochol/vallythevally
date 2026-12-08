@@ -121,6 +121,9 @@ impl MinuteDecoder {
                 return Err(HistoryError::Corrupt("invalid zstd frame header in minute bundle".to_owned()));
             }
         };
+        if zstd::zstd_safe::find_frame_compressed_size(payload).ok() != Some(payload.len()) {
+            return Err(HistoryError::Corrupt("minute bundle must hold exactly one zstd frame".to_owned()));
+        }
         self.raw_buf.clear();
         if self.raw_buf.capacity() < target_capacity {
             self.raw_buf.reserve(target_capacity);

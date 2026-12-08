@@ -4,9 +4,12 @@ import datetime
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 DESCRIPTION = "키움 공식 REST 명세를 갱신하고 우리가 쓰는 TR의 변경을 요약한다"
 REPO = "Kiwoom-Securities/Kiwoom-REST-API"
@@ -21,10 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VENDOR_DIR = ROOT / "third_party" / "kiwoom-rest-api"
 SPEC_FILE = VENDOR_DIR / "kiwoom_api_spec.json"
 SOURCE_FILE = VENDOR_DIR / "SOURCE.md"
-OUR_TR_SOURCES = [
-    ROOT / "crates" / "server" / "src" / "kiwoom" / "api.rs",
-    ROOT / "crates" / "server" / "src" / "trading" / "tr.rs",
-]
+OUR_TR_SOURCES = [ROOT / "crates" / "kiwoom-core" / "src" / "api_id.rs"]
 TR_ID_ARM = re.compile(r'=>\s*"((?:ka|kt|au)\d{5})"')
 API_KEY = re.compile(r"\(([a-z]{2}\d{5})\)\s*$")
 
@@ -38,7 +38,7 @@ def gh_api(endpoint, *args):
 
 
 def latest_sha(ref):
-    return gh_api(f"repos/{REPO}/commits/{ref}", "--jq", ".sha").decode().strip()
+    return gh_api(f"repos/{REPO}/commits/{quote(ref)}", "--jq", ".sha").decode().strip()
 
 
 def fetch_raw(path, sha):
@@ -49,6 +49,8 @@ def our_tr_ids():
     ids = set()
     for source in OUR_TR_SOURCES:
         ids.update(TR_ID_ARM.findall(source.read_text(encoding="utf-8")))
+    if not ids:
+        sys.exit(f"우리 TR을 하나도 찾지 못했습니다: {', '.join(str(source) for source in OUR_TR_SOURCES)}")
     return ids
 
 
@@ -65,6 +67,8 @@ def field_tree(elements):
     fields = {}
     parents = []
     for element in elements:
+        if element.get("is_section"):
+            continue
         depth = element.get("depth", 0)
         del parents[depth:]
         path = ".".join([*parents, element["element"]])
@@ -136,9 +140,9 @@ def recorded_sha256():
     return match.group(1) if match else None
 
 
-def write_source(sha, spec_bytes):
+def source_text(sha, spec_bytes):
     today = datetime.date.today().isoformat()
-    SOURCE_FILE.write_text(
+    return (
         "# 키움 공식 REST API 명세 출처\n\n"
         f"- 원본: {REPO_URL}\n"
         f"- 라이선스: Apache-2.0 (`LICENSE`, `NOTICE`)\n"
@@ -146,23 +150,39 @@ def write_source(sha, spec_bytes):
         f"- 받은 날짜: {today}\n"
         f"- 명세 파일: `{SPEC_PATH_IN_REPO}` -> `kiwoom_api_spec.json` (수정 없이 그대로)\n"
         f"- 명세 파일 SHA-256: `{hashlib.sha256(spec_bytes).hexdigest()}`\n\n"
-        "갱신은 `python3 scripts/kiwoom-spec.py update`로 한다. 설명은 `docs/kiwoom-official-spec.md`에 있다.\n",
-        encoding="utf-8",
+        "갱신은 `python3 scripts/kiwoom-spec.py update`로 한다. 설명은 `docs/kiwoom-official-spec.md`에 있다.\n"
     )
+
+
+def replace_vendor_dir(files):
+    VENDOR_DIR.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=VENDOR_DIR.parent, prefix=f".{VENDOR_DIR.name}.") as work:
+        staged, previous = Path(work) / "staged", Path(work) / "previous"
+        if VENDOR_DIR.exists():
+            shutil.copytree(VENDOR_DIR, staged)
+        else:
+            staged.mkdir()
+        for name, data in files.items():
+            (staged / name).write_bytes(data)
+        if VENDOR_DIR.exists():
+            VENDOR_DIR.rename(previous)
+        try:
+            staged.rename(VENDOR_DIR)
+        except BaseException:
+            if previous.exists():
+                previous.rename(VENDOR_DIR)
+            raise
 
 
 def command_update(arguments):
     sha = latest_sha(arguments.ref)
     saved = json.loads(SPEC_FILE.read_text(encoding="utf-8")) if SPEC_FILE.exists() else None
     contents = {name: fetch_raw(path, sha) for name, path in VENDORED_FILES.items()}
-    VENDOR_DIR.mkdir(parents=True, exist_ok=True)
     latest = json.loads(contents["kiwoom_api_spec.json"])
     if saved is not None:
         report = diff_specs(saved, latest, our_tr_ids())
         print("\n".join(report) if report else "우리가 쓰는 TR과 오류코드는 그대로입니다.")
-    for name, data in contents.items():
-        (VENDOR_DIR / name).write_bytes(data)
-    write_source(sha, contents["kiwoom_api_spec.json"])
+    replace_vendor_dir({**contents, SOURCE_FILE.name: source_text(sha, contents["kiwoom_api_spec.json"]).encode("utf-8")})
     print(f"갱신: {sha}")
 
 

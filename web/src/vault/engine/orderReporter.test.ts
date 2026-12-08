@@ -142,6 +142,24 @@ describe("an order waits for reports still waiting to retry (F94)", () => {
   });
 });
 
+describe("an order waits for the closing report queued behind a post in flight (F107)", () => {
+  test("settling ends only after the queued report of the same key has been posted", async () => {
+    const audit = new HeldAudit();
+    const { reporter } = reporterWith(audit);
+    reporter.report("k", ACCOUNT, { result: "unknown" });
+    reporter.report("k", ACCOUNT, ACCEPTED);
+    let settled = false;
+    void reporter.settling(ACCOUNT)!.then(() => (settled = true));
+    audit.answer({ kind: "recorded", result: { result: "unknown" }, ledger: LEDGER });
+    await flush();
+    expect(audit.posts.map((post) => post.result)).toEqual([{ result: "unknown" }, ACCEPTED]);
+    expect(settled).toBe(false);
+    audit.answer({ kind: "recorded", result: ACCEPTED, ledger: LEDGER });
+    await flush();
+    expect(settled).toBe(true);
+  });
+});
+
 describe("a crossing between the engine and the user ends on the numbered result (invariant c)", () => {
   const userConfirm = (server: FakeLedgerServer) =>
     confirmByUser({ audit: server, sign: async () => ({ deviceKey: "D".repeat(43), idempotencyKey: "k", signedAtMs: 1, signature: "S".repeat(86) }) });

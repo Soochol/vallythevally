@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use domain::{Feed, KstDate, Ohlcv, Price, StockCode, Venue, Volume};
+use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, StockCode, Symbol, Venue, Volume};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
@@ -19,6 +19,31 @@ const INLINE_DECODE_THRESHOLD: usize = 16;
 const PARALLEL_SERIES_DECODE_THRESHOLD: usize = 64;
 const MAX_SERIES_DECODE_THREADS: usize = 4;
 const MAX_DECODE_THREADS: usize = 8;
+const INDEX_SYMBOL_LOWER: &str = "IDX:";
+const INDEX_SYMBOL_UPPER: &str = "IDX;";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexDailyFingerprint {
+    pub sealed_through: Option<KstDate>,
+    pub progress: Vec<(IndexCode, FillBound)>,
+    pub bar_summary: Vec<(IndexCode, i64, Option<KstDate>, i64)>,
+}
+
+#[derive(Debug)]
+pub enum IndexDailyLoad {
+    Unchanged,
+    Loaded {
+        fingerprint: IndexDailyFingerprint,
+        by_code: HashMap<IndexCode, Vec<(KstDate, f64)>>,
+    },
+}
+
+fn parse_index_symbol(symbol: &str) -> Result<IndexCode, HistoryError> {
+    match Symbol::parse(symbol) {
+        Ok(Symbol::Index(code)) => Ok(code),
+        _ => Err(HistoryError::Corrupt(format!("invalid index symbol: {symbol}"))),
+    }
+}
 
 enum RangeTx {
     CurrentPath,
@@ -672,5 +697,183 @@ impl HistoryReader {
     pub async fn stored_venues(&self, code: StockCode) -> Result<Vec<Venue>, HistoryError> {
         let mut conn = self.pool.acquire().await?;
         fetch_stored_venues(&mut conn, code).await
+    }
+
+    pub async fn index_daily_fill_progress(&self) -> Result<BTreeMap<IndexCode, FillBound>, HistoryError> {
+        let rows = sqlx::query(
+            "SELECT symbol, filled_from, earliest
+             FROM fill_progress
+             WHERE kind = ? AND venue = ? AND symbol >= ? AND symbol < ?
+             ORDER BY symbol ASC",
+        )
+        .bind(kind_to_int(DataKind::Daily))
+        .bind(minute_venue_to_int(MinuteVenue::Index))
+        .bind(INDEX_SYMBOL_LOWER)
+        .bind(INDEX_SYMBOL_UPPER)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = BTreeMap::new();
+        for row in rows {
+            let symbol: String = row.get("symbol");
+            let code = parse_index_symbol(&symbol)?;
+            let filled_from = int_to_day(row.get::<i64, _>("filled_from"), "fill_progress.filled_from")?;
+            let earliest = row
+                .get::<Option<i64>, _>("earliest")
+                .map(|raw| int_to_day(raw, "fill_progress.earliest"))
+                .transpose()?;
+            out.insert(code, FillBound { filled_from, earliest });
+        }
+        Ok(out)
+    }
+
+    pub async fn index_daily_closes_if_changed(
+        &self,
+        codes: &[IndexCode],
+        lookback_calendar_days: i64,
+        retained_per_code: usize,
+        previous: Option<&IndexDailyFingerprint>,
+    ) -> Result<IndexDailyLoad, HistoryError> {
+        let wanted: HashSet<IndexCode> = codes.iter().copied().collect();
+        let daily_kind = kind_to_int(DataKind::Daily);
+        let index_venue = minute_venue_to_int(MinuteVenue::Index);
+
+        let mut tx = self.pool.begin().await?;
+        let sealed_raw: Option<i64> = sqlx::query_scalar("SELECT sealed_through FROM seals WHERE kind = ?")
+            .bind(daily_kind)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let sealed_through = sealed_raw
+            .map(|raw| int_to_day(raw, "seals.sealed_through"))
+            .transpose()?;
+
+        let progress_rows = sqlx::query(
+            "SELECT symbol, filled_from, earliest
+             FROM fill_progress
+             WHERE kind = ? AND venue = ? AND symbol >= ? AND symbol < ?
+             ORDER BY symbol ASC",
+        )
+        .bind(daily_kind)
+        .bind(index_venue)
+        .bind(INDEX_SYMBOL_LOWER)
+        .bind(INDEX_SYMBOL_UPPER)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut progress = Vec::with_capacity(progress_rows.len());
+        for row in progress_rows {
+            let symbol: String = row.get("symbol");
+            let code = parse_index_symbol(&symbol)?;
+            if !wanted.contains(&code) {
+                continue;
+            }
+            let filled_from = int_to_day(row.get::<i64, _>("filled_from"), "fill_progress.filled_from")?;
+            let earliest = row
+                .get::<Option<i64>, _>("earliest")
+                .map(|raw| int_to_day(raw, "fill_progress.earliest"))
+                .transpose()?;
+            progress.push((code, FillBound { filled_from, earliest }));
+        }
+
+        let Some(seal_day) = sealed_through else {
+            tx.rollback().await?;
+            let fingerprint = IndexDailyFingerprint {
+                sealed_through: None,
+                progress,
+                bar_summary: Vec::new(),
+            };
+            if previous == Some(&fingerprint) {
+                return Ok(IndexDailyLoad::Unchanged);
+            }
+            return Ok(IndexDailyLoad::Loaded { fingerprint, by_code: HashMap::new() });
+        };
+
+        let from = seal_day.add_days(-lookback_calendar_days);
+        let from_int = day_to_int(from)?;
+        let seal_int = day_to_int(seal_day)?;
+
+        let summary_rows = sqlx::query(
+            "SELECT symbol, COUNT(*) AS cnt, MAX(day) AS max_day, COALESCE(SUM(close), 0) AS sum_close
+             FROM daily_bars
+             WHERE symbol >= ? AND symbol < ? AND venue = ? AND day >= ? AND day <= ?
+             GROUP BY symbol
+             ORDER BY symbol ASC",
+        )
+        .bind(INDEX_SYMBOL_LOWER)
+        .bind(INDEX_SYMBOL_UPPER)
+        .bind(index_venue)
+        .bind(from_int)
+        .bind(seal_int)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut bar_summary = Vec::with_capacity(summary_rows.len());
+        for row in summary_rows {
+            let symbol: String = row.get("symbol");
+            let code = parse_index_symbol(&symbol)?;
+            if !wanted.contains(&code) {
+                continue;
+            }
+            let count: i64 = row.get("cnt");
+            let max_day = row
+                .get::<Option<i64>, _>("max_day")
+                .map(|raw| int_to_day(raw, "daily_bars.day"))
+                .transpose()?;
+            let sum_close: i64 = row.get("sum_close");
+            bar_summary.push((code, count, max_day, sum_close));
+        }
+
+        let fingerprint = IndexDailyFingerprint {
+            sealed_through: Some(seal_day),
+            progress,
+            bar_summary,
+        };
+        if previous == Some(&fingerprint) {
+            tx.rollback().await?;
+            return Ok(IndexDailyLoad::Unchanged);
+        }
+
+        let filled_from_by_code: HashMap<IndexCode, KstDate> = fingerprint
+            .progress
+            .iter()
+            .filter(|(_, bound)| bound.filled_from <= seal_day)
+            .map(|&(code, bound)| (code, bound.filled_from))
+            .collect();
+
+        let mut by_code: HashMap<IndexCode, Vec<(KstDate, f64)>> = HashMap::with_capacity(filled_from_by_code.len());
+        if !filled_from_by_code.is_empty() {
+            let bar_rows = sqlx::query(
+                "SELECT symbol, day, close
+                 FROM daily_bars
+                 WHERE symbol >= ? AND symbol < ? AND venue = ? AND day >= ? AND day <= ?
+                 ORDER BY symbol ASC, day ASC",
+            )
+            .bind(INDEX_SYMBOL_LOWER)
+            .bind(INDEX_SYMBOL_UPPER)
+            .bind(index_venue)
+            .bind(from_int)
+            .bind(seal_int)
+            .fetch_all(&mut *tx)
+            .await?;
+            for row in bar_rows {
+                let symbol: String = row.get("symbol");
+                let code = parse_index_symbol(&symbol)?;
+                let Some(&filled_from) = filled_from_by_code.get(&code) else {
+                    continue;
+                };
+                let day = int_to_day(row.get::<i64, _>("day"), "daily_bars.day")?;
+                if day < filled_from {
+                    continue;
+                }
+                let close = decode_price(row.get("close"), "daily_bars.close")?.to_f64();
+                by_code.entry(code).or_default().push((day, close));
+            }
+            for series in by_code.values_mut() {
+                if series.len() > retained_per_code {
+                    let drop_count = series.len() - retained_per_code;
+                    series.drain(..drop_count);
+                }
+            }
+        }
+        tx.rollback().await?;
+
+        Ok(IndexDailyLoad::Loaded { fingerprint, by_code })
     }
 }

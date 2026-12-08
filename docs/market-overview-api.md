@@ -65,10 +65,10 @@
 
 ### `sectors`
 
-- `sectors`: `ka20003`의 업종 행. 종합지수 행과 VKOSPI는 뺀다. `level`, `changeRate`, `tradeValueEok`.
-- `flows`: `ka10051`의 모든 행. `wholeMarket`이 참인 행이 시장 종합(기준선)이다. `individualEok`, `foreignEok`, `institutionEok`은 억원이다.
+- `sectors`: `ka20003`의 업종 행 가운데 업종 분류 표(`sector_taxonomy`)의 실제 업종(코스피 21개·코스닥 21개)과 업종의 일부(코스피 `024` 증권·`025` 보험)만 남긴다. 종합지수, VKOSPI, 크기별·제조·전략·소속부 등 묶음 지수와 표에 없는 코드는 제외한다. 각 행은 `level`, `changeRate`, `tradeValueEok`, `partOf`(상위 업종 코드 또는 `null`, `024`·`025`는 `"021"`)를 담는다.
+- `flows`: `ka10051`의 행 가운데 시장 종합(`wholeMarket: true`)과 위 분류 표에 속하는 업종·업종의 일부 행만 남긴다. `individualEok`, `foreignEok`, `institutionEok`은 억원이다.
 
-두 구역을 `code`로 잇는다. 한쪽이 실패해도 다른 쪽은 온다.
+수집기가 미리 만든 공용 자료 판을 읽을 때도 같은 분류 거름을 적용해 배포 전 판에 남아 있던 묶음 지수를 빼고 `partOf`를 채운다. 두 구역을 `code`로 잇는다. 한쪽이 실패해도 다른 쪽은 온다.
 
 ### `flow`
 
@@ -117,7 +117,7 @@
 
 `scope`(`all`, `kospi`, `kosdaq`) 기준의 프로 인텔리전스 네 구역을 각각 독립된 `MarketOverviewPart`로 돌려준다. 외부 증권사 API를 추가로 부르지 않고 공용 자료(스냅샷·순위·테마·장중 표본), 일봉 저장소, 재무 DB 공시에서 계산한다. 구역 하나에 원천 자료가 없으면 그 구역만 `not_prepared`로 실패하고 나머지는 정상 반환된다.
 
-- `rrg`: 테마(`themes`)와 업종(`sectors`)의 Relative Rotation Graph 궤적(`asOf`, 각 항목의 `code`, `name`, `quadrant`(`leading`·`weakening`·`lagging`·`improving`), `changeRate`, `memberCount`, 최근 5거래일 `points`(`date`, `rsRatio`, `rsMomentum`)). 기준선 `(100, 100)` 중심의 z-정규화 궤적이다.
+- `rrg`: 테마(`themes`)와 업종(`sectors`)의 Relative Rotation Graph 궤적(`asOf`, 각 항목의 `code`, `name`, `quadrant`(`leading`·`weakening`·`lagging`·`improving`), `changeRate`, `memberCount`, 최근 5거래일 `points`(`date`, `rsRatio`, `rsMomentum`)). 기준선 `(100, 100)` 중심의 z-정규화 궤적이며 서버가 자르지 않고 전체 테마와 분류 표의 추적 업종을 중심 거리→등락률 절댓값→코드 순으로 내려준다. 업종 궤적은 시세 창고(`history/history.db`)의 최근 20거래일 업종 일봉 종가를 해당 시장 종합 지수(`001`·`101`)와 견줘 테마와 같은 `rrg_trajectory_of`로 계산하고, 당일 값은 시장 개요 판(`index`·`sectors`의 `level`)을 얹는다. 창고는 일봉 봉인일이 바뀔 때만 메모리로 다시 읽고, 창고가 없거나 유효 종가가 15거래일 미만인 업종은 뺀다. `scope=all`일 때는 업종 이름 앞에 시장(`코스피 `·`코스닥 `)을 붙이고 코드는 그대로 둔다.
 - `sessionDna`: 관측일(`day`), 현재 진행 구간(`activeWindow`: `nxtPre`·`krxOpen`·`krxMid`·`krxClose`·`nxtMain`·`nxtLate` 또는 `null`), KRX·NXT 합산 거래대금(`krxTradeValueEok`, `nxtTradeValueEok`), 08:00–20:00 KST 6구간(`windows`)별 외국인·기관·개인·프로그램 순매수 증감(`*DeltaEok`)과 현물 표본 수(`sampleCount`). `scope`가 `all`·`kospi`이고 코스피200 지수선물 표본이 있으면 각 구간에 선택 필드 `futures`(`individualDeltaEok`, `foreignDeltaEok`, `institutionDeltaEok`, `sampleCount`, `traded`)를 함께 돌려준다. `nxtPre`는 `08:45–09:00`, `krxOpen`은 `09:00–09:30`, `krxMid`는 `09:30–14:30`, `krxClose`는 `14:30–15:45` 구간을 차분하며, `nxtMain`·`nxtLate`는 `traded: false`다. `scope=all`에서도 선물은 한 번만 센다. `scope=kosdaq`이거나 선물 표본이 없으면 `futures`를 생략한다.
 - `brokerBook`: 공용 순위(호가잔량·외국인 순매수·프로그램 순매수)에서 집계한 전체 매수/매도 잔량(`totalBidRemaining`, `totalAskRemaining`), 매수 압력 비중(`buyPressurePct`), 매수/매도 압력 상위 종목(`topBuyPressure`, `topSellPressure`), 외국인·프로그램 순매수 상위 종목(`foreignLeaders`, `programLeaders`).
 - `disclosures`: 재무 DB의 OpenDART 공시를 키워드 4유형(`contract` 수주·계약, `shareholder` 주주환원, `earnings` 실적, `capital` 증자·CB)으로 분류하고 당일 등락률(`changeRate`)을 조인한 목록(`totalMatched`, `counts`, `items` 최대 30건).
@@ -146,7 +146,7 @@
 | 칸 | 키움 | 한투 |
 |---|---|---|
 | `index` | `ka20003`·`ka10051` | `FHPUP02100000`(변동성 지수 없음)·`FHPTJ04030000` |
-| `sectors` | `ka20003`·`ka10051` | `FHPUP02140000`과 업종마다 `FHPTJ04030000`(배경 우선순위) |
+| `sectors` | `ka20003`·`ka10051` | `FHPUP02140000`에서 네 자리 업종 코드를 공통 세 자리 코드로 바꾸고 묶음·미등록 코드를 먼저 뺀 뒤 종합과 남은 업종마다 `FHPTJ04030000`(배경 우선순위) |
 | `flow` | `ka20006`·`ka10051`·`ka90010` | `FHKUP03500100`·`FHPTJ04040000`·`FHPPG04600001` |
 | `flow/intraday` 표본 | `ka10051`·`ka90005` | `FHPTJ04030000`·`FHPPG04600101` |
 | `turnover` | `ka20006` | `FHKUP03500100` |

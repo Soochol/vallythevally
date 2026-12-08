@@ -137,4 +137,9 @@ export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Parti
 export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>
   state.keys.some((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct");
 
+export const accountNeedsReconnect = (state: Pick<KeyPresenceState, "keys">, accountRef: string | null): boolean => {
+  const holders = state.keys.filter((key) => key.account !== null && `${key.broker}:${key.account}` === accountRef);
+  return holders.length > 0 && holders.every((key) => key.view?.type === "blocked");
+};
+
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);

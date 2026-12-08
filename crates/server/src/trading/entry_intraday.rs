@@ -438,7 +438,7 @@ pub fn plan_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(
             return plan;
         }
     };
-    let book_dir = hoga.join("store").join(&date).join("0D");
+    let book_dir = crate::collected_store::warm::day_dir(hoga, &date).join("0D");
     let mut files: HashMap<String, Result<bool, String>> = HashMap::new();
     for (slot, &(code, before_ms)) in wanted.iter().enumerate() {
         let Some(coverage) = index.stocks.get(code.as_str()) else { continue };

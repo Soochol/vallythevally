@@ -74,9 +74,9 @@ export class OrderReporter {
     }
   }
 
-  private send(key: string): void {
+  private send(key: string): Promise<void> | undefined {
     const report = this.waiting.get(key);
-    if (report === undefined) return;
+    if (report === undefined) return undefined;
     this.waiting.delete(key);
     let failed = false;
     const run = (async () => {
@@ -95,9 +95,10 @@ export class OrderReporter {
     })().finally(() => {
       this.flying.delete(key);
       const next = this.waiting.get(key);
-      if (next !== undefined && !(failed && next === report)) this.send(key);
+      return next !== undefined && !(failed && next === report) ? this.send(key) : undefined;
     });
     this.flying.set(key, { report, run });
+    return run;
   }
 
   private scheduleRetry(): void {

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
@@ -26,11 +27,11 @@ import type { MiniMapTile } from "../phone-ui/types";
 import { useOverviewOn } from "../status/marketFeed";
 import { readHomeSnapshot, writeHomeSnapshot } from "./cache";
 import {
-  buildBreadthModel,
   buildIndexCards,
   buildSectorTiles,
   buildSubjectFlowRows,
   resolveConnectionBadge,
+  resolveMarketContext,
 } from "./model";
 import { rankHomeMovers } from "./movers";
 import {
@@ -39,7 +40,6 @@ import {
   HOME_INDEX_SYMBOLS,
   HOME_MAX_LIVE_SUBSCRIPTIONS,
   HOME_MOVER_LIMIT,
-  type HomeBreadthModel,
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeMoverCardModel,
@@ -54,7 +54,8 @@ const EMPTY_MOVERS: readonly HomeMoverCardModel[] = [];
 export interface HomeDataResult {
   readonly connectionBadge: HomeConnectionBadge;
   readonly indices: readonly HomeIndexCardModel[];
-  readonly breadth: HomeBreadthModel;
+  readonly receivedAt: number | null;
+  readonly phase: MarketOverviewPhase | null;
   readonly subjects: readonly HomeSubjectFlowRow[];
   readonly movers: readonly HomeMoverCardModel[];
   readonly sectorTiles: readonly MiniMapTile[];
@@ -310,9 +311,16 @@ export function useHomeData({
     [kospiIndexQuery.data, kosdaqIndexQuery.data, intraday.series, cachedSnapshot],
   );
 
-  const breadth = useMemo(
-    () => buildBreadthModel(kospiIndexQuery.data, cachedSnapshot?.breadth),
-    [kospiIndexQuery.data, cachedSnapshot],
+  const marketContext = useMemo(
+    () =>
+      resolveMarketContext(
+        kospiIndexQuery.data,
+        flowQuery.data,
+        cachedSnapshot !== null
+          ? { receivedAt: cachedSnapshot.receivedAt, phase: cachedSnapshot.phase }
+          : undefined,
+      ),
+    [kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
   );
 
   const subjects = useMemo(
@@ -330,9 +338,9 @@ export function useHomeData({
       resolveConnectionBadge({
         connection,
         link,
-        phase: breadth.phase,
+        phase: marketContext.phase,
       }),
-    [connection, link, breadth.phase],
+    [connection, link, marketContext.phase],
   );
 
   const hasLiveIndex =
@@ -361,12 +369,13 @@ export function useHomeData({
       version: 1,
       savedAt: Date.now(),
       indices,
-      breadth,
+      receivedAt: marketContext.receivedAt,
+      phase: marketContext.phase,
       subjects,
       movers: persistedMovers,
       sectorTiles,
     });
-  }, [liveGate, hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
+  }, [liveGate, hasLiveData, indices, marketContext, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
 
   const lastResumeRef = useRef(resumeCount);
   const refetchAll = () => {
@@ -407,7 +416,8 @@ export function useHomeData({
   return {
     connectionBadge,
     indices,
-    breadth,
+    receivedAt: marketContext.receivedAt,
+    phase: marketContext.phase,
     subjects,
     movers,
     sectorTiles,
