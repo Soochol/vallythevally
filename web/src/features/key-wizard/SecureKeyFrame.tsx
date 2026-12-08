@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Icon } from "../icons";
 
-export function SecureKeyFrame({ origin, place, visible, children }: { origin: string; place: string; visible: boolean; children: ReactNode }) {
+export function SecureKeyFrame({ origin, place, visible, below, children }: { origin: string; place: string; visible: boolean; below: boolean; children: ReactNode }) {
   return (
-    <div className={visible ? "flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3" : "hidden"}>
+    <div className={visible ? `flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3 ${below ? "order-last" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-start gap-x-3">
         <strong className="flex flex-1 items-center gap-1.5 text-s font-semibold text-text phone:min-h-11">
           <Icon size={16} aria-hidden="true">
