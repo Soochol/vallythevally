@@ -74,20 +74,14 @@
 
   .ui-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--s2); padding:var(--s5) var(--s4); color:var(--text-2); font-size:var(--fs-s); text-align:center; }
   .ui-state-icon { display:grid; place-items:center; width:var(--size-24); height:var(--size-24); color:var(--text-3); }
-  .ui-state[data-tone=danger] .ui-state-icon { color:var(--danger); }
-  .ui-state-title { color:var(--text); font-size:var(--fs-m); font-weight:600; }
+  .ui-state:is([data-tone=warning], [data-tone=danger]) .ui-state-icon { color:var(--warning); }
+  .ui-state-title { color:var(--text); font-size:var(--fs-b); font-weight:600; }
   .ui-state-body { max-width:var(--size-320); }
-  .ui-state-wait { display:inline-flex; align-items:center; gap:var(--size-4); }
-  .ui-state-wait > span { width:var(--size-6); height:var(--size-6); border-radius:var(--r-pill); background:currentColor; opacity:.25; animation:ui-state-wait calc(var(--dur-slow) * 6) var(--ease) infinite; }
-  .ui-state-wait > span:nth-child(2) { animation-delay:calc(var(--dur-slow) * 2); }
-  .ui-state-wait > span:nth-child(3) { animation-delay:calc(var(--dur-slow) * 4); }
-  @keyframes ui-state-wait { 0%, 100% { opacity:.25; } 30%, 60% { opacity:1; } }
-  @media (prefers-reduced-motion: reduce) { .ui-state-wait > span { animation:none; opacity:.6; } }
   .ui-skeleton-late { display:flex; align-items:center; justify-content:center; gap:var(--size-8); margin-top:var(--size-4); color:var(--text-2); font-size:var(--fs-xs); }
   .ui-state-detail { width:100%; max-width:var(--size-320); font-size:var(--fs-xs); text-align:left; }
   .ui-state-detail summary { cursor:pointer; color:var(--text-2); }
   .ui-state-detail pre { margin-top:var(--size-4); padding:var(--s2); border-radius:var(--r-s); background:var(--surface); font-family:var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .ui-skeleton { align-items:stretch; justify-content:flex-start; text-align:left; animation:ui-state-reveal 1ms linear 0.4s backwards; }
+  .ui-skeleton { align-items:stretch; justify-content:flex-start; text-align:left; animation:ui-state-reveal 1ms linear 1s backwards; }
   .ui-skeleton > span:not(.sr-only) { display:block; width:100%; min-width:var(--size-120); height:var(--size-12); border-radius:var(--r-s); background:var(--raised); }
   .ui-skeleton[data-shape=line] > span:nth-child(2) { width:75%; }
   .ui-skeleton[data-shape=line] > span:nth-child(3n) { width:55%; }
