@@ -128,6 +128,9 @@ fn route(sent: &Sent) -> HttpResponse {
         (KisApiId::InvestorEstimate, "investor_estimate.json"),
         (KisApiId::CurrentPrice, "price_with_foreign_holdings.json"),
     ];
+    if sent.is(KisApiId::InvestorTimeByMarket) && !matches!(sent.get("FID_INPUT_ISCD"), "KSP" | "KSQ") {
+        return ok(json!({"rt_cd": "0", "output": [{"prsn_ntby_tr_pbmn": "0", "frgn_ntby_tr_pbmn": "0", "orgn_ntby_tr_pbmn": "0"}]}).to_string());
+    }
     match served.iter().find(|(api, _)| sent.is(*api)) {
         Some((_, name)) => ok(fixture(name)),
         None => panic!("시험이 정하지 않은 요청: {} {:?}", sent.path, sent.query),
@@ -258,7 +261,7 @@ async fn the_kospi_index_card_asks_the_kis_index_tr_once_and_fills_the_neutral_c
     assert_eq!(KisApiId::IndexPrice.tr_id(), "FHPUP02100000");
     let investors = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
     assert_eq!(investors.len(), 1);
-    assert_eq!((investors[0].get("FID_INPUT_ISCD"), investors[0].get("FID_INPUT_ISCD_2")), ("0001", "0001"));
+    assert_eq!((investors[0].get("FID_INPUT_ISCD"), investors[0].get("FID_INPUT_ISCD_2")), ("KSP", "0001"));
     assert_eq!(h.kis.total(), 2);
 }
 
@@ -354,7 +357,7 @@ async fn the_sectors_card_reads_levels_once_and_flows_per_sector_in_the_backgrou
     let flows = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
     let queried: Vec<&str> = flows.iter().map(|s| s.get("FID_INPUT_ISCD_2")).collect();
     assert_eq!(queried, vec!["0001", "0013", "0021", "0024"], "종합 1 + 남은 업종 3만 묻고 묶음·미등록은 건너뛴다");
-    assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "0001"));
+    assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "KSP"));
 }
 
 #[tokio::test]
@@ -404,7 +407,7 @@ async fn kosdaq_sectors_map_kis_codes_to_common_codes_and_skip_bundles_before_fl
     let flows = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
     let queried: Vec<&str> = flows.iter().map(|s| s.get("FID_INPUT_ISCD_2")).collect();
     assert_eq!(queried, vec!["1001", "1028", "1033"], "종합 1 + 남은 업종 2만 묻는다");
-    assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "1001"));
+    assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "KSQ"));
 }
 
 fn flow_day_handler(days: Vec<KstDate>) -> impl Fn(&Sent) -> HttpResponse + Send + Sync + 'static {
@@ -505,9 +508,9 @@ async fn the_sampler_asks_the_two_kis_trs_per_market_each_minute_and_writes_the_
     let investors = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
     let programs = h.kis.sent_to(KisApiId::ProgramToday);
     assert_eq!((investors.len(), programs.len()), (2, 2), "시장마다 한 번씩");
-    let mut markets: Vec<_> = investors.iter().map(|s| s.get("FID_INPUT_ISCD").to_owned()).collect();
+    let mut markets: Vec<_> = investors.iter().map(|s| (s.get("FID_INPUT_ISCD").to_owned(), s.get("FID_INPUT_ISCD_2").to_owned())).collect();
     markets.sort();
-    assert_eq!(markets, ["0001", "1001"]);
+    assert_eq!(markets, [("KSP".to_owned(), "0001".to_owned()), ("KSQ".to_owned(), "1001".to_owned())]);
     let mut classes: Vec<_> = programs.iter().map(|s| s.get("FID_MRKT_CLS_CODE").to_owned()).collect();
     classes.sort();
     assert_eq!(classes, ["K", "Q"]);

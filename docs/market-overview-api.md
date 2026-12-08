@@ -153,4 +153,6 @@
 | `streaks` | `ka10131` | 없음. 요청을 보내지 않고 `unsupported_by_source`로 답한다 |
 | 지수선물 수급(보조 공급원) | 없음 | `FHPTJ04030000`(`K2I`/`F001`, 08:45~15:46) + 자체 일별 원장(ADR 0073) |
 
+한투 `FHPTJ04030000`은 `FID_INPUT_ISCD`에 시장 구분(코스피 `KSP`, 코스닥 `KSQ`), `FID_INPUT_ISCD_2`에 업종 코드(종합 `0001`·`1001`)를 넣는다. 시장 구분 자리에 지수 코드를 넣으면 오류 없이 순매수가 모두 `0`인 행이 온다.
+
 한투의 시간별 프로그램매매는 차익·비차익 열이 없다. 그래서 한투가 쌓은 표본의 프로그램 줄에는 `arbitrage_million_won`·`non_arbitrage_million_won`이 없고 `total_million_won`만 있다. 키움 줄은 세 열이 그대로 있다.
