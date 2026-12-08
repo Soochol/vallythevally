@@ -520,15 +520,8 @@
 .jrn-tbl table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 .jrn-tbl th, .jrn-tbl td { padding: 8px 10px; text-align: right; white-space: nowrap; }
 .jrn-tbl th:first-child, .jrn-tbl td:first-child { text-align: left; }
-.jrn-tbl th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--bg);
-  color: var(--text-3);
-  font-weight: 500;
-  box-shadow: inset 0 -1px 0 var(--line);
-}
+.jrn-tbl th { position: sticky; top: 0; z-index: 2; }
+.jrn-tbl .ui-colhead[data-surface="page"] { --colhead-bg: var(--bg); }
 .jrn-tbl tbody tr { cursor: pointer; }
 .jrn-tbl tbody tr:hover,
 .jrn-tbl tbody tr:focus-visible { background: var(--hover); outline: none; }

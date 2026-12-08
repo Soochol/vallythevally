@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Tone } from "./labels";
+import { TableHead } from "../ui/ColHead";
 
 const TEXT: Record<Tone, string> = { ok: "text-success", warn: "text-warning", bad: "text-danger", idle: "text-text-2" };
 const DOT: Record<Tone, string | undefined> = { ok: "mint", warn: "amber", bad: "red", idle: undefined };
@@ -34,11 +35,11 @@ export function Table({ label, head, children }: { label: string; head: readonly
   return (
     <div className="min-w-0 overflow-x-auto">
       <table aria-label={label} className="w-full min-w-[34rem] border-collapse text-m">
-        <thead>
-          <tr className="text-left text-s text-text-2">
-            {head.map((h, i) => <th key={h} scope="col" className={`whitespace-nowrap border-b border-line px-2 py-1.5 font-normal ${i === 0 ? "" : "text-right first:text-left"}`}>{h}</th>)}
+        <TableHead data-surface="page">
+          <tr className="text-left">
+            {head.map((h, i) => <th key={h} scope="col" className={`px-2 ${i === 0 ? "" : "text-right first:text-left"}`}>{h}</th>)}
           </tr>
-        </thead>
+        </TableHead>
         <tbody>{children}</tbody>
       </table>
     </div>

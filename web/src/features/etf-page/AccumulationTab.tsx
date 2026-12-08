@@ -41,6 +41,7 @@ import {
   rowRadarTone,
 } from "./radarLayout";
 import { type SortState, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const DIRECTION_CHOICES: readonly SegmentedOption<EtfAccumulationDirection>[] = [
   { value: "buy", label: "동시 매수" },
@@ -554,16 +555,16 @@ function AccumulationRows({
       onKeyDown={handleKeyDown}
     >
       <table className="etf-table" aria-label={copy.tableLabel}>
-        <thead ref={theadRef}>
+        <TableHead data-surface="page" ref={theadRef}>
           <tr>
-            <th scope="col" className="etf-num">순위</th>
+            <th scope="col" className="etf-num">#</th>
             <SortHeader columnKey="name" label="종목" sort={sort} onSort={onSort} />
             <SortHeader columnKey="count" label={copy.countHeader} sort={sort} onSort={onSort} numeric />
             <SortHeader columnKey="change" label="중앙 실질 증감" sort={sort} onSort={onSort} numeric />
             <SortHeader columnKey="ma" label="이평선 20·60·120" sort={sort} onSort={onSort} hide="s" className="etf-ma-head" />
             <th scope="col" className="etf-num etf-acc-col-act">동작</th>
           </tr>
-        </thead>
+        </TableHead>
         <tbody onMouseLeave={() => onHoverChange(null)}>
           {sorted.map((row, index) => {
             const isOpen = expanded === row.code;

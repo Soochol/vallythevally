@@ -29,6 +29,7 @@ import {
   flowServerSortOf,
 } from "./etfUrlState";
 import { type SortAccessors, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const VISIBLE_ROWS = 40;
 
@@ -403,7 +404,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
             </div>
             <div className="etf-table-wrap">
               <table className="etf-table" aria-label="자금 유출입 랭킹 표">
-                <thead>
+                <TableHead data-surface="page">
                   <tr>
                     <th scope="col">#</th>
                     <SortHeader columnKey="name" label="ETF" sort={effectiveOrder} onSort={handleSort} />
@@ -457,7 +458,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
                     />
                     <th scope="col" className="etf-num" aria-hidden="true" />
                   </tr>
-                </thead>
+                </TableHead>
                 <tbody>
                   {shownRows.length === 0 ? (
                     <tr className="etf-empty-row">

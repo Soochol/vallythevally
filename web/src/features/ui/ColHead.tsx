@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ThHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ThHTMLAttributes } from "react";
 import { SortIcon } from "../icons";
 
 export type ColAlign = "start" | "center" | "end";
@@ -8,7 +8,7 @@ export function ColHead({ className = "", ...rest }: HTMLAttributes<HTMLDivEleme
   return <div {...rest} className={`ui-colhead ${className}`} />;
 }
 
-export function TableHead({ className = "", ...rest }: HTMLAttributes<HTMLTableSectionElement>) {
+export function TableHead({ className = "", ...rest }: ComponentProps<"thead">) {
   return <thead {...rest} className={`ui-colhead ${className}`} />;
 }
 

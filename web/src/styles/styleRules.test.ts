@@ -544,7 +544,7 @@ describe("열 머리 공용 모양 규칙", () => {
   });
 
   it("--colhead-* 토큰, 배치 속성, 머리 안쪽 요소, 본문 칸은 통과한다", () => {
-    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s3); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); }";
+    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s3); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
     expect(findColumnHeadViolations(css(text), [])).toEqual([]);
   });
 

@@ -463,10 +463,11 @@ const SHARED_HEAD_VALUE = /^(?:var\(\s*--colhead-|inherit$)/;
 
 const NEGATION = /:not\([^)]*\)/g;
 const ROW_HEADER = /\[scope=["']?row["']?\]/;
+const OUTSIDE_THEAD = /(?<![\w.#-])(?:tbody|tfoot)(?![\w-])/;
 
 function targetsColumnHead(selector: string): boolean {
   const compound = selector.trim().replace(NEGATION, "").split(/\s*[>+~]\s*|\s+/).at(-1) ?? "";
-  return HEAD_COMPOUND.test(compound) && !ROW_HEADER.test(compound);
+  return HEAD_COMPOUND.test(compound) && !ROW_HEADER.test(compound) && !OUTSIDE_THEAD.test(selector);
 }
 
 export function findColumnHeadViolations(files: readonly SourceFile[], legacyFolders: readonly string[]): RuleViolation[] {

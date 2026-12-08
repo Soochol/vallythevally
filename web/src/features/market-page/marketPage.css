@@ -20,7 +20,7 @@
   --mk-skeleton-flow-lines: var(--size-180);
   --mk-skeleton-xray: var(--size-340);
   --mk-skeleton-turnover: var(--size-260);
-  --mk-skeleton-stocks: calc(10 * var(--size-32) + var(--size-60));
+  --mk-skeleton-stocks: calc(10 * var(--size-32) + var(--colhead-h-page) + var(--size-34));
   --mk-skeleton-derived: var(--size-260);
   --mk-skeleton-pro: var(--size-340);
   --mk-skeleton-rrg: var(--size-480);
@@ -363,8 +363,9 @@
 .mk-streaks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-12); }
 .mk-table-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-8); overflow-x: auto; }
 .mk-table { width: 100%; min-width: var(--size-360); border-collapse: collapse; table-layout: fixed; font-size: var(--fs-s); }
-.mk-table th { padding: var(--size-5) var(--size-8); color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; text-align: left; }
+.mk-table th { padding: var(--size-5) var(--size-8); text-align: left; }
 .mk-table td { height: var(--size-32); padding: 0 var(--size-8); border-top: var(--size-1) solid var(--line-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-table tbody tr:first-child td { border-top: 0; }
 .mk-table[data-kind="ranking"] th:nth-child(1) { width: var(--size-48); }
 .mk-table[data-kind="ranking"] th:nth-child(3) { width: var(--size-84); }
 .mk-table[data-kind="ranking"] th:nth-child(4) { width: var(--size-72); }
