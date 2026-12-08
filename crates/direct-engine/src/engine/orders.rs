@@ -5,6 +5,7 @@ use broker_core::reconcile::should_hold_unknown;
 use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
+use contract::order_diagnostic::{OrderAnswerStage, OrderBrokerFault, OrderUnknownCause};
 use contract::secret::SecretText;
 use kis_core::account::{KisOrderAck, kis_account_parts};
 use kis_core::api_id::KisTradingApiId;
@@ -164,14 +165,21 @@ impl Engine {
     pub(super) fn order_reply(&mut self, now_ms: i64, mut sent: Outbound, result: HttpResult, out: &mut Vec<Output>) {
         let (status, body) = match result {
             HttpResult::Failed { stage: FailStage::Connect, .. } => return self.unsent(sent.idempotency, GatewayErrorCode::BrokerUnavailable, out),
-            HttpResult::Failed { .. } => return self.unknown(now_ms, sent, out),
+            HttpResult::Failed { stage, timed_out } => {
+                let stage = if stage == FailStage::ReadBody { OrderAnswerStage::ReadBody } else { OrderAnswerStage::AwaitResponse };
+                let cause = OrderUnknownCause::NoResponse { stage, timed_out, resends: sent.resends };
+                return self.unknown(now_ms, sent, cause, out);
+            }
             HttpResult::Answered { status, body, .. } => (status, body),
         };
+        let unreadable = OrderUnknownCause::UnreadableAck { status, resends: sent.resends };
+        let resends = sent.resends;
+        let faulted = |fault| OrderUnknownCause::BrokerFault { fault, status, resends };
         match sent.api {
             OutboundApi::Kiwoom(api) => match judge(api, status, &body) {
                 Ok(_) => match serde_json::from_str::<KiwoomOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
                     Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
-                    None => self.unknown(now_ms, sent, out),
+                    None => self.unknown(now_ms, sent, unreadable, out),
                 },
                 Err(failure) => match failure.category() {
                     Category::RateLimit if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
@@ -184,7 +192,9 @@ impl Engine {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    Category::UpstreamDown | Category::Transient | Category::Protocol => self.unknown(now_ms, sent, out),
+                    Category::UpstreamDown => self.unknown(now_ms, sent, faulted(OrderBrokerFault::UpstreamDown), out),
+                    Category::Transient => self.unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
+                    Category::Protocol => self.unknown(now_ms, sent, faulted(OrderBrokerFault::Protocol), out),
                     category => match Rejection::kiwoom_call(&failure) {
                         Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
                         None => {
@@ -199,7 +209,7 @@ impl Engine {
             OutboundApi::Kis(_) => match kis_judge_market(status, &body) {
                 None => match serde_json::from_str::<KisOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
                     Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
-                    None => self.unknown(now_ms, sent, out),
+                    None => self.unknown(now_ms, sent, unreadable, out),
                 },
                 Some(failure) => match failure.category() {
                     KisCategory::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
@@ -209,7 +219,8 @@ impl Engine {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    KisCategory::Transient | KisCategory::Unknown => self.unknown(now_ms, sent, out),
+                    KisCategory::Transient => self.unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
+                    KisCategory::Unknown => self.unknown(now_ms, sent, faulted(OrderBrokerFault::Unclassified), out),
                     category => match Rejection::kis_call(category) {
                         Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
                         None => self.settle(&sent.idempotency, failed(kis_code(category)), out),
@@ -254,7 +265,8 @@ impl Engine {
         self.unsent.push_back(key.clone());
     }
 
-    fn unknown(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
+    fn unknown(&mut self, now_ms: i64, sent: Outbound, cause: OrderUnknownCause, out: &mut Vec<Output>) {
+        self.diagnose(now_ms, &sent.idempotency, sent.sent_at_ms, cause, out);
         let command = self.book.record(&sent.idempotency).map(|record| record.command.clone());
         match command {
             Some(command) if should_hold_unknown(&command) => {

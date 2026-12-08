@@ -58,6 +58,7 @@ function makeRig(accumulate?: (host: AccumulateHost) => ReturnType<NonNullable<R
       result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KIS-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
       ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
       switchChanged: async () => true,
+      diagnostic: async () => true,
     }),
     accumulate: accumulate ?? null,
     startEngine: async (_bytes, _endpoints, onEvent) => {
@@ -250,6 +251,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KIS-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
         switchChanged: async () => true,
+        diagnostic: async () => true,
       }),
       accumulate: (host) => {
         hostRef = host;
@@ -315,6 +317,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KW-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
         switchChanged: async () => true,
+        diagnostic: async () => true,
       }),
       accumulate: (host) => {
         hostRef = host;

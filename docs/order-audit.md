@@ -13,6 +13,7 @@
 | `POST /v1/orders/result` | `{idempotencyKey, result: OrderAuditResult, resolution?}` → `204` |
 | `POST /v1/orders/result?ledger=1` | 같은 본문 → `200 {result, ledger}`(`result`는 서버가 지킨 결과). `409 result_conflict` 본문은 `{code, message, ledger, result}` |
 | `POST /v1/orders/send-started` | `{idempotencyKey}` → `204`. `409 order_intent_closed`, `404 order_intent_not_found`(아래 「보냄 시작 표시」) |
+| `POST /v1/orders/diagnostic` | `{idempotencyKey, diagnostic}` → `204`. `404 order_intent_not_found`(아래 「결과 모름 진단」) |
 | `POST /v1/orders/switch` | `SignedOrderSwitch` → `204` |
 | `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs, sendStarted}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
 | `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs, sendStarted}], claimed: [orderNo]}` |
@@ -68,6 +69,20 @@
 - `UserOrderIntent { origin, idempotencyKey, command }`: 웹·앱 의도. 게이트웨이 의도는 기존 `OrderIntent`이고 `origin`은 `gateway`로 본다.
 - 결과는 기존 `OrderResult`, 스위치는 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
 - `GET /v1/orders/unresolved`는 `GET /v1/orders/ledger`와 같은 표 조회로 열린 `Place`와 `claimed`를 낸다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent` 중 열린 `Place`만 보고 사용자 경로 의도를 섞지 않는다.
+
+## 결과 모름 진단
+
+주문이 왜 결과 모름이 되었는지는 `OrderDiagnostic { idempotencyKey, diagnostic: {cause, elapsedMs} }` 감사 사건으로 남긴다. 장부 행·버전·울타리는 바꾸지 않는다. `elapsedMs`는 처음 보낸 때부터 판정까지다.
+
+| `cause.type` | 언제 | 함께 남는 값 |
+|---|---|---|
+| `no_response` | 주문 요청의 연결이 끊기거나 시간이 넘었다 | `stage`(`await_response`·`read_body`), `timedOut`, `resends` |
+| `unreadable_ack` | 정상 응답에서 주문번호를 읽지 못했다 | `status`, `resends` |
+| `broker_fault` | 증권사가 원천 장애·일시 오류·형식 오류·미분류로 답했다 | `fault`, `status`, `resends` |
+| `many_candidates` | 확인 조회에 닮은 주문이 둘 이상이라 수동으로 넘겼다 | — |
+| `lookup_failed` | 확인 조회가 거듭 실패해 수동으로 넘겼다 | `code`(마지막 실패 부류), `failures` |
+
+본문은 정해진 낱말과 숫자뿐이다. 증권사 응답 원문·문구·계좌번호·토큰은 담을 칸이 없고, 모르는 칸이 있으면 400이다. 세션 계정의 장부에 그 키의 열린 행이나 닫힌 결과가 없으면 404다. 워커는 결과 보고와 따로 보내고, 닿지 않으면 3번까지만 시도한 뒤 버린다. 이 경로는 주문 쓰기 한도를 함께 쓴다.
 
 ## 게이트웨이 입장권 스위치
 

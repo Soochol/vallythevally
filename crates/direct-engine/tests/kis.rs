@@ -1,3 +1,4 @@
+use contract::order_diagnostic::{OrderDiagnostic, OrderUnknownCause};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
@@ -452,7 +453,7 @@ fn kis_reconcile_follows_pagination_respects_revived_claimed_numbers_and_hands_a
     let fills_ask = rig.reply(calls(&page2)[0].id, answer(&kis_open_page(&[kis_open_row("0000502", 1, 1), kis_open_row("0000503", 1, 1)])));
     assert_eq!(calls(&fills_ask)[0].api_id, "TTTC0081R");
     let manual = rig.reply(calls(&fills_ask)[0].id, answer(KIS_NO_FILLS));
-    assert_eq!(events(&manual), vec![&EngineEvent::OrderManual { key: idem("rev") }]);
+    assert_eq!(events(&manual), vec![&EngineEvent::OrderDiagnostic { key: idem("rev"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 100 } }, &EngineEvent::OrderManual { key: idem("rev") }]);
 
     let settled = rig.command(Command::ResolveOrder { key: idem("rev"), order_no: Some(order_no("0000502")) });
     assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("rev"), order_no: Some(order_no("0000502")), by: OrderResolvedBy::User }]);

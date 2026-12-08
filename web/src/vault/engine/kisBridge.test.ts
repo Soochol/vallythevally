@@ -260,6 +260,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "1" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
         switchChanged: async () => true,
+        diagnostic: async () => true,
       }),
       startEngine: async (_bytes, _endpoints, _onEvent, hooks) => {
         bridges.push(hooks.kisBridge ?? null);

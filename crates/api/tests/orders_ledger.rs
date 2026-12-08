@@ -4,6 +4,7 @@ use common::{Browser, Device, Harness, INTERNAL_TOKEN};
 use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::key_owner::{KeyOwnerBeatReply, KeyOwnerClaim, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
+use contract::order_diagnostic::{OrderAnswerStage, OrderDiagnostic, OrderDiagnosticRequest, OrderUnknownCause};
 use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::session::SessionView;
 use contract::ticket::AccountId;
@@ -504,6 +505,38 @@ async fn the_send_start_route_wants_a_session_a_known_origin_and_the_exact_body(
     assert_eq!(allowed.headers()["access-control-allow-origin"], common::VAULT_ORIGIN);
     assert_eq!(allowed.headers()["access-control-allow-credentials"], "true");
     assert_eq!(marks(&seat.view("").await.open), vec![("order-key-000000001", true)]);
+}
+
+#[tokio::test]
+async fn an_unknown_diagnostic_is_appended_to_the_audit_of_its_own_row_and_leaves_the_ledger_alone() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic").await;
+    let recorded = intent_reply(owner.intent(&harness, place(1), "order-key-000000001").await).await;
+    let diagnostic = OrderDiagnostic { cause: OrderUnknownCause::NoResponse { stage: OrderAnswerStage::AwaitResponse, timed_out: false, resends: 0 }, elapsed_ms: 4_100 };
+    let body = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body).await.status(), 204);
+    assert_eq!(result_reply(owner.result("order-key-000000001", OrderAuditResult::Unknown).await).await.ledger.version, recorded.ledger.version);
+    assert_eq!(owner.view("").await.version, recorded.ledger.version, "진단은 장부를 바꾸지 않는다");
+
+    let mut stranger = seat(&harness, "ledger-diagnostic-stranger").await;
+    assert_eq!(error_code(stranger.browser.post("/v1/orders/diagnostic", &body).await).await, (404, "order_intent_not_found".to_owned()));
+    let extra = body.replace(r#""elapsedMs":4100"#, r#""elapsedMs":4100,"body":"raw""#);
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &extra).await.status(), 400);
+    assert_eq!(harness.browser().post("/v1/orders/diagnostic", &body).await.status(), 401);
+
+    intent_reply(owner.intent(&harness, cancel(), "order-key-000000002").await).await;
+    result_reply(owner.result("order-key-000000002", OrderAuditResult::Unknown).await).await;
+    let closed = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000002"), diagnostic }).unwrap();
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &closed).await.status(), 204, "결과 모름으로 닫힌 취소의 진단도 남긴다");
+
+    let url = format!("{}/v1/audit", owner.browser.base);
+    let page: AuditPage = owner.browser.get(&url).await.json().await.unwrap();
+    let kept: Vec<(String, OrderDiagnostic)> = page.records.iter().filter_map(|record| match record.entry().unwrap().event {
+        AuditEvent::OrderDiagnostic { idempotency_key, diagnostic } => Some((idempotency_key.as_str().to_owned(), diagnostic)),
+        _ => None,
+    }).collect();
+    assert_eq!(kept, vec![("order-key-000000001".to_owned(), diagnostic), ("order-key-000000002".to_owned(), diagnostic)]);
 }
 
 #[tokio::test]

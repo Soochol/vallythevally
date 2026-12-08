@@ -106,6 +106,8 @@ test("후보가 둘이면 수동 줄이 되고 사용자가 후보를 골라 확
   await rows(page).getByTestId("unresolved-confirm-placed").click();
   const options = rows(page).getByTestId("unresolved-candidate");
   await expect(options).toHaveCount(2);
+  await expect.poll(() => audits.of("diagnostic").map((call) => (call.body as { diagnostic: { cause: { type: string } } }).diagnostic.cause.type)).toEqual(["broker_fault", "many_candidates"]);
+  expect(JSON.stringify(audits.of("diagnostic").map((call) => call.body))).not.toContain(ACCOUNT);
   await options.filter({ hasText: "0000702" }).click();
   await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문됨 · 0000702 · 사용자가 확정함");
   await expect(bandOf(page)).toHaveCount(0);

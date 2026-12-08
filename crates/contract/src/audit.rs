@@ -266,6 +266,7 @@ pub enum AuditEvent {
     OrderIntent { idempotency_key: IdempotencyKey, command: OrderCommand },
     UserOrderIntent { origin: OrderAuditOrigin, idempotency_key: IdempotencyKey, command: OrderCommand },
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
+    OrderDiagnostic { idempotency_key: IdempotencyKey, diagnostic: crate::order_diagnostic::OrderDiagnostic },
     VaultSync { action: VaultSyncAction },
     TicketRefused { audience: Audience },
     AccumulateLease {

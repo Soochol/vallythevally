@@ -1,3 +1,4 @@
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOrigin";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
@@ -38,6 +39,7 @@ export class FakeLedgerServer implements OrderAudit {
   version = 0;
   nowMs = 1_000;
   down = false;
+  readonly diagnostics: OrderDiagnosticRequest[] = [];
   readonly rows = new Map<string, FakeRow>();
   readonly calls: { readonly path: FakeAuditPath; readonly body?: unknown }[] = [];
 
@@ -152,12 +154,18 @@ export class FakeLedgerServer implements OrderAudit {
     return !this.down;
   }
 
+  async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    if (this.down) return false;
+    this.diagnostics.push(request);
+    return true;
+  }
+
   count(path: FakeAuditPath): number {
     return this.calls.filter((call) => call.path === path).length;
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started";
+export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started" | "diagnostic";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -170,6 +178,8 @@ export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpP
   switch (path) {
     case "switch":
       return { status: 204 };
+    case "diagnostic":
+      return (await server.diagnostic(body as OrderDiagnosticRequest)) ? { status: 204 } : { status: 503 };
     case "ledger": {
       const keys = (query.get("results") ?? "").split(",").filter((key) => key !== "");
       if (new Set(keys).size > LEDGER_RESULT_KEYS_MAX) return refusal(400, "invalid_request");

@@ -2,6 +2,7 @@ use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::ingest::MarketData;
 use contract::audit::OrderResolvedBy;
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey, OrderNo};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +45,7 @@ pub enum EngineEvent {
     OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },
     OrderUnresolved { key: IdempotencyKey },
     OrderManual { key: IdempotencyKey },
+    OrderDiagnostic { key: IdempotencyKey, diagnostic: OrderDiagnostic },
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     OrderOutsideEngine { key: IdempotencyKey },

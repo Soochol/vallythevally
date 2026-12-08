@@ -241,6 +241,7 @@ async fn the_vault_origin_can_call_the_order_routes_with_cors_and_other_origins_
         ("/v1/orders/intent", "POST"),
         ("/v1/orders/result", "POST"),
         ("/v1/orders/send-started", "POST"),
+        ("/v1/orders/diagnostic", "POST"),
         ("/v1/orders/switch", "POST"),
         ("/v1/orders/unresolved", "GET"),
     ] {

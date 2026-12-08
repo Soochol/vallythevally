@@ -14,6 +14,7 @@ import type { OrderSwitchStorage } from "./orderSwitch";
 import { advanceView, ORDER_UNSENT_TEXT, type EngineView } from "./orderView";
 import type { OrderTiming } from "./portProtocol";
 import type { DeskEvent, EngineOrderEvent, EngineOrderWire } from "./types";
+import { sendDiagnosis } from "./orderDiagnosis";
 
 export interface OrderTarget {
   orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string, timing?: OrderTiming): void;
@@ -250,6 +251,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         return this.setView(event.key, "probing");
       case "order_manual":
         return this.setView(event.key, "manual");
+      case "order_diagnostic":
+        return sendDiagnosis(this.deps, { idempotencyKey: event.key, diagnostic: event.diagnostic });
       case "order_resolved": {
         const result: OrderAuditResult = event.orderNo === null ? { result: "resolved", by: event.by } : { result: "resolved", orderNo: event.orderNo, by: event.by };
         this.reporter.report(event.key, this.accountOf(event.key, null), result);

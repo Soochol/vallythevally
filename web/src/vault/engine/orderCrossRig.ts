@@ -1,3 +1,4 @@
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
@@ -168,6 +169,10 @@ class NetAudit implements OrderAudit {
 
   switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
     return this.net.call(SWITCH_TIMEOUT_MS, () => this.server.switchChanged(signed), false);
+  }
+
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    return this.net.call(RESOLVE_TIMEOUT_MS, () => this.server.diagnostic(request), false);
   }
 }
 
@@ -510,6 +515,10 @@ class GatedAudit implements OrderAudit {
 
   switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
     return this.pass(() => this.inner.switchChanged(signed));
+  }
+
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    return this.pass(() => this.inner.diagnostic(request));
   }
 }
 

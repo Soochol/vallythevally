@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use broker_core::judge::resolved_outcome;
 use broker_core::ledger::{OrderState, Phase, Unresolved};
-use broker_core::reconcile::{FailureDecision, day_changed, record_probe_failure, should_hold_unknown};
+use broker_core::reconcile::{day_changed, record_probe_failure, should_hold_unknown};
 use contract::Broker;
 use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
 use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderNo};
@@ -41,9 +41,8 @@ impl Engine {
 
     pub(super) fn postpone_probe(&mut self, now_ms: i64, key: &IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
         let Some(held) = self.book.unresolved_mut(key) else { return };
-        if record_probe_failure(held, code, now_ms) == FailureDecision::Manual {
-            self.hand_to_user(key, out);
-        }
+        let decision = record_probe_failure(held, code, now_ms);
+        self.after_probe_failure(now_ms, key, code, decision, out);
     }
 
     pub(super) fn hand_to_user(&mut self, key: &IdempotencyKey, out: &mut Vec<Output>) {

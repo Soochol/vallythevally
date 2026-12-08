@@ -280,6 +280,7 @@ impl Actor {
                     | EngineEvent::OrderResult { .. }
                     | EngineEvent::OrderUnresolved { .. }
                     | EngineEvent::OrderManual { .. }
+                    | EngineEvent::OrderDiagnostic { .. }
                     | EngineEvent::OrderRefusal { .. }
                     | EngineEvent::OrderResolved { .. }
                     | EngineEvent::OrderOutsideEngine { .. }

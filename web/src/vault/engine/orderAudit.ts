@@ -1,5 +1,6 @@
 import type { GatewayErrorCode } from "../../api/generated/contract/GatewayErrorCode";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
@@ -36,6 +37,7 @@ export interface OrderAudit {
   result(request: OrderAuditResultRequest): Promise<ResultVerdict>;
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null>;
   switchChanged(signed: SignedOrderSwitch): Promise<boolean>;
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean>;
 }
 
 export interface HttpAuditDeps {
@@ -209,6 +211,11 @@ export class HttpOrderAudit implements OrderAudit {
   async switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
     const { status } = await this.call("POST", "/v1/orders/switch", SWITCH_TIMEOUT_MS, signed);
     return status === 204 || status === 200;
+  }
+
+  async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    const { status } = await this.call("POST", "/v1/orders/diagnostic", RESOLVE_TIMEOUT_MS, request);
+    return status > 0 && status < 500 && status !== 429;
   }
 }
 

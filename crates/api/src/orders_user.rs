@@ -10,6 +10,7 @@ use contract::audit::{AuditEvent, OrderAuditResult, OrderResolvedBy};
 use contract::device::{DevicePublicKey, DeviceSignature, check_signed_at};
 use contract::gateway::SignedOrderSwitch;
 use contract::gateway::IdempotencyKey;
+use contract::order_diagnostic::OrderDiagnosticRequest;
 use contract::orders_user::{
     ORDER_LEDGER_RESULT_KEYS_MAX, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest,
 };
@@ -27,6 +28,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/orders/intent", post(intent).options(preflight_post))
         .route("/v1/orders/result", post(result).options(preflight_post))
         .route("/v1/orders/send-started", post(send_started).options(preflight_post))
+        .route("/v1/orders/diagnostic", post(diagnostic).options(preflight_post))
         .route("/v1/orders/switch", post(switch).options(preflight_post))
         .route("/v1/orders/unresolved", get(unresolved).options(preflight_get))
         .route("/v1/orders/ledger", get(ledger).options(preflight_get))
@@ -187,6 +189,30 @@ async fn send_started_inner(state: &AppState, headers: &HeaderMap, body: &Bytes)
         OrderSendStartOutcome::Closed => Err(ApiError::order_intent_closed()),
         OrderSendStartOutcome::NotFound => Err(ApiError::order_intent_not_found()),
     }
+}
+
+async fn diagnostic(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let response = match diagnostic_inner(&state, &headers, &body).await {
+        Ok(status) => status.into_response(),
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+async fn diagnostic_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<StatusCode, ApiError> {
+    state.require_app_or_vault_origin_json(headers)?;
+    let (_, record) = state.session(headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
+    let request: OrderDiagnosticRequest = parse_body(body)?;
+    let key = request.idempotency_key;
+    let now_ms = state.clock.now_ms();
+    let read = state.store.order_ledger(record.account, std::slice::from_ref(&key), now_ms).await?;
+    if read.result_of(&key).is_none() && !read.snapshot.open.iter().any(|row| row.idempotency_key == key) {
+        return Err(ApiError::order_intent_not_found());
+    }
+    let device_key = record.device_key.map(|key| key.fingerprint());
+    state.store.append_audit(record.account, now_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key, diagnostic: request.diagnostic }).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn switch(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {

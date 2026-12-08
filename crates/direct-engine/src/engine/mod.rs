@@ -1,3 +1,4 @@
+mod diagnose;
 mod key;
 mod lifecycle;
 mod orders;

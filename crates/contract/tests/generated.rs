@@ -16,6 +16,7 @@ use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
 use contract::source::MarketOrigin;
+use contract::order_diagnostic::{OrderAnswerStage, OrderBrokerFault, OrderDiagnostic, OrderDiagnosticRequest, OrderUnknownCause};
 use contract::ticket::*;
 use contract::vault_blob::{VaultBlob, VaultBlobConflict, VaultBlobDelete, VaultBlobPut, VaultBlobView, VaultKdf};
 use contract::{Broker, SymbolCode};
@@ -210,6 +211,11 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OrderIntentOpen>(),
         generated::<OrderIntentOpenList>(),
         generated::<OrderSendStartRequest>(),
+        generated::<OrderAnswerStage>(),
+        generated::<OrderBrokerFault>(),
+        generated::<OrderUnknownCause>(),
+        generated::<OrderDiagnostic>(),
+        generated::<OrderDiagnosticRequest>(),
         generated::<OrderLedgerSnapshot>(),
         generated::<OrderLedgerResult>(),
         generated::<OrderLedgerView>(),

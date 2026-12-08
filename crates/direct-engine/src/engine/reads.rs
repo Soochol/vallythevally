@@ -366,7 +366,7 @@ impl Engine {
                 match decision {
                     ProbeDecision::Resolve { order_no, by } => self.resolve(&entry, order_no, by, out),
                     ProbeDecision::Recheck { .. } => {}
-                    ProbeDecision::Manual => self.hand_to_user(&entry, out),
+                    ProbeDecision::Manual => self.hand_over_ambiguous(now_ms, &entry, out),
                 }
             }
         }
