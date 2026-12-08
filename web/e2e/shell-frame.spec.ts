@@ -32,6 +32,18 @@ test("거래소와 봉 주기는 한 구역에 있고 고른 주기만 채운 �
   expect(chosen.height).toBe(other.height);
 });
 
+test("쪽 이동 막대는 선 없이 44px 항목을 쌓고 지금 쪽만 면을 가진다", async ({ page }) => {
+  await openWorkspace(page);
+  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  expect(await paint(rail)).toMatchObject({ left: "0px", top: "0px" });
+  const current = await paint(rail.getByRole("link", { name: "작업 영역", exact: true }));
+  const resting = await paint(rail.getByRole("link", { name: "시장 종합", exact: true }));
+  expect(current.height).toBe(44);
+  expect(resting.height).toBe(44);
+  expect(resting.background).toBe("rgba(0, 0, 0, 0)");
+  expect(current.background).not.toBe(resting.background);
+});
+
 test("작업 영역 조작은 테두리 상자가 없고 창 더하기만 면 버튼이다", async ({ page }) => {
   const bar = await openWorkspace(page);
   const cluster = bar.getByRole("group", { name: "작업영역" });
