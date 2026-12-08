@@ -1,23 +1,32 @@
 use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind, TimeOfDay};
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 
 use super::catalog::{Attempt, Catalog, CollectedFund, CollectedHolding, MAX_WEIGHT_BPS, MAX_WEIGHT_SUM_BPS};
 use crate::api::UnixSeconds;
-use crate::clock::next_daily;
+use crate::clock::{Clock, next_daily};
 use crate::http::AppState;
 use crate::symbols::Directory;
 
-const COLLECT_AT: TimeOfDay = match TimeOfDay::hms(12, 10, 0) {
+pub const DEFAULT_NAVER_BASE_URL: &str = "https://stock.naver.com";
+pub const COLLECT_AT: TimeOfDay = match TimeOfDay::hms(12, 10, 0) {
     Some(at) => at,
     None => panic!("올바른 시각"),
 };
-const CALL_SPACING: Duration = Duration::from_millis(500);
+pub const AFTER_CLOSE_COLLECT_AT: TimeOfDay = match TimeOfDay::hms(16, 0, 0) {
+    Some(at) => at,
+    None => panic!("올바른 시각"),
+};
+pub const CALL_SPACING: Duration = Duration::from_millis(500);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const STORED_SCHEMA_VERSION: u32 = 1;
@@ -204,18 +213,22 @@ fn parse_response(code: StockCode, body: &[u8], today: KstDate, stored_as_of: Op
     Ok(Parsed { as_of, holdings })
 }
 
-struct Naver {
+pub trait PdfSource: Send + Sync {
+    fn components(&self, code: StockCode) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + '_>>;
+}
+
+pub struct NaverClient {
     http: reqwest::Client,
     base: String,
 }
 
-impl Naver {
-    fn new(base: String) -> Result<Naver, reqwest::Error> {
+impl NaverClient {
+    pub fn new(base: String) -> Result<NaverClient, reqwest::Error> {
         let http = reqwest::Client::builder().tls_backend_native().user_agent(concat!("vallythevally/", env!("CARGO_PKG_VERSION"))).timeout(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none()).build()?;
-        Ok(Naver { http, base })
+        Ok(NaverClient { http, base })
     }
 
-    async fn components(&self, code: StockCode) -> Result<Vec<u8>, String> {
+    pub async fn fetch_components(&self, code: StockCode) -> Result<Vec<u8>, String> {
         let response = self.http.get(format!("{}/api/domestic/detail/{}/ETFComponent", self.base, code.as_str())).send().await.map_err(|e| format!("요청에 실패했습니다: {}", e.without_url()))?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status().as_u16()));
@@ -228,13 +241,92 @@ impl Naver {
     }
 }
 
+impl PdfSource for NaverClient {
+    fn components(&self, code: StockCode) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + '_>> {
+        Box::pin(self.fetch_components(code))
+    }
+}
+
+pub trait PdfCollectHost: Send + Sync + 'static {
+    fn book(&self) -> &EtfBook;
+    fn clock(&self) -> &Clock;
+    fn symbol_updates(&self) -> watch::Receiver<Option<Arc<Directory>>>;
+}
+
+impl PdfCollectHost for AppState {
+    fn book(&self) -> &EtfBook {
+        &self.etf
+    }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    fn symbol_updates(&self) -> watch::Receiver<Option<Arc<Directory>>> {
+        self.symbols.updates()
+    }
+}
+
+pub struct StandalonePdfHost {
+    book: EtfBook,
+    clock: Clock,
+    symbols: watch::Receiver<Option<Arc<Directory>>>,
+}
+
+impl StandalonePdfHost {
+    pub fn new(clock: Clock, symbols: watch::Receiver<Option<Arc<Directory>>>) -> Self {
+        Self { book: EtfBook::default(), clock, symbols }
+    }
+}
+
+impl PdfCollectHost for StandalonePdfHost {
+    fn book(&self) -> &EtfBook {
+        &self.book
+    }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    fn symbol_updates(&self) -> watch::Receiver<Option<Arc<Directory>>> {
+        self.symbols.clone()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PdfSchedule {
+    pub collect_at: TimeOfDay,
+    pub spacing: Duration,
+}
+
+impl PdfSchedule {
+    pub fn server_default() -> Self {
+        Self { collect_at: COLLECT_AT, spacing: CALL_SPACING }
+    }
+
+    pub fn after_close() -> Self {
+        Self { collect_at: AFTER_CLOSE_COLLECT_AT, spacing: CALL_SPACING }
+    }
+}
+
 pub(super) fn pdf_dir(dir: &Path, day: KstDate) -> PathBuf {
     dir.join(PDF_DIR).join(day.yyyymmdd())
 }
 
 async fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let temporary = path.with_extension("tmp");
-    tokio::fs::write(&temporary, bytes).await?;
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
+    let temporary = path.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    let write_result = async {
+        let mut file = tokio::fs::File::create(&temporary).await?;
+        file.write_all(bytes).await?;
+        file.sync_all().await?;
+        Ok::<(), std::io::Error>(())
+    }
+    .await;
+    if let Err(error) = write_result {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        return Err(error);
+    }
     tokio::fs::rename(&temporary, path).await
 }
 
@@ -314,29 +406,53 @@ async fn read_stored(path: &Path, code: &str, day: KstDate) -> Result<CollectedF
 pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String) -> tokio::task::JoinHandle<()> {
     state.etf.pdf_dir.set(dir.clone()).ok();
     tokio::spawn(async move {
-        match Naver::new(base_url) {
-            Ok(naver) => run(state, dir, naver).await,
+        match NaverClient::new(base_url) {
+            Ok(naver) => run_loop(state, dir, naver, PdfSchedule::server_default()).await,
             Err(e) => tracing::error!(error = %e, "ETF 구성내역 수집용 HTTP 클라이언트를 만들 수 없습니다"),
         }
     })
 }
 
-async fn run(st: Arc<AppState>, dir: PathBuf, naver: Naver) {
-    st.etf.restore(load(&dir).await);
-    let mut listing = st.symbols.updates();
-    loop {
-        let Ok(listed) = listing.wait_for(Option::is_some).await.map(|d| d.clone().expect("Some을 기다렸다")) else { return };
-        let now = st.clock.now();
-        let today = now.kst_date();
-        if now >= kst_at(today) {
-            collect_day(&st, &dir, &naver, &listed, today).await;
-        }
-        st.clock.sleep_until(next_daily(st.clock.now(), COLLECT_AT)).await;
-    }
+async fn wait_stop(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
-fn kst_at(day: KstDate) -> KstTime {
-    KstTime::from_kst_civil(day, COLLECT_AT)
+pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule) {
+    let (_keep, stop) = watch::channel(false);
+    run_loop_until(host, dir, source, schedule, stop).await;
+}
+
+pub async fn run_loop_until<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule, mut stop: watch::Receiver<bool>) {
+    host.book().pdf_dir.set(dir.clone()).ok();
+    host.book().restore(load(&dir).await);
+    let mut listing = host.symbol_updates();
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        let listed = tokio::select! {
+            biased;
+            _ = wait_stop(&mut stop) => return,
+            ready = listing.wait_for(Option::is_some) => match ready {
+                Ok(dir) => dir.clone().expect("Some을 기다렸다"),
+                Err(_) => return,
+            },
+        };
+        let now = host.clock().now();
+        let today = now.kst_date();
+        if now >= KstTime::from_kst_civil(today, schedule.collect_at) {
+            collect_day_until(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
+            if *stop.borrow() {
+                return;
+            }
+        }
+        let wake_at = next_daily(host.clock().now(), schedule.collect_at);
+        tokio::select! {
+            biased;
+            _ = wait_stop(&mut stop) => return,
+            _ = host.clock().sleep_until(wake_at) => {}
+        }
+    }
 }
 
 fn etf_codes(listed: &Directory) -> Vec<StockCode> {
@@ -348,38 +464,56 @@ fn etf_codes(listed: &Directory) -> Vec<StockCode> {
     codes
 }
 
-async fn collect_day(st: &AppState, dir: &Path, naver: &Naver, listed: &Directory, today: KstDate) {
-    let pending: Vec<StockCode> = etf_codes(listed).into_iter().filter(|code| !st.etf.attempted_on(*code, today)).collect();
+pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration) -> usize {
+    let (_keep, mut stop) = watch::channel(false);
+    collect_day_until(host, dir, source, listed, today, spacing, &mut stop).await
+}
+
+async fn collect_day_until<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> usize {
+    let pending: Vec<StockCode> = etf_codes(listed).into_iter().filter(|code| !host.book().attempted_on(*code, today)).collect();
     if pending.is_empty() {
-        return;
+        return 0;
     }
     tracing::info!(date = %today, count = pending.len(), "ETF 구성내역을 받습니다");
     let mut last_finished: Option<tokio::time::Instant> = None;
     let mut failed = 0usize;
     for code in pending {
-        if let Some(last) = last_finished {
-            tokio::time::sleep_until(last + CALL_SPACING).await;
+        if *stop.borrow() {
+            break;
         }
-        let outcome = fetch_and_store(st, dir, naver, code, today).await;
+        if let Some(last) = last_finished {
+            tokio::select! {
+                biased;
+                _ = wait_stop(stop) => break,
+                _ = tokio::time::sleep_until(last + spacing) => {}
+            }
+        }
+        let raw = tokio::select! {
+            biased;
+            _ = wait_stop(stop) => break,
+            fetched = source.components(code) => fetched,
+        };
+        let outcome = persist_response(host, dir, code, today, raw).await;
         last_finished = Some(tokio::time::Instant::now());
         let failure = outcome.as_ref().err();
         if let Some(reason) = failure {
             failed += 1;
             tracing::warn!(etf = code.as_str(), %reason, "ETF 구성내역을 갱신하지 못했습니다. 이전 자료를 그대로 둡니다");
         }
-        let attempt = Attempt { at: UnixSeconds(st.clock.now().unix()), day: today, failed: failure.is_some() };
-        let attempts = st.etf.record(code, attempt, outcome.ok());
+        let attempt = Attempt { at: UnixSeconds(host.clock().now().unix()), day: today, failed: failure.is_some() };
+        let attempts = host.book().record(code, attempt, outcome.ok());
         if let Err(e) = save_attempts(dir, &attempts).await {
             tracing::warn!(error = %e, "ETF 수집 시도 기록을 저장하지 못했습니다");
         }
-        st.etf.publish();
+        host.book().publish();
     }
     tracing::info!(date = %today, failed, "ETF 구성내역 수집을 마쳤습니다");
+    failed
 }
 
-async fn fetch_and_store(st: &AppState, dir: &Path, naver: &Naver, code: StockCode, today: KstDate) -> Result<CollectedFund, String> {
-    let raw = naver.components(code).await?;
-    let parsed = parse_response(code, &raw, today, st.etf.latest_as_of(code))?;
+async fn persist_response<H: PdfCollectHost>(host: &H, dir: &Path, code: StockCode, today: KstDate, raw: Result<Vec<u8>, String>) -> Result<CollectedFund, String> {
+    let raw = raw?;
+    let parsed = parse_response(code, &raw, today, host.book().latest_as_of(code))?;
     save_pdf(dir, code, &raw, &parsed).await.map_err(|e| format!("저장하지 못했습니다: {e}"))?;
     let holdings = parsed.holdings.iter().map(|h| CollectedHolding { code: StockCode::parse(&h.code).expect("파싱에서 확인했다"), name: h.name.clone(), weight_bps: h.weight_bps }).collect();
     Ok(CollectedFund { as_of: parsed.as_of, holdings })

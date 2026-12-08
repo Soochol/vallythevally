@@ -3915,6 +3915,7 @@ pub enum ApiErrorCode {
     CollectorUnavailable,
     SignedOut,
     NotPrepared,
+    RateLimited,
     Internal,
 }
 

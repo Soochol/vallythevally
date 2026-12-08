@@ -85,6 +85,15 @@ async fn fetch_health(base: &str) -> serde_json::Value {
     serde_json::from_str(body).unwrap()
 }
 
+async fn assert_health_counts(base: &str, connections: usize, max_connections: usize, rejected_connections: u64) {
+    let body = fetch_health(base).await;
+    assert_eq!(body["hub"], serde_json::json!(7), "{body}");
+    assert_eq!(body["connections"], serde_json::json!(connections), "{body}");
+    assert_eq!(body["maxConnections"], serde_json::json!(max_connections), "{body}");
+    assert_eq!(body["rejectedConnections"], serde_json::json!(rejected_connections), "{body}");
+    assert!(body["stats"].is_object(), "{body}");
+}
+
 async fn wait_demand<F: Fn(&[DemandKey]) -> bool>(demand: &mut mpsc::Receiver<HubDemand>, predicate: F) {
     timeout(Duration::from_secs(5), async {
         loop {
@@ -465,7 +474,7 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
 #[tokio::test]
 async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
     let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 0 }));
+    assert_health_counts(&running.base, 0, 2, 0).await;
 
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
@@ -476,10 +485,10 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
     assert!(matches!(subscribe_to(&mut second, "000660").await, FeedServerMessage::Subscribed { .. }));
     wait_demand(&mut running.demand, |keys| keys.len() == 2).await;
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+    assert_health_counts(&running.base, 2, 2, 0).await;
 
     assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+    assert_health_counts(&running.base, 2, 2, 1).await;
 
     let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx };
     let print_b = TradePrint { at_ms: 11, price: 190_100, quantity: 2, side: TradeSide::Sell, venue: PrintVenue::Krx };
@@ -494,18 +503,18 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     first.close(None).await.unwrap();
     drop(first);
     wait_demand(&mut running.demand, |keys| keys.len() == 1).await;
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 1, "maxConnections": 2, "rejectedConnections": 1 }));
+    assert_health_counts(&running.base, 1, 2, 1).await;
 
     let mut third = connect(&running, &ticket_c).await.unwrap();
     assert!(matches!(subscribe_to(&mut third, "005930").await, FeedServerMessage::Subscribed { .. }));
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+    assert_health_counts(&running.base, 2, 2, 1).await;
 
     second.close(None).await.unwrap();
     drop(second);
     third.close(None).await.unwrap();
     drop(third);
     wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 1 }));
+    assert_health_counts(&running.base, 0, 2, 1).await;
 }
 
 #[tokio::test]
@@ -524,7 +533,7 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
     }
     assert_eq!(sockets.len(), 2);
     assert_eq!(rejected, vec![503; 6]);
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 6 }));
+    assert_health_counts(&running.base, 2, 2, 6).await;
 
     for (socket, symbol) in sockets.iter_mut().zip(["005930", "000660"]) {
         assert!(matches!(subscribe_to(socket, symbol).await, FeedServerMessage::Subscribed { .. }));
@@ -536,12 +545,12 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
         drop(socket);
     }
     wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 6 }));
+    assert_health_counts(&running.base, 0, 2, 6).await;
 
     let next_a = connect(&running, &ticket_for(AccountId::from_bytes([30; 16]), Audience::Rt, NOW)).await;
     let next_b = connect(&running, &ticket_for(AccountId::from_bytes([31; 16]), Audience::Rt, NOW)).await;
     assert!(next_a.is_ok() && next_b.is_ok());
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 6 }));
+    assert_health_counts(&running.base, 2, 2, 6).await;
 }
 
 #[tokio::test]
@@ -555,14 +564,14 @@ async fn account_limit_4029_rejection_releases_its_global_slot() {
     let mut second_a = connect(&running, &ticket_a).await.unwrap();
     let close = timeout(Duration::from_secs(5), second_a.next()).await.unwrap().unwrap().unwrap();
     assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 1, "maxConnections": 2, "rejectedConnections": 0 }));
+    assert_health_counts(&running.base, 1, 2, 0).await;
 
     let mut first_b = connect(&running, &ticket_b).await.unwrap();
     assert!(matches!(subscribe_trades(&mut first_b).await, FeedServerMessage::Subscribed { .. }));
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+    assert_health_counts(&running.base, 2, 2, 0).await;
 
     assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
-    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+    assert_health_counts(&running.base, 2, 2, 1).await;
     drop(first_a);
     drop(first_b);
 }
@@ -588,7 +597,7 @@ async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
             let close = timeout(Duration::from_secs(5), sock.next()).await.unwrap().unwrap().unwrap();
             assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
         }
-        assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+        assert_health_counts(&running.base, 2, 2, 0).await;
 
         b_socket.close(None).await.unwrap();
         drop(b_socket);

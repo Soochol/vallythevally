@@ -1923,6 +1923,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "journal-core"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "journal-wasm"
+version = "0.1.0"
+dependencies = [
+ "journal-core",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3064,6 +3084,7 @@ dependencies = [
  "hoga-format",
  "http-body-util",
  "indicators",
+ "journal-core",
  "kis-core",
  "kiwoom-core",
  "openssl",

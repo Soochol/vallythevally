@@ -1,16 +1,28 @@
 import { Link, Navigate } from "react-router";
 import { collectorAllowed, useCollectorAccess } from "../../api/collector";
+import { usePublicMode } from "../../public-mode/serverMode";
+import { useIsOperator } from "../../public-mode/session";
+import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { RouteShell } from "../shell/RouteShell";
 import { CollectorBoard } from "./CollectorBoard";
 
 export function CollectorPage() {
+  const publicMode = usePublicMode();
+  const account = useAccountStore((s) => s.status);
+  const operator = useIsOperator();
   const access = useCollectorAccess();
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   return (
     <RouteShell signedOutRedirect overlaysEnabled={!restoring}>
-      {access.isPending ? (
+      {publicMode ? (
+        account === null ? (
+          <div className="h-dvh bg-bg" aria-busy="true" aria-label="수집 현황판 권한을 확인하는 중" />
+        ) : (
+          <Navigate to={operator ? "/ops" : "/"} replace />
+        )
+      ) : access.isPending ? (
         <div className="h-dvh bg-bg" aria-busy="true" aria-label="수집 현황판 권한을 확인하는 중" />
       ) : !collectorAllowed(access) ? (
         <Navigate to="/" replace />

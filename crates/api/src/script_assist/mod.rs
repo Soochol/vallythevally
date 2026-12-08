@@ -56,6 +56,10 @@ impl Assist {
         Assist { config, service, breaker, permits }
     }
 
+    pub fn enabled(&self) -> bool {
+        self.service.enabled()
+    }
+
     fn ledger(&self, state: &AppState) -> StoreLedger {
         let settings = &self.config.settings;
         let limits = settings.limits;

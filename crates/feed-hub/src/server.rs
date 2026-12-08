@@ -22,6 +22,7 @@ use tokio::time::{Duration, MissedTickBehavior, interval};
 
 use crate::hub::{ConnId, Hub, HubConfig};
 use crate::outbox::{Outbound, Outbox};
+use crate::stats::HubStats;
 
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
@@ -53,6 +54,7 @@ pub struct HubHandle {
     id: HubId,
     commands: mpsc::Sender<HubCommand>,
     next: Arc<AtomicU64>,
+    stats: Arc<HubStats>,
 }
 
 impl HubHandle {
@@ -62,6 +64,10 @@ impl HubHandle {
 
     fn next_id(&self) -> ConnId {
         ConnId(self.next.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn stats(&self) -> Arc<HubStats> {
+        self.stats.clone()
     }
 
     pub async fn send_collected(&self, collected: Arc<HashSet<SymbolCode>>) -> bool {
@@ -78,8 +84,9 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
         config.epoch_seed = epoch_seed() ^ (u64::from(id.0) << 48);
     }
     let (commands, mut command_rx) = mpsc::channel(4096);
+    let mut hub = Hub::new(config);
+    let stats = hub.stats();
     let task = tokio::spawn(async move {
-        let mut hub = Hub::new(config);
         let mut tick = interval(BATCH_INTERVAL);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -103,7 +110,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
             }
         }
     });
-    (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)) }, task)
+    (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)), stats }, task)
 }
 
 pub trait Now: Send + Sync + 'static {
@@ -211,6 +218,7 @@ async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
         "connections": snapshot.connections,
         "maxConnections": snapshot.max_connections,
         "rejectedConnections": snapshot.rejected_connections,
+        "stats": state.hub.stats().status(),
     }))
 }
 

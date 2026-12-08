@@ -1929,3 +1929,37 @@
   .jrn-cal-c { min-height: var(--touch-min); }
   .jrn-ec-tag { align-items: center; }
 }
+
+.jrn-forensics {
+  margin-top: var(--size-12);
+  padding-top: var(--size-12);
+  border-top: 1px solid var(--line-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+}
+
+.jrn-forensics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.jrn-forensics-head h3 {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jrn-forensics-stats {
+  margin: 0;
+}
+
+.jrn-forensics-summary,
+.jrn-forensics-empty {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+}

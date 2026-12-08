@@ -356,7 +356,11 @@ pub(crate) async fn reset_to_default(db: &AppDb, owner: &str) -> Result<(), ApiF
 }
 
 async fn import(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Value>, ApiFailure> {
-    let bundle: Bundle = read_json(body, BUNDLE_LIMIT, "셋업 묶음").await?;
+    let mut raw: Value = read_json(body, BUNDLE_LIMIT, "셋업 묶음").await?;
+    if let Some(documents) = raw.get_mut("documents").and_then(Value::as_array_mut) {
+        documents.retain(|doc| doc.get("kind").and_then(Value::as_str) != Some("journal"));
+    }
+    let bundle: Bundle = serde_json::from_value(raw).map_err(|e| ApiFailure::bad_request(format!("셋업 묶음 형식이 맞지 않습니다: {e}")))?;
     let Checked { setup, nxt } = check_bundle(&bundle)?;
     check_nxt_traded(&st, &nxt).await??;
     replace_all(&st.db, &setup, UnixSeconds(st.clock.now().unix())).await?;

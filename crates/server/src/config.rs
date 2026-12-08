@@ -171,6 +171,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_KRX_API_KEY",
     "VALLY_KRX_BASE_URL",
     "VALLY_KIS_MASTER_BASE_URL",
+    "VALLY_ETF_COLLECT",
     "VALLY_ETF_PDF_DIR",
     "VALLY_ETF_SHARES_DIR",
     "VALLY_ETF_SHARES_BACKFILL_DAYS",
@@ -235,6 +236,7 @@ pub struct Config {
     pub krx_api_key: Option<Secret<String>>,
     pub krx_base_url: String,
     pub kis_master_base_url: String,
+    pub etf_collect: bool,
     pub etf_pdf_dir: PathBuf,
     pub etf_shares_dir: PathBuf,
     pub etf_shares_backfill_days: u32,
@@ -609,6 +611,11 @@ impl Config {
             krx_api_key,
             etf_shares_backfill_days,
             kis_master_base_url,
+            etf_collect: match vars.get("VALLY_ETF_COLLECT").filter(|v| !v.is_empty()).map(String::as_str) {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(ConfigError(format!("VALLY_ETF_COLLECT는 on이나 off입니다: {other}"))),
+            },
             etf_pdf_dir: vars.get("VALLY_ETF_PDF_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("etf-pdf")),
             public_ip_url,
             financial_db_path: vars.get("VALLY_FINANCIAL_DB_PATH").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("financials.db")),
@@ -933,12 +940,19 @@ mod tests {
         let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
         assert!(warnings.is_empty());
         assert_eq!(config.naver_base_url, "https://stock.naver.com");
+        assert!(config.etf_collect);
         assert_eq!(config.etf_pdf_dir, PathBuf::from("isolated/etf-pdf"));
         let mut process = vars(&REAL);
+        process.insert("VALLY_ETF_COLLECT".into(), "off".into());
         process.insert("VALLY_NAVER_BASE_URL".into(), "http://127.0.0.1:19/".into());
         process.insert("VALLY_ETF_PDF_DIR".into(), "elsewhere/pdf".into());
-        let (config, _) = Config::from_vars(file.clone(), process, lock, token, key, account).unwrap();
+        let (config, warnings) = Config::from_vars(file.clone(), process, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty());
+        assert!(!config.etf_collect);
         assert_eq!((config.naver_base_url.as_str(), config.etf_pdf_dir), ("http://127.0.0.1:19", PathBuf::from("elsewhere/pdf")));
+        let mut bad_collect = vars(&REAL);
+        bad_collect.insert("VALLY_ETF_COLLECT".into(), "yes".into());
+        assert!(Config::from_vars(file.clone(), bad_collect, lock, token, key, account).is_err());
         for endpoint in ["https://example.com", "https://stock.naver.com.evil.test", "http://stock.naver.com"] {
             let mut process = vars(&REAL);
             process.insert("VALLY_NAVER_BASE_URL".into(), endpoint.into());

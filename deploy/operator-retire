@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+import argparse
+import datetime
+import ipaddress
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+KST = datetime.timezone(datetime.timedelta(hours=9))
+DEFAULT_API_ENV = "/etc/tikk/api.env"
+DEFAULT_OPERATOR_URL = "http://127.0.0.1:8080"
+EXIT_READY = 0
+EXIT_NOT_YET = 1
+EXIT_FAILED = 2
+
+REQUIRED_API_ENV_KEYS = (
+    "TIKK_API_OPERATORS",
+    "TIKK_API_CATALOG_WORKSPACE",
+    "TIKK_API_COLLECTOR_SOCKET",
+)
+
+REQUIRED_STAGE_A_ATTESTS = (
+    ("direct-day1", "직결 첫날 확인표 및 주문 왕복"),
+    ("parity-e2e", "동등성 e2e 통과"),
+    ("migration", "자료 이전 대조 JSON"),
+    ("themes-cli", "테마 CLI --dry-run"),
+    ("alert-test", "수집기 알림 시험 발송"),
+)
+
+STAGE_B_PATH_UNITS = (
+    ("TIKK_API_SCREENER_DB", "vally-screener.service", "file"),
+    ("TIKK_API_ETF_PDF_DIR", "vally-etf.service", "dir"),
+    ("TIKK_API_ETF_SHARES_DIR", "vally-etf.service", "dir"),
+    ("TIKK_API_FINANCIAL_DB", "vally-financials.service", "file"),
+    ("TIKK_API_HOGA_DIR", "vally-collector.service", "dir"),
+    ("TIKK_API_SHARED_DIR", "vally-collector.service", "dir"),
+)
+
+ACTIVE_AUTO_ORDER_STATES = frozenset({"watching", "tp1_filled", "vi_held"})
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def repo_root_default():
+    return Path(__file__).resolve().parent.parent
+
+
+def loopback_url(url):
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or ""
+    if parsed.scheme != "http":
+        raise CheckFailed("운영자 서버 주소는 http 루프백이어야 합니다")
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                raise ValueError
+        except ValueError:
+            raise CheckFailed("운영자 서버 주소는 루프백(127.0.0.1·localhost·::1)만 받습니다") from None
+    return url.rstrip("/")
+
+
+def read_env_file(path):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise CheckFailed(f"api 설정 파일({path})을 읽지 못했습니다({error.strerror})") from None
+    values = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        cleaned = value.strip().strip('"').strip("'")
+        if cleaned:
+            values[key.strip()] = cleaned
+    return values
+
+
+def calendar_dir(explicit):
+    if explicit:
+        return Path(explicit)
+    if os.environ.get("TIKK_CALENDAR_DIR"):
+        return Path(os.environ["TIKK_CALENDAR_DIR"])
+    data = os.environ.get("VALLY_DATA") or str(Path.home() / "vally-data" / "hoga")
+    return Path(data) / "calendar"
+
+
+class MarketCalendar:
+    def __init__(self, directory):
+        self.directory = Path(directory) if directory else None
+        self.overrides = {}
+        self.holidays = {}
+        if self.directory:
+            self.overrides = self._overrides()
+
+    def _json(self, name):
+        try:
+            return json.loads((self.directory / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def _overrides(self):
+        file = self._json("overrides.json")
+        if not isinstance(file, dict) or file.get("version") != 1:
+            return {}
+        return {
+            entry["date"]: entry["kind"]
+            for entry in file.get("days", [])
+            if isinstance(entry, dict) and "date" in entry and "kind" in entry
+        }
+
+    def _holidays_of(self, year):
+        if year not in self.holidays:
+            file = self._json(f"holidays-{year}.json") if self.directory else None
+            usable = isinstance(file, dict) and file.get("version") == 1 and file.get("year") == year and file.get("holidays")
+            self.holidays[year] = {entry["date"] for entry in file["holidays"]} if usable else set()
+        return self.holidays[year]
+
+    def closed(self, day):
+        key = day.year * 10000 + day.month * 100 + day.day
+        kind = self.overrides.get(key)
+        if kind == "open":
+            return False
+        if kind == "closed":
+            return True
+        if key in self._holidays_of(day.year):
+            return True
+        return day.weekday() >= 5
+
+    def is_trading_day(self, day):
+        return not self.closed(day)
+
+
+def count_trading_days_since(since_day, today, market):
+    if today <= since_day:
+        return 0
+    cursor = since_day + datetime.timedelta(days=1)
+    counted = 0
+    while cursor <= today:
+        if market.is_trading_day(cursor):
+            counted += 1
+        cursor += datetime.timedelta(days=1)
+    return counted
+
+
+def run_cmd(argv, timeout=15):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CheckFailed(f"명령 실행 실패({argv[0]}): {error}") from None
+
+
+def curl_json(url):
+    result = run_cmd(["curl", "-fsS", "--max-time", "5", url], timeout=10)
+    if result.returncode != 0:
+        raise CheckFailed(f"루프백 조회 실패({urllib.parse.urlparse(url).path})")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise CheckFailed(f"루프백 응답 JSON 해석 실패({urllib.parse.urlparse(url).path})") from None
+
+
+def count_operator_keys(payload):
+    if not isinstance(payload, dict):
+        raise CheckFailed("시세 키 상태 응답 형식이 맞지 않습니다")
+    keys = payload.get("keys")
+    if isinstance(keys, list):
+        return len(keys)
+    raise CheckFailed("시세 키 상태 응답에서 키 개수를 판정할 수 없습니다")
+
+
+def count_enabled_accumulate(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
+        raise CheckFailed("모으기 규칙 응답 형식이 맞지 않습니다")
+    return sum(1 for rule in payload["rules"] if isinstance(rule, dict) and rule.get("enabled") is True)
+
+
+def count_active_auto_orders(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
+        raise CheckFailed("자동감시 규칙 응답 형식이 맞지 않습니다")
+    active = 0
+    for rule in payload["rules"]:
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("enabled") is True:
+            active += 1
+        elif rule.get("state") in ACTIVE_AUTO_ORDER_STATES:
+            active += 1
+    return active
+
+
+def parse_attests(raw_items):
+    parsed = {}
+    for item in raw_items or []:
+        if "=" not in item:
+            raise CheckFailed(f"--attest는 <항목>=<경로> 형식이어야 합니다: {item}")
+        name, _, path = item.partition("=")
+        name = name.strip()
+        path = path.strip()
+        if not name or not path:
+            raise CheckFailed(f"--attest 항목 또는 경로가 비었습니다: {item}")
+        parsed[name] = path
+    return parsed
+
+
+def format_table(rows):
+    width = max(len(name) for name, _ in rows)
+    return "\n".join(f"{name.ljust(width)}  {value}" for name, value in rows)
+
+
+def check_stage_a(arguments, out=sys.stdout):
+    repo_root = Path(arguments.repo_root)
+    parity_script = repo_root / "scripts" / "operator_parity.py"
+    if not parity_script.is_file():
+        raise CheckFailed(f"대조표 스크립트가 없습니다: {parity_script}")
+
+    parity_result = run_cmd([sys.executable, str(parity_script), "--strict"], timeout=20)
+    if parity_result.returncode == 0:
+        parity_ok = True
+    elif parity_result.returncode == 1:
+        parity_ok = False
+    else:
+        raise CheckFailed(f"대조표 검사 실행 오류(종료 코드 {parity_result.returncode})")
+
+    base_url = loopback_url(arguments.operator_url)
+    key_count = count_operator_keys(curl_json(f"{base_url}/api/system/kiwoom/keys"))
+    accumulate_enabled = count_enabled_accumulate(curl_json(f"{base_url}/api/accumulate"))
+    auto_order_active = count_active_auto_orders(curl_json(f"{base_url}/api/trading/auto-orders"))
+
+    env = read_env_file(arguments.api_env)
+    env_counts = {key: 1 if key in env else 0 for key in REQUIRED_API_ENV_KEYS}
+    env_ok = all(count == 1 for count in env_counts.values())
+
+    attests = parse_attests(arguments.attest)
+    attest_rows = []
+    attests_ok = True
+    for key, label in REQUIRED_STAGE_A_ATTESTS:
+        evidence = attests.get(key)
+        present = bool(evidence and Path(evidence).is_file())
+        if not present:
+            attests_ok = False
+        attest_rows.append((f"사람 확인({label})", "사람 확인: 통과" if present else "사람 확인: 누락"))
+
+    all_ok = parity_ok and key_count == 0 and accumulate_enabled == 0 and auto_order_active == 0 and env_ok and attests_ok
+
+    rows = [
+        ("단계", "A (운영자 리스너 내림)"),
+        ("경로 대조표(--strict)", "통과" if parity_ok else "미분류 또는 대기 경로 남음"),
+        ("운영자 서버 시세 키 수", f"{key_count}개"),
+        ("모으기 켜진 규칙 수", f"{accumulate_enabled}개"),
+        ("자동감시 활성 규칙 수", f"{auto_order_active}개"),
+        ("정문 운영 설정 항목 수", f"{sum(env_counts.values())}/{len(REQUIRED_API_ENV_KEYS)}"),
+        *attest_rows,
+        ("판정", "단계 A 진행 가능" if all_ok else "아직 아님"),
+    ]
+    print(format_table(rows), file=out)
+    return EXIT_READY if all_ok else EXIT_NOT_YET
+
+
+def serve_has_operator_443(output):
+    seen_https_header = False
+    current_port_is_443 = False
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        https_match = re.search(r"https://[^/\s:]+(?::(\d+))?", line)
+        if https_match:
+            seen_https_header = True
+            port = https_match.group(1)
+            current_port_is_443 = port is None or port == "443"
+        if "127.0.0.1:8080" in line or "localhost:8080" in line:
+            if seen_https_header:
+                if current_port_is_443:
+                    return True
+            elif ":443" in line or not re.search(r":\d+", line.split("127.0.0.1:8080")[0].split("localhost:8080")[0]):
+                return True
+    return False
+
+
+def systemctl_is_active(unit):
+    result = run_cmd(["systemctl", "--user", "is-active", unit], timeout=10)
+    state = result.stdout.strip()
+    if result.returncode == 0 and state == "active":
+        return True
+    if state in ("inactive", "failed", "deactivating", "activating", "unknown") or result.returncode in (3, 4):
+        return False
+    raise CheckFailed(f"systemctl 상태 조회 실패({unit})")
+
+
+def systemctl_unit_start_epoch(unit):
+    result = run_cmd(
+        ["systemctl", "--user", "show", "--property=ActiveState,ActiveEnterTimestampUSec", unit],
+        timeout=10,
+    )
+    if result.returncode != 0:
+        raise CheckFailed(f"systemctl 속성 조회 실패({unit})")
+    props = {}
+    for line in result.stdout.splitlines():
+        if "=" in line:
+            key, _, value = line.partition("=")
+            props[key.strip()] = value.strip()
+    if props.get("ActiveState") != "active":
+        return None
+    raw_usec = props.get("ActiveEnterTimestampUSec", "")
+    if not raw_usec.isdigit():
+        raise CheckFailed(f"유닛 시작 시각을 판정할 수 없습니다({unit})")
+    return int(raw_usec) / 1_000_000.0
+
+
+DATE_DIR_PATTERN = re.compile(r"^\d{8}$")
+MAX_DATE_SUBDIRS_INSPECTED = 4
+
+
+def inspect_latest_mtime(target_path, kind):
+    path = Path(target_path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    if kind == "file":
+        return st.st_mtime
+    if not path.is_dir():
+        return None
+    latest = _walk_latest_file_mtime(path, depth=0)
+    return latest if latest is not None else st.st_mtime
+
+
+def _walk_latest_file_mtime(directory, depth):
+    latest = None
+    named_subdirs = []
+    date_subdirs = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                try:
+                    entry_stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if entry.is_file(follow_symlinks=False):
+                    if latest is None or entry_stat.st_mtime > latest:
+                        latest = entry_stat.st_mtime
+                elif entry.is_dir(follow_symlinks=False) and depth < 3:
+                    if DATE_DIR_PATTERN.match(entry.name):
+                        date_subdirs.append((entry.name, entry_stat.st_mtime, Path(entry.path)))
+                    else:
+                        named_subdirs.append(Path(entry.path))
+    except OSError:
+        return None
+    subdirs_to_visit = list(named_subdirs)
+    if len(date_subdirs) <= MAX_DATE_SUBDIRS_INSPECTED * 2:
+        subdirs_to_visit.extend(item[2] for item in date_subdirs)
+    else:
+        by_name = sorted(date_subdirs, key=lambda item: item[0], reverse=True)[:MAX_DATE_SUBDIRS_INSPECTED]
+        by_mtime = sorted(date_subdirs, key=lambda item: item[1], reverse=True)[:MAX_DATE_SUBDIRS_INSPECTED]
+        seen = set()
+        for _, _, subdir in (*by_name, *by_mtime):
+            if subdir not in seen:
+                seen.add(subdir)
+                subdirs_to_visit.append(subdir)
+    for subdir in subdirs_to_visit:
+        sub_latest = _walk_latest_file_mtime(subdir, depth + 1)
+        if sub_latest is not None and (latest is None or sub_latest > latest):
+            latest = sub_latest
+    return latest
+
+
+def _expand_unit_path(raw_value):
+    return raw_value.replace("%h", str(Path.home()))
+
+
+def _read_optional_env_file(path):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    values = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        cleaned = value.strip().strip('"').strip("'")
+        if cleaned:
+            values[key.strip()] = cleaned
+    return values
+
+
+def read_server_unit_env(cat_output):
+    process_env = {}
+    for raw_line in cat_output.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+            continue
+        if stripped.startswith("EnvironmentFile="):
+            file_spec = stripped.partition("=")[2].strip().strip('"').strip("'")
+            optional_path = file_spec.lstrip("-")
+            if optional_path:
+                process_env.update(_read_optional_env_file(_expand_unit_path(optional_path)))
+            continue
+        if stripped.startswith("Environment="):
+            rhs = stripped.partition("=")[2].strip()
+            if not rhs:
+                process_env.clear()
+                continue
+            try:
+                tokens = shlex.split(rhs)
+            except ValueError:
+                tokens = rhs.split()
+            for token in tokens:
+                if "=" not in token:
+                    continue
+                key, _, value = token.partition("=")
+                process_env[key.strip()] = _expand_unit_path(value)
+    merged = {}
+    env_file = process_env.get("VALLY_ENV_FILE")
+    if env_file:
+        merged.update(_read_optional_env_file(env_file))
+    merged.update(process_env)
+    return merged
+
+
+def has_valid_backup(backup_file, backup_dir):
+    if backup_file:
+        path = Path(backup_file)
+        try:
+            return path.is_file() and path.stat().st_size > 0
+        except OSError:
+            return False
+    directory = Path(backup_dir)
+    if not directory.is_dir():
+        return False
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                if entry.is_file():
+                    try:
+                        if entry.stat().st_size > 0:
+                            return True
+                    except OSError:
+                        continue
+    except OSError:
+        return False
+    return False
+
+
+def check_stage_b(arguments, out=sys.stdout):
+    if not arguments.since:
+        raise CheckFailed("단계 B 판정에는 --since <YYYY-MM-DD>가 필요합니다")
+    try:
+        since_day = datetime.date.fromisoformat(arguments.since)
+    except ValueError:
+        raise CheckFailed("--since는 YYYY-MM-DD여야 합니다") from None
+    if arguments.today:
+        try:
+            today = datetime.date.fromisoformat(arguments.today)
+        except ValueError:
+            raise CheckFailed("--today는 YYYY-MM-DD여야 합니다") from None
+    else:
+        today = datetime.datetime.now(KST).date()
+    if arguments.days < 1:
+        raise CheckFailed("--days는 1 이상이어야 합니다")
+
+    serve_result = run_cmd(["tailscale", "serve", "status"], timeout=10)
+    if serve_result.returncode != 0:
+        raise CheckFailed("tailscale serve status 조회 실패")
+    serve_443_gone = not serve_has_operator_443(serve_result.stdout)
+
+    screener_active = systemctl_is_active("vally-screener.service")
+    etf_active = systemctl_is_active("vally-etf.service")
+
+    cat_result = run_cmd(["systemctl", "--user", "cat", "vally-server.service"], timeout=10)
+    if cat_result.returncode != 0:
+        raise CheckFailed("vally-server.service 설정 조회 실패")
+    server_env = read_server_unit_env(cat_result.stdout)
+    server_copy_mode = server_env.get("VALLY_SCREENER_MODE") == "copy"
+    server_etf_off = server_env.get("VALLY_ETF_COLLECT") == "off"
+
+    env = read_env_file(arguments.api_env)
+    unit_starts = {}
+    path_checks_ok = True
+    checked_paths = 0
+    for env_key, owner_unit, kind in STAGE_B_PATH_UNITS:
+        target = env.get(env_key)
+        if not target:
+            continue
+        checked_paths += 1
+        if owner_unit not in unit_starts:
+            unit_starts[owner_unit] = systemctl_unit_start_epoch(owner_unit)
+        owner_start = unit_starts[owner_unit]
+        latest_mtime = inspect_latest_mtime(target, kind)
+        if latest_mtime is None:
+            raise CheckFailed(f"경로의 최근 수정 시각을 판정할 수 없습니다({env_key})")
+        if owner_start is None or latest_mtime < owner_start:
+            path_checks_ok = False
+    if checked_paths == 0:
+        raise CheckFailed("api 설정에 정문 읽기 경로가 하나도 없어 쓰는 주체를 판정할 수 없습니다")
+
+    market = MarketCalendar(calendar_dir(arguments.calendar_dir))
+    elapsed_days = count_trading_days_since(since_day, today, market)
+    days_ok = elapsed_days >= arguments.days
+
+    backup_dir = arguments.backup_dir or str(Path(os.environ.get("VALLY_DATA_DIR") or (Path.home() / "vally-data")) / "backups")
+    backup_ok = has_valid_backup(arguments.backup_file, backup_dir)
+
+    all_ok = serve_443_gone and screener_active and etf_active and server_copy_mode and server_etf_off and path_checks_ok and days_ok and backup_ok
+
+    rows = [
+        ("단계", "B (운영자 서버 정지)"),
+        ("tailscale serve 443 -> 8080 없음", "충족" if serve_443_gone else "남아 있음"),
+        ("스크리너 수집 유닛 활성", "활성" if screener_active else "비활성"),
+        ("ETF 수집 유닛 활성", "활성" if etf_active else "비활성"),
+        ("운영자 서버 사본 모드·ETF 수집 끔", "충족" if (server_copy_mode and server_etf_off) else "미설정"),
+        ("정문 읽기 경로 수집기 갱신 확인", f"충족({checked_paths}개 경로)" if path_checks_ok else "미충족"),
+        ("단계 A 이후 경과 거래일", f"{elapsed_days}/{arguments.days}거래일"),
+        ("백업 파일 존재", "충족" if backup_ok else "없음"),
+        ("판정", "단계 B 진행 가능" if all_ok else "아직 아님"),
+    ]
+    print(format_table(rows), file=out)
+    return EXIT_READY if all_ok else EXIT_NOT_YET
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="operator-retire", description="운영자 리스너·서버 퇴역 전제를 읽기 전용으로 판정한다")
+    commands = top.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="단계 A 또는 B의 퇴역 전제를 판정한다")
+    check.add_argument("--stage", choices=("a", "b"), required=True)
+    check.add_argument("--repo-root", default=str(repo_root_default()))
+    check.add_argument("--operator-url", default=os.environ.get("VALLY_OPERATOR_URL", DEFAULT_OPERATOR_URL))
+    check.add_argument("--api-env", default=os.environ.get("TIKK_OPERATOR_RETIRE_API_ENV", DEFAULT_API_ENV))
+    check.add_argument("--attest", action="append", default=[])
+    check.add_argument("--since")
+    check.add_argument("--today")
+    check.add_argument("--days", type=int, default=5)
+    check.add_argument("--calendar-dir")
+    check.add_argument("--backup-dir")
+    check.add_argument("--backup-file")
+    return top
+
+
+def main(argv=None):
+    arguments = parser().parse_args(argv)
+    try:
+        if arguments.stage == "a":
+            return check_stage_a(arguments)
+        return check_stage_b(arguments)
+    except CheckFailed as failure:
+        print(f"operator-retire: {failure}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

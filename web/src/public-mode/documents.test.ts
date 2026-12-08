@@ -3,7 +3,8 @@ import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
-import { DocumentAdapter } from "./documents";
+import { opaqueAccountRef } from "../journal/opaqueAccount";
+import { DocumentAdapter, monthsInRange } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
 
@@ -394,6 +395,72 @@ describe("전략", () => {
     expect(api.stored.get("strategies/a")?.deleted).toBe(true);
     expect((await adapter.handle("/api/strategies/a", init("DELETE"))).status).toBe(204);
     expect((await adapter.handle("/api/strategies/zzz", init("DELETE"))).status).toBe(204);
+  });
+});
+
+describe("매매 복기 일지 문서", () => {
+  test("조회 기간의 월 문서만 읽어 EntryContexts 모양으로 변환하고 달 경계와 빈 문서를 처리한다", async () => {
+    const { api, adapter } = setup();
+    expect(adapter.handles("GET", "/api/trading/executions/context?from=2026-10-28&to=2026-11-05")).toBe(true);
+    expect(adapter.handles("POST", "/api/trading/executions/context")).toBe(false);
+    expect(monthsInRange("2026-10-28", "2026-11-05")).toEqual(["2026-10", "2026-11"]);
+    expect(monthsInRange("2026-12-30", "2027-01-03")).toEqual(["2026-12", "2027-01"]);
+
+    api.put("journal", "2026-09", {
+      revision: 1,
+      entries: [{ accountRef: "acc-a", day: "2026-09-25", orderNo: "ord-0", code: "005930", memo: "이전 달", tags: [] }],
+    });
+    api.put("journal", "2026-10", {
+      revision: 1,
+      entries: [
+        { accountRef: "acc-a", day: "2026-10-30", orderNo: "ord-1", code: "005930", memo: "월말 돌파", tags: ["돌파"] },
+        { accountRef: "acc-b", day: "2026-10-31", orderNo: "ord-2", code: "000660", memo: "다른 계좌", tags: [] },
+      ],
+    });
+    api.put("journal", "2026-11", {
+      revision: 1,
+      entries: [
+        { accountRef: "acc-a", day: "2026-11-02", orderNo: "ord-3", code: "005930", memo: "월초 눌림", tags: ["눌림"] },
+        { accountRef: "acc-a", day: "2026-11-20", orderNo: "ord-4", code: "005930", memo: "범위 밖", tags: [] },
+      ],
+    });
+
+    const res = await adapter.handle("/api/trading/executions/context?from=2026-10-28&to=2026-11-05&account=acc-a", init("GET"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { accountRef: string; from: string; to: string; pendingDays: number; items: { day: string; orderNo: string; code: string; daily: { state: string } }[] };
+    expect(body.accountRef).toBe("acc-a");
+    expect(body.from).toBe("2026-10-28");
+    expect(body.to).toBe("2026-11-05");
+    expect(body.pendingDays).toBe(0);
+    expect(body.items.map((item) => [item.day, item.orderNo, item.code, item.daily.state])).toEqual([
+      ["2026-10-30", "ord-1", "005930", "pending"],
+      ["2026-11-02", "ord-3", "005930", "pending"],
+    ]);
+    expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /v1/documents/journal/2026-10",
+      "GET /v1/documents/journal/2026-11",
+    ]);
+
+    const emptyRes = await adapter.handle("/api/trading/executions/context?from=2026-08-01&to=2026-08-10", init("GET"));
+    expect(emptyRes.status).toBe(200);
+    expect(await emptyRes.json()).toEqual({ accountRef: "", from: "2026-08-01", to: "2026-08-10", items: [], pendingDays: 0 });
+
+    const invalidRes = await adapter.handle("/api/trading/executions/context?from=2026-11-10&to=2026-11-01", init("GET"));
+    expect(invalidRes.status).toBe(400);
+    expect(await errorCode(invalidRes)).toBe("bad_request");
+
+    const hashed = await opaqueAccountRef("kiwoom:5000000100");
+    api.put("journal", "2026-12", {
+      revision: 1,
+      entries: [{ accountRef: hashed, day: "2026-12-03", orderNo: "ord-h1", code: "005930", memo: "해시 매칭", tags: [] }],
+    });
+    const hashedRes = await adapter.handle(
+      "/api/trading/executions/context?from=2026-12-01&to=2026-12-10&account=kiwoom%3A5000000100",
+      init("GET"),
+    );
+    expect(hashedRes.status).toBe(200);
+    const hashedBody = (await hashedRes.json()) as { items: { orderNo: string }[] };
+    expect(hashedBody.items.map((i) => i.orderNo)).toEqual(["ord-h1"]);
   });
 });
 
