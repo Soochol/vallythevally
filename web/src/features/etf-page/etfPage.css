@@ -171,13 +171,10 @@
 .etf-table-tools .etf-table-hint { margin-left: auto; }
 .etf-table-wrap { overflow-x: auto; }
 .etf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
-.etf-table th { padding: var(--size-5) var(--size-8); background: transparent; color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; text-align: left; white-space: nowrap; }
-.etf-sort-btn { display: inline-flex; align-items: center; gap: var(--size-4); min-height: var(--size-24); padding: 0; color: inherit; font-size: inherit; font-weight: inherit; text-align: inherit; }
-.etf-table .etf-num .etf-sort-btn { justify-content: flex-end; }
-.etf-sort-btn:hover, .etf-sort-btn[data-active="true"] { color: var(--text); }
-.etf-sort-arrow { color: var(--text-3); font-size: var(--fs-xs); }
-.etf-sort-btn[data-active="true"] .etf-sort-arrow { color: var(--accent); }
+.etf-table th { padding: var(--size-4) var(--size-8); text-align: left; }
+.etf-sort-btn { min-height: var(--size-24); }
 .etf-table td { padding: var(--size-5) var(--size-8); border-top: var(--size-1) solid var(--line); }
+.etf-table tbody tr:first-child td { border-top: 0; }
 .etf-table tbody tr { cursor: pointer; }
 .etf-table tbody tr.etf-empty-row { cursor: default; }
 .etf-table tbody tr.etf-empty-row:hover { background: transparent; }
@@ -272,7 +269,8 @@
 
 .etf-overlap-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--size-12); align-items: start; }
 .etf-matrix { width: 100%; border-collapse: separate; border-spacing: var(--size-4); font-size: var(--fs-s); table-layout: fixed; }
-.etf-matrix th { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.etf-matrix th { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.etf-matrix th[scope="row"] { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
 .etf-matrix-cell { width: 100%; padding: var(--size-10) var(--size-4); border-radius: var(--r-m); background: color-mix(in srgb, var(--accent) var(--heat), var(--etf-inset)); color: var(--text); font-variant-numeric: tabular-nums; }
 .etf-matrix-cell:disabled { background: transparent; color: var(--text-2); }
 .etf-matrix-cell[aria-pressed="true"] { box-shadow: 0 0 0 var(--size-2) var(--accent); }
@@ -380,9 +378,10 @@
 .etf-acc-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); margin-left: auto; }
 .etf-acc-head-right .etf-ma-legend { margin: 0; }
 .etf-acc-search { width: var(--size-140); }
-.etf-acc-scroll { --etf-acc-row-h: var(--size-32); --etf-acc-thead-h: var(--size-34); position: relative; max-height: calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)); overflow: auto; scroll-padding-top: var(--etf-acc-thead-h); scrollbar-width: thin; box-shadow: inset 0 calc(-1 * var(--size-1)) 0 var(--line-strong); }
+.etf-acc-scroll { --etf-acc-row-h: var(--size-32); --etf-acc-thead-h: var(--colhead-h-page); position: relative; max-height: calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)); overflow: auto; scroll-padding-top: var(--etf-acc-thead-h); scrollbar-width: thin; box-shadow: inset 0 calc(-1 * var(--size-1)) 0 var(--line-strong); }
 .etf-acc-scroll .etf-table { border-collapse: separate; border-spacing: 0; }
-.etf-acc-scroll .etf-table thead th { position: sticky; top: 0; z-index: 2; height: var(--etf-acc-thead-h); padding: 0 var(--size-6); background: var(--etf-card-bg); box-shadow: inset 0 calc(-1 * var(--size-1)) 0 var(--line-strong); }
+.etf-acc-scroll .ui-colhead[data-surface="page"] { --colhead-h: var(--etf-acc-thead-h); --colhead-bg: var(--etf-card-bg); }
+.etf-acc-scroll .etf-table thead th { position: sticky; top: 0; z-index: 2; padding: 0 var(--size-6); }
 .etf-acc-scroll .etf-table td { height: var(--etf-acc-row-h); padding: 0 var(--size-6); border-top: 0; box-shadow: inset 0 var(--size-1) 0 var(--line); white-space: nowrap; }
 .etf-acc-scroll .etf-table tbody tr[data-hovered="true"] { background: var(--hover); }
 .etf-acc-scroll .etf-table tbody tr[data-expanded="true"] td:first-child { box-shadow: inset 0 var(--size-1) 0 var(--line), inset var(--size-2) 0 0 var(--accent); }

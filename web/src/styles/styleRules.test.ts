@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -525,5 +525,33 @@ describe("모션 값 직접 쓰기 규칙", () => {
 
   it("지금 저장소의 엄격 목록 파일은 규칙을 지킨다", () => {
     expect(findMotionLiteralViolations(sources)).toEqual([]);
+  });
+});
+
+describe("열 머리 공용 모양 규칙", () => {
+  const css = (text: string, path = "/src/features/x/a.css"): SourceFile[] => [{ path, text }];
+
+  it("th·thead·*colhead*·*-th 선택자가 글자·색·바탕·높이를 직접 정하면 잡는다", () => {
+    const text = ".x-table th { font-size: var(--fs-s); } thead { background: var(--bg); } .x-colhead { height: 24px; } .inv-th, .x-name { font-weight: 600; } @media (width < 48rem) { .x th:first-child { color: var(--text); } }";
+    expect(findColumnHeadViolations(css(text)).map((violation) => violation.detail)).toEqual([
+      ".x-table th: font-size",
+      "thead: background",
+      ".x-colhead: height",
+      ".inv-th: font-weight",
+      ".x th:first-child: color",
+    ]);
+  });
+
+  it("--colhead-* 토큰, 배치 속성, 머리 안쪽 요소, 본문 칸은 통과한다", () => {
+    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s3); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
+    expect(findColumnHeadViolations(css(text))).toEqual([]);
+  });
+
+  it("features 밖 시트는 건너뛴다", () => {
+    expect(findColumnHeadViolations(css(".x th { color: var(--text); }", "/src/styles/a.css"))).toEqual([]);
+  });
+
+  it("지금 저장소의 features 시트는 규칙을 지킨다", () => {
+    expect(findColumnHeadViolations(sources)).toEqual([]);
   });
 });

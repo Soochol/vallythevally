@@ -39,6 +39,7 @@ import {
 } from "./whaleModel";
 import "./whale.css";
 import { linkUserText } from "../status/linkText";
+import { SortHead, TableHead } from "../ui/ColHead";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
@@ -579,75 +580,53 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                 {cols.showCount && <col style={{ width: `${cols.countWidth}px` }} />}
                 <col style={{ width: `${cols.pinWidth}px` }} />
               </colgroup>
-              <thead>
+              <TableHead>
                 <tr>
-                  <th
+                  <SortHead
                     data-sortable=""
-                    data-sort-active={effectiveSort === "latest" ? "" : undefined}
-                    aria-sort={effectiveSort === "latest" ? "descending" : "none"}
+                    direction={effectiveSort === "latest" ? "descending" : null}
+                    onSort={() => setSort("latest")}
+                    buttonProps={{ className: "wh-sort-btn", "data-testid": "whale-sort-latest" }}
                   >
-                    <button
-                      type="button"
-                      className="wh-sort-btn"
-                      onClick={() => setSort("latest")}
-                      data-testid="whale-sort-latest"
-                    >
-                      시각{effectiveSort === "latest" ? "▼" : ""}
-                    </button>
-                  </th>
+                    시각
+                  </SortHead>
                   <th>종목</th>
                   {cols.showPrice && <th className="wh-num">체결가</th>}
-                  <th
+                  <SortHead
                     className="wh-num"
+                    align="end"
                     data-sortable=""
-                    data-sort-active={effectiveSort === "total" ? "" : undefined}
-                    aria-sort={effectiveSort === "total" ? "descending" : "none"}
+                    direction={effectiveSort === "total" ? "descending" : null}
+                    onSort={() => setSort("total")}
+                    buttonProps={{ className: "wh-sort-btn", "data-testid": "whale-sort-total", title: "당일 총대금순 정렬" }}
                   >
-                    <button
-                      type="button"
-                      className="wh-sort-btn"
-                      onClick={() => setSort("total")}
-                      data-testid="whale-sort-total"
-                      title="당일 총대금순 정렬"
-                    >
-                      체결금액{effectiveSort === "total" ? "▼" : ""}
-                    </button>
-                  </th>
-                  <th
+                    체결금액
+                  </SortHead>
+                  <SortHead
                     className="wh-num"
+                    align="end"
                     data-sortable=""
-                    data-sort-active={effectiveSort === "net" ? "" : undefined}
-                    aria-sort={effectiveSort === "net" ? "descending" : "none"}
+                    direction={effectiveSort === "net" ? "descending" : null}
+                    onSort={() => setSort("net")}
+                    buttonProps={{ className: "wh-sort-btn", "data-testid": "whale-sort-net" }}
                   >
-                    <button
-                      type="button"
-                      className="wh-sort-btn"
-                      onClick={() => setSort("net")}
-                      data-testid="whale-sort-net"
-                    >
-                      당일 순매수{effectiveSort === "net" ? "▼" : ""}
-                    </button>
-                  </th>
+                    당일 순매수
+                  </SortHead>
                   {cols.showCount && (
-                    <th
+                    <SortHead
                       className="wh-center"
+                      align="center"
                       data-sortable=""
-                      data-sort-active={effectiveSort === "count" ? "" : undefined}
-                      aria-sort={effectiveSort === "count" ? "descending" : "none"}
+                      direction={effectiveSort === "count" ? "descending" : null}
+                      onSort={() => setSort("count")}
+                      buttonProps={{ className: "wh-sort-btn", "data-testid": "whale-sort-count" }}
                     >
-                      <button
-                        type="button"
-                        className="wh-sort-btn"
-                        onClick={() => setSort("count")}
-                        data-testid="whale-sort-count"
-                      >
-                        매/도{effectiveSort === "count" ? "▼" : ""}
-                      </button>
-                    </th>
+                      매/도
+                    </SortHead>
                   )}
                   <th className="wh-center" aria-label="종목 필터" />
                 </tr>
-              </thead>
+              </TableHead>
               <tbody>
                 {windowed.spacing.paddingTop > 0 && (
                   <tr className="wh-spacer-row" aria-hidden="true">

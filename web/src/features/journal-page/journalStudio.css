@@ -367,7 +367,6 @@
 .jrn-fills table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 .jrn-fills th, .jrn-fills td { padding: 5px 6px; text-align: right; white-space: nowrap; }
 .jrn-fills th:first-child, .jrn-fills td:first-child { text-align: left; }
-.jrn-fills th { color: var(--text-3); font-weight: 500; border-bottom: 1px solid var(--line-subtle); }
 .jrn-fills tbody tr:hover { background: var(--hover); }
 .jrn-fills tbody tr[data-fill-highlighted="true"] { background: var(--raised); }
 .jrn-fills td:first-child { font-weight: 500; }

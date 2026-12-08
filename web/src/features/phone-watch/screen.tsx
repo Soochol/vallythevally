@@ -42,6 +42,7 @@ import { PhoneWatchRowMenu, type PhoneWatchRowMenuState } from "./PhoneWatchRowM
 import { PhoneWatchTableView } from "./PhoneWatchTableView";
 import { PhoneWatchToolbar } from "./PhoneWatchToolbar";
 import "./phoneWatch.css";
+import { ColHead } from "../ui/ColHead";
 
 const NO_COLLAPSED: readonly string[] = [];
 
@@ -498,12 +499,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       ) : (
         <>
           {!editing && (
-            <div aria-hidden="true" className="phone-watch-colhead">
+            <ColHead data-surface="phone" aria-hidden="true" className="phone-watch-colhead">
               <span className="phone-watch-colhead-name">종목</span>
               <span className="phone-watch-colhead-spark">오늘</span>
               <span className="phone-watch-colhead-price">현재가 · 등락</span>
               <span className="phone-watch-colhead-consensus">합의</span>
-            </div>
+            </ColHead>
           )}
           <div
             ref={listScrollerRef}

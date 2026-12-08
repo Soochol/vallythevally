@@ -18,6 +18,7 @@ import {
   uniqueHoldings,
 } from "./etfModel";
 import type { OverlapUrlState, OverlapViewMode } from "./etfUrlState";
+import { TableHead } from "../ui/ColHead";
 
 export type { OverlapPair } from "./etfUrlState";
 
@@ -312,7 +313,7 @@ export function OverlapTab({
           </div>
           <div className="etf-table-wrap">
             <table className="etf-matrix" aria-label="겹침 행렬">
-              <thead>
+              <TableHead data-surface="page">
                 <tr>
                   <td />
                   {loaded.map((detail) => (
@@ -321,7 +322,7 @@ export function OverlapTab({
                     </th>
                   ))}
                 </tr>
-              </thead>
+              </TableHead>
               <tbody>
                 {loaded.map((rowFund, row) => (
                   <tr key={rowFund.fund.code}>

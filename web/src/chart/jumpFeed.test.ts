@@ -52,6 +52,21 @@ async function entered(h = harness(), symbol = "005930") {
   return h;
 }
 
+describe("바로가기 모드 과거 채우기", () => {
+  test("모드 중 채우기는 현재 날짜 원천으로 이어 받는다", async () => {
+    const h = await entered();
+    h.feed.fillOlder(900);
+    expect(h.jumps[1]!.q).toMatchObject({ date: "2026-11-09", before: 10, limit: 900 });
+    h.jumps[1]!.resolve(jump([bar(8), bar(9)], 8));
+    await h.flush();
+    expect(h.jumps[2]!.q).toMatchObject({ date: "2026-11-09", before: 8 });
+    h.jumps[2]!.resolve(jump([bar(7)], null));
+    await h.flush();
+    expect(h.events).toContain("prepend 3");
+    expect(h.normal).toHaveLength(1);
+  });
+});
+
 describe("바로가기 모드 진입", () => {
   test("첫 페이지 요청에 기준 날짜가 실리고, 도착하면 평소 구독이 닫힌다", async () => {
     const h = harness();

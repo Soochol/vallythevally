@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::Json;
-use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind, TimeOfDay};
+use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind};
 
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
 use super::samples::{Sample, SampleValue};
 use super::sector_taxonomy::filter_sectors_card;
-use super::session::{observation_day, phase_at};
+use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
@@ -23,14 +23,6 @@ use crate::shared_data::{DataKind, SharedData};
 use crate::symbols::Directory;
 
 const DEFAULT_PERIOD: MarketOverviewPeriod = MarketOverviewPeriod::Days20;
-const FUTURES_INTRADAY_START: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
-    Some(time) => time,
-    None => unreachable!(),
-};
-const FUTURES_INTRADAY_END: TimeOfDay = match TimeOfDay::hms(15, 45, 0) {
-    Some(time) => time,
-    None => unreachable!(),
-};
 
 pub struct CardEnv<'a> {
     pub source: &'a dyn OverviewSource,
@@ -508,7 +500,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
     for sample in samples {
         if let SampleValue::Futures { index, .. } = &sample.value {
             let time = KstTime::from_unix(sample.at).kst_time_of_day();
-            if *index != IndexFutures::Kospi200 || !(FUTURES_INTRADAY_START..=FUTURES_INTRADAY_END).contains(&time) {
+            if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time) {
                 continue;
             }
         }

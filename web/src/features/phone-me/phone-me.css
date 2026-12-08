@@ -596,12 +596,9 @@
   display: grid;
   grid-template-columns: var(--size-84) var(--size-64) minmax(0, 1fr) var(--size-60);
   align-items: center;
+  flex: none;
   gap: var(--size-6);
-  padding: var(--size-6) var(--size-14);
-  border-bottom: var(--size-1) solid var(--line-subtle);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--text-3);
+  padding: 0 var(--size-14);
 }
 
 .phone-me-fill-list {
