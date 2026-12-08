@@ -203,7 +203,7 @@ test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합�
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 창은 모두 --raised 배경으로 통일한다", async ({ page, scenario }) => {
+test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 창은 --raised, 메뉴는 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const resolvedRaised = () => page.evaluate(() => {
@@ -217,6 +217,14 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
 
   const raised = await resolvedRaised();
+  const overlay = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--overlay)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   const cs = rightPanel(page);
@@ -245,14 +253,14 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["창 더하기", "창 더하기"]] as const) {
+  for (const [buttonName, menuName, surface] of [[/^레이아웃:/, "레이아웃", raised], ["창 더하기", "창 더하기", overlay]] as const) {
     const trigger = typeof buttonName === "string"
       ? toolbar(page).getByRole("button", { name: buttonName, exact: true })
       : toolbar(page).getByRole("button", { name: buttonName });
     await trigger.click();
     const menu = page.getByRole("menu", { name: menuName, exact: true });
     await expect(menu).toBeVisible();
-    expect(await bg(menu)).toBe(raised);
+    expect(await bg(menu)).toBe(surface);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
   }

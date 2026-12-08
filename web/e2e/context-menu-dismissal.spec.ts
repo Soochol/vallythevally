@@ -13,13 +13,13 @@ async function tokenColor(page: Page, token: string): Promise<string> {
   }, token);
 }
 
-async function expectRaisedMenu(page: Page, menu: Locator): Promise<void> {
-  const raised = await tokenColor(page, "--raised");
+async function expectOverlayMenu(page: Page, menu: Locator): Promise<void> {
+  const overlay = await tokenColor(page, "--overlay");
   const styles = await menu.evaluate((el) => {
     const computed = getComputedStyle(el);
     return { backgroundColor: computed.backgroundColor, backdropFilter: computed.backdropFilter };
   });
-  expect(styles).toEqual({ backgroundColor: raised, backdropFilter: "none" });
+  expect(styles).toEqual({ backgroundColor: overlay, backdropFilter: "none" });
 }
 
 for (const outside of ["거래량 영역", "가격축"] as const) {
@@ -55,7 +55,7 @@ for (const outside of ["거래량 영역", "가격축"] as const) {
   });
 }
 
-test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트·글래스 테마 모두 불투명 --raised 배경을 쓰고 kbd는 --overlay로 구분된다", async ({ page, scenario }) => {
+test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트·글래스 테마 모두 불투명 --overlay 배경을 쓰고 kbd는 --raised로 구분된다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "default", name: "기본", symbols: ["005930"] }] });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -71,7 +71,7 @@ test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이�
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.2, { button: "right" });
     const chartMenu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
     await expect(chartMenu).toBeVisible();
-    await expectRaisedMenu(page, chartMenu);
+    await expectOverlayMenu(page, chartMenu);
     await page.keyboard.press("Escape");
     await expect(chartMenu).toBeHidden();
 
@@ -79,10 +79,10 @@ test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이�
     await lineGroupButton.click();
     const toolMenu = page.getByRole("menu", { name: "선 도구", exact: true });
     await expect(toolMenu).toBeVisible();
-    await expectRaisedMenu(page, toolMenu);
-    const overlay = await tokenColor(page, "--overlay");
+    await expectOverlayMenu(page, toolMenu);
+    const raised = await tokenColor(page, "--raised");
     const kbdBg = await toolMenu.locator("kbd").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-    if (style !== "glass") expect(kbdBg).toBe(overlay);
+    if (style !== "glass") expect(kbdBg).toBe(raised);
     await page.keyboard.press("Escape");
     await expect(toolMenu).toBeHidden();
   }
@@ -92,5 +92,5 @@ test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이�
   await watchRow.click({ button: "right" });
   const watchMenu = page.getByRole("menu", { name: /행 동작$/ });
   await expect(watchMenu).toBeVisible();
-  await expectRaisedMenu(page, watchMenu);
+  await expectOverlayMenu(page, watchMenu);
 });
