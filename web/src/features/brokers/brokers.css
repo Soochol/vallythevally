@@ -7,7 +7,7 @@
 .br-time { color:var(--text); font-weight:600; }
 .br-price { color:var(--text-2); }
 .br { --br-py:max(var(--size-1), calc(var(--win-gap) - var(--size-1))); --br-px:var(--win-gap); --br-gap:max(var(--size-1), calc(var(--win-gap) - var(--size-2))); --br-chip-h:var(--win-chip-h); --br-trk:var(--size-3); --br-nrow-h:var(--win-chip-h); --br-bar-min:calc(var(--row-h) + var(--size-12)); --br-card-min:calc(var(--row-h) * 3 + var(--size-12)); }
-.br-bar { --mw-head-h:max(var(--size-28), calc(var(--ctrl-xs) + var(--s2))); }
+.br-bar { --mw-head-h:max(var(--size-28), calc(var(--ctrl-xs) + var(--s1))); }
 .br-body { position:relative; display:block; flex:1; min-height:0; overflow:auto; }
 .br-cards { display:grid; grid-template-columns:repeat(var(--br-cols), minmax(0, 1fr)); grid-template-rows:repeat(var(--br-rows), minmax(min-content, 1fr)); gap:var(--size-1); height:100%; background:var(--line); border-bottom:var(--size-1) solid var(--line); }
 .br-cards[data-all] { grid-template-rows:none; grid-auto-rows:auto; height:auto; }
@@ -72,7 +72,7 @@
 .br-row-net[data-tone=down] i { background:var(--down); }
 .br-hr { height:var(--size-1); margin:var(--size-3) var(--win-pad-x); background:var(--line-strong); }
 .br-foot { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:var(--win-gap) var(--win-pad-x); height:max(var(--win-colhead-h), calc(var(--ctrl-xs) + var(--size-2))); padding:0 var(--win-pad-x); border-top:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-row-sub); white-space:nowrap; overflow:hidden; }
-.br-foot-swatches { display:none; align-items:center; gap:var(--s4); }
+.br-foot-swatches { display:none; align-items:center; gap:var(--s3); }
 .br-foot-rest-muted, .br-foot-top { display:none; }
 @container brokers (width >= 560px) {
   .br-foot-rest-muted, .br-foot-top { display:inline; }
@@ -127,7 +127,7 @@
 .br-tbl-tot-val[data-tone=up], .br-tbl-foot-net[data-tone=up] { color:var(--up); }
 .br-tbl-foot-net[data-tone=none] { color:var(--text-3); }
 .br-tr { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow-y:auto; overflow-x:hidden; background:var(--surface); }
-.br-tr-bar { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ctrl-gap-s) var(--ctrl-gap); min-height:max(var(--size-28), calc(var(--ctrl-xs) + var(--s2))); padding:var(--size-2) var(--win-pad-xs); border-bottom:var(--size-1) solid var(--line); background:var(--surface); }
+.br-tr-bar { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ctrl-gap-s) var(--ctrl-gap); min-height:max(var(--size-28), calc(var(--ctrl-xs) + var(--s1))); padding:var(--size-2) var(--win-pad-xs); border-bottom:var(--size-1) solid var(--line); background:var(--surface); }
 .br-tr-controls { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--ctrl-gap-s); min-width:0; }
 .br-tr-controls .ui-seg { min-height:var(--ctrl-xs); }
 .br-tr-controls .ui-seg .ui-seg-item { height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
@@ -166,7 +166,7 @@
 .br-tr-tip-title [data-tone=down] { color:var(--down); }
 .br-tr-tip-title [data-tone=up] { color:var(--up); }
 .br-tr-tip-arrow { color:var(--text-3); }
-.br-tr-tip-row { display:flex; align-items:center; justify-content:space-between; gap:var(--s3); margin-top:var(--size-2); color:var(--text-2); }
+.br-tr-tip-row { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); margin-top:var(--size-2); color:var(--text-2); }
 .br-tr-tip-row b { color:var(--text); font-weight:600; }
 .br-tr-tip-note { margin-top:var(--size-6); padding-top:var(--size-5); border-top:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-row-sub); }
 .br-tr-focus-strip { display:flex; flex:none; align-items:center; gap:var(--win-pad-xs); min-height:calc(var(--win-colhead-h) + var(--size-2)); padding:var(--size-2) var(--win-pad-xs); border-top:var(--size-1) solid color-mix(in srgb, var(--accent) 35%, transparent); background:var(--accent-soft); font-size:var(--fs-row-sub); overflow-x:auto; scrollbar-width:none; }

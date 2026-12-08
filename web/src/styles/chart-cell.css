@@ -238,8 +238,8 @@
 }
 @container (max-width: 320px) {
   .window-head {
-    gap: var(--s1);
-    padding: 0 var(--s2);
+    gap: var(--s0);
+    padding: 0 var(--s1);
   }
   .window-head .window-actions {
     gap: var(--size-2);

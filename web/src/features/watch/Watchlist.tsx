@@ -153,7 +153,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s3)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
+    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s2)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />

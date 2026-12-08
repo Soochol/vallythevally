@@ -269,19 +269,25 @@ describe("공통 치수 토큰", () => {
 
   it("모서리와 간격·조작부 높이가 규격과 일치한다", () => {
     expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["4px", "6px", "8px", "var(--r-s)"]);
-    expect(["--s1", "--s2", "--island-gap"].map(token)).toEqual(["2px", "4px", "6px"]);
-    expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l"].map(token)).toEqual(["22px", "26px", "30px", "36px"]);
+    expect(Array.from({ length: 7 }, (_, step) => token(`--s${step}`))).toEqual(["2px", "4px", "8px", "12px", "16px", "24px", "32px"]);
+    expect(token("--island-gap")).toBe("6px");
+    expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l", "--touch-min"].map(token)).toEqual(["var(--ctl-s)", "24px", "28px", "36px", "44px"]);
   });
 
-  it("4묶음 조작 밀도 토큰이 단조 증가·하한·보통 상한·폰 셸 가드를 만족한다", () => {
+  it("간격 단계와 값이 같은 --size-*는 그 단계의 별칭이다", () => {
+    expect([2, 4, 8, 12, 16, 24, 32].map((px) => token(`--size-${px}`))).toEqual(Array.from({ length: 7 }, (_, step) => `var(--s${step})`));
+  });
+
+  it("조작부 높이는 밀도와 무관하게 고정이고 목록 줄·여백만 4묶음으로 단조 증가한다", () => {
     const table = parseControlDensityTable(tokensCss, DENSITY_SCALE);
     const micro = table.get("micro")!;
     const ultra = table.get("ultra")!;
     const compact = table.get("compact")!;
     const normal = table.get("normal")!;
     expect([micro["--ctrl-row"], ultra["--ctrl-row"], compact["--ctrl-row"], normal["--ctrl-row"]]).toEqual([24, 28, 32, 38]);
-    expect([micro["--ctrl-m"], ultra["--ctrl-m"], compact["--ctrl-m"], normal["--ctrl-m"]]).toEqual([26, 28, 30, 34]);
-    expect([micro["--ctrl-l"], ultra["--ctrl-l"], compact["--ctrl-l"], normal["--ctrl-l"]]).toEqual([28, 32, 36, 40]);
+    for (const tier of [micro, ultra, compact, normal]) {
+      expect([tier["--ctrl-xs"], tier["--ctrl-s"], tier["--ctrl-m"], tier["--ctrl-l"]]).toEqual([24, 24, 28, 36]);
+    }
     expect([micro["--ctrl-pop-w-sm"], ultra["--ctrl-pop-w-sm"], compact["--ctrl-pop-w-sm"], normal["--ctrl-pop-w-sm"]]).toEqual([220, 220, 220, 260]);
     for (const capped of ["spacious", "relaxed", "max"] as const) {
       expect(table.get(capped), capped).toEqual(normal);
@@ -291,7 +297,7 @@ describe("공통 치수 토큰", () => {
       expect(ultra[name], name).toBeLessThanOrEqual(compact[name]);
       expect(compact[name], name).toBeLessThanOrEqual(normal[name]);
     }
-    expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--ctrl-xs:\s*24px[^}]*--ctrl-s:\s*26px[^}]*--ctrl-m:\s*30px[^}]*--ctrl-l:\s*36px[^}]*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
+    expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{\s*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
   });
 
   it("바탕·창 면·올린 면·뜨는 면 네 단과 선·글자색이 다크·화이트 새 값이다", () => {
