@@ -1,7 +1,7 @@
 .od { container:od / size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
 .od-gate { display:flex; align-items:center; gap:var(--win-pad-xs); padding:var(--win-pad-xs) var(--win-pad-x); border-bottom:var(--size-1) solid var(--line); background:var(--warning-soft); color:var(--text); font-size:var(--ctrl-fs-sub); }
 .od-gate span { flex:1; }
-.od-colhead.od-replay-banner { display:flex; align-items:center; gap:var(--win-gap); padding:0 var(--win-pad-xs); --mw-colhead-border:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft); color:var(--text); }
+.od-colhead.od-replay-banner { display:flex; align-items:center; gap:var(--win-gap); padding:0 var(--win-pad-xs); --mw-colhead-border:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft); color:var(--text); font-size:var(--fs-row-sub); font-weight:500; white-space:nowrap; }
 .od-replay-banner-icon { display:inline-flex; flex:none; color:var(--warning); }
 .od-replay-banner-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; text-align:left; }
 .od-replay-chip { flex:none; display:inline-flex; align-items:center; gap:var(--size-4); height:calc(var(--win-chip-h) + var(--size-2)); padding:0 var(--size-5); border:var(--size-1) solid color-mix(in srgb, var(--warning) 50%, transparent); border-radius:var(--r-pill); font-size:var(--fs-row-sub); font-weight:700; color:var(--warning); font-variant-numeric:tabular-nums; white-space:nowrap; }

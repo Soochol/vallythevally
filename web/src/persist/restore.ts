@@ -6,6 +6,7 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { ApiRequestError } from "../api/http";
 import { parseChartSettingsBundle } from "../chart/settings";
+import { withDefaultChartSettings } from "../layout/chartDefaults";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
@@ -18,7 +19,7 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../features/tape-matrix/tapeMatrixConfig";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, withDefaultChartSettings, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";

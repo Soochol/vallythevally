@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useRealtimeStore } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
 import { useOutageStore } from "./outageStore";
 import { OUTAGE_PAUSE_CAP_SECONDS } from "./upstreamOutage";
@@ -13,6 +14,7 @@ beforeEach(() => {
   vi.setSystemTime(T0 * 1000);
   useServerClock.setState({ serverTimeOrigin: null });
   useOutageStore.setState({ outage: null, recoveries: 0 });
+  useRealtimeStore.setState({ connection: { socket: "connecting" } });
 });
 
 afterEach(() => vi.useRealTimers());
@@ -24,6 +26,15 @@ test("시세 중단 표시가 떠 있는 동안에는 폴링 간격을 끄고, �
   expect(result.current).toBe(false);
   act(() => useOutageStore.getState().clearOutage());
   expect(result.current).toBe(5_000);
+});
+
+test("실시간이 살아 있으면 조회가 막혀도 주문·계좌 폴링을 멈추지 않는다", () => {
+  const { result } = renderHook(() => useOutagePausedInterval(5_000));
+  act(() => useRealtimeStore.setState({ connection: { socket: "open", status: { realtime: "live", since: T0, backfilling: false } } }));
+  act(() => useOutageStore.getState().reportOutage(T0, null, true));
+  expect(result.current).toBe(5_000);
+  act(() => useRealtimeStore.setState({ connection: { socket: "open", status: { realtime: "reconnecting", since: T0, backfilling: false } } }));
+  expect(result.current).toBe(false);
 });
 
 test("배너를 닫으면 폴링 정지도 풀린다", () => {

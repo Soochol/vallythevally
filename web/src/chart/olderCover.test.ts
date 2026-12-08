@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { LOAD_OLDER_MIN, MAX_HELD_BARS, olderCover, olderPageLimit } from "./olderCover";
+import { LOAD_OLDER_MIN, MAX_HELD_BARS, olderCover, olderPageLimit, type OlderCoverInput } from "./olderCover";
 
-const cover = (from: number, to: number, held = 500, hasOlder = true) => olderCover({ range: { from, to }, held, hasOlder });
+const scaleAt = (range: { from: number; to: number } | null, firstIndex = 0) =>
+  ({ getVisibleLogicalRange: () => range, timeToIndex: () => firstIndex }) as unknown as OlderCoverInput["scale"];
+
+const held = (count: number) => Array.from({ length: count }, (_, i) => ({ t: i + 1 }));
+
+const cover = (from: number, to: number, count = 500, hasOlder = true, firstIndex = 0) =>
+  olderCover({ scale: scaleAt({ from, to }, firstIndex), bars: held(count), hasOlder });
 
 describe("olderCover", () => {
   test("왼쪽 빈 봉에 한 화면 폭 여유를 더한다", () => {
@@ -30,7 +36,13 @@ describe("olderCover", () => {
 
   test("더 받을 봉이 없거나 범위를 모르면 0이다", () => {
     expect(cover(-100, 100, 500, false)).toBe(0);
-    expect(olderCover({ range: null, held: 500, hasOlder: true })).toBe(0);
+    expect(olderCover({ scale: scaleAt(null), bars: held(500), hasOlder: true })).toBe(0);
+    expect(cover(-100, 100, 0)).toBe(0);
+  });
+
+  test("비교선이 앞선 시각을 가지면 첫 봉의 자리를 원점으로 잰다", () => {
+    expect(cover(1000 - 1222, 1000 + 505, 500, true, 1000)).toBe(cover(-1222, 505));
+    expect(cover(1200, 1400, 500, true, 1000)).toBe(0);
   });
 });
 

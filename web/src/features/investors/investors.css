@@ -174,11 +174,14 @@
   display: grid;
   grid-template-columns: var(--inv-cols);
   min-width: var(--inv-min-w);
-  height: var(--inv-row-h, var(--size-24));
   align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-tr:where(:not(.inv-th)) {
+  height: var(--inv-row-h, var(--size-24));
   border-bottom: 1px solid var(--line-subtle);
   font-size: var(--fs-row);
-  font-variant-numeric: tabular-nums;
 }
 
 .inv-tr:not(.inv-th):hover {
@@ -211,10 +214,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  height: var(--colhead-h);
   padding-inline: 0;
-  border-bottom: 0;
-  font-size: var(--colhead-fs);
 }
 
 .inv-th > .inv-cell-day {

@@ -1,7 +1,7 @@
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutionDay } from "../api/generated/TradingExecutionDay";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import { ApiRequestError } from "../api/http";
+import type { ExecutionHistory, PastCoverage } from "../api/trading";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
 import {
@@ -17,14 +17,28 @@ import { opaqueAccountRef } from "./opaqueAccount";
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
+const WEEKDAYS_PER_VISIT = 20;
+
+export interface KnownCut {
+  readonly today: string;
+  readonly before: string;
+}
 
 export interface PublicHistoryDeps {
-  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<TradingExecutionHistory>;
+  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string]) => Promise<ExecutionHistory>;
   readonly cache: JournalHistoryStore;
   readonly accountId: () => string;
   readonly todayKst: () => string;
   readonly yieldLowPriority?: () => Promise<void>;
+  readonly knownCuts?: Map<string, KnownCut>;
 }
+
+interface HistoryPiece {
+  readonly covered: readonly [string, string];
+  readonly ask: readonly [string, string] | null;
+}
+
+const sessionCuts = new Map<string, KnownCut>();
 
 function kstToday(): string {
   return new Date(Date.now() + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -68,6 +82,37 @@ export function contiguousUncachedRanges(days: readonly string[], cached: Readon
   return ranges.reverse();
 }
 
+function isWeekday(day: string): boolean {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  return weekday !== 0 && weekday !== 6;
+}
+
+function weekdayCount([from, to]: readonly [string, string]): number {
+  return enumerateDays(from, to).filter(isWeekday).length;
+}
+
+const answersOneDayPerCall = (accountRef: string | null): boolean => !accountRef?.startsWith("kis:");
+
+function oneWeekdayPiecesNewestFirst([from, to]: readonly [string, string]): readonly HistoryPiece[] {
+  const pieces: HistoryPiece[] = [];
+  let end = to;
+  let weekday: string | null = null;
+  for (let day = to; day >= from; day = addDays(day, -1)) {
+    if (!isWeekday(day)) continue;
+    if (weekday !== null) {
+      pieces.push({ covered: [addDays(day, 1), end], ask: [weekday, weekday] });
+      end = day;
+    }
+    weekday = day;
+  }
+  pieces.push({ covered: [from, end], ask: weekday === null ? null : [weekday, weekday] });
+  return pieces;
+}
+
+function piecesNewestFirst(range: readonly [string, string], accountRef: string | null): readonly HistoryPiece[] {
+  return answersOneDayPerCall(accountRef) ? oneWeekdayPiecesNewestFirst(range) : [{ covered: range, ask: range }];
+}
+
 function lowPriorityPause(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 0);
@@ -92,6 +137,7 @@ function defaultDeps(): PublicHistoryDeps {
     accountId: currentSignedInAccountId,
     todayKst: kstToday,
     yieldLowPriority: lowPriorityPause,
+    knownCuts: sessionCuts,
   };
 }
 
@@ -117,7 +163,7 @@ export async function fetchPublicExecutionHistoryWith(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-): Promise<TradingExecutionHistory> {
+): Promise<ExecutionHistory> {
   const fallbackToday = deps.todayKst();
   const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(ALL_LOOKBACK_DAYS - 1));
   let effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
@@ -133,27 +179,23 @@ export async function fetchPublicExecutionHistoryWith(
       : new Map<string, readonly TradingExecution[]>();
 
   const merged = new Map<string, readonly TradingExecution[]>(cachedMap);
-  const pendingRanges: (readonly [string, string])[] = [...contiguousUncachedRanges(allDays, new Set(cachedMap.keys()))];
+  const pieces: HistoryPiece[] = contiguousUncachedRanges(allDays, new Set(cachedMap.keys())).flatMap((uncached) => piecesNewestFirst(uncached, accountRef));
 
   let resolvedAccountRef = accountRef ?? "";
   let resolvedToday = fallbackToday;
-  let clockSkewTailQueued = false;
 
-  for (let i = 0; i < pendingRanges.length; i += 1) {
+  const take = async ({ covered, ask }: HistoryPiece): Promise<PastCoverage> => {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
-    const subRange = pendingRanges[i]!;
-    const response = await deps.fetchFromRuntime(accountRef, subRange);
-    if (response.accountRef !== "") resolvedAccountRef = response.accountRef;
-    if (response.today !== "") resolvedToday = normalizeDay(response.today);
-    if (range === null && resolvedToday > effectiveTo) {
-      effectiveTo = resolvedToday;
-    }
+    const response = ask === null ? null : await deps.fetchFromRuntime(accountRef, ask);
+    if (response !== null && response.history.accountRef !== "") resolvedAccountRef = response.history.accountRef;
+    if (response !== null && response.history.today !== "") resolvedToday = normalizeDay(response.history.today);
+    if (range === null && resolvedToday > effectiveTo) effectiveTo = resolvedToday;
+    const past: PastCoverage = response?.past ?? { kind: "full" };
     const keyRef = resolvedAccountRef !== "" ? await opaqueAccountRef(resolvedAccountRef) : opaqueRef;
 
     const returnedDays = new Set<string>();
     const batchToCache: ConfirmedDayBatchEntry[] = [];
-    for (const entry of response.days) {
+    for (const entry of response?.history.days ?? []) {
       const day = normalizeDay(entry.day);
       returnedDays.add(day);
       merged.set(day, entry.executions);
@@ -162,9 +204,9 @@ export async function fetchPublicExecutionHistoryWith(
       }
     }
 
-    if (keyRef !== null && response.pendingDays === 0) {
-      for (const day of enumerateDays(subRange[0], subRange[1])) {
-        if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday)) {
+    if (keyRef !== null && (response === null || response.history.pendingDays === 0)) {
+      for (const day of enumerateDays(covered[0], covered[1])) {
+        if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday) && (past.kind === "full" || day >= past.before)) {
           merged.set(day, []);
           batchToCache.push({ day, executions: [] });
         }
@@ -174,13 +216,55 @@ export async function fetchPublicExecutionHistoryWith(
     if (keyRef !== null && batchToCache.length > 0) {
       await writeConfirmedBatch(deps.cache, accountId, keyRef, batchToCache, resolvedToday);
     }
+    return past;
+  };
+
+  let servedFloor: string | undefined;
+
+  const oldestServedAfter = async (refused: string): Promise<string> => {
+    const knownServed = [...cachedMap.keys(), servedFloor ?? resolvedToday].filter((day) => day > refused && isWeekday(day)).sort()[0] ?? resolvedToday;
+    const candidates = enumerateDays(addDays(refused, 1), addDays(knownServed, -1)).filter(isWeekday);
+    let low = 0;
+    let high = candidates.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const day = candidates[middle]!;
+      if ((await take({ covered: [day, day], ask: [day, day] })).kind === "cut") low = middle + 1;
+      else high = middle;
+    }
+    return candidates[low] ?? knownServed;
+  };
+
+  const knownCut = opaqueRef === null ? undefined : deps.knownCuts?.get(opaqueRef);
+  let cutBefore = knownCut?.today === fallbackToday ? knownCut.before : undefined;
+  let clockSkewTailQueued = false;
+  let askedWeekdays = 0;
+  let pendingDays = 0;
+
+  for (let i = 0; i < pieces.length; i += 1) {
+    const piece = pieces[i]!;
+    if (cutBefore !== undefined && (piece.ask ?? piece.covered)[1] < cutBefore) break;
+    const weekdays = weekdayCount(piece.covered);
+    if (opaqueRef !== null && askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
+      pendingDays = pieces.slice(i).reduce((total, rest) => total + weekdayCount(rest.covered), 0);
+      break;
+    }
+    askedWeekdays += weekdays;
+    if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
+    const past = await take(piece);
+    if (past.kind === "cut") {
+      cutBefore = piece.ask !== null && answersOneDayPerCall(accountRef) ? await oldestServedAfter(piece.ask[1]) : past.before;
+      if (opaqueRef !== null) deps.knownCuts?.set(opaqueRef, { today: fallbackToday, before: cutBefore });
+    } else if (piece.ask !== null && (servedFloor === undefined || piece.ask[0] < servedFloor)) {
+      servedFloor = piece.ask[0];
+    }
 
     if (!clockSkewTailQueued && resolvedToday > clampedTo && effectiveTo > clampedTo) {
       const tailStart = addDays(clampedTo, 1);
       const tailEnd = resolvedToday < effectiveTo ? resolvedToday : effectiveTo;
       if (tailStart <= tailEnd) {
         clockSkewTailQueued = true;
-        pendingRanges.push([tailStart, tailEnd]);
+        pieces.splice(i + 1, 0, ...piecesNewestFirst([tailStart, tailEnd], accountRef));
       }
     }
   }
@@ -190,13 +274,11 @@ export async function fetchPublicExecutionHistoryWith(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([day, executions]) => ({ day, executions: [...executions] }));
 
+  const missingBefore = cutBefore !== undefined && allDays.some((day) => day < cutBefore! && isWeekday(day) && !merged.has(day));
+
   return {
-    accountRef: resolvedAccountRef,
-    today: resolvedToday,
-    from: effectiveFrom,
-    to: effectiveTo,
-    days,
-    pendingDays: 0,
+    history: { accountRef: resolvedAccountRef, today: resolvedToday, from: effectiveFrom, to: effectiveTo, days, pendingDays },
+    past: missingBefore ? { kind: "cut", before: cutBefore! } : { kind: "full" },
   };
 }
 
@@ -204,6 +286,6 @@ export function fetchPublicExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-): Promise<TradingExecutionHistory> {
+): Promise<ExecutionHistory> {
   return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal);
 }

@@ -130,7 +130,8 @@ function MeJournalLocalSection({
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
   const historyEnabled = active && accountReady;
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
-  const { data: historyData, dataUpdatedAt: historyUpdatedAt, isPending, isError, isFetching, refetch } = historyQuery;
+  const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isPending, isError, isFetching, refetch } = historyQuery;
+  const historyData = historyResult?.history;
 
   const [accumulated, setAccumulated] = useState<{
     readonly accountKey: string;

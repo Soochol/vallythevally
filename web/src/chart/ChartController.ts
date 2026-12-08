@@ -66,6 +66,7 @@ import { cutFinancialsPage } from "./indicators/financialFamily";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
 import { olderCover } from "./olderCover";
+import { OlderFillSchedule } from "./olderFillSchedule";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
 import { type IndicatorCommand, IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
@@ -83,7 +84,6 @@ import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { InitialRange, RIGHT_OFFSET } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 
-const OLDER_LOADING_DELAY_MS = 250;
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
 const MAX_JUMP_PRESERVE_PAGES = 12;
@@ -306,8 +306,15 @@ export class ChartController {
   private extendingJump = false;
   private pendingKeep: PeriodKeepAnchor | null = null;
   private settlingKeep = false;
-  private olderCoverFrame: number | null = null;
-  private olderLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly olderFill = new OlderFillSchedule(
+    () => {
+      this.updateHistoryEnd();
+      this.ensureOlderCover();
+    },
+    () => {
+      if (this.feed.filling) this.patchReady({ olderLoading: true });
+    },
+  );
   private userMove: { readonly from: number } | null = null;
   private soughtPast = false;
   private pendingEnd: UnixSeconds | null = null;
@@ -519,7 +526,7 @@ export class ChartController {
         prepended: (h, added, more) => this.onPrepended(h, added, more),
         failed: (e) => this.onFailed(e),
         olderFailed: (e) => {
-          this.clearOlderLoadingTimer();
+          this.olderFill.cancelLoading();
           if (this.settlingKeep || this.enteringJump !== null) return;
           if (this.ready === null) {
             if (this.extendingJump && this.bars.length > 0) return;
@@ -528,7 +535,10 @@ export class ChartController {
             this.patchReady({ olderError: e, olderLoading: false });
           }
         },
-        olderLoading: () => this.showOlderLoadingLater(),
+        olderLoading: () => {
+          this.patchReady({ olderError: null });
+          if (!this.ready?.olderLoading) this.olderFill.showLoadingLater();
+        },
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
         subError: (code) => this.legend.setNotice(code === null ? null : SUB_ERROR_TEXT[code]),
@@ -1099,8 +1109,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
-    this.clearOlderLoadingTimer();
-    if (this.olderCoverFrame !== null) cancelAnimationFrame(this.olderCoverFrame);
+    this.olderFill.dispose();
     this.returningToLive = false;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     this.rawFinancials = null;
@@ -1528,7 +1537,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     const latest = bars[bars.length - 1];
     if (latest) {
-      this.ready = {
+      this.publishReady({
         kind: "ready",
         latest,
         prev: bars[bars.length - 2] ?? null,
@@ -1536,10 +1545,8 @@ export class ChartController {
         olderError: this.ready?.olderError ?? null,
         olderLoading: this.ready?.olderLoading ?? false,
         historyEnd: null,
-      };
-      this.onStatus(this.ready);
+      });
       this.updateHistoryEnd();
-      this.requestOlderCover();
     } else if (h.nextBefore !== null) {
       this.ready = null;
       this.onStatus({ kind: "loading" });
@@ -2482,7 +2489,7 @@ export class ChartController {
   private commitReady(isJumpMode: boolean): void {
     const latest = this.bars[this.bars.length - 1];
     if (!latest || !this.history) return;
-    this.ready = {
+    this.publishReady({
       kind: "ready",
       latest,
       prev: this.bars[this.bars.length - 2] ?? null,
@@ -2490,13 +2497,17 @@ export class ChartController {
       olderError: null,
       olderLoading: false,
       historyEnd: null,
-    };
-    this.onStatus(this.ready);
+    });
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateHistoryEnd();
     this.notifyViewport();
-    this.requestOlderCover();
+  }
+
+  private publishReady(ready: ReadyStatus): void {
+    this.ready = ready;
+    this.onStatus(ready);
+    this.olderFill.coverNextFrame();
   }
 
   private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
@@ -2609,12 +2620,10 @@ export class ChartController {
         this.renderBadge();
         void this.extendJumpToInterval(this.jumpInterval, this.jumpToken);
       } else {
-        this.ready = { kind: "ready", latest, prev: bars[bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null };
-        this.onStatus(this.ready);
+        this.publishReady({ kind: "ready", latest, prev: bars[bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null });
         if (end) this.fitEndingAt(bars[end.index]!.t);
         else this.fitInitialRange();
         if (this.feed.activeDate !== null) this.renderBadge();
-        this.requestOlderCover();
       }
     } else if (this.regularFilterActive() && h.nextBefore !== null) {
       this.pendingKeep = pendingKeep;
@@ -2802,6 +2811,7 @@ export class ChartController {
 
   private onPrepended(raw: History, added: number, more = false): void {
     this.rawHistory = raw;
+    if (added > 0) this.olderFill.coverNextFrame();
     if (this.tickReplay !== null) {
       if (!more) this.hideOlderLoading();
       if (added === 0) {
@@ -2811,7 +2821,6 @@ export class ChartController {
       this.tickReplay = { ...this.tickReplay, priorBars: displayBars(raw) };
       this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
       this.compare.coverFrom(this.leftT());
-      this.requestOlderCover();
       return;
     }
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
@@ -2849,7 +2858,7 @@ export class ChartController {
           void this.settleKeep(pendingKeep, this.jumpToken);
           return;
         }
-        this.ready = {
+        this.publishReady({
           kind: "ready",
           latest,
           prev: bars[bars.length - 2] ?? null,
@@ -2857,8 +2866,7 @@ export class ChartController {
           olderError: null,
           olderLoading: false,
           historyEnd: null,
-        };
-        this.onStatus(this.ready);
+        });
         if (this.feed.activeDate !== null && this.jumpInterval) {
           const end = lastBarBefore(bars, this.jumpInterval);
           if (end) this.fitEndingAt(bars[end.index]!.t);
@@ -2866,7 +2874,6 @@ export class ChartController {
         this.compare.coverFrom(this.leftT());
         this.renderLegend();
         this.updateHistoryEnd();
-        this.requestOlderCover();
       } else if (added > 0 && h.nextBefore !== null) {
         this.feed.needOlder();
       } else if (pendingKeep !== null) {
@@ -2878,11 +2885,7 @@ export class ChartController {
     }
     if (!more) this.hideOlderLoading();
     if (added === 0) return this.updateHistoryEnd();
-    if (bars.length === prevLen) {
-      this.updateHistoryEnd();
-      this.requestOlderCover();
-      return;
-    }
+    if (bars.length === prevLen) return this.updateHistoryEnd();
     this.preserveTime(() => {
       this.setBars(bars);
       this.indicators.prepend(h);
@@ -2892,17 +2895,6 @@ export class ChartController {
     this.renderLegend();
     this.updateHistoryEnd();
     this.notifyViewport();
-    this.requestOlderCover();
-  }
-
-  private requestOlderCover(): void {
-    if (this.olderCoverFrame !== null || this.disposed) return;
-    this.olderCoverFrame = requestAnimationFrame(() => {
-      this.olderCoverFrame = null;
-      if (this.disposed) return;
-      this.updateHistoryEnd();
-      this.ensureOlderCover();
-    });
   }
 
   private ensureOlderCover(): void {
@@ -2910,35 +2902,16 @@ export class ChartController {
     if (this.enteringJump !== null || this.extendingJump || this.settlingKeep) return;
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
     if (this.tickReplay !== null && !this.tickReplayCanLoadPrior()) return;
-    const scale = this.chart.timeScale();
-    const range = scale.getVisibleLogicalRange();
-    const first = this.bars[0];
-    if (!range || !first) return;
-    const origin = scale.timeToIndex(toChartTime(first.t), false) ?? 0;
     const nextBefore = this.history?.nextBefore;
     this.feed.fillOlder(olderCover({
-      range: { from: range.from - origin, to: range.to - origin },
-      held: this.bars.length,
+      scale: this.chart.timeScale(),
+      bars: this.bars,
       hasOlder: nextBefore !== null && nextBefore !== undefined,
     }));
   }
 
-  private showOlderLoadingLater(): void {
-    this.patchReady({ olderError: null });
-    if (this.olderLoadingTimer !== null || this.ready?.olderLoading) return;
-    this.olderLoadingTimer = setTimeout(() => {
-      this.olderLoadingTimer = null;
-      if (this.feed.filling) this.patchReady({ olderLoading: true });
-    }, OLDER_LOADING_DELAY_MS);
-  }
-
-  private clearOlderLoadingTimer(): void {
-    if (this.olderLoadingTimer !== null) clearTimeout(this.olderLoadingTimer);
-    this.olderLoadingTimer = null;
-  }
-
   private hideOlderLoading(): void {
-    this.clearOlderLoadingTimer();
+    this.olderFill.cancelLoading();
     this.patchReady({ olderLoading: false });
   }
 

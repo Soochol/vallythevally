@@ -19,7 +19,6 @@ import { DEFAULT_LAYOUT_ID } from "../../harness";
 import { openSystemSettings } from "../../system-menu";
 import { serveBacktest } from "../backtest-data";
 import type { FakeFeedHub } from "../feed-hub";
-import { FakeGateway } from "../gateway";
 import { HEATMAP_NAMES, HEATMAP_TABLE, heatmapQuote, QUOTED_AT, type HeatmapTable } from "../heatmap-data";
 import type { Scenario } from "../scenario";
 import { highResult, readyStatus, screenerScenario } from "../screener";
@@ -194,36 +193,6 @@ export function setupOperatorJournalRoutes(scenario: Scenario, day: JournalSampl
   scenario.on((url) => url.pathname === "/api/symbols/005930/micro-events", () => ({
     body: { symbol: "005930", date: day.pastDayCompact, source: "collected", events: [] },
   }));
-}
-
-export async function startOperatorJournalGateway(fillDays: readonly FillDay[]): Promise<FakeGateway> {
-  const gateway = await FakeGateway.start();
-  gateway.accountTarget = { broker: "kiwoom", brokerAccount: "5000000100" };
-  gateway.accountLabel = "주계좌";
-  gateway.fillDays = fillDays;
-  return gateway;
-}
-
-export async function routeOperatorJournalApi(context: BrowserContext, gateway: FakeGateway): Promise<void> {
-  await gateway.routeApi(context);
-  await context.route(/\/v1\/session$/, (route) => {
-    if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        account: "acct-op",
-        provider: PUBLIC_BASE_SESSION.provider,
-        createdAt: PUBLIC_BASE_SESSION.createdAt,
-        deviceKeyBound: gateway.deviceKeyBound,
-        catalogEditor: true,
-        roles: ["operator", "catalog_editor"],
-      }),
-    });
-  });
-  await context.routeWebSocket((url) => url.href.startsWith(gateway.url), (ws) => {
-    ws.connectToServer();
-  });
 }
 
 const INITIAL_OPERATOR_THEMES: HeatmapThemes = {

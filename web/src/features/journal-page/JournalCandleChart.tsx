@@ -297,8 +297,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const chart = chartRef.current;
     if (!chart || reachingEntryRef.current || !hostRef.current?.clientWidth) return;
     feedRef.current?.fillOlder(olderCover({
-      range: chart.timeScale().getVisibleLogicalRange(),
-      held: barsRef.current.length,
+      scale: chart.timeScale(),
+      bars: barsRef.current,
       hasOlder: hasOlderRef.current,
     }));
   };

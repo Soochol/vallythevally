@@ -6,6 +6,7 @@ import type { LinkView } from "../../gateway/client";
 import { GatewayRefused } from "../../gateway/orders";
 import * as gatewayStart from "../../gateway/start";
 import { useServerModeStore } from "../../public-mode/serverMode";
+import type { PastCoverage } from "../../api/trading";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -97,12 +98,8 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
       throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
     }
     return {
-      accountRef: "kiwoom:5000000100",
-      today: "2026-11-09",
-      from: range?.[0] ?? "2026-11-09",
-      to: range?.[1] ?? "2026-11-09",
-      days: [],
-      pendingDays: 0,
+      history: { accountRef: "kiwoom:5000000100", today: "2026-11-09", from: range?.[0] ?? "2026-11-09", to: range?.[1] ?? "2026-11-09", days: [], pendingDays: 0 },
+      past: { kind: "full" } as const,
     };
   });
   const status: OrdersStatus = {
@@ -323,7 +320,7 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
   const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => {
     ranges.push(range);
     if (range !== null && range[1] < "2026-01-01") throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
-    return { accountRef: "kiwoom:5000000100", today: "2026-12-04", from: "2026-12-04", to: "2026-12-04", days: [], pendingDays: 0 };
+    return { history: { accountRef: "kiwoom:5000000100", today: "2026-12-04", from: "2026-12-04", to: "2026-12-04", days: [], pendingDays: 0 }, past: { kind: "full" } as const };
   });
   const status: OrdersStatus = { state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }] };
   const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
@@ -341,6 +338,52 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
     await waitFor(() => expect(screen.queryByTestId("journal-today-only")).toBeNull());
     expect(useJournalStore.getState().period.type).toBe("day");
     view.client.clear();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않고 경계를 알리고 모두 받으면 안내가 없다", async () => {
+  useServerModeStore.setState({ kind: "local" });
+  useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kis:12345678-01" });
+  let past: PastCoverage = { kind: "cut", before: "2999-01-01" };
+  const executionHistory = vi.fn(async (_account: string | null, [from, to]: readonly [string, string]) => ({
+    history: { accountRef: "kis:12345678-01", today: todayKstIso(), from, to, days: [], pendingDays: 0 },
+    past,
+  }));
+  const status: OrdersStatus = {
+    state: "on",
+    accountRef: "kis:12345678-01",
+    accountTail: "01",
+    message: "",
+    accounts: [
+      { keyId: "k1", broker: "kis", alias: "주계좌", market: false, state: "on", accountRef: "kis:12345678-01", accountTail: "01" },
+      { keyId: "k2", broker: "kiwoom", alias: "둘째 계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" },
+    ],
+  };
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: { watchLink: () => () => {} },
+    orders: { status: async () => status, executionHistory },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  stubFetch(() => ({ body: {} }));
+  try {
+    const blocked = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const notice = await screen.findByTestId("journal-past-unavailable");
+    expect(notice.textContent).toContain("2999.01.01보다 앞선 체결은 받을 수 없습니다");
+    expect(screen.queryByTestId("journal-sync-status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    blocked.unmount();
+    blocked.client.clear();
+
+    past = { kind: "full" };
+    useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kiwoom:5000000100" });
+    executionHistory.mockClear();
+    const served = renderWithProviders(<JournalPage />, { route: "/journal" });
+    await screen.findByTestId("journal-summary-band");
+    await waitFor(() => expect(executionHistory).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+    expect(screen.queryByTestId("journal-past-unavailable")).toBeNull();
+    served.client.clear();
   } finally {
     spy.mockRestore();
   }
