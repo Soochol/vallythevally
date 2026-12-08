@@ -4,7 +4,7 @@ import { resolveNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
-import { linkStateText, systemButtonSentence } from "../system-settings/kiwoomKeys";
+import { systemButtonSentence } from "../system-settings/kiwoomKeys";
 import { shortcutMenu, type SystemMenuId } from "../system-settings/menus";
 import { avatarMark, type AvatarMark } from "./avatarMark";
 import { linkUserText } from "../status/linkText";
@@ -12,6 +12,12 @@ import { linkUserText } from "../status/linkText";
 export type KeyStorage = "browser_vault" | "keychain";
 export type KeyAction = "start_wizard" | "fix" | null;
 export type AccountMenuItemId = "account" | "kiwoom" | "general";
+
+export interface QuoteLink {
+  state: KiwoomLinkStatus["state"];
+  tone: ConnectionTone;
+  detail: string;
+}
 
 export interface AccountMenuItem {
   id: AccountMenuItemId;
@@ -37,6 +43,7 @@ export interface AccountMenuView {
 export interface AccountMenuInput {
   status: AccountStatus | null;
   link: KiwoomLinkStatus | null;
+  publicLink?: QuoteLink | null;
   publicMode: boolean;
   displayName: string | null;
   nickname?: string | null;
@@ -52,27 +59,32 @@ const ITEMS: Record<AccountMenuItemId, AccountMenuItem> = {
 const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null, publicMode: boolean): readonly AccountMenuItem[] =>
   items.map((item) => (item.menu === shortcutMenu(publicMode) ? { ...item, hint: settingsKey } : item));
 
-function keyAction(link: KiwoomLinkStatus | null, tone: ConnectionTone): KeyAction {
-  if (link?.state === "noKey") return "start_wizard";
-  return tone === "red" ? "fix" : null;
+function serverQuoteLink(link: KiwoomLinkStatus): QuoteLink {
+  const detail = link.state === "failed" ? linkUserText(link) ?? systemButtonSentence(link) : systemButtonSentence(link);
+  return { state: link.state, tone: linkDotTone(link), detail };
 }
 
-function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMenuView["key"] {
-  const tone = linkDotTone(link);
+function keyAction(quote: QuoteLink | null): KeyAction {
+  if (quote?.state === "noKey") return "start_wizard";
+  return quote?.tone === "red" ? "fix" : null;
+}
+
+function keyCard(quote: QuoteLink | null, publicMode: boolean): AccountMenuView["key"] {
   const storage: KeyStorage = publicMode ? "browser_vault" : "keychain";
-  const title = link === null ? "시세 연결 확인 중" : `시세 연결 ${linkStateText(link)}`;
-  const detail = link?.state === "failed" ? linkUserText(link) ?? systemButtonSentence(link) : systemButtonSentence(link);
-  return { tone, title, detail, storage, action: keyAction(link, tone) };
+  const title = quote === null ? "시세 연결 확인 중" : systemButtonSentence(quote);
+  const detail = quote?.detail ?? systemButtonSentence(null);
+  return { tone: quote?.tone ?? "gray", title, detail, storage, action: keyAction(quote) };
 }
 
-export function accountMenuView({ status, link, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
+export function accountMenuView({ status, link, publicLink = null, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
   if (status?.state === "signed_out") return null;
   const displayName = resolveNickname(chosenName, nickname);
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
-  const tone = linkDotTone(link);
+  const quote = publicLink ?? (link === null ? null : serverQuoteLink(link));
+  const tone = quote?.tone;
   const dot = tone === "amber" || tone === "red" ? tone : null;
-  const sentence = dot === null ? "" : ` · ${systemButtonSentence(link)}`;
-  const key = keyCard(link, publicMode);
+  const sentence = dot === null ? "" : ` · ${systemButtonSentence(quote)}`;
+  const key = keyCard(quote, publicMode);
   const settingsItems = withSettingsKey([ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode);
   if (status === null) {
     return {
