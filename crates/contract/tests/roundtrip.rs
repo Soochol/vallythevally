@@ -867,6 +867,7 @@ fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allow
     assert!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(3, 70_000) }).is_ok());
     assert_eq!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(4, 70_000) }), Err(AccumulateSkip::OutOfRange));
     assert_eq!(rule.run_key("20261118").unwrap().as_str(), "acc-rule-0001-20261118");
+    assert_eq!(accumulate_rule(&"a".repeat(40)).run_key("20261118").unwrap().as_str().len(), 53);
 }
 
 #[test]

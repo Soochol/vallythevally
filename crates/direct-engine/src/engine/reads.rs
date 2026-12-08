@@ -4,7 +4,7 @@ use broker_core::account::kst_day_text;
 use broker_core::judge::judge as judge_placed;
 use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::{ProbeDecision, apply_verdict};
-use broker_core::seats::{BlockReason, KeyId, PoolStatus};
+use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::SymbolCode;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderPrice};
@@ -19,7 +19,7 @@ use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query,
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{Category, CodeKey, judge};
+use kiwoom_core::error::{Category, judge};
 use kiwoom_core::order::{amend_request, cancel_request};
 use serde::de::DeserializeOwned;
 
@@ -28,6 +28,7 @@ use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
 use super::key::{AccountPhase, KeyPhase};
+use super::lifecycle::Rejection;
 use super::orders::{Outbound, OutboundApi};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -106,10 +107,10 @@ impl Read {
 impl Engine {
     pub(super) fn query_account(&mut self, now_ms: i64, request: u64, target: BrokerAccountRef, query: AccountQuery, out: &mut Vec<Output>) {
         let mut refuse = |code: GatewayErrorCode| out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) }));
-        if target.broker == Broker::Kis && !self.capabilities.kis {
+        if !self.states.supports(target.broker) {
             return refuse(GatewayErrorCode::UnknownBrokerAccount);
         }
-        if target.broker == Broker::Kiwoom && self.pool.status() != PoolStatus::Running {
+        if self.states.awaits_ip_registration(target.broker) {
             return refuse(GatewayErrorCode::AuthBlocked);
         }
         let Some(owner) = self.owner_for(&target) else {
@@ -211,23 +212,10 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        Category::AuthBlocked => {
-                            if !read.revoked {
-                                if failure.detail() == Some(CodeKey::Rest(8050)) {
-                                    self.reject_ip(now_ms, read.key, out);
-                                } else {
-                                    self.block(now_ms, read.key, BlockReason::TokenRejected, out);
-                                }
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
-                        }
-                        Category::TokenInvalid => {
-                            if !read.revoked {
-                                self.block(now_ms, read.key, BlockReason::TokenLost, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
-                        }
-                        category => self.read_failed(now_ms, read, kiwoom_code(category), out),
+                        category => match Rejection::kiwoom_call(&failure) {
+                            Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
+                            None => self.read_failed(now_ms, read, kiwoom_code(category), out),
+                        },
                     },
                 }
             }
@@ -260,23 +248,21 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        KisCategory::AuthBlocked => {
-                            if !read.revoked {
-                                self.block(now_ms, read.key, BlockReason::TokenRejected, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
-                        }
-                        KisCategory::TokenInvalid => {
-                            if !read.revoked {
-                                self.block(now_ms, read.key, BlockReason::TokenLost, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
-                        }
-                        category => self.read_failed(now_ms, read, kis_code(category), out),
+                        category => match Rejection::kis_call(category) {
+                            Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
+                            None => self.read_failed(now_ms, read, kis_code(category), out),
+                        },
                     },
                 }
             }
         }
+    }
+
+    fn read_rejected(&mut self, now_ms: i64, read: Read, rejection: Rejection, out: &mut Vec<Output>) {
+        if !read.revoked {
+            self.reject(now_ms, read.key, rejection, out);
+        }
+        self.read_failed(now_ms, read, rejection.error_code(), out);
     }
 
     fn set_account_phase(&mut self, id: KeyId, next: AccountPhase) {

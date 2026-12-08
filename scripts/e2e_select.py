@@ -16,6 +16,9 @@ CORE_E2E_SPECS = (
 
 MEASURE_ONLY_SPECS = ("e2e/direct-measure.spec.ts",)
 
+BROKER_ARGS_PATH = "web/e2e/fixtures/broker-args.ts"
+BROKER_PROJECT_SPEC_PREFIXES = ("desktop-kis", "direct-", "order-lock", "portfolio", "sunset", "vault-engine", "vault-restore-broker")
+
 MAX_QUICK_AFFECTED = 10
 BROAD_IMPORT_THRESHOLD = 20
 
@@ -248,8 +251,6 @@ def domain_prefixes_for(path):
             return ("restore", "boot-states", "setup-wizard")
     if len(parts) >= 2 and parts[0] == "crates":
         return CRATE_SPEC_PREFIXES.get(parts[1], ())
-    if parts == ("web", "e2e", "fixtures", "broker-args.ts"):
-        return ("direct-", "order-lock", "portfolio", "sunset", "vault-engine", "vault-restore-broker")
     return ()
 
 
@@ -283,6 +284,12 @@ def select_quick_e2e_specs(root, base="origin/main", changed=None):
             if rel in spec_set and rel not in seen_direct:
                 seen_direct.add(rel)
                 direct_specs.append(rel)
+            continue
+        if path == BROKER_ARGS_PATH:
+            for spec in matching_specs_by_prefix(specs, BROKER_PROJECT_SPEC_PREFIXES):
+                if spec not in seen_direct:
+                    seen_direct.add(spec)
+                    direct_specs.append(spec)
             continue
         direct_users = sorted(importers.get(path, ()))
         if len(direct_users) > BROAD_IMPORT_THRESHOLD:

@@ -1,3 +1,4 @@
+import type { PersistedAccumulateState } from "../accumulate-engine/persistedState";
 import { buffer, concat, utf8 } from "./bytes";
 import { takesKeyField } from "./brokerKeys";
 import type { VaultBroker } from "./protocol";
@@ -128,7 +129,7 @@ export class VaultStore {
     return this.load<unknown | null>("accumulateState", null);
   }
 
-  saveAccumulateState(state: unknown): Promise<void> {
+  saveAccumulateState(state: PersistedAccumulateState): Promise<void> {
     return this.save("accumulateState", state);
   }
 

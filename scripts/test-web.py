@@ -1,5 +1,6 @@
 import contextlib
 import fcntl
+import fnmatch
 import importlib.util
 import io
 import json
@@ -852,6 +853,20 @@ class E2ESelectorTests(unittest.TestCase):
         picked = e2e_select.select_quick_e2e_specs(e2e_select.Path(__file__).resolve().parent.parent, changed=["web/e2e/fixtures/broker-args.ts"])
         self.assertIn("e2e/vault-restore-broker.spec.ts", picked["specs"])
         self.assertFalse(picked["truncated"])
+
+    def test_select_quick_runs_the_whole_broker_project_when_its_browser_args_change(self):
+        repo = e2e_select.Path(__file__).resolve().parent.parent
+        config = (repo / "web/playwright.config.ts").read_text(encoding="utf-8")
+        block = config[config.index("const BROKER_SPECS = ["):config.index("];", config.index("const BROKER_SPECS = ["))]
+        patterns = [pattern.removeprefix("**/") for pattern in re.findall(r'"(\*\*/[^"]+)"', block)]
+        project = {spec for spec in e2e_select.available_specs(repo) if any(fnmatch.fnmatch(spec.removeprefix("e2e/"), pattern) for pattern in patterns)}
+        self.assertIn("e2e/desktop-kis.spec.ts", project)
+        picked = e2e_select.select_quick_e2e_specs(repo, changed=["web/e2e/fixtures/broker-args.ts"])
+        self.assertEqual(project - set(picked["specs"]), set())
+
+        (self.root / "web/e2e/desktop-kis.spec.ts").write_text("", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/fixtures/broker-args.ts"])
+        self.assertIn("e2e/desktop-kis.spec.ts", picked["specs"])
 
     def test_changed_files_keeps_both_sides_of_committed_and_staged_renames(self):
         repo = self.root / "repo_rename"

@@ -47,7 +47,7 @@ env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=1/2
 env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=2/2
 ```
 
-PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
+PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `web/e2e/fixtures/broker-args.ts`를 고치면 `broker` 프로젝트 spec 전부를 상한 없이 넣는다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
 
 ```sh
 python3 scripts/web.py e2e --quick

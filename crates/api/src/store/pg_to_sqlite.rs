@@ -43,7 +43,7 @@ const TABLES: [Table; 21] = {
         Table { name: "device_keys", columns: &[("account_id", Bytes), ("fingerprint", Bytes), ("public_key", Bytes), ("registered_at_ms", Int)] },
         Table { name: "accumulate_leases", columns: &[("account_id", Bytes), ("device_key", Bytes), ("envelope", Text), ("expires_at_ms", Int), ("granted_at_ms", Int)] },
         Table { name: "accumulate_runs", columns: &[("account_id", Bytes), ("rule_id", Text), ("run_date", Text), ("at_ms", Int), ("reply", RunReplyJson)] },
-        Table { name: "accumulate_claims", columns: &[("account_id", Bytes), ("rule_id", Text), ("run_date", Text), ("plan", PlanJson), ("origin", Text), ("claimed_at_ms", Int)] },
+        Table { name: "accumulate_claims", columns: &[("account_id", Bytes), ("rule_id", Text), ("run_date", Text), ("plan", PlanJson), ("origin", Text), ("claimed_at_ms", Int), ("claimant", Bytes)] },
         Table { name: "vault_blobs", columns: &[("account_id", Bytes), ("version", Int), ("blob", VaultBlobJson), ("updated_at_ms", Int)] },
         Table { name: "heatmap_catalog", columns: &[("singleton", Flag), ("version", Int), ("body", Text), ("size", Int), ("updated_at_ms", Int), ("updated_by", Bytes)] },
         Table { name: "heatmap_catalog_versions", columns: &[("version", Int), ("body", Text), ("published_at_ms", Int), ("published_by", Bytes), ("via", Text), ("note", Text), ("added", Int), ("removed", Int), ("changed", Int)] },
