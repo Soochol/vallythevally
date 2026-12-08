@@ -45,6 +45,7 @@ test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 �
   Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
 
   expect(iframe.getAttribute("src")).toBe(`${VAULT_ORIGIN}/vault.html?mode=manage`);
+  expect(iframe.getAttribute("allow")).toBe("clipboard-read");
   expect(wrap.className).toContain("h-0");
   expect(wrap.className).toContain("overflow-hidden");
   expect(wrap.className.split(/\s+/)).not.toContain("hidden");
