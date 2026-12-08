@@ -977,6 +977,7 @@ test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커
       };
     });
 
+  await page.locator("[data-canvas-window]").filter({ has: scroller(page) }).locator("[data-window-header] .window-title").click();
   const baseline = await readBorderState();
   expect(baseline.scrollShadow).toBe("none");
   expect(baseline.scrollOutline).toBe("none");
