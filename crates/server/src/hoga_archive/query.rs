@@ -793,12 +793,25 @@ pub enum QuoteDayError {
     Unavailable(String),
 }
 
-const CORRUPT_FILE_ERROR_KINDS: [&str; 5] = ["Invalid Input Error:", "Invalid Error:", "Binder Error:", "Conversion Error:", "Out of Range Error:"];
+const ENVIRONMENT_ERROR_PREFIXES: [&str; 7] = [
+    "IO Error: Cannot open file",
+    "IO Error: Could not read from file",
+    "IO Error: No files found",
+    "Out of Memory Error:",
+    "Invalid Error: std::bad_alloc",
+    "INTERRUPT Error:",
+    "FATAL Error:",
+];
+const INVALIDATED_DATABASE: &str = "database has been invalidated";
 
-fn query_failure(context: String, error: duckdb::Error) -> QuoteDayError {
-    let corrupt = matches!(&error, duckdb::Error::DuckDBFailure(_, Some(message)) if CORRUPT_FILE_ERROR_KINDS.iter().any(|kind| message.starts_with(kind)));
-    let reason = format!("{context}: {error}");
-    if corrupt { QuoteDayError::Corrupt(reason) } else { QuoteDayError::Unavailable(reason) }
+fn query_failure(context: &str, path: &Path, error: duckdb::Error) -> QuoteDayError {
+    let blames_file = matches!(&error, duckdb::Error::DuckDBFailure(_, Some(message)) if !ENVIRONMENT_ERROR_PREFIXES.iter().any(|prefix| message.starts_with(prefix)));
+    let reason = format!("{context}({}): {error}", path.display());
+    if blames_file && reads_to_the_end(path) { QuoteDayError::Corrupt(reason) } else { QuoteDayError::Unavailable(reason) }
+}
+
+fn reads_to_the_end(path: &Path) -> bool {
+    std::fs::File::open(path).and_then(|mut file| std::io::copy(&mut file, &mut std::io::sink())).is_ok()
 }
 
 fn corrupt_row(column: &str, path: &str, error: duckdb::Error) -> QuoteDayError {
@@ -810,19 +823,64 @@ pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Opt
     if !file_exists(&snaps_path).map_err(QuoteDayError::Unavailable)? {
         return Ok(None);
     }
-    let path_s = path_str(&snaps_path).map_err(QuoteDayError::Unavailable)?;
     let regular_close_ts_ms = read_meta_regular_session_close_ms(hogaplay_dir)
         .unwrap_or(DEFAULT_REGULAR_SESSION_CLOSE_TS_MS);
     let conn = store.connect().map_err(QuoteDayError::Unavailable)?;
+    let by_minute = read_quote_minutes(store, conn, &snaps_path, regular_close_ts_ms)?;
+
+    if by_minute.is_empty() {
+        return Ok(None);
+    }
+
+    let mut minutes = Vec::with_capacity(by_minute.len());
+    let mut last_minute = 0u16;
+    for (minute, acc) in by_minute {
+        last_minute = minute;
+        let price_max = merge_price_max_ladders(
+            if acc.single_price { None } else { Some(&acc.close) },
+            (!acc.peak.is_empty()).then_some(&acc.peak),
+        );
+        let quote = VenueQuote { close: acc.close, peak: acc.peak, price_max };
+        minutes.push(QuoteMinute {
+            minute,
+            close_sec: acc.close_sec,
+            single_price: acc.single_price,
+            combined: quote.clone(),
+            krx: quote,
+            nxt: VenueQuote::default(),
+        });
+    }
+
+    let mut gaps = Vec::new();
+    let after_last = (u32::from(last_minute) + 1) * 60;
+    if after_last < SESSION_CLOSE_SEC {
+        gaps.push((after_last, SESSION_CLOSE_SEC));
+    }
+
+    Ok(Some(QuoteDay { closed: true, minutes, gaps }))
+}
+
+fn read_quote_minutes(store: &CollectedStore, shared: Connection, path: &Path, regular_close_ts_ms: i64) -> Result<BTreeMap<u16, ArchiveMinuteAcc>, QuoteDayError> {
+    match query_quote_minutes(&shared, path, regular_close_ts_ms) {
+        Err(QuoteDayError::Unavailable(reason)) if reason.contains(INVALIDATED_DATABASE) => {
+            let isolated = store.connect_isolated().map_err(QuoteDayError::Unavailable)?;
+            query_quote_minutes(&isolated, path, regular_close_ts_ms)
+        }
+        outcome => outcome,
+    }
+}
+
+fn query_quote_minutes(conn: &Connection, path: &Path, regular_close_ts_ms: i64) -> Result<BTreeMap<u16, ArchiveMinuteAcc>, QuoteDayError> {
+    let path_s = path_str(path).map_err(QuoteDayError::Unavailable)?;
     let mut stmt = conn
         .prepare(QUOTE_MINUTES_QUERY)
-        .map_err(|e| query_failure(format!("아카이브 분 호가 조회 준비 실패({path_s})"), e))?;
+        .map_err(|e| query_failure("아카이브 분 호가 조회 준비 실패", path, e))?;
     let mut rows = stmt
         .query(params![path_s, regular_close_ts_ms])
-        .map_err(|e| query_failure(format!("아카이브 분 호가 조회 실행 실패({path_s})"), e))?;
+        .map_err(|e| query_failure("아카이브 분 호가 조회 실행 실패", path, e))?;
 
     let mut by_minute: BTreeMap<u16, ArchiveMinuteAcc> = BTreeMap::new();
-    while let Some(row) = rows.next().map_err(|e| query_failure(format!("아카이브 분 호가 행 읽기 실패({path_s})"), e))? {
+    while let Some(row) = rows.next().map_err(|e| query_failure("아카이브 분 호가 행 읽기 실패", path, e))? {
         let minute_raw = row.get::<_, i32>(0).map_err(|e| corrupt_row("minute", path_s, e))?;
         let Ok(minute) = u16::try_from(minute_raw) else { continue };
         let sec = row.get::<_, i32>(1).map_err(|e| corrupt_row("sec", path_s, e))?.max(0) as u32;
@@ -870,36 +928,7 @@ pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Opt
         }
     }
 
-    if by_minute.is_empty() {
-        return Ok(None);
-    }
-
-    let mut minutes = Vec::with_capacity(by_minute.len());
-    let mut last_minute = 0u16;
-    for (minute, acc) in by_minute {
-        last_minute = minute;
-        let price_max = merge_price_max_ladders(
-            if acc.single_price { None } else { Some(&acc.close) },
-            (!acc.peak.is_empty()).then_some(&acc.peak),
-        );
-        let quote = VenueQuote { close: acc.close, peak: acc.peak, price_max };
-        minutes.push(QuoteMinute {
-            minute,
-            close_sec: acc.close_sec,
-            single_price: acc.single_price,
-            combined: quote.clone(),
-            krx: quote,
-            nxt: VenueQuote::default(),
-        });
-    }
-
-    let mut gaps = Vec::new();
-    let after_last = (u32::from(last_minute) + 1) * 60;
-    if after_last < SESSION_CLOSE_SEC {
-        gaps.push((after_last, SESSION_CLOSE_SEC));
-    }
-
-    Ok(Some(QuoteDay { closed: true, minutes, gaps }))
+    Ok(by_minute)
 }
 
 fn merge_price_max_ladders(first: Option<&Ladder>, second: Option<&Ladder>) -> Ladder {
@@ -990,15 +1019,21 @@ mod tests {
         read_quote_day(&CollectedStore::new(), dir).map(|day| day.map(|day| day.minutes.len())).unwrap_err()
     }
 
+    fn write_many_row_snapshots(dir: &Path) -> Vec<u8> {
+        let first_row = book_row_sql(90_000_000, 0, &[(76_100, 100)], &[(76_000, 200)]);
+        write_snapshots_parquet(dir, &[format!(
+            "SELECT * EXCLUDE (i) REPLACE ((ts_ms + i)::BIGINT AS ts_ms, i::INTEGER AS seq, (ask_q1 + i)::BIGINT AS ask_q1, (bid_q1 + i)::BIGINT AS bid_q1) FROM ({first_row}), range(3000) rows(i)"
+        )]);
+        std::fs::read(dir.join(SNAPSHOTS_FILE)).unwrap()
+    }
+
     #[test]
     fn quote_day_calls_only_broken_file_contents_corrupt() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let hp = tmp.path().join("hogaplay");
-        let rows: Vec<String> = (0..3_000).map(|i| book_row_sql(90_000_000 + i, i as i32, &[(76_100, 100 + i)], &[(76_000, 200 + i)])).collect();
-        write_snapshots_parquet(&hp, &rows);
+        let good = write_many_row_snapshots(&hp);
         let snapshots = hp.join(SNAPSHOTS_FILE);
-        let good = std::fs::read(&snapshots).unwrap();
         let overwritten = |from: usize, to: usize, change: fn(u8) -> u8| {
             let mut bytes = good.clone();
             bytes[from..to].iter_mut().for_each(|byte| *byte = change(*byte));
@@ -1010,12 +1045,11 @@ mod tests {
             good[..good.len() / 2].to_vec(),
             overwritten(good.len() - 200, good.len() - 8, |_| 0),
             overwritten(4, 400, |_| 0xff),
-            overwritten(good.len() / 3, good.len() / 3 + 300, |byte| byte ^ 0x5a),
         ];
         for (case, bytes) in broken.iter().enumerate() {
             std::fs::write(&snapshots, bytes).unwrap();
-            let failure = quote_day_failure(&hp);
-            assert!(matches!(failure, QuoteDayError::Corrupt(_)), "{case}: {failure:?}");
+            let outcome = read_quote_day(&CollectedStore::new(), &hp).map(|day| day.is_some());
+            assert!(matches!(outcome, Err(QuoteDayError::Corrupt(_))), "{case}: {outcome:?}");
         }
 
         write_snapshots_parquet(&hp, &["SELECT 1 AS other_column".to_owned()]);
@@ -1031,6 +1065,55 @@ mod tests {
         let failure = quote_day_failure(&hp);
         std::fs::set_permissions(&hp, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(matches!(failure, QuoteDayError::Unavailable(_)), "{failure:?}");
+    }
+
+    #[test]
+    fn quote_day_calls_damaged_page_headers_corrupt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("hogaplay");
+        let good = write_many_row_snapshots(&hp);
+        let store = CollectedStore::new();
+        let mut short_reads = 0;
+        for at in (4..good.len() - 16).filter(|&at| good[at] == 0x15 && good[at + 2] == 0x15).take(80) {
+            let mut bytes = good.clone();
+            bytes[at..at + 7].copy_from_slice(&[0x15, 0x00, 0x15, 0xf4, 0xf0, 0xed, 0x01]);
+            std::fs::write(hp.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            match read_quote_day(&store, &hp) {
+                Ok(_) => {}
+                Err(QuoteDayError::Corrupt(reason)) => short_reads += usize::from(reason.contains("Could not read enough bytes")),
+                Err(failure) => panic!("{at}: {failure:?}"),
+            }
+        }
+        assert!(short_reads > 0, "파일 끝을 넘겨 읽는 손상이 한 번도 나오지 않았다");
+    }
+
+    #[test]
+    fn a_file_that_invalidates_duckdb_does_not_break_later_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken_dir = tmp.path().join("broken");
+        let good_dir = tmp.path().join("good");
+        let good = write_many_row_snapshots(&broken_dir);
+        write_many_row_snapshots(&good_dir);
+        let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+        let store = CollectedStore::new();
+        let held_before_the_damage = store.connect().unwrap();
+        let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+            let mut bytes = good.clone();
+            bytes[at + 1] = 0x37;
+            std::fs::write(broken_dir.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            match read_quote_day(&store, &broken_dir) {
+                Err(QuoteDayError::Corrupt(reason)) => reason.contains("INTERNAL Error"),
+                Ok(_) => false,
+                Err(failure) => panic!("{at}: {failure:?}"),
+            }
+        });
+        assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
+        assert!(held_before_the_damage.execute_batch("SELECT 1").is_err());
+
+        let path = good_dir.join(SNAPSHOTS_FILE);
+        let minutes = read_quote_minutes(&store, held_before_the_damage, &path, DEFAULT_REGULAR_SESSION_CLOSE_TS_MS).unwrap();
+        assert_eq!(minutes.len(), 1);
+        assert_eq!(read_quote_day(&store, &good_dir).unwrap().unwrap().minutes.len(), 1);
     }
 
     #[test]

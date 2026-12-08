@@ -45,6 +45,10 @@ impl CollectedStore {
 
     pub(crate) fn connect(&self) -> Result<Connection, String> {
         let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
+        if let Some(Err(error)) = guard.as_ref().map(|db| db.execute_batch("SELECT 1")) {
+            tracing::warn!(%error, "수집 저장소 DuckDB가 쓸 수 없게 되어 새로 엽니다");
+            *guard = None;
+        }
         if guard.is_none() {
             *guard = Some(open_in_memory(self.duckdb_threads)?);
         }
@@ -53,6 +57,10 @@ impl CollectedStore {
             .expect("수집 저장소 DuckDB 초기화됨")
             .try_clone()
             .map_err(|e| format!("DuckDB 연결 복제 실패: {e}"))
+    }
+
+    pub(crate) fn connect_isolated(&self) -> Result<Connection, String> {
+        open_in_memory(self.duckdb_threads)
     }
 
     pub(crate) fn archive(&self) -> &Arc<HogaArchive> {
