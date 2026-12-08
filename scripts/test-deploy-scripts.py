@@ -2571,7 +2571,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
     def test_app_vault_path_requires_desktop_user_agent(self):
         block = self._vault_block()
         self.assertIn("handle_path /app/*", block)
-        self.assertNotIn("vault-app-direct", self._caddy_text())
+        self.assertNotIn("vault-app-direct", block)
         self.assertIn('header Cache-Control "private"', block)
         self.assertIn('header Vary "User-Agent"', block)
         self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
@@ -2598,6 +2598,44 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         self.assertEqual(worker_headers["csp_snippet"], "vault-worker-csp-app")
         self.assertEqual(self._app_vault_response("/app/vault-config.json", desktop_ua)[0], 200)
         self.assertEqual(self._app_vault_response("/app/unknown", desktop_ua)[0], 404)
+
+
+    def test_multiuser_install_keeps_publishing_the_marker_an_older_server_caddyfile_reads(self):
+        web_dir = Path(self.temp.name) / "tikk-web"
+        web_dir.mkdir()
+        dist = self.root / "web" / "dist"
+        dist.mkdir(parents=True)
+        (dist / "index.html").write_text("<html><head></head><body></body></html>", encoding="utf-8")
+        rel = self.root / "target" / "release"
+        rel.mkdir(parents=True)
+        for name in ("tikk-api", "tikk-api-restore", "tikk-api-migrate", "feed-hub"):
+            bin_path = rel / name
+            bin_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            bin_path.chmod(0o755)
+        write_stub(self.stubs, "systemctl", "exit 0\n")
+        write_stub(self.stubs, "curl", "exit 0\n")
+
+        on_run = self.run_script(
+            "multiuser-install",
+            TIKK_WEB_DIR=str(web_dir),
+            TIKK_DIRECT="on",
+            TIKK_CADDY_RELOAD="true",
+            TIKK_CADDY_ADMIN_PROBE="true",
+        )
+        self.assertEqual(on_run.returncode, 0, on_run.stderr)
+        self.assertTrue((web_dir / "vault-app-direct").exists())
+
+        web_dir_off = Path(self.temp.name) / "tikk-web-off"
+        web_dir_off.mkdir()
+        off_run = self.run_script(
+            "multiuser-install",
+            TIKK_WEB_DIR=str(web_dir_off),
+            TIKK_DIRECT="off",
+            TIKK_CADDY_RELOAD="true",
+            TIKK_CADDY_ADMIN_PROBE="true",
+        )
+        self.assertNotEqual(off_run.returncode, 0)
+        self.assertFalse((web_dir_off / "vault-app-direct").exists())
 
 
 class TikkWatchTest(unittest.TestCase):

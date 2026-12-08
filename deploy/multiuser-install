@@ -124,6 +124,7 @@ if tr '\r\n' '  ' < "$stage/index.html" | grep -Eiq '(^|[^[:alnum:]_-])name[[:sp
     exit 1
 fi
 printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
+printf 'on\n' > "$stage/vault-app-direct"
 csp_applied="$web_dir.csp-applied"
 csp_changed=1
 if [ -f "$csp_applied" ] && [ -f "$web_dir/vault-csp.caddy" ] \
