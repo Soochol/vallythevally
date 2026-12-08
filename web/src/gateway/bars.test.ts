@@ -43,7 +43,7 @@ describe("내 키 봉 폴백", () => {
     const replies = Array.from({ length: MAX_SEEK_PAGES }, (_, index) => page([bar(900 + index, 1)], `k${index + 1}`));
     const { bars, calls } = harness([...replies, page([bar(100, 1)], null)]);
     const empty = await bars.page({ symbol: "005930", venue: "combined", period: "1m", before: 500 });
-    expect(empty).toMatchObject({ bars: [], nextBefore: 500 });
+    expect(empty).toMatchObject({ bars: [], nextBefore: 500, seeking: true });
     const deeper = await bars.page({ symbol: "005930", venue: "combined", period: "1m", before: 500 });
     expect(deeper.bars.map((item) => item.t)).toEqual([100]);
     expect(calls.at(-1)).toMatchObject({ cursor: `k${MAX_SEEK_PAGES}` });
