@@ -7,6 +7,7 @@ import { PROVIDER_NAME } from "../features/account/provider";
 import { BrokerPickerCard } from "../features/key-wizard/BrokerPickerCard";
 import { IpRegisterCard } from "../features/key-wizard/IpRegisterCard";
 import { RecoveryCard } from "../features/key-wizard/RecoveryCard";
+import { SecureKeyFrame } from "../features/key-wizard/SecureKeyFrame";
 import { WizardShell } from "../features/key-wizard/WizardShell";
 import {
   canAdvanceStep,
@@ -615,21 +616,16 @@ function PublicVaultWizard({
           </div>
         )}
 
-        <div className={showVaultFrame ? "flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3" : "hidden"}>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-warning">
-            <span className="font-mono">{vault.origin} (금고 iframe)</span>
-            <span>tikk 앱은 이 칸의 키를 읽지 못합니다</span>
-          </div>
+        <SecureKeyFrame origin={vault.origin} place={isDesktopApp() ? "이 앱" : "이 브라우저"} visible={showVaultFrame}>
           <iframe
             ref={frame}
             title="증권사 키 금고"
             src={vault.url}
             allow="clipboard-read"
             referrerPolicy="no-referrer"
-            className="h-96 w-full rounded-s border border-line bg-surface"
+            className="h-96 w-full rounded-s border border-line bg-surface phone:h-[27rem]"
           />
-          <p className="text-xs text-text-3">이 칸은 {vault.origin}에서 열립니다. tikk 앱도 키를 읽을 수 없습니다.</p>
-        </div>
+        </SecureKeyFrame>
 
         {step === "connect" && (
           <div className="flex flex-col gap-4">
