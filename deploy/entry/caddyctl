@@ -69,15 +69,23 @@ reload() {
     docker exec "$name" caddy reload --force --config /etc/caddy/Caddyfile --adapter caddyfile --address unix//tmp/caddy-admin.sock
 }
 
+answer_of() {
+    curl -s -o /dev/null -w "$3" --max-time 3 -H "Host: $1" "http://127.0.0.1:$tunnel_port$2" || true
+}
+
 status_of() {
-    curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Host: $1" "http://127.0.0.1:$tunnel_port$2" || true
+    answer_of "$1" "$2" '%{http_code}'
+}
+
+gateway_has_no_site() {
+    [ "$(answer_of "gw.$public_host" /internal/probe '%{http_code} %{size_download}')" = "200 0" ]
 }
 
 tunnel_answers() {
     [ "$(status_of "$public_host" /)" = 200 ] || return 1
     [ "$(status_of "$public_host" /api/server-mode)" = 200 ] || return 1
     [ "$(status_of "vault.$public_host" /vault.html)" = 200 ] || return 1
-    [ "$(status_of "gw.$public_host" /internal/probe)" = 404 ] || return 1
+    gateway_has_no_site || return 1
     case "$(status_of "rt.$public_host" /v1/feed)" in
         400|401|426) return 0 ;;
     esac
@@ -154,7 +162,8 @@ set_test_host() {
     case "$1" in
         off) rm -f "$test_site" ;;
         *[!a-z0-9.-]*|.*|-*) die "이름은 소문자·숫자·점·하이픈만 씁니다: $1" ;;
-        "$public_host"|"vault.$public_host"|"rt.$public_host"|"gw.$public_host") die "운영 호스트 이름은 시험 이름으로 쓸 수 없습니다: $1" ;;
+        "$public_host"|"vault.$public_host"|"rt.$public_host") die "운영 호스트 이름은 시험 이름으로 쓸 수 없습니다: $1" ;;
+        "gw.$public_host") die "퇴역한 게이트웨이 이름은 시험 이름으로 쓸 수 없습니다: $1" ;;
         *.*) sed "s/__TEST_HOST__/$1/" "$here/test-host.caddy" > "$test_site" ;;
         *) die "전체 도메인 이름을 적으세요: $1" ;;
     esac

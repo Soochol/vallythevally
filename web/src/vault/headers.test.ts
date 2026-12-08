@@ -91,18 +91,18 @@ describe("운영 원본 헤더", () => {
     expect(vaultBlock).not.toContain("vault-app-direct");
   });
 
-  test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·게이트웨이·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
-    const policy = appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://gw.tikk.trading", "https://vault.tikk.trading");
+  test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
+    const policy = appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading");
     const directives = policy.split(";").map((part) => part.trim());
     expect(directives).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(directives).toContain("style-src 'self' 'unsafe-inline'");
-    expect(directives).toContain("connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading");
+    expect(directives).toContain("connect-src 'self' wss://rt.tikk.trading");
     expect(directives).toContain("worker-src 'self'");
     expect(policy).not.toContain("require-trusted-types-for");
   });
 
   test("앱 화면 CSP는 ADR 0060의 출처만 열고 금고 문서와 내부 경로는 앱 출처에서 내주지 않는다", () => {
-    expect(headerIn("(app-site)", "Content-Security-Policy")).toEqual([appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://gw.tikk.trading", "https://vault.tikk.trading")]);
+    expect(headerIn("(app-site)", "Content-Security-Policy")).toEqual([appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading")]);
     const app = blockOf("(app-site)");
     expect(app).toMatch(/handle \/internal\/\* \{\n\t\trespond 404/);
     expect(app).toMatch(/handle \/vault\.html \{\n\t\trespond 404/);
@@ -116,7 +116,6 @@ describe("운영 원본 헤더", () => {
       ["tikk.trading", `http://tikk.trading:${tunnel}, http://127.0.0.1:${tunnel}`, "app-site"],
       ["vault.tikk.trading", `http://vault.tikk.trading:${tunnel}`, "vault-site"],
       ["rt.tikk.trading", `http://rt.tikk.trading:${tunnel}`, "rt-site"],
-      ["gw.tikk.trading", `http://gw.tikk.trading:${tunnel}`, "gw-site"],
     ] as const;
     for (const [direct, loopback, snippet] of sites) {
       expect(blockOf(direct)).toBe(`\n${direct} {\n\timport direct\n\timport ${snippet}`);
@@ -127,9 +126,15 @@ describe("운영 원본 헤더", () => {
     expect(blockOf("(direct)")).toContain("encode zstd gzip");
   });
 
+  test("퇴역한 게이트웨이 호스트는 입구에 사이트도 상류도 없다", () => {
+    expect(CADDYFILE).not.toMatch(/^(http:\/\/)?gw\./m);
+    expect(CADDYFILE).not.toContain("gw-site");
+    expect(CADDYFILE).not.toContain("TIKK_GW_UPSTREAM");
+  });
+
   test("모든 상류 넘김은 클라이언트 IP 헤더 둘을 덮어쓴다", () => {
     const proxies = CADDYFILE.match(/reverse_proxy [^\n]*(\n\t\t\timport client-ip\n)?/g)!;
-    expect(proxies).toHaveLength(4);
+    expect(proxies).toHaveLength(3);
     for (const proxy of proxies) expect(proxy).toContain("import client-ip");
     expect(blockOf("(client-ip)")).toContain("header_up X-Tikk-Client-Ip {client_ip}");
     expect(blockOf("(client-ip)")).toContain("header_up CF-Connecting-IP {client_ip}");
