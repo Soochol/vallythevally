@@ -1,4 +1,4 @@
-import { expect, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { type BrowserContext, type Request } from "@playwright/test";
 import { boardOf, parseOrder } from "../../../dev/fakeHeatmapBoard";
 import type { BacktestFromScreen } from "../../../src/api/generated/BacktestFromScreen";
 import type { Fundamentals } from "../../../src/api/generated/Fundamentals";
@@ -16,7 +16,6 @@ import { WHALE_STREAM_SYMBOL } from "../../../src/feed/frame";
 import type { StreamRef } from "../../../src/feed/protocol";
 import { toBase64url } from "../../../src/vault/bytes";
 import { DEFAULT_LAYOUT_ID } from "../../harness";
-import { openSystemSettings } from "../../system-menu";
 import { serveBacktest } from "../backtest-data";
 import type { FakeFeedHub } from "../feed-hub";
 import { FakeGateway } from "../gateway";
@@ -25,7 +24,6 @@ import type { Scenario } from "../scenario";
 import { highResult, readyStatus, screenerScenario } from "../screener";
 import { VAULT_ORIGIN, type SyntheticGateway } from "../vault";
 import { PUBLIC_BASE_SESSION, setupPublicOpsSession } from "./opsData";
-import { turnOrdersOn } from "../../order-switch";
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const chartSettings = () => ({ v: 1 as const, style: "candle" as const, scale: "normal" as const, indicators: [], compare: [], panels: [] });
@@ -375,17 +373,6 @@ export async function overlayOperatorDirectSession(
       }),
     });
   });
-}
-
-export async function enableDirectOrders(page: Page, tail: string): Promise<void> {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  await turnOrdersOn(page, tail);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
 }
 
 export function installOperatorContextRoutes(scenario: Scenario, account: string): void {

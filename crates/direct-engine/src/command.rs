@@ -18,7 +18,6 @@ pub enum Command {
     WantVi { wanted: bool },
     CallRest { request: u64, key: BrokerKeyFingerprint, api_id: String, body: String, continue_key: Option<String> },
     Reconnect,
-    SetOrderSwitch { enabled: bool, signed_at_ms: i64 },
     PlaceOrder { key: IdempotencyKey, command: OrderCommand },
     ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
     ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },

@@ -5,8 +5,6 @@ import { type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
 import { openOrderWindow, pinQuote, SETTINGS, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
-import { orderDialog, orderSwitch, submitOrderTail } from "./order-switch";
 
 const ACCOUNT_TWO = "5000000207";
 const KIS_ACCOUNT = "12345678-01";
@@ -125,7 +123,6 @@ test("같은 종목을 가진 계좌가 둘이면 종목 줄은 하나이고 누
   await showDirectMeta(context);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom, { order: true });
-  await enableOrders(page);
   await activateWindow(page, "계좌 모아보기");
   await expect(page.locator('[data-testid="portfolio-holding"][data-code="005930"]')).toHaveCount(1);
   await page.locator('[data-testid="portfolio-holding"][data-code="005930"]').getByRole("button").click();
@@ -191,18 +188,3 @@ test("직결 meta가 없으면 창은 게이트웨이 계좌만으로 동작하�
   expect(kiwoom.apiRequests).toEqual([]);
   expect(orderGateway.calls("balance").length).toBeGreaterThan(0);
 });
-
-async function enableOrders(page: Page): Promise<void> {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  await orderSwitch(page).click();
-  await expect(orderDialog(page)).toBeVisible();
-  const tail = /\*\*\*\*-\*\*(\d\d)/.exec(await orderDialog(page).innerText())![1]!;
-  await submitOrderTail(page, tail);
-  await expect(orderSwitch(page)).toBeChecked();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-}

@@ -114,7 +114,6 @@ export const wanted = (symbols: string[]) => symbols.flatMap((symbol) => MARKET_
 export const DEVICE_KEY = "D".repeat(43);
 export const SIGNATURE = "S".repeat(86);
 export const ACCOUNT = "5000000100";
-export const SPLIT_TAIL_ACCOUNT = "5012345611";
 export const userTail = (account: string): string => account.replace(/-/g, "").slice(6, 8);
 
 export const placeCommand = (overrides: Record<string, unknown> = {}) => ({
@@ -130,7 +129,6 @@ export const placeCommand = (overrides: Record<string, unknown> = {}) => ({
 
 export const signedOrder = (key: string, command: Record<string, unknown> = placeCommand()) => ({ deviceKey: DEVICE_KEY, command, idempotencyKey: key, signedAtMs: Date.now(), signature: SIGNATURE });
 
-export const signedSwitch = (enabled: boolean) => ({ deviceKey: DEVICE_KEY, enabled, signedAtMs: Date.now(), signature: SIGNATURE });
 
 export async function startTradingEngine(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };

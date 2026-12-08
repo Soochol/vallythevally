@@ -79,7 +79,6 @@ pub struct Engine {
     unsent: VecDeque<IdempotencyKey>,
     unmarked: HashSet<IdempotencyKey>,
     next_id: u64,
-    switch_on: bool,
     shown_pool: PoolView,
     shown_overflow: Vec<SymbolCode>,
     ignored_non_place_revivals: u64,
@@ -106,7 +105,6 @@ impl Engine {
             unsent: VecDeque::new(),
             unmarked: HashSet::new(),
             next_id: 1,
-            switch_on: false,
             shown_pool: PoolView::Running,
             shown_overflow: Vec::new(),
             ignored_non_place_revivals: 0,
@@ -126,10 +124,6 @@ impl Engine {
             Some(Pending::Token(key)) => Some(*key),
             _ => None,
         }
-    }
-
-    pub fn order_switch(&self) -> bool {
-        self.switch_on
     }
 
     pub fn pool(&self) -> &SeatPool {
@@ -188,12 +182,6 @@ impl Engine {
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
-            Command::SetOrderSwitch { enabled, signed_at_ms } => {
-                if self.book.switch_is_newer(signed_at_ms) && self.book.mark_switch(signed_at_ms) {
-                    self.switch_on = enabled;
-                }
-                out.push(Output::Event(EngineEvent::OrderSwitch { enabled: self.switch_on }));
-            }
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),

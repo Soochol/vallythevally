@@ -51,17 +51,12 @@ const isOutcome = (value: unknown): value is GatewayOutcome => isRecord(value) &
 export class EngineTransport {
   private readonly pending = new Map<number, Pending>();
   private readonly handlers = new Set<(event: DeskEvent) => void>();
-  private switchState: boolean | null = null;
 
   constructor(
     private readonly channel: EngineChannel,
     private readonly deps: TransportDeps,
   ) {
     channel.subscribe({ reply: (reply) => this.receive(reply) });
-  }
-
-  get orderSwitch(): boolean | null {
-    return this.switchState;
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
@@ -132,7 +127,6 @@ export class EngineTransport {
   private event(value: unknown): void {
     if (!isRecord(value) || typeof value.type !== "string") return;
     const event = value as unknown as DeskEvent;
-    if (event.type === "order_switch") this.switchState = event.enabled;
     for (const handler of [...this.handlers]) handler(event);
   }
 }
@@ -205,7 +199,7 @@ export class EngineCaller implements GatewayCaller {
       case "fills_range":
         return this.fillsToday(call);
       case "accounts":
-        return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: this.transport.orderSwitch ?? false } };
+        return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: true } };
       case "watch_account":
       case "unwatch_account":
         return done;
@@ -290,13 +284,12 @@ export class DirectCaller implements GatewayCaller {
   private accounts(engine: EngineCaller | null): GatewayOutcome {
     const own = engine?.rows() ?? [];
     const extra = this.deps.appOnlyRows?.() ?? [];
-    const orderSwitch = engine?.transport.orderSwitch ?? false;
     const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     const seen = new Set(engineItems.map((item) => accountKey(item.target)));
     const extraItems = extra
       .filter((row) => isWebAppOnly(row.target.broker) && !seen.has(accountKey(row.target)))
       .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
-    return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
+    return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch: true } };
   }
 }
 
