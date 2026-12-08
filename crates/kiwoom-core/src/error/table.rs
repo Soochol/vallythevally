@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -193,7 +194,11 @@ pub enum Retry {
     AfterPause,
     Backoff,
     RefreshTokenOnce,
+    ConfirmOnce,
 }
+
+pub const CONFIRM_DELAY: Duration = Duration::from_millis(500);
+pub const CONFIRM_WINDOW: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -229,7 +234,7 @@ pub const fn policy(phase: Phase, category: Category) -> Policy {
         (Phase::Market, TokenInvalid) => p(RefreshTokenOnce, Nothing),
         (Phase::Market, AuthIndeterminate) => p(Never, AuthGate),
         (Phase::Market, InvalidRequest | SymbolMismatch | BatchLimit | BusinessRejected) => p(Never, Nothing),
-        (Phase::Market, UpstreamDown) => p(Never, Outage),
+        (Phase::Market, UpstreamDown) => p(ConfirmOnce, Outage),
         (Phase::Market, Unknown) => p(Never, PathGate),
         (Phase::Market, Protocol) => p(Never, LongPathGate),
         (Phase::Market, Unsupported) => p(Never, Path),

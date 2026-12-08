@@ -220,7 +220,7 @@ fn a_truncated_json_body_is_transient_and_a_broken_envelope_object_is_protocol()
 
 #[test]
 fn upstream_down_closes_the_outage_gate_on_market_and_waits_the_issue_interval_on_issue() {
-    assert_eq!(policy(Phase::Market, UpstreamDown), Policy { retry: Retry::Never, stop: Stop::Outage });
+    assert_eq!(policy(Phase::Market, UpstreamDown), Policy { retry: Retry::ConfirmOnce, stop: Stop::Outage });
     assert_eq!(policy(Phase::Issue, UpstreamDown), Policy { retry: Retry::Never, stop: Stop::IssueInterval });
     assert_eq!(policy(Phase::Issue, Protocol).stop, Stop::PathOnRepeat);
     let f = judge(ApiId::Au10001, 200, "<html>점검</html>").unwrap_err();
@@ -338,6 +338,18 @@ fn a_business_rejection_says_what_we_know_and_never_echoes_the_message() {
     for (number, _) in KNOWN_VENDOR_REASONS {
         assert!(VendorReason(*number).known_text().is_some());
     }
+}
+
+#[test]
+fn only_a_market_answer_from_an_upstream_that_is_down_is_confirmed_once_before_it_stops_anything() {
+    let page = judge(ApiId::Ka10004, 502, "<html><body>502 Bad Gateway</body></html>").unwrap_err();
+    assert_eq!(page.policy(), Policy { retry: Retry::ConfirmOnce, stop: Stop::Outage });
+    for phase in [Phase::Issue, Phase::Market] {
+        for c in [RateLimit, Transient, TokenInvalid, AuthBlocked, AuthIndeterminate, InvalidRequest, BusinessRejected, Unknown, Protocol, Unsupported] {
+            assert_ne!(policy(phase, c).retry, Retry::ConfirmOnce, "{phase:?} {c:?}");
+        }
+    }
+    assert!(CONFIRM_DELAY < CONFIRM_WINDOW);
 }
 
 #[test]

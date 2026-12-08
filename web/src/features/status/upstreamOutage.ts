@@ -1,5 +1,7 @@
 import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { Connection } from "../../api/socket";
 import { formatKstClock } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 
@@ -176,14 +178,25 @@ export interface Outage {
   dismissed: boolean;
 }
 
-export function outageBannerText(outage: Pick<Outage, "since" | "saved">): string {
+export function realtimeFlowing(connection: Connection, link: KiwoomLinkStatus | null, publicMode: boolean): boolean {
+  if (publicMode || connection.socket !== "open") return false;
+  return connection.status.realtime === "live" && (link === null || link.state === "connected");
+}
+
+export function outageBannerText(outage: Pick<Outage, "since" | "saved">, flowing: boolean): string {
+  if (flowing) {
+    const delayed = `일부 조회가 잠시 늦습니다(${formatKstClock(outage.since)}부터).`;
+    const saved = outage.saved ? " 일부 차트는 저장된 자료입니다." : "";
+    return `${delayed} 실시간 시세는 계속 들어옵니다.${saved} 주문·계좌 요청이 안 되면 잠시 뒤 다시 시도하세요`;
+  }
   const head = `실시간 시세가 잠시 멈췄습니다(${formatKstClock(outage.since)}부터).`;
   return outage.saved ? `${head} 저장된 자료로 보여 드립니다. 실시간 호가·주문은 잠시 쉽니다` : `${head} 새 시세를 받지 못합니다. 실시간 호가·주문은 잠시 쉽니다`;
 }
 
-export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSeconds): string {
+export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSeconds, flowing: boolean): string {
   const wait = waitPhrase(outage.retryAt, now);
   const next = wait ? ` 다음 확인은 ${wait}입니다.` : "";
+  if (flowing) return `시세 조회와 주문·계좌 요청은 같은 통로를 써서 잠시 늦거나 받아지지 않을 수 있습니다. 받아지지 않은 주문은 자동으로 다시 보내지 않습니다.${next}`;
   return `새 시세를 받지 못하는 동안 이미 받은 봉은 그대로 보입니다. 시세가 다시 들어오면 칸의 다시 시도로 새로 받으세요.${next}`;
 }
 

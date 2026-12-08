@@ -20,7 +20,7 @@ use tokio::time::Instant;
 
 use super::api::{Endpoint, MarketRequest};
 use super::auth::{BeginIssueError, Halt, KiwoomAuth, MIN_ISSUE_INTERVAL_SECS, PendingAuthBlock, TokenGen};
-use super::error::{self, Category, Failure, Note, Retry, Stop, Surface};
+use super::error::{self, CONFIRM_DELAY, CONFIRM_WINDOW, Category, Failure, Note, Retry, Stop, Surface};
 use super::token_file::FileError;
 use super::upstream::{self, Upstream, UpstreamNotice};
 use crate::market_source::health::{HealthPhase, SourceHealthReport, Witness};
@@ -570,6 +570,7 @@ struct Job {
     sends: u8,
     rate_limited: u8,
     transport_failures: usize,
+    confirming: bool,
     window_blocked_since: Option<Instant>,
     window_oldest_at_send: Option<Instant>,
     total_blocked_since: Option<Instant>,
@@ -616,6 +617,7 @@ struct Queue {
     long_path_strikes: HashMap<Endpoint, u8>,
     failed_once: HashSet<Endpoint>,
     gate: Gate,
+    unconfirmed_down_since: Option<Instant>,
     upstream: Upstream,
     jitter: Jitter,
 }
@@ -1209,6 +1211,7 @@ impl Inner {
                     sends: 0,
                     rate_limited: 0,
                     transport_failures: 0,
+                    confirming: false,
                     window_blocked_since: None,
                     window_oldest_at_send: None,
                     total_blocked_since: None,
@@ -1698,6 +1701,9 @@ impl Inner {
             let shared_probe = matches!(q.gate, Gate::Probing { probe, .. } if probe == id);
             let witness = if shared_probe { Witness::CANARY } else { upstream::witness_of(api_id) };
             q.upstream.answered(witness, outcome.as_ref().err(), self.clock.now());
+            if outcome.as_ref().err().is_none_or(Failure::answered_with_envelope) {
+                q.unconfirmed_down_since = None;
+            }
             let path_probe = matches!(q.path_gates.get(&api_id), Some(Gate::Probing { probe, .. }) if *probe == id);
             if let Err(failure) = &outcome
                 && failure.category() == Category::RateLimit
@@ -1795,6 +1801,7 @@ impl Inner {
         }
         let (err, pending_halt) = match (cause.policy().stop, failure.policy().stop) {
             (closed, again) if closed.closes_shared_gate() && again.closes_shared_gate() => (self.close_gate(q, failure, misses.saturating_add(1)), None),
+            (_, Stop::Outage) => (self.close_gate(q, failure, 0), None),
             (Stop::AuthGate, Stop::AuthGate) => {
                 tracing::error!(api_id = failure.api_id().as_str(), "{failure}. 10분 뒤 확인도 실패해 조회와 토큰 발급을 멈춥니다");
                 let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
@@ -1803,6 +1810,16 @@ impl Inner {
             _ => return self.market_failed(q, id, failure),
         };
         Self::finish_or_defer_halt(q, id, err, pending_halt)
+    }
+
+    fn requeue_after(self: &Arc<Self>, job: &mut Job, id: u64, delay: Duration) {
+        job.state = JobState::Backoff;
+        let inner = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            inner.lock().requeue_front(id);
+            inner.wake.notify_one();
+        });
     }
 
     fn market_failed(
@@ -1843,6 +1860,22 @@ impl Inner {
             return Self::finish_or_defer_halt(q, id, err, pending_halt);
         }
         let resend = match failure.policy().retry {
+            Retry::ConfirmOnce => {
+                let now = Instant::now();
+                let confirmed = q.unconfirmed_down_since.is_some_and(|first| job.confirming || now.duration_since(first) <= CONFIRM_WINDOW);
+                if !confirmed {
+                    q.unconfirmed_down_since = Some(now);
+                    if job.confirming || job.sends >= job.priority.send_budget() {
+                        q.finish(id, Err(KiwoomError::Failed(failure)));
+                    } else {
+                        tracing::warn!(api_id, "{failure}. 한 번뿐이라 관문을 닫지 않고 잠시 뒤 다시 보냅니다");
+                        job.confirming = true;
+                        self.requeue_after(job, id, CONFIRM_DELAY);
+                    }
+                    return None;
+                }
+                false
+            }
             _ if job.sends >= job.priority.send_budget() => {
                 tracing::warn!(api_id, sends = job.sends, "요청 하나의 전송 예산을 다 썼습니다");
                 false
@@ -1864,13 +1897,7 @@ impl Inner {
             Retry::Backoff => {
                 if let Some(&delay) = job.priority.retry_delays().get(job.transport_failures) {
                     job.transport_failures += 1;
-                    job.state = JobState::Backoff;
-                    let inner = self.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(delay).await;
-                        inner.lock().requeue_front(id);
-                        inner.wake.notify_one();
-                    });
+                    self.requeue_after(job, id, delay);
                     return None;
                 }
                 false
@@ -2846,6 +2873,101 @@ mod tests {
         (rest.gate_until().unwrap().unix() - rest.inner.clock.now().unix()) as u64
     }
 
+    fn bad_gateway() -> Result<HttpResponse, TransportError> {
+        Ok(HttpResponse { status: 502, next_key: None, body: "<html><head><title>502 Bad Gateway</title></head><body>Bad Gateway</body></html>".to_owned() })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_single_bad_gateway_page_is_sent_again_after_a_short_pause_and_closes_no_gate() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![bad_gateway(), list_ok(), list_ok()])));
+        let rest = rest(&fake);
+        call_k(&rest, 0, Priority::Screen).await.unwrap();
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].at.duration_since(sent[0].at), CONFIRM_DELAY);
+        assert!(rest.gate_until().is_none() && rest.gates().shared.is_none() && rest.health().phase == HealthPhase::Up);
+        call_k(&rest, 1, Priority::Screen).await.unwrap();
+        assert_eq!(fake.market_sent().len(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn other_requests_keep_going_while_the_bad_gateway_one_waits_to_be_sent_again() {
+        let tokens = token_counter();
+        let first = AtomicUsize::new(0);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| if s.cont.as_deref() == Some("k0") && first.fetch_add(1, Ordering::SeqCst) == 0 { bad_gateway() } else { list_ok() })
+        }));
+        let rest = rest(&fake);
+        rest.issue_token().await.unwrap();
+        let waiting = rest.clone();
+        let waiting = tokio::spawn(async move { call_k(&waiting, 0, Priority::Screen).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        call_k(&rest, 1, Priority::Screen).await.unwrap();
+        assert!(!waiting.is_finished() && rest.gate_until().is_none());
+        waiting.await.unwrap().unwrap();
+        assert_eq!(fake.market_sent().len(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bad_gateway_page_twice_in_a_row_closes_the_shared_gate() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![bad_gateway(), bad_gateway()])));
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        let err = call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        assert_eq!(gated_for(&rest, &err), Some(30));
+        assert_eq!(err.shown().reason, ApiErrorReason::UpstreamMaintenance);
+        assert!(matches!(call_k(&rest, 1, Priority::Screen).await, Err(KiwoomError::Gated { .. })));
+        assert_eq!(fake.market_sent().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_second_tr_failing_inside_the_window_closes_the_gate_without_waiting_for_the_retry() {
+        let fake = fake_with(Duration::ZERO, |_| bad_gateway());
+        let rest = rest(&fake);
+        let (first, second) = tokio::join!(tr_call(&rest, ApiId::Ka10081, "a", Priority::Screen), tr_call(&rest, ApiId::Ka10099, "b", Priority::Screen));
+        assert!(matches!(first, Err(KiwoomError::Gated { .. })) && matches!(second, Err(KiwoomError::Gated { .. })));
+        assert_eq!(fake.market_sent().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_bad_gateway_answer_to_the_retry_still_closes_the_gate() {
+        let fake = fake_with(CONFIRM_WINDOW * 2, |_| bad_gateway());
+        let rest = rest(&fake);
+        let err = call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        assert!(matches!(err, KiwoomError::Gated { .. }), "{err:?}");
+        assert_eq!(fake.market_sent().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_served_answer_between_two_bad_gateway_pages_leaves_the_gate_open() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| if s.cont.as_deref() == Some("k0") { bad_gateway() } else { list_ok() })
+        }));
+        let rest = rest(&fake);
+        rest.issue_token().await.unwrap();
+        let failing = rest.clone();
+        let failing = tokio::spawn(async move { call_k(&failing, 0, Priority::Screen).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        call_k(&rest, 1, Priority::Screen).await.unwrap();
+        let err = failing.await.unwrap().unwrap_err();
+        assert!(matches!(&err, KiwoomError::Failed(f) if f.category() == Category::UpstreamDown), "{err:?}");
+        assert!(rest.gate_until().is_none());
+        call_k(&rest, 2, Priority::Screen).await.unwrap();
+        assert_eq!(fake.market_sent().len(), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn bad_gateway_pages_far_apart_are_each_a_first_one() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![bad_gateway(), list_ok(), bad_gateway(), list_ok()])));
+        let rest = rest(&fake);
+        call_k(&rest, 0, Priority::Screen).await.unwrap();
+        tokio::time::sleep(CONFIRM_WINDOW * 2).await;
+        call_k(&rest, 1, Priority::Screen).await.unwrap();
+        assert!(rest.gate_until().is_none());
+        assert_eq!(fake.market_sent().len(), 4);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn maintenance_pages_on_six_trs_stop_no_path_and_probe_on_a_growing_interval() {
         let down = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -3082,7 +3204,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_ambiguous_auth_failure_that_kiwoom_keeps_answering_after_an_outage_halts() {
-        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), indeterminate(), indeterminate()])));
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), maintenance_page(), indeterminate(), indeterminate()])));
         let rest = rest(&fake);
         rest.set_jitter(Jitter::none());
         assert_eq!(gated_for(&rest, &call_k(&rest, 0, Priority::Screen).await.unwrap_err()), Some(30));
@@ -3122,7 +3244,7 @@ mod tests {
     async fn a_real_auth_failure_after_one_outage_halts_instead_of_probing_forever() {
         let sent = Arc::new(AtomicUsize::new(0));
         let counter = sent.clone();
-        let fake = fake_with(Duration::ZERO, move |_| if counter.fetch_add(1, Ordering::SeqCst) == 0 { maintenance_page() } else { indeterminate() });
+        let fake = fake_with(Duration::ZERO, move |_| if counter.fetch_add(1, Ordering::SeqCst) < 2 { maintenance_page() } else { indeterminate() });
         let rest = rest(&fake);
         rest.set_jitter(Jitter::none());
         let _ = call_k(&rest, 0, Priority::Screen).await;
@@ -3131,12 +3253,12 @@ mod tests {
             let _ = call_k(&rest, i, Priority::Screen).await;
         }
         assert!(rest.halted().is_some());
-        assert!(fake.market_sent().len() <= 4, "멈춘 뒤에는 확인 요청도 보내지 않는다: {}", fake.market_sent().len());
+        assert!(fake.market_sent().len() <= 5, "멈춘 뒤에는 확인 요청도 보내지 않는다: {}", fake.market_sent().len());
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_invalid_token_twice_after_an_outage_halts_everything() {
-        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), invalid_token(), invalid_token(), list_ok()])));
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), maintenance_page(), invalid_token(), invalid_token(), list_ok()])));
         let (rest, _guards) = rest_with_saved_token(&fake);
         rest.set_jitter(Jitter::none());
         call_k(&rest, 0, Priority::Screen).await.unwrap_err();
