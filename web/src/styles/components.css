@@ -139,7 +139,7 @@
   .ui-live-dot[data-state="failed"] { background:var(--danger); }
   .ui-live-pause { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 
-  .ui-mode-bar { box-sizing:border-box; display:inline-flex; align-items:center; gap:var(--size-6); height:var(--size-32); padding:0 var(--size-5); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--glass); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); line-height:1; white-space:nowrap; user-select:none; transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+  .ui-mode-bar { box-sizing:border-box; display:inline-flex; align-items:center; gap:var(--size-6); height:var(--size-32); padding:0 var(--size-5); border:var(--size-1) solid var(--line); border-radius:var(--r-m); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); line-height:1; white-space:nowrap; user-select:none; transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
   .ui-mode-bar[data-draggable="true"] { cursor:grab; touch-action:none; }
   .ui-mode-bar[data-dragging="true"] { cursor:grabbing; border-color:var(--accent); box-shadow:var(--shadow); }
   .ui-mode-bar-grip { display:grid; place-items:center; width:var(--ctl-xs); height:var(--ctl-xs); flex:none; border-radius:var(--r-s); color:var(--text-3); cursor:grab; touch-action:none; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -169,8 +169,6 @@
   @media (prefers-reduced-motion: reduce) {
     .ui-mode-bar-cta:not(:disabled) { animation:none; }
   }
-  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-mode-bar { background:var(--glass-solid); } }
-  @media (prefers-reduced-transparency:reduce) { .ui-mode-bar { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
 
   .ui-colhead { box-sizing:border-box; background:var(--colhead-bg); color:var(--colhead-color); font-size:var(--colhead-fs); font-weight:var(--colhead-fw); white-space:nowrap; user-select:none; }
   .ui-colhead:where(div) { height:var(--colhead-h); padding-inline:var(--win-pad-x); box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line); }
