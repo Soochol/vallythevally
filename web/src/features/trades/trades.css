@@ -39,8 +39,7 @@
   .tr-strips .ui-seg .ui-seg-item { padding:0 var(--size-3); }
 }
 @container tr (width < 300px) {
-  .tr-head, .tr-row { grid-template-columns:var(--size-48) 1fr 1fr; }
-  .tr-hour { display:none; }
+  .tr-head, .tr-row { grid-template-columns:var(--size-64) 1fr 1fr; padding:0 var(--size-4); }
 }
 @container tr (width < 280px) {
   .tr-strips .mw-head-name { display:none; }

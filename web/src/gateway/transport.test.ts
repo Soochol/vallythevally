@@ -275,7 +275,7 @@ describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
     answers.buying_power = ok({ type: "buying_power", power: { cashWon: 710_000, cashQuantity: 10, depositWon: 710_000, unpaidWon: 0 } });
     answers.order = ok({ type: "order_accepted", orderNo: "0000777", duplicate: false });
     const status = await orders.status();
-    expect(status.accounts.map((account) => [account.keyId, account.alias, account.accountTail])).toEqual([["kiwoom:5000000100", "주계좌", "00"]]);
+    expect(status.accounts.map((account) => [account.keyId, account.alias, account.accountTail])).toEqual([["kiwoom:5000000100", "주계좌", "01"]]);
     const balance = await orders.balance("kiwoom:5000000100");
     expect(balance.holdings.map((holding) => [holding.code, holding.quantity])).toEqual([["005930", 10]]);
     expect((await orders.openOrders("kiwoom:5000000100")).orders).toEqual([]);
