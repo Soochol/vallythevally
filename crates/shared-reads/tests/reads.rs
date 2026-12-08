@@ -1356,6 +1356,50 @@ async fn quote_minutes_fill_only_the_days_the_shared_folder_lacks_from_the_hoga_
 }
 
 #[tokio::test]
+async fn a_broken_archive_day_leaves_the_other_quote_minute_days_visible() {
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    for date in ["20261104", "20261105", "20261106"] {
+        write_archive_snapshots(&archive, date, "005930", 100);
+    }
+    std::fs::write(archive.join("20261105/005930/hogaplay/snapshots.parquet"), b"not a parquet file").unwrap();
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let range = "period=1m&from=2026-11-04&to=2026-11-06";
+    let states = |page: &Value| page["days"].as_array().unwrap().iter().map(|day| day["state"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    for path in ["quote-totals", "quote-depth"] {
+        let (status, page) = h.get(&format!("/api/symbols/005930/{path}?{range}")).await;
+        assert_eq!(status, 200, "{page}");
+        assert_eq!(states(&page), ["closed", "notCollected", "closed"], "{page}");
+        for date in ["20261104", "20261106"] {
+            assert!(page["points"].as_array().unwrap().iter().any(|point| point["t"].as_i64() == Some(at(date, 9, 0).unix())), "{page}");
+        }
+    }
+
+    write_archive_snapshots(&archive, "20261105", "005930", 100);
+    let (status, repaired) = h.get(&format!("/api/symbols/005930/quote-totals?{range}")).await;
+    assert_eq!(status, 200, "{repaired}");
+    assert_eq!(states(&repaired), ["closed", "closed", "closed"], "{repaired}");
+}
+
+#[tokio::test]
+async fn quote_minutes_read_the_same_archive_index_as_the_other_collected_reads() {
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    write_archive_snapshots(&archive, "20261104", "005930", 100);
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, days) = h.get("/api/symbols/005930/brokers/days").await;
+    assert_eq!((status, days["archiveDays"].clone()), (200, json!(["20261104"])), "{days}");
+
+    write_archive_snapshots(&archive, "20261105", "005930", 100);
+    let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-04&to=2026-11-05").await;
+    assert_eq!(status, 200, "{totals}");
+    assert_eq!([&totals["days"][0]["state"], &totals["days"][1]["state"]], ["closed", "none"], "{totals}");
+}
+
+#[tokio::test]
 async fn keyless_users_get_watchlist_quotes_from_the_shared_snapshot_only() {
     let h = Harness::start();
     write_symbols(h.shared());
