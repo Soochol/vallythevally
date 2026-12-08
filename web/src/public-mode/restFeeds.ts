@@ -193,8 +193,8 @@ function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
     existing.members.add(member);
     queueMicrotask(() => {
       if (!joined || !existing.members.has(member)) return;
-      if (existing.down) member.link?.(false, nowSeconds(deps));
       if (existing.last !== null) member.receive(existing.last.reply);
+      if (existing.down) member.link?.(false, nowSeconds(deps));
     });
   }
   const owner = shared;

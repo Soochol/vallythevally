@@ -259,6 +259,22 @@ test("프로그램 구독 거절과 링크 끊김을 바닥 상태 자리에 표
   await expect(slot.getByTestId("feed-down")).toHaveCount(0);
 });
 
+test.describe("장 마감 뒤", () => {
+  test.use({ clockStart: "20261109213000" });
+
+  test("프로그램 창은 끊김 알림에 끊김 줄도 상태 문구도 남기지 않는다", async ({ page, scenario }) => {
+    linkStock(scenario, "005930", [point("09:00:00", 10)]);
+    await openProgramWindow(page);
+    await expect(rowsOf(page)).toHaveCount(1);
+    await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("19:58:00", 25, 5, 1_050) }));
+    await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: false, at: kstSeconds("21:30:00") }));
+    await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("19:59:00", 35, 10, 1_060) }));
+    await expect(rowsOf(page)).toHaveCount(3);
+    await expect(page.getByTestId("program-gap")).toHaveCount(0);
+    await expect(page.getByTestId("feed-down")).toHaveCount(0);
+  });
+});
+
 test("프로그램 표는 400개 조회 점에서도 300줄로 잘리지 않고 맨 처음 시각까지 스크롤된다", async ({ page, scenario }) => {
   const pad2 = (n: number) => String(n).padStart(2, "0");
   const manyPoints: ProgramTradePoint[] = Array.from({ length: 400 }, (_, i) => {

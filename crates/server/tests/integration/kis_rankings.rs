@@ -429,6 +429,25 @@ async fn requests_that_differ_only_in_what_they_hide_share_a_cache_key_and_the_s
     assert_ne!(rig.source.query_key(&shown), kiwoom.query_key(&shown));
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_server_error_closes_the_ranking_path_with_the_reason_and_the_time_to_ask_again() {
+    let rig = rig(|_| HttpResponse { status: 502, tr_cont: None, body: String::new() });
+    let ranking = trade_amount(RankingMarket::All, Venue::Combined);
+    let failure_of = |result: Result<Vec<RankedRow>, RankingError>| match result {
+        Err(RankingError::Source(server::market_source::SourceError::Failed(failure))) => failure,
+        other => panic!("{other:?}"),
+    };
+    let first = failure_of(rows(&rig.source, ranking).await);
+    let sent = rig.transport.total();
+    let closed = failure_of(rows(&rig.source, ranking).await);
+    assert_eq!(rig.transport.total(), sent, "닫힌 동안에는 보내지 않는다");
+    for failure in [&first, &closed] {
+        assert_eq!((failure.code, failure.reason), (api::ApiErrorCode::KiwoomUnavailable, api::ApiErrorReason::KiwoomUnreachable));
+    }
+    assert_eq!(first.retry_at, None);
+    assert!(closed.retry_at.is_some_and(|until| until > friday_morning()), "{:?}", closed.retry_at);
+}
+
 #[test]
 fn a_refused_request_closes_as_the_unsupported_by_source_reason() {
     let failure = Unsupported::Choice(RankingKind::InvestorNetBuy, "투자자 구분").into_failure();

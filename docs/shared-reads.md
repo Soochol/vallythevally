@@ -54,7 +54,7 @@
   - 수집 저장소 부담도 묶는다. 공용 수집 저장소는 동시 조회 2개, 최근 파일 16개만 들고 있으므로 미시 지표의 조회 기간은 10일(`SHARED_COLLECTED_DAYS`, 기존 31일), 관심종목 미시 열은 한 번에 40종목(`SHARED_WATCH_SYMBOLS`, 기존 200종목)까지다. 넘으면 `400`이다. `from`·`to`는 0 이상 9999년 끝 이하의 Unix 초만 받는다.
   - 오류는 운영자 키 경로와 같은 경계를 지난다. 핸들러 반환 타입이 `H::Failure`이고 `ApiFailure`에서 그 타입으로 가는 길은 `CollectedHost::fail`뿐이라 가리기를 빠뜨릴 수 없다. 공용 쪽 `fail`은 `for_shared_users`다. 수집 파일을 읽지 못한 `500`도 `503 kiwoom_unavailable`과 고정 문구로 나간다.
   - 수집 저장소 캐시(`CollectedStore`)와 서비스(호가 복기, 호가벽, 미시 이벤트, 시초 전)는 `api` 프로세스 안에 따로 둔다. 기존 서버와 파일만 같이 읽는다.
-- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)을 읽는다. 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`)를 주면 공용 폴더에 그날 그 종목이 없을 때만 보관소 호가로 메운다([분 호가 조회 API](quote-minutes-api.md#읽기와-캐시)). 분 호가는 위 수집 저장소를 같이 쓴다(`CollectedReads::quote_cache`). 그래서 보관소 색인은 한 벌이고 다시 띄운 뒤 보관소 폴더를 한 번만 훑으며, 동시 조회 2개 한도도 함께 나눈다. 조회 기간 상한은 그대로 31일이다.
+- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)을 읽는다. 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`)를 주면 공용 폴더에 그날 그 종목이 없을 때만 보관소 호가로 메운다([분 호가 조회 API](quote-minutes-api.md#읽기와-캐시)). 분 호가는 위 수집 저장소를 같이 쓴다(`CollectedReads::new_quote_cache`). 그래서 보관소 색인은 한 벌이고 다시 띄운 뒤 보관소 폴더를 한 번만 훑으며, 동시 조회 2개 한도도 함께 나눈다. 조회 기간 상한은 그대로 31일이다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기

@@ -3,17 +3,20 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderModifyInput } from "../../api/generated/OrderModifyInput";
+import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { ApiRequestError } from "../../api/http";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
+import { reportOrderFill } from "./orderSound";
 import { ACCOUNT, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
 const broker = vi.hoisted(() => ({
   listed: [] as TradingOpenOrder[],
+  executions: [] as TradingExecution[],
   sent: [] as OrderModifyInput[],
   answer: null as null | ((input: OrderModifyInput) => Promise<OrderCommand>),
 }));
@@ -21,6 +24,7 @@ const broker = vi.hoisted(() => ({
 vi.mock("./orderApi", async (original) => ({
   ...(await original<typeof import("./orderApi")>()),
   fetchOpenOrders: async () => ({ accountRef: "ref-k1", orders: broker.listed }),
+  fetchExecutions: async () => ({ accountRef: "ref-k1", day: "2026-11-18", executions: broker.executions }),
   modifyOrder: (input: OrderModifyInput) => {
     broker.sent.push(input);
     return broker.answer!(input);
@@ -57,6 +61,7 @@ const sentNumbers = () => broker.sent.map((input) => input.orderNo);
 beforeEach(() => {
   setupOrderEnv();
   broker.sent.length = 0;
+  broker.executions = [];
   broker.answer = async (input) => accepted(input);
 });
 
@@ -130,5 +135,20 @@ test("반영됐지만 답을 받지 못한 정정은 원주문이 목록에서 �
   act(() => writes().status!.action!.run());
   await waitFor(() => expect(writes().status).toEqual({ tone: "ok", text: "매수 1건 정정 접수 → 69,300" }));
   expect(broker.sent.map((input) => input.commandId)).toEqual([broker.sent[0]!.commandId, broker.sent[0]!.commandId]);
+  done();
+});
+
+test("그사이 체결되어 제외한 주문의 체결 알림은 정정 요약을 덮지 않고 다른 주문의 체결 알림은 보인다", async () => {
+  const [a, b] = [openOrder("0000401", "buy", 70_000, 5), openOrder("0000402", "buy", 70_000, 7)];
+  broker.listed = [a];
+  broker.executions = [{ orderNo: b.orderNo, code: CODE, name: "삼성전자", side: "buy", quantity: 7, price: 70_000, time: "100100", venue: "krx" }];
+  const { writes, done } = mount("amend-filled-notice");
+  const summary = "매수 1건 정정 접수 → 69,000 · 1건은 그사이 체결되어 제외";
+  act(() => writes().amendAll({ side: "buy", price: 69_000, orders: [a, b], retry: vi.fn() }));
+  await waitFor(() => expect(writes().status?.text).toBe(summary));
+  act(() => reportOrderFill({ orderNo: b.orderNo, code: CODE, side: "buy", price: 70_000, filledQuantity: 7, remaining: 0 }));
+  expect(writes().status?.text).toBe(summary);
+  act(() => reportOrderFill({ orderNo: "0000499", code: CODE, side: "buy", price: 69_000, filledQuantity: 2, remaining: 0 }));
+  expect(writes().status?.text).toBe("체결 · 매수 2 · 69,000원");
   done();
 });

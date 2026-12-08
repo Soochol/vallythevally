@@ -394,6 +394,16 @@ fn a_kis_place_answered_by_a_server_error_stays_unresolved_instead_of_failed() {
 }
 
 #[test]
+fn a_kis_account_read_answered_by_a_server_error_says_the_broker_is_unavailable() {
+    for status in [500, 502, 503, 504] {
+        let mut rig = Rig::live();
+        let asked = rig.command(Command::QueryAccount { request: 7, target: target(account_plain()), query: AccountQuery::Balance });
+        let answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        assert_eq!(query_result(&answered, 7), vec![refused(GatewayErrorCode::BrokerUnavailable)], "{status}");
+    }
+}
+
+#[test]
 fn a_lost_kis_place_fences_dashed_and_plain_targets_probes_open_and_fills_and_lifts_when_found() {
     let mut rig = Rig::live();
     rig.lost_kis_place("lost1", account_plain(), 2);
