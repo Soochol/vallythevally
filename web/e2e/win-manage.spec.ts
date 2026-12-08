@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { findSymbol } from "../dev/fakeMarket";
 import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
+import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -83,8 +84,7 @@ test("창 더하기에서 지표를 고르면 지표 창이 생기고, 다시 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addButton(page).click();
-  await expect(kindItem(page, "지표")).not.toContainText("열려 있음");
-  await expect(kindItem(page, "관심종목")).toContainText("1개 열림");
+  await expect(kindItem(page, "관심종목")).not.toContainText("열림");
   await kindItem(page, "지표").click();
   await expect(windowHeader(page, "지표")).toBeVisible();
   await expect(frames(page)).toHaveCount(4);
@@ -230,8 +230,7 @@ test("닫기 버튼은 창 머리에서 연동 색 점에 가리지 않고 버�
   twoSamsungCharts(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await topbar(page).getByRole("button", { name: /^레이아웃:/ }).click();
-  await page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("menuitem", { name: /^가지런히/ }).click();
+  await runCommand(page, "가지런히 놓기");
   const buttons = page.locator("[data-window-header]").getByRole("button", { name: /닫기$/ });
   await expect(buttons).toHaveCount(4);
   for (const button of await buttons.all()) {
@@ -548,7 +547,7 @@ test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "지수 당일")).toBeFocused();
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowRight");

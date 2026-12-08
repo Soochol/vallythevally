@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("창 더하기 팔레트는 4개 묶음 3열 격자·연동 표시·꼬리 범례를 보이고 1280px 미만에서 트리거 글자를 숨긴다", async ({ page }) => {
+test("창 더하기 팔레트는 4개 묶음 두 열 목록·연동 표시·꼬리 범례를 보이고 1280px 미만에서 트리거 글자를 숨긴다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -33,16 +33,17 @@ test("창 더하기 팔레트는 4개 묶음 3열 격자·연동 표시·꼬리 
   const chartBox = await kindItem(page, "차트").boundingBox();
   const indicatorBox = await kindItem(page, "지표").boundingBox();
   const similarBox = await kindItem(page, "유사 패턴").boundingBox();
-  const indexBox = await kindItem(page, "지수 당일").boundingBox();
   expect(chartBox).not.toBeNull();
   expect(indicatorBox).not.toBeNull();
   expect(similarBox).not.toBeNull();
-  expect(indexBox).not.toBeNull();
   expect(indicatorBox!.x).toBeGreaterThan(chartBox!.x + chartBox!.width / 2);
   expect(Math.abs(indicatorBox!.y - chartBox!.y)).toBeLessThan(4);
-  expect(similarBox!.x).toBeGreaterThan(indicatorBox!.x + indicatorBox!.width / 2);
-  expect(Math.abs(similarBox!.y - chartBox!.y)).toBeLessThan(4);
-  expect(indexBox!.y).toBeGreaterThan(chartBox!.y + chartBox!.height / 2);
+  expect(Math.abs(similarBox!.x - chartBox!.x)).toBeLessThan(4);
+  expect(similarBox!.y).toBeGreaterThan(chartBox!.y + chartBox!.height / 2);
+  await expect(menu.locator("[data-menu-hint]")).toHaveCount(0);
+  expect((await menu.boundingBox())!.height).toBeLessThan(560);
+  const clipped = await menu.locator("[data-menu-label]").evaluateAll((labels) => labels.filter((label) => label.scrollWidth > label.clientWidth).map((label) => label.textContent));
+  expect(clipped).toEqual([]);
 
   await expect(kindItem(page, "차트")).toContainText("↙");
   await expect(kindItem(page, "관심종목")).toContainText("↗");
@@ -81,7 +82,7 @@ test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 �
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(1);
 });
 
-test("팔레트에서 아래·좌우·위 화살표로 3열 격자를 오가고 맨 위에서 입력란으로 돌아간다", async ({ page }) => {
+test("팔레트에서 아래·좌우·위 화살표로 두 열 목록을 오가고 맨 위에서 입력란으로 돌아간다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -94,23 +95,23 @@ test("팔레트에서 아래·좌우·위 화살표로 3열 격자를 오가고 
   await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "지표")).toBeFocused();
 
-  await page.keyboard.press("ArrowRight");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
-
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "지수 당일")).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "10호가")).toBeFocused();
-
-  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "호가주문")).toBeFocused();
 
   await page.keyboard.press("ArrowLeft");
   await expect(kindItem(page, "10호가")).toBeFocused();
 
   await page.keyboard.press("ArrowUp");
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
+
+  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "지수 당일")).toBeFocused();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
 
   await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "차트")).toBeFocused();
@@ -127,19 +128,20 @@ test("Shift를 누른 채 클릭하거나 Enter를 누르면 팔레트를 열어
   await kindItem(page, "체결").click({ modifiers: ["Shift"] });
 
   await expect(palette(page)).toBeVisible();
-  await expect(kindItem(page, "체결")).toContainText("1개 열림");
+  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(1);
+  await expect(kindItem(page, "체결")).not.toContainText("열림");
 
   await filterInput(page).fill("ㅊㄱ");
   await page.keyboard.press("Shift+Enter");
   await expect(palette(page)).toBeVisible();
-  await expect(kindItem(page, "체결")).toContainText("2개 열림");
+  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(2);
 
   await kindItem(page, "체결").click();
   await expect(palette(page)).toBeHidden();
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(3);
 });
 
-test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 10개 배지·차트 8개 한도 사유가 겹침 없이 보인다", async ({ page, scenario }) => {
+test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 연동 표시·차트 8개 한도 사유가 겹침 없이 보인다", async ({ page, scenario }) => {
   const base = scenario.documents.layout();
   const chartBase = base.windows.find((w) => w.kind === "chart")!;
   const extraCharts = Array.from({ length: 7 }, (_, i) => ({ ...chartBase, id: `cell-${i + 1}` }));
@@ -166,15 +168,11 @@ test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 10개 �
   const menuBox = (await menu.boundingBox())!;
   expect(menuBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
 
-  const tradesTile = kindItem(page, "체결");
-  const iconBox = (await tradesTile.locator("[data-menu-icon]").boundingBox())!;
-  const hintBox = (await tradesTile.locator("[data-menu-hint]").boundingBox())!;
-  const overlaps =
-    hintBox.x < iconBox.x + iconBox.width &&
-    hintBox.x + hintBox.width > iconBox.x &&
-    hintBox.y < iconBox.y + iconBox.height &&
-    hintBox.y + hintBox.height > iconBox.y;
-  expect(overlaps).toBe(false);
+  const tradesRow = kindItem(page, "체결");
+  const labelBox = (await tradesRow.locator("[data-menu-label]").boundingBox())!;
+  const linkBox = (await tradesRow.locator(".window-palette-link").boundingBox())!;
+  expect(linkBox.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width);
+  await expect(menu.locator("[data-menu-hint]")).toHaveCount(0);
 
   const chartTile = kindItem(page, "차트");
   await expect(chartTile).toBeDisabled();
