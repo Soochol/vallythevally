@@ -188,10 +188,6 @@ const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)", "밀도(억 원/1%)", "�
 const THEME_CASES = [
   { style: "editorial", theme: "dark" },
   { style: "editorial", theme: "light" },
-  { style: "bento", theme: "dark" },
-  { style: "carbon", theme: "dark" },
-  { style: "glass", theme: "dark" },
-  { style: "forest", theme: "dark" },
 ] as const;
 
 async function assertUnitGridNoOverlap(container: import("@playwright/test").Locator, context: string) {

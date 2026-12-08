@@ -1,20 +1,20 @@
 .page-rail {
-  display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--size-2);
-  width: var(--size-54); margin: var(--island-gap) var(--island-gap) var(--island-gap) 0; padding: var(--size-8) 0;
-  border-left: var(--size-1) solid var(--line); border-radius: 0; overflow-y: auto; scrollbar-width: none;
+  display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s0);
+  width: var(--size-54); margin: var(--island-gap) var(--island-gap) var(--island-gap) 0; padding: var(--s1) 0;
+  border-radius: 0; overflow-y: auto; scrollbar-width: none;
 }
 .page-rail-item {
   position: relative;
-  display: flex; flex-direction: column; align-items: center; gap: var(--size-4);
-  width: calc(100% - var(--size-10)); padding: var(--size-8) 0 var(--size-5); border-radius: var(--r-m); color: var(--text-3);
+  display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: var(--s0);
+  width: calc(100% - var(--s2)); height: var(--touch-min); border-radius: var(--r-m); color: var(--text-3);
 }
 .page-rail-item span { font-size: var(--fs-xs); line-height: 1.1; white-space: nowrap; letter-spacing: -0.02em; }
 .page-rail-item:hover { background: var(--hover); color: var(--text); }
-.page-rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.page-rail-item[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: 600; }
 
 .desktop-topbar.page-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--size-8); }
-.page-topbar-start { display: flex; align-items: center; gap: var(--size-6); min-width: 0; overflow: hidden; }
-.page-topbar-start > .topbar-zone, .page-topbar-start > .tb-sep { flex: none; }
+.page-topbar-start { display: flex; align-items: center; gap: var(--s3); min-width: 0; overflow: hidden; }
+.page-topbar-start > .topbar-zone { flex: none; }
 .page-topbar-slot { display: contents; }
 .page-topbar-center { display: flex; align-items: center; justify-content: center; gap: var(--size-8); min-width: 0; }
 .desktop-topbar.page-topbar .page-find { flex: 0 1 auto; width: clamp(var(--size-120), 22vw, var(--size-320)); max-width: var(--size-320); min-width: var(--size-120); }

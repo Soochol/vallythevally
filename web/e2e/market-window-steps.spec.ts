@@ -94,7 +94,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const book = frame(page, "book").getByTestId("book-window");
   await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
-  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 234 });
+  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 228 });
   await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
@@ -123,10 +123,10 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await shot(page, info, "book", "book-W0");
 
   const ladderRows = book.locator(".mw-lr");
-  await resize(page, "book", { h: 397 });
+  await resize(page, "book", { h: 391 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(361);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
-  await resize(page, "book", { h: 386 });
+  await resize(page, "book", { h: 380 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toBeVisible();
@@ -257,7 +257,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect.poll(async () => {
     const box = (await frame(page, "program").boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
-  }).toEqual({ w: 200, h: 274 });
+  }).toEqual({ w: 200, h: 268 });
   await expect.poll(() => hostSize(page, "program")).toEqual({ w: 198, h: 238 });
 
   await expect(program.getByTestId("market-symbol-name")).toBeVisible();

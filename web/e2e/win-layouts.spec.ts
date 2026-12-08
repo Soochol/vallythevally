@@ -534,9 +534,6 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.evaluate(() => {
-    document.documentElement.setAttribute("data-style", "bento");
-  });
   const pillOverflow = await page.locator(".ws-cluster .ws-pill").evaluate((el) => getComputedStyle(el).overflow);
   expect(pillOverflow).toBe("visible");
 
@@ -561,15 +558,15 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
     const s = getComputedStyle(el);
     return { radius: s.borderRadius, outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth };
   });
-  expect(chipStyle.radius).toBe("0px");
+  expect(chipStyle.radius).toBe("4px");
   expect(chipStyle.outlineStyle).toBe("solid");
   expect(chipStyle.outlineWidth).toBe("2px");
 
   await trigger(page).click();
   await expect(menu(page)).toBeVisible();
 
-  const kbdBorderWidth = await menu(page).locator("kbd.ws-idx").first().evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(kbdBorderWidth).toBe("1px");
+  const kbdFill = await menu(page).locator("kbd.ws-idx").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(kbdFill).not.toBe("rgba(0, 0, 0, 0)");
 
   const wideBg = await menu(page).locator(".ws-mm-box[data-wide]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(wideBg).not.toContain("/");

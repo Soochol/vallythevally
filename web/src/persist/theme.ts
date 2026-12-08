@@ -1,32 +1,18 @@
-export type ThemeStyle = "editorial" | "bento";
 export type ThemeMode = "dark" | "light";
-export type ThemeKey = `${ThemeStyle}-${ThemeMode}`;
+export type ThemeKey = `editorial-${ThemeMode}`;
 
 export interface Theme {
-  readonly style: ThemeStyle;
   readonly mode: ThemeMode;
 }
 
-export const THEME_STYLES = ["editorial", "bento"] as const satisfies readonly ThemeStyle[];
 export const THEME_MODES = ["dark", "light"] as const satisfies readonly ThemeMode[];
-export const THEME_KEYS = [
-  "editorial-dark",
-  "editorial-light",
-  "bento-dark",
-  "bento-light",
-] as const satisfies readonly ThemeKey[];
+export const THEME_KEYS = ["editorial-dark", "editorial-light"] as const satisfies readonly ThemeKey[];
 
 export const THEME_STORAGE_KEY = "vally.theme";
 
-export const DEFAULT_THEME_STYLE: ThemeStyle = "editorial";
 export const DEFAULT_THEME_MODE: ThemeMode = "dark";
 export const DEFAULT_THEME_KEY: ThemeKey = "editorial-dark";
-export const DEFAULT_THEME: Theme = { style: DEFAULT_THEME_STYLE, mode: DEFAULT_THEME_MODE };
-
-export const THEME_STYLE_OPTIONS = [
-  { value: "editorial", label: "잉크 원장" },
-  { value: "bento", label: "소프트 카드" },
-] as const satisfies readonly { value: ThemeStyle; label: string }[];
+export const DEFAULT_THEME: Theme = { mode: DEFAULT_THEME_MODE };
 
 export const THEME_MODE_OPTIONS = [
   { value: "dark", label: "다크" },
@@ -34,16 +20,16 @@ export const THEME_MODE_OPTIONS = [
 ] as const satisfies readonly { value: ThemeMode; label: string }[];
 
 const THEME_BY_KEY: Record<ThemeKey, Theme> = {
-  "editorial-dark": { style: "editorial", mode: "dark" },
-  "editorial-light": { style: "editorial", mode: "light" },
-  "bento-dark": { style: "bento", mode: "dark" },
-  "bento-light": { style: "bento", mode: "light" },
+  "editorial-dark": { mode: "dark" },
+  "editorial-light": { mode: "light" },
 };
 
 const LEGACY_THEME_MAP: Record<string, Theme> = {
   dark: THEME_BY_KEY["editorial-dark"],
   light: THEME_BY_KEY["editorial-light"],
-  bento: THEME_BY_KEY["bento-dark"],
+  bento: THEME_BY_KEY["editorial-dark"],
+  "bento-dark": THEME_BY_KEY["editorial-dark"],
+  "bento-light": THEME_BY_KEY["editorial-light"],
   "carbon-dark": THEME_BY_KEY["editorial-dark"],
   "carbon-light": THEME_BY_KEY["editorial-light"],
   "glass-dark": THEME_BY_KEY["editorial-dark"],
@@ -55,11 +41,9 @@ const LEGACY_THEME_MAP: Record<string, Theme> = {
   forest: THEME_BY_KEY["editorial-dark"],
 };
 
-const isThemeStyle = (raw: unknown): raw is ThemeStyle => typeof raw === "string" && (THEME_STYLES as readonly string[]).includes(raw);
-const isThemeMode = (raw: unknown): raw is ThemeMode => typeof raw === "string" && (THEME_MODES as readonly string[]).includes(raw);
 const isThemeKey = (raw: unknown): raw is ThemeKey => typeof raw === "string" && (THEME_KEYS as readonly string[]).includes(raw);
 
-export const themeKeyOf = (theme: Theme): ThemeKey => `${theme.style}-${theme.mode}`;
+export const themeKeyOf = (theme: Theme): ThemeKey => `editorial-${theme.mode}`;
 
 export const themeFromKey = (key: ThemeKey): Theme => THEME_BY_KEY[key];
 
@@ -102,21 +86,11 @@ export function subscribeTheme(listener: () => void): () => void {
   return () => void themeListeners.delete(listener);
 }
 
-export function appliedTheme(root: HTMLElement = document.documentElement): Theme {
-  const { style, theme } = root.dataset;
-  if (isThemeStyle(style)) {
-    const mode = isThemeMode(theme) ? theme : DEFAULT_THEME_MODE;
-    return THEME_BY_KEY[`${style}-${mode}`];
-  }
-  return parseTheme(theme);
-}
-
-export const appliedThemeStyle = (root: HTMLElement = document.documentElement): ThemeStyle => appliedTheme(root).style;
+export const appliedTheme = (root: HTMLElement = document.documentElement): Theme => parseTheme(root.dataset.theme);
 export const appliedThemeMode = (root: HTMLElement = document.documentElement): ThemeMode => appliedTheme(root).mode;
 export const appliedThemeKey = (root: HTMLElement = document.documentElement): ThemeKey => themeKeyOf(appliedTheme(root));
 
 export function applyTheme(theme: Theme, root: HTMLElement = document.documentElement): void {
-  root.dataset.style = theme.style;
   root.dataset.theme = theme.mode;
   themeListeners.forEach((listener) => listener());
 }
@@ -140,12 +114,8 @@ export function chooseTheme(theme: Theme): void {
   writeTheme(theme);
 }
 
-export function chooseThemeStyle(style: ThemeStyle): void {
-  chooseTheme({ style, mode: appliedThemeMode() });
-}
-
 export function chooseThemeMode(mode: ThemeMode): void {
-  chooseTheme({ style: appliedThemeStyle(), mode });
+  chooseTheme({ mode });
 }
 
 const storedValueOf = (storage: () => ThemeStorage | null): string | null => {

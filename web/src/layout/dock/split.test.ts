@@ -38,7 +38,7 @@ test("반으로 나누면 최소 크기를 못 지킬 때 비율을 옮겨 양�
   const result = splitGroup(dock, windowId("s"), "g1", "bottom", short);
   if (!result.ok) throw new Error(result.reason);
   const boxes = layoutDock(result.dock.root, short.area, short.gap).groups;
-  expect(boxes.map((box) => [box.group.id, box.rect.h])).toEqual([["g1", 500 - 6 - 274], ["g3", 240 + 34], ["g2", 500]]);
+  expect(boxes.map((box) => [box.group.id, box.rect.h])).toEqual([["g1", 500 - 6 - 268], ["g3", 240 + 28], ["g2", 500]]);
 });
 
 test("어떤 비율로도 최소 크기를 못 지키면 나누지 않고 자리가 작다고 알린다", () => {

@@ -498,7 +498,7 @@ test.describe("1440×900", () => {
     for (const ratio of await contrastOf(page, pairs)) expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("벤토에서 렌즈 줄·TOP 상자·고유 베팅 줄의 바탕이 카드 바탕과 다르다", async ({ page }) => {
+  test("렌즈 줄·TOP 상자·고유 베팅 줄의 바탕이 카드 바탕과 다르다", async ({ page }) => {
     const bgPair = async (selector: string) =>
       page.locator(selector).first().evaluate((node) => ({
         inset: getComputedStyle(node).backgroundColor,
@@ -507,12 +507,11 @@ test.describe("1440×900", () => {
 
     await page.goto("/etf?code=444200&tab=holdings");
     for (const [theme, expectedMode] of [
-      ["bento-dark", "dark"],
-      ["bento-light", "light"],
+      ["editorial-dark", "dark"],
+      ["editorial-light", "light"],
     ] as const) {
       await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
       await page.goto("/etf?code=444200&tab=holdings");
-      await expect(page.locator("html")).toHaveAttribute("data-style", "bento");
       await expect(page.locator("html")).toHaveAttribute("data-theme", expectedMode);
       await expect(page.locator(".etf-lens-bar")).toBeVisible();
       const lens = await bgPair(".etf-lens-bar");

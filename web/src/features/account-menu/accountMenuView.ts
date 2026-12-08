@@ -35,7 +35,7 @@ export interface AccountMenuHead {
 export interface AccountMenuView {
   trigger: { label: string; mark: AvatarMark; dot: Exclude<ConnectionTone, "gray" | "mint"> | null };
   head: AccountMenuHead;
-  key: { tone: ConnectionTone; title: string; detail: string; storage: KeyStorage; action: KeyAction };
+  key: { tone: ConnectionTone; title: string; detail: string | null; storage: KeyStorage; action: KeyAction };
   items: readonly AccountMenuItem[];
   canLogout: boolean;
 }
@@ -72,7 +72,8 @@ function keyAction(quote: QuoteLink | null): KeyAction {
 function keyCard(quote: QuoteLink | null, publicMode: boolean): AccountMenuView["key"] {
   const storage: KeyStorage = publicMode ? "browser_vault" : "keychain";
   const title = quote === null ? "시세 연결 확인 중" : systemButtonSentence(quote);
-  const detail = quote?.detail ?? systemButtonSentence(null);
+  const explanation = quote?.detail ?? systemButtonSentence(null);
+  const detail = quote?.tone === "mint" || explanation === title ? null : explanation;
   return { tone: quote?.tone ?? "gray", title, detail, storage, action: keyAction(quote) };
 }
 

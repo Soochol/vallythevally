@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { appliedThemeStyle, DEFAULT_THEME_STYLE, subscribeTheme } from "../../persist/theme";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fitCanvas } from "../../layout/canvas/arrange";
 import { workArea } from "../../layout/canvas/geometry";
 import { placementForMode } from "../../layout/modes";
@@ -28,7 +27,7 @@ import { SymbolDragOverlay } from "./SymbolDragOverlay";
 import { floatPanelId, useDockInteraction } from "./dockInteraction";
 import { useDockMaximize } from "./useDockMaximize";
 import { WindowHost } from "./WindowHost";
-import { dockGapForStyle, useElementSize } from "./size";
+import { DOCK_GAP, useElementSize } from "./size";
 
 const FOLD_NOTICE = "자리가 좁아 창 묶음 일부를 탭으로 접었습니다 · 창을 넓히면 돌아옵니다";
 
@@ -52,13 +51,11 @@ export function Workspace() {
   const density = useLadderDensity();
   const refs = useMemo(() => windowRefs(windows, density), [windows, density]);
   const dock = useMemo(() => fitDock(saved, refs), [saved, refs]);
-  const themeStyle = useSyncExternalStore(subscribeTheme, () => appliedThemeStyle(), () => DEFAULT_THEME_STYLE);
-  const dockGap = dockGapForStyle(themeStyle);
   const settledPlacement = useMemo(
     () => ((mode === "canvas" || (placement.dock === null && placement.canvas !== null)) && canvasArea && area
-      ? placementForMode(placement, refs, mode, { dock: { area, gap: dockGap }, canvas: canvasArea })
+      ? placementForMode(placement, refs, mode, { dock: { area, gap: DOCK_GAP }, canvas: canvasArea })
       : null),
-    [mode, placement, refs, area, dockGap, canvasArea],
+    [mode, placement, refs, area, canvasArea],
   );
   const canvas = useMemo(
     () => (canvasArea ? fitCanvas(settledPlacement?.canvas ?? placement.canvas, refs, canvasArea) : null),
@@ -66,7 +63,7 @@ export function Workspace() {
   );
   const [draft, setDraft] = useState<DockPlacement | null>(null);
   const [pick, setPick] = useState<WindowId | null>(null);
-  const space: DockSpace | null = useMemo(() => area && { area, gap: dockGap, windows: refs }, [area, dockGap, refs]);
+  const space: DockSpace | null = useMemo(() => area && { area, gap: DOCK_GAP, windows: refs }, [area, refs]);
   const drawn = useMemo(() => (space && mode === "dock" ? drawDock(dock, space, pick) : { dock, folds: 0 }), [dock, space, mode, pick]);
   const interaction = useDockInteraction({ root, dock: drawn.dock, saved: dock, space, enabled: mode === "dock", onPick: setPick });
   const pending = draft ?? interaction.shown;

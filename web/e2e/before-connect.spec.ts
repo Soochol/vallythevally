@@ -37,8 +37,8 @@ async function open(page: Page) {
 test("키 없음: 차트 칸 카드의 단추가 키움 연결 내용을 열고 상태 줄은 회색이다", async ({ page, scenario }) => {
   beforeConnect(scenario, noKey);
   await open(page);
-  await expect(guide(page).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
-  await expect(statusBar(page).getByRole("button", { name: /키움 키가 없습니다/ }).locator(".conn-dot")).toHaveAttribute("data-tone", "gray");
+  await expect(guide(page).getByRole("heading", { name: "시세 키를 넣으면 시세가 보입니다" })).toBeVisible();
+  await expect(statusBar(page).getByRole("button", { name: /시세 키가 없습니다/ }).locator(".conn-dot")).toHaveAttribute("data-tone", "gray");
   await expect(statusBar(page)).not.toHaveClass(/danger/);
   await guide(page).getByRole("button", { name: "키 등록 시작" }).click();
   await expect(dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ })).toHaveAttribute("aria-selected", "true");
@@ -106,12 +106,12 @@ test("연결 안 함(끊어 둠): 차트 카드의 연결이 acknowledged false�
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("연결 안 함(시작 때 연결): 상태 줄의 키움에 연결 단추도 같다", async ({ page, scenario }) => {
+test("연결 안 함(시작 때 연결): 상태 줄의 시세에 연결 단추도 같다", async ({ page, scenario }) => {
   beforeConnect(scenario, { ...disconnected, atStart: "connects" });
   scenario.on((url, request) => url.pathname === "/api/system/kiwoom/connect" && request.method() === "POST", () => ({ body: { ...CONNECTED_KIWOOM } }));
   await open(page);
   await expect(statusBar(page)).toContainText("키는 저장됨 · 연결하지 않았습니다");
-  await statusBar(page).getByRole("button", { name: "키움에 연결" }).click();
+  await statusBar(page).getByRole("button", { name: "시세에 연결" }).click();
   await pollSaved(() => connectCalls(scenario).length).toBe(1);
   expect(connectCalls(scenario)[0]!.postDataJSON()).toEqual({ acknowledged: false });
   await expect(dialog(page)).toHaveCount(0);
@@ -124,7 +124,7 @@ test("대기 단계: 상태 줄과 카드에 남은 시간이 보이고 줄며 �
   await expect(guide(page)).toContainText(/발급 간격 대기 · \d:\d\d 뒤 저절로 연결/);
   await expect(guide(page)).toContainText("기다리는 동안 아무것도 보내지 않습니다");
   await expect(guide(page).getByRole("button")).toHaveCount(0);
-  await expect(statusBar(page).getByRole("button", { name: "키움에 연결" })).toHaveCount(0);
+  await expect(statusBar(page).getByRole("button", { name: "시세에 연결" })).toHaveCount(0);
   const first = await statusBar(page).innerText();
   await expect.poll(async () => (await statusBar(page).innerText()) !== first, { timeout: 4000 }).toBe(true);
   expect(connectCalls(scenario)).toHaveLength(0);
@@ -144,7 +144,7 @@ test("네트워크 실패: 간격 뒤에는 다시 시도, 간격 안에서는 �
 test("8050: 상태 줄과 카드에 연결 단추가 없고 시스템 설정으로 이끈다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
-  await expect(statusBar(page).getByRole("button", { name: /^(키움에 연결|연결|다시 시도)$/ })).toHaveCount(0);
+  await expect(statusBar(page).getByRole("button", { name: /^(시세에 연결|연결|다시 시도)$/ })).toHaveCount(0);
   await expect(guide(page).getByRole("button", { name: /^(연결|다시 시도)$/ })).toHaveCount(0);
   await expect(guide(page).getByRole("button", { name: "시스템 설정 열기" })).toBeVisible();
 });
@@ -235,9 +235,9 @@ test.describe("360px 폭 연결 단추", () => {
     beforeConnect(scenario, { ...disconnected, atStart: "keptDisconnected" });
     await open(page);
     await expect(guide(page).getByRole("button", { name: "연결", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "키움에 연결" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "시세에 연결" })).toBeVisible();
     await noHorizontalScroll(page);
-    const box = await page.getByRole("button", { name: "키움에 연결" }).boundingBox();
+    const box = await page.getByRole("button", { name: "시세에 연결" }).boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(360);
   });
 });
