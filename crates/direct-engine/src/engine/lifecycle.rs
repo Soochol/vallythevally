@@ -14,6 +14,7 @@ use crate::event::EngineEvent;
 use crate::market::Market;
 
 use super::key::{Drain, Entry, KeyPhase, ParkReason, PhaseTarget};
+use super::origin::OriginShelf;
 use super::{Engine, HostCapabilities};
 
 enum Standing {
@@ -256,7 +257,7 @@ impl Engine {
             Broker::Kiwoom => RateWindows::default(),
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
         };
-        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, kis_approval: None, kis_cipher: None });
+        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), kis_approval: None, kis_cipher: None });
         let plan = self.states.add(id, broker);
         self.apply_optional_plan(now_ms, plan, out);
         if self.usable(id) {

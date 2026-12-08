@@ -13,7 +13,7 @@ use kis_core::auth::rest_headers;
 use kis_core::classify::kis_code;
 use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
 use kis_core::order::place_request as kis_place_request;
-use kiwoom_core::account::{KIWOOM_OPEN_ORDERS_BODY, KiwoomOrderAck};
+use kiwoom_core::account::KiwoomOrderAck;
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, judge};
@@ -23,7 +23,7 @@ use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
 use super::lifecycle::Rejection;
-use super::reads::{Purpose, Read};
+use super::origin::Change;
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
 
@@ -127,13 +127,7 @@ impl Engine {
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false }, out),
-            Plan::Lookup => {
-                let read = match target.broker {
-                    Broker::Kiwoom => Read::kiwoom(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Origin { idempotency: key, command }),
-                    Broker::Kis => Read::kis_open_orders(owner, kis_parts.expect("한투 계좌"), Purpose::Origin { idempotency: key, command }),
-                };
-                self.send_read(now_ms, read, out);
-            }
+            Plan::Lookup => self.change_order(now_ms, owner, Change { idempotency: key, command }, out),
         }
     }
 
