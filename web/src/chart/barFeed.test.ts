@@ -4,7 +4,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { ApiRequestError } from "../api/http";
 import type { SubEvent } from "../api/socket";
-import { BarFeed, displayBars, filterRegularHistory, type History, prependOlder } from "./barFeed";
+import { BarFeed, displayBars, type FetchedPage, filterRegularHistory, type History, prependOlder } from "./barFeed";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES } from "./olderCover";
 
 const key = (symbol: string, period: SeriesKey["period"], venue: SeriesKey["venue"] = "combined"): SeriesKey => ({
@@ -108,7 +108,7 @@ function fakeSocket() {
 
 /** 응답을 손으로 풀어 주는 가짜 fetch. */
 function harness(socket?: ReturnType<typeof fakeSocket>["socket"]) {
-  const calls: { q: BarsQuery; resolve: (p: BarsPage) => void; reject: (e: unknown) => void }[] = [];
+  const calls: { q: BarsQuery; resolve: (p: FetchedPage) => void; reject: (e: unknown) => void }[] = [];
   const events: string[] = [];
   let olderLoads = 0;
   let last: History | null = null;
@@ -570,14 +570,27 @@ describe("BarFeed fillOlder", () => {
     expect(events.at(-1)).toBe(`prepend ${MAX_FILL_PAGES}`);
   });
 
-  test("같은 커서로 빈 쪽이 오면 이어 묻지 않고 멈춘다", async () => {
+  test("같은 커서로 빈 쪽이 오면 그 커서를 끝으로 기억한다", async () => {
     const { feed, calls, events, flush, history } = await opened();
     feed.fillOlder(1500);
     calls[1]!.resolve(page([], 10_000));
     await flush();
-    expect(calls).toHaveLength(2);
     expect(events.at(-1)).toBe("prepend 0");
+    expect(history()?.nextBefore).toBeNull();
+    feed.fillOlder(1500);
+    feed.needOlder();
+    expect(calls).toHaveLength(2);
+  });
+
+  test("원천이 아직 찾는 중이라고 알린 빈 쪽은 멈추되 다음에 같은 커서로 이어 묻는다", async () => {
+    const { feed, calls, flush, history } = await opened();
+    feed.fillOlder(1500);
+    calls[1]!.resolve({ ...page([], 10_000), seeking: true });
+    await flush();
+    expect(calls).toHaveLength(2);
     expect(history()?.nextBefore).toBe(10_000);
+    feed.fillOlder(1500);
+    expect(calls[2]!.q.before).toBe(10_000);
   });
 
   test("중간에 실패하면 모은 것을 붙이고 실패를 알린 뒤 다시 시도 전까지 받지 않는다", async () => {

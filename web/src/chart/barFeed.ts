@@ -85,7 +85,9 @@ function withConfirmed(h: History, b: Bar): History {
   return { ...h, bars, current: h.current && h.current.t <= b.t ? null : h.current };
 }
 
-export type FetchPage = (q: BarsQuery, signal: AbortSignal) => Promise<BarsPage>;
+export type FetchedPage = BarsPage & { readonly seeking?: boolean };
+
+export type FetchPage = (q: BarsQuery, signal: AbortSignal) => Promise<FetchedPage>;
 
 export interface FeedListener {
   /** 새 세대의 최신 페이지가 왔다. */
@@ -249,12 +251,13 @@ export class BarFeed {
         if (this.fill !== fill || !this.history) return;
         const older = barsBefore(page.bars, fill.bars[0] ?? this.history.bars[0] ?? this.history.current);
         const stalled = older.length === 0 && page.nextBefore === fill.nextBefore;
+        const nextBefore = stalled && !page.seeking ? null : page.nextBefore;
         fill.bars = older.concat(fill.bars);
         fill.pages++;
-        if (page.nextBefore !== null) fill.nextBefore = page.nextBefore;
-        if (stalled || page.nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
+        if (nextBefore !== null) fill.nextBefore = nextBefore;
+        if (stalled || nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
           this.dropFill();
-          this.deliver(fill, page.nextBefore, false);
+          this.deliver(fill, nextBefore, false);
           this.settleOlder();
           return;
         }

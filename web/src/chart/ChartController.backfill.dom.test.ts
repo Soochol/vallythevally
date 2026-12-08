@@ -35,6 +35,12 @@ const scrollTo = (from: number, to: number) => {
   for (const listener of mockChartState.rangeListeners) listener();
 };
 
+const drag = (from: number, to: number) => {
+  mockChartState.chartElement!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  scrollTo(from, to);
+  window.dispatchEvent(new MouseEvent("mouseup"));
+};
+
 const lastReady = (h: ReturnType<typeof createChartControllerHarness>) => {
   const status = h.statuses.at(-1);
   if (status?.kind !== "ready") throw new Error("ready가 아닙니다");
@@ -100,12 +106,54 @@ describe("ChartController 과거 채우기", () => {
     h.controller.dispose();
   });
 
-  test("더 받을 과거가 없고 첫 봉이 보이면 끝을 알린다", async () => {
-    const h = await opened(null);
-    scrollTo(-3, 20);
+  test("같은 커서로 빈 쪽이 오면 스크롤을 거듭해도 다시 묻지 않는다", async () => {
+    const h = await opened(1);
+    let requests = 0;
+    for (let i = 0; i < 5; i++) {
+      scrollTo(-20 - i, 10);
+      const pending = h.normal.shift();
+      if (pending) {
+        requests++;
+        pending.resolve(pageOf("D", [], 1));
+      }
+      await flush();
+    }
+    expect(requests).toBe(1);
+    drag(-40, 10);
     expect(lastReady(h).historyEnd).toBe("longer");
     expect(h.normal).toHaveLength(0);
-    scrollTo(5, 20);
+    h.controller.dispose();
+  });
+
+  test("끝 안내는 열자마자 뜨지 않고 사용자가 과거 쪽으로 끌었을 때만 뜬다", async () => {
+    const h = await opened(null, 5);
+    expect(mockChartState.range!.from).toBeLessThan(0.5);
+    expect(lastReady(h).historyEnd).toBeNull();
+    scrollTo(-8, 5);
+    expect(lastReady(h).historyEnd).toBeNull();
+    drag(-12, 5);
+    expect(lastReady(h).historyEnd).toBe("longer");
+    expect(h.normal).toHaveLength(0);
+    drag(2, 20);
+    expect(lastReady(h).historyEnd).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("끌어서 새 봉이 붙었으면 다시 끌어 끝에 닿을 때 알린다", async () => {
+    const h = await opened(1);
+    drag(-20, 10);
+    h.normal.shift()!.resolve(pageOf("D", bars(500, 5), null));
+    await flush();
+    expect(h.el.dataset.barCount).toBe("205");
+    expect(lastReady(h).historyEnd).toBeNull();
+    drag(-30, 10);
+    expect(lastReady(h).historyEnd).toBe("longer");
+    h.controller.dispose();
+  });
+
+  test("미래 쪽으로 끌면 끝 안내를 띄우지 않는다", async () => {
+    const h = await opened(null, 5);
+    drag(mockChartState.range!.from + 0.4, 20);
     expect(lastReady(h).historyEnd).toBeNull();
     h.controller.dispose();
   });

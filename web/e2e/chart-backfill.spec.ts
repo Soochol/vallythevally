@@ -54,6 +54,15 @@ const zoomOutTo = (page: Page, visible: number) =>
     scale.setVisibleLogicalRange({ from: range.to - span, to: range.to });
   }, visible);
 
+async function dragTowardPast(page: Page) {
+  const box = (await chartOf(cell(page)).boundingBox())!;
+  const y = box.y + box.height * 0.6;
+  await page.mouse.move(box.x + box.width * 0.3, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, y, { steps: 8 });
+  await page.mouse.up();
+}
+
 const leftIndex = (page: Page) => page.evaluate(() => window.chartProbe.chart.timeScale().getVisibleLogicalRange()!.from);
 
 const spareScreens = (page: Page) =>
@@ -61,6 +70,15 @@ const spareScreens = (page: Page) =>
     const range = window.chartProbe.chart.timeScale().getVisibleLogicalRange()!;
     return range.from / (range.to - range.from);
   });
+
+test("이력이 짧은 차트는 열자마자 끝을 알리지 않는다", async ({ page, scenario }) => {
+  serve(scenario, history(40));
+  await open(page, 40);
+  await expect.poll(() => leftIndex(page)).toBeLessThan(0);
+  await expect(page.getByText(END)).toHaveCount(0);
+  await dragTowardPast(page);
+  await expect(page.getByText(END)).toBeVisible();
+});
 
 test("줌아웃하면 비는 만큼 과거 봉을 이어 받아 왼쪽 빈 곳이 남지 않는다", async ({ page, scenario }) => {
   const olderLimits = serve(scenario, history(6000));
@@ -85,12 +103,14 @@ test("과거 봉 응답이 늦으면 불러오는 중을 알리고 도착한 뒤
   await expect(page.getByText(LOADING)).toHaveCount(0);
 });
 
-test("더 받을 과거가 없으면 첫 봉이 보일 때 끝을 알린다", async ({ page, scenario }) => {
+test("더 받을 과거가 없으면 과거 쪽으로 끌어 끝에 닿았을 때 알린다", async ({ page, scenario }) => {
   const olderLimits = serve(scenario, history(800));
   await open(page, FIRST_PAGE);
   await expect(page.getByText(END)).toHaveCount(0);
   await zoomOutTo(page, 1500);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "800");
+  await expect(page.getByText(END)).toHaveCount(0);
+  await dragTowardPast(page);
   await expect(page.getByText(END)).toBeVisible();
   expect(olderLimits).toHaveLength(1);
 });
