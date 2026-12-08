@@ -69,7 +69,7 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 python3 -I scripts/check-test-features.py
 ```
 
-시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험이 아니라 배포 빌드에서 드러난다.
+시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. 병합 검사의 `deploy-shape-check` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 이 단계도 함께 바꾼다.
 
 ## 스크리너 성능 시험
 

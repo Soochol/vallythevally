@@ -9,22 +9,34 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.dont_write_bytecode = True
+
+import dev
+
 SHARED_CRATE = "server"
 UNIFIER = "crates/test-features/Cargo.toml"
 
 
-def test_stages(config):
+def test_commands(config):
     for stage in config["verify"]:
         words = shlex.split(stage["run"])
         if "cargo" not in words:
             continue
-        arguments = words[words.index("cargo") + 1:]
-        if arguments[:1] == ["test"]:
-            yield stage["name"], arguments[1:]
+        at = words.index("cargo")
+        arguments = words[at + 1:]
+        if arguments[:1] != ["test"]:
+            continue
+        wrapper = words[:at]
+        if any(word.endswith("scripts/dev.py") for word in wrapper):
+            yield stage["name"], dev.cargo_command(arguments, "--bundled" in wrapper)
+        else:
+            yield stage["name"], ["cargo", *arguments, "--locked"]
 
 
-def unit_graph(arguments):
-    command = ["cargo", "test", *arguments, "--locked", "--no-default-features", "--no-run", "-Z", "unstable-options", "--unit-graph"]
+def unit_graph(cargo):
+    at = cargo.index("--") if "--" in cargo else len(cargo)
+    command = [*cargo[:at], "--no-run", "-Z", "unstable-options", "--unit-graph"]
     result = subprocess.run(command, cwd=ROOT, env={**os.environ, "RUSTC_BOOTSTRAP": "1"}, check=True, stdout=subprocess.PIPE)
     graph = json.loads(result.stdout)
     if graph["version"] != 1:
@@ -74,8 +86,8 @@ def differences(closures):
 def main():
     config = tomllib.loads((ROOT / "chute.toml").read_text())
     closures = {}
-    for stage, arguments in test_stages(config):
-        identity, features = shared_closure(unit_graph(arguments))
+    for stage, command in test_commands(config):
+        identity, features = shared_closure(unit_graph(command))
         if identity:
             closures[stage] = identity, features
     if not closures:
