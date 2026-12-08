@@ -103,6 +103,7 @@ impl EtfBook {
         if let Some(dir) = pdf_dir {
             self.pdf_dir.set(dir.to_owned()).ok();
             self.restore(load(dir).await);
+            self.publish();
         }
         if let Some(dir) = shares_dir {
             self.shares.read_folder(dir).await;
@@ -111,7 +112,6 @@ impl EtfBook {
 
     fn restore(&self, loaded: Collected) {
         *self.state.lock().expect("ETF 수집 잠금") = loaded;
-        self.publish();
     }
 }
 
@@ -251,6 +251,10 @@ pub trait PdfCollectHost: Send + Sync + 'static {
     fn book(&self) -> &EtfBook;
     fn clock(&self) -> &Clock;
     fn symbol_updates(&self) -> watch::Receiver<Option<Arc<Directory>>>;
+
+    fn publish_catalog(&self) {
+        self.book().publish();
+    }
 }
 
 impl PdfCollectHost for AppState {
@@ -291,6 +295,8 @@ impl PdfCollectHost for StandalonePdfHost {
     fn symbol_updates(&self) -> watch::Receiver<Option<Arc<Directory>>> {
         self.symbols.clone()
     }
+
+    fn publish_catalog(&self) {}
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -407,7 +413,10 @@ pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String) -> tokio::tas
     state.etf.pdf_dir.set(dir.clone()).ok();
     tokio::spawn(async move {
         match NaverClient::new(base_url) {
-            Ok(naver) => run_loop(state, dir, naver, PdfSchedule::server_default()).await,
+            Ok(naver) => {
+                let (_keep, stop) = watch::channel(false);
+                run_loop(state, dir, naver, PdfSchedule::server_default(), stop).await;
+            }
             Err(e) => tracing::error!(error = %e, "ETF 구성내역 수집용 HTTP 클라이언트를 만들 수 없습니다"),
         }
     })
@@ -417,14 +426,10 @@ async fn wait_stop(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
-pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule) {
-    let (_keep, stop) = watch::channel(false);
-    run_loop_until(host, dir, source, schedule, stop).await;
-}
-
-pub async fn run_loop_until<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule, mut stop: watch::Receiver<bool>) {
+pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule, mut stop: watch::Receiver<bool>) {
     host.book().pdf_dir.set(dir.clone()).ok();
     host.book().restore(load(&dir).await);
+    host.publish_catalog();
     let mut listing = host.symbol_updates();
     loop {
         if *stop.borrow() {
@@ -441,7 +446,7 @@ pub async fn run_loop_until<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: 
         let now = host.clock().now();
         let today = now.kst_date();
         if now >= KstTime::from_kst_civil(today, schedule.collect_at) {
-            collect_day_until(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
+            collect_day(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
             if *stop.borrow() {
                 return;
             }
@@ -464,12 +469,7 @@ fn etf_codes(listed: &Directory) -> Vec<StockCode> {
     codes
 }
 
-pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration) -> usize {
-    let (_keep, mut stop) = watch::channel(false);
-    collect_day_until(host, dir, source, listed, today, spacing, &mut stop).await
-}
-
-async fn collect_day_until<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> usize {
+pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> usize {
     let pending: Vec<StockCode> = etf_codes(listed).into_iter().filter(|code| !host.book().attempted_on(*code, today)).collect();
     if pending.is_empty() {
         return 0;
@@ -505,7 +505,7 @@ async fn collect_day_until<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path
         if let Err(e) = save_attempts(dir, &attempts).await {
             tracing::warn!(error = %e, "ETF 수집 시도 기록을 저장하지 못했습니다");
         }
-        host.book().publish();
+        host.publish_catalog();
     }
     tracing::info!(date = %today, failed, "ETF 구성내역 수집을 마쳤습니다");
     failed

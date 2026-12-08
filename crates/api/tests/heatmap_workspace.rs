@@ -129,13 +129,16 @@ async fn symbol_reads(dir: &std::path::Path) -> Arc<Reads> {
 }
 
 #[tokio::test]
-async fn the_internal_symbol_paths_answer_as_the_shared_reads_do() {
+async fn the_internal_symbol_paths_answer_as_the_shared_reads_do_with_flat_errors() {
     let dir = tempfile::Builder::new().prefix("api-workspace").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let harness = Harness::start_with(Options { reads: Some(symbol_reads(dir.path()).await), catalog_token: Some(CATALOG_TOKEN.to_owned()), ..Options::default() }).await;
     let mut member = harness.login("google", "member").await;
     for query in ["?q=%EC%82%BC%EC%84%B1", "?q=", "?q=005930&market=nowhere", "/005930", "/999999", "/bad"] {
         let shared = member.get(&format!("{}/api/symbols{query}", harness.base)).await;
-        let expected = (shared.status().as_u16(), shared.json::<Value>().await.unwrap());
+        let status = shared.status().as_u16();
+        let body = shared.json::<Value>().await.unwrap();
+        let flat = body.get("error").map(|error| serde_json::json!({ "code": error["code"], "message": error["message"] }));
+        let expected = (status, flat.unwrap_or(body));
         let found = internal(Method::GET, &harness.base, &format!("/internal/v1/symbols{query}"), Some(CATALOG_TOKEN), None).await;
         assert_eq!(found, expected, "{query}");
     }

@@ -148,8 +148,8 @@ async function parseError(res: Response): Promise<ApiRequestError> {
       }
     }
     if (isPublicMode() && typeof body === "object" && body !== null && "code" in body && typeof (body as { code: unknown }).code === "string") {
-      const { code, message } = body as { code: string; message?: unknown };
-      return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${res.status}로 끝났습니다`);
+      const { code, message, retryAt } = body as { code: string; message?: unknown; retryAt?: unknown };
+      return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${res.status}로 끝났습니다`, retryAt);
     }
   } catch {
     // 본문이 JSON이 아니다. 아래 문장으로 대신한다.
@@ -163,8 +163,9 @@ async function parseError(res: Response): Promise<ApiRequestError> {
 
 const FLAT_STATUS_CODES: Readonly<Record<number, ApiErrorCode>> = { 400: "bad_request", 401: "signed_out", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "bad_request", 503: "collector_unavailable" };
 
-function flatError(status: number, serverCode: string, message: string): ApiRequestError {
-  const resume = { reason: null, retryAt: null, manualActionRequired: false, serverCode };
+function flatError(status: number, serverCode: string, message: string, retryAt: unknown): ApiRequestError {
+  const resume = { reason: null, retryAt: typeof retryAt === "number" && Number.isFinite(retryAt) ? retryAt : null, manualActionRequired: false, serverCode };
+  if (status === 404 && serverCode === "not_prepared") return shownError("not_prepared", message, resume);
   if (status === 429) return shownError("internal", message, { ...resume, reason: "rate_limited" });
   if (status === 401 && serverCode !== "unauthorized") return shownError("forbidden", message, resume);
   return shownError(FLAT_STATUS_CODES[status] ?? "internal", message, resume);

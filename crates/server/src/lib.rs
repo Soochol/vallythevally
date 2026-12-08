@@ -54,6 +54,7 @@ pub mod micro_events;
 pub mod fresh_walls;
 pub mod micro_series;
 pub mod pattern_run;
+pub mod pause_gate;
 pub mod premarket;
 pub mod public;
 pub mod public_ip;

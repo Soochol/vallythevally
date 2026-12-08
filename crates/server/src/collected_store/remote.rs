@@ -1,0 +1,315 @@
+use std::collections::HashMap;
+use std::fs::{self, File, FileTimes};
+use std::future::Future;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
+
+use futures::stream::{self, StreamExt, TryStreamExt};
+use serde::{Deserialize, Serialize};
+
+use super::manifest::{DayManifest, ManifestEntry};
+use super::r2::{R2Bucket, sha256_hex};
+
+pub const CACHE_MARK_FILE_NAME: &str = ".vally-warm-cache";
+pub const CACHE_FILE_NAME: &str = "cache.json";
+const CACHE_FORMAT_VERSION: u32 = 1;
+const STORE_FOLDER: &str = "store";
+const PARALLEL_FETCHES: usize = 8;
+const FETCH_WORKERS: usize = 2;
+const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Serialize, Deserialize)]
+struct CacheFile {
+    format_version: u32,
+    r2_config: PathBuf,
+}
+
+struct CachedDay {
+    root: PathBuf,
+    day_dir: PathBuf,
+    date: u32,
+}
+
+type Buckets = Mutex<HashMap<PathBuf, (Option<SystemTime>, Arc<R2Bucket>)>>;
+
+pub fn cache_file_bytes(r2_config: &Path) -> Vec<u8> {
+    let file = CacheFile { format_version: CACHE_FORMAT_VERSION, r2_config: r2_config.to_path_buf() };
+    let mut bytes = serde_json::to_vec_pretty(&file).expect("캐시 표지는 UTF-8 경로면 JSON이 된다");
+    bytes.push(b'\n');
+    bytes
+}
+
+pub fn is_cache_root(root: &Path) -> bool {
+    root.join(CACHE_MARK_FILE_NAME).exists() || root.join(CACHE_FILE_NAME).exists()
+}
+
+pub(crate) fn note_use(path: &Path) {
+    if CachedDay::holding_file(path).is_none() {
+        return;
+    }
+    if let Err(error) = File::open(path).and_then(|file| file.set_times(FileTimes::new().set_accessed(SystemTime::now()))) {
+        tracing::warn!(path = %path.display(), %error, "캐시 파일을 읽은 시각을 남기지 못해 먼저 비워질 수 있습니다");
+    }
+}
+
+pub(crate) fn fetch_file(path: &Path) -> Result<bool, String> {
+    let Some((day, relative)) = CachedDay::holding_file(path) else { return Ok(false) };
+    let wanted = day.listed(|entry| entry.path == relative)?;
+    let found = !wanted.is_empty();
+    day.fetch(wanted)?;
+    Ok(found)
+}
+
+pub(crate) fn fetch_folder(folder: &Path) -> Result<(), String> {
+    let Some((day, name)) = folder.parent().and_then(CachedDay::at).zip(folder.file_name().and_then(|name| name.to_str())) else {
+        return Ok(());
+    };
+    let prefix = format!("{name}/");
+    let mut wanted = day.listed(|entry| entry.path.starts_with(&prefix))?;
+    wanted.retain(|entry| {
+        let path = day.day_dir.join(&entry.path);
+        let present = path.is_file();
+        if present {
+            note_use(&path);
+        }
+        !present
+    });
+    day.fetch(wanted)
+}
+
+impl CachedDay {
+    fn at(day_dir: &Path) -> Option<CachedDay> {
+        let store = day_dir.parent()?;
+        if store.file_name()? != STORE_FOLDER {
+            return None;
+        }
+        let root = store.parent()?;
+        let date = day_dir.file_name()?.to_str()?.parse().ok()?;
+        root.join(CACHE_FILE_NAME).is_file().then(|| CachedDay { root: root.to_path_buf(), day_dir: day_dir.to_path_buf(), date })
+    }
+
+    fn holding_file(path: &Path) -> Option<(CachedDay, String)> {
+        let name = path.file_name()?.to_str()?;
+        let folder = path.parent()?;
+        let relative = format!("{}/{name}", folder.file_name()?.to_str()?);
+        Some((CachedDay::at(folder.parent()?)?, relative))
+    }
+
+    fn listed(&self, wanted: impl Fn(&ManifestEntry) -> bool) -> Result<Vec<ManifestEntry>, String> {
+        match DayManifest::read(&self.day_dir) {
+            Ok(manifest) => Ok(manifest.files.into_iter().filter(|entry| wanted(entry)).collect()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(format!("{}의 목록을 읽을 수 없습니다: {error}", self.day_dir.display())),
+        }
+    }
+
+    fn fetch(&self, entries: Vec<ManifestEntry>) -> Result<(), String> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let bucket = bucket_of(&self.root)?;
+        let (day_dir, date) = (self.day_dir.as_path(), self.date);
+        block_on_fetch_runtime(|| async {
+            stream::iter(entries)
+                .map(|entry| fetch_entry(&bucket, day_dir, date, entry))
+                .buffer_unordered(PARALLEL_FETCHES)
+                .try_collect::<()>()
+                .await
+        })?
+    }
+}
+
+async fn fetch_entry(bucket: &R2Bucket, day_dir: &Path, date: u32, entry: ManifestEntry) -> Result<(), String> {
+    let key = R2Bucket::object_key(date, &entry.path);
+    let bytes = tokio::time::timeout(FETCH_TIMEOUT, bucket.download(&key))
+        .await
+        .map_err(|_| format!("보관 자료 {key}를 {}초 안에 받지 못했습니다", FETCH_TIMEOUT.as_secs()))?
+        .map_err(|error| format!("보관 자료를 내려받지 못했습니다: {error}"))?;
+    let bytes = bytes.ok_or_else(|| format!("보관 자료 {key}가 R2에 없습니다"))?;
+    if bytes.len() as u64 != entry.bytes || sha256_hex(&bytes) != entry.sha256 {
+        return Err(format!("내려받은 {key}가 목록과 다릅니다"));
+    }
+    place(&day_dir.join(&entry.path), &bytes).map_err(|error| format!("{key}를 캐시에 쓰지 못했습니다: {error}"))
+}
+
+fn place(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let folder = path.parent().expect("캐시 파일에는 폴더가 있다");
+    fs::create_dir_all(folder)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
+    temporary.write_all(bytes)?;
+    temporary.persist(path).map(|_| ()).map_err(|failure| failure.error)
+}
+
+fn bucket_of(root: &Path) -> Result<Arc<R2Bucket>, String> {
+    static BUCKETS: OnceLock<Buckets> = OnceLock::new();
+    let described = |error: String| format!("보관 캐시 {}의 R2 설정을 읽을 수 없습니다: {error}", root.display());
+    let bytes = fs::read(root.join(CACHE_FILE_NAME)).map_err(|error| described(error.to_string()))?;
+    let file: CacheFile = serde_json::from_slice(&bytes).map_err(|error| described(error.to_string()))?;
+    if file.format_version != CACHE_FORMAT_VERSION {
+        return Err(described(format!("형식 버전 {}", file.format_version)));
+    }
+    let modified = fs::metadata(&file.r2_config).and_then(|metadata| metadata.modified()).ok();
+    let mut buckets = BUCKETS.get_or_init(Buckets::default).lock().expect("보관 캐시 R2 설정 잠금");
+    if let Some((stamp, bucket)) = buckets.get(&file.r2_config)
+        && *stamp == modified
+    {
+        return Ok(bucket.clone());
+    }
+    let loaded = R2Bucket::load(&file.r2_config).map_err(|error| described(error.to_string()))?;
+    let bucket = Arc::new(loaded.ok_or_else(|| described("설정 파일이 없습니다".to_string()))?);
+    buckets.insert(file.r2_config, (modified, bucket.clone()));
+    Ok(bucket)
+}
+
+fn block_on_fetch_runtime<T: Send, F: Future<Output = T>>(work: impl FnOnce() -> F + Send) -> Result<T, String> {
+    static RUNTIME: OnceLock<io::Result<tokio::runtime::Runtime>> = OnceLock::new();
+    let runtime = RUNTIME
+        .get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(FETCH_WORKERS).thread_name("warm-cache").enable_all().build())
+        .as_ref()
+        .map_err(|error| format!("보관 자료를 받을 작업자를 띄우지 못했습니다: {error}"))?;
+    std::thread::scope(|scope| scope.spawn(|| runtime.block_on(work())).join()).map_err(|_| "보관 자료를 받는 작업이 멈췄습니다".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::mpsc;
+
+    use axum::Router;
+    use axum::extract::State;
+    use axum::http::{StatusCode, Uri};
+    use axum::response::IntoResponse;
+
+    use super::super::{file_exists, manifest::MANIFEST_FILE_NAME};
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Served {
+        objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+        requests: Arc<Mutex<Vec<String>>>,
+    }
+
+    struct Cache {
+        folder: tempfile::TempDir,
+        served: Served,
+    }
+
+    fn fake_r2(served: Served) -> String {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                sender.send(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+                let router = Router::new().fallback(|State(served): State<Served>, uri: Uri| async move {
+                    let key = uri.path().trim_start_matches("/sealed/").to_string();
+                    served.requests.lock().unwrap().push(key.clone());
+                    match served.objects.lock().unwrap().get(&key) {
+                        Some(object) => object.clone().into_response(),
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    }
+                });
+                axum::serve(listener, router.with_state(served)).await.unwrap();
+            });
+        });
+        receiver.recv().unwrap()
+    }
+
+    impl Cache {
+        fn holding(files: &[(&str, &str)]) -> Cache {
+            let folder = tempfile::tempdir().unwrap();
+            let served = Served::default();
+            let config = folder.path().join("r2");
+            let endpoint = fake_r2(served.clone());
+            fs::write(&config, format!("endpoint={endpoint}\nbucket=sealed\naccess_key_id=id\nsecret_access_key=secret\n")).unwrap();
+            fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::write(folder.path().join(CACHE_FILE_NAME), cache_file_bytes(&config)).unwrap();
+            let entries = files
+                .iter()
+                .map(|(path, content)| {
+                    served.objects.lock().unwrap().insert(R2Bucket::object_key(20_261_116, path), content.as_bytes().to_vec());
+                    ManifestEntry { path: (*path).to_string(), bytes: content.len() as u64, sha256: sha256_hex(content.as_bytes()) }
+                })
+                .collect();
+            let cache = Cache { folder, served };
+            fs::create_dir_all(cache.day()).unwrap();
+            let manifest = DayManifest { format_version: 1, date: 20_261_116, files: entries };
+            fs::write(cache.day().join(MANIFEST_FILE_NAME), manifest.to_bytes()).unwrap();
+            cache
+        }
+
+        fn day(&self) -> PathBuf {
+            self.folder.path().join("store/20261116")
+        }
+
+        fn requests(&self) -> Vec<String> {
+            let mut requests = self.served.requests.lock().unwrap().clone();
+            requests.sort();
+            requests
+        }
+    }
+
+    #[test]
+    fn a_listed_file_is_fetched_once_and_an_unlisted_one_is_simply_absent() {
+        let cache = Cache::holding(&[("0B/000.parquet", "trades")]);
+        let listed = cache.day().join("0B/000.parquet");
+
+        assert_eq!(file_exists(&listed), Ok(true));
+        assert_eq!(file_exists(&listed), Ok(true));
+        assert_eq!(file_exists(&cache.day().join("0B/001.parquet")), Ok(false));
+        assert_eq!(file_exists(&cache.day().join("0D/000.parquet")), Ok(false));
+
+        assert_eq!(fs::read(&listed).unwrap(), b"trades");
+        assert_eq!(cache.requests(), ["store/v1/20261116/0B/000.parquet"]);
+    }
+
+    #[test]
+    fn a_download_that_differs_from_the_listing_or_is_gone_is_an_error_and_leaves_nothing() {
+        let cache = Cache::holding(&[("0B/000.parquet", "trades"), ("0D/000.parquet", "books")]);
+        cache.served.objects.lock().unwrap().insert("store/v1/20261116/0B/000.parquet".to_string(), b"tradez".to_vec());
+        cache.served.objects.lock().unwrap().remove("store/v1/20261116/0D/000.parquet");
+
+        for path in ["0B/000.parquet", "0D/000.parquet"] {
+            let path = cache.day().join(path);
+            assert!(file_exists(&path).is_err(), "{}", path.display());
+            assert!(!path.exists());
+            assert!(fs::read_dir(path.parent().unwrap()).map_or(true, |mut entries| entries.next().is_none()));
+        }
+    }
+
+    #[test]
+    fn a_folder_read_fetches_what_is_missing_of_that_type_only() {
+        let cache = Cache::holding(&[("0B/000.parquet", "a"), ("0B/001.parquet", "b"), ("0D/000.parquet", "c")]);
+        file_exists(&cache.day().join("0B/000.parquet")).unwrap();
+
+        fetch_folder(&cache.day().join("0B")).unwrap();
+        fetch_folder(&cache.day().join("0B")).unwrap();
+
+        assert_eq!(cache.requests(), ["store/v1/20261116/0B/000.parquet", "store/v1/20261116/0B/001.parquet"]);
+        assert!(cache.day().join("0B/001.parquet").is_file());
+        assert!(!cache.day().join("0D").exists());
+    }
+
+    #[test]
+    fn reading_a_cached_file_marks_it_used_and_a_plain_folder_is_left_alone() {
+        let cache = Cache::holding(&[("0B/000.parquet", "trades")]);
+        let cached = cache.day().join("0B/000.parquet");
+        file_exists(&cached).unwrap();
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        File::open(&cached).unwrap().set_times(FileTimes::new().set_accessed(long_ago)).unwrap();
+        let plain = tempfile::tempdir().unwrap();
+        let local = plain.path().join("store/20261116/0B/000.parquet");
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, "trades").unwrap();
+        File::open(&local).unwrap().set_times(FileTimes::new().set_accessed(long_ago)).unwrap();
+
+        assert_eq!(file_exists(&cached), Ok(true));
+        assert_eq!(file_exists(&local), Ok(true));
+        assert_eq!(file_exists(&plain.path().join("store/20261116/0B/001.parquet")), Ok(false));
+
+        assert!(fs::metadata(&cached).unwrap().accessed().unwrap() > long_ago);
+        assert_eq!(fs::metadata(&local).unwrap().accessed().unwrap(), long_ago);
+    }
+}

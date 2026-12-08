@@ -134,6 +134,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **DNS와 TLS**: 네임서버를 Cloudflare로 옮기고 DNSSEC와 CAA 레코드를 켠다. TLS 최소 버전은 1.2, HTTP 요청은 HTTPS로 301 리다이렉트, HSTS는 `max-age=31536000`으로 둔다.
 - **캐시 금지**: `/v1/*`와 `/api/*`는 Cloudflare 엣지에서 캐시하지 않는다. 302 응답과 `Set-Cookie`가 캐시되면 세션이나 로그인 흐름이 섞일 수 있다.
 - **엣지 속도 제한**: `/v1/auth/*/start`, `/v1/session/*/start`, `/v1/app-login/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
+- **집 IP 직접 입구**: [공개 입구](cloud-entry.md)로 DNS를 전환한 이름에는 위의 Cloudflare 엣지 설정(HTTP 리다이렉트, 캐시, 속도 제한)이 걸리지 않는다. 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 두 입구 모두에서 그 헤더를 덮어쓴다(guard G1 배포 뒤).
 
 공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 대안인 VPS + Caddy(Let's Encrypt) 구성은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)와 [계정 서버 운영](account-server-operations.md)을 본다.
 
@@ -170,6 +171,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **404 규칙.** 로그인하지 않으면 `401`, 운영자가 아니면 어떤 메서드든 없는 경로와 같은 `404`다. 운영자가 `GET`·`HEAD` 밖의 메서드를 보내면 `405`다.
 - **감사.** 운영 자료를 읽은 사실을 계정 감사에 `ops_viewed`(`surface`: `status`, `collector`)로 남긴다. 세션과 표면마다 1시간에 한 번이고, 응답을 늦추지 않게 따로 쓴다. 중복 판정은 프로세스 메모리에 있어 재시작 뒤 첫 조회는 다시 남는다.
 - **한도.** 운영 경로 전체의 동시 처리는 2이고, 넘으면 기다리지 않고 `503`과 `retryAt`을 준다. 계정당 읽기는 초당 2, 몰아 10이며 넘으면 `429`와 `retryAt`이다. 두 한도는 사용자 읽기 한도와 따로 센다.
+- **오류 본문.** `/v1/ops/*`와 `/internal/v1/*`의 오류는 평탄한 `{"code", "message"}`다. 다시 보낼 시각이 있으면 `retryAt`(Unix 초)을 더한다.
 - **확인.** `GET /v1/ops/whoami`는 `{"roles": [...]}`만 답한다.
 
 ### 서비스 상태 `GET /v1/ops/status`
@@ -178,14 +180,14 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 | 칸 | 내용 |
 |---|---|
-| `accounts` | 가입 상한 `limit`. 계정 수 `count`는 아직 `unknown` |
+| `accounts` | 가입 상한 `limit`과 계정 수 `count` |
 | `reads.rejections` | 이 프로세스가 시작한 뒤 읽기 한도로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep` |
-| `reads.queryLanes` | 조회 풀 차선의 열림·냉각 수. 차선은 수집기 프로세스에 있어 아직 `unknown` |
+| `reads.queryLanes` | 조회 풀 차선의 열림·냉각 수. 수집 감독 데몬의 상태에서 읽으며, 데몬이 없거나 정상이 아니면 `unknown` |
 | `reads.backtest` | 실행 중·대기 중인 백테스트 수 |
 | `sharedData` | 공용 자료 종류별 마지막 판의 시각 `asOf`. 읽은 판이 없으면 `null` |
 | `screenerCopy` | 스크리너 사본의 켜짐 여부, 세대 번호, 파일 수정 시각 |
 | `upstream` | 조회 응답에서 마지막으로 본 시세 원천 판정(`up`, `suspect`, `outage`, `probing`, `recovering`)과 본 시각. 시작 뒤 본 적이 없으면 `unknown` |
-| `assist` | AI 보조 켜짐 여부와 오늘(KST) 호출 수·비용·예약 비용(백만분의 1달러). 이번 달 합계 `month`는 아직 `unknown` |
+| `assist` | AI 보조 켜짐 여부와 오늘(KST) 호출 수·비용·예약 비용(백만분의 1달러). 이번 달(KST) 합계 `month` |
 | `hub` | 시세 노드의 연결 수, 프레임을 보낸 묶음 수와 보낸 프레임 수, 느린 연결이 건너뛴 프레임 수, 수집 계획 적재·종목 수·끊긴 스트림 수, 고래 원천 켜짐 |
 | `generatedAt` | 이 답을 만든 시각 |
 
@@ -262,8 +264,8 @@ P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBL
 ## 받아들일 한계
 
 - **같은 프로세스.** 공개 처리 중 panic이 운영자 쪽과 나눠 쓰는 `std::sync::Mutex`를 오염시키면 운영자 쪽도 계속 실패할 수 있다. 공개 라우터는 panic을 잡고(`500`), 동시 처리와 시간 상한으로 자원 고갈을 막지만 구조로 없애지는 못한다.
-- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: Cloudflare Tunnel의 `CF-Connecting-IP`)만 연결해야 한다.
-- **엣지 TLS 종료.** Cloudflare Tunnel은 Cloudflare 엣지에서 TLS를 끝낸다. 쿠키와 토큰이 Cloudflare 엣지를 평문으로 지나고 서울 PoP 경유 구간이 더해진다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)).
+- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: Cloudflare Tunnel의 `CF-Connecting-IP`)만 연결해야 한다. 다중 사용자 구성에서는 `deploy/multiuser/Caddyfile`이 그 프록시다. 직접 연결이면 원격 주소로, 루프백 터널이면 터널이 준 값으로 `CF-Connecting-IP`와 `X-Tikk-Client-Ip`를 덮어쓴다.
+- **엣지 TLS 종료.** Cloudflare Tunnel은 Cloudflare 엣지에서 TLS를 끝낸다. 쿠키와 토큰이 Cloudflare 엣지를 평문으로 지나고 서울 PoP 경유 구간이 더해진다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)). [집 IP 직접 입구](cloud-entry.md)로 전환한 이름은 서버 PC의 Caddy가 TLS를 끝내며, 방패 모드일 때만 이 한계가 돌아온다.
 - **오래된 브라우저의 `no-cors` `GET`.** `Sec-Fetch-Site`를 보내지 않는 브라우저의 Origin 없는 `GET`은 운영자 리스너에 닿는다. 응답은 읽히지 않는다.
 - **가입 상한 선점.** 가입 100명이 차면 새 가입이 막힌다. 차단 목록이 있으므로 받아들인다.
 - **시작 시간.** 공개 리스너는 시작할 때 화면 파일을 읽고 br·gzip 사본을 만든다. 걸린 시간은 시작 로그의 `공개 화면 파일을 메모리에 올렸습니다`에 `elapsed_ms`로 남는다.

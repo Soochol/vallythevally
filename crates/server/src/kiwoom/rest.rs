@@ -1927,6 +1927,7 @@ pub mod testing {
     pub use super::super::api::ApiId;
     use super::super::api::Endpoint;
     use super::super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::pause_gate::{Pause, PauseGate};
 
     #[derive(Debug, Clone)]
     pub struct Sent {
@@ -1939,46 +1940,11 @@ pub mod testing {
 
     type Handler = Box<dyn Fn(&Sent) -> Result<HttpResponse, TransportError> + Send + Sync>;
 
-    struct HoldGate {
-        api_id: Endpoint,
-        arrived: tokio::sync::Notify,
-        arrived_count: std::sync::atomic::AtomicUsize,
-        gate: tokio::sync::Semaphore,
-    }
-
-    pub struct FakeHold {
-        held: std::sync::Arc<HoldGate>,
-    }
-
-    impl FakeHold {
-        pub async fn arrived(&self) {
-            loop {
-                let notified = self.held.arrived.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-                if self.held.arrived_count.load(std::sync::atomic::Ordering::SeqCst) > 0 {
-                    return;
-                }
-                notified.await;
-            }
-        }
-
-        pub fn release(&self) {
-            self.held.gate.close();
-        }
-    }
-
-    impl Drop for FakeHold {
-        fn drop(&mut self) {
-            self.release();
-        }
-    }
-
     pub struct FakeTransport {
         sent: Mutex<Vec<Sent>>,
         handler: Handler,
         latency: Duration,
-        holds: Mutex<Vec<std::sync::Arc<HoldGate>>>,
+        holds: Mutex<Vec<(Endpoint, std::sync::Arc<PauseGate>)>>,
     }
 
     impl FakeTransport {
@@ -1986,17 +1952,12 @@ pub mod testing {
             FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency, holds: Mutex::new(Vec::new()) }
         }
 
-        pub fn hold(&self, api_id: Endpoint) -> FakeHold {
-            let held = std::sync::Arc::new(HoldGate {
-                api_id,
-                arrived: tokio::sync::Notify::new(),
-                arrived_count: std::sync::atomic::AtomicUsize::new(0),
-                gate: tokio::sync::Semaphore::new(0),
-            });
+        pub fn hold(&self, api_id: Endpoint) -> Pause {
+            let (gate, pause) = PauseGate::new();
             let mut holds = self.holds.lock().unwrap();
-            holds.retain(|existing| !existing.gate.is_closed());
-            holds.push(held.clone());
-            FakeHold { held }
+            holds.retain(|(_, existing)| !existing.is_released());
+            holds.push((api_id, gate));
+            pause
         }
 
         pub fn sent(&self) -> Vec<Sent> {
@@ -2018,16 +1979,15 @@ pub mod testing {
                 body: req.body.expose().clone(),
             };
             let reply = (self.handler)(&sent);
-            let held = self.holds.lock().unwrap().iter().find(|held| !held.gate.is_closed() && held.api_id == sent.api_id).cloned();
+            let held = self.holds.lock().unwrap().iter().find(|(api_id, gate)| !gate.is_released() && *api_id == sent.api_id).map(|(_, gate)| gate.clone());
             self.sent.lock().unwrap().push(sent);
             if let Some(held) = &held {
-                held.arrived_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                held.arrived.notify_waiters();
+                held.arrive();
             }
             let latency = self.latency;
             Box::pin(async move {
                 if let Some(held) = held {
-                    let _ = held.gate.acquire().await;
+                    held.wait_for_release().await;
                 }
                 tokio::time::sleep(latency).await;
                 reply

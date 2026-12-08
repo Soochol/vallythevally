@@ -1,20 +1,20 @@
 use super::*;
 
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) { self.0.abort(); }
+}
+
 struct ScheduledApp {
-    collector: Option<collector::Collector>,
-    scheduler: Option<tokio::task::JoinHandle<()>>,
+    scheduler: AbortOnDrop,
+    collector: collector::Collector,
     _listings: tokio::sync::watch::Sender<Option<Vec<domain::SymbolInfo>>>,
 }
 
 impl std::ops::Deref for ScheduledApp {
     type Target = collector::Collector;
-    fn deref(&self) -> &Self::Target { self.collector.as_ref().unwrap() }
-}
-
-impl Drop for ScheduledApp {
-    fn drop(&mut self) {
-        if let Some(scheduler) = self.scheduler.take() { scheduler.abort(); }
-    }
+    fn deref(&self) -> &Self::Target { &self.collector }
 }
 
 impl ScheduledApp {
@@ -22,19 +22,16 @@ impl ScheduledApp {
         let service = Financials::new(Some(fake.client()), open_test_store(path).await, clock.clone());
         let collector = collector::Collector::attach(service, clock, &[("005930", false)]);
         let (_listings, scheduler) = collector.start_automatic().await;
-        Self { collector: Some(collector), scheduler: Some(scheduler), _listings }
+        Self { scheduler: AbortOnDrop(scheduler), collector, _listings }
     }
 
-    async fn stop(mut self) {
-        if let Some(scheduler) = self.scheduler.take() {
-            scheduler.abort();
-            let _ = scheduler.await;
-        }
-        if let Some(collector) = self.collector.take() {
-            let service = collector.service.clone();
-            drop(collector);
-            release(service).await;
-        }
+    async fn stop(self) {
+        let Self { mut scheduler, collector, _listings } = self;
+        scheduler.0.abort();
+        let _ = (&mut scheduler.0).await;
+        let service = collector.service.clone();
+        drop(collector);
+        release(service).await;
     }
 }
 

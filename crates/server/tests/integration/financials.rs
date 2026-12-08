@@ -335,14 +335,7 @@ async fn settled_stock(service: &Arc<Financials>, stock: &str, preferred: bool) 
 async fn settled(service: &Arc<Financials>) -> ReadSnapshot { settled_stock(service,"005930",false).await }
 
 async fn open_test_store(path: &std::path::Path) -> Store {
-    Store::open_with(
-        sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(true)
-            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
-            .synchronous(sqlx::sqlite::SqliteSynchronous::Off)
-            .busy_timeout(Duration::from_secs(5)),
-    ).await.unwrap()
+    server::financials::store::testing::open_without_fsync(path).await.unwrap()
 }
 
 async fn release(service: Arc<Financials>) {
