@@ -21,8 +21,36 @@ run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server
 paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
+name = "core-test"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p domain -p indicators -p indicators-wasm -p journal-core -p journal-wasm -p pattern -p hub-tap -p broker-core -p kiwoom-core -p kis-core -p direct-engine -p engine-wasm -p accumulate-core -p accumulate-wasm"
+failed = 'test (\S+) \.\.\. FAILED'
+paths = [
+  "crates/accumulate-core/",
+  "crates/accumulate-wasm/",
+  "crates/broker-core/",
+  "crates/contract/",
+  "crates/direct-engine/",
+  "crates/domain/",
+  "crates/engine-wasm/",
+  "crates/hub-tap/",
+  "crates/indicators/",
+  "crates/indicators-wasm/",
+  "crates/journal-core/",
+  "crates/journal-wasm/",
+  "crates/kis-core/",
+  "crates/kiwoom-core/",
+  "crates/pattern/",
+  "Cargo.toml",
+  "Cargo.lock",
+  ".cargo/",
+  "scripts/dev.py",
+  "scripts/evidence.py",
+  "scripts/duckdb-prebuilt.json",
+]
+
+[[verify]]
 name = "collector-test"
-run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p hoga-format -p collector"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p hoga-format -p collector -p rest-pool"
 failed = 'test (\S+) \.\.\. FAILED'
 paths = [
   "crates/test-features/",
@@ -31,6 +59,23 @@ paths = [
   "crates/server/",
   "crates/domain/",
   "crates/indicators/",
+  "crates/account-server/",
+  "crates/backtest/",
+  "crates/broker-core/",
+  "crates/contract/",
+  "crates/direct-engine/",
+  "crates/hub-tap/",
+  "crates/journal-core/",
+  "crates/kis-core/",
+  "crates/kiwoom-core/",
+  "crates/pattern/",
+  "crates/rest-pool/",
+  "crates/script/",
+  "crates/setup/",
+  "crates/shared-reads/",
+  "deploy/collector-restart",
+  "deploy/systemd/",
+  "docs/collector-store-format.md",
   "Cargo.toml",
   "Cargo.lock",
   ".cargo/",
@@ -64,7 +109,7 @@ paths = ["crates/script/", "crates/indicators/", "crates/domain/", "docs/strateg
 name = "script-wasm-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p script-wasm"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/script-wasm/", "crates/script/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/script-wasm/", "crates/script/", "crates/backtest/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "backtest-test"
@@ -82,31 +127,31 @@ paths = ["crates/setup/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts
 name = "contract-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p contract"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/frames.fixture.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/frames.fixture.json", "crates/setup/", "web/src/api/generated/brokerProfiles.ts", "web/src/api/generated/orderNoLimit.ts", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "api-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p api"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/test-features/", "crates/api/", "deploy/multiuser/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/api/", "deploy/multiuser/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "crates/backtest/", "crates/broker-core/", "crates/direct-engine/", "crates/hoga-format/", "crates/indicators/", "crates/journal-core/", "crates/kis-core/", "crates/kiwoom-core/", "crates/pattern/", "crates/script/", "crates/service-env/", "crates/setup/", "web/src/lib/forbiddenPublicCopy.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-ingest-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p feed-ingest"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/test-features/", "crates/feed-ingest/", "crates/contract/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/feed-ingest/", "crates/contract/", "crates/server/", "crates/domain/", "crates/account-server/", "crates/backtest/", "crates/broker-core/", "crates/direct-engine/", "crates/hoga-format/", "crates/hub-tap/", "crates/indicators/", "crates/journal-core/", "crates/kis-core/", "crates/kiwoom-core/", "crates/pattern/", "crates/script/", "crates/setup/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-hub-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p feed-hub"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/test-features/", "crates/feed-hub/", "crates/contract/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/feed-hub/", "crates/contract/", "crates/account-server/", "crates/backtest/", "crates/broker-core/", "crates/direct-engine/", "crates/domain/", "crates/feed-ingest/", "crates/hoga-format/", "crates/hub-tap/", "crates/indicators/", "crates/journal-core/", "crates/kis-core/", "crates/kiwoom-core/", "crates/pattern/", "crates/script/", "crates/server/", "crates/service-env/", "crates/setup/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "shared-reads-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p shared-reads"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/test-features/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/shared-reads/", "crates/server/", "crates/domain/", "crates/account-server/", "crates/backtest/", "crates/broker-core/", "crates/contract/", "crates/direct-engine/", "crates/hoga-format/", "crates/indicators/", "crates/journal-core/", "crates/kis-core/", "crates/kiwoom-core/", "crates/pattern/", "crates/script/", "crates/setup/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "service-env-test"
@@ -129,6 +174,18 @@ paths = [
   "crates/script/",
   "crates/backtest/",
   "web/src/api/generated/",
+  "crates/broker-core/",
+  "crates/contract/",
+  "crates/direct-engine/",
+  "crates/hoga-format/",
+  "crates/journal-core/",
+  "crates/kis-core/",
+  "crates/kiwoom-core/",
+  "crates/pattern/",
+  "crates/script-wasm/",
+  "docs/strategy-python.md",
+  "third_party/kiwoom-rest-api/",
+  "crates/collector/tests/fixtures/status/",
   "Cargo.toml",
   "Cargo.lock",
   ".cargo/",
