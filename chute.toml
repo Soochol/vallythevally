@@ -87,7 +87,7 @@ paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/fr
 name = "api-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p api"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/api/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/api/", "deploy/multiuser/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-ingest-test"

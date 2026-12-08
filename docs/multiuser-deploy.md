@@ -40,14 +40,28 @@
 
 ## api 운영 설정
 
-- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값). 기존 `/etc/tikk/api.env`에 남아 있는 `TIKK_API_GATEWAY_INTERNAL_URL`은 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 유지). `TIKK_API_GATEWAY=on`인 채 죽은 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `account_cells` 행이 있는 계정의 `DELETE /v1/account`·`DELETE /v1/accumulate/lease`가 `503 gateway_unavailable`로 실패한다.
+- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값. 줄이 없어도 `off`이며, `off`에서 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 클라이언트를 만들지 않고 시작 때 경고한다). 기존 `/etc/tikk/api.env`에 남아 있는 `TIKK_API_GATEWAY_INTERNAL_URL`은 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 유지). `TIKK_API_GATEWAY=on`인 채 죽은 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `account_cells` 행이 있는 계정의 `DELETE /v1/account`·`DELETE /v1/accumulate/lease`가 `503 gateway_unavailable`로 실패한다.
 - `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. 게이트웨이 퇴역으로 웹 모으기 예약 실행은 쓰지 않으므로 끈 채로 둔다.
+
+### 서버 Caddyfile 교체와 vault-app-direct 표식
+
+`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. root 소유의 `/etc/caddy/Caddyfile`은 배포 계정이 쓸 수 없고, 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
+
+교체는 사용자가 확인한 뒤 서버 PC의 저장소 폴더에서 한다.
+
+1. `diff /etc/caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
+2. 이전 파일을 남기고 바꾼다: `sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak`, `sudo cp deploy/multiuser/Caddyfile /etc/caddy/Caddyfile`.
+3. 검사한다: `sudo caddy validate --config /etc/caddy/Caddyfile`. 실패하면 `.bak`을 되돌려 놓고 reload하지 않는다.
+4. 다시 읽힌다: `sudo caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`. Caddy가 `tikk-caddy` 컨테이너로 돌면 3·4는 `docker exec tikk-caddy caddy validate --config /etc/caddy/Caddyfile`과 위 `TIKK_CADDY_RELOAD` 기본 명령을 쓰고, 컨테이너에 걸린 호스트 파일을 2에서 바꾼다.
+5. `curl -s -o /dev/null -w '%{http_code}' -A 'TikkDesktop/0.1.0' https://vault.tikk.trading/app/vault.html`이 200인지 본다.
+
+표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /etc/caddy/Caddyfile`이 0이며, 5의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
 
 ### 기존 게이트웨이 셀 호스트 정리
 
 기존 운영 호스트에서 `broker-gw`가 돌던 경우 업그레이드 때 다음을 정리한다(비밀값 원문은 저장소·보고·로그에 남기지 않는다).
 
-1. 실행 중이거나 활성화된 `tikk-gw@*.service`(및 `tikk-gw.service`)를 중지·비활성화한다(`systemctl --user disable --now 'tikk-gw@*.service'`, 시스템 유닛이면 `sudo systemctl disable --now 'tikk-gw@*.service'`). `deploy/multiuser-install`도 남은 사용자 `tikk-gw` 유닛을 자동으로 중지·비활성화한다.
+1. 실행 중이거나 활성화된 `tikk-gw` 유닛을 중지·비활성화한다: `systemctl --user stop 'tikk-gw@*.service'` 뒤 `systemctl --user disable tikk-gw@.service`(템플릿을 끄면 모든 인스턴스가 비활성화된다). `tikk-gw.service`가 있으면 `systemctl --user disable --now tikk-gw.service`도 실행한다. 시스템 유닛이면 같은 명령을 `--user` 대신 `sudo systemctl`로 실행한다. `disable`에는 `tikk-gw@*.service` 같은 glob을 주지 않는다(경고만 내고 성공으로 끝나며 아무것도 꺼지지 않는다). 끝나면 `systemctl --user list-units --all 'tikk-gw*'`와 `systemctl --user list-unit-files 'tikk-gw*'`(시스템 유닛은 `--user` 없이)에 `active`·`enabled`·`indirect`가 없는지 확인한다. `deploy/multiuser-install`은 남은 사용자 `tikk-gw` 유닛만 자동으로 중지·비활성화하고, 시스템 유닛은 경고만 낸다.
 2. `/opt/tikk/bin/broker-gw`, `/etc/tikk/gw*.env`, 기존 `tikk-gw@.service` 유닛 파일을 삭제하고 `systemctl daemon-reload`(사용자 유닛은 `systemctl --user daemon-reload`)를 실행한다.
 3. `/etc/tikk/api.env`에서 `TIKK_API_GATEWAY_INTERNAL_URL`을 제거하고 `TIKK_API_GATEWAY=off`를 넣은 뒤 `tikk-api`를 다시 띄운다.
 
