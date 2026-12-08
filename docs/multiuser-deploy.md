@@ -45,15 +45,15 @@
 
 ### 서버 Caddyfile 교체와 vault-app-direct 표식
 
-`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. root 소유의 `/etc/caddy/Caddyfile`은 배포 계정이 쓸 수 없고, 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
+`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. 서버 PC가 쓰는 파일은 `/home/server/vally-data/tikk-caddy/Caddyfile`이며 `tikk-caddy` 컨테이너 안에 `/etc/caddy/Caddyfile`로 걸린다. 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
 
 교체는 사용자가 확인한 뒤 서버 PC의 저장소 폴더에서 한다.
 
-1. `diff /etc/caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
+1. `diff /home/server/vally-data/tikk-caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
 2. 파일을 손으로 복사하지 않고 [공개 입구](cloud-entry.md)의 `전환 전 확인`과 `Caddy 전환` 절차(`deploy/entry/caddyctl check`, `apply`)로 바꾼다. 이 Caddyfile은 환경 파일과 추가 마운트가 필요해 파일만 바꿔 다시 읽히면 실패한다.
 3. `curl -s -o /dev/null -w '%{http_code}' -A 'TikkDesktop/0.1.0' https://vault.tikk.trading/app/vault.html`이 200인지 본다.
 
-표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /etc/caddy/Caddyfile`이 0이며, 3의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
+표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /home/server/vally-data/tikk-caddy/Caddyfile`이 0이며, 3의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
 
 ### 기존 게이트웨이 셀 호스트 정리
 
