@@ -34,7 +34,7 @@
 
 - `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`를 명시하고(줄이 없어도 `off`이며, `off`에서 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `tikk-api`는 클라이언트를 만들지 않고 시작 때 경고한다), 기존에 남아 있던 `TIKK_API_GATEWAY_INTERNAL_URL`을 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 유지; 죽은 내부 게이트웨이 주소가 `TIKK_API_GATEWAY=on`과 함께 남아 있으면 `account_cells` 행이 있는 계정의 삭제·임대 해지가 `503 gateway_unavailable`로 실패한다).
 - `TIKK_API_ACCUMULATE`가 꺼져 있다([여러 사용자 서비스 배포](multiuser-deploy.md)의 "api 운영 설정").
-- 기존 운영 호스트에 게이트웨이 셀이 남아 있으면 업그레이드 때 정리한다(`Caddyfile`의 `gw.` 프록시는 2차 `gw-retire-b` 전까지 남아 있으므로 프로세스를 반드시 내린다):
+- 기존 운영 호스트에 게이트웨이 셀이 남아 있으면 업그레이드 때 정리한다(저장소 `Caddyfile`에는 `gw.` 사이트가 없지만 서버에 옛 설정이 남아 있을 수 있으므로 프로세스를 반드시 내린다):
   1. `tikk-gw` 유닛 중지·비활성화: `systemctl --user stop 'tikk-gw@*.service'` 뒤 `systemctl --user disable tikk-gw@.service`(템플릿을 끄면 모든 인스턴스가 비활성화된다). `tikk-gw.service`가 있으면 `systemctl --user disable --now tikk-gw.service`도 실행한다. 시스템 유닛이면 같은 명령을 `--user` 대신 `sudo systemctl`로 실행한다. `disable`에는 `tikk-gw@*.service` 같은 glob을 주지 않는다(경고만 내고 성공으로 끝나며 아무것도 꺼지지 않는다). 끝나면 `systemctl --user list-units --all 'tikk-gw*'`와 `systemctl --user list-unit-files 'tikk-gw*'`(시스템 유닛은 `--user` 없이)에 `active`·`enabled`·`indirect`가 없는지 확인한다. `deploy/multiuser-install`은 남은 사용자 `tikk-gw` 유닛만 자동으로 중지·비활성화하고, 시스템 유닛은 경고만 낸다.
   2. `/opt/tikk/bin/broker-gw`, `/etc/tikk/gw*.env`, 기존 `tikk-gw@.service` 유닛 파일 제거 및 `daemon-reload`.
 - 웹 설치(`deploy/multiuser-install`)는 직결 모드(`TIKK_DIRECT=on`)만 허용하며 `TIKK_DIRECT=off`·`vault-csp-gateway`·`tikk-gw` meta를 거절한다.
@@ -76,5 +76,5 @@
 
 ## 8. 하지 않은 것
 
-- 웹·금고·Caddy·`api`·`contract`에 남은 죽은 게이트웨이 경로(`gw-stop` 포함) 삭제는 별도 2차 작업(`gw-retire-b`)이다.
+- 웹·금고·`api`·`contract`에 남은 죽은 게이트웨이 경로(`gw-stop`, `Caddyfile`의 `vault-csp-gateway` 조각 포함) 삭제는 별도 2차 작업(`gw-retire-b`)이다.
 - 지난 자료의 직접 조회는 이 절차의 범위가 아니다(`PastBars` 이음매는 그대로다).

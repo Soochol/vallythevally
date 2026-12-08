@@ -17,7 +17,8 @@ ENTRY = Path(__file__).resolve().parent.parent / "deploy" / "entry"
 TOKEN = "synthetic-dns-token-0123456789"
 TARGET = "11111111-2222-3333-4444-555555555555.cfargotunnel.com"
 OTHER_TARGET = "99999999-2222-3333-4444-555555555555.cfargotunnel.com"
-NAMES = ["tikk.trading", "rt.tikk.trading", "gw.tikk.trading", "vault.tikk.trading"]
+NAMES = ["tikk.trading", "rt.tikk.trading", "vault.tikk.trading"]
+RETIRED = "gw.tikk.trading"
 HOME = "8.8.4.4"
 OLD_HOME = "8.8.8.8"
 
@@ -265,7 +266,7 @@ class EntryDnsTest(unittest.TestCase):
 
         self.assertEqual(code, 0, text)
         self.assert_all(direct(), ["rt.tikk.trading"])
-        self.assert_all(shielded(), ["tikk.trading", "gw.tikk.trading", "vault.tikk.trading"])
+        self.assert_all(shielded(), ["tikk.trading", "vault.tikk.trading"])
 
     def test_a_refused_batch_leaves_every_record_as_it_was(self):
         self.seed("A", HOME)
@@ -282,11 +283,11 @@ class EntryDnsTest(unittest.TestCase):
         self.cloudflare.add("www.tikk.trading", "A", "9.9.9.9")
         self.cloudflare.ignores_name_filter = True
 
-        code, text = self.run_tool("on:gw.tikk.trading")
+        code, text = self.run_tool("on:rt.tikk.trading")
 
         self.assertEqual(code, 0, text)
-        self.assert_all(shielded(), ["gw.tikk.trading"])
-        self.assert_all(direct(), ["tikk.trading", "rt.tikk.trading", "vault.tikk.trading"])
+        self.assert_all(shielded(), ["rt.tikk.trading"])
+        self.assert_all(direct(), ["tikk.trading", "vault.tikk.trading"])
         self.assertEqual(self.addresses_of("www.tikk.trading"), [("A", "9.9.9.9", False, 60)])
         self.assert_mail_untouched()
 
@@ -300,18 +301,38 @@ class EntryDnsTest(unittest.TestCase):
     def test_status_shows_each_name_without_changing_it(self):
         self.seed("A", OLD_HOME, names=NAMES[:1])
         self.seed("CNAME", TARGET, proxied=True, ttl=1, names=NAMES[1:2])
-        self.seed("A", OLD_HOME, proxied=True, ttl=1, names=NAMES[2:3])
+        self.seed("A", OLD_HOME, proxied=True, ttl=1, names=NAMES[2:])
 
-        code, text = self.run_tool("status", TIKK_ENTRY_TUNNEL_TARGET="")
+        code, text = self.run_tool("status", TIKK_ENTRY_TUNNEL_TARGET="", TIKK_ENTRY_DNS_NAMES=",".join([*NAMES, "direct.tikk.trading"]))
 
         self.assertEqual(code, 0, text)
         self.assertEqual(text.splitlines(), [
             "tikk.trading: 직접(A, 프록시 끔, TTL 60)",
             f"rt.tikk.trading: 방패(터널 CNAME {TARGET})",
-            "gw.tikk.trading: 프록시 켬(A 프록시 켬)",
-            "vault.tikk.trading: 주소 레코드 없음",
+            "vault.tikk.trading: 프록시 켬(A 프록시 켬)",
+            "direct.tikk.trading: 주소 레코드 없음",
         ])
         self.assertEqual(self.cloudflare.batches, [])
+
+    def test_the_default_names_leave_the_retired_gateway_record_alone(self):
+        self.seed("CNAME", TARGET, proxied=True, ttl=1)
+        self.seed("CNAME", TARGET, proxied=True, ttl=1, names=[RETIRED])
+
+        for argument in ("off", "ddns", "on"):
+            code, text = self.run_tool(argument)
+            self.assertEqual(code, 0, text)
+            self.assertNotIn(RETIRED, text)
+            self.assert_all(shielded(), [RETIRED])
+
+        self.assertFalse([path for path, _ in self.cloudflare.requests if RETIRED in path])
+
+    def test_a_deleted_gateway_record_is_neither_reported_nor_recreated(self):
+        self.seed("A", HOME)
+
+        for argument in ("ddns", "on", "off"):
+            code, text = self.run_tool(argument)
+            self.assertEqual(code, 0, text)
+        self.assertEqual(self.addresses_of(RETIRED), [])
 
     def test_bad_settings_are_refused_before_any_change(self):
         self.seed("A", HOME)
@@ -360,7 +381,7 @@ class AlertTest(unittest.TestCase):
     def test_a_changed_address_is_announced_once_with_names_and_no_addresses(self):
         sender = self.sender(self.folder / "alert")
 
-        self.assertEqual(self.ddns([(OLD_HOME, 60), (OLD_HOME, 60), (HOME, 60), (HOME, 60)], sender)[0], 0)
+        self.assertEqual(self.ddns([(OLD_HOME, 60), (OLD_HOME, 60), (HOME, 60)], sender)[0], 0)
 
         [message] = self.sent()
         self.assertIn("공인 IP 변경", message)
@@ -371,14 +392,14 @@ class AlertTest(unittest.TestCase):
     def test_nothing_is_announced_when_the_address_did_not_change(self):
         sender = self.sender(self.folder / "alert")
 
-        for records in ([(HOME, 60)] * 4, [(HOME, 300)] * 4):
+        for records in ([(HOME, 60)] * 3, [(HOME, 300)] * 3):
             self.assertEqual(self.ddns(records, sender)[0], 0)
 
         self.assertEqual(self.sent(), [])
 
     def test_an_alert_that_cannot_be_sent_is_said_and_does_not_undo_the_update(self):
         for sender in (self.sender(self.folder / "alert", status=1), self.folder / "absent"):
-            code, text = self.ddns([(OLD_HOME, 60)] * 4, sender)
+            code, text = self.ddns([(OLD_HOME, 60)] * 3, sender)
 
             self.assertEqual(code, 0, text)
             self.assertIn("알림을 보내지 못했습니다", text)
@@ -404,6 +425,10 @@ class AlertTest(unittest.TestCase):
 
 
 class UnitTest(unittest.TestCase):
+    def test_the_example_env_lists_the_default_names(self):
+        self.assertIn(f"TIKK_ENTRY_DNS_NAMES={entrydns.DEFAULT_NAMES}", (ENTRY / "entry.env.example").read_text().splitlines())
+        self.assertEqual(entrydns.DEFAULT_NAMES.split(","), NAMES)
+
     def test_units_take_the_token_from_the_env_file_and_never_on_the_command_line(self):
         for name, action in (("vally-entry-ddns.service", "ddns"), ("vally-entry-shield@.service", "%i")):
             with self.subTest(unit=name):

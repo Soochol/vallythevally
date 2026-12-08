@@ -16,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 IMAGE = "caddy:2.11.9-alpine"
 APP = "tikk.trading"
+GATEWAY = "gw.tikk.trading"
 INDEX = "<!doctype html><title>tikk</title>" + "x" * 2000
 SPOOFED = {"X-Tikk-Client-Ip": "203.0.113.66", "CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "203.0.113.67"}
 LIVE_BEFORE = """{
@@ -40,12 +41,6 @@ http://vault.tikk.trading:__TUNNEL__ {
 
 http://rt.tikk.trading:__TUNNEL__ {
 \treverse_proxy 127.0.0.1:__FEED__
-}
-
-http://gw.tikk.trading:__TUNNEL__ {
-\thandle /internal/* {
-\t\trespond 404
-\t}
 }
 """
 
@@ -120,8 +115,8 @@ class EntryCaddyTest(unittest.TestCase):
         self.addCleanup(self.remove_folder)
         self.name = f"entry-caddy-test-{uuid.uuid4().hex[:8]}"
         self.addCleanup(lambda: docker("rm", "-f", self.name, f"{self.name}-prev"))
-        self.api, self.feed, self.gw = Upstream("api"), Upstream("feed", status=401), Upstream("gw")
-        for upstream in (self.api, self.feed, self.gw):
+        self.api, self.feed = Upstream("api"), Upstream("feed", status=401)
+        for upstream in (self.api, self.feed):
             self.addCleanup(upstream.close)
         self.tunnel_port, self.https_port = free_port(), free_port()
         deploy = self.folder / "deploy"
@@ -165,7 +160,6 @@ class EntryCaddyTest(unittest.TestCase):
             f"TIKK_ENTRY_TUNNEL_PORT={self.tunnel_port}\n"
             f"TIKK_API_UPSTREAM=127.0.0.1:{self.api.port}\n"
             f"TIKK_FEED_UPSTREAM=127.0.0.1:{self.feed.port}\n"
-            f"TIKK_GW_UPSTREAM=127.0.0.1:{self.gw.port}\n"
         )
 
     def remove_folder(self):
@@ -237,6 +231,7 @@ class EntryCaddyTest(unittest.TestCase):
                 status, headers, body = send(APP, "/")
                 self.assertEqual((status, body.decode()), (200, INDEX))
                 self.assertIn("frame-src https://vault.tikk.trading", headers["content-security-policy"])
+                self.assertNotIn("gw.tikk.trading", headers["content-security-policy"])
                 self.assertIsNone(headers["server"])
                 self.assertEqual(send(APP, "/internal/v1/health")[0], 404)
                 self.assertEqual(send(APP, "/vault-csp.caddy")[0], 404)
@@ -252,14 +247,13 @@ class EntryCaddyTest(unittest.TestCase):
                 self.assertIn("http://127.0.0.1:*", headers["content-security-policy"])
                 self.assertNotIn("http://127.0.0.1:*", send("vault.tikk.trading", "/assets/engine.wasm", desktop)[1]["content-security-policy"])
                 self.assertEqual(json.loads(send(APP, "/v1/session")[2])["upstream"], "api")
-                self.assertEqual(json.loads(send("gw.tikk.trading", "/v1/gateway")[2])["upstream"], "gw")
                 self.assertEqual(send("rt.tikk.trading", "/v1/feed")[0], 401)
                 self.assertEqual(send("rt.tikk.trading", "/other")[0], 404)
                 status, headers, _ = send("vault.tikk.trading", "/vault.html")
                 self.assertEqual((status, headers["origin-agent-cluster"]), (200, "?1"))
                 self.assertIn("frame-ancestors https://tikk.trading", headers["content-security-policy"])
 
-        for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.tikk.trading", "/v1/feed"), (self.gw, "gw.tikk.trading", "/v1/gateway")):
+        for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.tikk.trading", "/v1/feed")):
             with self.subTest(host=host, path=path):
                 self.direct(host, path, SPOOFED)
                 seen = upstream.seen[-1]
@@ -287,6 +281,63 @@ class EntryCaddyTest(unittest.TestCase):
         self.assertEqual(sorted(mounts), ["/config", "/data", "/etc/caddy/Caddyfile", "/etc/caddy/entry.d", "/etc/tikk/vault", "/opt/tikk/web"])
         self.assertEqual(self.inspect("{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}", f"{self.name}-prev"), "false no")
 
+    def restart_with(self, live_text):
+        self.live.write_text(live_text)
+        restarted = docker("restart", self.name)
+        self.assertEqual(restarted.returncode, 0, restarted.stderr)
+        self.wait_for_port(self.tunnel_port)
+
+    def gateway_sites(self):
+        for label, directive in (("blocked", "respond 404"), ("dead upstream", f"reverse_proxy 127.0.0.1:{free_port()}"), ("answering", 'respond "gateway"')):
+            yield label, f"\nhttp://{GATEWAY}:{self.tunnel_port} {{\n\t{directive}\n}}\n"
+
+    def assert_gateway_has_no_site(self):
+        for path in ("/internal/probe", "/v1/gateway"):
+            status, _, body = self.tunnel(GATEWAY, path)
+            self.assertEqual((status, body), (200, b""), path)
+
+    def test_apply_accepts_the_server_file_without_a_gateway_site_and_leaves_none_behind(self):
+        self.assertNotIn(GATEWAY, self.live.read_text())
+        self.assert_gateway_has_no_site()
+
+        self.applied()
+
+        self.assert_gateway_has_no_site()
+        with socket.create_connection(("127.0.0.1", self.https_port), timeout=5) as raw:
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            with self.assertRaises((ssl.SSLError, ConnectionError)):
+                context.wrap_socket(raw, server_hostname=GATEWAY)
+        health = self.caddyctl("health")
+        self.assertEqual(health.returncode, 0, health.stderr)
+
+    def test_apply_changes_nothing_while_something_still_answers_for_the_gateway(self):
+        for label, site in self.gateway_sites():
+            with self.subTest(gateway=label):
+                self.restart_with(self.before + site)
+                running = self.inspect("{{.Id}} {{.State.StartedAt}}")
+
+                result = self.caddyctl("apply")
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("아무것도 바꾸지 않았습니다", result.stderr)
+                self.assertEqual(self.inspect("{{.Id}} {{.State.StartedAt}}"), running)
+
+    def test_a_new_file_that_brings_the_gateway_back_is_undone_by_itself(self):
+        original = self.inspect("{{.Id}}")
+        clean = self.repo_caddyfile.read_text()
+        for label, site in self.gateway_sites():
+            with self.subTest(gateway=label):
+                self.repo_caddyfile.write_text(clean + site)
+
+                result = self.caddyctl("apply")
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("이전 상태로 되돌립니다", result.stderr)
+                self.assertEqual(self.live.read_text(), self.before)
+                self.assertEqual(self.inspect("{{.Id}} {{.State.Running}}"), f"{original} true")
+
     def test_a_test_host_serves_the_app_and_the_feed_until_it_is_turned_off(self):
         self.assertNotEqual(self.caddyctl("test-host", "direct.tikk.trading").returncode, 0)
         self.applied()
@@ -299,7 +350,7 @@ class EntryCaddyTest(unittest.TestCase):
         removed = self.caddyctl("test-host", "off")
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertFalse((self.caddy_dir / "entry.d" / "test-host.caddy").exists())
-        for name in (APP, "rt.tikk.trading", "nodot", "a b.example.test", "x/y.example.test"):
+        for name in (APP, "rt.tikk.trading", GATEWAY, "nodot", "a b.example.test", "x/y.example.test"):
             with self.subTest(refused=name):
                 self.assertNotEqual(self.caddyctl("test-host", name).returncode, 0)
 
