@@ -542,7 +542,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
         let kiwoom = Arc::new(FakeTransport::new(Duration::ZERO, |s| panic!("드로잉 경로가 키움을 불렀다: {:?}", s.api_id)));
-        let clock = Clock::fake(kst(domain::KstDate::new(2026, 11, 9).unwrap(), 0, 34, 0));
+        let clock = Clock::frozen(kst(domain::KstDate::new(2026, 11, 9).unwrap(), 0, 34, 0));
         let rest = KiwoomRest::new(Arc::new(kiwoom.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
         let symbols = Arc::new(SymbolDirectory::default());
         let (stream, _desired) = KiwoomStream::detached();
