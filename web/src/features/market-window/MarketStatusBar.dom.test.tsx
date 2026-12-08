@@ -63,6 +63,8 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
   expect(within(book).getByTestId("book-status-slot").classList.contains("mw-status-slot")).toBe(true);
   expect(within(order).getByTestId("order-status-slot").classList.contains("mw-status-slot")).toBe(true);
   expect(within(order).getByTestId("order-colhead").getAttribute("role")).toBe("row");
+  expect(within(order).getByTestId("order-colhead").classList.contains("ui-colhead")).toBe(true);
+  expect(within(book).getByTestId("book-column-head").classList.contains("ui-colhead")).toBe(true);
 
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
 
