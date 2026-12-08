@@ -285,10 +285,6 @@
 .ws-act-primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
 .ws-act-primary:hover:not(:disabled) { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); filter:brightness(1.06); }
 .ws-act-primary:focus-visible { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); box-shadow:none; outline:var(--size-2) solid var(--accent); outline-offset:var(--size-2); }
-.ws-act-hint { padding:0 var(--size-5); border-radius:var(--r-s); background:var(--warning-soft); color:var(--warning); font-size:var(--ctrl-fs-s); font-variant-numeric:tabular-nums; }
-.ws-foot { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap-s); flex-wrap:wrap; padding:var(--ctrl-pad-x); border-top:var(--size-1) solid var(--line); }
-.ws-foot-title { font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text-2); margin-right:var(--size-2); }
-.ws-foot-hint { margin-left:auto; font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }
 .ws-namer { display:flex; flex-direction:column; gap:var(--ctrl-gap-s); flex:1 1 0; min-width:0; }
 .ws-namer-label { font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text-2); }
 .ws-namer-row { display:flex; align-items:center; gap:var(--ctrl-gap-s); }

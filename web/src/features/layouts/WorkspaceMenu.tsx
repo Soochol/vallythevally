@@ -3,28 +3,21 @@ import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/pr
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
-import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TidyIcon, TrashIcon, UndoIcon } from "../icons";
+import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, PenIcon, PlusIcon, TrashIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
-import { layoutCommands, useLayoutsStore } from "./controller";
+import { useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
 import { useHoveredLayoutPreview } from "./layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
-import { useOverlapCount } from "./useOverlapCount";
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
-const UNDO_DISABLED_REASON = "되돌릴 배치 변경이 없습니다";
-const REDO_DISABLED_REASON = "되돌린 배치가 없습니다";
 
 type PreviewTarget =
   | { readonly kind: "saved"; readonly id: string }
   | { readonly kind: "preset"; readonly id: LayoutPresetId };
-
-const RedoIcon = ({ size = 14 }: { size?: number }) => (
-  <Icon size={size} path="M15 8H9a4.5 4.5 0 0 0 0 9h7M15 4l4 4-4 4" />
-);
 
 export function WorkspaceMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -33,17 +26,11 @@ export function WorkspaceMenu() {
   const { surface, focus } = useLayoutMenuPresentation();
   const layout = useLayoutStore((s) => s.layout);
   const canvasArea = useLayoutStore((s) => s.canvasArea);
-  const canUndo = useLayoutStore((s) => s.steps.length > 0);
-  const canRedo = useLayoutStore((s) => s.redos.length > 0);
-  const overlaps = useOverlapCount();
   const layoutMode = useUiStore((s) => s.prefs.layoutMode);
   const density = useLadderDensity();
   const persistPhase = usePersistStore((s) => s.phase);
   const layoutSave = usePersistStore((s) => s.saves.layout);
   const { phase, layouts } = useLayoutsStore();
-  const reasonIds = useId();
-  const undoReasonId = `${reasonIds}-undo-reason`;
-  const redoReasonId = `${reasonIds}-redo-reason`;
 
   const offline = persistPhase.kind !== "ready";
   const busy = phase === "busy";
@@ -84,18 +71,6 @@ export function WorkspaceMenu() {
     if (target !== trigger.current) target.scrollIntoView?.({ block: "nearest" });
     if (document.activeElement === target) acknowledgeLayoutMenuFocus(focus.revision);
   }, [focus, busy, offline]);
-
-  const keepFocusInPanel = (clicked: HTMLButtonElement) => {
-    queueMicrotask(() => {
-      const node = panel.current;
-      if (!node?.isConnected) return;
-      if (!clicked.disabled && document.activeElement === clicked) return;
-      const fallback = node.querySelector<HTMLElement>('[role="group"][aria-label="배치"] [role="menuitem"]:not(:disabled)')
-        ?? node.querySelector<HTMLElement>(`${MENU_ITEM_SELECTOR}:not(:disabled)`)
-        ?? node;
-      fallback.focus({ preventScroll: true });
-    });
-  };
 
   const handlePopoverClose = (reason: "escape" | "outside") => {
     const current = useLayoutMenuPresentation.getState().surface;
@@ -331,58 +306,6 @@ export function WorkspaceMenu() {
                 density={density}
               />
             )}
-          </div>
-          <div className="ws-foot" role="group" aria-label="배치">
-            <span className="ws-foot-title">창 배치</span>
-            <button
-              type="button"
-              role="menuitem"
-              className="ws-act"
-              disabled={busy}
-              onClick={() => {
-                layoutCommands.resetPlacement();
-                layoutMenu.dismissMenu();
-              }}
-            >
-              <TidyIcon size={13} />
-              <span>가지런히 놓기</span>
-              {overlaps > 0 && <span className="ws-act-hint">겹침 {overlaps}</span>}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="ws-act"
-              aria-label="배치 되돌리기"
-              aria-describedby={!canUndo ? undoReasonId : undefined}
-              title={canUndo ? "배치 되돌리기 (Ctrl+Z)" : UNDO_DISABLED_REASON}
-              disabled={!canUndo || busy}
-              onClick={(event) => {
-                useLayoutStore.getState().undoArrangement();
-                keepFocusInPanel(event.currentTarget);
-              }}
-            >
-              <UndoIcon size={13} />
-              <span>되돌리기</span>
-            </button>
-            {!canUndo && <span id={undoReasonId} className="sr-only">{UNDO_DISABLED_REASON}</span>}
-            <button
-              type="button"
-              role="menuitem"
-              className="ws-act"
-              aria-label="배치 다시 하기"
-              aria-describedby={!canRedo ? redoReasonId : undefined}
-              title={canRedo ? "배치 다시 하기 (Ctrl+Shift+Z)" : REDO_DISABLED_REASON}
-              disabled={!canRedo || busy}
-              onClick={(event) => {
-                useLayoutStore.getState().redoArrangement();
-                keepFocusInPanel(event.currentTarget);
-              }}
-            >
-              <RedoIcon size={13} />
-              <span>다시 하기</span>
-            </button>
-            {!canRedo && <span id={redoReasonId} className="sr-only">{REDO_DISABLED_REASON}</span>}
-            {layouts.length > 1 && <span className="ws-foot-hint">숫자 키로 바로 열기</span>}
           </div>
         </Popover>
       )}

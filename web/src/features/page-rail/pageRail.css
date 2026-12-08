@@ -10,7 +10,7 @@
 }
 .page-rail-item span { font-size: var(--fs-xs); line-height: 1.1; white-space: nowrap; letter-spacing: -0.02em; }
 .page-rail-item:hover { background: var(--hover); color: var(--text); }
-.page-rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset var(--size-2) 0 0 var(--sel-edge); }
+.page-rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 .desktop-topbar.page-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--size-8); }
 .page-topbar-start { display: flex; align-items: center; gap: var(--size-6); min-width: 0; overflow: hidden; }
