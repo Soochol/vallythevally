@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -574,10 +574,15 @@ fn switchable(down: &Arc<AtomicBool>, failure: fn() -> Result<HttpResponse, Tran
     serving(move |_, _| if down.load(Ordering::SeqCst) { failure() } else { response(200, "price.json") })
 }
 
-async fn is_gated(rest: &KisRest, transport: &FakeTransport, category: Category) {
+fn retries_when_it_reopens(until: KstTime, started: Instant, reopens_in: Duration) -> bool {
+    let reopens_at = (started.elapsed() + reopens_in).as_secs_f64();
+    ((until.unix() - now().unix()) as f64 - reopens_at).abs() <= 1.0
+}
+
+async fn is_gated(rest: &KisRest, transport: &FakeTransport, category: Category, started: Instant, reopens_in: Duration) {
     let before = transport.sent_to(PRICE_PATH).len();
     let error = rest.call(price_request("000660", Priority::Screen)).await.expect_err("관문이 닫혀 있다");
-    assert!(matches!(&error, KisError::Failed(f) if f.category() == category), "{error:?}");
+    assert!(matches!(&error, KisError::PathClosed { failure, until } if failure.category() == category && retries_when_it_reopens(*until, started, reopens_in)), "{error:?}");
     assert_eq!(transport.sent_to(PRICE_PATH).len(), before, "닫힌 동안에는 보내지 않는다");
 }
 
@@ -591,6 +596,7 @@ async fn probes_once(rest: &KisRest, transport: &FakeTransport) {
 async fn repeated_server_errors_gate_the_path_for_a_growing_while_and_a_probe_reopens_it() {
     let home = Home::new();
     home.holding_file_token(3600);
+    let started = Instant::now();
     let down = Arc::new(AtomicBool::new(true));
     let transport = switchable(&down, bad_gateway);
     let rest = home.rest(&transport);
@@ -601,9 +607,10 @@ async fn repeated_server_errors_gate_the_path_for_a_growing_while_and_a_probe_re
     assert_eq!(transport.sent_to(PRICE_PATH).len(), 2);
     assert!(rest.auth().halted().is_none());
 
+    is_gated(&rest, &transport, Category::Transient, started, Duration::from_secs(5)).await;
     for wait in [5, 15, 30, 60, 60] {
         tokio::time::advance(Duration::from_secs(wait) - Duration::from_millis(1)).await;
-        is_gated(&rest, &transport, Category::Transient).await;
+        is_gated(&rest, &transport, Category::Transient, started, Duration::from_millis(1)).await;
         tokio::time::advance(Duration::from_millis(1)).await;
         assert!(rest.gated(KisApiId::CurrentPrice).is_none(), "{wait}초 뒤에는 확인할 수 있다");
         probes_once(&rest, &transport).await;
@@ -624,6 +631,7 @@ async fn repeated_server_errors_gate_the_path_for_a_growing_while_and_a_probe_re
 async fn an_unreadable_answer_gates_the_path_longer_without_resending() {
     let home = Home::new();
     home.holding_file_token(3600);
+    let started = Instant::now();
     let down = Arc::new(AtomicBool::new(true));
     let transport = switchable(&down, || Ok(HttpResponse { status: 200, tr_cont: None, body: "not json".into() }));
     let rest = home.rest(&transport);
@@ -634,7 +642,7 @@ async fn an_unreadable_answer_gates_the_path_longer_without_resending() {
 
     for wait in [30, 5 * 60, 30 * 60] {
         tokio::time::advance(Duration::from_secs(wait) - Duration::from_millis(1)).await;
-        is_gated(&rest, &transport, Category::Unknown).await;
+        is_gated(&rest, &transport, Category::Unknown, started, Duration::from_millis(1)).await;
         tokio::time::advance(Duration::from_millis(1)).await;
         probes_once(&rest, &transport).await;
     }
@@ -644,28 +652,88 @@ async fn an_unreadable_answer_gates_the_path_longer_without_resending() {
     rest.call(price_request("005930", Priority::Screen)).await.expect("시간이 지나면 풀린다");
 }
 
-struct Slow(Arc<FakeTransport>);
+struct Slow {
+    inner: Arc<FakeTransport>,
+    delay: fn(usize) -> Duration,
+    sends: AtomicUsize,
+}
+
+impl Slow {
+    fn new(inner: Arc<FakeTransport>, delay: fn(usize) -> Duration) -> Arc<Slow> {
+        Arc::new(Slow { inner, delay, sends: AtomicUsize::new(0) })
+    }
+}
 
 impl Transport for Slow {
     fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
-        let answer = self.0.send(req);
+        let delay = (self.delay)(self.sends.fetch_add(1, Ordering::SeqCst));
+        let answer = self.inner.send(req);
         Box::pin(async move {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(delay).await;
             answer.await
         })
     }
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_change_of_failure_category_starts_that_categorys_waits_from_the_first() {
+    let home = Home::new();
+    home.holding_file_token(3600);
+    let unreadable = Arc::new(AtomicBool::new(false));
+    let switch = unreadable.clone();
+    let transport = serving(move |_, _| if switch.load(Ordering::SeqCst) { Ok(HttpResponse { status: 403, tr_cont: None, body: "<html></html>".into() }) } else { bad_gateway() });
+    let rest = home.rest(&transport);
+
+    for (answers_unreadable, wait) in [(false, 5), (false, 15), (true, 30), (true, 5 * 60), (false, 5), (true, 30)] {
+        unreadable.store(answers_unreadable, Ordering::SeqCst);
+        rest.call(price_request("005930", Priority::Screen)).await.expect_err("장애다");
+        tokio::time::advance(Duration::from_secs(wait) - Duration::from_millis(1)).await;
+        assert!(rest.gated(KisApiId::CurrentPrice).is_some(), "{answers_unreadable} {wait}초 전에는 닫혀 있다");
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(rest.gated(KisApiId::CurrentPrice).is_none(), "{answers_unreadable} {wait}초 뒤에는 열린다");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_that_fails_late_does_not_raise_the_wait_a_second_time() {
+    let home = Home::new();
+    home.holding_file_token(3600);
+    let transport = serving(|_, _| bad_gateway());
+    let slow = Slow::new(transport.clone(), |send| match send {
+        2 => Duration::from_millis(100),
+        3 => Duration::from_secs(15),
+        4 => Duration::from_secs(12),
+        _ => Duration::ZERO,
+    });
+    let rest = KisRest::new(slow, home.auth(&transport));
+    let call = |code: &'static str| {
+        let rest = rest.clone();
+        tokio::spawn(async move { rest.call(price_request(code, Priority::Screen)).await })
+    };
+
+    let (first, late) = (call("005930"), call("000660"));
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(transport.sent_to(PRICE_PATH).len(), 4);
+    call("035720").await.unwrap().expect_err("확인 요청도 502다");
+    first.await.unwrap().expect_err("502다");
+    late.await.unwrap().expect_err("늦은 502다");
+    assert_eq!(transport.sent_to(PRICE_PATH).len(), 5);
+
+    tokio::time::advance(Duration::from_secs(15)).await;
+    assert!(rest.gated(KisApiId::CurrentPrice).is_none(), "확인 한 번에 한 단계만 오른다");
+}
+
+#[tokio::test(start_paused = true)]
 async fn only_one_probe_is_in_flight_and_a_probe_lost_in_transport_lets_the_next_request_probe() {
     let home = Home::new();
     home.holding_file_token(3600);
+    let started = Instant::now();
     let transport = serving(|_, n| match n {
         0 | 1 => bad_gateway(),
         2 => Err(TransportError::refused()),
         _ => response(200, "price.json"),
     });
-    let rest = KisRest::new(Arc::new(Slow(transport.clone())), home.auth(&transport));
+    let rest = KisRest::new(Slow::new(transport.clone(), |_| Duration::from_secs(1)), home.auth(&transport));
 
     rest.call(price_request("005930", Priority::Screen)).await.expect_err("두 번 다 502다");
     tokio::time::advance(Duration::from_secs(5)).await;
@@ -673,7 +741,7 @@ async fn only_one_probe_is_in_flight_and_a_probe_lost_in_transport_lets_the_next
     let (probe, other) = tokio::join!(rest.call(price_request("005930", Priority::Screen)), rest.call(price_request("000660", Priority::Screen)));
     let outcomes = [probe, other];
     assert!(outcomes.iter().any(|r| matches!(r, Err(KisError::Transport(_)))), "{outcomes:?}");
-    assert!(outcomes.iter().any(|r| matches!(r, Err(KisError::Failed(f)) if f.category() == Category::Transient)), "{outcomes:?}");
+    assert!(outcomes.iter().any(|r| matches!(r, Err(KisError::PathClosed { failure, until }) if failure.category() == Category::Transient && retries_when_it_reopens(*until, started, Duration::ZERO))), "{outcomes:?}");
     assert_eq!(transport.sent_to(PRICE_PATH).len(), 3, "확인 중에는 다른 요청을 보내지 않는다");
 
     rest.call(price_request("000660", Priority::Screen)).await.expect("끝내지 못한 확인은 다음 요청이 다시 한다");

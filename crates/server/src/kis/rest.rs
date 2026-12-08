@@ -105,6 +105,7 @@ pub struct KisPage {
 pub enum KisError {
     Failed(Failure),
     Gated { until: KstTime },
+    PathClosed { failure: Failure, until: KstTime },
     Stopped(Failure),
     TokenFile(FileError),
     TokenNotSupplied,
@@ -119,6 +120,7 @@ impl fmt::Display for KisError {
         match self {
             KisError::Failed(failure) | KisError::Stopped(failure) => failure.fmt(f),
             KisError::Gated { .. } => f.write_str("한투 토큰 발급 간격(10분)이 지날 때까지 요청하지 않습니다"),
+            KisError::PathClosed { failure, .. } => write!(f, "한투 요청을 잠시 보내지 않습니다. 마지막 실패: {failure}"),
             KisError::TokenFile(e) => write!(f, "한투 토큰 파일: {e}"),
             KisError::TokenNotSupplied => f.write_str("한투 접근토큰이 아직 전달되지 않았거나 다시 받아야 합니다"),
             KisError::Transport(e) => write!(f, "한투 요청 실패: {e}"),
@@ -266,6 +268,11 @@ impl PathGate {
     fn closed(&self, now: Instant) -> bool {
         self.probing || now < self.until
     }
+
+    fn rejection(&self, now: Instant, wall: KstTime) -> KisError {
+        let wait_secs = self.until.saturating_duration_since(now).as_millis().div_ceil(1000).max(1);
+        KisError::PathClosed { failure: self.failure.clone(), until: wall.plus_secs(wait_secs as i64) }
+    }
 }
 
 struct Probe<'a> {
@@ -329,11 +336,16 @@ impl KisRest {
         self.0.gates().get(&api.into()).filter(|gate| gate.closed(now)).map(|gate| gate.failure.clone())
     }
 
+    fn rejected_by_gate(&self, api: KisEndpoint) -> Option<KisError> {
+        let now = Instant::now();
+        self.0.gates().get(&api).filter(|gate| gate.closed(now)).map(|gate| gate.rejection(now, self.0.auth.now()))
+    }
+
     pub async fn call(&self, request: KisRequest) -> Result<KisPage, KisError> {
         if request.once.is_none()
-            && let Some(failure) = self.gated(request.api)
+            && let Some(rejection) = self.rejected_by_gate(request.api)
         {
-            return Err(KisError::Failed(failure));
+            return Err(rejection);
         }
         let key = DedupeKey::of(&request);
         let (tx, rx) = oneshot::channel();
@@ -366,11 +378,11 @@ impl Inner {
         self.gates.lock().expect("경로 관문 잠금")
     }
 
-    fn pass_gate(&self, api: KisEndpoint) -> Result<Option<Probe<'_>>, Failure> {
+    fn pass_gate(&self, api: KisEndpoint) -> Result<Option<Probe<'_>>, KisError> {
         let now = Instant::now();
         match self.gates().get_mut(&api) {
             None => Ok(None),
-            Some(gate) if gate.closed(now) => Err(gate.failure.clone()),
+            Some(gate) if gate.closed(now) => Err(gate.rejection(now, self.auth.now())),
             Some(gate) => {
                 gate.probing = true;
                 Ok(Some(Probe { inner: self, api }))
@@ -382,9 +394,9 @@ impl Inner {
         let now = Instant::now();
         let mut gates = self.gates();
         let closes = match gates.get(&api) {
-            Some(gate) if !probed && now < gate.until => return,
-            Some(gate) => (gate.closes + 1).min(steps.len() - 1),
-            None => 0,
+            Some(_) if !probed => return,
+            Some(gate) if gate.failure.category() == failure.category() => (gate.closes + 1).min(steps.len() - 1),
+            _ => 0,
         };
         gates.insert(api, PathGate { failure, until: now + steps[closes], closes, probing: false });
     }
@@ -469,7 +481,7 @@ impl Inner {
                 return Err(KisError::NotAdmitted);
             }
             if request.once.is_none() && probe.is_none() {
-                probe = self.pass_gate(request.api).map_err(KisError::Failed)?;
+                probe = self.pass_gate(request.api)?;
             }
             if let Some(once) = &request.once {
                 once.transmitted.store(true, std::sync::atomic::Ordering::SeqCst);
