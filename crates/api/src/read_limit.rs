@@ -4,8 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ticket::AccountId;
 
-pub const OPERATOR_READS_PER_SEC: i64 = 6;
-pub const OPERATOR_READ_BURST: i64 = 60;
+pub const OPERATOR_READS_PER_SEC: i64 = 20;
+pub const OPERATOR_READ_BURST: i64 = 120;
+pub const ACCOUNT_RETRY_SPREAD_SECS: u64 = 2;
+pub const REJECTION_WARN_EVERY_MS: i64 = 60_000;
 pub const SHARED_READS_PER_SEC: i64 = 30;
 pub const SHARED_READ_BURST: i64 = 150;
 pub const PATTERN_SEARCHES_PER_MIN: i64 = 8;
@@ -48,6 +50,21 @@ impl ReadClass {
         if operator_symbol_read || operator_list { ReadClass::Operator } else { ReadClass::Shared }
     }
 
+    pub const fn is_fetched_by_open_windows(self) -> bool {
+        matches!(self, ReadClass::Operator | ReadClass::Shared)
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            ReadClass::Operator => "source",
+            ReadClass::Shared => "shared",
+            ReadClass::PatternSearch => "pattern_search",
+            ReadClass::Backtest => "backtest",
+            ReadClass::BacktestSweep => "backtest_sweep",
+            ReadClass::Ops => "ops",
+        }
+    }
+
     const fn budget(self) -> (i64, i64) {
         match self {
             ReadClass::Operator => (OPERATOR_READS_PER_SEC * 60, OPERATOR_READ_BURST),
@@ -67,10 +84,21 @@ struct Bucket {
 }
 
 impl Bucket {
-    fn refilled(self, class: ReadClass, now_ms: i64) -> Bucket {
-        let (per_min, burst) = class.budget();
+    fn refilled(self, (per_min, burst): (i64, i64), now_ms: i64) -> Bucket {
         let elapsed = (now_ms - self.at_ms).max(0);
-        Bucket { ticks: (self.ticks + elapsed.saturating_mul(per_min)).min(burst * TOKEN), at_ms: now_ms.max(self.at_ms) }
+        Bucket { ticks: self.ticks.saturating_add(elapsed.saturating_mul(per_min)).min(burst * TOKEN), at_ms: now_ms.max(self.at_ms) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceBudget {
+    pub per_second: u32,
+    pub burst: u32,
+}
+
+impl Default for SourceBudget {
+    fn default() -> SourceBudget {
+        SourceBudget { per_second: OPERATOR_READS_PER_SEC as u32, burst: OPERATOR_READ_BURST as u32 }
     }
 }
 
@@ -78,16 +106,53 @@ impl Bucket {
 pub struct ReadLimits {
     buckets: Mutex<HashMap<(AccountId, ReadClass), Bucket>>,
     rejected: [AtomicU64; ReadClass::Ops as usize + 1],
+    source: SourceBudget,
+    retry_turn: AtomicU64,
+    warned_at_ms: Mutex<HashMap<(AccountId, ReadClass), i64>>,
 }
 
 impl ReadLimits {
+    pub fn with_source_budget(source: SourceBudget) -> ReadLimits {
+        ReadLimits { source, ..ReadLimits::default() }
+    }
+
+    fn budget(&self, class: ReadClass) -> (i64, i64) {
+        match class {
+            ReadClass::Operator => (i64::from(self.source.per_second) * 60, i64::from(self.source.burst)),
+            _ => class.budget(),
+        }
+    }
+
+    pub fn refund(&self, account: AccountId, class: ReadClass) {
+        let (_, burst) = self.budget(class);
+        if let Some(bucket) = self.buckets.lock().expect("읽기 한도 잠금").get_mut(&(account, class)) {
+            bucket.ticks = bucket.ticks.saturating_add(TOKEN).min(burst * TOKEN);
+        }
+    }
+
+    pub fn next_retry_spread_ms(&self) -> i64 {
+        (self.retry_turn.fetch_add(1, Ordering::Relaxed) % (ACCOUNT_RETRY_SPREAD_SECS + 1)) as i64 * 1000
+    }
+
+    pub fn claim_rejection_warning(&self, account: AccountId, class: ReadClass, now_ms: i64) -> bool {
+        let mut warned = self.warned_at_ms.lock().expect("읽기 한도 경고 잠금");
+        if warned.len() > PRUNE_ABOVE_BUCKETS {
+            warned.retain(|_, at_ms| now_ms - *at_ms < REJECTION_WARN_EVERY_MS);
+        }
+        if warned.get(&(account, class)).is_some_and(|at_ms| now_ms - *at_ms < REJECTION_WARN_EVERY_MS) {
+            return false;
+        }
+        warned.insert((account, class), now_ms);
+        true
+    }
+
     pub fn admit(&self, account: AccountId, class: ReadClass, now_ms: i64) -> Result<(), i64> {
-        let (per_min, burst) = class.budget();
+        let (per_min, burst) = self.budget(class);
         let mut buckets = self.buckets.lock().expect("읽기 한도 잠금");
         if buckets.len() > PRUNE_ABOVE_BUCKETS {
-            buckets.retain(|(_, class), bucket| bucket.refilled(*class, now_ms).ticks < class.budget().1 * TOKEN);
+            buckets.retain(|(_, class), bucket| bucket.refilled(self.budget(*class), now_ms).ticks < self.budget(*class).1 * TOKEN);
         }
-        let bucket = buckets.get(&(account, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled(class, now_ms));
+        let bucket = buckets.get(&(account, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled((per_min, burst), now_ms));
         if bucket.ticks >= TOKEN {
             buckets.insert((account, class), Bucket { ticks: bucket.ticks - TOKEN, ..bucket });
             return Ok(());
@@ -157,8 +222,9 @@ mod tests {
         for _ in 0..OPERATOR_READ_BURST {
             assert!(limits.admit(a, ReadClass::Operator, 0).is_ok());
         }
-        assert_eq!(limits.admit(a, ReadClass::Operator, 0), Err(1000 / OPERATOR_READS_PER_SEC + 1));
-        assert!(limits.admit(a, ReadClass::Operator, 1000 / OPERATOR_READS_PER_SEC + 1).is_ok());
+        let wait_ms = (1000 + OPERATOR_READS_PER_SEC - 1) / OPERATOR_READS_PER_SEC;
+        assert_eq!(limits.admit(a, ReadClass::Operator, 0), Err(wait_ms));
+        assert!(limits.admit(a, ReadClass::Operator, wait_ms).is_ok());
         assert!(limits.admit(a, ReadClass::Shared, 0).is_ok());
         assert!(limits.admit(account(2), ReadClass::Operator, 0).is_ok());
         let later = 3_600_000;
@@ -196,6 +262,49 @@ mod tests {
         }
         assert!(limits.admit(a, ReadClass::Backtest, 0).is_err());
         assert!(limits.admit(a, ReadClass::Shared, 0).is_ok(), "백테스트 한도는 공유 읽기를 막지 않는다");
+    }
+
+    #[test]
+    fn a_configured_source_budget_replaces_only_the_source_bucket() {
+        let limits = ReadLimits::with_source_budget(SourceBudget { per_second: 1, burst: 2 });
+        let a = account(1);
+        assert!(limits.admit(a, ReadClass::Operator, 0).is_ok());
+        assert!(limits.admit(a, ReadClass::Operator, 0).is_ok());
+        assert_eq!(limits.admit(a, ReadClass::Operator, 0), Err(1000));
+        for _ in 0..SHARED_READ_BURST {
+            assert!(limits.admit(a, ReadClass::Shared, 0).is_ok());
+        }
+        assert!(limits.admit(a, ReadClass::Shared, 0).is_err());
+    }
+
+    #[test]
+    fn a_refunded_read_returns_its_token_but_never_more_than_the_burst() {
+        let limits = ReadLimits::with_source_budget(SourceBudget { per_second: 1, burst: 1 });
+        let a = account(1);
+        limits.refund(a, ReadClass::Operator);
+        assert!(limits.admit(a, ReadClass::Operator, 0).is_ok());
+        limits.refund(a, ReadClass::Operator);
+        limits.refund(a, ReadClass::Operator);
+        assert!(limits.admit(a, ReadClass::Operator, 0).is_ok());
+        assert!(limits.admit(a, ReadClass::Operator, 0).is_err());
+    }
+
+    #[test]
+    fn a_rejection_is_warned_once_a_minute_for_each_account_and_class() {
+        let limits = ReadLimits::default();
+        let a = account(1);
+        assert!(limits.claim_rejection_warning(a, ReadClass::Operator, 0));
+        assert!(!limits.claim_rejection_warning(a, ReadClass::Operator, REJECTION_WARN_EVERY_MS - 1));
+        assert!(limits.claim_rejection_warning(a, ReadClass::Shared, 1));
+        assert!(limits.claim_rejection_warning(account(2), ReadClass::Operator, 1));
+        assert!(limits.claim_rejection_warning(a, ReadClass::Operator, REJECTION_WARN_EVERY_MS));
+    }
+
+    #[test]
+    fn retries_are_spread_over_a_few_seconds_in_turn() {
+        let limits = ReadLimits::default();
+        let spreads: Vec<i64> = (0..6).map(|_| limits.next_retry_spread_ms()).collect();
+        assert_eq!(spreads, [0, 1000, 2000, 0, 1000, 2000]);
     }
 
     #[test]
