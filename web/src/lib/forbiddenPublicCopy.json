@@ -1,0 +1,11 @@
+[
+  { "term": "키움", "neutral": "시세 원천" },
+  { "term": "한투", "neutral": "시세 원천" },
+  { "term": "한국투자", "neutral": "시세 원천" },
+  { "term": "8005", "neutral": "(코드 생략)" },
+  { "term": "8050", "neutral": "(코드 생략)" },
+  { "term": "1904", "neutral": "(코드 생략)" },
+  { "term": "점검", "neutral": "일시 중단" },
+  { "term": "장애", "neutral": "이상" },
+  { "term": "게이트웨이", "neutral": "중계" }
+]

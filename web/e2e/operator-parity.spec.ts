@@ -14,7 +14,8 @@ import {
   installOperatorContextRoutes,
   OPERATOR_CONVERTED_SCREEN,
   OPERATOR_SAMPLE_SCREEN,
-  OperatorJournalGateway,
+  routeOperatorJournalApi,
+  startOperatorJournalGateway,
   overlayOperatorDirectSession,
   SAMPLE_WHALE_SNAPSHOT,
   setupOperatorBacktest,
@@ -69,11 +70,11 @@ test("백테스트: 전략 실행과 스크리너에서 백테스트로 열기 �
 
 test("매매 복기: 지난 날 체결·포렌식·메모 저장과 새로고침 유지 및 금지어 없음", async ({ page, context, scenario }) => {
   const day = createJournalSampleDay();
-  const gateway = await OperatorJournalGateway.start(day.fillDays);
+  const gateway = await startOperatorJournalGateway(day.fillDays);
   try {
     scenario.publicMode.enable(PUBLIC_BASE_SESSION);
     await showGatewayMeta(context, gateway.url);
-    await gateway.routeApi(context);
+    await routeOperatorJournalApi(context, gateway);
     setupOperatorJournalRoutes(scenario, day);
 
     await page.setViewportSize({ width: 1600, height: 900 });
@@ -105,7 +106,7 @@ test("매매 복기: 지난 날 체결·포렌식·메모 저장과 새로고침
     await page.reload();
     await expect(periodGroup).toBeVisible();
     await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-    await expect.poll(() => gateway.fillsRangeCalls().some((call) => call.from === call.to)).toBe(true);
+    await expect.poll(() => gateway.calls("fills_range").some((call) => call.from === call.to)).toBe(true);
     await page.getByRole("button", { name: "이전 기간" }).click();
     await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
     await expect(page.getByTestId("journal-memo-input")).toHaveValue("운영자 복기 메모");

@@ -50,3 +50,20 @@ pub fn slippage_ticks(side: FillSide, intended_price: u64, fill_price: u64, kind
         FillSide::Sell => signed_tick_diff(fill_price, intended_price, kind),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_tick_diff_and_slippage_handle_band_boundaries() {
+        assert_eq!(signed_tick_diff(70_000, 70_300, SymbolKind::Common), 3);
+        assert_eq!(signed_tick_diff(70_300, 70_000, SymbolKind::Common), -3);
+        assert_eq!(signed_tick_diff(49_900, 50_200, SymbolKind::Common), 4);
+        assert_eq!(signed_tick_diff(1_998, 2_010, SymbolKind::Etf), 4);
+        assert_eq!(slippage_ticks(FillSide::Buy, 70_000, 70_200, SymbolKind::Common), 2);
+        assert_eq!(slippage_ticks(FillSide::Buy, 70_200, 70_000, SymbolKind::Common), -2);
+        assert_eq!(slippage_ticks(FillSide::Sell, 70_200, 70_000, SymbolKind::Common), 2);
+        assert_eq!(slippage_ticks(FillSide::Sell, 70_000, 70_200, SymbolKind::Common), -2);
+    }
+}

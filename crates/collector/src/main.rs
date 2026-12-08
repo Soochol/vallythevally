@@ -1,9 +1,6 @@
 use std::process::ExitCode;
 
-use collector::{build, collect, finalize, financials, history, probe_tr, query, quotes, screener, serve, shared, supervise, verify};
-
-mod alert;
-mod etf;
+use collector::{alert, build, collect, etf, finalize, financials, history, probe_tr, query, quotes, screener, serve, shared, supervise, verify};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

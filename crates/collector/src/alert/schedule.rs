@@ -1,4 +1,4 @@
-use collector::supervise::{DayPhase, ObservationVerdict};
+use crate::supervise::{DayPhase, ObservationVerdict};
 use domain::{KstTime, TimeOfDay, Weekday};
 
 const WEEKDAY_DISCONNECT_START: TimeOfDay = match TimeOfDay::hms(7, 50, 0) {

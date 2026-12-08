@@ -17,7 +17,6 @@ use crate::market_source::stream::TradeSide;
 use crate::micro_events::MicroEventService;
 use crate::shared_data::CollectorPaths;
 use crate::symbols::SymbolDirectory;
-use crate::trading::tick;
 
 const FORENSICS_CACHE_CAPACITY: usize = 32;
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -375,14 +374,7 @@ fn analyze_execution(
         program: &d.program,
         micro_events: &d.micro_events,
     });
-    into_api_forensic(core::analyze_execution_with_slippage(
-        &fill_ref,
-        date,
-        kind,
-        intended_price,
-        series.as_ref(),
-        |side, intended, price, sym_kind| tick::slippage_ticks(api_side(side), intended, price, sym_kind),
-    ))
+    into_api_forensic(core::analyze_execution(&fill_ref, date, kind, intended_price, series.as_ref()))
 }
 
 #[cfg(test)]

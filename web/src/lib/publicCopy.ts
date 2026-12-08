@@ -1,14 +1,6 @@
-export const FORBIDDEN_PUBLIC_COPY_TERMS = [
-  "키움",
-  "한투",
-  "한국투자",
-  "8005",
-  "8050",
-  "1904",
-  "점검",
-  "장애",
-  "게이트웨이",
-] as const;
+import forbidden from "./forbiddenPublicCopy.json" with { type: "json" };
+
+export const FORBIDDEN_PUBLIC_COPY_TERMS: readonly string[] = forbidden.map((entry) => entry.term);
 
 export const FORBIDDEN_PUBLIC_COPY = new RegExp(FORBIDDEN_PUBLIC_COPY_TERMS.join("|"));
 

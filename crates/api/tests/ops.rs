@@ -179,8 +179,8 @@ async fn ops_reads_have_their_own_account_limit() {
     let refused = answer(&mut staff.operator, Method::GET, WHOAMI).await;
     assert_eq!(refused.0, 429);
     let body: serde_json::Value = serde_json::from_str(&refused.2).unwrap();
-    assert_eq!(body["error"]["code"], json!("rate_limited"));
-    assert!(body["error"]["retryAt"].as_i64().unwrap() > START_SECS);
+    assert_eq!(body["code"], json!("rate_limited"));
+    assert!(body["retryAt"].as_i64().unwrap() > START_SECS);
     staff.harness.clock.advance_ms(500);
     assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
 }
@@ -225,8 +225,8 @@ async fn a_request_past_the_concurrency_limit_is_refused_at_once() {
     assert_eq!(refused.status(), 503);
     assert_eq!(refused.headers()["retry-after"], "1");
     let body: serde_json::Value = refused.json().await.unwrap();
-    assert_eq!(body["error"]["code"], json!("rate_limited"));
-    assert_eq!(body["error"]["retryAt"], json!(START_SECS + 1));
+    assert_eq!(body["code"], json!("rate_limited"));
+    assert_eq!(body["retryAt"], json!(START_SECS + 1));
 
     release.add_permits(OPS_CONCURRENCY);
     for request in held {
@@ -349,7 +349,7 @@ async fn status_of(browser: &mut Browser) -> OpsStatus {
 fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
     let rejections = ["source", "shared", "pattern_search", "backtest", "backtest_sweep"].map(|class| serde_json::from_value(json!({ "class": class, "count": 0 })).unwrap());
     OpsStatus {
-        accounts: OpsAccounts { count: OpsCell::Unknown, limit: 100 },
+        accounts: OpsAccounts { count: OpsCell::Known(2), limit: 100 },
         reads: contract::ops::OpsReads { rejections: rejections.to_vec(), query_lanes: OpsCell::Unknown, backtest: OpsCell::Unknown },
         shared_data: OpsCell::Unknown,
         screener_copy: OpsCell::Known(OpsScreenerCopy { enabled: false, generation: None, modified_at: None }),
@@ -443,7 +443,8 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
     assert_eq!(status.reads.rejections.iter().map(|row| row.count).collect::<Vec<_>>(), [1, 0, 0, 0, 0]);
     assert_eq!(status.reads.backtest, OpsCell::Known(OpsBacktestQueue { running: 0, waiting: 0 }));
     assert_eq!(status.upstream, OpsCell::Known(OpsUpstream { phase: OpsSourcePhase::Outage, observed_at: now.unix() }));
-    assert_eq!(status.assist, OpsAssist { enabled: true, today: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }), month: OpsCell::Unknown });
+    let unused = OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 });
+    assert_eq!(status.assist, OpsAssist { enabled: true, today: unused.clone(), month: unused });
     let OpsCell::Known(boards) = status.shared_data else { panic!("{body}") };
     assert_eq!(boards.len(), 9);
     assert_eq!(boards[0], OpsBoard { kind: OpsBoardKind::Symbols, as_of: Some(1_700_000_000) });
@@ -578,7 +579,7 @@ async fn without_a_collector_socket_the_board_is_not_prepared() {
     let mut front = board_front(None).await;
     for (path, _) in COLLECTOR {
         let (status, body) = json_of(&mut front.operator, path).await;
-        assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{path}: {body}");
+        assert_eq!((status, body["code"].as_str()), (404, Some("not_prepared")), "{path}: {body}");
     }
 }
 
@@ -587,7 +588,7 @@ async fn a_silent_daemon_is_given_up_after_two_seconds_with_a_time_to_ask_again(
     let daemon = Daemon::start(Duration::from_secs(3), None);
     let mut front = board_front(Some(daemon.socket())).await;
     let (status, body) = tokio::time::timeout(Duration::from_millis(2_900), json_of(&mut front.operator, COLLECTOR[0].0)).await.expect("2초 뒤에는 답해야 한다");
-    assert_eq!((status, body["error"]["code"].as_str(), body["error"]["retryAt"].as_i64()), (503, Some("collector_unavailable"), Some(START_SECS + 5)), "{body}");
+    assert_eq!((status, body["code"].as_str(), body["retryAt"].as_i64()), (503, Some("collector_unavailable"), Some(START_SECS + 5)), "{body}");
     assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await.0, 503);
     assert_eq!(daemon.asked(), ["status"]);
 }
@@ -644,7 +645,7 @@ async fn a_stopped_daemon_is_reported_down_with_the_last_status_kept() {
     down["judgment"] = json!("down");
     assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await, (200, down));
     let (status, body) = json_of(&mut front.operator, COLLECTOR[1].0).await;
-    assert_eq!((status, body["error"]["code"].as_str()), (503, Some("collector_unavailable")), "{body}");
+    assert_eq!((status, body["code"].as_str()), (503, Some("collector_unavailable")), "{body}");
 }
 
 #[tokio::test]
@@ -672,6 +673,11 @@ async fn collector_status_sanitizes_broker_names_and_filesystem_paths_in_alerts(
                         "at": "2026-11-18T09:11:00+09:00",
                         "kind": "plan_note",
                         "message": "kiwoom/kis 토큰 ~/secret/token.json 읽기 실패"
+                    },
+                    {
+                        "at": "2026-11-18T09:12:00+09:00",
+                        "kind": "plan_note",
+                        "message": "게이트웨이 장애: 8005 · 8050을 받았습니다 [8050:지정단말기] 1904"
                     }
                 ]);
                 let _ = stream.get_mut().write_all(format!("{reply}\n").as_bytes()).await;
@@ -683,8 +689,13 @@ async fn collector_status_sanitizes_broker_names_and_filesystem_paths_in_alerts(
     let (status, body) = json_of(&mut front.operator, COLLECTOR[0].0).await;
     assert_eq!(status, 200, "{body}");
     let shown = body.to_string().to_lowercase();
-    for forbidden in ["한투", "한국투자", "키움", "kiwoom", "kis", "/home/dev", "~/secret", "점검"] {
-        assert!(!shown.contains(forbidden), "금지어 '{forbidden}'가 운영 응답에 남음: {body}");
+    let terms: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../../web/src/lib/forbiddenPublicCopy.json")).unwrap();
+    for needed in ["8005", "8050", "1904", "장애"] {
+        assert!(terms.iter().any(|entry| entry["term"] == needed), "웹 정본에 {needed}가 없음");
+    }
+    let listed = terms.iter().map(|entry| entry["term"].as_str().unwrap().to_owned());
+    for forbidden in listed.chain(["kiwoom", "kis", "/home/dev", "~/secret"].map(str::to_owned)) {
+        assert!(!shown.contains(&forbidden), "금지어 '{forbidden}'가 운영 응답에 남음: {body}");
     }
     assert!(shown.contains("(경로 생략)"), "{body}");
 }
@@ -708,4 +719,35 @@ async fn cancelling_an_in_flight_collector_request_does_not_poison_cache_or_foll
     gate.add_permits(2);
     assert_eq!(second_task.await.unwrap(), (200, board_reply("coverage")));
     assert_eq!(daemon.asked(), ["coverage"]);
+}
+
+#[tokio::test]
+async fn status_counts_open_and_cooling_query_lanes_from_the_collector_daemon() {
+    let folder = tempfile::Builder::new().prefix("ops").tempdir_in("/tmp").unwrap();
+    let socket = folder.path().join("c.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let _serving = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { break };
+            tokio::spawn(async move {
+                let mut stream = BufReader::new(stream);
+                let mut request = String::new();
+                if stream.read_line(&mut request).await.is_err() {
+                    return;
+                }
+                let lane = |name: &str, health: serde_json::Value| json!({ "name": name, "health": health, "in_flight": 0 });
+                let mut reply = reply_of("status");
+                reply["status"]["query_pool"] = json!({ "state": "serving", "restarts": 0, "lanes": [
+                    lane("query-01", json!({ "state": "open" })),
+                    lane("query-02", json!({ "state": "open" })),
+                    lane("query-03", json!({ "state": "cooling", "until": 0 })),
+                    lane("query-04", json!({ "state": "halted" })),
+                ] });
+                let _ = stream.get_mut().write_all(format!("{reply}\n").as_bytes()).await;
+            });
+        }
+    });
+
+    let mut front = board_front(Some(socket)).await;
+    assert_eq!(status_of(&mut front.operator).await.reads.query_lanes, OpsCell::Known(contract::ops::OpsQueryLanes { open: 2, cooling: 1 }));
 }

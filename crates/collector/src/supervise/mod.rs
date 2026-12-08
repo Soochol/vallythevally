@@ -29,7 +29,7 @@ mod restart_window;
 mod schedule;
 mod settings;
 mod shared;
-mod status_command;
+pub(crate) mod status_command;
 mod status;
 mod tokens;
 mod telegram;
