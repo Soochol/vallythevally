@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { createValueStore, type ValueStore } from "../../lib/valueStore";
-import { type DragView, dragVerdict, opensDropCells } from "./dragView";
+import { type DragView, dragVerdict } from "./dragView";
 import { ghostTransform, type Viewport } from "./ghostPlacement";
 import { blockedAt, type Box, boxContains, type LadderGeometry, orderCellIn, readLadderGeometry } from "./nearestCell";
 import { dragSide, type DragOutcome, type DragSource, type DragTarget, judgeDrag, sameDragTarget } from "./orderRules";
@@ -105,7 +105,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     };
     const mark = (view: DragView) => {
       area.dataset.dragVerdict = dragVerdict(view);
-      if (opensDropCells(view)) area.dataset.dragSide = dragSide(source);
+      if (view.canModify) area.dataset.dragSide = dragSide(source);
       if (root) root.dataset.dragSource = source.kind;
     };
     const unmark = () => {

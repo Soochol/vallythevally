@@ -90,6 +90,7 @@ registerWindowReclaim<WindowResends>({
 export const placeAction = (code: string, side: string, price: number, quantity: number, venue: string): string => `place|${code}|${side}|${price}|${quantity}|${venue}`;
 export const modifyAction = (orderNo: string, price: number): string => `modify|${orderNo}|${price}`;
 export const cancelAction = (orderNo: string): string => `cancel|${orderNo}`;
+export const amendBatchAction = (code: string, side: string, price: number): string => `batch|amend|${code}|${side}|${price}`;
 export const cancelBatchAction = (code: string, side: string, price: number): string => `batch|${code}|${side}|${price}`;
 
 export const actionInAccount = (action: string, accountRef: string | null): string => `${action}|${accountRef ?? ""}`;

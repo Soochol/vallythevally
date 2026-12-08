@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
-import { cellAt, center, chipAt, dragChip, openOrder, openOrderWindow, ordersOn, tradingApi, win, writesTo } from "./order-window";
-import { expect, test } from "./harness";
+import { cellAt, center, chipAt, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
+import { openSystemSettings } from "./system-menu";
+import { expect, pollSaved, type Scenario, test } from "./harness";
 
 const ghostOf = (page: Page): Locator => page.getByTestId("order-ghost");
 const SAMPLE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7), openOrder("0000003", "buy", 69_900, 3)];
@@ -107,7 +108,7 @@ test("전체 호가를 끄는 중에 스크롤하면 같은 자리의 새 가격
   await expect.poll(() => writesTo(api, "modify").map((write) => write.body.price)).toEqual([69_600, 69_600]);
 });
 
-async function openWithOrders(page: Page, scenario: Parameters<typeof tradingApi>[0]) {
+async function openWithOrders(page: Page, scenario: Scenario) {
   ordersOn(scenario);
   const api = tradingApi(scenario, [...SAMPLE(), openOrder("0000004", "sell", 70_300, 4)]);
   await openOrderWindow(page, scenario);
@@ -207,4 +208,103 @@ test("호가 가격의 주문 목록은 취소 글자를 오른쪽 끝에 맞춘
     const padding = await item.evaluate((node) => parseFloat(getComputedStyle(node).paddingRight));
     expect(Math.abs(box.x + box.width - padding - (verb.x + verb.width))).toBeLessThanOrEqual(1);
   }
+});
+
+const dragTotal = async (page: Page, price: number, release = true) =>
+  dragChip(page, page.getByTestId("order-total-buy"), await center(cellAt(page, "buy", price)), release);
+
+const modifies = (api: ReturnType<typeof tradingApi>) => writesTo(api, "modify").map((write) => [write.body.orderNo, write.body.price]);
+
+test("매수 합계 칸을 매수 가격 칸에 놓으면 매수 미체결 전부를 차례로 정정하고 결과를 한 줄로 합친다", async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  await dragTotal(page, 69_800, false);
+  await expect(ghostOf(page)).toHaveText("매수 3건 모두 정정 → 69,80015주 · 70,000 2건 · 69,900 1건");
+  await expect(cellAt(page, "buy", 69_800).getByTestId("order-drop")).toHaveText("15");
+  await page.mouse.up();
+  await expect(status(page)).toContainText("매수 3건 정정 접수 → 69,800");
+  expect(modifies(api)).toEqual([["0000001", 69_800], ["0000002", 69_800], ["0000003", 69_800]]);
+  expect(new Set(writesTo(api, "modify").map((write) => write.body.commandId)).size).toBe(3);
+  await expect(page.getByTestId("order-confirm")).toHaveCount(0);
+});
+
+test("이미 그 가격인 주문은 빼고 정정한다", async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  await dragTotal(page, 69_900, false);
+  await expect(ghostOf(page)).toHaveText("매수 2건 정정 → 69,90012주 · 1건은 이미 이 가격");
+  await expect(cellAt(page, "buy", 69_900).getByTestId("order-drop")).toHaveText("3 → 15");
+  await page.mouse.up();
+  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,900");
+  expect(modifies(api)).toEqual([["0000001", 69_900], ["0000002", 69_900]]);
+});
+
+test("일부가 거절되면 원래 가격에 남았다고 알리고 다시 보내기는 실패한 주문만 보낸다", async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  const rejected = new Set(["0000003"]);
+  scenario.on((url) => url.pathname === "/api/trading/commands/modify", (request) => {
+    const body = request.postDataJSON() as { orderNo: string; price: number };
+    api.writes.push({ path: "/api/trading/commands/modify", body, header: undefined, account: null });
+    const refused = rejected.delete(body.orderNo);
+    return { body: commandOf("modify", { price: body.price, targetOrderNo: body.orderNo, ...(refused ? { state: "rejected", reason: "buy_over_buying_power", orderNo: null } : { orderNo: `9${body.orderNo.slice(1)}` }) }) };
+  });
+  await dragTotal(page, 69_800);
+  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건 실패(69,900에 그대로) · 매수 가능 금액을 넘습니다");
+  await expect(chipAt(page, "buy", 69_900)).toHaveAttribute("data-failed", "");
+  await status(page).getByRole("button", { name: "1건 다시 보내기" }).click();
+  await expect.poll(() => modifies(api).slice(3)).toEqual([["0000003", 69_800]]);
+});
+
+test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 않고 제외로 센다", async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  await dragTotal(page, 69_800, false);
+  api.open = api.open.filter((order) => order.orderNo !== "0000002");
+  await page.mouse.up();
+  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외");
+  expect(modifies(api)).toEqual([["0000001", 69_800], ["0000003", 69_800]]);
+});
+
+async function turnOnConfirm(page: Page): Promise<void> {
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await dialog.getByRole("tab", { name: /^일반/ }).click();
+  const toggle = dialog.getByRole("switch", { name: "주문 확인" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
+const confirmDialog = (page: Page) => page.getByRole("dialog").filter({ has: page.getByTestId("order-confirm") });
+
+test("주문 확인을 켜면 저장되어 새로 고쳐도 남고 전체 정정은 확인해야 나간다", async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  await turnOnConfirm(page);
+  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ confirmOrders: true });
+  await page.reload();
+  await expect(chipAt(page, "buy", 70_000)).toBeVisible();
+  await dragTotal(page, 69_800);
+  await expect(page.getByTestId("order-confirm-detail")).toHaveText("3건 · 15주 → 69,800원");
+  await confirmDialog(page).getByRole("button", { name: "취소", exact: true }).click();
+  await expect(page.getByTestId("order-confirm")).toHaveCount(0);
+  expect(api.writes).toHaveLength(0);
+  await dragTotal(page, 69_800);
+  await confirmDialog(page).getByRole("button", { name: "매수 3건 정정 보내기" }).click();
+  await expect.poll(() => modifies(api)).toHaveLength(3);
+});
+
+const CONFIRMED_SENDS = [
+  { name: "신규 주문", write: "place", button: "매수 주문 보내기", act: async (page: Page) => cellAt(page, "buy", 69_800).dblclick() },
+  { name: "끌기 정정", write: "modify", button: "매수 2건 정정 보내기", act: async (page: Page) => dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800))) },
+  { name: "목록 취소", write: "cancel", button: "매수 취소 보내기", act: async (page: Page) => { await chipAt(page, "buy", 70_000).click({ button: "right" }); await page.getByRole("menuitem", { name: "7 취소" }).click(); } },
+  { name: "끌어 놓아 취소", write: "cancel-batch", button: "매수 2건 취소 보내기", act: async (page: Page) => dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 }) },
+];
+
+for (const send of CONFIRMED_SENDS) test(`주문 확인을 켜면 ${send.name}은 확인한 뒤에만 나간다`, async ({ page, scenario }) => {
+  const api = await openWithOrders(page, scenario);
+  await turnOnConfirm(page);
+  await send.act(page);
+  await expect(page.getByTestId("order-confirm")).toBeVisible();
+  expect(api.writes).toHaveLength(0);
+  await confirmDialog(page).getByRole("button", { name: send.button }).click();
+  await expect.poll(() => writesTo(api, send.write).length).toBeGreaterThan(0);
 });

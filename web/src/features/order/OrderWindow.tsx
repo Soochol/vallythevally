@@ -23,7 +23,6 @@ import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
-import { HighValueConfirm } from "./HighValueConfirm";
 import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../icons";
 import { HoldingSummary } from "./HoldingSummary";
@@ -45,6 +44,7 @@ import { bestQuotes } from "./bestQuotes";
 import { canAmend, supportedRoutes } from "./orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
+import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
@@ -211,6 +211,8 @@ function OrderBody({
       capacity: data.capacity,
       groups: data.groups,
       openOrdersListedAt: data.openOrdersListedAt,
+      openOrders: data.openOrders,
+      confirmOrders: settings.confirmOrders,
     },
     writes,
     (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
@@ -364,7 +366,7 @@ function OrderBody({
       <UnresolvedOrders accountRef={accountRef} />
       <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
       <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
-      {commands.confirm && <HighValueConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
+      {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );
 }

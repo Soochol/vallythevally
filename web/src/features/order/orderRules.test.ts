@@ -51,10 +51,11 @@ test("목록 항목: 사다리 밖이면 그 주문 취소, 같은 방향 다른
   expect(judge(listed, { kind: "outside" }, true)).toEqual({ kind: "abort" });
 });
 
-test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 합계 버튼 위와 사다리 안 어느 칸이든 중단", () => {
+test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 같은 방향 칸이면 전체 정정, 합계 줄과 반대 방향 칸은 중단", () => {
   expect(judge(total, { kind: "outside" })).toEqual({ kind: "cancel" });
   expect(judge(total, { kind: "origin" })).toEqual({ kind: "abort" });
-  expect(judge(total, cell("buy", 70_900))).toEqual({ kind: "abort" });
+  expect(judge(total, cell("buy", 70_900))).toEqual({ kind: "modify", price: 70_900 });
+  expect(judge({ kind: "total", side: "buy", groups: [chipGroup("buy", 70_900, [3])] }, cell("buy", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, cell("sell", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "ladder" })).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "outside" }, true)).toEqual({ kind: "abort" });

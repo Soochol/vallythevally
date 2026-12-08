@@ -20,6 +20,7 @@ export interface PriceGroup {
   readonly quantity: number;
   readonly orders: readonly TradingOpenOrder[];
   readonly pending?: PendingState;
+  readonly failed?: true;
 }
 
 export const groupKey = (side: OrderSide, price: number): string => `${side}:${price}`;
@@ -97,6 +98,12 @@ export function groupWithPending(orders: readonly TradingOpenOrder[], writes: re
     sendingOnly.set(key, { side: write.side, price: write.price, quantity: (sent?.quantity ?? 0) + write.quantity, orders: [], pending: "sending" });
   }
   for (const [key, group] of sendingOnly) groups.set(key, group);
+  for (const write of mine) {
+    if (write.kind !== "failed") continue;
+    const key = keyOfOrder(write.orderNo);
+    const group = key === null ? undefined : groups.get(key);
+    if (key !== null && group) groups.set(key, { ...group, failed: true });
+  }
   return groups;
 }
 
@@ -151,10 +158,30 @@ export const dragQuantity = (source: DragSource): number =>
 export const dragOrderCount = (source: DragSource): number =>
   source.kind === "chip" ? source.group.orders.length : source.kind === "order" ? 1 : source.groups.reduce((sum, group) => sum + group.orders.length, 0);
 
+export const movingGroups = (groups: readonly PriceGroup[], to: number): readonly PriceGroup[] => groups.filter((group) => group.price !== to && group.orders.length > 0);
+
+export type AmendAllPlan =
+  | { readonly kind: "empty" }
+  | { readonly kind: "ready"; readonly orders: readonly TradingOpenOrder[] };
+
+export function planAmendAll(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, side: OrderSide, to: number, only?: ReadonlySet<string>): AmendAllPlan {
+  const mine = writes.filter((write) => write.code === code);
+  const busy = new Set(mine.flatMap((write) => write.kind === "canceling" || write.kind === "modifying" ? [write.orderNo] : []));
+  const canceledPrices = new Set(mine.flatMap((write) => write.kind === "canceling-price" && write.side === side ? [write.price] : []));
+  const orders = [...groups.values()]
+    .filter((group) => group.side === side && group.price !== to && !canceledPrices.has(group.price))
+    .sort((a, b) => b.price - a.price)
+    .flatMap((group) => group.orders)
+    .filter((order) => !busy.has(order.orderNo) && (only === undefined || only.has(order.orderNo)));
+  return orders.length > 0 ? { kind: "ready", orders } : { kind: "empty" };
+}
+
 export function judgeDrag({ source, target, escaped }: DragJudgement): DragOutcome {
   if (escaped) return { kind: "abort" };
   if (target.kind === "outside") return { kind: "cancel" };
-  if (source.kind === "total") return { kind: "abort" };
+  if (source.kind === "total") {
+    return target.kind === "cell" && target.side === source.side && movingGroups(source.groups, target.price).length > 0 ? { kind: "modify", price: target.price } : { kind: "abort" };
+  }
   const { side, price } = source.kind === "chip" ? source.group : source.order;
   if (target.kind === "cell" && target.side === side && target.price !== price) return { kind: "modify", price: target.price };
   return { kind: "abort" };
@@ -293,11 +320,14 @@ export function buyBlock(price: number, quantity: number, buying: BuyingPower | 
   return { text: `${overText(buying!)} · ${maxQuantity > 0 ? `최대 ${maxQuantity.toLocaleString("ko-KR")}` : "살 수 있는 수량이 없습니다"}`, maxQuantity };
 }
 
-export function modifyBuyProblem(fromPrice: number, toPrice: number, openQuantity: number, buying: BuyingPower | null): string | null {
-  if (buying === null || toPrice <= fromPrice) return null;
-  const added = (toPrice - fromPrice) * openQuantity;
-  return added > buying.amount ? `정정으로 늘어난 ${added.toLocaleString("ko-KR")}원이 ${overText(buying)}` : null;
-}
+const addedAmountProblem = (added: number, buying: BuyingPower | null): string | null =>
+  buying !== null && added > buying.amount ? `정정으로 늘어난 ${added.toLocaleString("ko-KR")}원이 ${overText(buying)}` : null;
+
+export const modifyBuyProblem = (fromPrice: number, toPrice: number, openQuantity: number, buying: BuyingPower | null): string | null =>
+  addedAmountProblem(Math.max(0, toPrice - fromPrice) * openQuantity, buying);
+
+export const amendAllBuyProblem = (orders: readonly TradingOpenOrder[], toPrice: number, buying: BuyingPower | null): string | null =>
+  addedAmountProblem(orders.reduce((sum, order) => sum + Math.max(0, toPrice - order.price) * order.openQuantity, 0), buying);
 
 export function capacityProblem(side: OrderSide, quantity: number, capacity: Capacity): string | null {
   if (!(quantity > 0)) return "수량을 입력하세요";
