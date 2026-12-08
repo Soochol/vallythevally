@@ -17,7 +17,7 @@ paths = ["scripts/themes.py", "scripts/test-themes.py"]
 
 [[verify]]
 name = "clippy"
-run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest -p script-wasm -p feed-ingest -p feed-hub -p shared-reads -p service-env --all-targets -- -D warnings"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest -p script-wasm -p feed-ingest -p feed-hub -p shared-reads -p service-env --all-targets -- -D warnings && python3 -I scripts/check-test-features.py"
 paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
@@ -25,6 +25,7 @@ name = "collector-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p hoga-format -p collector"
 failed = 'test (\S+) \.\.\. FAILED'
 paths = [
+  "crates/test-features/",
   "crates/collector/",
   "crates/hoga-format/",
   "crates/server/",
@@ -87,25 +88,25 @@ paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/fr
 name = "api-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p api"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/api/", "deploy/multiuser/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/api/", "deploy/multiuser/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-ingest-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p feed-ingest"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/feed-ingest/", "crates/contract/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/feed-ingest/", "crates/contract/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-hub-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p feed-hub"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/feed-hub/", "crates/contract/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/feed-hub/", "crates/contract/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "shared-reads-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p shared-reads"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/test-features/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "service-env-test"
@@ -119,6 +120,7 @@ run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p server"
 timeout = 1200
 failed = 'test (\S+) \.\.\. FAILED'
 paths = [
+  "crates/test-features/",
   "crates/server/",
   "crates/setup/",
   "crates/account-server/",
