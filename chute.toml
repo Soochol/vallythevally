@@ -18,7 +18,12 @@ paths = ["scripts/themes.py", "scripts/test-themes.py"]
 [[verify]]
 name = "clippy"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest -p script-wasm -p feed-ingest -p feed-hub -p shared-reads -p service-env --all-targets -- -D warnings && python3 -I scripts/check-test-features.py"
-paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/", "scripts/check-test-features.py", "chute.toml"]
+
+[[verify]]
+name = "deploy-shape-check"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo check -p server --lib --bins && env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo check -p server -p api -p feed-hub --lib --bins && env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo check -p collector --lib --bins"
+paths = ["crates/", "web/src/lib/forbiddenPublicCopy.json", "docs/strategy-python.md", "deploy/multiuser-build", "deploy/server-build", "deploy/collector-build", "chute.toml", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "core-test"
