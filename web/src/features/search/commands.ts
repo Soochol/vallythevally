@@ -5,7 +5,6 @@ import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { WINDOW_KINDS } from "../../layout/kinds";
 import { creatableWindowKinds, paletteAccountSource } from "../portfolio/accountSource";
-import { useLayoutStore } from "../../stores/layout";
 import { layoutCommands } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
@@ -16,6 +15,7 @@ import { railPagesFor } from "../page-rail/pages";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
+import { applyArrangementHistory, leaveChartCellAfterDialogCloses } from "../workspace/useArrangementKeys";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
@@ -58,46 +58,21 @@ const addWindowCommands = (): readonly SearchCommand[] => creatableWindowKinds(p
   },
 }));
 
-const undoLayoutCommand: SearchCommand = {
-  id: "layout-undo",
-  label: "배치 되돌리기",
-  keywords: "창 레이아웃 undo",
-  shortcut: "Ctrl+Z",
+const layoutCommand = (definition: Omit<SearchCommand, "run" | "group">, apply: () => void): SearchCommand => ({
+  ...definition,
   group: "layout",
-  icon: UndoIcon,
-  run: () => {
+  run: ({ cellId }) => {
     if (!getWorkspaceSurface().supportsWindowLayout) return;
-    const layout = useLayoutStore.getState();
-    if (layout.steps.length === 0) useSelectionStore.getState().showToast("되돌릴 배치 변경이 없습니다");
-    else layout.undoArrangement();
+    apply();
+    leaveChartCellAfterDialogCloses(cellId);
   },
-};
+});
 
-const redoLayoutCommand: SearchCommand = {
-  id: "layout-redo",
-  label: "배치 다시 하기",
-  keywords: "창 레이아웃 redo",
-  shortcut: "Ctrl+Shift+Z",
-  group: "layout",
-  icon: RedoIcon,
-  run: () => {
-    if (!getWorkspaceSurface().supportsWindowLayout) return;
-    const layout = useLayoutStore.getState();
-    if (layout.redos.length === 0) useSelectionStore.getState().showToast("다시 할 배치 변경이 없습니다");
-    else layout.redoArrangement();
-  },
-};
+const undoLayoutCommand = layoutCommand({ id: "layout-undo", label: "배치 되돌리기", keywords: "창 레이아웃 undo", shortcut: "Ctrl+Z", icon: UndoIcon }, () => applyArrangementHistory("undo"));
 
-const tidyLayoutCommand: SearchCommand = {
-  id: "layout-tidy",
-  label: "가지런히 놓기",
-  keywords: "창 레이아웃 정리 겹침 tidy",
-  group: "layout",
-  icon: TidyIcon,
-  run: () => {
-    if (getWorkspaceSurface().supportsWindowLayout) layoutCommands.resetPlacement();
-  },
-};
+const redoLayoutCommand = layoutCommand({ id: "layout-redo", label: "배치 다시 하기", keywords: "창 레이아웃 redo", shortcut: "Ctrl+Shift+Z", icon: RedoIcon }, () => applyArrangementHistory("redo"));
+
+const tidyLayoutCommand = layoutCommand({ id: "layout-tidy", label: "가지런히 놓기", keywords: "창 레이아웃 정리 겹침 tidy", icon: TidyIcon }, () => layoutCommands.resetPlacement());
 
 const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,

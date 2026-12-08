@@ -86,6 +86,10 @@ for (const themeKey of THEME_KEYS) {
     await expect(main).toBeVisible();
     const current = page.locator(".page-rail-item[aria-current='page']");
     await expectFaceSelected(page, current, page.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 페이지 레일`);
+    const [resting] = await inkAndFill(current);
+    await current.hover();
+    await current.evaluate((item) => Promise.all(item.getAnimations().map((animation) => animation.finished)));
+    expect((await inkAndFill(current))[0], `${themeKey} 고른 항목 hover`).toEqual(resting);
     const spill = await current.evaluate((item) => item.querySelector("span")!.getBoundingClientRect().width - item.getBoundingClientRect().width);
     expect(spill, `${themeKey} 고른 글자 넘침`).toBeLessThanOrEqual(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

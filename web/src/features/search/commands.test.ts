@@ -99,6 +99,8 @@ test("배치 되돌리기 명령은 되돌릴 것이 없으면 알리고 단축�
 
 test("배치 다시 하기 명령은 되돌린 배치를 다시 하고 없으면 알리며 가지런히 놓기는 배치를 바꾼다", () => {
   const run = (id: string) => defaultSearchCommands(DEFAULT_KEYS).find((command) => command.id === id)!.run({ queryClient: client, cellId: windowId("cell-0"), navigate: () => {} });
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  vi.stubGlobal("document", { activeElement: null });
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   run("layout-redo");
   expect(useSelectionStore.getState().toast?.text).toBe("다시 할 배치 변경이 없습니다");
@@ -108,8 +110,11 @@ test("배치 다시 하기 명령은 되돌린 배치를 다시 하고 없으면
   expect(tidied).not.toEqual(before);
   run("layout-undo");
   expect(useLayoutStore.getState().layout.placement).toEqual(before);
+  expect(useSelectionStore.getState().toast?.text).toBe("배치를 되돌렸습니다");
   run("layout-redo");
   expect(useLayoutStore.getState().layout.placement).toEqual(tidied);
+  expect(useSelectionStore.getState().toast?.text).toBe("배치를 다시 했습니다");
+  vi.unstubAllGlobals();
 });
 
 test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {

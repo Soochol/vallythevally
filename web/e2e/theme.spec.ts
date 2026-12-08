@@ -1,7 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
+import { resolveColors } from "./contrast";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -179,7 +180,26 @@ test("소프트 카드에서는 고른 상태 표기가 모두 같은 테두리 
   for (const shadow of bento) expect(shadow).toMatch(/0px 0px 0px 2px inset/);
 });
 
-for (const theme of ["bento-dark", "bento-light"]) {
+async function paintedRingWidth(page: Page, frame: Locator, color: string): Promise<number> {
+  const box = (await frame.boundingBox())!;
+  const strip = await page.screenshot({ clip: { x: box.x - 4, y: Math.round(box.y + box.height / 2), width: 8, height: 1 }, scale: "device" });
+  const pixels = await page.evaluate(async (encoded) => {
+    const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return Array.from(context.getImageData(0, 0, bitmap.width, 1).data);
+  }, strip.toString("base64"));
+  const [ring] = await resolveColors(page, [color]);
+  return Array.from({ length: pixels.length / 4 }, (_, index) => pixels.slice(index * 4, index * 4 + 3))
+    .filter((pixel) => pixel.every((channel, part) => Math.abs(channel - ring![part]!) <= 8)).length;
+}
+
+const ACTIVE_FRONT_LIFT = { "bento-dark": /0px 0px 0px 0\.5px, .+px/, "bento-light": /0px 4px 12px/ } as const;
+
+for (const theme of ["bento-dark", "bento-light"] as const) {
+  test.describe(theme, () => {
+  test.use({ deviceScaleFactor: 2 });
   test(`${theme}의 캔버스 창은 늘 1px --line 테두리이고 맨 앞 창은 --line-strong, 활성 창은 --sel-edge다`, async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.45, h: 0.6 }, watchlist: { x: 0.2, y: 0.15, w: 0.35, h: 0.6 }, screener: { x: 0.35, y: 0.25, w: 0.4, h: 0.6 } };
@@ -201,9 +221,22 @@ for (const theme of ["bento-dark", "bento-light"]) {
     await expect(frame("screener")).toHaveCSS("border-top-color", await token("--line-strong"));
     await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
     await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--sel-edge"));
-    await expect(frame("cell-0")).toHaveCSS("box-shadow", /0px 0px 0px 0\.5px inset/);
+    const floatBorder = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("section"));
+      probe.className = "window-frame";
+      probe.dataset.dockFloat = "probe";
+      const color = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return color;
+    });
+    expect(floatBorder, "도킹 떠 있는 창은 캔버스 외곽선 밖").toBe("rgba(0, 0, 0, 0)");
+    const edge = await token("--sel-edge");
+    await expect.poll(() => paintedRingWidth(page, frame("cell-0"), edge)).toBe(3);
     await activateWindowById(page, "cell-0");
     await expect(frame("cell-0")).toHaveAttribute("data-front", "");
-    await expect(frame("cell-0")).toHaveCSS("box-shadow", /0px 0px 0px 0\.5px inset/);
+    await expect(frame("cell-0")).toHaveCSS("box-shadow", ACTIVE_FRONT_LIFT[theme]);
+    await expect.poll(() => paintedRingWidth(page, frame("cell-0"), edge)).toBe(3);
+  });
   });
 }
+
