@@ -8,7 +8,7 @@ import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { isRealFeedLossNow, useFeedConnection } from "../status/feedLoss";
+import { createFeedGapGate, useFeedConnection } from "../status/feedLoss";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -98,25 +98,31 @@ export function useTradeTape(
       setLinkLive(true);
       setDownReason(null);
     }
-    const nowSeconds = () => Date.now() / 1000;
+    const gaps = createFeedGapGate({
+      open: (at) => dispatch({ type: "link", live: false, at }),
+      close: (at) => dispatch({ type: "link", live: true, at }),
+    });
     const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
       if (event.type === "feed_trades") {
         setLinkLive(true);
         setDownReason(null);
+        gaps.delivered();
         dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
       } else if (event.type === "feed_link") {
         setLinkLive(event.live);
         setDownReason(event.live ? null : (event.reason ?? null));
-        if (event.live || isRealFeedLossNow(event.reason)) dispatch({ type: "link", live: event.live, at: event.at });
+        if (event.live) gaps.restored(event.at);
+        else gaps.lost(event.at, event.reason);
       } else if (event.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        dispatch(isRealFeedLossNow() ? { type: "resync", at: nowSeconds() } : { type: "link", live: true, at: nowSeconds() });
+        gaps.resynced();
       } else if (event.type === "feed_subscribed") {
         setLinkLive(true);
         setDownReason(null);
         setRejected(null);
+        gaps.subscribed();
       } else if (event.type === "sub_error") {
         setRejected(event.code);
       }
@@ -124,6 +130,7 @@ export function useTradeTape(
     return () => {
       stopWatch?.();
       stopFeed();
+      gaps.dispose();
     };
   }, [socket, code, venue, dispatch, resume, enabled]);
 

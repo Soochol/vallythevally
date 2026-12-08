@@ -130,7 +130,6 @@ export type TapeAction =
   | { type: "older-abort" }
   | { type: "live"; trades: readonly FeedTrade[]; receivedAt: number }
   | { type: "link"; live: boolean; at: number }
-  | { type: "resync"; at: number }
   | { type: "hold" }
   | { type: "release" }
   | { type: "reset" };
@@ -674,8 +673,6 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return liveTrades(state, action.trades, action.receivedAt);
     case "link":
       return action.live ? closeGap(state, action.at) : openGap(state, action.at);
-    case "resync":
-      return closeGap(openGap(state, action.at), action.at);
     case "hold":
       return state.holding ? state : { ...state, holding: true };
     case "release": {

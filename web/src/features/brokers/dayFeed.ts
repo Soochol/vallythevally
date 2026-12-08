@@ -6,6 +6,7 @@ import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FeedEvent } from "../../api/socket";
+import type { FeedGapGate, FeedGapSink } from "../status/feedLoss";
 import { appendSnapshots, type BrokerEvent, type BrokerState, compactBrokerState, EMPTY_BROKER_STATE, reduceBrokerEvents } from "./model";
 
 export const TODAY_POLL_MS = 2_000;
@@ -33,7 +34,7 @@ export interface TodayBrokerFeedDeps {
   requestFrame(fn: () => void): number;
   cancelFrame(id: number): void;
   isDocumentVisible(): boolean;
-  isRealFeedLoss(reason?: FeedCloseReason): boolean;
+  createGapGate(sink: FeedGapSink): FeedGapGate;
   onVisibilityChange(listener: () => void): () => void;
 }
 
@@ -142,6 +143,7 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
   let frameId: number | null = null;
   let pendingLive: BrokerEvent[] = [];
   let downReason: FeedCloseReason | null = null;
+  let gaps: FeedGapGate | null = null;
 
   const emit = (next: BrokerDaySnapshot) => {
     if (next === current) return;
@@ -166,6 +168,8 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       frameId = null;
     }
     pendingLive = [];
+    gaps?.dispose();
+    gaps = null;
   };
 
   const stopSession = () => {
@@ -207,6 +211,7 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       if (hadLiveSubscription) enqueueLive({ type: "resync" });
       hadLiveSubscription = true;
     }
+    gaps = deps.createGapGate({ open: () => enqueueLive({ type: "link", live: false }) });
     unsubscribeLive = deps.subscribeLive(code, (event) => {
       if (disposed || sessionId !== expectedSession) return;
       if (event.type === "feed_brokers") {
@@ -219,21 +224,24 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
           inFlight = false;
         }
         hadLiveSubscription = true;
+        gaps?.delivered();
         enqueueLive({ type: "snapshot", brokers: event.brokers });
       } else if (current.mode === "fallback") {
         return;
       } else if (event.type === "feed_link") {
         const nextReason = event.live ? null : (event.reason ?? null);
         downReason = nextReason;
-        if (event.live || deps.isRealFeedLoss(event.reason)) enqueueLive({ type: "link", live: event.live });
+        if (event.live) gaps?.restored(event.at);
+        else gaps?.lost(event.at, event.reason);
         if (current.mode === "live" && (current.downReason ?? null) !== nextReason) {
           emit({ ...current, downReason: nextReason });
         }
       } else if (event.type === "resync") {
         downReason = null;
-        if (deps.isRealFeedLoss()) enqueueLive({ type: "resync" });
+        gaps?.resynced();
       } else if (event.type === "feed_subscribed") {
         downReason = null;
+        gaps?.subscribed();
         if (current.mode === "live" && (current.failed || current.downReason != null)) {
           emit({ ...current, failed: false, downReason: null });
         }

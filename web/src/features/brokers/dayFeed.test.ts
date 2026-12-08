@@ -4,6 +4,7 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FeedEvent } from "../../api/socket";
+import { createFeedGapGate, type FeedGapDeps } from "../status/feedLoss";
 import { createTodayBrokerFeed, FALLBACK_RECHECK_MS, TODAY_POLL_MS, type TodayBrokerFeedDeps } from "./dayFeed";
 
 const CODE = "005930" as SymbolCode;
@@ -38,6 +39,8 @@ function createHarness() {
   const pendingFetches: { resolve: (reply: BrokerDay) => void; reject: (err: unknown) => void; signal?: AbortSignal }[] = [];
   const socketListeners = new Set<(event: FeedEvent) => void>();
   let liveSubCount = 0;
+  let gapClock = Date.parse("2026-11-09T10:00:00+09:00") / 1000;
+  const gapDeps: FeedGapDeps = { now: () => gapClock, closedToday: () => undefined, offline: () => false, setTimer: () => 0, clearTimer: () => {} };
 
   const deps: TodayBrokerFeedDeps = {
     fetchDay(code, date, after, signal, fallback) {
@@ -70,7 +73,7 @@ function createHarness() {
       frames.delete(id);
     },
     isDocumentVisible: () => visible,
-    isRealFeedLoss: () => true,
+    createGapGate: (sink) => createFeedGapGate(sink, gapDeps),
     onVisibilityChange(listener) {
       visibilityListeners.add(listener);
       return () => visibilityListeners.delete(listener);
@@ -85,6 +88,9 @@ function createHarness() {
     frames,
     socketListeners,
     liveSubCount: () => liveSubCount,
+    setClock(clock: string) {
+      gapClock = Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
+    },
     setVisible(next: boolean) {
       visible = next;
       for (const listener of visibilityListeners) listener();
@@ -157,14 +163,32 @@ describe("createTodayBrokerFeed", () => {
 
   it("장 밖의 끊김 알림과 재구독은 빠진 구간을 만들지 않는다", async () => {
     const h = createHarness();
-    const feed = createTodayBrokerFeed(CODE, { ...h.deps, isRealFeedLoss: () => false });
+    h.setClock("21:00:00");
+    const feed = createTodayBrokerFeed(CODE, h.deps);
     feed.configure({ date: DATE, enabled: true, active: true });
     await h.resolveFetch(replyOf({ source: "none" }));
     h.emitSocket({ type: "feed_brokers", sub: "s1", brokers: snapshot(1000, 10) });
-    h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: 1000 });
+    h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: Date.parse("2026-11-09T21:00:00+09:00") / 1000 });
     h.emitSocket({ type: "resync" });
     h.flushFrames();
     expect(feed.snapshot().state.gapPending).toBe(false);
+    feed.dispose();
+  });
+
+  it("개장 전에 끊기고 개장 뒤에 이어지면 빠진 구간을 만든다", async () => {
+    const h = createHarness();
+    h.setClock("07:59:00");
+    const feed = createTodayBrokerFeed(CODE, h.deps);
+    feed.configure({ date: DATE, enabled: true, active: true });
+    await h.resolveFetch(replyOf({ source: "none" }));
+    h.emitSocket({ type: "feed_brokers", sub: "s1", brokers: snapshot(1000, 10) });
+    h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: Date.parse("2026-11-09T07:59:59+09:00") / 1000 });
+    h.flushFrames();
+    expect(feed.snapshot().state.gapPending).toBe(false);
+    h.setClock("08:02:00");
+    h.emitSocket({ type: "feed_brokers", sub: "s1", brokers: snapshot(1060, 20) });
+    h.flushFrames();
+    expect(feed.snapshot().state.grid.gapBefore).toEqual([false, true]);
     feed.dispose();
   });
 

@@ -37,8 +37,45 @@ function mountTape() {
     });
   };
   const gaps = () => [...tape.state.pending, ...tape.state.head].filter((entry) => entry.kind === "gap");
-  return { reconnect, gaps, tape: () => tape, unmount: view.unmount };
+  const send = async (clock: string, ...events: FeedEvent[]) => {
+    vi.setSystemTime(kst(clock));
+    await act(async () => {
+      for (const event of events) emit(event);
+      await flushFrame();
+    });
+  };
+  return { reconnect, send, gaps, tape: () => tape, unmount: view.unmount };
 }
+
+const second = (clock: string) => clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+const lost = (clock: string): FeedEvent => ({ type: "feed_link", sub: "s1", live: false, at: kst(clock) / 1000 });
+const restored = (clock: string): FeedEvent => ({ type: "feed_link", sub: "s1", live: true, at: kst(clock) / 1000 });
+
+describe("개장에 걸친 끊김", () => {
+  test.each([
+    ["끊김 복구 알림", [restored("08:02:00")]],
+    ["재구독과 resync", [{ type: "feed_subscribed", sub: "s1", kind: "trades" }, { type: "resync" }]],
+    ["체결 수신", [{ type: "feed_trades", sub: "s1", seq: 1, trades: [{ t: kst("08:02:00") / 1000, price: 70_000, qty: 1, venue: null, strength: null }] }]],
+  ] satisfies [string, FeedEvent[]][])("개장 전에 끊기고 개장 뒤 %s으로 이어지면 개장 시각부터의 끊김 줄이 남는다", async (_way, recovery) => {
+    vi.setSystemTime(kst("07:59:59"));
+    const r = mountTape();
+    await r.send("07:59:59", lost("07:59:59"));
+    expect(r.gaps()).toEqual([]);
+    await r.send("08:02:00", ...recovery);
+    expect(r.gaps()).toMatchObject([{ fromSecond: second("08:00:00"), toSecond: second("08:02:00") }]);
+    r.unmount();
+  });
+
+  test("개장 전에 끊겼다 개장 전에 이어지면 끊김 줄이 없다", async () => {
+    vi.setSystemTime(kst("07:50:00"));
+    const r = mountTape();
+    await r.send("07:50:00", lost("07:50:00"));
+    await r.send("07:55:00", { type: "feed_subscribed", sub: "s1", kind: "trades" }, { type: "resync" });
+    await r.send("08:02:00", restored("08:02:00"));
+    expect(r.gaps()).toEqual([]);
+    r.unmount();
+  });
+});
 
 describe("장 밖 주기적 재접속", () => {
   test("체결 기록에 끊김 줄을 쌓지 않고 끊김을 보이지 않는다", async () => {
