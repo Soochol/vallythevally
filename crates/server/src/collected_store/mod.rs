@@ -19,6 +19,22 @@ pub(crate) use cache::StampLru;
 pub(crate) use day_index::{DayIndexCache, DayIndexState, FileStamp, StockCoverage, read_path_stamp, read_stamp};
 
 const MAX_CONCURRENT_QUERIES: usize = 2;
+const INVALIDATED_DATABASE: &str = "database has been invalidated";
+
+pub(crate) trait StoreReadError {
+    fn unavailable(reason: String) -> Self;
+    fn reason(&self) -> Option<&str>;
+}
+
+impl StoreReadError for String {
+    fn unavailable(reason: String) -> Self {
+        reason
+    }
+
+    fn reason(&self) -> Option<&str> {
+        Some(self)
+    }
+}
 
 pub struct CollectedStore {
     day_index: DayIndexCache,
@@ -43,20 +59,52 @@ impl CollectedStore {
         })
     }
 
+    pub(crate) fn read<T, E: StoreReadError>(&self, query: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
+        let shared = self.shared_connection().map_err(E::unavailable)?;
+        self.read_on(shared, query)
+    }
+
+    pub(crate) fn read_on<T, E: StoreReadError>(&self, shared: Connection, query: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
+        match query(&shared) {
+            Err(error) if error.reason().is_some_and(|reason| reason.contains(INVALIDATED_DATABASE)) => {
+                self.discard_invalidated();
+                query(&self.connect_isolated().map_err(E::unavailable)?)
+            }
+            outcome => outcome,
+        }
+    }
+
+    pub(crate) fn connect_probed(&self) -> Result<Connection, String> {
+        let shared = self.shared_connection()?;
+        if shared.execute_batch("SELECT 1").is_ok() {
+            return Ok(shared);
+        }
+        self.discard_invalidated();
+        self.shared_connection()
+    }
+
+    #[cfg(test)]
     pub(crate) fn connect(&self) -> Result<Connection, String> {
+        self.shared_connection()
+    }
+
+    fn shared_connection(&self) -> Result<Connection, String> {
+        let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
+        if let Some(Ok(connection)) = guard.as_ref().map(Connection::try_clone) {
+            return Ok(connection);
+        }
+        guard
+            .insert(open_in_memory(self.duckdb_threads)?)
+            .try_clone()
+            .map_err(|e| format!("DuckDB 연결 복제 실패: {e}"))
+    }
+
+    fn discard_invalidated(&self) {
         let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
         if let Some(Err(error)) = guard.as_ref().map(|db| db.execute_batch("SELECT 1")) {
             tracing::warn!(%error, "수집 저장소 DuckDB가 쓸 수 없게 되어 새로 엽니다");
             *guard = None;
         }
-        if guard.is_none() {
-            *guard = Some(open_in_memory(self.duckdb_threads)?);
-        }
-        guard
-            .as_ref()
-            .expect("수집 저장소 DuckDB 초기화됨")
-            .try_clone()
-            .map_err(|e| format!("DuckDB 연결 복제 실패: {e}"))
     }
 
     pub(crate) fn connect_isolated(&self) -> Result<Connection, String> {
@@ -102,16 +150,31 @@ fn open_in_memory(threads: usize) -> Result<Connection, String> {
 }
 
 pub(crate) fn file_exists(path: &Path) -> Result<bool, String> {
-    match std::fs::metadata(path) {
-        Ok(meta) => {
-            if meta.is_file() {
-                remote::note_use(path);
+    files_exist(&[path]).pop().expect("경로 하나에는 결과 하나가 있다")
+}
+
+pub(crate) fn files_exist(paths: &[&Path]) -> Vec<Result<bool, String>> {
+    let local: Vec<Option<Result<bool, String>>> = paths
+        .iter()
+        .map(|path| match std::fs::metadata(path) {
+            Ok(meta) => {
+                if meta.is_file() {
+                    remote::note_use(path);
+                }
+                Some(Ok(meta.is_file()))
             }
-            Ok(meta.is_file())
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => remote::fetch_file(path),
-        Err(e) => Err(format!("{}를 확인할 수 없습니다: {e}", path.display())),
-    }
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => Some(Err(format!("{}를 확인할 수 없습니다: {e}", path.display()))),
+        })
+        .collect();
+    let absent: Vec<&Path> = paths.iter().zip(&local).filter(|(_, known)| known.is_none()).map(|(path, _)| *path).collect();
+    let mut fetched = remote::fetch_files(&absent).into_iter();
+    local.into_iter().map(|known| known.unwrap_or_else(|| fetched.next().expect("없는 경로마다 결과가 하나다"))).collect()
+}
+
+pub(crate) fn all_files_exist<const N: usize>(paths: [&Path; N]) -> Result<[bool; N], String> {
+    let found = files_exist(&paths).into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(found.try_into().expect("경로마다 결과가 하나다"))
 }
 
 pub(crate) fn path_str(path: &Path) -> Result<&str, String> {

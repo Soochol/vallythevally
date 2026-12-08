@@ -9,7 +9,7 @@ use hoga_format::{Span, Stream, StreamKind};
 use crate::api;
 use crate::clock::kst;
 use crate::collected::kind::CollectedTradeTick;
-use crate::collected_store::{CollectedStore, file_exists, path_str};
+use crate::collected_store::{CollectedStore, StoreReadError, file_exists, path_str};
 use crate::market_source::stream::{Exchange, TradeSide};
 use crate::micro_events::{StoredBook, StoredTrade};
 use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
@@ -248,9 +248,11 @@ pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Arch
             trades: Vec::new(),
         });
     }
-    let conn = store.connect()?;
-    let books = if has_books { query_day_books(&conn, &book_path)? } else { Vec::new() };
-    let trades = if has_trades { query_day_trades(&conn, &trade_path)? } else { Vec::new() };
+    let (books, trades) = store.read(|conn| {
+        let books = if has_books { query_day_books(conn, &book_path)? } else { Vec::new() };
+        let trades = if has_trades { query_day_trades(conn, &trade_path)? } else { Vec::new() };
+        Ok::<_, String>((books, trades))
+    })?;
     let covered = contiguous_covered(books.first().map(|b| b.minute), books.last().map(|b| b.minute));
     Ok(ArchiveDayReplayData { previous_close, covered, books, trades })
 }
@@ -261,17 +263,15 @@ pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str
     let has_books = file_exists(&book_path)?;
     let has_trades = file_exists(&trade_path)?;
 
-    let mut book_by_min = BTreeMap::new();
-    let mut trade_by_min = BTreeMap::new();
-    if has_books || has_trades {
-        let conn = store.connect()?;
-        if has_books {
-            book_by_min = query_book_meta(&conn, &book_path)?;
-        }
-        if has_trades {
-            trade_by_min = query_trade_meta(&conn, &trade_path)?;
-        }
-    }
+    let (book_by_min, trade_by_min) = if has_books || has_trades {
+        store.read(|conn| {
+            let book_by_min = if has_books { query_book_meta(conn, &book_path)? } else { BTreeMap::new() };
+            let trade_by_min = if has_trades { query_trade_meta(conn, &trade_path)? } else { BTreeMap::new() };
+            Ok::<_, String>((book_by_min, trade_by_min))
+        })?
+    } else {
+        (BTreeMap::new(), BTreeMap::new())
+    };
 
     let covered = contiguous_covered(book_by_min.keys().next().copied(), book_by_min.keys().next_back().copied());
     let mut span_counts: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
@@ -368,20 +368,24 @@ pub fn read_span(store: &CollectedStore, hogaplay_dir: &Path, date_u32: u32, sto
     let from_ts = day_minute_to_hhmmss_mmm(start_minute);
     let to_ts = day_minute_to_hhmmss_mmm(start_minute.saturating_add(SPAN_MINUTES));
 
-    let mut streams = Vec::new();
-    if has_books || has_trades {
-        let conn = store.connect()?;
-        if has_books
-            && let Some(stream) = query_book_span(&conn, &book_path, from_ts, to_ts)?
-        {
-            streams.push(stream);
-        }
-        if has_trades
-            && let Some(stream) = query_trade_span(&conn, &trade_path, from_ts, to_ts)?
-        {
-            streams.push(stream);
-        }
-    }
+    let streams = if has_books || has_trades {
+        store.read(|conn| {
+            let mut streams = Vec::new();
+            if has_books
+                && let Some(stream) = query_book_span(conn, &book_path, from_ts, to_ts)?
+            {
+                streams.push(stream);
+            }
+            if has_trades
+                && let Some(stream) = query_trade_span(conn, &trade_path, from_ts, to_ts)?
+            {
+                streams.push(stream);
+            }
+            Ok::<_, String>(streams)
+        })?
+    } else {
+        Vec::new()
+    };
 
     Ok(Span {
         date: date_u32,
@@ -399,7 +403,10 @@ pub fn read_trade_ticks(store: &CollectedStore, hogaplay_dir: &Path, date: KstDa
     }
     let path_text = path_str(&path)?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
-    let conn = store.connect()?;
+    store.read(|conn| query_trade_ticks(conn, path_text, day_start_ms))
+}
+
+fn query_trade_ticks(conn: &Connection, path_text: &str, day_start_ms: i64) -> Result<Vec<CollectedTradeTick>, String> {
     let mut stmt = conn.prepare(ALL_TRADE_TICKS_QUERY).map_err(|e| format!("아카이브 체결 조회 준비 실패({path_text}): {e}"))?;
     let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 체결 조회 실행 실패({path_text}): {e}"))?;
 
@@ -456,14 +463,15 @@ pub(crate) fn read_stored_books_and_trades(
     let trade_path = hogaplay_dir.join(TRADES_FILE);
     let has_trades = file_exists(&trade_path)?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
-    let conn = store.connect()?;
-    let books = query_stored_books(&conn, &book_path, day_start_ms)?;
-    let trades = if has_trades {
-        query_stored_trades(&conn, &trade_path, day_start_ms)?
-    } else {
-        Vec::new()
-    };
-    Ok(Some(StoredDayStream { books, trades }))
+    store.read(|conn| {
+        let books = query_stored_books(conn, &book_path, day_start_ms)?;
+        let trades = if has_trades {
+            query_stored_trades(conn, &trade_path, day_start_ms)?
+        } else {
+            Vec::new()
+        };
+        Ok::<_, String>(Some(StoredDayStream { books, trades }))
+    })
 }
 
 fn query_stored_books(conn: &Connection, path: &Path, day_start_ms: i64) -> Result<Vec<StoredBook>, String> {
@@ -802,7 +810,19 @@ const ENVIRONMENT_ERROR_PREFIXES: [&str; 7] = [
     "INTERRUPT Error:",
     "FATAL Error:",
 ];
-const INVALIDATED_DATABASE: &str = "database has been invalidated";
+
+impl StoreReadError for QuoteDayError {
+    fn unavailable(reason: String) -> Self {
+        QuoteDayError::Unavailable(reason)
+    }
+
+    fn reason(&self) -> Option<&str> {
+        match self {
+            QuoteDayError::Unavailable(reason) => Some(reason),
+            QuoteDayError::Corrupt(_) => None,
+        }
+    }
+}
 
 fn query_failure(context: &str, path: &Path, error: duckdb::Error) -> QuoteDayError {
     let blames_file = matches!(&error, duckdb::Error::DuckDBFailure(_, Some(message)) if !ENVIRONMENT_ERROR_PREFIXES.iter().any(|prefix| message.starts_with(prefix)));
@@ -825,8 +845,7 @@ pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Opt
     }
     let regular_close_ts_ms = read_meta_regular_session_close_ms(hogaplay_dir)
         .unwrap_or(DEFAULT_REGULAR_SESSION_CLOSE_TS_MS);
-    let conn = store.connect().map_err(QuoteDayError::Unavailable)?;
-    let by_minute = read_quote_minutes(store, conn, &snaps_path, regular_close_ts_ms)?;
+    let by_minute = store.read(|conn| query_quote_minutes(conn, &snaps_path, regular_close_ts_ms))?;
 
     if by_minute.is_empty() {
         return Ok(None);
@@ -858,16 +877,6 @@ pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Opt
     }
 
     Ok(Some(QuoteDay { closed: true, minutes, gaps }))
-}
-
-fn read_quote_minutes(store: &CollectedStore, shared: Connection, path: &Path, regular_close_ts_ms: i64) -> Result<BTreeMap<u16, ArchiveMinuteAcc>, QuoteDayError> {
-    match query_quote_minutes(&shared, path, regular_close_ts_ms) {
-        Err(QuoteDayError::Unavailable(reason)) if reason.contains(INVALIDATED_DATABASE) => {
-            let isolated = store.connect_isolated().map_err(QuoteDayError::Unavailable)?;
-            query_quote_minutes(&isolated, path, regular_close_ts_ms)
-        }
-        outcome => outcome,
-    }
 }
 
 fn query_quote_minutes(conn: &Connection, path: &Path, regular_close_ts_ms: i64) -> Result<BTreeMap<u16, ArchiveMinuteAcc>, QuoteDayError> {
@@ -1088,6 +1097,25 @@ mod tests {
     }
 
     #[test]
+    fn a_probed_connection_replaces_a_database_that_a_file_invalidated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken_dir = tmp.path().join("broken");
+        let good = write_many_row_snapshots(&broken_dir);
+        let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+        let store = CollectedStore::new();
+        let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+            let mut bytes = good.clone();
+            bytes[at + 1] = 0x37;
+            std::fs::write(broken_dir.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            matches!(read_quote_day(&store, &broken_dir), Err(QuoteDayError::Corrupt(reason)) if reason.contains("INTERNAL Error"))
+        });
+        assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
+
+        store.connect_probed().unwrap().execute_batch("SELECT 1").unwrap();
+        store.connect().unwrap().execute_batch("SELECT 1").unwrap();
+    }
+
+    #[test]
     fn a_file_that_invalidates_duckdb_does_not_break_later_reads() {
         let tmp = tempfile::tempdir().unwrap();
         let broken_dir = tmp.path().join("broken");
@@ -1109,9 +1137,12 @@ mod tests {
         });
         assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
         assert!(held_before_the_damage.execute_batch("SELECT 1").is_err());
+        let seven = store.read(|conn| conn.query_row("SELECT 7", [], |row| row.get::<_, i64>(0)).map_err(|e| e.to_string()));
+        assert_eq!(seven, Ok(7));
+        store.connect().unwrap().execute_batch("SELECT 1").unwrap();
 
         let path = good_dir.join(SNAPSHOTS_FILE);
-        let minutes = read_quote_minutes(&store, held_before_the_damage, &path, DEFAULT_REGULAR_SESSION_CLOSE_TS_MS).unwrap();
+        let minutes = store.read_on(held_before_the_damage, |conn| query_quote_minutes(conn, &path, DEFAULT_REGULAR_SESSION_CLOSE_TS_MS)).unwrap();
         assert_eq!(minutes.len(), 1);
         assert_eq!(read_quote_day(&store, &good_dir).unwrap().unwrap().minutes.len(), 1);
     }
