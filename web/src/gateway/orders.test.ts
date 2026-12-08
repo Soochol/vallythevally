@@ -66,7 +66,7 @@ describe("게이트웨이 주문 어댑터", () => {
     for (const bad of ["kiwoom", "nh:123", "kiwoom:12a", "kiwoom:1:2", ""]) expect(targetOf(bad)).toBeNull();
   });
 
-  test("주문 상태는 게이트웨이 계좌 목록과 주문 스위치에서 나온다", async () => {
+  test("주문 상태는 게이트웨이 계좌 목록에서 나온다", async () => {
     const { orders } = harness(() => ok(ACCOUNTS));
     const status = await orders.status();
     expect(status.state).toBe("on");
