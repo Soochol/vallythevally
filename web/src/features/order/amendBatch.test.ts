@@ -113,7 +113,7 @@ describe("statusOfAmendBatch", () => {
 
   test("모두 접수·일부 제외·결과 모름을 한 줄로 합친다", () => {
     expect(of(accepted, accepted)).toEqual({ tone: "ok", text: "매수 2건 정정 접수 → 69,800" });
-    expect(of(accepted, excluded)).toEqual({ tone: "warn", text: "매수 1건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외" });
+    expect(of(accepted, excluded)).toEqual({ tone: "warn", text: "매수 1건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외", coversFillsOf: [PLANNED[1]!.orderNo] });
     expect(of(accepted, { kind: "unknown", order: PLANNED[1]!, unansweredId: null }).text).toBe("매수 1건 정정 접수 → 69,800 · 1건은 결과를 확인하지 못해 미체결 목록을 다시 불러왔습니다");
   });
 
