@@ -66,7 +66,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
           .getState()
           .keys.filter((key) => key.account !== null && isBrokerDirectHere(key.broker))
           .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
-      now,
     }),
   );
   const ledger = watchLedger({

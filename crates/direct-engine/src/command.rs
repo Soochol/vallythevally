@@ -38,6 +38,7 @@ pub enum AccountQuery {
     Holdings,
     OpenOrders,
     Fills,
+    FillsRange { from: String, to: String },
     BuyingPower { symbol: SymbolCode, price: u32 },
 }
 

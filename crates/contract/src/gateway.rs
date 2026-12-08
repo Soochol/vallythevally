@@ -426,7 +426,12 @@ pub enum GatewayReply {
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
-    FillsRange { days: Vec<FillDay> },
+    FillsRange {
+        days: Vec<FillDay>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        unserved_before: Option<String>,
+    },
     Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }
