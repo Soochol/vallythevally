@@ -927,6 +927,24 @@ fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
 }
 
 #[test]
+fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_page_again() {
+    let mut rig = history_rig();
+    let page = HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let held = rig.reply(calls(&asked)[0].id, page);
+    assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());
+    rig.now += 500;
+    let mut outputs = rig.send(Input::Tick);
+    for number in 0..25 {
+        let id = calls(&outputs)[0].id;
+        rig.now += 1_100;
+        outputs = rig.reply(id, answer_with_next(NO_FILLS, &format!("P{number}")));
+    }
+    let done = rig.reply(calls(&outputs)[0].id, answer(NO_FILLS));
+    assert_eq!(query_result(&done, 1), vec![history_ok(Vec::new(), None)]);
+}
+
+#[test]
 fn a_kiwoom_history_query_takes_one_past_day_only() {
     let mut rig = history_rig();
     for (request, from, to) in [(1, "20261112", "20261113"), (2, "20261119", "20261119"), (3, "2026-11-13", "2026-11-13")] {
