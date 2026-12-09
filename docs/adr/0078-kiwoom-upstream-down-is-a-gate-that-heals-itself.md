@@ -8,7 +8,7 @@
   - 본문이 비었거나 공백뿐이다(`Note::NotJson{Empty}`).
   - 다듬은 본문이 `<`로 시작한다(`Note::NotJson{Html}`).
   - JSON이 아닌 글이다(`Note::NotJson{Text}`).
-  - HTTP 502·503·504다. 본문이 JSON이어도 같다.
+  - HTTP 502·503·504다. 본문이 JSON이어도 같다. 범주는 같지만 증거의 세기가 갈린다. 503은 강한 증거이고 502·504 한 건은 약한 증거다([ADR 0089](0089-broker-health-is-judged-per-capability-from-evidence-in-one-place.md)). 약한 증거 한 건은 상태와 관문을 바꾸지 않는다.
   - 상세 코드 `[NNNN]`가 있으면 기존 표가 이긴다. HTTP 429는 본문과 상관없이 한도 초과다.
   - 본문 원문은 로그와 실패 문구에 남기지 않는다. 종류와 바이트 수만 남긴다.
 - **JSON이 중간에 끊긴 본문**은 일시 장애(`Transient`, `Note::Truncated`)다. 그 밖의 5xx도 일시 장애 그대로다.
@@ -44,6 +44,8 @@
 - **조회 풀.** 차선의 대기열이 점검 응답을 관문으로 바꾸므로 차선은 관문 시각까지 식는다(`Cooling`). 관문 시각이 지나면 확인 요청 하나로 다시 연다. `PathStopped`는 생기지 않는다. 차선 보고(`LaneReport`)는 쉬는 원인(`cooling_cause`: 한도 초과·상류 장애·그 밖의 실패)과 차선마다 멈춘 경로 수·닫힌 경로 관문 수를 함께 준다.
 
 ## 증권사 중립 `BrokerHealth`
+
+능력(조회·실시간·주문)별 판정으로의 확장은 [ADR 0089](0089-broker-health-is-judged-per-capability-from-evidence-in-one-place.md)가 정한다. 이 절은 현재의 `BrokerHealth` 기계를 설명한다.
 
 관문은 요청을 막는 장치이고, 증권사 상태(`market_source::health::BrokerHealth`)는 운영자와 알림이 보는 판정이다. 둘을 나눈다. 판정 기계는 증권사 이름을 모르고 `UpstreamFault`(Down·Flaky·Schema·Auth·Limited)만 받는다. 키움은 `Category::fault()`로 범주를 이 어휘로 바꾼다. 상류 장애만 Down이고, 나머지는 증인 수를 늘리지 않는다.
 
@@ -104,7 +106,7 @@
 - **`Transient`에 Note만 더하기.** 일시 장애는 요청 안에서 다시 보내고 30초·5분 관문을 쓴다. 점검 중에는 다시 보내는 것이 모두 헛수고이고, 원인을 브라우저에 따로 알릴 수 없다.
 - **경로 멈춤을 유지하고 운영 해제 엔드포인트를 두기.** 주말 아침처럼 사람이 없을 때 그대로 멈춘다.
 - **경로 멈춤을 유지하고 하루 한 번 확인하기.** 점검이 끝난 뒤 다음 확인까지 하루를 잃는다.
-- **정기 점검 시간표로 미리 닫기.** 키움 점검 시간은 바뀌고, 관측만으로 충분히 빨리 닫힌다. 공지된 정기 단절 시간은 [키움 정기 단절 시간](../kiwoom-scheduled-disconnects.md)에 기록한다.
+- **정기 점검 시간표로 미리 닫기.** 키움 점검 시간은 바뀌고, 관측만으로 충분히 빨리 닫힌다. 공지된 정기 단절 시간은 [키움 정기 단절 시간](../kiwoom-scheduled-disconnects.md)에 기록한다. 시간표는 미리 닫는 데 쓰지 않고, 관측한 실패에 `Paused` 이름표를 붙이는 데만 쓴다([ADR 0089](0089-broker-health-is-judged-per-capability-from-evidence-in-one-place.md)).
 
 ## 남은 것
 

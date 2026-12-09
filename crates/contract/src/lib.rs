@@ -6,6 +6,7 @@ pub mod documents;
 pub mod envelope;
 pub mod feed;
 pub mod gateway;
+pub mod health;
 pub mod heatmap_catalog;
 pub mod ingest;
 pub mod key_owner;

@@ -8,6 +8,7 @@ use contract::documents::*;
 use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
+use contract::health::{CapState, HealthCause, HealthSnapshot, HealthSource, HealthState, SourceHealth};
 use contract::heatmap_catalog::*;
 use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubStatus, OpsQueryLanes, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
 use contract::orders_user::{order_answer_limit_module, OrderAuditResultRequest, OrderIntentBatchItem, OrderIntentBatchReply, OrderResultBatchItem, OrderResultBatchReply, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
@@ -248,6 +249,12 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OpsAssistUsage>(),
         generated::<OpsHubStatus>(),
         generated::<OpsTapStatus>(),
+        generated::<HealthState>(),
+        generated::<HealthCause>(),
+        generated::<CapState>(),
+        generated::<HealthSource>(),
+        generated::<SourceHealth>(),
+        generated::<HealthSnapshot>(),
     ]
 }
 
