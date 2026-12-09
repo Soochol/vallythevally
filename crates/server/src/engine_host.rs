@@ -276,7 +276,6 @@ impl Actor {
                     | EngineEvent::Session { .. }
                     | EngineEvent::Market { .. }
                     | EngineEvent::Account { .. }
-                    | EngineEvent::OrderSwitch { .. }
                     | EngineEvent::OrderResult { .. }
                     | EngineEvent::OrderUnresolved { .. }
                     | EngineEvent::OrderManual { .. }

@@ -45,7 +45,7 @@ describe("계좌 조회 데스크(워커 안)", () => {
     r.desk.ask(port, 5, TARGET, { type: "holdings" });
     expect(r.sent).toEqual([]);
     expect(port.replies).toEqual([{ id: 5, outcome: NOT_CONNECTED }]);
-    expect(r.desk.onEvent({ type: "order_switch", enabled: true })).toBe(false);
+    expect(r.desk.onEvent({ type: "order_manual", key: "order-key-0000000001" })).toBe(false);
   });
 
   test("포트가 떠나면 그 포트의 대기 조회를 지우고, 잠그면 기다리던 모든 포트에 not_connected로 답한다", () => {

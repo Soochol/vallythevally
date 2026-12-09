@@ -63,7 +63,6 @@ function dayNumber(yyyymmdd: string): number {
 }
 
 const PERMANENT_ACCOUNT_ERRORS: ReadonlySet<GatewayErrorCode> = new Set([
-  "order_switch_off",
   "unknown_broker_account",
   "invalid_keys",
   "auth_blocked",
@@ -172,11 +171,6 @@ export class AccumulateScheduler implements AccumulateHook {
 
   onOrderEvent(event: DeskEvent): void {
     if (!this.isAppActive()) return;
-    if (event.type === "order_switch") {
-      this.broadcastSnapshot();
-      void this.scheduleTick();
-      return;
-    }
     if (event.type === "order_closed") {
       this.closedOrderQueue.push({ key: event.key, result: event.result });
       void this.scheduleTick();

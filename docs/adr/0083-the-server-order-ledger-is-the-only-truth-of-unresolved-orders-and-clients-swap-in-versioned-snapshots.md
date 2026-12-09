@@ -1,5 +1,7 @@
 # 미해결 주문의 진실은 서버 주문 장부 하나이고, 탭과 워커는 버전 있는 장부 스냅샷을 통째로 갈아 끼운다
 
+- (2026-12-08 개정) "주문 스위치 저장만 남는다"는 없어진다. 워커는 주문에 관해 디스크에 아무것도 쓰지 않는다. [ADR 0088](0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md).
+
 [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)는 웹 주문을 금고 출처 엔진 워커로 옮기고, `api`가 의도를 먼저 기록하며 같은 계좌에 열린 `Place`가 있으면 새 `Place`를 `409 unknown_pending`으로 막게 했다. 그 뒤 미해결 주문을 쥔 곳이 넷이 됐다. 탭의 줄·키 집합, 워커의 5단계 상태 기계와 IndexedDB 주문 저널, 서버 `order_intents` 표와 감사 사슬, 엔진 `OrderBook`의 대조 보류다. 서버만 판정하는데 나머지 셋이 순서 없이 그 판정을 흉내 내 경합마다 새 결함이 났다(PR #1532 리뷰 F51·F61~F82). 사용자가 2026-12-07 재설계 A안과 질문 Q1~Q6의 권장안을 모두 승인했다(설계: `handoffs/direct-order-desk/design.md`).
 
 ## 정한 것

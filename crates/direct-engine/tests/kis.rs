@@ -123,7 +123,6 @@ impl Rig {
         rig.reply(approval_id, answer(KIS_APPROVAL_OK));
         rig.send(Input::WsOpened { key: key_id(1) });
         rig.send(Input::WsFrame { key: key_id(1), text: KIS_REG_OK.to_owned() });
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
         rig
     }
 

@@ -6,7 +6,6 @@ export const SEND_DEADLINE_MS = 5_000;
 export const ENGINE_HTTP_TIMEOUT_MS = HTTP_TIMEOUT_MS;
 export const RESOLVE_TIMEOUT_MS = 8_000;
 export const LEDGER_TIMEOUT_MS = 8_000;
-export const SWITCH_TIMEOUT_MS = 8_000;
 export const MARK_TIMEOUT_MS = 2_000;
 export const REPORT_RETRY_FIRST_MS = 5_000;
 export const REPORT_RETRY_MAX_MS = 60_000;

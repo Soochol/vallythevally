@@ -10,7 +10,6 @@ import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operato
 import {
   BIG_POWER,
   createJournalSampleDay,
-  enableDirectOrders,
   installOperatorContextRoutes,
   OPERATOR_CONVERTED_SCREEN,
   OPERATOR_SAMPLE_SCREEN,
@@ -422,9 +421,9 @@ directTest.describe("주문 길", () => {
     await storeVaultKey(page, KEY_ONE);
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await enableDirectOrders(page, userTail(ACCOUNT));
     await activateWindow(page, "호가주문");
     await expect(orderWin(page)).toBeVisible();
+    await expect(orderWin(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 
     await cellAt(page, "buy", BASE).dblclick();
     await expect(orderStatus(page)).toContainText("접수 · 매수 10 · 70,000원");

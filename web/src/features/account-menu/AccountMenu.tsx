@@ -5,6 +5,8 @@ import { logoutPublic } from "../../public-mode/accountActions";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
+import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
+import { useIpDialog } from "../direct-feed/ipDialog";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../icons";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { openSystemSettings } from "../system-settings/open";
@@ -62,6 +64,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const logoutItem = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
   const replayCoachTour = useReplayCoachTour();
+  const ipNeeded = useIpRegistrationNeeded();
   const { head, key, items } = view;
   const variant = VARIANTS[sheet ? "sheet" : "menu"];
   const itemRole = variant.itemRole;
@@ -83,7 +86,10 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
 
   const startKeyAction = () => {
     if (key.action === "start_wizard") run(() => useWizardStore.getState().show());
-    else run(() => openSystemSettings("kiwoom"));
+    else run(() => {
+      if (ipNeeded) useIpDialog.getState().show();
+      openSystemSettings("kiwoom");
+    });
   };
 
   const doLogout = async () => {
