@@ -61,6 +61,23 @@ export function sessionLabelOf(session: MarketSession, closedToday: boolean): st
   return SESSION_LABEL[session];
 }
 
+export const POLL_GRACE_SECONDS = 3600;
+
+const POLL_END_SECOND = clockSec(20, 0) + POLL_GRACE_SECONDS;
+
+export function isPollWindowKst(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
+  if (closedToday === true) return false;
+  const second = secondOfKstDay(unixSeconds);
+  return second >= FIRST_SESSION_SECOND && second < POLL_END_SECOND;
+}
+
+export function pollIntervalMs(refreshMs: number, unixSeconds: UnixSeconds, closedToday?: boolean): number {
+  if (isPollWindowKst(unixSeconds, closedToday)) return refreshMs;
+  const second = secondOfKstDay(unixSeconds);
+  const untilOpen = second < FIRST_SESSION_SECOND ? FIRST_SESSION_SECOND - second : DAY_SECONDS - second + FIRST_SESSION_SECOND;
+  return untilOpen * 1000;
+}
+
 export interface MarketDayState {
   closedToday: boolean;
   openNow: boolean;
