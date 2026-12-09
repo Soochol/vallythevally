@@ -56,10 +56,10 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
   const invalid = !checked.ok;
-  return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line">
-    <div ref={head} data-chart-control className="flex h-[max(var(--win-head-h),calc(var(--ctl-s)+var(--s2)))] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
+  return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
+    <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
-        <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[var(--ctrl-fs-b)] font-[700]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
+        <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
       </fieldset>
       <span className="min-w-1 flex-1" />
@@ -71,7 +71,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)} className="p-3">
       <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
         <label className="text-s">조건식 이름<input autoFocus aria-label="조건식 이름" value={rename} onChange={(e) => setRename(e.target.value)} className="ui-field mt-1 w-full px-2" /></label>
-        <button type="submit" className="btn-primary h-8">적용</button>
+        <button type="submit" className="btn-primary h-[var(--ctl-m)]">적용</button>
       </form>
     </Popover>}
     {blocked && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
@@ -126,18 +126,18 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
     else if (!command && !event.altKey && event.key.toLowerCase() === "n" && !isTypingTarget(event.target)) { event.preventDefault(); event.currentTarget.querySelector<HTMLButtonElement>("[data-add-condition]")?.click(); }
   };
   return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} isInside={(target) => panelOf()?.contains(target) ?? false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">
-    <header className="flex flex-none items-center gap-2 border-b border-line py-2 pl-3 pr-2">
+    <header className="flex flex-none items-center gap-2 border-b border-line-subtle py-2 pl-3 pr-2">
       <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-l font-semibold text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
       <button type="button" className="icon-btn flex-none" aria-label="닫기" title="닫기 (Esc)" onClick={onClose}><CloseIcon /></button>
     </header>
-    <div role="group" aria-label="빠른 조건 프리셋" className="flex flex-none flex-wrap items-center gap-1 border-b border-line-subtle bg-[color-mix(in_srgb,var(--raised)_35%,transparent)] px-3 py-1.5">
+    <div role="group" aria-label="빠른 조건 프리셋" className="flex flex-none flex-wrap items-center gap-1 px-3 py-1">
       <span className="mr-1 text-xs text-text-3">프리셋</span>
       {SCREENER_QUICK_PRESETS.map((preset: ScreenerQuickPreset) => (
         <button
           key={preset.id}
           type="button"
           disabled={busy}
-          className="h-6 rounded-s bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:opacity-40"
+          className="h-[var(--ctl-s)] rounded-full bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:text-[var(--text-off)]"
           onClick={() => {
             setPresetVersion((version) => version + 1);
             onChange((current) => {
@@ -154,7 +154,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3 outline-none">
       <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} onChange={onChange} />
     </div>
-    <footer className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
+    <footer className="flex flex-none items-center gap-2 border-t border-line-subtle px-3 py-2">
       <div className="min-w-0 flex-1 text-xs">
         {[nameError, ...alerts].map((message) => message && <p key={message} role="alert" className="text-danger">{message}</p>)}
         {nameError === null && alerts.length === 0 && <p className="text-text-2">{KEEPS_DRAFT}</p>}

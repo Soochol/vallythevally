@@ -121,6 +121,29 @@ export function measureScaleBaseline(files: readonly SourceFile[]): ScaleBaselin
   return measured;
 }
 
+const STYLE_SHEET = /^\/src\/styles\/([^/]+)\.css$/;
+const SOURCE_AREA = /^\/src\/((?:features\/)?(?:[^/]+\/)?)/;
+
+export function scaleBaselineFileOf(sourcePath: string): string {
+  const styleSheet = STYLE_SHEET.exec(sourcePath)?.[1];
+  if (styleSheet) return `/src/styles/scale-baseline/${styleSheet}.json`;
+  return `/src/${SOURCE_AREA.exec(sourcePath)![1]}scale-baseline.json`;
+}
+
+export function splitScaleBaseline(baseline: ScaleBaseline): Readonly<Record<string, ScaleBaseline>> {
+  const areas: Record<string, Record<string, ScaleCounts>> = {};
+  for (const path of Object.keys(baseline).sort((a, b) => a.localeCompare(b))) (areas[scaleBaselineFileOf(path)] ??= {})[path] = baseline[path]!;
+  return areas;
+}
+
+export function formatScaleBaseline(baseline: ScaleBaseline): string {
+  const lines = Object.entries(baseline).map(([path, counts]) => {
+    const fields = SCALE_RULES.filter((rule) => counts[rule] !== undefined).map((rule) => `"${rule}":${counts[rule]}`);
+    return `  ${JSON.stringify(path)}: {${fields.join(",")}}`;
+  });
+  return `{\n${lines.join(",\n")}\n}\n`;
+}
+
 export function findScaleRegressions(files: readonly SourceFile[], baseline: ScaleBaseline): string[] {
   const measured = measureScaleBaseline(files);
   const paths = [...new Set([...Object.keys(measured), ...Object.keys(baseline)])].sort();

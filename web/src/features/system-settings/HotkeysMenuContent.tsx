@@ -78,7 +78,7 @@ export function HotkeysMenuContent() {
 
   return (
     <div className="sys-stack min-w-0">
-      <div className="sys-sticky-head sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-[var(--overlay)] pb-2 pt-1">
+      <div className="sys-sticky-head sticky top-0 z-[var(--z-sticky)] flex flex-wrap items-center gap-2 bg-[var(--overlay)] pb-2 pt-1">
         <input
           id={searchId}
           type="search"
@@ -91,7 +91,7 @@ export function HotkeysMenuContent() {
         <button type="button" className="btn" disabled={changedCount === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 기본값으로</button>
       </div>
       {confirmingAll && (
-        <div role="group" aria-label="기본값 확인" className="text-m flex flex-wrap items-center gap-2 rounded-m border border-line bg-raised px-3 py-2">
+        <div role="group" aria-label="기본값 확인" className="text-m flex flex-wrap items-center gap-2 rounded-m bg-raised px-3 py-2">
           <span className="min-w-0 flex-1">바꾼 키를 모두 되돌릴까요?</span>
           <button type="button" className="btn" onClick={() => setConfirmingAll(false)}>취소</button>
           <button type="button" className="btn-danger" onClick={() => { setHotkeys(resetAllActions()); setConfirmingAll(false); }}>되돌리기</button>
@@ -115,7 +115,7 @@ export function HotkeysMenuContent() {
                       {a.desktopOnly && <Badge>데스크톱</Badge>}
                       {changed && <Badge tone="accent">바꿈</Badge>}
                     </span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                       {own.length === 0 && <span className="text-s text-text-3">없음</span>}
                       {own.map((key) => (
                         <span key={key} className="ui-chip sys-keychip">

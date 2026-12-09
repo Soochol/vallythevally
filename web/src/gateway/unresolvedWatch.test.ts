@@ -249,6 +249,7 @@ describe("교차 실행에서 찾은 감시 결함", () => {
     await flush();
     r.server.open("a", PLACE);
     r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
     r.emit({ type: "order_closed", key: "a", result: { result: "accepted", orderNo: "0000555" } });
     expect(useUnresolvedStore.getState().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000555" });
     r.watch.stop();

@@ -1,29 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { ORDERS_QUERY_KEY } from "../api/system";
 import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flow";
-import { readDirectEnabled } from "../feed/direct/config";
-import { installedDirectControls } from "../feed/direct/controls";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
-import { useKeyPresenceStore } from "../stores/keyPresence";
 import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
-import { VaultClient } from "./client";
-import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import { LEASE_QUERY_KEY } from "./LeaseControls";
-import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 import type { VaultLocation } from "./config";
-import { directConnectSummary, publicWizardFacts } from "./vaultDriver";
+import { publicWizardFacts } from "./vaultDriver";
+import { useVaultFrame, VAULT_UNAVAILABLE_TEXT, VaultFrame } from "./vaultFrame";
 
 export const END_LEASE_ATTEMPTS = 3;
-export const VAULT_READY_TIMEOUT_MS = 10_000;
-const VAULT_UNAVAILABLE_TEXT = "금고를 열지 못했습니다. 잠시 뒤 새로고침하거나 운영자에게 문의하세요.";
 
 export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), detach: () => Promise<unknown> | undefined = () => gatewayRuntime()?.client.call({ type: "detach" })): Promise<boolean> {
   void detach()?.catch(() => undefined);
@@ -77,54 +70,21 @@ export function manageVaultUrl(url: string): string {
 }
 
 export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const client = useMemo(() => new VaultClient(() => frame.current?.contentWindow ?? null, vault.origin), [vault.origin]);
-  const frameSrc = useMemo(() => manageVaultUrl(vault.url), [vault.url]);
-  const signer = useMemo(() => browserDeviceSigner(), []);
-  const [status, setStatus] = useState<VaultStatus | null>(null);
-  const [promptOpen, setPromptOpen] = useState(false);
+  const queryClient = useQueryClient();
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const queryClient = useQueryClient();
-  const directMode = readDirectEnabled();
-  const engine = useKeyPresenceStore((s) => s.engine);
-  const pool = useKeyPresenceStore((s) => s.pool);
-  const presenceKeys = useKeyPresenceStore((s) => s.keys);
-  const appOnlyKeys = useKeyPresenceStore((s) => s.appOnlyAccounts);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => client.receive(event);
-    window.addEventListener("message", onMessage);
-    const stop = client.onReady((next) => {
-      setUnavailable(false);
-      setStatus(next);
-    });
-    const stopUnavailable = client.onUnavailable(() => setUnavailable(true));
-    const readyTimer = setTimeout(() => setUnavailable(true), VAULT_READY_TIMEOUT_MS);
-    const stopSaved = client.onKeySaved(setStatus);
-    const stopPrompt = client.onPrompt(setPromptOpen);
-    const stopRemoved = client.onKeyRemoved((next) => {
-      setStatus(next);
-      if (directMode) return;
+  const { frameRef, client, status, setStatus, failed: vaultFailed, promptOpen } = useVaultFrame(vault.origin, {
+    onKeyRemoved: () => {
       void endActorAndLease().then((ended) => {
         if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 잠시 뒤 다시 시도하세요.");
         return queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY });
       });
-    });
-    return () => {
-      window.removeEventListener("message", onMessage);
-      clearTimeout(readyTimer);
-      stop();
-      stopUnavailable();
-      stopSaved();
-      stopPrompt();
-      stopRemoved();
-    };
-  }, [client, directMode, queryClient]);
+    },
+  });
+  const frameSrc = useMemo(() => manageVaultUrl(vault.url), [vault.url]);
+  const signer = useMemo(() => browserDeviceSigner(), []);
 
   const connect = async () => {
-    if (directMode) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -144,34 +104,23 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   };
 
   const hasKeys = (status?.keys ?? 0) > 0;
-  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys) : null;
-
-  const retryDirect = () => {
-    const controls = installedDirectControls();
-    if (!controls || !directSummary) return;
-    if (directSummary.retryKind === "reconnect") controls.reconnect();
-    else if (directSummary.retryKind === "takeover" && directSummary.targetKeyId) controls.takeover(directSummary.targetKeyId);
-    else if (directSummary.retryKind === "retry" && directSummary.targetKeyId) controls.retry(directSummary.targetKeyId);
-  };
-
   const account = useAccountStore((s) => s.status);
   const accountId = account?.state === "signed_in" ? account.accountId : null;
   const closeDialog = useSelectionStore((s) => s.closeDialog);
   const savedProgress = readWizardProgress(accountId);
-  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, accountId ? rememberedVersion(accountId) : null, null, directSummary?.state === "connected"));
+  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, null));
 
   const launchWizard = () => {
     closeDialog();
     openKeyWizard();
   };
 
-  const vaultFailed = unavailable && status === null;
   const frameExpanded = hasKeys || promptOpen || vaultFailed;
   const expandedHeight = promptOpen ? (hasKeys ? "h-96" : "h-80") : "h-40";
 
   return (
-    <div className="flex flex-col gap-[var(--sys-card-gap,var(--size-12))]" data-testid="key-connect">
-      <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="sys-card-row rounded-m border border-line bg-surface">
+    <div className="flex flex-col gap-[var(--sys-card-gap,var(--s3))]" data-testid="key-connect">
+      <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="sys-card-row sys-flat">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-m font-semibold">
             {hasKeys
@@ -181,13 +130,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
                 : "처음이라면 마법사로 차례대로 연결하세요"}
           </h3>
           <p className="text-s text-text-2">
-            {directMode
-              ? hasKeys
-                ? "이 PC의 IP 확인, 키 추가 입력, 보관 방식 선택, 연결 테스트를 마법사로 차례대로 진행합니다."
-                : "이 PC의 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."
-              : hasKeys
-                ? "출구 IP 확인, 키 추가 입력, 서버 저장·연결 테스트를 마법사로 차례대로 진행합니다."
-                : "출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."}
+            {hasKeys ? "출구 IP 확인, 키 추가 입력, 연결을 마법사로 차례대로 진행합니다." : "출구 IP 등록, 금고 키 입력, 연결을 한 흐름으로 안내합니다."}
           </p>
         </div>
         <button type="button" className={hasKeys ? "btn" : "btn-primary"} onClick={launchWizard}>
@@ -196,39 +139,23 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       </section>
       <div
         data-testid="vault-frame-wrap"
-        className={frameExpanded ? "" : "pointer-events-none -mt-[var(--sys-card-gap,var(--size-12))] h-0 overflow-hidden"}
+        className={frameExpanded ? "" : "pointer-events-none -mt-[var(--sys-card-gap,var(--s3))] h-0 overflow-hidden"}
       >
-        <iframe
-          ref={frame}
-          title="증권사 키 금고"
-          src={frameSrc}
-          referrerPolicy="no-referrer"
-          tabIndex={frameExpanded ? undefined : -1}
-          className={`${expandedHeight} w-full rounded-m border border-line bg-surface`}
-        />
+        <VaultFrame frameRef={frameRef} src={frameSrc} tabIndex={frameExpanded ? undefined : -1} className={`${expandedHeight} w-full rounded-m bg-surface`} />
       </div>
-      <div className="flex items-center gap-[var(--sys-card-gap,var(--size-12))]">
-        {directMode ? (
-          directSummary?.retryKind ? (
-            <button type="button" className="btn-primary" onClick={retryDirect}>
-              {directSummary.retryKind === "takeover" ? "이 기기로 가져오기" : "다시 연결"}
-            </button>
-          ) : null
-        ) : (
-          <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
-            주문 서버에 연결
-          </button>
-        )}
+      <div className="flex items-center gap-[var(--sys-card-gap,var(--s3))]">
+        <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
+          주문 서버에 연결
+        </button>
         <span role="status" className="text-m text-text-3" data-testid="key-connect-status">
-          {directMode && status !== null ? directSummary?.statusText : statusText(status, unavailable)}
+          {statusText(status, vaultFailed)}
         </span>
       </div>
-      {vaultFailed || (directMode ? directSummary?.detail : problem) ? (
+      {vaultFailed || problem ? (
         <p role="alert" className="text-m text-danger">
-          {vaultFailed ? VAULT_UNAVAILABLE_TEXT : directMode ? directSummary?.detail : problem}
+          {vaultFailed ? VAULT_UNAVAILABLE_TEXT : problem}
         </p>
       ) : null}
-      {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
       <VaultSyncControls client={client} signer={signer} ready={status !== null} onStatus={setStatus} />
     </div>
   );

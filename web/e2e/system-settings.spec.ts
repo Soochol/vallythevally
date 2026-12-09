@@ -73,7 +73,8 @@ test("일반·데이터·정보는 서버 설정 값을 읽기 전용으로 보�
   const panel = dialog(page).getByRole("tabpanel");
   await menu(page, "일반").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
-  await expect(panel).toContainText("api.kiwoom.com");
+  await expect(panel).toContainText("증권사 서버");
+  await expect(panel).not.toContainText(/키움|kiwoom/i);
   await menu(page, "데이터 · 저장소").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.dbPath);
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.keyPath);

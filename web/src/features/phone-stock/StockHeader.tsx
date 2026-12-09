@@ -300,7 +300,7 @@ export function StockHeader({
               <>
                 <strong
                   data-testid="phone-stock-price"
-                  className={`num phone-stock-price-value ${dirClass}`}
+                  className="num phone-stock-price-value text-text"
                 >
                   {formatPrice(livePrice, isIndex)}
                 </strong>

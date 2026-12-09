@@ -1,7 +1,7 @@
 .bt-chart {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4);
+  gap: var(--s1);
   min-width: 0;
   margin: 0;
 }
@@ -10,7 +10,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--size-4) var(--size-8);
+  gap: var(--s1) var(--s2);
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
@@ -25,11 +25,11 @@
 }
 
 .bt-equity {
-  height: var(--size-220);
+  height: 220px;
 }
 
 .bt-drawdown {
-  height: var(--size-84);
+  height: 84px;
 }
 
 .bt-equity-line {
@@ -59,7 +59,7 @@
 .bt-legend label {
   display: inline-flex;
   align-items: center;
-  gap: var(--size-2);
+  gap: var(--s0);
   cursor: pointer;
 }
 
@@ -72,7 +72,7 @@
   content: "";
   display: inline-block;
   width: 14px;
-  margin-right: var(--size-4);
+  margin-right: var(--s1);
   vertical-align: middle;
   border-top: 2px solid var(--accent);
 }
@@ -110,7 +110,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4) var(--size-8);
+  gap: var(--s1) var(--s2);
   margin: 0;
   padding: 0;
   font-size: var(--fs-xs);
@@ -120,7 +120,7 @@
 .bt-plot {
   position: relative;
   display: grid;
-  gap: var(--size-4);
+  gap: var(--s1);
   touch-action: pan-y;
   cursor: crosshair;
   user-select: none;
@@ -133,8 +133,8 @@
 
 .bt-plot-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--size-48);
-  gap: var(--size-4);
+  grid-template-columns: minmax(0, 1fr) 48px;
+  gap: var(--s1);
 }
 
 .bt-plot-area,
@@ -147,7 +147,7 @@
 }
 
 .bt-axis-x {
-  height: var(--size-16);
+  height: 16px;
 }
 
 .bt-axis-y span,
@@ -185,12 +185,12 @@
 
 .bt-readout {
   position: absolute;
-  top: var(--size-4);
-  z-index: 1;
+  top: 4px;
+  z-index: var(--z-sticky);
   display: grid;
-  gap: var(--size-2);
-  margin: 0 var(--size-8);
-  padding: var(--size-4) var(--size-6);
+  gap: var(--s0);
+  margin: 0 var(--s2);
+  padding: var(--s1) var(--s1);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--surface);
@@ -202,8 +202,8 @@
 .bt-episode-rank {
   display: inline-grid;
   place-items: center;
-  width: var(--size-16);
-  height: var(--size-16);
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--down);
   color: var(--surface);
@@ -220,8 +220,8 @@
 .bt-episode {
   display: inline-flex;
   align-items: center;
-  gap: var(--size-4);
-  padding: var(--size-2) var(--size-4);
+  gap: var(--s1);
+  padding: var(--s0) var(--s1);
   border: 1px solid transparent;
   border-radius: var(--r-s);
   background: none;

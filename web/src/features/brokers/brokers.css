@@ -140,7 +140,7 @@
 .br-tr-preset { height:var(--ctl-s); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text-2); font-size:var(--ctrl-fs-sub); font-weight:500; white-space:nowrap; }
 .br-tr-preset:hover:not(:disabled) { border-color:var(--line-strong); background:var(--hover); color:var(--text); }
 .br-tr-preset[aria-pressed=true] { border-color:var(--line-strong); background:var(--raised); color:var(--text); font-weight:600; }
-.br-tr-preset:disabled { opacity:.45; cursor:not-allowed; }
+.br-tr-preset:disabled, .br-tr-preset:disabled * { color: var(--text-off); cursor:not-allowed; }
 .br-tr-kpi { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--size-3) var(--win-pad-xs); margin-left:auto; min-width:0; font-size:var(--fs-row-sub); white-space:nowrap; }
 .br-tr-kpi-item { display:inline-flex; align-items:baseline; gap:var(--size-3); white-space:nowrap; }
 .br-tr-kpi-label { color:var(--text-3); }

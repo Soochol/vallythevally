@@ -16,7 +16,7 @@ export function NotRealtimeBadge({ code }: { code: SymbolCode }) {
       data-testid="not-realtime-badge"
       data-reason={reason}
       title={queriedAt === null ? notRealtimeLine(reason) : `${notRealtimeLine(reason)} · 마지막 조회 ${queriedAt}`}
-      className="inline-flex h-[16px] shrink-0 items-center gap-1 whitespace-nowrap rounded-s border border-line px-[3px] text-xs leading-none text-text-3"
+      className="inline-flex h-[16px] shrink-0 items-center gap-1 whitespace-nowrap rounded-s bg-raised px-1 text-xs leading-none text-text-3"
     >
       <span>{NOT_REALTIME_TEXT}</span>
       {queriedAt !== null && <span data-testid="not-realtime-queried-at">{queriedAt}</span>}

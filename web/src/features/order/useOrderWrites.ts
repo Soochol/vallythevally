@@ -11,6 +11,7 @@ import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatc
 import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelOrder, cancelOrdersAtPrice, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { refreshOrderQueries } from "./orderRefresh";
 import { needsHighValueConfirm } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
@@ -147,7 +148,7 @@ export function useOrderWrites(
     setStatusEntry((prev) => (prev?.unansweredKey === unansweredKey ? null : prev));
   }, [unansweredSettled, unansweredKey]);
   const broker = account?.broker ?? "kiwoom";
-  const accountText = accountNumberText(broker, account?.tail ?? null);
+  const accountText = accountNumberText(account?.brokerTag ?? null, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
   const writeScopeRef = useRef(writeScope);
   writeScopeRef.current = writeScope;
@@ -159,7 +160,7 @@ export function useOrderWrites(
   const flushInvalidation = useCallback(() => {
     if (!needsInvalidateRef.current) return;
     needsInvalidateRef.current = false;
-    void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
+    refreshOrderQueries(queryClient, ORDER_QUERY_KEY);
     void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
   }, [queryClient]);
   useEffect(() => () => {
@@ -384,7 +385,7 @@ export function useOrderWrites(
         }
       },
     ).finally(() => {
-      void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
+      refreshOrderQueries(queryClient, ORDER_QUERY_KEY);
       void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
     });
   }, [queryClient, accountRef, writeScope]);

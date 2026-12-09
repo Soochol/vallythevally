@@ -62,7 +62,7 @@ export function KiwoomRowOrders({ entry, order, mock }: { entry: KiwoomKey; orde
       {offOnly && !confirming && <button type="button" className="btn self-start" disabled={command.busy} onClick={() => void apply(false)}>주문 끄기</button>}
       {accountMissing && !confirming && orderCanTurnOn(order.state) && <p className="text-s text-text-2" data-testid="kis-no-account-note">{NO_ACCOUNT_ORDER_NOTE}</p>}
       {confirming && (
-        <div role="group" aria-label="주문 켜기 확인" className={`flex flex-col gap-3 rounded-m border p-3 ${mock ? "border-line bg-raised" : "border-warning/40 bg-warning-soft"}`}>
+        <div role="group" aria-label="주문 켜기 확인" className={`flex flex-col gap-3 rounded-m p-3 ${mock ? "bg-raised" : "bg-warning-soft"}`}>
           <p className="text-m flex items-start gap-2 font-semibold text-text"><span className={mock ? "text-text-2" : "text-warning"}><WarningIcon /></span><span className="min-w-0">{enableWarning(mock)}</span></p>
           {kis ? (
             <>
@@ -74,7 +74,7 @@ export function KiwoomRowOrders({ entry, order, mock }: { entry: KiwoomKey; orde
             </>
           ) : (
             <>
-              <p className="text-m text-text-2">키움이 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
+              <p className="text-m text-text-2">증권사가 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
               <label className="sys-confirm-row text-m flex items-center gap-2">
                 <input type="checkbox" className="size-4 accent-accent" checked={accountConfirmed} onChange={(e) => setAccountConfirmed(e.target.checked)} />
                 이 계좌가 맞습니다

@@ -7,15 +7,11 @@
 .scr-row-entered[data-active] {
   background-color: var(--accent-soft);
 }
-.scr-row-entered > td:first-child {
-  box-shadow: inset var(--size-3) 0 0 var(--accent);
-}
-
 .scr-new-badge {
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: var(--size-1) var(--size-4);
+  padding: 0 var(--s1);
   border-radius: var(--r-s);
   background-color: var(--accent-soft);
   color: var(--accent);
@@ -36,7 +32,7 @@
 }
 
 .scr-diff-bar {
-  border-top: var(--size-1) solid var(--line-subtle);
+  border-top: 1px solid var(--line-subtle);
   background-color: var(--surface);
 }
 
@@ -45,18 +41,17 @@
   align-items: center;
   height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
-  border: var(--size-1) solid var(--line);
+  border: 0;
   border-radius: var(--r-s);
-  background-color: var(--bg);
+  background-color: var(--raised);
   color: var(--text-2);
   font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .scr-purge-btn:hover {
-  background-color: var(--hover);
-  border-color: var(--line-strong);
+  background-color: var(--overlay);
   color: var(--text);
 }
 

@@ -11,15 +11,15 @@
 .jrn-state-wrap {
   max-width: 960px;
   margin: 0 auto;
-  padding: 40px 28px;
+  padding: calc(var(--s6) + var(--s2)) var(--s5);
 }
 
 .jrn-past-unavailable {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: var(--s1) var(--s2);
   margin: 0;
-  padding: 8px 28px;
+  padding: var(--s2) var(--s5);
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface);
   color: var(--text-2);
@@ -54,16 +54,16 @@
   max-width: 1600px;
   margin: 0 auto;
   min-height: 46px;
-  padding: 6px 28px;
+  padding: var(--s1) var(--s5);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
   flex-wrap: wrap;
 }
 
 .jrn-brand {
   font-size: var(--fs-m);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -78,16 +78,16 @@
 .jrn-seg {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--s0);
+  padding: var(--s0);
   border-radius: var(--r-m);
   background: var(--surface);
   flex: none;
 }
 
 .jrn-seg button {
-  height: 26px;
-  padding: 0 9px;
+  height: var(--ctl-s);
+  padding: 0 var(--s2);
   border-radius: var(--r-s);
   font-size: var(--fs-s);
   font-weight: 500;
@@ -108,7 +108,7 @@
 .jrn-step {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--s0);
   white-space: nowrap;
   flex: none;
 }
@@ -118,14 +118,14 @@
   text-align: center;
   font-size: var(--fs-b);
   font-weight: 600;
-  padding: 0 4px;
+  padding: 0 var(--s1);
 }
 
 .jrn-icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   border-radius: var(--r-s);
   color: var(--text-3);
   font-size: var(--fs-l);
@@ -135,11 +135,11 @@
 }
 
 .jrn-icon-btn:hover:not(:disabled) { color: var(--text); background: var(--hover); }
-.jrn-icon-btn:disabled { opacity: 0.3; cursor: default; }
+.jrn-icon-btn:disabled, .jrn-icon-btn:disabled * { color: var(--text-off); cursor: default; }
 
 .jrn-txt-btn {
-  height: 26px;
-  padding: 0 9px;
+  height: var(--ctl-m);
+  padding: 0 var(--s2);
   border-radius: var(--r-s);
   font-size: var(--fs-s);
   font-weight: 500;
@@ -152,8 +152,8 @@
 .jrn-txt-btn:hover { color: var(--text); background: var(--hover); }
 
 .jrn-select {
-  height: 28px;
-  padding: 0 9px;
+  height: var(--ctl-m);
+  padding: 0 var(--s2);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--surface);
@@ -174,9 +174,9 @@
 .jrn-route-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  gap: var(--s1);
+  height: var(--ctl-m);
+  padding: 0 var(--s3);
   border-radius: var(--r-m);
   background: var(--raised);
   color: var(--text);
@@ -194,7 +194,7 @@
 .jrn-quiet-summary {
   display: inline-flex;
   align-items: baseline;
-  gap: 7px;
+  gap: var(--s2);
   font-size: var(--fs-s);
   color: var(--text-3);
   white-space: nowrap;
@@ -206,7 +206,7 @@
 .jrn-tokens {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s1);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -217,9 +217,9 @@
 .jrn-tok {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px 0 9px;
+  gap: var(--s1);
+  height: var(--ctl-s);
+  padding: 0 var(--s2);
   border-radius: var(--r-s);
   background: var(--raised);
   color: var(--text);
@@ -234,7 +234,7 @@
 .jrn-sw {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s2);
   font-size: var(--fs-s);
   color: var(--text-2);
   white-space: nowrap;
@@ -244,7 +244,7 @@
   position: relative;
   width: 26px;
   height: 14px;
-  border-radius: 99px;
+  border-radius: var(--r-l);
   background: var(--overlay);
   transition: background 140ms;
   flex: none;

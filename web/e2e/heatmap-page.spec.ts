@@ -6,6 +6,13 @@ test.use({ clockStart: "20261109100000" });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
+const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
+async function valueGroup(page: Page, name: string) {
+  const button = VALUE_BUTTON[name]!;
+  const dialog = page.getByRole("dialog", { name: button, exact: true });
+  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
+  return dialog.getByRole("group", { name });
+}
 const group = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const legend = (page: Page) => main(page).getByRole("img", { name: /^색 범위/ });
@@ -29,7 +36,7 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
   await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
   await expect(main(page).getByRole("button", { name: "보기 설정" })).toHaveCount(0);
-  for (const label of ["테마 순서", "종목 정렬", "배치", "칸 크기", "색 범위"]) await expect(main(page).getByRole("group", { name: label })).toBeVisible();
+  for (const label of ["정렬", "배치", "칸 크기", "색 범위"]) await expect(main(page).getByRole("button", { name: new RegExp(`^${label}`) })).toBeVisible();
   const big = (await tile(page, "005930").boundingBox())!;
   const small = (await tile(page, "000660").boundingBox())!;
   expect(big.width * big.height).toBeGreaterThan(small.width * small.height);
@@ -40,7 +47,7 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
   await page.goto("/heatmap?view=board");
   await expect(tile(page, "005930")).toBeVisible();
   const before = await fill(tile(page, "005930"));
-  await main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±3%" }).click();
+  await (await valueGroup(page, "색 범위")).getByRole("button", { name: "±3%" }).click();
   await expect(legend(page)).toHaveAccessibleName("색 범위 −3%에서 +3%");
   await expect.poll(() => fill(tile(page, "005930"))).not.toBe(before);
   await expect(page).toHaveURL(/[?&]range=3(&|$)/);
@@ -48,7 +55,8 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
   await expect(tile(page, "000660")).toHaveAttribute("data-strong", "false");
   await page.reload();
   await expect(legend(page)).toHaveAccessibleName("색 범위 −3%에서 +3%");
-  await expect(main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±3%" })).toHaveAttribute("aria-pressed", "true");
+  await expect(main(page).getByRole("button", { name: "색 범위 ±3%" })).toBeVisible();
+  await expect((await valueGroup(page, "색 범위")).getByRole("button", { name: "±3%" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바뀐다", async ({ page, scenario }) => {
@@ -58,13 +66,13 @@ test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바
   const a = (await tile(page, "005930").boundingBox())!;
   const b = (await tile(page, "000660").boundingBox())!;
   expect(a.width * a.height).toBeCloseTo(b.width * b.height, 0);
-  const sortGroup = main(page).getByRole("group", { name: "종목 정렬" });
-  const sizeGroup = main(page).getByRole("group", { name: "칸 크기" });
+  const sortGroup = await valueGroup(page, "종목 정렬");
   await expect(sortGroup.getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
-  await expect(sizeGroup.getByRole("button", { name: "같게" })).toHaveAttribute("aria-pressed", "true");
   await sortGroup.getByRole("button", { name: "거래대금" }).click();
   await expect(sortGroup.getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/sort=traded/);
+  const sizeGroup = await valueGroup(page, "칸 크기");
+  await expect(sizeGroup.getByRole("button", { name: "같게" })).toHaveAttribute("aria-pressed", "true");
   await sizeGroup.getByRole("button", { name: "거래대금" }).click();
   await expect(sizeGroup.getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect(page).not.toHaveURL(/size=/);
@@ -136,7 +144,7 @@ test("테마 순서는 기본이 가중 평균 등락률 높은 순이고 바꾸
   const titles = () => main(page).locator(".hm-group h2").allTextContents();
   await page.goto("/heatmap?view=board&map=themes");
   await expect.poll(titles).toEqual(["지주", "반도체"]);
-  const order = main(page).getByRole("group", { name: "테마 순서" });
+  const order = await valueGroup(page, "테마 순서");
   await order.getByRole("button", { name: "내 순서" }).click();
   await expect.poll(titles).toEqual(["반도체", "지주"]);
   await expect(page).toHaveURL(/[?&]order=custom(&|$)/);

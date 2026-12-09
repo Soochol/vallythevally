@@ -290,7 +290,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
   }
   expect(menuByDensity.micro).toEqual({ height: 24, fontSize: 11 });
   expect(menuByDensity.ultra).toEqual({ height: 28, fontSize: 12 });
-  expect(menuByDensity.compact).toEqual({ height: 32, fontSize: 13 });
+  expect(menuByDensity.compact).toEqual({ height: 28, fontSize: 13 });
   expect(menuByDensity.normal).toEqual({ height: 38, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(menuByDensity[capped], capped).toEqual(menuByDensity.normal);

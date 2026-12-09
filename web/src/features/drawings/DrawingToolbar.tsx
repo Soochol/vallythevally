@@ -1,6 +1,6 @@
 import { Popover } from "../overlay/Popover";
 import { Menu } from "../menu/Menu";
-import { Icon, DRAWING_ICONS, CloseIcon, StarIcon } from "../icons";
+import { Icon, DRAWING_ICONS, CloseIcon, MoreIcon, StarIcon } from "../icons";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
@@ -27,7 +27,7 @@ export function toolTitle(tool: Tool, keys: ActionKeys, note?: string) {
 const GROUP_LABEL = { line: "선", fib: "피보나치·갠", shape: "도형", note: "주석", measure: "측정", pattern: "패턴" };
 
 const RAIL_SELECT_SLOTS = 1;
-const RAIL_UTILITY_SLOTS = 7;
+const RAIL_UTILITY_SLOTS = 3;
 const RAIL_END_SLOTS = 2;
 
 export function railSlotCount({ groups, modes, pinned }: { groups: number; modes: number; pinned: number }): number {
@@ -160,7 +160,7 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
   return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island phone:hidden" style={railStyle}>
     <div ref={scrollArea} className="draw-rail-scroll" data-more={scrollMore}>
       <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
-      <div className="draw-separator" />
+      <div className="draw-rail-break" />
       {toolGroups.map(([group, tools]) => {
         const t = tools.find((tool) => tool.tool === active) ?? lastTools[group] ?? tools[0]!;
         const groupButton = (press?: GroupPress) => <button className="draw-tool" data-active-tool data-pinned-run={pinned === t.tool || undefined} title={toolTitle(t, keys, pinned === t.tool ? "연속" : undefined)} aria-label={t.label} aria-pressed={active === t.tool} onClick={() => setTool(t)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, t.tool, true))} {...press}><Icon path={t.icon} /></button>;
@@ -174,16 +174,11 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
           ? <ToolGroup label="고정 도구" tools={folded} keys={keys} onChoose={setTool} pinnable={false}>{(press) => pinnedButton(pinnedTools[shownPins - 1]!, press)}</ToolGroup>
           : pinnedButton(pinnedTools[shownPins - 1]!))}
       </div>
-      <div className="draw-separator" />
+      <div className="draw-rail-break" />
       {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id }))}><Icon path={m.icon} /></button>)}
       <MagnetButton action={action} keys={keys} />
       <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
-      <button className="draw-tool" aria-label="즐겨찾기 퀵 바" title={prefs.favoritesBar ? "즐겨찾기 퀵 바 숨기기" : "즐겨찾기 퀵 바 보이기"} aria-pressed={prefs.favoritesBar} onClick={() => action(() => setPrefs({ favoritesBar: !prefs.favoritesBar }))}><StarIcon size={16} /></button>
-      <div className="draw-separator" />
-      <button className="draw-tool" data-tone={prefs.lockAll ? "warn" : undefined} aria-label="모든 드로잉 잠그기" title={prefs.lockAll ? "모든 드로잉 잠금 풀기" : "모든 드로잉 잠그기"} aria-pressed={prefs.lockAll} onClick={() => action(() => setPrefs({ lockAll: !prefs.lockAll }))}><Icon path={prefs.lockAll ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} /></button>
-      <button className="draw-tool" data-tone={prefs.hideAll ? "warn" : undefined} aria-label="모든 드로잉 숨기기" title={keyTitle(prefs.hideAll ? "모든 드로잉 보이기" : "모든 드로잉 숨기기", keys, "hideAll")} aria-pressed={prefs.hideAll} onClick={() => action(() => setPrefs({ hideAll: !prefs.hideAll }))}><Icon path={prefs.hideAll ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} /></button>
-      <button className="draw-tool" aria-label="개체 트리" title="개체 트리 열기/닫기" aria-pressed={treeOpen} onClick={() => action(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen }))}><Icon path={DRAWING_ICONS.tree} /></button>
-      <RemoveAllButton cellId={cellId} action={action} />
+      <MoreButton cellId={cellId} action={action} keys={keys} treeOpen={treeOpen} />
     </div>
     <div className="draw-toolbar-end">
       <button ref={helpAnchor} className="draw-tool" aria-label="드로잉 단축키 도움말" title="드로잉 단축키" onClick={() => setHelp(!help)}>?</button>
@@ -298,7 +293,7 @@ function MagnetButton({ action, keys }: { action(f: () => void): void; keys: Act
   </div>;
 }
 
-function RemoveAllButton({ cellId, action }: { cellId: ReturnType<typeof useSelectionStore.getState>["activeCell"]; action(f: () => void): void }) {
+function MoreButton({ cellId, action, keys, treeOpen }: { cellId: ReturnType<typeof useSelectionStore.getState>["activeCell"]; action(f: () => void): void; keys: ActionKeys; treeOpen: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const prefs = useUiStore((s) => s.prefs.drawing);
@@ -309,24 +304,27 @@ function RemoveAllButton({ cellId, action }: { cellId: ReturnType<typeof useSele
   const here = view ? all.filter((d) => inScope(d.scope, layoutId, cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
   const unlocked = here.filter((d) => !d.locked && !prefs.lockAll);
   const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
+  const setPrefs = useUiStore.getState().setDrawingPrefs;
+  const removeAll = (targets: typeof here) => action(() => {
+    if (!surface || targets.length === 0) return;
+    surface.sync.commitWithUndo(cellId, targets.map((before) => ({ kind: "delete", before })), `드로잉 ${targets.length}개를 지웠습니다`);
+    useDrawingSession.getState().select(cellId, []);
+  });
+  const warned = prefs.lockAll || prefs.hideAll;
+  const choose = (change: () => void) => { setOpen(false); action(change); };
   return <div className="draw-group" data-open={open || undefined} ref={root}>
-    <button type="button" className="draw-tool draw-tool-danger" aria-label="드로잉 지우기 메뉴" title="드로잉 전체 삭제 옵션" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Icon path={DRAWING_ICONS.trash} />
+    <button type="button" className="draw-tool" data-tone={warned ? "warn" : undefined} aria-label="드로잉 도구 더 보기" title={warned ? "드로잉 도구 더 보기 · 잠금·숨김이 켜져 있습니다" : "드로잉 도구 더 보기"} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <MoreIcon size={20} />
     </button>
-    {open && <Menu label="드로잉 전체 삭제" root={root} placement="right" onClose={() => setOpen(false)} items={[
-      { kind: "heading", label: `${periodLabel} 드로잉 ${here.length}개` },
-      { kind: "action", label: `잠금 제외 모두 지우기 (${unlocked.length}개)`, icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, disabled: unlocked.length === 0, onSelect: () => action(() => {
-        if (!surface || unlocked.length === 0) return;
-        surface.sync.commitWithUndo(cellId, unlocked.map((before) => ({ kind: "delete", before })), `드로잉 ${unlocked.length}개를 지웠습니다`);
-        useDrawingSession.getState().select(cellId, []);
-      }) },
-      { kind: "action", label: `잠금 포함 모두 지우기 (${here.length}개)`, icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, disabled: here.length === 0, onSelect: () => action(() => {
-        if (!surface || here.length === 0) return;
-        surface.sync.commitWithUndo(cellId, here.map((before) => ({ kind: "delete", before })), `드로잉 ${here.length}개를 지웠습니다`);
-        useDrawingSession.getState().select(cellId, []);
-      }) },
+    {open && <Menu label="드로잉 도구 더 보기" root={root} placement="right" onClose={() => setOpen(false)} items={[
+      { kind: "check", label: "즐겨찾기 퀵 바", icon: <StarIcon size={14} />, checked: prefs.favoritesBar, onSelect: () => choose(() => setPrefs({ favoritesBar: !prefs.favoritesBar })) },
+      { kind: "check", label: "모든 드로잉 잠그기", icon: <Icon path={prefs.lockAll ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} size={14} />, checked: prefs.lockAll, onSelect: () => choose(() => setPrefs({ lockAll: !prefs.lockAll })) },
+      { kind: "check", label: "모든 드로잉 숨기기", icon: <Icon path={prefs.hideAll ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} size={14} />, shortcut: shortcutOf(keys, "hideAll"), checked: prefs.hideAll, onSelect: () => choose(() => setPrefs({ hideAll: !prefs.hideAll })) },
+      { kind: "check", label: "개체 트리", icon: <Icon path={DRAWING_ICONS.tree} size={14} />, checked: treeOpen, onSelect: () => choose(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen })) },
       { kind: "separator" },
-      { kind: "check", label: "즐겨찾기 퀵 바 보이기", checked: prefs.favoritesBar, onSelect: () => useUiStore.getState().setDrawingPrefs({ favoritesBar: !prefs.favoritesBar }) },
+      { kind: "heading", label: `${periodLabel} 드로잉 ${here.length}개` },
+      { kind: "action", label: `잠금 제외 모두 지우기 (${unlocked.length}개)`, icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, disabled: unlocked.length === 0, onSelect: () => removeAll(unlocked) },
+      { kind: "action", label: `잠금 포함 모두 지우기 (${here.length}개)`, icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, disabled: here.length === 0, onSelect: () => removeAll(here) },
     ]} />}
   </div>;
 }

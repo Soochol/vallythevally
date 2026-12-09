@@ -299,14 +299,15 @@ describe("앱 전용 키 목록 읽기", () => {
   test("계좌번호가 없는 한투 키도 목록에 들고, 모르는 증권사와 잘못된 계좌는 버린다", () => {
     expect(
       appOnlyOf([
-        { broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
-        { broker: "kis", brokerAccount: null, alias: "한투 2" },
-        { broker: "kis", brokerAccount: "abc", alias: "나쁨" },
-        { broker: "other", brokerAccount: null, alias: "모름" },
+        { id: "A".repeat(43), broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
+        { id: "B".repeat(43), broker: "kis", brokerAccount: null, alias: "한투 2" },
+        { id: "C".repeat(43), broker: "kis", brokerAccount: "abc", alias: "나쁨" },
+        { id: "D".repeat(43), broker: "other", brokerAccount: null, alias: "모름" },
+        { broker: "kis", brokerAccount: null, alias: "지문 없음" },
       ]),
     ).toEqual([
-      { broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
-      { broker: "kis", brokerAccount: null, alias: "한투 2" },
+      { id: "A".repeat(43), broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
+      { id: "B".repeat(43), broker: "kis", brokerAccount: null, alias: "한투 2" },
     ]);
   });
 });

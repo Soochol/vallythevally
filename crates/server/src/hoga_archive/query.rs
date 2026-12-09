@@ -9,7 +9,7 @@ use hoga_format::{Span, Stream, StreamKind};
 use crate::api;
 use crate::clock::kst;
 use crate::collected::kind::CollectedTradeTick;
-use crate::collected_store::{CollectedStore, StoreReadError, file_exists, path_str};
+use crate::collected_store::{CollectedStore, StoreReadError, all_files_exist, file_exists, path_str};
 use crate::market_source::stream::{Exchange, TradeSide};
 use crate::micro_events::{StoredBook, StoredTrade};
 use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
@@ -237,8 +237,7 @@ struct TradeMinuteMeta {
 pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<ArchiveDayReplayData, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
     let previous_close = read_meta_previous_close(hogaplay_dir);
     if !has_books && !has_trades {
         return Ok(ArchiveDayReplayData {
@@ -260,8 +259,7 @@ pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Arch
 pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> Result<api::BookReplayMeta, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
 
     let (book_by_min, trade_by_min) = if has_books || has_trades {
         store.read(|conn| {
@@ -363,8 +361,7 @@ pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str
 pub fn read_span(store: &CollectedStore, hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_minute: u16) -> Result<Span, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
     let from_ts = day_minute_to_hhmmss_mmm(start_minute);
     let to_ts = day_minute_to_hhmmss_mmm(start_minute.saturating_add(SPAN_MINUTES));
 

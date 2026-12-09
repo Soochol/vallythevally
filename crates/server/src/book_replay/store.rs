@@ -5,7 +5,7 @@ use duckdb::{Connection, params};
 
 use crate::api;
 use crate::clock::kst;
-use crate::collected_store::{CollectedStore, StockCoverage, bucket_file_name, file_exists, path_str};
+use crate::collected_store::{CollectedStore, StockCoverage, all_files_exist, bucket_file_name, path_str};
 
 use super::reference::read_store_previous_close;
 
@@ -65,8 +65,7 @@ pub(super) fn read_day_data(store: &CollectedStore, day_dir: &Path, date: KstDat
     let bucket_file = bucket_file_name(&symbol, buckets);
     let book_path = day_dir.join("0D").join(&bucket_file);
     let trade_path = day_dir.join("0B").join(&bucket_file);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
     if !has_books && !has_trades {
         return Ok(DayReplayData { previous_close: None, covered: Vec::new(), books: Vec::new(), trades: Vec::new() });
     }
@@ -178,6 +177,18 @@ pub(super) fn compute_covered(day_start_ms: i64, first_book_minute: Option<u32>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collected_store::remote::tests::Cache;
+
+    #[test]
+    fn a_cached_day_asks_for_its_book_and_trade_files_together() {
+        let cache = Cache::answering_only_a_book_and_trade_pair();
+        let date = KstDate::new(2026, 11, 16).unwrap();
+        let coverage = StockCoverage { gaps: Vec::new(), end_minute_exclusive: 1205 };
+
+        let _ = read_day_data(&CollectedStore::new(), &cache.day(), date, "005930", 64, &coverage);
+
+        cache.assert_book_and_trade_were_fetched();
+    }
 
     #[test]
     fn covered_is_empty_without_books() {

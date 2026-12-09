@@ -37,7 +37,7 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-const ACCOUNT_INFO: CurrentAccount = { keyId: "k1", broker: "kiwoom", state: "on", ref: ACCOUNT, tail: "12", message: "" };
+const ACCOUNT_INFO: CurrentAccount = { keyId: "k1", broker: "kiwoom", brokerTag: null, state: "on", ref: ACCOUNT, tail: "12", message: "" };
 
 const accepted = (input: OrderModifyInput): OrderCommand =>
   ({ commandId: input.commandId, accountRef: ACCOUNT, kind: "modify", code: CODE, venue: "krx", quantity: 1, price: input.price, targetOrderNo: input.orderNo, state: "accepted", reason: null, orderNo: `9${input.orderNo.slice(1)}`, reconciled: false, createdAt: 1, updatedAt: 1 });

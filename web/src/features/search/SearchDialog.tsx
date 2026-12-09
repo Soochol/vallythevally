@@ -222,8 +222,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
       {purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
-        <div role="status" className="flex flex-none items-center justify-between gap-2 border-b border-line bg-[color-mix(in_srgb,var(--warning)_12%,transparent)] px-4 py-1.5 text-xs text-warning" data-testid="search-lock-warning">
-          <span className="inline-flex items-center gap-1.5"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
+        <div role="status" className="flex flex-none items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning" data-testid="search-lock-warning">
+          <span className="inline-flex items-center gap-1"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
           <button
             type="button"
             className="btn text-xs"
@@ -261,7 +261,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
               data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
-              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-70 phone:min-h-[44px]`}>
+              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
                 <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={watchlist.name} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span className="flex min-w-0 items-baseline gap-2">
@@ -269,12 +269,12 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
                   {purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
                 </span>
-                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s border border-line bg-surface px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
+                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />
               </> : <>
                 <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
                 <span className="min-w-0 truncate"><Marked text={row.command.label} query={query} /></span>
-                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index}>{part}</Kbd>)}</span>}
+                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index} variant="box">{part}</Kbd>)}</span>}
               </>}
             </li>
           </Fragment>)}
@@ -300,7 +300,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
 
 function Hint({ keys, joiner = "", children }: { keys: readonly string[]; joiner?: string; children: string }) {
   return <span className="flex items-center gap-1 whitespace-nowrap">
-    <span className="flex items-center gap-0.5">{keys.map((key, index) => <Fragment key={key}>{index > 0 && joiner && <span>{joiner}</span>}<Kbd>{key}</Kbd></Fragment>)}</span>
+    <span className="flex items-center gap-0.5">{keys.map((key, index) => <Fragment key={key}>{index > 0 && joiner && <span>{joiner}</span>}<Kbd variant="box">{key}</Kbd></Fragment>)}</span>
     {children}
   </span>;
 }

@@ -3,11 +3,10 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--size-2);
+  gap: var(--s1);
   width: 100%;
   min-width: 0;
-  padding: var(--size-2) var(--size-6);
-  border-bottom: var(--size-1) solid var(--line);
+  padding: var(--s0) var(--s2);
   background: var(--bg);
 }
 
@@ -15,8 +14,11 @@
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--size-2);
+  gap: var(--s0);
   min-width: 0;
+  padding: var(--s0);
+  border-radius: var(--r-m);
+  background: var(--surface);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -30,14 +32,14 @@
   flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: var(--size-2);
+  gap: var(--s0);
   min-width: var(--touch-min);
   min-height: var(--touch-min);
-  padding: 0 var(--size-4);
+  padding: 0 var(--s1);
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-b);
   font-weight: 500;
   white-space: nowrap;
@@ -49,10 +51,10 @@
 }
 
 .phone-period-chip[aria-pressed="true"] {
-  background: var(--accent-soft);
+  background: var(--raised);
   color: var(--text);
   font-weight: 600;
-  box-shadow: var(--sel-ring);
+  box-shadow: var(--ring-strong);
 }
 
 .phone-period-icon-btn {
@@ -60,14 +62,14 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: var(--size-4);
+  gap: var(--s1);
   min-width: var(--touch-min);
   min-height: var(--touch-min);
-  padding: 0 var(--size-6);
-  border: var(--size-1) solid var(--line);
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--text);
+  padding: 0 var(--s1);
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--text-2);
   font-size: var(--fs-s);
   font-weight: 500;
   cursor: pointer;
@@ -75,6 +77,7 @@
 
 .phone-period-icon-btn:active {
   background: var(--raised);
+  color: var(--text);
 }
 
 .phone-period-ind-count {
@@ -86,28 +89,28 @@
 .phone-minute-popover {
   display: flex;
   flex-direction: column;
-  gap: var(--size-8);
-  width: min(320px, calc(100vw - var(--size-24)));
-  padding: var(--size-12);
+  gap: var(--s2);
+  width: min(320px, calc(100vw - var(--s5)));
+  padding: var(--s3);
 }
 
 .phone-minute-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--size-6);
+  gap: var(--s1);
 }
 
 .phone-minute-option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--size-4);
+  gap: var(--s1);
   min-width: var(--touch-min);
   min-height: var(--touch-min);
-  padding: 0 var(--size-6);
-  border: var(--size-1) solid var(--line);
+  padding: 0 var(--s1);
+  border: 0;
   border-radius: var(--r-s);
-  background: var(--surface);
+  background: var(--raised);
   color: var(--text-2);
   font-size: var(--fs-b);
   font-weight: 500;
@@ -115,11 +118,10 @@
 }
 
 .phone-minute-option[aria-checked="true"] {
-  border-color: var(--sel-edge);
   background: var(--accent-soft);
   color: var(--text);
   font-weight: 600;
-  box-shadow: var(--sel-ring);
+  box-shadow: var(--ring-strong);
 }
 
 .phone-minute-note {
