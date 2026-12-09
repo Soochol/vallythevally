@@ -152,7 +152,7 @@ test("관심종목 현재가는 /api/ws 없이 /api/quotes를 되풀이해 읽�
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결·주문까지 이어진다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   const gateway = await SyntheticGateway.install(context, appOrigin);
@@ -181,7 +181,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
   await dlg.getByRole("button", { name: /^키움증권/ }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
   await expect(dlg).toContainText("203.0.113.24");
@@ -190,19 +190,13 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await expect(dlg).toContainText(`${VAULT_ORIGIN} (금고 iframe)`);
+  await expect(dlg).toContainText("키 전용 보안 칸");
+  await expect(dlg).not.toContainText("금고 iframe");
+  await expect(dlg.getByText(VAULT_ORIGIN)).toBeHidden();
   const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
   await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
   await frame.getByRole("button", { name: "키 저장" }).click();
-  await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
-  await dlg.getByRole("button", { name: "다음" }).click();
-
-  await expect(dlg.getByRole("button", { name: /이 브라우저에만 보관/ })).toHaveAttribute("aria-pressed", "true");
-  await dlg.getByRole("button", { name: /기기 간 암호화 동기화/ }).click();
-  await expect(dlg).toContainText("비밀번호를 잊으면 서버에서도 복구할 수 없으며");
-  await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
-  await dlg.getByRole("button", { name: /이 브라우저에만 보관/ }).click();
   await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
   await dlg.getByRole("button", { name: "다음" }).click();
 
@@ -214,7 +208,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결 테스트까지 마칠 수 있다", async ({ page, context, scenario }) => {
+test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결·주문까지 마칠 수 있다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   marketWindowsLayout(scenario);
@@ -250,7 +244,7 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
   await dlg.getByRole("button", { name: /^키움증권/ }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
@@ -260,7 +254,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
   await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");
   await frame.getByRole("button", { name: "키 저장" }).click();
-  await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
 
   await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
@@ -273,7 +266,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
 test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매매 복기는 준비 중 안내를 보이며 no_keys에서만 키 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
   const gateway = await FakeGateway.start();
-  gateway.orderSwitch = false;
   try {
     scenario.publicMode.enable(SESSION);
     await showGatewayMeta(context, gateway.url);
@@ -292,7 +284,7 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
     await expect(orderWindow).toBeVisible();
     await expect(page.getByTestId("key-gate")).toHaveCount(0);
     await expect.poll(() => gateway.calls("accounts").length).toBeGreaterThan(0);
-    await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
+    await expect(orderWindow.getByTestId("order-gate")).toHaveCount(0);
     listenerOnlyForbidden(scenario);
 
     await page.evaluate(() => {

@@ -5,7 +5,6 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { LEDGER_RESULT_KEYS_MAX, resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { accountRefOfTarget, ORDER_WINDOW_MS } from "./orderLedger";
 
@@ -20,7 +19,7 @@ interface FakeRow {
   sendStartedAtMs?: number;
 }
 
-export type FakeAuditPath = "intent" | "result" | "ledger" | "switch" | "send_started";
+export type FakeAuditPath = "intent" | "result" | "ledger" | "send_started";
 
 const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
 
@@ -147,17 +146,12 @@ export class FakeLedgerServer implements OrderAudit {
     return { ...this.snapshot(), results };
   }
 
-  async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {
-    this.calls.push({ path: "switch" });
-    return !this.down;
-  }
-
   count(path: FakeAuditPath): number {
     return this.calls.filter((call) => call.path === path).length;
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started";
+export type FakeHttpPath = "intent" | "result" | "ledger" | "send-started";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -168,8 +162,6 @@ const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswe
 
 export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
   switch (path) {
-    case "switch":
-      return { status: 204 };
     case "ledger": {
       const keys = (query.get("results") ?? "").split(",").filter((key) => key !== "");
       if (new Set(keys).size > LEDGER_RESULT_KEYS_MAX) return refusal(400, "invalid_request");
