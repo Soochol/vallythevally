@@ -16,6 +16,7 @@ describe("실패 원인", () => {
   test("사유와 코드로 원인을 가른다", () => {
     expect(failureCause(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE))).toBe("upstream");
     expect(failureCause(failure("kiwoom_unavailable", "rate_limited"))).toBe("crowded");
+    expect(failureCause(failure("kiwoom_unavailable", "account_read_limit"))).toBe("account");
     expect(failureCause(failure("network", null))).toBe("network");
     expect(failureCause(failure("kiwoom_unavailable", "kiwoom_error"))).toBe("other");
     expect(failureCause(failure("kiwoom_unavailable", null))).toBe("other");
@@ -45,6 +46,13 @@ describe("원인별 문구", () => {
   test("공용 조회 한도와 서버 연결 실패는 서로 다른 말로 한다", () => {
     expect(causeText(failure("kiwoom_unavailable", "rate_limited", NOW + 4), NOW)).toEqual({ title: "공용 조회가 몰렸습니다", detail: "4초 뒤 다시 시도하세요" });
     expect(causeText(failure("network", null), NOW)?.title).toBe("서버에 연결하지 못했습니다");
+  });
+
+  test("계정 한도는 모든 창에서 같은 중립 문구이고 남은 초를 적지 않는다", () => {
+    const expected = { title: "요청이 잠시 많아 곧 다시 불러옵니다", detail: "바로 받으려면 다시 시도하세요" };
+    expect(causeText(failure("kiwoom_unavailable", "account_read_limit", NOW + 4), NOW)).toEqual(expected);
+    expect(causeText(failure("internal", "account_read_limit"), NOW)).toEqual(expected);
+    expect(causeText(failure("kiwoom_unavailable", "account_read_limit", NOW + 4), NOW, false)).toEqual({ title: "요청이 잠시 많아 불러오지 못했습니다", detail: "잠시 뒤 다시 시도하세요" });
   });
 
   test("알 수 없는 원인은 서버 문장에 맡긴다", () => {
@@ -77,6 +85,7 @@ describe("사용자에게 보이는 장애 문구", () => {
     failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30),
     failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE),
     failure("kiwoom_unavailable", "rate_limited", NOW + 4),
+    failure("kiwoom_unavailable", "account_read_limit", NOW + 1),
     failure("network", null),
     failure("kiwoom_unavailable", "kiwoom_error"),
   ];
