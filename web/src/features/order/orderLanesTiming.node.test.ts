@@ -194,7 +194,8 @@ test("신규 10건을 보내고 1초 뒤의 모두 취소는 거절 없이 남�
   const measured = await cancelAllWhilePlacing(10, 1_000);
   console.info("[measure] place 10 then cancel-all", JSON.stringify(measured));
   expect(measured.refusedForMs).toBe(0);
-  expect(measured.places).toHaveLength(10);
-  expect(measured.cancels).toHaveLength(10);
+  expect(measured.places).toHaveLength(5);
+  expect(measured.cancels).toHaveLength(5);
+  expect(measured.status).toContain("보내지 않음 · 5건");
 });
 
