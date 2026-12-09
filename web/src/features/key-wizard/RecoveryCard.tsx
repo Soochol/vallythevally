@@ -66,7 +66,7 @@ export function RecoveryCard({
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {ips.map((ip) => (
-            <span key={ip} className="flex h-9 items-center rounded-m border border-[var(--line-strong)] bg-bg px-3 font-mono text-m text-text">
+            <span key={ip} className="flex h-9 items-center rounded-m bg-bg px-3 font-mono text-m text-text">
               {ip}
             </span>
           ))}
@@ -115,7 +115,7 @@ export function RecoveryCard({
     return (
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
         <h3 className="text-m font-semibold text-text">증권사가 앱키·시크릿을 받지 않았습니다</h3>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-s text-text-2">
+        <ul className="flex list-disc flex-col gap-1 pl-4 text-s text-text-2">
           <li>모의투자 키를 넣지 않았는지 확인하세요.</li>
           <li>앱키와 시크릿을 서로 바꿔 넣지 않았는지 확인하세요.</li>
           <li>포털에서 키가 만료되거나 해지되지 않았는지 확인하세요.</li>

@@ -67,7 +67,7 @@ export function KeyOwnerDialog() {
           {OWNER_TITLE}
         </h2>
       </div>
-      <div className="flex flex-col gap-2 px-5 py-4" data-testid="key-owner-dialog">
+      <div className="flex flex-col gap-2 px-4 py-4" data-testid="key-owner-dialog">
         <p className="text-s text-text-3">{current.alias}</p>
         <p className="text-m text-text">{ownerText(current.owner, current.ownerDetail)}</p>
         <p className="text-s text-text-2">{OWNER_LATER_HINT}</p>

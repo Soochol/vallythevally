@@ -141,7 +141,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
         data-testid="vault-frame-wrap"
         className={frameExpanded ? "" : "pointer-events-none -mt-[var(--sys-card-gap,var(--s3))] h-0 overflow-hidden"}
       >
-        <VaultFrame frameRef={frameRef} src={frameSrc} tabIndex={frameExpanded ? undefined : -1} className={`${expandedHeight} w-full rounded-m border border-line bg-surface`} />
+        <VaultFrame frameRef={frameRef} src={frameSrc} tabIndex={frameExpanded ? undefined : -1} className={`${expandedHeight} w-full rounded-m bg-surface`} />
       </div>
       <div className="flex items-center gap-[var(--sys-card-gap,var(--s3))]">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
