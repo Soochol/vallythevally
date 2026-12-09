@@ -5,6 +5,13 @@ import { expect, pollSaved, test, type Scenario } from "./harness";
 test.use({ clockStart: "20261109100000" });
 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
+const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
+async function valueGroup(page: Page, name: string) {
+  const button = VALUE_BUTTON[name]!;
+  const dialog = page.getByRole("dialog", { name: button, exact: true });
+  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
+  return dialog.getByRole("group", { name });
+}
 const overview = (page: Page) => main(page).getByRole("region", { name: "히트맵 요약" });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
@@ -81,7 +88,8 @@ test("칩을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기�
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(chip).toHaveAttribute("aria-current", "true");
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
-  await expect(main(page).getByRole("group", { name: "테마 순서" }).getByRole("button", { name: "내 순서" })).toBeDisabled();
+  await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]zoom=/);

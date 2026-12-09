@@ -10,6 +10,13 @@ test.use({ clockStart: "20261109100000" });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
+const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
+async function valueGroup(page: Page, name: string) {
+  const button = VALUE_BUTTON[name]!;
+  const dialog = page.getByRole("dialog", { name: button, exact: true });
+  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
+  return dialog.getByRole("group", { name });
+}
 const listGroup = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 목록` });
 const row = (page: Page, code: string) => main(page).locator(`.hm-list-row[data-code="${code}"]`);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
@@ -81,7 +88,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   expect(headStyle.borderTopWidth).toBe("2px");
   expect(headStyle.boxShadow).toBe("none");
   expect(headStyle.titleFontSize).toBe("13px");
-  expect(headStyle.titleFontWeight).toBe("700");
+  expect(headStyle.titleFontWeight).toBe("600");
 
   const groupPaddingTop = await listGroup(page, "반도체").evaluate((el) => getComputedStyle(el).paddingTop);
   expect(groupPaddingTop).toBe("0px");
@@ -113,15 +120,16 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
   const orderOf = () => listGroup(page, "반도체").locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
   await expect.poll(orderOf).toEqual(["005930", "000660"]);
 
-  await main(page).getByRole("group", { name: "종목 정렬" }).getByRole("button", { name: "거래대금" }).click();
+  await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "거래대금" }).click();
   await expect(page).toHaveURL(/[?&]sort=traded(&|$)/);
   await expect.poll(orderOf).toEqual(["000660", "005930"]);
 
-  await main(page).getByRole("group", { name: "종목 정렬" }).getByRole("button", { name: "이름" }).click();
+  await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "이름" }).click();
   await expect(page).toHaveURL(/[?&]sort=name(&|$)/);
   await expect.poll(orderOf).toEqual(["005930", "000660"]);
 
-  await main(page).getByRole("group", { name: "종목 정렬" }).getByRole("button", { name: "내 순서" }).click();
+  await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "내 순서" }).click();
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/[?&]sort=custom(&|$)/);
   await expect.poll(orderOf).toEqual(["005930", "000660"]);
 
@@ -284,8 +292,9 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
   await expect(chipsHead.locator(".hm-list-head-meta")).toHaveText("▲2▼0");
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±15%" }).click();
+  await (await valueGroup(page, "색 범위")).getByRole("button", { name: "±15%" }).click();
   await expect(page).toHaveURL(/[?&]range=15(&|$)/);
+  await page.keyboard.press("Escape");
   await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(chipsHead).toHaveAttribute("data-level", "1");
 });
