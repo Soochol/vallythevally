@@ -19,6 +19,8 @@ export interface NoticeOrder {
   readonly quantity: number;
   readonly remainingQuantity: number;
   readonly state: "accepted" | "filled" | "change_requested" | "cancelled" | "amended" | "rejected";
+  readonly fillPrice?: number;
+  readonly fillNo?: string;
 }
 
 export interface NoticeHolding {
@@ -29,23 +31,27 @@ export interface NoticeHolding {
 }
 
 export type AccountNotice =
-  | { readonly type: "order_changed"; readonly order?: NoticeOrder }
+  | { readonly type: "order_changed"; readonly order?: NoticeOrder; readonly filledQuantity?: number }
   | { readonly type: "balance_changed"; readonly holding?: NoticeHolding };
 
 export type NoticeDetail =
-  | { readonly kind: "order"; readonly order: NoticeOrder }
+  | { readonly kind: "order"; readonly order: NoticeOrder; readonly filledQuantity?: number }
   | { readonly kind: "holding"; readonly holding: NoticeHolding };
 
 export function detailOf(notice: AccountNotice | undefined): NoticeDetail | null {
-  if (notice?.type === "order_changed" && notice.order !== undefined) return { kind: "order", order: notice.order };
+  if (notice?.type === "order_changed" && notice.order !== undefined) return { kind: "order", order: notice.order, filledQuantity: notice.filledQuantity };
   if (notice?.type === "balance_changed" && notice.holding !== undefined) return { kind: "holding", holding: notice.holding };
   return null;
 }
 
-export function fillOf(order: NoticeOrder): OrderFillReport | null {
-  const filledQuantity = order.quantity - order.remainingQuantity;
-  if (order.state !== "filled" || filledQuantity <= 0) return null;
-  return { orderNo: order.orderNo, code: order.symbol, side: order.side, price: order.price.kind === "limit" ? order.price.price : 0, filledQuantity, remaining: order.remainingQuantity };
+export function fillOf(order: NoticeOrder, filledNow?: number): { readonly report: OrderFillReport; readonly cumulativeQuantity: number } | null {
+  const cumulativeQuantity = order.quantity - order.remainingQuantity;
+  if (order.state !== "filled" || cumulativeQuantity <= 0) return null;
+  const filledQuantity = filledNow !== undefined && filledNow > 0 ? filledNow : cumulativeQuantity;
+  return {
+    report: { orderNo: order.orderNo, code: order.symbol, side: order.side, price: order.fillPrice ?? 0, filledQuantity, remaining: order.remainingQuantity },
+    cumulativeQuantity,
+  };
 }
 
 export function finishedOrderNo(order: NoticeOrder): string | null {
@@ -130,6 +136,7 @@ export class OrderNotices {
   private readonly heardAt = new Map<string, number>();
   private readonly finishedAt = new Map<string, number>();
   private readonly fills = new Map<string, { readonly report: OrderFillReport; readonly at: number }>();
+  private readonly fillNoAt = new Map<string, number>();
 
   constructor(private readonly client: QueryClient) {}
 
@@ -142,7 +149,7 @@ export class OrderNotices {
       this.patchCache(keys.balance, apply);
       return;
     }
-    this.signalFill(account, detail.order);
+    this.signalFill(account, detail.order, detail.filledQuantity);
     const apply = (data: TradingOpenOrders) => ({ ...data, orders: [...openAfterNotice(data.orders, detail.order)] });
     this.open.add(account, { seq: this.seq, apply });
     const finished = finishedOrderNo(detail.order);
@@ -178,12 +185,20 @@ export class OrderNotices {
     return this.balance.settle(account, startedAfter, await read());
   }
 
-  private signalFill(account: string, order: NoticeOrder): void {
-    const report = fillOf(order);
-    if (report === null) return;
-    this.fills.set(`${account}|${report.orderNo}`, { report, at: Date.now() });
-    observeOrderFill(this.client, account, { orderNo: report.orderNo, quantity: null, cumulativeQuantity: report.filledQuantity });
-    reportOrderFill(report);
+  private signalFill(account: string, order: NoticeOrder, filledNow: number | undefined): void {
+    const fill = fillOf(order, filledNow);
+    if (fill === null || this.heardFillNo(account, order)) return;
+    this.fills.set(`${account}|${order.orderNo}`, { report: fill.report, at: Date.now() });
+    observeOrderFill(this.client, account, { orderNo: order.orderNo, quantity: null, cumulativeQuantity: fill.cumulativeQuantity });
+    reportOrderFill(fill.report);
+  }
+
+  private heardFillNo(account: string, order: NoticeOrder): boolean {
+    if (order.fillNo === undefined) return false;
+    const key = `${account}|${order.orderNo}|${order.fillNo}`;
+    const at = this.fillNoAt.get(key);
+    this.fillNoAt.set(key, Date.now());
+    return at !== undefined && Date.now() - at < PENDING_MEMORY_MS;
   }
 
   private patchCache<T>(queryKey: QueryKey, apply: (data: T) => T): void {

@@ -249,16 +249,23 @@ test("알림으로 끝난 주문은 접수 답이 남긴 임시 표시도 지운
   view.unmount();
 });
 
-test("체결 알림은 조회를 기다리지 않고 소리와 문구를 한 번만 내고, 뒤의 체결 내역 조회도 다시 울리지 않는다", async () => {
+const filled = (orderNo: string, remainingQuantity: number, fill: { readonly fillNo: string; readonly quantity: number; readonly price: number }): AccountNotice => ({
+  type: "order_changed",
+  filledQuantity: fill.quantity,
+  order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state: "filled", fillPrice: fill.price, fillNo: fill.fillNo },
+});
+
+test("체결 알림은 조회를 기다리지 않고 그 체결의 값으로 소리와 문구를 한 번만 내고, 뒤의 체결 내역 조회도 다시 울리지 않는다", async () => {
   const view = await mount();
   const reports: OrderFillReport[] = [];
   const stop = subscribeOrderFills((report) => reports.push(report));
   const asked = heard.executionCalls;
+  const first = filled("0000101", 4, { fillNo: "501", quantity: 6, price: 69_900 });
 
-  act(() => accountUpdate.emit(notice("0000101", "filled", 4)));
+  act(() => accountUpdate.emit(first));
   expect(heard.sounds).toEqual(["filled"]);
-  expect(reports).toEqual([{ orderNo: "0000101", code: "005930", side: "buy", price: 70_000, filledQuantity: 6, remaining: 4 }]);
-  act(() => accountUpdate.emit(notice("0000101", "filled", 4)));
+  expect(reports).toEqual([{ orderNo: "0000101", code: "005930", side: "buy", price: 69_900, filledQuantity: 6, remaining: 4 }]);
+  act(() => accountUpdate.emit(first));
   await advance(1_500);
   expect(heard.executionCalls).toBe(asked);
 
@@ -269,10 +276,20 @@ test("체결 알림은 조회를 기다리지 않고 소리와 문구를 한 번
   expect(heard.sounds).toEqual(["filled"]);
   expect(reports).toHaveLength(1);
 
-  act(() => accountUpdate.emit(notice("0000101", "filled", 0)));
+  act(() => accountUpdate.emit(filled("0000101", 0, { fillNo: "502", quantity: 4, price: 70_000 })));
   expect(heard.sounds).toEqual(["filled", "filled"]);
-  expect(reports.map((report) => report.remaining)).toEqual([4, 0]);
+  expect(reports[1]).toMatchObject({ price: 70_000, filledQuantity: 4, remaining: 0 });
   stop();
+  view.unmount();
+});
+
+test("같은 주문의 같은 체결번호는 잔량이 달리 와도 다시 울리지 않는다", async () => {
+  const view = await mount();
+
+  act(() => accountUpdate.emit(filled("0000102", 4, { fillNo: "601", quantity: 6, price: 70_000 })));
+  act(() => accountUpdate.emit(filled("0000102", 2, { fillNo: "601", quantity: 6, price: 70_000 })));
+
+  expect(heard.sounds).toEqual(["filled"]);
   view.unmount();
 });
 

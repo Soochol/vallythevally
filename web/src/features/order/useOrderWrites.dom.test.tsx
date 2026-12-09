@@ -227,11 +227,11 @@ test("접수 답보다 체결 알림이 먼저 오면 상태 줄은 접수로 �
 
   act(() => view.writes().place(sell));
   await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
-  act(() => noticesOf(view.client).hear(ACCOUNT, { kind: "order", order: { orderNo: "0000501", symbol: CODE, side: "sell", price: { kind: "limit", price: BASE }, quantity: 2, remainingQuantity: 0, state: "filled" } }, { open: ["open"], balance: ["balance"] }));
+  act(() => noticesOf(view.client).hear(ACCOUNT, { kind: "order", order: { orderNo: "0000501", symbol: CODE, side: "sell", price: { kind: "market" }, quantity: 2, remainingQuantity: 0, state: "filled", fillPrice: BASE - 100 } }, { open: ["open"], balance: ["balance"] }));
   gates[0]!.resolve(acceptedSell(idOf(env, 0), "0000501"));
 
   await waitFor(() => expect(view.writes().queued).toBe(0));
-  expect(view.writes().status?.text).toBe("체결 · 매도 2 · 70,000원");
+  expect(view.writes().status?.text).toBe("체결 · 매도 2 · 69,900원");
   expect(placedNumbers()).toEqual([]);
   view.unmount();
   view.client.clear();
