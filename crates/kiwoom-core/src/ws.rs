@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     use crate::error::Category;
     use contract::SymbolCode;
-    use contract::gateway::{AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
+    use contract::gateway::{AccountUpdateFill, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 
     fn none() -> HashSet<String> {
         HashSet::new()
@@ -160,7 +160,38 @@ mod tests {
             quantity: 10,
             remaining_quantity: 7,
             state,
+            fill: None,
         }
+    }
+
+    fn filled_values() -> Value {
+        let mut values = order_values("체결", "+매수", "0000000");
+        values["909"] = json!("0001234");
+        values["910"] = json!("60600");
+        values["911"] = json!("3");
+        values["914"] = json!("+60500");
+        values["915"] = json!("2");
+        values
+    }
+
+    #[test]
+    fn a_fill_notice_carries_this_execution_price_quantity_and_number() {
+        let order = account_frame_of("00", filled_values()).order.unwrap();
+        assert_eq!(order.fill, Some(AccountUpdateFill { fill_no: "0001234".into(), price: 60_500, quantity: 2 }));
+        assert_eq!((order.quantity, order.remaining_quantity), (10, 7));
+    }
+
+    #[test]
+    fn a_fill_notice_without_a_readable_execution_keeps_the_order_and_drops_the_fill() {
+        for (fid, bad) in [("909", ""), ("909", "0000000"), ("909", "A1"), ("914", ""), ("914", "0"), ("915", ""), ("915", "0"), ("915", "x")] {
+            let mut values = filled_values();
+            values[fid] = json!(bad);
+            let order = account_frame_of("00", values).order.unwrap();
+            assert_eq!((order.state, order.fill), (AccountUpdateOrderState::Filled, None), "{fid} {bad}");
+        }
+        let mut accepted = filled_values();
+        accepted["913"] = json!("접수");
+        assert_eq!(account_frame_of("00", accepted).order.unwrap().fill, None);
     }
 
     #[test]

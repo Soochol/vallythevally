@@ -1,5 +1,5 @@
 use broker_core::account::{order_no, small, stock_code, unsigned, won};
-use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
+use contract::gateway::{AccountUpdateFill, AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 use serde_json::Value;
 
 fn text<'a>(values: &'a Value, fid: &str) -> Option<&'a str> {
@@ -32,6 +32,17 @@ fn order_state(status: &str, kind: &str) -> Option<AccountUpdateOrderState> {
     }
 }
 
+fn fill_no(values: &Value) -> Option<&str> {
+    text(values, "909").filter(|number| number.len() <= 20 && number.bytes().all(|byte| byte.is_ascii_digit()) && number.bytes().any(|byte| byte != b'0'))
+}
+
+fn account_fill(values: &Value) -> Option<AccountUpdateFill> {
+    let price = won(text(values, "914")?).ok()?;
+    let quantity = small(count(values, "915")?).ok()?;
+    (price > 0 && quantity > 0).then_some(())?;
+    Some(AccountUpdateFill { fill_no: fill_no(values)?.to_owned(), price, quantity })
+}
+
 pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
     let quantity = small(count(values, "900")?).ok()?;
     let remaining_quantity = small(count(values, "902")?).ok()?;
@@ -45,6 +56,7 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
     };
     let limit = won(text(values, "901")?).ok()?;
     let market = limit == 0 || text(values, "906").is_some_and(|label| label.contains("시장가"));
+    let state = order_state(text(values, "913")?, text(values, "905").unwrap_or_default())?;
     Some(AccountUpdateOrder {
         order_no: order_no(text(values, "9203")?).ok()?,
         original_order_no: original_order_no(values)?,
@@ -53,7 +65,8 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
         price: if market { OrderPrice::Market } else { OrderPrice::Limit { price: limit } },
         quantity,
         remaining_quantity,
-        state: order_state(text(values, "913")?, text(values, "905").unwrap_or_default())?,
+        state,
+        fill: (state == AccountUpdateOrderState::Filled).then(|| account_fill(values)).flatten(),
     })
 }
 

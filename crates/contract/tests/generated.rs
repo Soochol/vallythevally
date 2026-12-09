@@ -121,6 +121,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AccountUpdate>(),
         generated::<AccountUpdateOrderState>(),
         generated::<AccountUpdateOrder>(),
+        generated::<AccountUpdateFill>(),
         generated::<AccountUpdateHolding>(),
         generated::<BrokerSessionState>(),
         generated::<GatewayEvent>(),
