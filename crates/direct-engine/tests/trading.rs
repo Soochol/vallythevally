@@ -168,7 +168,7 @@ fn a_key_without_an_account_number_asks_for_it_after_the_token_and_names_the_acc
     assert!(asked[0].token.is_some());
     let named = rig.reply(asked[0].id, answer(r#"{"acctNo":"5000000100","return_code":0,"return_msg":"정상"}"#));
     let wanted = BrokerAccountNo::parse("5000000100").unwrap();
-    assert_eq!(events(&named), vec![&EngineEvent::KeyAccount { key: key_id(), account: wanted.clone() }]);
+    assert!(events(&named).contains(&&EngineEvent::KeyAccount { key: key_id(), account: wanted.clone() }));
     rig.send(Input::WsOpened { key: key_id() });
     rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
     rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
@@ -549,7 +549,7 @@ fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_tha
     for round in 0..3 {
         let asked = rig.send(Input::Tick);
         let open_id = calls(&asked)[0].id;
-        let garbled = rig.reply(open_id, answer("not json"));
+        let garbled = rig.reply(open_id, answer(r#"{"foo":1}"#));
         assert!(calls(&garbled).is_empty(), "{round}");
         manual.extend(events(&garbled).into_iter().cloned());
         rig.now += broker_core::judge::PROBE_RETRY_MS;
@@ -825,9 +825,11 @@ fn a_single_bad_gateway_page_is_asked_again_after_a_short_pause_and_only_a_secon
     assert!(calls(&first).is_empty() && query_result(&first, 1).is_empty());
     let other = rig.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Fills });
     assert_eq!(calls(&other).len(), 1);
-    rig.now += 499;
+    let retry_at = rig.engine.next_wake_ms().unwrap();
+    assert!((rig.now + 300..=rig.now + 800).contains(&retry_at), "{retry_at}");
+    rig.now = retry_at - 1;
     assert!(calls(&rig.send(Input::Tick)).is_empty());
-    rig.now += 1;
+    rig.now = retry_at;
     let again = rig.send(Input::Tick);
     assert_eq!((calls(&again).len(), calls(&again)[0].api_id.as_str()), (1, "ka10075"));
     let done = rig.reply(calls(&again)[0].id, answer(NO_OPEN));
@@ -835,7 +837,7 @@ fn a_single_bad_gateway_page_is_asked_again_after_a_short_pause_and_only_a_secon
 
     let asked = rig.command(Command::QueryAccount { request: 3, target: target(), query: AccountQuery::OpenOrders });
     rig.reply(calls(&asked)[0].id, page());
-    rig.now += 500;
+    rig.now = rig.engine.next_wake_ms().unwrap();
     let again = rig.send(Input::Tick);
     let failed = rig.reply(calls(&again)[0].id, page());
     assert!(calls(&failed).is_empty());
@@ -990,7 +992,7 @@ fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_p
     let asked = rig.command(fills_on(1, "20261113", "20261113"));
     let held = rig.reply(calls(&asked)[0].id, page);
     assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());
-    rig.now += 500;
+    rig.now = rig.engine.next_wake_ms().unwrap();
     let mut outputs = rig.send(Input::Tick);
     for number in 0..25 {
         let id = calls(&outputs)[0].id;

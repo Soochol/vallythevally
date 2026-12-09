@@ -1,4 +1,5 @@
 mod diagnose;
+mod health;
 mod history;
 mod key;
 mod lifecycle;
@@ -10,13 +11,15 @@ mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use broker_core::health::{Admission, Evidence};
 use broker_core::ledger::OrderBook;
 use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::gateway::{BrokerAccountRef, IdempotencyKey, same_account_digits};
 use contract::secret::SecretText;
-use kiwoom_core::api_id::ApiId;
+use kiwoom_core::api_id::{ApiId, Endpoint};
+use kiwoom_core::classify::{kiwoom_fault_evidence, kiwoom_served, kiwoom_witness};
 use kiwoom_core::error::judge;
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +29,7 @@ use crate::event::{EngineEvent, PoolView, RestOutcome, RestRefusal};
 use crate::input::Input;
 use crate::market::Market;
 
+use self::health::{HealthBoard, mono_at};
 use self::key::{AccountPhase, Entry, KeyPhase, PhaseTarget, SocketPhase, TokenRefresh};
 use self::lifecycle::{KeyStates, Rejection};
 use self::orders::Outbound;
@@ -38,6 +42,14 @@ pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 pub const MAX_READ_PAGES: usize = 20;
 pub const MAX_UNSENT_MEMORY: usize = 1_024;
 pub const ORIGIN_REUSE_MS: i64 = 5_000;
+
+struct RestCall {
+    request: u64,
+    id: KeyId,
+    api_id: String,
+    body: String,
+    continue_key: Option<String>,
+}
 
 enum Pending {
     Rest { request: u64, key: KeyId, api: ApiId },
@@ -73,6 +85,7 @@ pub struct Engine {
     retry_token: bool,
     learn_account: bool,
     states: KeyStates,
+    health: HealthBoard,
     vi_wanted: bool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
@@ -99,6 +112,7 @@ impl Engine {
             retry_token: policy.retry_token,
             learn_account: policy.learn_account,
             states: KeyStates::new(policy.capabilities),
+            health: HealthBoard::new(now_ms),
             vi_wanted: false,
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
@@ -138,12 +152,13 @@ impl Engine {
         let keys = self.keys.values().filter_map(Entry::next_wake_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        keys.chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
+        keys.chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).chain(self.health.next_wake_ms()).min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
         self.book.touch(now_ms);
+        self.health.touch_clock(now_ms);
         match input {
             Input::Command(command) => self.command(now_ms, command, &mut out),
             Input::Http { id, result } => self.http(now_ms, id, result, &mut out),
@@ -154,6 +169,7 @@ impl Engine {
         }
         self.sync_vi(now_ms, &mut out);
         self.show_keys(&mut out);
+        self.show_health(now_ms, &mut out);
         out
     }
 
@@ -184,7 +200,7 @@ impl Engine {
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
             Command::WantSymbols { symbols } => self.want_symbols(now_ms, symbols, out),
             Command::WantVi { wanted } => self.vi_wanted = wanted,
-            Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
+            Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(now_ms, RestCall { request, id: key, api_id, body, continue_key }, out),
             Command::Reconnect => self.reconnect(now_ms, out),
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
             Command::WithdrawOrder { key } => self.withdraw_order(key, out),
@@ -275,15 +291,19 @@ impl Engine {
         }
     }
 
-    fn call_rest(&mut self, request: u64, id: KeyId, api_id: &str, body: String, continue_key: Option<String>, out: &mut Vec<Output>) {
+    fn call_rest(&mut self, now_ms: i64, call: RestCall, out: &mut Vec<Output>) {
+        let RestCall { request, id, api_id, body, continue_key } = call;
         let refuse = |out: &mut Vec<Output>, reason: RestRefusal| out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Refused { reason } }));
-        let Some(api) = ApiId::from_wire(api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
+        let Some(api) = ApiId::from_wire(&api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
         if self.keys.get(&id).is_none_or(|entry| entry.key.broker != Broker::Kiwoom) {
             return refuse(out, RestRefusal::NotConnected);
         }
         let Some(token) = self.authed_token(id) else {
             return refuse(out, RestRefusal::NotConnected);
         };
+        if let Admission::Hold { .. } = self.health.admit_query(id, kiwoom_witness(Endpoint::from(api)), now_ms) {
+            return out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Unreached { timed_out: false } }));
+        }
         let call_id = self.fresh_id();
         out.push(Output::Http(HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(body), continue_key, None)));
         self.pending.insert(call_id, Pending::Rest { request, key: id, api });
@@ -291,12 +311,23 @@ impl Engine {
 
     fn rest_reply(&mut self, now_ms: i64, request: u64, id: KeyId, api: ApiId, result: HttpResult, out: &mut Vec<Output>) {
         let outcome = match result {
-            HttpResult::Failed { timed_out, .. } => RestOutcome::Unreached { timed_out },
+            HttpResult::Failed { timed_out, .. } => {
+                self.health.observe_query(id, Evidence::weak_fault(kiwoom_witness(Endpoint::from(api)), mono_at(now_ms)));
+                RestOutcome::Unreached { timed_out }
+            }
             HttpResult::Answered { status, body, next_key } => {
-                if let Err(failure) = judge(api, status, &body)
-                    && let Some(rejection) = Rejection::kiwoom_call(&failure)
-                {
-                    self.reject(now_ms, id, rejection, out);
+                match judge(api, status, &body) {
+                    Ok(_) => {
+                        self.health.observe_query(id, kiwoom_served(Endpoint::from(api), mono_at(now_ms)));
+                    }
+                    Err(failure) => {
+                        if let Some(evidence) = kiwoom_fault_evidence(&failure, mono_at(now_ms)) {
+                            self.health.observe_query(id, evidence);
+                        }
+                        if let Some(rejection) = Rejection::kiwoom_call(&failure) {
+                            self.reject(now_ms, id, rejection, out);
+                        }
+                    }
                 }
                 RestOutcome::Answered { status, body, next_key }
             }
@@ -305,6 +336,7 @@ impl Engine {
     }
 
     fn tick(&mut self, now_ms: i64, out: &mut Vec<Output>) {
+        self.health.tick(now_ms);
         self.book.expire_unresolved(now_ms);
         let held: HashSet<&IdempotencyKey> = self.book.unresolved_keys().collect();
         self.unmarked.retain(|key| held.contains(key));
