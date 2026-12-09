@@ -629,7 +629,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
 
     await page.goto("/market");
     const flow = await revealCard(page, "누가 사고 파나");
-    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물: 다른 증권사 연결 시");
+    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물: 한투 연결 시");
     await expect(flow.getByTestId("futures-section")).toHaveCount(0);
     await expect(flow.getByRole("alert")).toHaveCount(0);
   });

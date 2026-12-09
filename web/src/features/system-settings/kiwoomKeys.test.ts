@@ -101,7 +101,7 @@ describe("한투", () => {
 
   it("OPSP8996은 한투 키일 때만 다른 프로그램 사용 중이고 단추는 다시 연결이다", () => {
     expect(shortReason(inUse, 0, "kis")).toBe("다른 프로그램이 사용 중");
-    expect(shortReason(inUse, 0, "kiwoom")).toBe("키움에 닿지 못함");
+    expect(shortReason(inUse, 0, "kiwoom")).toBe("증권사에 닿지 못함");
     expect(panelView(inUse, 0, undefined, "kis")).toMatchObject({ stage: "inUseElsewhere", connect: { label: "다시 연결", enabled: true } });
     expect(panelView(inUse, 0, undefined, "kiwoom").stage).toBe("network");
   });
@@ -112,14 +112,14 @@ describe("한투", () => {
   });
   it("받는 증권사 줄은 서버가 말한 증권사와 그 증권사의 연결된 첫 키를 보인다", () => {
     const keys = [key("k1", "주계좌"), kis("kis1", { market: true })];
-    expect(feedLine(source("kiwoom"), keys)).toBe("순위·시장 개요·투자자: 키움 · ‘주계좌’");
-    expect(feedLine(source("kis"), keys)).toBe("순위·시장 개요·투자자: 한투 · ‘한투 1’");
+    expect(feedLine(source("kiwoom"), keys)).toBe("순위·시장 개요·투자자: 증권사 1 · ‘주계좌’");
+    expect(feedLine(source("kis"), keys)).toBe("순위·시장 개요·투자자: 증권사 2 · ‘한투 1’");
     expect(feedLine(source(null), keys)).toBe("순위·시장 개요·투자자: 받을 연결이 없습니다");
     expect(feedLine(null, keys)).toBeNull();
   });
   it("시세 키를 지울 때 다음 시세 키가 다른 증권사면 제약을 붙인다", () => {
     const keys = [key("k1", "주계좌", { market: true }), kis("kis1")];
-    expect(removeText(keys, keys[0]!).detail).toContain("한투는 분봉을 1분봉에서 만들고, 실시간은 40건까지입니다");
+    expect(removeText(keys, keys[0]!).detail).toContain("이 키의 시세는 분봉을 1분봉에서 만들고, 실시간은 40건까지입니다");
   });
 });
 

@@ -355,7 +355,7 @@ export function FlowCard({
           <MarketBasisBadge scope={scope} />
           <Badge>{period}일</Badge>
           {query.data?.context.phase === "preMarket" && <Badge>당일 수급 09:00 개시</Badge>}
-          {futuresUnsupported && <Badge>지수선물: 다른 증권사 연결 시</Badge>}
+          {futuresUnsupported && <Badge>지수선물: 한투 연결 시</Badge>}
         </>
       }
       source={query.data?.context.source}

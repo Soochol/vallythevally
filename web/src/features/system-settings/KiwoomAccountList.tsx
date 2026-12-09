@@ -6,7 +6,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
 import { AddKeyPanel } from "./AddKeyPanel";
-import { neutralBrokerName } from "./brokers";
+import { BROKERS } from "./brokers";
 import { MOCK_KEY_NOTICE } from "./KiwoomKeyForm";
 import { KiwoomKeyRow } from "./KiwoomKeyRow";
 import { brokerKeys, brokersShown, KEY_LIST_REFRESH_MS } from "./kiwoomKeys";
@@ -77,7 +77,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
         return (
           <div key={broker} className="flex flex-col">
             <div className="flex items-baseline gap-2 pb-1">
-              <h3 className="text-m font-semibold">{neutralBrokerName(broker)}</h3>
+              <h3 className="text-m font-semibold">{BROKERS[broker].name}</h3>
               <span className="text-s text-text-2" aria-label={`${keys.length}개 / 상한 ${list.limit}개`}>{keys.length} / {list.limit}</span>
             </div>
             <ul className="flex flex-col">
