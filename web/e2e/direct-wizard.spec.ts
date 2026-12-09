@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { submitVaultPrompt, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
 import { openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
@@ -106,7 +106,7 @@ test("연결한 뒤의 다른 기기에서도 쓰기는 보안 칸에 비밀번�
   const password = "합성-동기화-비밀번호-노을";
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
-  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await submitVaultPrompt(frame, "암호화해 올리기");
   await expect(wizard.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
   await expect(wizard.getByText("키 전용 보안 칸")).toBeHidden();
   expect(gateway.blobRequests.filter((request) => request.method === "PUT")).toHaveLength(1);
