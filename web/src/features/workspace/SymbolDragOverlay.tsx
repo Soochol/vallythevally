@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { WindowKind } from "../../layout/kinds";
 import { windowIdFromTarget } from "../../stores/activeWindow";
 import { symbolDropBadgeText, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
+import { tapeMatrixCellFromTarget } from "../../stores/tapeMatrixDrop";
 
 const CHIP_OFFSET = 14;
 
@@ -16,6 +17,7 @@ export function SymbolDragOverlay() {
       const source = payload.sourceWindow;
       const insideSource = source !== null && windowIdFromTarget(event.target) === source;
       useSymbolDragStore.getState().move({ x: event.clientX, y: event.clientY }, !insideSource);
+      useSymbolDragStore.getState().setCell(insideSource ? null : tapeMatrixCellFromTarget(event.target));
     };
     const onFinish = () => useSymbolDragStore.getState().end();
     window.addEventListener("dragover", onDragOver, true);
@@ -43,6 +45,8 @@ export function SymbolDragOverlay() {
 }
 
 export function SymbolDropOverlay({ kind, payload }: { kind: WindowKind; payload: SymbolDragPayload }) {
+  const cellTargeted = useSymbolDragStore((s) => s.cell !== null && s.cell.windowId === s.target?.windowId);
+  if (cellTargeted) return null;
   return (
     <div className="symbol-drop-overlay" aria-hidden="true">
       <div className="symbol-drop-badge" data-symbol-drop-badge="">

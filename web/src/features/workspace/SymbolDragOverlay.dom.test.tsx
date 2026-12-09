@@ -6,6 +6,7 @@ import { windowId } from "../../layout/kinds";
 import { chartWindow, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { readDraggedSymbol, SYMBOL_DRAG_MIME, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { TAPE_CELL_INDEX_ATTRIBUTE } from "../../stores/tapeMatrixDrop";
 import { DockGroup } from "./DockGroup";
 import { SymbolDragOverlay } from "./SymbolDragOverlay";
 import { WindowFrame } from "./WindowFrame";
@@ -183,4 +184,99 @@ test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그�
   expect(tabOver.defaultPrevented).toBe(false);
   expect(tabGroup.hasAttribute("data-symbol-drop-target")).toBe(false);
   dockView.unmount();
+});
+
+test("칸 대상이 없으면 미니 그리드 창은 지금처럼 전체 덮개로 더하기를 알린다", () => {
+  const grid = windowId("tape-grid");
+  useLayoutStore.setState({
+    layout: { ...structuredClone(DEFAULT_LAYOUT), windows: [{ id: grid, link: null, kind: "tape_matrix", symbols: ["005930", "000660"] }] },
+    lockedWindows: [],
+  });
+  const dragged: SymbolDragPayload = { code: "042660", name: "한화오션", sourceWindow: windowId("watchlist") };
+  const view = render(
+    <>
+      <SymbolDragOverlay />
+      <WindowFrame
+        id={grid}
+        name="호가 미니 그리드"
+        rect={{ x: 0, y: 0, w: 400, h: 300 }}
+        layer={1}
+        panelId="panel-grid"
+        overflow="hidden"
+        header={<span>그리드</span>}
+        bindings={{ activate: () => {}, header: {}, resize: () => () => {} }}
+        maximized={false}
+        active
+      />
+    </>,
+  );
+  const section = view.container.querySelector(`section[data-canvas-window="${grid}"]`)!;
+  const over = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(over, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "" } });
+  act(() => {
+    useSymbolDragStore.getState().start(dragged);
+  });
+  act(() => {
+    section.dispatchEvent(over);
+  });
+  expect(useSymbolDragStore.getState().cell).toBeNull();
+  expect(section.hasAttribute("data-symbol-drop-active")).toBe(true);
+  expect(view.container.querySelector("[data-symbol-drop-badge]")?.textContent).toBe("미니 그리드에 한화오션(042660) 추가");
+});
+
+test("칸 위에 끌면 전체 덮개를 끄고, 놓으면 그 칸의 종목이 바뀐다", () => {
+  const grid = windowId("tape-grid");
+  useLayoutStore.setState({
+    layout: { ...structuredClone(DEFAULT_LAYOUT), windows: [{ id: grid, link: null, kind: "tape_matrix", symbols: ["005930", "000660"] }] },
+    lockedWindows: [],
+  });
+  const dragged: SymbolDragPayload = { code: "042660", name: "한화오션", sourceWindow: windowId("watchlist") };
+  const view = render(
+    <>
+      <SymbolDragOverlay />
+      <WindowFrame
+        id={grid}
+        name="호가 미니 그리드"
+        rect={{ x: 0, y: 0, w: 400, h: 300 }}
+        layer={1}
+        panelId="panel-grid"
+        overflow="hidden"
+        header={<span>그리드</span>}
+        bindings={{ activate: () => {}, header: {}, resize: () => () => {} }}
+        maximized={false}
+        active
+      />
+    </>,
+  );
+  const section = view.container.querySelector(`section[data-canvas-window="${grid}"]`)!;
+  const cell = document.createElement("div");
+  cell.setAttribute(TAPE_CELL_INDEX_ATTRIBUTE, "1");
+  section.appendChild(cell);
+
+  act(() => {
+    useSymbolDragStore.getState().start(dragged);
+  });
+  const over = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(over, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "" } });
+  act(() => {
+    cell.dispatchEvent(over);
+  });
+  expect(useSymbolDragStore.getState().cell).toEqual({ windowId: grid, index: 1 });
+  expect(section.hasAttribute("data-symbol-drop-active")).toBe(false);
+  expect(view.container.querySelector("[data-symbol-drop-badge]")).toBeNull();
+
+  const drop = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { getData: () => JSON.stringify(dragged) } });
+  act(() => {
+    cell.dispatchEvent(drop);
+  });
+  const win = useLayoutStore.getState().layout.windows.find((w) => w.id === grid);
+  expect(win && win.kind === "tape_matrix" ? win.symbols : null).toEqual(["005930", "042660"]);
+
+  const outside = new Event("dragover", { bubbles: true, cancelable: true });
+  act(() => {
+    useSymbolDragStore.getState().start(dragged);
+    section.dispatchEvent(outside);
+  });
+  expect(useSymbolDragStore.getState().cell).toBeNull();
 });

@@ -4,6 +4,7 @@ import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 import { tapeMatrixAddNotice } from "../features/tape-matrix/tapeMatrixConfig";
+import { applyTapeMatrixCellDrop, sameTapeMatrixDropCell, type SymbolNameLookup, type TapeMatrixDropCell } from "./tapeMatrixDrop";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
@@ -24,9 +25,11 @@ interface SymbolDragState {
   outsideSource: boolean;
   point: { readonly x: number; readonly y: number } | null;
   target: SymbolDropTarget | null;
+  cell: TapeMatrixDropCell | null;
   start(payload: SymbolDragPayload): void;
   move(point: { readonly x: number; readonly y: number }, outsideSource: boolean): void;
   setTarget(target: SymbolDropTarget | null): void;
+  setCell(cell: TapeMatrixDropCell | null): void;
   end(): void;
 }
 
@@ -38,16 +41,20 @@ export const useSymbolDragStore = create<SymbolDragState>((set) => ({
   outsideSource: false,
   point: null,
   target: null,
-  start: (payload) => set({ payload, outsideSource: false, point: null, target: null }),
+  cell: null,
+  start: (payload) => set({ payload, outsideSource: false, point: null, target: null, cell: null }),
   move: (point, outsideSource) =>
-    set((s) => (s.payload === null ? s : { point, outsideSource, target: outsideSource ? s.target : null })),
+    set((s) => (s.payload === null ? s : { point, outsideSource, target: outsideSource ? s.target : null, cell: outsideSource ? s.cell : null })),
   setTarget: (target) =>
     set((s) => {
       if (s.target === target) return s;
       if (s.target && target && s.target.windowId === target.windowId && s.target.surface === target.surface) return s;
-      return { target };
+      const keepCell = target !== null && s.cell !== null && s.cell.windowId === target.windowId;
+      return { target, cell: keepCell ? s.cell : null };
     }),
-  end: () => set({ payload: null, outsideSource: false, point: null, target: null }),
+  setCell: (cell) =>
+    set((s) => (s.payload === null || sameTapeMatrixDropCell(s.cell, cell) ? s : { cell })),
+  end: () => set({ payload: null, outsideSource: false, point: null, target: null, cell: null }),
 }));
 
 export function readDraggedSymbol(dataTransfer: DataTransfer | null): SymbolDragPayload | null {
@@ -118,8 +125,15 @@ export function applySymbolDrop(
   kind: WindowKind,
   payload: SymbolDragPayload,
   surface: "panel" | "tab",
+  nameOf?: SymbolNameLookup,
 ): void {
   if (kind === "tape_matrix") {
+    const cell = surface === "panel" ? useSymbolDragStore.getState().cell : null;
+    if (cell !== null && cell.windowId === windowId) {
+      applyTapeMatrixCellDrop(windowId, payload, cell.index, nameOf);
+      useSymbolDragStore.getState().end();
+      return;
+    }
     const result = useLayoutStore.getState().addTapeMatrixSymbol(windowId, payload.code);
     const notice = tapeMatrixAddNotice(result, payload.code, payload.name);
     if (notice) useSelectionStore.getState().showToast(notice);
