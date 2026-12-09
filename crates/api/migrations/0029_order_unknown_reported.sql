@@ -1,0 +1,1 @@
+ALTER TABLE order_intents ADD COLUMN unknown_reported BOOLEAN NOT NULL DEFAULT FALSE;

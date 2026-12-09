@@ -2,6 +2,7 @@ import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOr
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
+import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 
 export interface EngineSyncOrder {
   readonly key: string;
@@ -23,8 +24,20 @@ export const accountRefOfRow = (row: OrderIntentOpen): string => accountRefOfTar
 
 export const takesLedger = (held: OrderLedgerSnapshot | null, next: OrderLedgerSnapshot): boolean => held === null || next.version >= held.version;
 
-export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: string, exceptKey: string | null = null, sinceMs = -Infinity): boolean =>
-  snapshot !== null && snapshot.open.some((row) => row.command.type === "place" && row.atMs >= sinceMs && row.idempotencyKey !== exceptKey && accountRefOfRow(row) === accountRef);
+export type TimedRow = OrderIntentOpen & { readonly dueHereMs?: number };
+
+export const answerDueMs = (row: Pick<TimedRow, "atMs" | "dueHereMs">): number => row.dueHereMs ?? row.atMs + ORDER_ANSWER_LATEST_MS;
+
+export const resultUnknown = (row: Pick<TimedRow, "atMs" | "unknownReported" | "dueHereMs">, nowMs: number): boolean => row.unknownReported || nowMs >= answerDueMs(row);
+
+export const onThisClock = <T extends OrderLedgerSnapshot>(snapshot: T, receivedMs: number): T => ({
+  ...snapshot,
+  open: snapshot.open.map((row) => (Number.isSafeInteger(row.answerLeftMs) ? { ...row, dueHereMs: receivedMs + (row.answerLeftMs as number) } : row)),
+});
+
+export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: string, nowMs: number, exceptKey: string | null = null, engineHolds: (key: string) => boolean = () => false): boolean =>
+  snapshot !== null &&
+  snapshot.open.some((row) => row.command.type === "place" && row.atMs >= nowMs - ORDER_WINDOW_MS && (resultUnknown(row, nowMs) || engineHolds(row.idempotencyKey)) && row.idempotencyKey !== exceptKey && accountRefOfRow(row) === accountRef);
 
 export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boolean => snapshot !== null && snapshot.open.some((row) => row.idempotencyKey === key);
 
@@ -58,10 +71,6 @@ export class OrderLedgerCache {
 
   behind(heardVersion: number): boolean {
     return this.held === null || heardVersion > this.held.version;
-  }
-
-  holds(accountRef: string, exceptKey: string | null = null): boolean {
-    return holdsOrders(this.held, accountRef, exceptKey);
   }
 
   isOpen(key: string): boolean {

@@ -45,10 +45,8 @@ export class OrderReporter {
     if (!this.flying.has(key)) this.send(key);
   }
 
-  settling(accountRef: string): Promise<void> | null {
-    for (const [key, report] of this.waiting) if (report.accountRef === accountRef && !this.flying.has(key)) this.send(key);
-    const runs = [...this.flying.values()].filter((flight) => flight.report.accountRef === accountRef).map((flight) => flight.run);
-    return runs.length === 0 ? null : Promise.all(runs).then(() => undefined);
+  flush(accountRef: string): void {
+    for (const [key, report] of this.waiting) if (report.accountRef === accountRef && !this.flying.has(key)) void this.send(key);
   }
 
   settles(key: string): boolean {

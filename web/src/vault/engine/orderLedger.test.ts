@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
+import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
+import { ENGINE_ANSWER_LATEST_MS } from "./orderBudget";
 import { engineSyncOf, holdsOrders, OrderLedgerCache, takesLedger } from "./orderLedger";
 
 const target = (brokerAccount: string) => ({ broker: "kiwoom", brokerAccount }) as const;
 const place = (account = "5000000100"): OrderCommand => ({ type: "place", target: target(account), symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 });
 const cancel = (account = "5000000100"): OrderCommand => ({ type: "cancel", target: target(account), symbol: "005930", originalOrderNo: "0000123" });
-const row = (key: string, command: OrderCommand = place(), origin: OrderIntentOpen["origin"] = "web"): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 10, sendStarted: true });
+const row = (key: string, command: OrderCommand = place(), origin: OrderIntentOpen["origin"] = "web"): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 10, sendStarted: true, unknownReported: true });
 const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open, claimed: [] });
 
 describe("ledger cache", () => {
@@ -47,15 +49,15 @@ describe("ledger cache", () => {
     cache.apply(snap(7, row("fresh")));
     cache.apply(readStarted);
     expect(cache.isOpen("fresh")).toBe(true);
-    expect(cache.holds("kiwoom:5000000100")).toBe(true);
+    expect(holdsOrders(cache.snapshot, "kiwoom:5000000100", 10)).toBe(true);
   });
 
   test("a closed row leaves only through a newer snapshot (F26)", () => {
     const cache = new OrderLedgerCache();
     cache.apply(snap(2, row("a")));
-    expect(cache.holds("kiwoom:5000000100")).toBe(true);
+    expect(holdsOrders(cache.snapshot, "kiwoom:5000000100", 10)).toBe(true);
     cache.apply(snap(3));
-    expect(cache.holds("kiwoom:5000000100")).toBe(false);
+    expect(holdsOrders(cache.snapshot, "kiwoom:5000000100", 10)).toBe(false);
   });
 
   test("listeners hear only snapshots the cache took", () => {
@@ -83,11 +85,23 @@ describe("ledger cache", () => {
 describe("fence", () => {
   test("only open places of the same account hold new orders", () => {
     const ledger = snap(3, row("a"), row("b", cancel("5000000200")), row("c", place("5000000300"), "app"));
-    expect(holdsOrders(ledger, "kiwoom:5000000100")).toBe(true);
-    expect(holdsOrders(ledger, "kiwoom:5000000100", "a")).toBe(false);
-    expect(holdsOrders(ledger, "kiwoom:5000000200")).toBe(false);
-    expect(holdsOrders(ledger, "kiwoom:5000000300")).toBe(true);
-    expect(holdsOrders(null, "kiwoom:5000000100")).toBe(false);
+    expect(holdsOrders(ledger, "kiwoom:5000000100", 10)).toBe(true);
+    expect(holdsOrders(ledger, "kiwoom:5000000100", 10, "a")).toBe(false);
+    expect(holdsOrders(ledger, "kiwoom:5000000200", 10)).toBe(false);
+    expect(holdsOrders(ledger, "kiwoom:5000000300", 10)).toBe(true);
+    expect(holdsOrders(null, "kiwoom:5000000100", 10)).toBe(false);
+  });
+
+  test("an order still on its way holds nothing until the engine calls it unknown or its answer is overdue", () => {
+    const flying = snap(1, { ...row("a"), unknownReported: false });
+    const due = 10 + ORDER_ANSWER_LATEST_MS;
+    expect(holdsOrders(flying, "kiwoom:5000000100", due - 1)).toBe(false);
+    expect(holdsOrders(flying, "kiwoom:5000000100", due)).toBe(true);
+    expect(holdsOrders(flying, "kiwoom:5000000100", due - 1, null, (key) => key === "a")).toBe(true);
+  });
+
+  test("the server's deadline is the latest the engine can still answer", () => {
+    expect(ORDER_ANSWER_LATEST_MS).toBe(ENGINE_ANSWER_LATEST_MS);
   });
 });
 

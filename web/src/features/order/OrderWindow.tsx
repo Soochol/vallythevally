@@ -350,6 +350,7 @@ function OrderBody({
         ) : (
           <EmptyState kind="waiting" title="호가를 기다리는 중입니다" />
         )}
+        <UnresolvedOrders accountRef={accountRef} />
       </div>
       <OrderFooter
         ask={totals.ask}
@@ -363,7 +364,6 @@ function OrderBody({
         actions={totalsActions}
         drag={drag}
       />
-      <UnresolvedOrders accountRef={accountRef} />
       <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
       <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}

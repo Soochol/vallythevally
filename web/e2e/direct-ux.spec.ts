@@ -299,12 +299,12 @@ test("설정 탭은 계좌마다 한 줄이고, 계좌번호 보이기는 새로
 
   await headMenu(page).click();
   await page.getByRole("menuitem", { name: "계좌번호 보이기" }).click();
-  await expect(account).toHaveText("50123456");
+  await expect(account).toHaveText("5012-3456");
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openKeySettings(page);
-  await expect(account).toHaveText("50123456");
+  await expect(account).toHaveText("5012-3456");
   await rowMenu(page, KEY_ONE.label).click();
   await page.getByRole("menuitem", { name: "계좌번호 가리기" }).click();
   await expect(account).toHaveText("****-**56");

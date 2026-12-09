@@ -49,7 +49,7 @@ export function UnresolvedOrders({ accountRef }: { readonly accountRef: string |
   }, [settledSignature, client]);
   if (accountRef === null || lines.length === 0) return null;
   return (
-    <ul className="flex flex-col" aria-label="결과를 확인하는 주문" data-testid="unresolved-orders">
+    <ul className="od-unresolved" aria-label="결과를 확인하는 주문" data-testid="unresolved-orders">
       {lines.map((line) => (
         <UnresolvedOrderRow
           key={line.key}
