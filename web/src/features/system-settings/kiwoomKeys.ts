@@ -6,7 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { ConnectionTone } from "../status/connectionView";
 import type { KiwoomKeyAdd } from "../../api/generated/KiwoomKeyAdd";
 import type { KisAccountInput } from "../../api/generated/KisAccountInput";
-import { BROKERS, brokerOrder, takesAccountNumber } from "./brokers";
+import { BROKERS, brokerOrder, neutralBrokerName, takesAccountNumber, UNREACHABLE_TEXT } from "./brokers";
 import { formatRemaining, inUseElsewhere } from "./kiwoomPanel";
 import { linkDotTone } from "./linkDot";
 import { REMOVE_ORDERS_NOTE } from "./orderUse";
@@ -35,7 +35,7 @@ export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker 
     case "authUncertain":
       return waiting("인증 확인 대기", link, now);
     case "network":
-      return waiting(`${BROKERS[broker].shortName}에 닿지 못함`, link, now);
+      return waiting(UNREACHABLE_TEXT, link, now);
     case "upstreamNotAnswering":
       return waiting("응답 없음", link, now);
     case "tokenFileUnusable":
@@ -217,7 +217,7 @@ export function feedLine(source: MarketSourceStatus | null, keys: readonly Kiwoo
   const feed = source.feedBroker?.broker;
   if (feed === undefined) return "순위·시장 개요·투자자: 받을 연결이 없습니다";
   const alias = keys.find((key) => key.broker === feed && key.link.state === "connected")?.alias;
-  return `순위·시장 개요·투자자: ${BROKERS[feed].shortName}${alias ? ` · ‘${alias}’` : ""}`;
+  return `순위·시장 개요·투자자: ${neutralBrokerName(feed)}${alias ? ` · ‘${alias}’` : ""}`;
 }
 
 export type KeyFieldName = "alias" | "appKey" | "appSecret" | "accountNo";

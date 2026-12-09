@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 
-use broker_core::judge::resolved_outcome;
+use broker_core::judge::{PROBE_RETRY_MS, resolved_outcome};
 use broker_core::ledger::{OrderState, Phase, Unresolved};
-use broker_core::reconcile::{FailureDecision, day_changed, record_probe_failure, should_hold_unknown};
+use broker_core::reconcile::{day_changed, record_probe_failure, should_hold_unknown};
 use contract::Broker;
 use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
-use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderNo};
+use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderCommand, OrderNo};
 use kis_core::account::kis_account_parts;
 use kiwoom_core::account::KIWOOM_OPEN_ORDERS_BODY;
 use kiwoom_core::api_id::TradingApiId;
@@ -16,7 +16,17 @@ use crate::event::EngineEvent;
 
 use super::reads::{Purpose, Read};
 use super::view::unknown_outcome;
-use super::Engine;
+use super::{Engine, Pending};
+
+fn look_alike(one: &OrderCommand, other: &OrderCommand) -> bool {
+    match (one, other) {
+        (
+            OrderCommand::Place { target, symbol, side, quantity, .. },
+            OrderCommand::Place { target: other_target, symbol: other_symbol, side: other_side, quantity: other_quantity, .. },
+        ) => target == other_target && symbol == other_symbol && side == other_side && quantity == other_quantity,
+        _ => false,
+    }
+}
 
 impl Engine {
     pub(super) fn start_probe(&mut self, now_ms: i64, entry: Unresolved<()>, out: &mut Vec<Output>) {
@@ -41,9 +51,29 @@ impl Engine {
 
     pub(super) fn postpone_probe(&mut self, now_ms: i64, key: &IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
         let Some(held) = self.book.unresolved_mut(key) else { return };
-        if record_probe_failure(held, code, now_ms) == FailureDecision::Manual {
-            self.hand_to_user(key, out);
+        let decision = record_probe_failure(held, code, now_ms);
+        self.after_probe_failure(now_ms, key, code, decision, out);
+    }
+
+    pub(super) fn wait_for_look_alike(&mut self, now_ms: i64, key: &IdempotencyKey) -> bool {
+        let Some(command) = self.book.unresolved_mut(key).map(|held| held.command.clone()) else { return false };
+        if !self.look_alike_on_its_way(&command) {
+            return false;
         }
+        if let Some(held) = self.book.unresolved_mut(key) {
+            held.due_ms = now_ms.saturating_add(PROBE_RETRY_MS);
+        }
+        true
+    }
+
+    fn look_alike_on_its_way(&self, command: &OrderCommand) -> bool {
+        let sent = self.pending.values().filter_map(|pending| match pending {
+            Pending::Order(sent) => Some(sent),
+            _ => None,
+        });
+        sent.chain(self.queued.iter().map(|(_, sent)| sent))
+            .filter_map(|sent| self.book.record(&sent.idempotency))
+            .any(|record| look_alike(&record.command, command))
     }
 
     pub(super) fn hand_to_user(&mut self, key: &IdempotencyKey, out: &mut Vec<Output>) {

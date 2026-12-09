@@ -9,7 +9,7 @@
 }
 .scn-head {
   box-sizing: border-box;
-  height: max(var(--win-head-h), calc(var(--ctl-s) + var(--size-6)));
+  height: var(--win-head-h);
   flex: none;
   display: flex;
   align-items: center;

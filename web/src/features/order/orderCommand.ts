@@ -103,7 +103,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const confirmContext = (ctx: OrderCommandContext, route: string | null) => ({
     name: ctx.symbolInfo?.name ?? ctx.code,
     code: ctx.code,
-    account: accountNumberText(ctx.currentAccount?.broker ?? "kiwoom", ctx.currentAccount?.tail ?? null),
+    account: accountNumberText(ctx.currentAccount?.brokerTag ?? null, ctx.currentAccount?.tail ?? null),
     route,
     mock: ctx.mock,
   });

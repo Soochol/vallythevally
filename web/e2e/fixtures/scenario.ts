@@ -264,6 +264,7 @@ export class Scenario {
   readonly requests: Request[] = [];
   readonly publicMode = new PublicMode(this.documents, () => this.now);
   kiwoomCatalog: KiwoomCatalog = EMPTY_KIWOOM_CATALOG;
+  bootDelayMs = 0;
   private handlers: Array<{ match: Matcher; handler: Handler }> = [];
   private failures: string[] = [];
   private contexts = new Set<BrowserContext>();
@@ -303,7 +304,11 @@ export class Scenario {
     });
   }
   async fulfill(route: Route): Promise<void> {
-    const reply = await this.respond(route.request());
+    const request = route.request();
+    if (this.bootDelayMs > 0 && request.method() === "GET" && new URL(request.url()).pathname === "/api/ui-state") {
+      await new Promise(resolve => setTimeout(resolve, this.bootDelayMs));
+    }
+    const reply = await this.respond(request);
     if (reply.status === 204) { await route.fulfill({ status: 204 }); return; }
     if (reply.body instanceof Uint8Array) {
       await route.fulfill({

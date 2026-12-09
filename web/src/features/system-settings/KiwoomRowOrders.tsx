@@ -74,7 +74,7 @@ export function KiwoomRowOrders({ entry, order, mock }: { entry: KiwoomKey; orde
             </>
           ) : (
             <>
-              <p className="text-m text-text-2">키움이 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
+              <p className="text-m text-text-2">증권사가 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
               <label className="sys-confirm-row text-m flex items-center gap-2">
                 <input type="checkbox" className="size-4 accent-accent" checked={accountConfirmed} onChange={(e) => setAccountConfirmed(e.target.checked)} />
                 이 계좌가 맞습니다

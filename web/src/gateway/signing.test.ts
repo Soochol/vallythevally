@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { DeviceSigner } from "../feed/ticket";
 import type { AccumulateRule } from "../api/generated/contract/AccumulateRule";
-import { accumulateRuleSigningInput, deviceKeyFingerprint, orderSigningInput, resolutionSigningInput, signAccumulateRule, signOrder, signResolution, switchSigningInput, validIdempotencyKey } from "./signing";
+import { accumulateRuleSigningInput, deviceKeyFingerprint, orderSigningInput, resolutionSigningInput, signAccumulateRule, signOrder, signResolution, validIdempotencyKey } from "./signing";
 
 const KIWOOM: BrokerAccountRef = { broker: "kiwoom", brokerAccount: "1234567890" };
 const KEY = "cmd-0000000000000001";
@@ -36,8 +36,6 @@ describe("주문 서명 입력", () => {
     expect(orderSigningInput({ type: "cancel", target: { broker: "kis", brokerAccount: "50012345-01" }, symbol: "005930", originalOrderNo: "0000123" }, "aaaaaaaaaaaaaaaa", 1)).toBe(
       "tikk-order-v1\naaaaaaaaaaaaaaaa\n1\nkis\n50012345-01\ncancel\n005930\n0000123\nall",
     );
-    expect(switchSigningInput(true, 5)).toBe("tikk-order-switch-v1\non\n5");
-    expect(switchSigningInput(false, 10)).toBe("tikk-order-switch-v1\noff\n10");
   });
 
   test("서명된 주문은 기기 공개키로 검증되고 멱등 키 형식을 지킨다", async () => {

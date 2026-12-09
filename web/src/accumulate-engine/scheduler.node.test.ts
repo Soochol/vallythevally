@@ -115,10 +115,8 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
       isKeyOwned: () => false,
       isKeyOwnershipPending: () => false,
       isKeyAccountPending: () => false,
-      isOrderSwitchReady: () => true,
       loadState: async () => null,
       saveState: async () => undefined,
-      orderSwitchOn: () => false,
       query: async () => ({ status: "err", error: { code: "not_connected", manualActionRequired: false } }),
       placeOrder: async (order) => ({ key: order.idempotencyKey, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } }),
       broadcast: () => undefined,
@@ -310,10 +308,8 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
       isKeyOwned: () => false,
       isKeyOwnershipPending: () => false,
       isKeyAccountPending: () => false,
-      isOrderSwitchReady: () => true,
       loadState: async () => null,
       saveState: async () => undefined,
-      orderSwitchOn: () => false,
       query: async () => ({ status: "err", error: { code: "not_connected", manualActionRequired: false } }),
       placeOrder: async (order) => ({ key: order.idempotencyKey, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } }),
       broadcast: (event) => snapshots.push(event),
@@ -333,8 +329,8 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     hook.dispose?.();
   });
 
-  test("F3: 주문 스위치 적재와 키 선점이 끝나기 전에는 건너뜀을 기록하지 않고 완료 뒤 실행한다", async () => {
-    const rig = makeConnectedRig({ owned: false, ownershipPending: true, orderSwitchReady: false, switchOn: false });
+  test("F3: 키 선점이 끝나기 전에는 건너뜀을 기록하지 않고 완료 뒤 실행한다", async () => {
+    const rig = makeConnectedRig({ owned: false, ownershipPending: true });
     rig.bridge.start();
     rig.scheduler.onReady();
     rig.emitState("ready");
@@ -342,11 +338,6 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     await flush();
     expect(rig.recordedServerRuns).toHaveLength(0);
     expect(rig.placedOrders).toHaveLength(0);
-
-    rig.setSwitch(true);
-    rig.scheduler.onOrderEvent({ type: "order_switch", enabled: true });
-    await flush();
-    expect(rig.recordedServerRuns).toHaveLength(0);
 
     rig.setOwned(true);
     await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));

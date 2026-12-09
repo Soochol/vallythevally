@@ -9,9 +9,10 @@
 | 면 4단 | `--bg` `--surface` `--raised` `--overlay` | 바탕 · 창 · 올린 면(버튼·고른 조각) · 뜨는 면. `--chart-bg`는 창 면과 같다. |
 | 선 3단 | `--line-subtle` `--line` `--line-strong` | 표 묶음 경계 · 입력과 뜨는 면 가장자리 · 활성 창과 고른 고리. 경계는 면이 먼저다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | 제목·값 · 본문·보조 값 · 이름표·단위. 강조는 `--accent`(잉크). |
+| 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
 | 간격 | `--s0`~`--s6` | 2 · 4 · 8 · 12 · 16 · 24 · 32px |
-| 조작부 높이 | `--ctl-s` `--ctl-m` `--ctl-l` | 24 · 28 · 36px, 터치 `--touch-min` 44px. 밀도는 목록 줄 높이를 바꾸고 조작부 높이는 바꾸지 않는다. |
+| 조작부 높이 | `--ctl-s` `--ctl-m` `--ctl-l` | 24 · 28 · 36px, 터치 `--touch-min` 44px. 밀도는 목록 줄 높이를 바꾸고 조작부 높이는 바꾸지 않는다. 메뉴 줄 `--menu-row`는 조작 밀도를 따르며 처음 값(촘촘)에서 28px다. |
 | 글자 크기 7단 | `--fs-xs` `s` `b` `m` `l` `h` `xl` | 11 이름표 · 12 보조 · 13 본문 · 14 강조 값 · 17 제목 · 20 큰 값 · 28 쪽 대표 값. 목록 줄은 `--fs-row` 계열. |
 | 굵기 | 400 · 500 · 600 | 본문 · 값 · 제목과 고른 것과 현재가 |
 | 반경 | `--r-s` `--r-m` `--r-l` | 4 조작부 · 6 뜨는 면 · 8 창. 알약(`--r-round`)은 칩·스위치만. |
@@ -22,6 +23,7 @@
 ## 하지 말 것
 
 - 색을 `#`·`rgb()`·색 이름으로 직접 쓰지 않는다.
+- 비활성을 `opacity`로 나타내지 않는다.
 - 숫자라는 이유로 색을 칠하지 않는다. 등락 방향이 없는 값은 글자색 3단이다.
 - 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다.
 - `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
@@ -44,9 +46,10 @@
 
 | 시험 | 지키는 것 |
 | --- | --- |
-| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)와 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준은 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다 |
+| `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
 | `src/styles/selRing.test.ts` | 고른 표시는 토큰으로만 |
+| `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
 | `e2e/design-audit.spec.ts` | 테두리 변·조작부 높이 가짓수·등락색 글자·600 굵기의 상한 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

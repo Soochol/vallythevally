@@ -25,7 +25,7 @@ test("순위가 비어 있으면 바닥에 범위와 끝 문구 없이 받은 �
   const foot = window.getByTestId("ranking-foot");
   await expect(foot).not.toContainText("위까지");
   await expect(foot).toContainText("받은 순위가 없습니다");
-  await expect(foot.locator(".rk-source")).toHaveAttribute("title", /키움/);
+  await expect(foot.locator(".rk-source")).toHaveAttribute("title", "통합");
   await expect(window.getByTestId("ranking-end")).toHaveCount(0);
 });
 

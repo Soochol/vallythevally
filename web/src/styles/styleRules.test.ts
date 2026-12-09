@@ -324,7 +324,7 @@ describe("밀도 표 정합", () => {
     expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowRatio, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --win-colhead-h: 11px > 12px * 0.8");
 
     const brokenMediaWindowMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --win-colhead-h: 20px; } }`;
-    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowMono, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) compact→normal --win-colhead-h: 24px > 20px");
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowMono, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) compact→normal --win-colhead-h: 22px > 20px");
 
     const htmlUnquotedScale = `${tokensText}\nhtml[data-density=micro] { --row-h: 22px; }`;
     expect(findDensityScaleViolations(TOKENS_PATH, htmlUnquotedScale, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --row-h: 22 !== 20px");
@@ -397,9 +397,9 @@ describe("밀도 표 정합", () => {
   it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     expect(findWindowDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
-    const brokenCompact = tokensText.replace("[data-density=\"compact\"] { --win-colhead-h: 24px;", "[data-density=\"compact\"] { --win-colhead-h: 26px;");
-    expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 24 !== compact 26px");
-    const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 22px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
+    const brokenCompact = tokensText.replace("[data-density=\"compact\"] { --win-colhead-h: 22px;", "[data-density=\"compact\"] { --win-colhead-h: 26px;");
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 22 !== compact 26px");
+    const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 21px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
     expect(findWindowDensityViolations(TOKENS_PATH, brokenMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro→ultra --win-colhead-h: 20px >= 20px");
     expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s3\)[^}]*--win-pad-xs:\s*var\(--s2\)[^}]*--win-gap:\s*var\(--s1\)[^}]*--win-chip-h:\s*16px/);
   });

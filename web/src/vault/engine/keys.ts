@@ -15,6 +15,7 @@ export interface EngineWorkerKey {
 }
 
 export interface AppOnlyAccountListing {
+  readonly id: string;
   readonly broker: VaultBroker;
   readonly brokerAccount: string | null;
   readonly alias: string;
@@ -41,13 +42,15 @@ export async function engineKeySet(source: EngineKeySource, kisEnabled = false):
   const [keys, disabled] = await Promise.all([source.keys(), source.engineDisabledKeys()]);
   const off = new Set(disabled);
   const direct = keys.filter((key) => connectsDirect(key, kisEnabled));
-  const prints = await Promise.all(direct.map(async (key) => toBase64url(await keyFingerprint(key))));
-  const appOnlyAccounts: AppOnlyAccountListing[] = [];
-  for (const key of keys) {
-    if (!isBroker(key.broker) || BROKER_PROFILE[key.broker].placement.web !== "app_only") continue;
-    if (connectsDirect(key, kisEnabled)) continue;
-    appOnlyAccounts.push({ broker: key.broker, brokerAccount: key.accountNo && isBrokerAccount(key.accountNo) ? key.accountNo : null, alias: key.label });
-  }
+  const stored = keys.filter((key) => isBroker(key.broker) && BROKER_PROFILE[key.broker].placement.web === "app_only" && !connectsDirect(key, kisEnabled));
+  const printsOf = (list: readonly StoredKey[]) => Promise.all(list.map(async (key) => toBase64url(await keyFingerprint(key))));
+  const [prints, storedPrints] = await Promise.all([printsOf(direct), printsOf(stored)]);
+  const appOnlyAccounts = stored.map((key, index): AppOnlyAccountListing => ({
+    id: storedPrints[index]!,
+    broker: key.broker,
+    brokerAccount: key.accountNo && isBrokerAccount(key.accountNo) ? key.accountNo : null,
+    alias: key.label,
+  }));
   return {
     workerKeys: direct.map((key, index) => ({
       id: prints[index]!,

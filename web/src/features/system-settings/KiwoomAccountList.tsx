@@ -10,6 +10,7 @@ import { BROKERS } from "./brokers";
 import { MOCK_KEY_NOTICE } from "./KiwoomKeyForm";
 import { KiwoomKeyRow } from "./KiwoomKeyRow";
 import { brokerKeys, brokersShown, KEY_LIST_REFRESH_MS } from "./kiwoomKeys";
+import { targetText } from "./targetText";
 import { useCommand } from "./useCommand";
 import { useWaitingClock } from "./useWaitingClock";
 
@@ -64,7 +65,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
 
   return (
     <section aria-label="계좌 목록" className="sys-card rounded-m border border-line bg-surface">
-      <p className="text-s text-text-2">접속 대상: {target ? `${target.kind === "kiwoom" ? (mock ? "키움 모의투자" : "키움 REST") : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
+      <p className="text-s text-text-2">접속 대상: {targetText(target, mock)}</p>
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {list.ipHalt !== null && <IpHaltNotice list={list} onOpenIpHelp={onOpenIpHelp} />}
       <div className="flex flex-col gap-0.5">

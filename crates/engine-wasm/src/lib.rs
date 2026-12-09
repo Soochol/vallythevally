@@ -53,14 +53,6 @@ mod tests {
     }
 
     #[test]
-    fn an_order_switch_command_round_trips_through_json() {
-        let mut engine = Engine::new(0);
-        assert!(step_json(&mut engine, 5, r#"{"type":"command","value":{"type":"set_order_switch"}}"#).contains("error"));
-        let reply = step_json(&mut engine, 5, r#"{"type":"command","value":{"type":"set_order_switch","enabled":true,"signedAtMs":5}}"#);
-        assert!(reply.contains(r#""type":"order_switch""#) && reply.contains(r#""enabled":true"#), "{reply}");
-    }
-
-    #[test]
     fn host_capabilities_enable_kis_keys_and_emit_broker_and_headers_in_http_calls() {
         let mut handle = EngineHandle::with_capabilities(0.0, 5000.0, false);
         let id = "A".repeat(43);

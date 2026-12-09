@@ -209,7 +209,7 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(stocks.locator(".mk-stock-row")).toHaveCount(10);
     await stocks.getByRole("button", { name: `더 보기 (${ROWS_OF_A_LONG_RANKING - 10})` }).click();
     await expect(stocks.locator(".mk-stock-row")).toHaveCount(ROWS_OF_A_LONG_RANKING);
-    await expect(stocks.getByRole("button", { name: /^더 보기/ })).toHaveCount(0);
+    await expect(stocks.getByRole("button", { name: /^더 보기 \(/ })).toHaveCount(0);
     await stocks.getByRole("button", { name: "접기", exact: true }).click();
     await expect(stocks.locator(".mk-stock-row")).toHaveCount(10);
     await expect(stocks.getByRole("button", { name: `더 보기 (${ROWS_OF_A_LONG_RANKING - 10})` })).toBeVisible();

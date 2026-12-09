@@ -44,3 +44,11 @@ test("막히지 않았으면 띠가 없다", () => {
   mount({ blocked: false });
   expect(screen.queryByTestId("order-status")).toBeNull();
 });
+
+test("한도로 다시 받는 동안은 갱신 중만 알리고 다시 시도 단추와 증권사 이름·점검 표현이 없다", () => {
+  renderWithProviders(<OrderStatusBar status={null} queued={0} blocked={false} dataProblem={{ kind: "refreshing", label: "잔고 갱신 중", staleSince: null, ordersStale: false, retry: noop }} onUndo={noop} onReconcile={noop} onDismiss={noop} />);
+  const text = screen.getByTestId("order-status").textContent ?? "";
+  expect(text).toBe("잔고 갱신 중");
+  expect(text).not.toMatch(UNRESOLVED_FORBIDDEN_WORDS);
+  expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+});

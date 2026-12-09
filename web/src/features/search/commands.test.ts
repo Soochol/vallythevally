@@ -66,9 +66,9 @@ test("계좌 원천이 없으면 계좌 모아보기 더하기 명령이 없고 
 test("F56 앱 전용 계좌만 있는 사용자는 게이트웨이를 다시 묻기 전에도 계좌 모아보기 더하기 명령이 있다", () => {
   useAccountSourceStore.setState({ gatewayAccounts: 0, checkedAt: Date.now() });
   useKeyPresenceStore.getState().setEngine("ready");
-  useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "번호 없음" }]);
+  useKeyPresenceStore.getState().receiveKeys([], [{ id: "K".repeat(43), broker: "kis", brokerAccount: null, alias: "번호 없음" }]);
   expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(false);
-  useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: "12345678-01", alias: "앱 전용" }]);
+  useKeyPresenceStore.getState().receiveKeys([], [{ id: "K".repeat(43), broker: "kis", brokerAccount: "12345678-01", alias: "앱 전용" }]);
   expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(true);
   useKeyPresenceStore.getState().setEngine("off");
 });

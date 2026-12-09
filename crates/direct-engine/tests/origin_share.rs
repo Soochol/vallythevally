@@ -115,7 +115,6 @@ impl Rig {
     fn live() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000, http_calls: Vec::new() };
         rig.connect();
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
         rig.http_calls.clear();
         rig
     }
@@ -125,7 +124,6 @@ impl Rig {
         rig.command(Command::SetHostCapabilities { kis: true });
         let issued = rig.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kis, label: "키".to_owned(), app_key: SecretText::new("APPKEY-2".to_owned()), app_secret: SecretText::new("APPSECRET-2".to_owned()), hts_id: None, account_no: Some(target(Broker::Kis).broker_account) } });
         rig.reply(calls(&issued)[0].id, answer(KIS_TOKEN));
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
         rig.http_calls.clear();
         rig
     }

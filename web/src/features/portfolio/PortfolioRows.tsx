@@ -34,7 +34,7 @@ export const AccountLine = memo(function AccountLine({ view, connection }: { vie
     <li className="pf-account" data-testid="portfolio-account" data-ref={view.ref} data-dim={dim ? "" : undefined} data-guide={guide ? "" : undefined}>
       <span className="pf-name">
         <b>{view.alias}</b>
-        <span className="pf-tag">{accountNumberText(view.broker, view.tail)}</span>
+        <span className="pf-tag">{accountNumberText(view.brokerTag, view.tail)}</span>
       </span>
       {guide ? (
         <span className="pf-note" data-testid="portfolio-app-only">{APP_ONLY_TEXT}</span>
