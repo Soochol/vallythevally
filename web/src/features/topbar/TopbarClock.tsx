@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatKstClock, formatKstClockSeconds } from "../../chart/time";
+import { formatKstClockSeconds } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
 import { useMarketDayState } from "../status/marketClosed";
@@ -15,14 +15,26 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
   const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(origin) / 1000));
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
     const syncAndSchedule = () => {
       const nowMs = serverNow(origin);
       setNowSec(Math.floor(nowMs / 1000));
       timer = setTimeout(syncAndSchedule, nextSecondDelayMs(nowMs));
     };
-    syncAndSchedule();
-    return () => clearTimeout(timer);
+    const followVisibility = () => {
+      stop();
+      if (document.visibilityState !== "hidden") syncAndSchedule();
+    };
+    followVisibility();
+    document.addEventListener("visibilitychange", followVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", followVisibility);
+      stop();
+    };
   }, [origin]);
 
   const { closedToday, session, sessionLabel } = useMarketDayState(nowSec);
@@ -38,7 +50,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
       data-testid="topbar-clock"
       data-session={session}
     >
-      <span className="topbar-clock-time">{formatKstClock(nowSec)}</span>
+      <span className="topbar-clock-time">{clockText}</span>
       <span className="topbar-clock-session">{sessionLabel}</span>
       <SessionMoments nowSec={nowSec} session={session} closedToday={closedToday} />
     </time>
