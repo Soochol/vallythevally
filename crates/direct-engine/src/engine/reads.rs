@@ -416,6 +416,9 @@ impl Engine {
                     Broker::Kis => pages::<KisFillsPage>(&bodies).and_then(|pages| kis_fills(&pages, now_ms).ok()),
                 };
                 let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
+                if self.wait_for_look_alike(now_ms, &entry) {
+                    return;
+                }
                 let known = self.book.known_order_nos();
                 let verdict = judge_placed(&held.command, held.sent_at_ms, &known, &open, &fills);
                 let decision = {
@@ -425,7 +428,7 @@ impl Engine {
                 match decision {
                     ProbeDecision::Resolve { order_no, by } => self.resolve(&entry, order_no, by, out),
                     ProbeDecision::Recheck { .. } => {}
-                    ProbeDecision::Manual => self.hand_to_user(&entry, out),
+                    ProbeDecision::Manual => self.hand_over_ambiguous(now_ms, &entry, out),
                 }
             }
         }

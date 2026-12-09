@@ -126,7 +126,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 20px 줄 · 글자 13px입니다");
-  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 28px · 체결 21px · 글자 13px");
+  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 26px · 체결 21px · 글자 13px");
 
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");

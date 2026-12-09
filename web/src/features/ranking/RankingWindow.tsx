@@ -9,12 +9,13 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { LiveStatus } from "../ui/LiveStatus";
-import { adaptRanking, brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
+import { adaptRanking, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
+import { neutralBrokerName } from "../system-settings/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { RankingHead } from "./RankingConditions";
 import { RankingTable } from "./RankingTable";
-import { choiceLabel, KIWOOM_TR, VENUE_LABEL } from "./rankingChoices";
+import { choiceLabel, VENUE_LABEL } from "./rankingChoices";
 import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
@@ -75,7 +76,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
     const adapted = adaptRanking(source, ranking, choiceLabel);
     if (adapted.changes.length === 0) return;
     useLayoutStore.getState().setWindowRanking(id, adapted.ranking);
-    useSelectionStore.getState().showToast(`한투로 받을 때는 고를 수 없는 값이라 ${adapted.changes.join(", ")}`);
+    useSelectionStore.getState().showToast(`지금 시세에서는 고를 수 없는 값이라 ${adapted.changes.join(", ")}`);
   }, [source, ranking, kindOn, id]);
   const choose = useCallback((row: RankingRow) => {
     activeRow.commit(queryClient, row, UNLISTED_NOTICE);
@@ -85,14 +86,14 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   }, [queryClient, activeRow]);
   const { page } = feed;
   const mark = page === null ? null : feedMarkOf(source, page.source);
-  const sourceLabel = page === null ? "" : `${page.source === "kiwoom" ? `키움 ${KIWOOM_TR[ranking.kind]}` : brokerShortName(page.source)}${"venue" in ranking ? ` · ${VENUE_LABEL[ranking.venue]}` : ""}`;
+  const sourceLabel = [mark === null ? null : neutralBrokerName(mark), "venue" in ranking ? VENUE_LABEL[ranking.venue] : null].filter((part) => part !== null).join(" · ");
   return (
     <div className="rk-window" data-testid="ranking-window" data-ranking={ranking.kind} onFocusCapture={() => touchWindow(id)}>
       <RankingHead
         ranking={ranking}
         onChange={change}
         status={<>
-          {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${brokerShortName(mark)}에서 받았습니다`}>{brokerShortName(mark)}</span>}
+          {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${neutralBrokerName(mark)}에서 받았습니다`}>{neutralBrokerName(mark)}</span>}
           <LiveStatus
             fetchedAt={page?.fetchedAt ?? null}
             cadence="ranking"
@@ -129,7 +130,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       </div>
       {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
-          <span className="rk-source" title={sourceLabel}>
+          <span className="rk-source" title={sourceLabel || undefined}>
             {page.rows.length === 0 ? EMPTY_FOOT_TEXT : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
           </span>
           {page.hidden > 0 && <span className="rk-hidden" data-testid="ranking-hidden" title={`목록에 없거나 뺀 종목 ${page.hidden}개`}>{`뺀 종목 ${page.hidden}`}</span>}

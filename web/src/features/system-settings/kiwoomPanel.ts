@@ -6,7 +6,7 @@ import { BROKERS } from "./brokers";
 
 export const ISSUE_INTERVAL_SECONDS = 600;
 
-export const IN_USE_ELSEWHERE_NOTICE = "다른 프로그램이 이 한투 키로 실시간을 쓰고 있습니다. 그 프로그램을 끈 뒤 다시 연결하세요";
+export const IN_USE_ELSEWHERE_NOTICE = "다른 프로그램이 이 키로 실시간을 쓰고 있습니다. 그 프로그램을 끈 뒤 다시 연결하세요";
 
 export const inUseElsewhere = (link: KiwoomLinkStatus, broker: Broker = "kiwoom"): boolean => broker === "kis" && link.state === "failed" && link.problem === "network" && link.message.includes("OPSP8996");
 

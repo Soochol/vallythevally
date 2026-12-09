@@ -10,7 +10,7 @@
 .wh-head {
   box-sizing: border-box;
   flex: none;
-  height: max(var(--win-head-h), calc(var(--ctl-s) + var(--size-6)));
+  height: var(--win-head-h);
   border-bottom: var(--size-1) solid var(--line);
 }
 

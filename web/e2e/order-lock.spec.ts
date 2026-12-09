@@ -7,7 +7,6 @@ import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, test as base } from "./harness";
 import { BASE, cellAt, openOrderWindow, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
 
 const KIS_TARGET = { broker: "kis", brokerAccount: "50112233-44" } as const;
 const KIS_KEY = { broker: "kis" as const, label: "한투 계좌", appKey: "SYNTH-KIS-LOCK-01", appSecret: "SYNTH-KIS-SECRET-01", accountNo: KIS_TARGET.brokerAccount };
@@ -56,16 +55,9 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("alertdialog", { name: SUNSET_TITLE }).getByRole("button", { name: "확인" }).click();
 
-  await openSystemSettings(page);
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${userTail(ACCOUNT)}`);
-  await panel.getByRole("textbox").fill(userTail(ACCOUNT));
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  await page.keyboard.press("Escape");
-
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
+  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
   await win(page).getByTestId("account-label").click();
   await page.getByTestId("account-option").filter({ hasText: "한투 계좌" }).click();
 

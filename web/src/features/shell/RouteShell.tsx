@@ -5,6 +5,7 @@ import { PublicSetupWizard } from "../../public-mode/PublicSetupWizard";
 import { useAccountStore } from "../../stores/account";
 import { ReplaceLocalScreen } from "../account/ReplaceLocalScreen";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
+import { IpDialog } from "../direct-feed/IpDialog";
 import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
 import { Landing } from "../landing/Landing";
 import { ConfirmHost } from "../overlay/Confirm";
@@ -40,6 +41,7 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
         <>
           <HotkeySheet />
           <SystemSettingsDialog />
+          <IpDialog />
           {accountDialogs && !wizardShown && (
             <>
               <KeyOwnerDialog />

@@ -42,8 +42,8 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
           {status?.tone === "error" && !unknown && <button type="button" className="mw-status-button" onClick={onDismiss}>닫기</button>}
         </MarketStatusLine>
       ) : dataProblem !== null ? (
-        <MarketStatusLine testId="order-status" tone="warn" text={problemText}>
-          <button type="button" className="mw-status-button" onClick={dataProblem.retry}>다시 시도</button>
+        <MarketStatusLine testId="order-status" tone={dataProblem.kind === "failed" ? "warn" : "info"} text={problemText}>
+          {dataProblem.kind === "failed" && <button type="button" className="mw-status-button" onClick={dataProblem.retry}>다시 시도</button>}
         </MarketStatusLine>
       ) : feedAlert && feed !== null ? (
         <FeedStatusLine feed={feed} />

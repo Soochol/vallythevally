@@ -53,7 +53,7 @@ const TABLES: [Table; 21] = {
         Table { name: "ai_limits", columns: &[("quota_key", Bytes), ("tier", Text), ("day_calls", Int), ("month_calls", Int), ("day_tokens", Int), ("month_tokens", Int), ("updated_at_ms", Int)] },
         Table { name: "ai_events", columns: &[("id", Int), ("at_ms", Int), ("day", Day), ("quota_key", Bytes), ("model", Text), ("attempt", Int), ("outcome", Text), ("upstream_status", Int), ("input_tokens", Int), ("cache_read_tokens", Int), ("cache_write_tokens", Int), ("output_tokens", Int), ("cost_micros", Int), ("latency_ms", Int)] },
         Table { name: "key_owners", columns: &[("broker", Int), ("key_fingerprint", Text), ("account_id", Bytes), ("place", Text), ("holder", Text), ("device_fingerprint", Text), ("claimed_at_ms", Int), ("beat_at_ms", Int)] },
-        Table { name: "order_intents", columns: &[("account_id", Bytes), ("idempotency_key", Text), ("broker", Int), ("broker_account", Text), ("command", Text), ("origin", Text), ("at_ms", Int), ("result", Text), ("settled_at_ms", Int), ("lapsed", Flag), ("send_started_at_ms", Int)] },
+        Table { name: "order_intents", columns: &[("account_id", Bytes), ("idempotency_key", Text), ("broker", Int), ("broker_account", Text), ("command", Text), ("origin", Text), ("at_ms", Int), ("result", Text), ("settled_at_ms", Int), ("lapsed", Flag), ("send_started_at_ms", Int), ("unknown_reported", Flag), ("diagnostics", Text)] },
         Table { name: "service_settings", columns: &[("singleton", Flag), ("signup", Text), ("max_accounts", Int), ("updated_at", Int)] },
     ]
 };

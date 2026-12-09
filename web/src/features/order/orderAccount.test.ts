@@ -46,7 +46,7 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
   it("시세 계좌가 없으면 첫 번째 주문 가능한 계좌를 고른다", () => {
     const kisOnly = [account("kis1", { broker: "kis", alias: "한투 1", market: false, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
     const choice = chooseAccount(status(kisOnly, { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다" }), null);
-    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: "ref-kis1", tail: "34", state: "on", message: "" });
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: "ref-kis1", tail: "34", state: "on", message: "" });
     expect(choice.fellBack).toBe(false);
 
     const mixedKis = [
@@ -59,29 +59,32 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
   it("시세 계좌와 주문 가능한 계좌가 모두 없으면 유일한 계좌를 고른다", () => {
     const soleOffKis = [account("kis1", { broker: "kis", market: false, state: "off", accountRef: null, accountTail: "34" })];
     const choice = chooseAccount(status(soleOffKis, { state: "off", accountRef: null, accountTail: null, message: "한투 주문 꺼짐" }), null);
-    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: null, tail: "34", state: "off", message: "한투 주문 꺼짐" });
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: null, tail: "34", state: "off", message: "한투 주문 꺼짐" });
     expect(choice.fellBack).toBe(false);
   });
   it("단독 한투 시세 계좌가 켜져 있으면 그대로 고른다", () => {
     const kisMarket = [account("kis1", { broker: "kis", alias: "한투 1", market: true, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
     const choice = chooseAccount(status(kisMarket, { state: "on", accountRef: "ref-kis1", accountTail: "34", message: "주문 사용이 켜져 있습니다" }), null);
-    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: "ref-kis1", tail: "34", state: "on", message: "주문 사용이 켜져 있습니다" });
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: "ref-kis1", tail: "34", state: "on", message: "주문 사용이 켜져 있습니다" });
     expect(choice.fellBack).toBe(false);
   });
 });
 
 describe("계좌 목록 글자", () => {
-  it("끝 2자리만 보인다", () => {
-    expect(accountNumberText("kiwoom", "12")).toBe("키움 ****-**12");
-    expect(accountNumberText("kiwoom", null)).toBe("키움 —");
-    expect(accountNumberText("kis", "34")).toBe("한투 ****-**34");
-    expect(optionText(account("b", { alias: "위탁 2", accountTail: "05" }))).toBe("위탁 2 · 키움 ****-**05");
-    expect(optionText(account("c", { alias: "연금", accountTail: null }))).toBe("연금 · 계좌 미확인");
+  it("증권사가 하나면 이름 없이 끝 2자리만 보인다", () => {
+    expect(accountNumberText(null, "12")).toBe("****-**12");
+    expect(accountNumberText(null, null)).toBe("계좌 —");
+    expect(accountNumberText("증권사 2", "34")).toBe("증권사 2 ****-**34");
+    expect(accountNumberText("증권사 2", null)).toBe("증권사 2 —");
+    expect(optionText(account("b", { alias: "위탁 2", accountTail: "05" }), accounts)).toBe("위탁 2 · ****-**05");
+    expect(optionText(account("c", { alias: "연금", accountTail: null }), accounts)).toBe("연금 · 계좌 미확인");
   });
-  it("한투 계좌는 한투로 보이고 고르면 그 계좌 참조와 증권사를 쓴다", () => {
-    const withKis = [accounts[0]!, account("kis", { broker: "kis", alias: "한투 1", accountTail: "34" })];
-    expect(optionText(withKis[1]!)).toBe("한투 1 · 한투 ****-**34");
-    expect(chooseAccount(status(withKis), "ref-kis").current).toMatchObject({ keyId: "kis", broker: "kis", ref: "ref-kis", tail: "34" });
+  it("증권사가 둘이면 끝자리가 같아도 증권사 번호로 가르고 고른 계좌의 참조와 증권사를 쓴다", () => {
+    const withKis = [accounts[0]!, account("kis", { broker: "kis", alias: "둘째", accountTail: "01" })];
+    expect(withKis.map((entry) => optionText(entry, withKis))).toEqual(["a · 증권사 1 ****-**01", "둘째 · 증권사 2 ****-**01"]);
+    expect(chooseAccount(status(withKis), "ref-kis").current?.brokerTag).toBe("증권사 2");
+    expect(chooseAccount(status(withKis), null).current?.brokerTag).toBe("증권사 1");
+    expect(chooseAccount(status(withKis), "ref-kis").current).toMatchObject({ keyId: "kis", broker: "kis", ref: "ref-kis", tail: "01" });
     expect(chooseAccount(status(withKis), null).current?.broker).toBe("kiwoom");
   });
   it("시세 키는 시세, 주문이 꺼진 계좌는 주문 꺼짐이다", () => {

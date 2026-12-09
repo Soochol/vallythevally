@@ -338,8 +338,8 @@
   color: var(--text);
 }
 
-.sim-nav-icon-btn:disabled {
-  opacity: 0.35;
+.sim-nav-icon-btn:disabled, .sim-nav-icon-btn:disabled * {
+  color: var(--text-off);
   cursor: default;
 }
 

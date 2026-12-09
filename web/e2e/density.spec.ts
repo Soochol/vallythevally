@@ -75,16 +75,16 @@ const visibleRows = (page: Page) =>
 
 const heights = (page: Page) => Promise.all(frames(page).map((frame) => frame.evaluate((el) => el.getBoundingClientRect().height)));
 
-test("저장된 값이 없는 처음에는 촘촘 28px 줄이고 일반 메뉴에 7단계 밀도 슬라이더와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
+test("저장된 값이 없는 처음에는 촘촘 26px 줄이고 일반 메뉴에 7단계 밀도 슬라이더와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(28);
+  await expect.poll(() => rowHeight(page)).toBe(26);
   await openSettings(page);
   await expect(densitySlider(page)).toHaveValue("3");
   await expect(densityTicks(page)).toHaveCount(7);
   await expect(densityReadout(page)).toContainText("촘촘");
-  await expect(densityReadout(page)).toContainText("목록 28px · 체결 21px · 글자 13px");
+  await expect(densityReadout(page)).toContainText("목록 26px · 체결 21px · 글자 13px");
   await expect(dialog(page).getByTestId("density-preview")).toBeVisible();
   await expect(densityReset(page)).toBeDisabled();
   const zoomRegion = dialog(page).getByRole("region", { name: "화면 배율" });
@@ -217,7 +217,7 @@ test("이전 localStorage 값 default를 보통 32px로 읽고 최대 여유로 
 test("최대 밀집과 최대 여유에서도 위 막대와 탭 줄과 상태 줄의 높이는 그대로다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
-  await expect.poll(() => rowHeight(page)).toBe(28);
+  await expect.poll(() => rowHeight(page)).toBe(26);
   const compact = await heights(page);
   await openSettings(page);
   await setDensity(page, "max");
@@ -268,7 +268,7 @@ test("다른 브라우저 문맥은 보통을 고른 문맥이 있어도 촘촘�
     const other = await fresh.newPage();
     await open(other);
     await expect(root(other)).toHaveAttribute("data-density", "compact");
-    await expect.poll(() => rowHeight(other)).toBe(28);
+    await expect.poll(() => rowHeight(other)).toBe(26);
   } finally {
     await fresh.close();
   }
@@ -283,7 +283,7 @@ test("저장소를 쓸 수 없어도 촘촘 28px로 그리고 오류 화면이 �
   page.on("pageerror", (error) => errors.push(error.message));
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(28);
+  await expect.poll(() => rowHeight(page)).toBe(26);
   await expect(cell(page)).toBeVisible();
   await openSettings(page);
   await setDensity(page, "normal");

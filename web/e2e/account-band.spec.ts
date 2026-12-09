@@ -8,7 +8,7 @@ import { ACCOUNT, BASE, CODE, openOrderWindow, ordersOn, otherAccount, tradingAp
 const HYNIX = "000660";
 const ONE_LINE_BAND_PX = 34;
 const ONE_LINE_PX = 28;
-const COMPACT_HEADER_TOTAL_PX = 96;
+const COMPACT_HEADER_TOTAL_PX = 92;
 const LONG_ALIAS = "가".repeat(20);
 const KINDS = ["open", "holdings", "fills"] as const;
 
@@ -137,7 +137,7 @@ test("520px 창부터는 단추 이름을 줄이지 않는다", async ({ page, s
   await expectCompactHeaderHeight(page);
 });
 
-test("360px 좁은 창에서도 상단 3줄이 래핑 없이 96px 고정이고 단추는 미·보·체로 줄어든다", async ({ page, scenario }) => {
+test("360px 좁은 창에서도 상단 3줄이 래핑 없이 92px 고정이고 단추는 미·보·체로 줄어든다", async ({ page, scenario }) => {
   await openBand(page, scenario, { allowMargin: true, rateOff: true });
   await sizeWindow(page, 360);
   await shows(tab(page, "open"), "미 0");
