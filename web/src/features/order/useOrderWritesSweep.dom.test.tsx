@@ -386,3 +386,37 @@ test("보내지 못한 이어서 취소는 보내지 않음이 아니라 다시 
   expect(view.writes().status?.action).toBeDefined();
   view.done();
 });
+
+test("서버 경로의 가격 일괄 취소가 이미 취소한 신규 주문은 이어서 취소가 거절돼도 이미 체결로 세지 않는다", async () => {
+  broker.server = true;
+  const view = mount("sweep-server-twice");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000171", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.serverCalls).toHaveLength(1));
+
+  await act(async () => broker.serverCalls[0]!.answer({ ...cancelResult("0000171"), commands: [cancelResult("0000171").commands[0]!, cancelResult("0000172").commands[0]!] }));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000172")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000172", "rejected", ["0000172"])));
+
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 2건"));
+  view.done();
+});
+
+test("서버 경로에서 일부만 취소 중인 가격은 남은 주문의 결과를 모아 한 문구로 보인다", async () => {
+  broker.server = true;
+  const view = mount("sweep-server-partly-held");
+  const orders = [openOrder("0000181", "buy", BASE, 1), openOrder("0000182", "buy", BASE, 1), openOrder("0000183", "buy", BASE, 1)];
+  const release = cancelHolds.hold(actionInAccount(cancelAction("0000182"), ACCOUNT));
+
+  act(() => view.writes().cancelPrices(groupsOf(...orders)));
+  await waitFor(() => expect(broker.followUps).toHaveLength(2));
+  const byOrder = (orderNo: string) => broker.followUps.find((followUp) => followUp.input.orderNo === orderNo)!;
+  await act(async () => byOrder("0000181").answer(cancelResult("0000181")));
+  expect(view.text()).toBe("취소 중 1/2");
+  await act(async () => byOrder("0000183").answer(cancelResult("0000183", "rejected", ["0000183"])));
+
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 1건 (1건은 이미 체결·취소)"));
+  release();
+  view.done();
+});

@@ -27,6 +27,15 @@ export function createCancelSweep(batchId: string, retryLabel: string = RETRY_LA
   let done = 0;
   let refusal: OrderStatus | null = null;
   const retries: SweepRetry[] = [];
+  const record = (kind: "cancelled" | "gone" | "filled", orderNo: string) => {
+    if (kind === "cancelled") {
+      orderNos.gone.delete(orderNo);
+      orderNos.filled.delete(orderNo);
+    } else if (orderNos.cancelled.has(orderNo)) {
+      return;
+    }
+    orderNos[kind].add(orderNo);
+  };
   const retryAction = (): OrderStatus["action"] | null => {
     if (retries.length === 0) return null;
     return {
@@ -62,7 +71,7 @@ export function createCancelSweep(batchId: string, retryLabel: string = RETRY_LA
       done += units;
       for (const outcome of outcomes) {
         if (outcome.kind === "refused") refusal = outcome.status;
-        else if ("orderNo" in outcome) orderNos[outcome.kind].add(outcome.orderNo);
+        else if ("orderNo" in outcome) record(outcome.kind, outcome.orderNo);
         else counts[outcome.kind] += 1;
         if ("retry" in outcome && outcome.retry !== undefined) retries.push(outcome.retry);
       }

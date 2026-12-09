@@ -608,7 +608,13 @@ export function useOrderWrites(
 
   const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
     const flying = guardRef.current?.blocked ? [] : placeFlights.unswept(accountRef, code, targets);
-    const sweep = flying.length === 0 ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
+    const route = cancelRoute();
+    const partlyHeld = (group: PriceGroup) => {
+      const free = group.orders.filter((order) => !cancelHolds.held(holdKeyOf(order.orderNo))).length;
+      return free > 0 && free < group.orders.length;
+    };
+    const needsSweep = flying.length > 0 || (route.kind === "server" && targets.some(partlyHeld));
+    const sweep = !needsSweep ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
       followSweep(renewed);
       setStatusEntry({ status: renewed.status(), symbolCode: code, symbolName, sweep: renewed });
     });
@@ -616,7 +622,6 @@ export function useOrderWrites(
       sweep.expect(flying.length);
       followSweep(sweep);
     }
-    const route = cancelRoute();
     if (route.kind === "engine") cancelAsBatch(targets, sweep, route.cancelPrices);
     else for (const group of targets) cancelAtPrice(group, sweep);
     if (sweep === null) {
@@ -625,7 +630,7 @@ export function useOrderWrites(
     }
     for (const flight of flying) flight.ask(sweep);
     setStatusEntry({ status: sweep.status(), symbolCode: code, symbolName, sweep });
-  }, [accountRef, accountText, code, symbolName, cancelAsBatch, cancelAtPrice, followSweep, say]);
+  }, [accountRef, accountText, code, symbolName, cancelAsBatch, cancelAtPrice, followSweep, holdKeyOf, say]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;

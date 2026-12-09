@@ -34,10 +34,13 @@ export const accountCapabilities = (account: string | null, broker: Broker): Tra
 export const placeOrder = (input: OrderPlaceInput, handOver?: PlaceHandOver) => gateway()?.place(input, handOver) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
 export const modifyOrder = (input: OrderModifyInput) => gateway()?.modify(input) ?? write<OrderCommand>(`${COMMANDS}/modify`, input);
 export const cancelOrder = (input: OrderCancelInput) => gateway()?.cancel(input) ?? write<OrderCommand>(`${COMMANDS}/cancel`, input);
+
+const openOrderNos = (account: string | null) => async (): Promise<ReadonlySet<string>> => new Set((await fetchOpenOrders(account)).orders.map((order) => order.orderNo));
+
+const withFinishedOrders = async (result: OrderCommands, account: string | null): Promise<CancelBatchResult> => ({ ...result, alreadyDone: await goneAmong(result.commands, openOrderNos(account)) });
+
 export async function cancelOrdersAtPrice(input: OrderCancelBatchInput): Promise<CancelBatchResult> {
-  const result = await write<OrderCommands>(`${COMMANDS}/cancel-batch`, input);
-  const listed = async (): Promise<ReadonlySet<string>> => new Set((await fetchOpenOrders(input.account ?? null)).orders.map((order) => order.orderNo));
-  return { ...result, alreadyDone: await goneAmong(result.commands, listed) };
+  return withFinishedOrders(await write<OrderCommands>(`${COMMANDS}/cancel-batch`, input), input.account ?? null);
 }
 
 export type CancelRoute =
@@ -53,7 +56,7 @@ export async function cancelAccepted(input: AcceptedCancelInput): Promise<Cancel
   const orders = gateway();
   if (orders !== null) return orders.cancelAccepted(input);
   const command = await cancelOrder({ ...(input.account === undefined ? {} : { account: input.account }), commandId: await batchCommandId(input.batchId, input.orderNo), orderNo: input.orderNo });
-  return { accountRef: command.accountRef, blocked: false, commands: [command], alreadyDone: command.state === "rejected" && command.reason === "order_not_found" ? [input.orderNo] : [] };
+  return withFinishedOrders({ accountRef: command.accountRef, blocked: false, commands: [command] }, input.account ?? null);
 }
 export const reconcileOrders = (account: string | null) => gateway()?.reconcile(account) ?? write<OrderReconciliation>(`${COMMANDS}/reconcile${accountQuery(account)}`, {});
 
