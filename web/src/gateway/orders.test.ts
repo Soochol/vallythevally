@@ -12,7 +12,8 @@ import { createOrderFence, type OrderFence, useUnresolvedStore } from "../featur
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";
-import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayNotSent, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
+import { GatewayNotSent } from "./notSent";
+import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -143,11 +144,13 @@ describe("게이트웨이 주문 어댑터", () => {
     expect((await orders.place({ ...place, commandId: "cmd-after-reconcile1" })).state).toBe("accepted");
   });
 
-  test("답을 못 받으면 network 오류로 알려 같은 commandId로 다시 보내게 한다", async () => {
-    const { orders } = harness(() => "unanswered");
-    const error = await orders.place(place).catch((e: unknown) => e);
+  test("보낸 뒤 답을 못 받으면 network 오류로 알려 같은 commandId로 다시 보내게 하고, 나가지 못했으면 보내지 않음 오류로 알린다", async () => {
+    const lost = harness(() => "lost");
+    const error = await lost.orders.place(place).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiRequestError);
     expect((error as ApiRequestError).code).toBe("network");
+    const unsent = harness(() => "unanswered");
+    await expect(unsent.orders.place(place)).rejects.toBeInstanceOf(GatewayNotSent);
   });
 
   test("정정·취소는 미체결의 종목과 남은 수량으로 원주문을 가리킨다", async () => {
@@ -725,6 +728,31 @@ describe("보내는 중 거두기", () => {
       throw new GatewayUnanswered(true);
     });
     await expect(lost.orders.place(PLACE)).rejects.not.toBeInstanceOf(GatewayNotSent);
+  });
+
+  test("첫 호출이 나갔을 수 있는 같은 ID의 재전송은 나가지 못해도 보내지 않음이 아니라 결과 모름으로 답한다", async () => {
+    let calls = 0;
+    const h = desk(async () => {
+      calls += 1;
+      throw new GatewayUnanswered(calls === 1);
+    });
+    await expect(h.orders.place(PLACE)).rejects.toMatchObject({ code: "network" });
+    const again = h.orders.place(PLACE);
+    await expect(again).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(again).rejects.not.toBeInstanceOf(GatewayNotSent);
+    expect(h.commands.load(KIWOOM_REF)).toMatchObject([{ commandId: PLACE.commandId, state: "unknown" }]);
+  });
+
+  test("나가지 못한 첫 호출의 재전송이 다시 나가지 못하면 계속 보내지 않음으로 답한다", async () => {
+    const h = desk(async () => {
+      throw new GatewayUnanswered(false);
+    });
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
+  });
+
+  test("보내지 않음 오류는 서버 응답 오류가 아니다", () => {
+    expect(new GatewayNotSent("x")).not.toBeInstanceOf(ApiRequestError);
   });
 
   test("넘긴 뒤의 거두기는 같은 멱등 키로 전달되고, 거두기가 없는 호출기에서는 아무 일도 없다", async () => {
