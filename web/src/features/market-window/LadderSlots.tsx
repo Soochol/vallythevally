@@ -109,7 +109,7 @@ const InfoTabs = memo(function InfoTabs({
 const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"] }) {
   const idBase = useId();
   return (
-    <div className="mw-card" data-testid="ladder-info-card" style={{ height: `calc(${rows} * var(--mw-row-h, var(--size-24)))` }}>
+    <div className="mw-card" data-testid="ladder-info-card" style={{ height: `calc(${rows} * var(--mw-row-h, 24px))` }}>
       <div id={`${idBase}-panel`} className="mw-card-panel" role="tabpanel" aria-labelledby={`${idBase}-tab-${page}`}>
         {lines.map((line, index) => <InfoRow key={index} line={line} onToggle={toggle} />)}
       </div>
