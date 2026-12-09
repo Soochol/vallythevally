@@ -82,7 +82,7 @@ export function statusOfCommand(command: NotedCommand): OrderStatus {
 
 export const statusOfFill = (report: OrderFillReport): OrderStatus => ({
   tone: "ok",
-  text: `체결 · ${SIDE_LABEL[report.side]} ${report.filledQuantity.toLocaleString("ko-KR")} · ${formatPrice(report.price, false)}원${report.remaining > 0 ? ` · 남음 ${report.remaining.toLocaleString("ko-KR")}` : ""}`,
+  text: `체결 · ${SIDE_LABEL[report.side]} ${report.filledQuantity.toLocaleString("ko-KR")}${report.price > 0 ? ` · ${formatPrice(report.price, false)}원` : ""}${report.remaining > 0 ? ` · 남음 ${report.remaining.toLocaleString("ko-KR")}` : ""}`,
 });
 
 export function withMargin(status: OrderStatus, margin: number): OrderStatus {

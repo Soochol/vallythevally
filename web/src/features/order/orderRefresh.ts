@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { ApiRequestError } from "../../api/http";
 
 export const ORDER_REFRESH_SPACING_MS = 1_100;
+export const ORDER_QUIET_MS = 2_000;
 const RATE_LIMIT_RETRY_DELAYS_MS = [1_100, 2_200, 4_400] as const;
 
 export const isRateLimited = (error: unknown): boolean => error instanceof ApiRequestError && error.reason === "rate_limited";
@@ -36,6 +37,18 @@ function coolDown(client: QueryClient, cooldown: Cooldown): void {
     for (const key of keys.filter((candidate) => candidate.length === widest)) invalidate(client, key);
     coolDown(client, cooldown);
   }, ORDER_REFRESH_SPACING_MS);
+}
+
+const quietTimers = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
+
+export function refreshWhenQuiet(client: QueryClient, group: string, queryKeys: readonly QueryKey[]): void {
+  const timers = quietTimers.get(client) ?? new Map<string, ReturnType<typeof setTimeout>>();
+  quietTimers.set(client, timers);
+  clearTimeout(timers.get(group));
+  timers.set(group, setTimeout(() => {
+    timers.delete(group);
+    for (const queryKey of queryKeys) invalidate(client, queryKey);
+  }, ORDER_QUIET_MS));
 }
 
 export function refreshOrderQueries(client: QueryClient, queryKey: QueryKey): void {

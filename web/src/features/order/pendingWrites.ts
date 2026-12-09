@@ -55,6 +55,7 @@ export interface PendingWrites {
   begin(draft: PendingDraft): void;
   resolve(key: string, replacements: readonly PendingDraft[]): void;
   observe(code: string, fetched: OpenOrdersFetch): void;
+  forget(code: string, orderNo: string): void;
   has(key: string): boolean;
   clear(target?: string | PendingWriteFilter): void;
   sweep(): void;
@@ -95,6 +96,7 @@ export function createPendingWrites(now: () => number = Date.now): PendingWrites
       remember(replacements);
     },
     observe: (code, fetched) => set(settleAgainstOpenOrders(writes, code, fetched)),
+    forget: (code, orderNo) => set(writes.filter((write) => !(write.kind === "placed" && write.code === code && write.order.orderNo === orderNo))),
     has: (key) => writes.some((write) => keyOf(write) === key),
     clear(target) {
       if (target === undefined) set([]);

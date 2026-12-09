@@ -5,6 +5,7 @@ import { invalidateOrdersOnStaleError } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../api/trading";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
+import { noticesOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
 import { observeOrderFill } from "./orderSound";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
@@ -94,7 +95,7 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
   const balance = useQuery({
     queryKey: balanceQueryKey(account),
     queryFn: ({ signal }) =>
-      fetchBalance(account, signal).catch((error: unknown) => {
+      (account === null ? fetchBalance(account, signal) : noticesOf(client).balanceAfter(account, () => fetchBalance(account, signal))).catch((error: unknown) => {
         invalidateOrdersOnStaleError(client, error);
         throw error;
       }),
