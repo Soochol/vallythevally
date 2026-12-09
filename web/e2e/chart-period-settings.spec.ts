@@ -307,7 +307,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     symbol: "005930",
     venue: "combined",
     period: "3m",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130, compare: ["000660"] },
   };
   const c2: LayoutWindow = {
     id: "cell-1",
