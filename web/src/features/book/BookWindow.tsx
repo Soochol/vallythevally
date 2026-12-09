@@ -2,9 +2,7 @@ import { useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
-import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useViSession } from "../../stores/viSession";
 import { buildDefaultLadder, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
@@ -18,6 +16,7 @@ import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { useExpectedPanel } from "../expected-history/useExpectedPanel";
+import { useExpectedSession } from "../expected-history/useExpectedSession";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { ladderRowHeightPx } from "../order/orderSettings";
@@ -47,9 +46,17 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
-  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
-  const auctionState = useCallAuctionSession(code, market.venue, market.symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
-  const expectedBarActive = viState.kind === "active" || auctionState.kind === "active";
+  const { viState, auctionState, active: activeExpected } = useExpectedSession({
+    code,
+    venue: market.venue,
+    nxtEnabled: market.symbolInfo?.nxtEnabled === true,
+    venueVi: market.venueVi,
+    expected: market.expected,
+    frameTime: market.liveView?.t ?? null,
+    tracking: replay.kind === "live",
+    shown: shownLadder,
+  });
+  const expectedBarActive = activeExpected !== null;
   const liveRows = useMemo<readonly LadderRow[]>(() => {
     if (replay.kind !== "live" || liveView === null || market.liveQuotes === null) return EMPTY_ROWS;
     const fullRows = buildDefaultLadder({ ...market.liveQuotes, bounds: market.bounds, skipSpreadGap, tickRule: market.tickRule });

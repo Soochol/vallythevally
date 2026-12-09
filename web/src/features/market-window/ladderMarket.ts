@@ -4,7 +4,8 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { type AfterHoursState, type BookState, type BookView, type StripTotals, stripTotals } from "../book/bookModel";
-import { isNxtAfterAuction, isRegularSession, visibleAfterHours, visibleExpected } from "../book/sessionWindows";
+import { isNxtAfterAuction, isRegularSession, visibleAfterHours } from "../book/sessionWindows";
+import { resolveExpectedDisplay } from "../expected-history/resolveExpectedDisplay";
 import { viForExpected } from "../../stores/expectedHistory";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
 import { buildDefaultLadder, type LadderQuotes, type LadderRow, trimSinglePriceLevels } from "./ladder";
@@ -30,6 +31,7 @@ export interface LadderMarketInput {
   readonly nxtEnabled?: boolean;
   readonly nowSeconds: UnixSeconds;
   readonly skipSpreadGap: boolean;
+  readonly expectedHidden?: boolean;
 }
 
 export interface ResolvedLadderMarket {
@@ -85,9 +87,17 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
           tickRule,
         })
       : [];
-  const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds, liveView?.t ?? null);
-  const activeVi = expectedVi?.active === true ? expectedVi : null;
-  const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled) : null;
+  const display = resolveExpectedDisplay({
+    live: replay.kind === "live" && liveView !== null,
+    frameTime: liveView?.t ?? null,
+    expected: liveView?.expected ?? null,
+    nowSeconds,
+    venue,
+    nxtEnabled,
+    krxVi: vi,
+    nxtVi,
+    hiddenByRelay: input.expectedHidden === true,
+  });
   const liveTotals = stripTotals(liveView && { ask: liveView.totalAsk, bid: liveView.totalBid }, visibleAfterHours(afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled));
   const totals: StripTotals =
     replay.kind === "live"
@@ -108,9 +118,9 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
     tickRule,
     liveQuotes,
     pastRows,
-    expected,
-    activeVi,
-    venueVi: expectedVi,
+    expected: display.expected,
+    activeVi: display.activeVi,
+    venueVi: display.venueVi,
     totals,
     headPrice,
     headPreviousClose,

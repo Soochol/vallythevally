@@ -2,7 +2,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { isMarketOpen } from "../../chart/time";
-import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
+import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow, kstDayOf } from "../../stores/expectedHistory";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExpectedFill {
@@ -35,6 +35,12 @@ function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number
   const second = secondOfDay(time);
   const index = ranges.findIndex((range) => second >= range.from && second < range.until);
   return index < 0 ? null : index;
+}
+
+export function sessionStage(time: UnixSeconds, venue: Venue, nxtEnabled: boolean): string {
+  const auction = activeCallAuction(time, venue, nxtEnabled)?.kind ?? "none";
+  const afterHours = rangeIndexOf(AFTER_HOURS_CLOSES, time) ?? "none";
+  return [kstDayOf(time), isRegularSession(time), auction, isKrxCombinedCallAuction(time), afterHours].join("|");
 }
 
 export function isRegularSession(time: UnixSeconds): boolean {
