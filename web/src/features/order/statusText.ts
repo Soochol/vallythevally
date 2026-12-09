@@ -108,6 +108,9 @@ export const statusOfSending = (side: OrderSide, quantity: number, price: number
 export const statusOfCanceling = (target?: { readonly side: OrderSide; readonly price: number }): OrderStatus =>
   ({ tone: "info", text: target ? `${PENDING_TEXT.canceling} · ${SIDE_LABEL[target.side]} ${won(target.price)}` : PENDING_TEXT.canceling });
 
+export const statusOfCancelProgress = (done: number, total: number): OrderStatus =>
+  ({ tone: "info", text: `${PENDING_TEXT.canceling} ${done}/${total}` });
+
 export const statusOfModifying = (from: number, to: number): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.modifying} · ${won(from)} → ${won(to)}` });
 

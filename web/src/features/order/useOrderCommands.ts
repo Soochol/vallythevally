@@ -35,7 +35,7 @@ export function useOrderCommands(
         modifyAll: (orders, price) => writesRef.current.modifyAll(orders, price),
         amendAll: (batch) => writesRef.current.amendAll(batch),
         cancelOne: (orderNo) => writesRef.current.cancelOne(orderNo),
-        cancelAtPrice: (side, price) => writesRef.current.cancelAtPrice(side, price),
+        cancelPrices: (targets) => writesRef.current.cancelPrices(targets),
         say: (status) => writesRef.current.say(status),
         setConfirm: (request) => setConfirm(request),
         rememberEntry: (quantity, usedAt) => rememberRef.current(quantity, usedAt),

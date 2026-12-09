@@ -114,6 +114,7 @@ export interface OrderTestEnv {
   customBalanceHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customOpenOrdersHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customPlaceHandler: ((req: Record<string, unknown>) => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
+  customModifyHandler: (() => Promise<{ status?: number; body?: unknown }>) | null;
   expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
   forensicsCalls: () => number;
@@ -197,6 +198,7 @@ export function setupOrderEnv(opts: {
     customBalanceHandler: null,
     customOpenOrdersHandler: null,
     customPlaceHandler: null,
+    customModifyHandler: null,
     expectedHistory: null,
   };
 
@@ -283,6 +285,7 @@ export function setupOrderEnv(opts: {
       };
       return { body: reply };
     }
+    if (pathname === "/api/trading/commands/modify" && method === "POST" && state.customModifyHandler) return state.customModifyHandler();
     if (pathname === "/api/trading/commands/cancel" && method === "POST") {
       const req = json() as { targetOrderNo: string };
       return {

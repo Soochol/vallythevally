@@ -20,7 +20,6 @@ import type { OrderCommand as GatewayCommand } from "../api/generated/contract/O
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
-import type { OrderCancelBatchInput } from "../api/generated/OrderCancelBatchInput";
 import type { OrderCancelInput } from "../api/generated/OrderCancelInput";
 import type { OrderCommand } from "../api/generated/OrderCommand";
 import type { OrderCommands } from "../api/generated/OrderCommands";
@@ -49,6 +48,39 @@ import { signOrder, signResolution } from "./signing";
 
 export interface GatewayCaller {
   call(call: GatewayCall): Promise<GatewayOutcome>;
+}
+
+export const CANCELS_IN_FLIGHT = 20;
+
+export interface CancelPricesInput {
+  readonly account?: string;
+  readonly batchId: string;
+  readonly code: string;
+  readonly prices: readonly { readonly side: OrderSide; readonly price: number }[];
+}
+
+export interface CancelBatchWatch {
+  claim(orderNo: string): boolean;
+  progress(command: OrderCommand | null, done: number, total: number): void;
+}
+
+export interface CancelBatchResult extends OrderCommands {
+  readonly alreadyDone: readonly string[];
+}
+
+const DONE_ELSEWHERE_REASONS: ReadonlySet<OrderRejectReason | null> = new Set(["kiwoom_rejected", "order_not_found"]);
+
+async function settleAtMost<T, R>(items: readonly T[], width: number, run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const index = next++;
+      [results[index]] = await Promise.allSettled([run(items[index]!)]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return results;
 }
 
 export interface CommandStore {
@@ -566,19 +598,45 @@ export class GatewayOrders {
   async cancel(input: OrderCancelInput): Promise<OrderCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
-    const base = { kind: "cancel", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: null, targetOrderNo: input.orderNo } as const;
-    if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
-    return this.send(input.commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
+    if (!order) return this.rejectNow(input.commandId, target, { kind: "cancel", code: null, venue: null, quantity: null, price: null, targetOrderNo: input.orderNo }, "order_not_found");
+    return this.cancelListed(input.commandId, target, order);
   }
 
-  async cancelBatch(input: OrderCancelBatchInput): Promise<OrderCommands> {
+  private cancelListed(commandId: string, target: BrokerAccountRef, order: OpenOrder): Promise<OrderCommand> {
+    const base = { kind: "cancel", code: order.symbol, venue: null, quantity: order.remainingQuantity, price: null, targetOrderNo: order.orderNo } as const;
+    return this.send(commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
+  }
+
+  async cancelBatch(input: CancelPricesInput, watch?: CancelBatchWatch): Promise<CancelBatchResult> {
     const target = await this.target(input.account);
-    const matching = (await this.fetchOpen(target)).filter((order) => order.symbol === input.code && order.side === input.side && limitPrice(order.price) === input.price);
-    const commands: OrderCommand[] = [];
-    for (const order of matching) {
-      commands.push(await this.cancel({ account: accountRefOf(target), commandId: await batchCommandId(input.batchId, order.orderNo), orderNo: order.orderNo }));
+    const matching = (await this.fetchOpen(target)).filter(
+      (order) => order.symbol === input.code && input.prices.some((at) => at.side === order.side && at.price === limitPrice(order.price)) && (watch?.claim(order.orderNo) ?? true),
+    );
+    watch?.progress(null, 0, matching.length);
+    let done = 0;
+    const settled = await settleAtMost(matching, CANCELS_IN_FLIGHT, async (order) => {
+      const command = await this.cancelListed(await batchCommandId(input.batchId, order.orderNo), target, order);
+      done += 1;
+      watch?.progress(command, done, matching.length);
+      return command;
+    });
+    const commands = settled.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+    const ref = accountRefOf(target);
+    return { accountRef: ref, blocked: this.blocked(ref, null), commands, alreadyDone: await this.goneAmongRejected(target, commands) };
+  }
+
+  private async goneAmongRejected(target: BrokerAccountRef, commands: readonly OrderCommand[]): Promise<readonly string[]> {
+    const refused = commands.flatMap((command) => (command.state === "rejected" && DONE_ELSEWHERE_REASONS.has(command.reason) && command.targetOrderNo !== null ? [command.targetOrderNo] : []));
+    if (refused.length === 0) return [];
+    try {
+      const listed = new Set((await this.fetchOpen(target)).map((order) => order.orderNo));
+      return refused.filter((orderNo) => !listed.has(orderNo));
+    } catch {
+      return [];
     }
-    return { accountRef: accountRefOf(target), blocked: this.blocked(accountRefOf(target), null), commands };
   }
 
   async reconcile(account: string | null): Promise<OrderReconciliation> {

@@ -8,14 +8,16 @@ import type { Venue } from "../../api/generated/Venue";
 import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
 import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll, unansweredIdOf } from "./amendBatch";
-import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
+import type { CancelBatchResult } from "../../gateway/orders";
+import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
-import { cancelOrder, cancelOrdersAtPrice, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { batchesCancels, cancelOrder, cancelOrdersAtPrice, cancelOrdersAtPrices, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { cancelHolds, createOrderLanes } from "./orderLanes";
 import { refreshOrderQueries } from "./orderRefresh";
-import { needsHighValueConfirm } from "./orderRules";
+import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
-import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
+import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
 import { holdsOrders, settledKey, useUnresolvedStore } from "./unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
@@ -32,11 +34,15 @@ export function statusOfAmendOrCancel(command: OrderCommand): OrderStatus {
   return statusOfCommand(command);
 }
 
-export function statusOfBatch(result: OrderCommands): OrderStatus {
+export function statusOfBatch(result: OrderCommands, alreadyDone: readonly string[] = []): OrderStatus {
   if (result.commands.length === 0) return { tone: "info", text: "취소할 주문이 없습니다" };
-  const worst = result.commands.find((c) => c.state === "unknown") ?? result.commands.find((c) => c.state === "rejected") ?? result.commands[0]!;
-  const done = result.commands.filter((c) => c.state === "accepted").length;
-  if (worst.state === "accepted") return { tone: "ok", text: `취소 접수 · ${done}건` };
+  const gone = new Set(alreadyDone);
+  const live = result.commands.filter((c) => c.targetOrderNo === null || !gone.has(c.targetOrderNo));
+  const skipped = result.commands.length - live.length;
+  if (live.length === 0) return { tone: "info", text: `이미 체결·취소된 주문 · ${skipped}건` };
+  const worst = live.find((c) => c.state === "unknown") ?? live.find((c) => c.state === "rejected") ?? live[0]!;
+  const done = live.filter((c) => c.state === "accepted").length;
+  if (worst.state === "accepted") return { tone: "ok", text: skipped > 0 ? `취소 접수 · ${done}건 (${skipped}건은 이미 체결·취소)` : `취소 접수 · ${done}건` };
   if (worst.state === "unknown") {
     return { tone: "warn", text: done > 0 ? `${AMEND_CANCEL_UNKNOWN_TEXT} (접수 ${done}건)` : AMEND_CANCEL_UNKNOWN_TEXT };
   }
@@ -50,6 +56,8 @@ interface Plan<T> {
   readonly symbolName: string | null;
   readonly mark: Extract<PendingDraft, { readonly key: string }>;
   readonly alsoMarks?: readonly Extract<PendingDraft, { readonly key: string }>[];
+  readonly lanes?: readonly string[];
+  readonly holds?: readonly string[];
   readonly starting: OrderStatus;
   readonly coalesce: boolean;
   call(id: string, report: (status: OrderStatus) => void): Promise<T>;
@@ -93,7 +101,7 @@ export interface OrderWrites {
   modifyAll(orders: readonly TradingOpenOrder[], price: number): void;
   amendAll(batch: AmendBatch): void;
   cancelOne(orderNo: string): void;
-  cancelAtPrice(side: OrderSide, price: number): void;
+  cancelPrices(targets: readonly PriceGroup[]): void;
   reconcile(): void;
   say(status: OrderStatus): void;
   dismiss(): void;
@@ -129,7 +137,7 @@ export function useOrderWrites(
     const timer = setTimeout(() => setStatusEntry(null), OK_STATUS_MS);
     return () => clearTimeout(timer);
   }, [rawStatus]);
-  const tail = useRef<Promise<void>>(Promise.resolve());
+  const [lanes] = useState(createOrderLanes);
   const pendingCountRef = useRef(0);
   const needsInvalidateRef = useRef(false);
   const accountRef = account?.ref ?? null;
@@ -195,8 +203,13 @@ export function useOrderWrites(
     };
     pendingCountRef.current += 1;
     setQueued((n) => n + 1);
-    tail.current = tail.current.then(async () => {
+    const releases = (plan.holds ?? []).map((key) => cancelHolds.hold(key));
+    const release = () => {
+      for (const done of releases) done();
+    };
+    lanes.run(plan.lanes ?? [], async () => {
       if (guardRef.current?.blocked) {
+        release();
         unmark();
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
         else orderLedger.settleEach(windowId, ledgerKey, commandId, "answered");
@@ -235,6 +248,7 @@ export function useOrderWrites(
           setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered, unanswered ? commandId : undefined);
         }
       } finally {
+        release();
         unmark();
         if (coalesced) orderLedger.settle(ledgerKey, settlement);
         else orderLedger.settleEach(windowId, ledgerKey, commandId, settlement);
@@ -244,7 +258,7 @@ export function useOrderWrites(
         if (pendingCountRef.current === 0) flushInvalidation();
       }
     });
-  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation, locked]);
+  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation, locked, lanes]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
@@ -279,6 +293,7 @@ export function useOrderWrites(
         symbolCode: code,
         symbolName,
         coalesce: true,
+        lanes: [order.orderNo],
         mark: { kind: "modifying", key: action, code, orderNo: order.orderNo },
         starting: statusOfModifying(order.price, price),
         call: (commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price, confirmHighValue: needsHighValueConfirm(price, order.openQuantity) }),
@@ -306,6 +321,7 @@ export function useOrderWrites(
       symbolCode: code,
       symbolName,
       coalesce: true,
+      lanes: batch.orders.map((order) => order.orderNo),
       mark: markOf(first),
       alsoMarks: rest.map(markOf),
       starting: statusOfAmendingAll(batch, 0),
@@ -341,6 +357,8 @@ export function useOrderWrites(
       symbolCode: code,
       symbolName,
       coalesce: true,
+      lanes: [orderNo],
+      holds: [actionInAccount(cancelAction(orderNo), accountRef)],
       mark: { kind: "canceling", key: action, code, orderNo },
       starting: statusOfCanceling(),
       call: (commandId) => cancelOrder({ ...accountField(accountRef), commandId, orderNo }),
@@ -352,13 +370,19 @@ export function useOrderWrites(
     });
   }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
-  const cancelAtPrice = useCallback((side: OrderSide, price: number) => {
+  const holdKeyOf = useCallback((orderNo: string) => actionInAccount(cancelAction(orderNo), accountRef), [accountRef]);
+
+  const cancelAtPrice = useCallback(({ side, price, orders }: PriceGroup) => {
     const action = cancelBatchAction(code, side, price);
+    const orderNos = orders.map((order) => order.orderNo);
+    if (orderNos.every((orderNo) => cancelHolds.held(holdKeyOf(orderNo)))) return;
     enqueue<OrderCommands>({
       action,
       symbolCode: code,
       symbolName,
-      coalesce: true,
+      coalesce: false,
+      lanes: orderNos,
+      holds: orderNos.map(holdKeyOf),
       mark: { kind: "canceling-price", key: action, code, side, price },
       starting: statusOfCanceling({ side, price }),
       call: (batchId) => cancelOrdersAtPrice({ ...accountField(accountRef), batchId, code, side, price }),
@@ -368,7 +392,66 @@ export function useOrderWrites(
         if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
       },
     });
-  }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
+  }, [code, symbolName, enqueue, accountRef, holdKeyOf, queryClient]);
+
+  const cancelAsBatch = useCallback((targets: readonly PriceGroup[]) => {
+    const mine = targets.flatMap((group) => group.orders.map((order) => order.orderNo)).filter((orderNo) => !cancelHolds.held(holdKeyOf(orderNo)));
+    if (mine.length === 0) return;
+    const prices = targets.filter((group) => group.orders.some((order) => mine.includes(order.orderNo))).map(({ side, price }) => ({ side, price }));
+    const action = cancelPricesAction(code, prices);
+    const priceMark = ({ side, price }: { readonly side: OrderSide; readonly price: number }) =>
+      ({ kind: "canceling-price", key: cancelBatchAction(code, side, price), code, side, price }) as const;
+    const orderMarkKey = (orderNo: string) => `${action}|order|${orderNo}`;
+    const [first, ...rest] = prices;
+    enqueue<CancelBatchResult>({
+      action,
+      symbolCode: code,
+      symbolName,
+      coalesce: false,
+      lanes: mine,
+      holds: mine.map(holdKeyOf),
+      mark: priceMark(first!),
+      alsoMarks: rest.map(priceMark),
+      starting: statusOfCanceling(rest.length === 0 ? first : undefined),
+      call: async (batchId, report) => {
+        const joined: (() => void)[] = [];
+        const marked: string[] = [];
+        try {
+          return await cancelOrdersAtPrices({ ...accountField(accountRef), batchId, code, prices }, {
+            claim: (orderNo) => {
+              if (!mine.includes(orderNo)) {
+                if (cancelHolds.held(holdKeyOf(orderNo))) return false;
+                joined.push(cancelHolds.hold(holdKeyOf(orderNo)));
+              }
+              marked.push(orderMarkKey(orderNo));
+              pendingWrites.begin({ kind: "canceling", key: orderMarkKey(orderNo), code, orderNo, owner: windowId, scope: writeScope });
+              return true;
+            },
+            progress: (command, done, total) => {
+              if (command !== null && command.targetOrderNo !== null) {
+                const orderNo = command.targetOrderNo;
+                pendingWrites.resolve(orderMarkKey(orderNo), command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : []);
+              }
+              if (total > 1 && done < total) report(statusOfCancelProgress(done, total));
+            },
+          });
+        } finally {
+          for (const release of joined) release();
+          for (const key of marked) pendingWrites.resolve(key, []);
+        }
+      },
+      describe: (result) => statusOfBatch(result, result.alreadyDone),
+      settled: () => [],
+      onResult: (result) => {
+        if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
+    });
+  }, [code, symbolName, enqueue, accountRef, holdKeyOf, windowId, writeScope, queryClient]);
+
+  const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
+    if (batchesCancels()) cancelAsBatch(targets);
+    else for (const group of targets) cancelAtPrice(group);
+  }, [cancelAsBatch, cancelAtPrice]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;
@@ -407,5 +490,5 @@ export function useOrderWrites(
       ? { ...statusEntry.status, text: `${statusEntry.symbolName ?? statusEntry.symbolCode} · ${statusEntry.status.text}` }
       : statusEntry.status;
 
-  return { status, queued, place, modifyAll, amendAll, cancelOne, cancelAtPrice, reconcile, say, dismiss };
+  return { status, queued, place, modifyAll, amendAll, cancelOne, cancelPrices, reconcile, say, dismiss };
 }
