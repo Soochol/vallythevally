@@ -197,7 +197,7 @@ fn kis_token_approval_notice_socket_and_encrypted_fill_notices_work_end_to_end()
         events(&noticed),
         vec![&EngineEvent::Account {
             target: target(account_dashed()),
-            update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000117057")), filled_quantity: Some(3) },
+            update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000117057")), filled_quantity: Some(3), order: None },
         }]
     );
 

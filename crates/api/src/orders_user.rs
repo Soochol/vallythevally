@@ -12,7 +12,7 @@ use contract::gateway::SignedOrderSwitch;
 use contract::gateway::IdempotencyKey;
 use contract::order_diagnostic::OrderDiagnosticRequest;
 use contract::orders_user::{
-    ORDER_LEDGER_RESULT_KEYS_MAX, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest,
+    ORDER_BATCH_MAX, ORDER_LEDGER_RESULT_KEYS_MAX, OrderAuditResultRequest, OrderIntentBatchItem, OrderIntentBatchReply, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerSnapshot, OrderLedgerView, OrderResultBatchItem, OrderResultBatchReply, OrderResultLedgerReply, OrderSendStartRequest,
 };
 use contract::ticket::AccountId;
 use serde::Deserialize;
@@ -22,6 +22,7 @@ use crate::error::ApiError;
 use crate::store::{NewOrderIntent, OrderDiagnosticOutcome, OrderIntentOutcome, OrderResultOutcome, OrderSendStartOutcome, SessionRecord};
 
 const ORDER_BODY_LIMIT: usize = 8192;
+const ORDER_BATCH_BODY_LIMIT: usize = 4 * ORDER_BODY_LIMIT;
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -33,6 +34,14 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/orders/unresolved", get(unresolved).options(preflight_get))
         .route("/v1/orders/ledger", get(ledger).options(preflight_get))
         .layer(DefaultBodyLimit::max(ORDER_BODY_LIMIT))
+        .merge(batch_routes())
+}
+
+fn batch_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/v1/orders/intents", post(intents).options(preflight_post))
+        .route("/v1/orders/results", post(results).options(preflight_post))
+        .layer(DefaultBodyLimit::max(ORDER_BATCH_BODY_LIMIT))
 }
 
 async fn preflight_post(State(state): Shared, headers: HeaderMap) -> Response {
@@ -114,16 +123,112 @@ async fn intent_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Re
     let (_, record) = state.session(headers).await?;
     state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
     let request: OrderIntentRequest = parse_body(body)?;
-    if !request.origin.is_user_seat() {
-        return Err(ApiError::invalid_request("웹 또는 앱 자리만 기록할 수 있습니다"));
-    }
+    user_seat(&request)?;
     let device_key = session_device_key(&record)?;
-    let order = request.order;
-    check_signature(state, device_key, order.device_key, order.signed_at_ms, &order.signing_input(), &order.signature)?;
-    let key = order.idempotency_key.clone();
-    let intent = NewOrderIntent { key: order.idempotency_key, command: order.command, origin: request.origin };
+    let intent = signed_intent(state, device_key, request)?;
+    let key = intent.key.clone();
     let outcome = state.store.record_order_intent(record.account, Some(device_key.fingerprint()), intent, state.clock.now_ms()).await?;
     Ok(Written { account: record.account, key, outcome })
+}
+
+fn user_seat(request: &OrderIntentRequest) -> Result<(), ApiError> {
+    if request.origin.is_user_seat() { Ok(()) } else { Err(ApiError::invalid_request("웹 또는 앱 자리만 기록할 수 있습니다")) }
+}
+
+fn signed_intent(state: &AppState, device_key: DevicePublicKey, request: OrderIntentRequest) -> Result<NewOrderIntent, ApiError> {
+    let order = request.order;
+    check_signature(state, device_key, order.device_key, order.signed_at_ms, &order.signing_input(), &order.signature)?;
+    Ok(NewOrderIntent { key: order.idempotency_key, command: order.command, origin: request.origin })
+}
+
+fn parse_batch<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<Vec<T>, ApiError> {
+    let requests: Vec<T> = parse_body(body)?;
+    if requests.is_empty() || requests.len() > ORDER_BATCH_MAX {
+        return Err(ApiError::invalid_request_message(format!("묶음은 1건에서 {ORDER_BATCH_MAX}건까지입니다")));
+    }
+    Ok(requests)
+}
+
+async fn intents(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let response = match intents_inner(&state, &headers, &body).await {
+        Ok(reply) => Json(reply).into_response(),
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+async fn intents_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<OrderIntentBatchReply, ApiError> {
+    state.require_app_or_vault_origin_json(headers)?;
+    let (_, record) = state.session(headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
+    let requests: Vec<OrderIntentRequest> = parse_batch(body)?;
+    let device_key = session_device_key(&record)?;
+    let mut keys = Vec::with_capacity(requests.len());
+    let mut accepted = Vec::with_capacity(requests.len());
+    let mut screened = Vec::with_capacity(requests.len());
+    for request in requests {
+        keys.push(request.order.idempotency_key.clone());
+        screened.push(user_seat(&request).and_then(|()| signed_intent(state, device_key, request)).map(|intent| accepted.push(intent)));
+    }
+    let outcomes = state.store.record_order_intents(record.account, Some(device_key.fingerprint()), accepted, state.clock.now_ms()).await?;
+    let read = state.store.order_ledger(record.account, &keys, state.clock.now_ms()).await?;
+    let mut outcomes = outcomes.into_iter();
+    let mut items = Vec::with_capacity(keys.len());
+    for (idempotency_key, screened) in keys.into_iter().zip(screened) {
+        let decided = match screened {
+            Ok(()) => intent_state(outcomes.next().ok_or_else(ApiError::internal)?),
+            Err(refusal) => Err(refusal),
+        };
+        items.push(match decided {
+            Ok(intent_state) => OrderIntentBatchItem::Accepted { result: read.result_of(&idempotency_key).cloned(), idempotency_key, state: intent_state },
+            Err(refusal) => OrderIntentBatchItem::Refused { idempotency_key, code: refusal.code().to_owned() },
+        });
+    }
+    Ok(OrderIntentBatchReply { items, ledger: read.snapshot })
+}
+
+async fn results(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let response = match results_inner(&state, &headers, &body).await {
+        Ok(reply) => Json(reply).into_response(),
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+fn batchable_result(request: &OrderAuditResultRequest) -> Result<(), ApiError> {
+    if request.batchable() { Ok(()) } else { Err(ApiError::invalid_request("사용자 확정은 한 건씩 보냅니다")) }
+}
+
+async fn results_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<OrderResultBatchReply, ApiError> {
+    state.require_app_or_vault_origin_json(headers)?;
+    let (_, record) = state.session(headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
+    let requests: Vec<OrderAuditResultRequest> = parse_batch(body)?;
+    let device_key = record.device_key.map(|key| key.fingerprint());
+    let accepted: Vec<(IdempotencyKey, OrderAuditResult)> = requests.iter().filter(|request| batchable_result(request).is_ok()).map(|request| (request.idempotency_key.clone(), request.result.clone())).collect();
+    let keys: Vec<IdempotencyKey> = requests.iter().map(|request| request.idempotency_key.clone()).collect();
+    let outcomes = state.store.record_order_results(record.account, device_key, accepted, state.clock.now_ms()).await?;
+    let read = state.store.order_ledger(record.account, &keys, state.clock.now_ms()).await?;
+    let mut outcomes = outcomes.into_iter();
+    let mut items = Vec::with_capacity(requests.len());
+    for request in requests {
+        let screened = batchable_result(&request);
+        let idempotency_key = request.idempotency_key;
+        let adopted = read.result_of(&idempotency_key).cloned();
+        let refusal = match screened {
+            Err(refusal) => Some((refusal, None)),
+            Ok(()) => match outcomes.next().ok_or_else(ApiError::internal)? {
+                OrderResultOutcome::Recorded => None,
+                OrderResultOutcome::NotFound => Some((ApiError::order_intent_not_found(), None)),
+                OrderResultOutcome::Conflict => Some((ApiError::result_conflict(), adopted.clone())),
+            },
+        };
+        items.push(match refusal {
+            None => OrderResultBatchItem::Recorded { idempotency_key, result: adopted.unwrap_or(request.result) },
+            Some((refusal, result)) => OrderResultBatchItem::Refused { idempotency_key, code: refusal.code().to_owned(), result },
+        });
+    }
+    Ok(OrderResultBatchReply { items, ledger: read.snapshot })
 }
 
 async fn result(State(state): Shared, headers: HeaderMap, Query(flag): Query<LedgerFlag>, body: Bytes) -> Response {

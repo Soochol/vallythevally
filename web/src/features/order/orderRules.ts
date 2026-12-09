@@ -30,22 +30,18 @@ export interface PriceKey {
   readonly price: number;
 }
 
-export const sendingAt = (writes: readonly PendingWrite[], code: string, targets: readonly PriceKey[]): boolean =>
-  writes.some((write) => write.kind === "sending" && write.code === code && targets.some((target) => target.side === write.side && target.price === write.price));
-
 export type CancelPlan =
   | { readonly kind: "empty" }
-  | { readonly kind: "sending" }
-  | { readonly kind: "ready"; readonly targets: readonly PriceGroup[]; readonly orderCount: number };
+  | { readonly kind: "ready"; readonly targets: readonly PriceGroup[]; readonly orderCount: number; readonly sendingQuantity: number };
 
 export function planCancel(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, keys: readonly PriceKey[]): CancelPlan {
   const targets = keys.flatMap((key) => {
     const group = groups.get(groupKey(key.side, key.price));
-    return group !== undefined && group.orders.length > 0 ? [group] : [];
+    return group !== undefined && (group.orders.length > 0 || group.pending === "sending") ? [group] : [];
   });
   if (targets.length === 0) return { kind: "empty" };
-  if (sendingAt(writes, code, targets)) return { kind: "sending" };
-  return { kind: "ready", targets, orderCount: orderCountOf(targets) };
+  const sending = writes.flatMap((write) => (write.kind === "sending" && write.code === code && targets.some((at) => at.side === write.side && at.price === write.price) ? [write] : []));
+  return { kind: "ready", targets, orderCount: orderCountOf(targets) + sending.length, sendingQuantity: sending.reduce((sum, write) => sum + write.quantity, 0) };
 }
 
 export function groupOpenOrders(orders: readonly TradingOpenOrder[], code: string): ReadonlyMap<string, PriceGroup> {

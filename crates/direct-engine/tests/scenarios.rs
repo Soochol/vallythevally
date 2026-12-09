@@ -137,11 +137,11 @@ fn a_ping_is_echoed_and_an_account_frame_is_reported_only_for_the_keys_own_accou
     assert_eq!(echoed, vec![Output::WsSend { key: key_id(1), text: SecretText::new(r#"{"trnm":"PING"}"#.to_owned()) }]);
     let own = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"50000001","9203":"0000123","913":"체결","915":"+2"}}]}"#;
     let reported = rig.frame(1, own);
-    assert_eq!(events(&reported), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::OrderChanged { order_no: Some(contract::gateway::OrderNo::parse("0000123").unwrap()), filled_quantity: Some(2) } }]);
+    assert_eq!(events(&reported), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::OrderChanged { order_no: Some(contract::gateway::OrderNo::parse("0000123").unwrap()), filled_quantity: Some(2), order: None } }]);
     let other = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000009"}}]}"#;
     assert!(rig.frame(1, other).is_empty());
     let balance = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000001"}}]}"#;
-    assert_eq!(events(&rig.frame(1, balance)), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::BalanceChanged }]);
+    assert_eq!(events(&rig.frame(1, balance)), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::BalanceChanged { holding: None } }]);
 }
 
 #[test]

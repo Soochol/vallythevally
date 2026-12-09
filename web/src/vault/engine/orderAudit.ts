@@ -2,10 +2,12 @@ import type { GatewayErrorCode } from "../../api/generated/contract/GatewayError
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
+import type { OrderIntentBatchItem } from "../../api/generated/contract/OrderIntentBatchItem";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
+import type { OrderResultBatchItem } from "../../api/generated/contract/OrderResultBatchItem";
 import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSendStartRequest";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import { parseOrderCommand } from "../protocol";
@@ -37,6 +39,11 @@ export interface OrderAudit {
   result(request: OrderAuditResultRequest): Promise<ResultVerdict>;
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null>;
   diagnostic(request: OrderDiagnosticRequest): Promise<boolean>;
+}
+
+export interface BatchOrderAudit extends OrderAudit {
+  intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]>;
+  results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]>;
 }
 
 export interface HttpAuditDeps {
@@ -139,6 +146,54 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
   return "unreachable";
 }
 
+export class BatchAnswerMismatch extends Error {
+  constructor(
+    readonly asked: number,
+    readonly answered: number,
+  ) {
+    super(`묶음 답의 항목 수가 다릅니다: 보낸 ${asked}건, 받은 ${answered}건`);
+  }
+}
+
+function batchItemsOf({ status, body }: Answer, asked: number): readonly unknown[] | null {
+  if (status !== 200 || !isRecord(body) || !Array.isArray(body.items)) return null;
+  if (body.items.length !== asked) throw new BatchAnswerMismatch(asked, body.items.length);
+  return body.items;
+}
+
+function intentItemOf(raw: unknown, key: string): OrderIntentBatchItem | null {
+  if (!isRecord(raw) || raw.idempotencyKey !== key) return null;
+  if (typeof raw.code === "string") return { idempotencyKey: key, code: raw.code };
+  if (raw.state !== "recorded" && raw.state !== "duplicate") return null;
+  return isAuditResult(raw.result) ? { idempotencyKey: key, state: raw.state, result: raw.result } : { idempotencyKey: key, state: raw.state };
+}
+
+function resultItemOf(raw: unknown, key: string): OrderResultBatchItem | null {
+  if (!isRecord(raw) || raw.idempotencyKey !== key) return null;
+  const result = isAuditResult(raw.result) ? raw.result : undefined;
+  if (typeof raw.code === "string") return result === undefined ? { idempotencyKey: key, code: raw.code } : { idempotencyKey: key, code: raw.code, result };
+  return result === undefined ? null : { idempotencyKey: key, result };
+}
+
+function intentBatchVerdictOf(item: OrderIntentBatchItem | null, ledger: OrderLedgerSnapshot | null): IntentVerdict {
+  if (item === null) return { kind: "unreachable" };
+  if ("code" in item) {
+    const code = INTENT_REFUSALS[item.code];
+    return code === undefined ? { kind: "unreachable" } : { kind: "refused", code, ledger };
+  }
+  if (ledger === null) return { kind: "unreachable" };
+  return item.state === "recorded" ? { kind: "recorded", ledger } : { kind: "duplicate", ledger, result: item.result ?? null };
+}
+
+function resultBatchVerdictOf(item: OrderResultBatchItem | null, ledger: OrderLedgerSnapshot | null): ResultVerdict {
+  if (item === null) return { kind: "retry" };
+  if (!("code" in item)) return ledger === null ? { kind: "retry" } : { kind: "recorded", result: item.result, ledger };
+  if (item.code === "order_intent_not_found") return { kind: "gone" };
+  if (item.code === "result_conflict") return { kind: "conflict", result: item.result ?? null, ledger };
+  const resign = RESIGN_CODES.find((candidate) => candidate === item.code);
+  return resign === undefined ? { kind: "retry" } : { kind: "resign", code: resign };
+}
+
 export const LEDGER_PART_ATTEMPTS = 3;
 
 export const ledgerPath = (keys: readonly string[] = []): string => {
@@ -146,7 +201,7 @@ export const ledgerPath = (keys: readonly string[] = []): string => {
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
 };
 
-export class HttpOrderAudit implements OrderAudit {
+export class HttpOrderAudit implements BatchOrderAudit {
   private readonly base: string;
 
   constructor(private readonly deps: HttpAuditDeps) {
@@ -186,6 +241,22 @@ export class HttpOrderAudit implements OrderAudit {
 
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     return intentVerdictOf(this.timed(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request)));
+  }
+
+  async intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/intents?ledger=1", INTENT_TIMEOUT_MS, requests));
+    const items = batchItemsOf(answer, requests.length);
+    if (items === null) return requests.map(() => intentVerdictOf(answer));
+    const ledger = ledgerOf(answer.body);
+    return requests.map((request, index) => intentBatchVerdictOf(intentItemOf(items[index], request.order.idempotencyKey), ledger));
+  }
+
+  async results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/results?ledger=1", RESOLVE_TIMEOUT_MS, requests));
+    const items = batchItemsOf(answer, requests.length);
+    if (items === null) return requests.map(() => resultVerdictOf(answer));
+    const ledger = ledgerOf(answer.body);
+    return requests.map((request, index) => resultBatchVerdictOf(resultItemOf(items[index], request.idempotencyKey), ledger));
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {

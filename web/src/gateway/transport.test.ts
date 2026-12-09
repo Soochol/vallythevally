@@ -154,6 +154,27 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     await expect(transport.query(KIWOOM, { type: "balance" })).rejects.toMatchObject({ sent: false });
   });
 
+  test("거두기는 주문과 같은 길로 순서대로 간다, 길이 없으면 아무 일도 없다", () => {
+    const { channel, transport } = rig();
+    const caller = new DirectCaller({ engine: () => new EngineCaller(transport, { rows: () => [] }) });
+    caller.withdraw(KEY);
+    expect(channel.requests.map((request) => request.message)).toEqual([{ type: "order_withdraw", key: KEY }]);
+    expect(() => new DirectCaller({ engine: () => null }).withdraw(KEY)).not.toThrow();
+    channel.usable = false;
+    expect(() => caller.withdraw(KEY)).not.toThrow();
+    expect(channel.requests).toHaveLength(1);
+  });
+
+  test("계좌 사건 상세를 지켜보는 쪽에 넘기고 다른 계좌 것은 안 넘긴다", () => {
+    const { channel, transport } = rig();
+    const seen: unknown[] = [];
+    new EngineCaller(transport, { rows: () => [] }).watch(KIWOOM, (update) => seen.push(update));
+    const update = { type: "order_changed", order: { orderNo: "0000321", symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 3, remainingQuantity: 1, state: "filled" } } as const;
+    channel.fromVault({ type: "order_event", event: { type: "account", target: KIWOOM, update } });
+    channel.fromVault({ type: "order_event", event: { type: "account", target: OTHER_KIWOOM, update } });
+    expect(seen).toEqual([update]);
+  });
+
   test("주문 사건은 구독자에게 나눈다", () => {
     const { channel, transport } = rig();
     const seen: DeskEvent[] = [];

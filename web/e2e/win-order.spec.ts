@@ -934,7 +934,7 @@ test.describe("주문 후속", () => {
     expect(writesTo(api, "cancel-batch").map((w) => `${w.body.side}:${w.body.price}`).sort()).toEqual(["buy:69900", "buy:70000"]);
   });
 
-  test("같은 가격에 새 주문이 전송 중이면 합계 칸을 밖에 놓아도 취소가 나가지 않고 전송이 끝나도 나가지 않는다", async ({ page, scenario }) => {
+  test("같은 가격에 새 주문이 전송 중이어도 합계 칸을 밖에 놓으면 걸린 주문을 바로 취소하고 새 주문은 접수되면 이어서 취소한다", async ({ page, scenario }) => {
     ordersOn(scenario);
     const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 7)]);
     const sending = scenario.hold((url, request) => url.pathname === "/api/trading/commands/place" && request.method() === "POST");
@@ -943,11 +943,12 @@ test.describe("주문 후속", () => {
     await sending.received;
     await pressTotal(page);
     await page.mouse.up();
-    await expect(status(page)).toContainText("보내는 중인 주문");
-    expect(writesTo(api, "cancel-batch")).toHaveLength(0);
+    await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(2);
+    expect(writesTo(api, "cancel")).toHaveLength(0);
     sending.reply({ body: commandOf("buy", { orderNo: "0000003", quantity: 1, price: 70_000 }) });
-    await expect(status(page)).toContainText("접수");
-    expect(writesTo(api, "cancel-batch")).toHaveLength(0);
+    await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
+    expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000003" });
+    await expect(status(page)).toContainText("취소 접수");
   });
 
   test("답 없음 막대는 계좌를 바꿔도 처음 계좌를 보인다", async ({ page, scenario }) => {
