@@ -39,9 +39,7 @@
 @container tr (width < 300px) {
   .tr-head, .tr-row { grid-template-columns:64px 1fr 1fr; padding:0 var(--s1); }
 }
-@container tr (width < 280px) {
-  .tr-strips .mw-head-name { display:none; }
-}
+.tr-strips .mw-head-name { min-width:var(--s6); }
 .tr-gap { display:flex; align-items:center; justify-content:center; box-sizing:border-box; height:var(--tape-row-h); padding:0 var(--win-pad-x); background:var(--raised); overflow:hidden; color:var(--text-3); font-size:var(--fs-row-note); white-space:nowrap; }
 .tr-older { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--win-gap); box-sizing:border-box; min-height:calc(var(--row-h) + 4px); padding:var(--win-gap) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-note); text-align:center; }
 .tr-older-spin { width:12px; height:12px; border:2px solid var(--line-strong); border-top-color:var(--accent); border-radius:var(--r-round); flex:none; animation:tr-spin .8s linear infinite; }
