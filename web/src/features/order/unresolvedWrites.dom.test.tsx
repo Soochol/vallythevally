@@ -21,6 +21,7 @@ resetDomAfterEach();
 const ACCOUNT_INFO: CurrentAccount = {
   keyId: "k1",
   broker: "kiwoom",
+  brokerTag: null,
   state: "on",
   ref: ACCOUNT,
   tail: "12",

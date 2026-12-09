@@ -33,6 +33,11 @@ export const BROKERS: Record<Broker, BrokerEntry> = { kiwoom: entryOf("kiwoom"),
 
 export const brokerOrder = (): Broker[] => BROKER_PROFILES.map((profile) => profile.broker);
 
+export const neutralBrokerName = (broker: Broker): string => `증권사 ${brokerOrder().indexOf(broker) + 1}`;
+
+export const brokerTagAmong = (broker: Broker, among: readonly { readonly broker: Broker }[]): string | null =>
+  among.some((other) => other.broker !== broker) ? neutralBrokerName(broker) : null;
+
 export const isBroker = (value: string | undefined): value is Broker => value !== undefined && Object.hasOwn(BROKER_PROFILE, value);
 
 export const takesAccountNumber = (broker: Broker): boolean => BROKER_PROFILE[broker].keyFields.includes("account_no");

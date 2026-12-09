@@ -167,8 +167,8 @@
   font-weight: 600;
 }
 
-.phone-stock-filter-btn:disabled {
-  opacity: 0.45;
+.phone-stock-filter-btn:disabled, .phone-stock-filter-btn:disabled * {
+  color: var(--text-off);
   cursor: default;
 }
 

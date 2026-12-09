@@ -433,7 +433,7 @@ directTest.describe("주문 길", () => {
     expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading/"))).toEqual([]);
     expect(orderGateway.seen).toEqual([]);
     expect(gateway.gatewayRequests).toEqual([]);
-    await expect(orderWin(page).getByTestId("account-label")).toHaveText(`키움 ****-**${userTail(ACCOUNT)}`);
-    await assertNoForbiddenCopy(page, undefined, { excludeSelectors: ['[data-testid="account-label"]'] });
+    await expect(orderWin(page).getByTestId("account-label")).toHaveText(`****-**${userTail(ACCOUNT)}`);
+    await assertNoForbiddenCopy(page);
   });
 });

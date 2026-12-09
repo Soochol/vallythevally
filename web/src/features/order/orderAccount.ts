@@ -4,7 +4,7 @@ import type { OrdersState } from "../../api/generated/OrdersState";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { isBrokerAppOnlyHere } from "../../shell";
-import { BROKERS } from "../system-settings/brokers";
+import { brokerTagAmong } from "../system-settings/brokers";
 
 export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
 
@@ -16,6 +16,7 @@ export const MANAGE_ACCOUNTS_TEXT = "시스템 설정에서 계좌 관리";
 export interface CurrentAccount {
   readonly keyId: string | null;
   readonly broker: Broker;
+  readonly brokerTag: string | null;
   readonly ref: string | null;
   readonly tail: string | null;
   readonly state: OrdersState;
@@ -30,30 +31,35 @@ export interface OrderAccountChoice {
 
 export const isPickable = (account: OrdersAccount): boolean => account.state === "on" && account.accountRef !== null;
 
-const currentOf = (account: OrdersAccount): CurrentAccount => ({ keyId: account.keyId, broker: account.broker, ref: account.accountRef, tail: account.accountTail, state: account.state, message: "" });
+const currentOf = (account: OrdersAccount, accounts: readonly OrdersAccount[]): CurrentAccount => ({ keyId: account.keyId, broker: account.broker, brokerTag: brokerTagAmong(account.broker, accounts), ref: account.accountRef, tail: account.accountTail, state: account.state, message: "" });
 
 export function chooseAccount(status: OrdersStatus | undefined, saved: string | null): OrderAccountChoice {
   if (status === undefined) return { accounts: [], current: null, fellBack: false };
   const accounts = status.accounts;
   const picked = saved === null ? undefined : accounts.find((account) => account.accountRef === saved && isPickable(account));
-  if (picked) return { accounts, current: currentOf(picked), fellBack: false };
+  if (picked) return { accounts, current: currentOf(picked, accounts), fellBack: false };
   const market = accounts.find((account) => account.market);
   if (market) {
-    return { accounts, current: { keyId: market.keyId, broker: market.broker, ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+    return { accounts, current: { keyId: market.keyId, broker: market.broker, brokerTag: brokerTagAmong(market.broker, accounts), ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
   }
   const fallback = accounts.find(isPickable) ?? (accounts.length === 1 ? accounts[0] : undefined);
   if (fallback) {
-    const current = currentOf(fallback);
+    const current = currentOf(fallback, accounts);
     return { accounts, current: fallback.state === "on" ? current : { ...current, message: fallback.state === status.state ? status.message : "" }, fellBack: saved !== null };
   }
-  return { accounts, current: { keyId: null, broker: "kiwoom", ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+  return { accounts, current: { keyId: null, broker: "kiwoom", brokerTag: null, ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
 }
 
 export const canPick = (accounts: readonly OrdersAccount[]): boolean => accounts.length > 1;
 
-export const accountNumberText = (broker: Broker, tail: string | null): string => (tail === null ? `${BROKERS[broker].shortName} —` : `${BROKERS[broker].shortName} ****-**${tail}`);
+export const withBrokerTag = (brokerTag: string | null, text: string): string => (brokerTag === null ? text : `${brokerTag} ${text}`);
 
-export const optionText = (account: OrdersAccount): string => `${account.alias} · ${account.accountTail === null ? "계좌 미확인" : accountNumberText(account.broker, account.accountTail)}`;
+export const accountNumberText = (brokerTag: string | null, tail: string | null): string => {
+  if (tail !== null) return withBrokerTag(brokerTag, `****-**${tail}`);
+  return withBrokerTag(brokerTag, brokerTag === null ? "계좌 —" : "—");
+};
+
+export const optionText = (account: OrdersAccount, accounts: readonly OrdersAccount[]): string => `${account.alias} · ${account.accountTail === null ? "계좌 미확인" : accountNumberText(brokerTagAmong(account.broker, accounts), account.accountTail)}`;
 
 export function optionNote(account: OrdersAccount): string | null {
   if (account.state === "account_changed") return "계좌 바뀜";

@@ -3,7 +3,7 @@
 .cs-dock-pill[data-modified=true] .cs-mod-dot { opacity:1; }
 .cs-reset-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:var(--size-6); min-height:var(--ctl-s); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); margin-left:auto; border:var(--size-1) solid var(--line); border-radius:var(--r-m); font-size:var(--ctrl-fs-sub); font-weight:500; color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .cs-reset-btn:hover:not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
-.cs-reset-btn:disabled { opacity:.42; cursor:default; }
+.cs-reset-btn:disabled, .cs-reset-btn:disabled * { color: var(--text-off); cursor:default; }
 .cs-reset-compact { height:auto; margin-left:0; padding:var(--ctrl-gap-s) var(--ctrl-pad-x); }
 .cs-apply-all-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:var(--size-6); min-height:var(--ctl-s); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--accent-soft); font-size:var(--ctrl-fs-sub); font-weight:600; color:var(--accent); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .cs-apply-all-btn:hover:not(:disabled) { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
@@ -70,7 +70,7 @@
 .ip-foot>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ip-reset { display:inline-flex; flex:none; align-items:center; min-height:var(--ctl-s); color:var(--text-2); text-decoration:underline; text-underline-offset:var(--size-3); white-space:nowrap; cursor:pointer; }
 .ip-reset:hover:not(:disabled) { color:var(--text); }
-.ip-reset:disabled { opacity:.4; cursor:default; }
+.ip-reset:disabled, .ip-reset:disabled * { color: var(--text-off); cursor:default; }
 .ip-place { display:flex; flex-direction:column; gap:var(--size-8); margin-top:var(--size-12); padding-top:var(--size-10); border-top:var(--size-1) solid var(--line-subtle); }
 .ip-place-toggle { display:inline-flex; align-items:center; align-self:flex-start; gap:var(--size-4); min-height:var(--ctl-s); font-size:var(--ctrl-fs-s); color:var(--text-2); cursor:pointer; }
 .ip-place-toggle:hover { color:var(--text); }
@@ -82,7 +82,7 @@
 .ia-panel { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:var(--surface); }
 .ia-panel[hidden] { display:none; }
 .ia-popover .ia-panel, .crp-panel .ia-panel { background:transparent; }
-.ia-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); height:max(var(--win-head-h), calc(var(--ctl-s) + var(--s2))); padding:0 var(--ctrl-pad); }
+.ia-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); height:var(--win-head-h); padding:0 var(--ctrl-pad); }
 .ia-sub-cell { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .ia-title { display:flex; min-width:0; align-items:baseline; gap:var(--ctrl-gap-s); font-size:var(--ctrl-fs-m); font-weight:600; color:var(--text); }
 .ia-title>small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-sub); font-weight:400; color:var(--text-3); }
@@ -98,7 +98,7 @@
 .ia-group { padding:var(--ctrl-pad-x) var(--ctrl-pad) var(--ctrl-gap-s); font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .ia-row { display:flex; align-items:center; gap:var(--ctrl-gap); width:100%; min-height:var(--ctrl-row); padding:0 var(--ctrl-pad); border-radius:0; font-size:var(--ctrl-fs-b); color:var(--text); cursor:pointer; }
 .ia-row[data-current] { background:var(--hover); box-shadow:inset var(--size-2) 0 0 var(--accent); }
-.ia-row[aria-disabled=true] { opacity:.45; cursor:not-allowed; }
+.ia-row[aria-disabled=true], .ia-row[aria-disabled=true] * { color: var(--text-off); cursor:not-allowed; }
 .ia-row .ui-switch-track { width:var(--size-28); height:var(--size-16); }
 .ia-row .ui-switch-track>span { top:var(--size-2); left:var(--size-2); width:var(--size-12); height:var(--size-12); }
 .ia-row[aria-checked=true] .ui-switch-track>span { left:var(--size-14); }

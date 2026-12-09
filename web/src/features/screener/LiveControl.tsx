@@ -49,7 +49,7 @@ export function LiveControl({ phase, disabled, title, showShortcut = false, comp
       aria-pressed={active}
       aria-keyshortcuts="Control+Enter Meta+Enter"
       data-live-state={phase.kind}
-      className={`${toneClass} flex flex-none items-center ${sizeClass} disabled:cursor-not-allowed disabled:opacity-40 phone:h-11 phone:min-w-11`}
+      className={`${toneClass} flex flex-none items-center ${sizeClass} disabled:cursor-not-allowed disabled:text-[var(--text-off)] phone:h-11 phone:min-w-11`}
       disabled={!active && disabled}
       onClick={onToggle}
     >

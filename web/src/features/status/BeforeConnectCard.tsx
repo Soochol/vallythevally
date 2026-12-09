@@ -19,7 +19,7 @@ export function BeforeConnectButton({ notice, className = "btn-primary" }: { not
     const view = actionView(notice.action, now);
     return (
       <>
-        <button type="button" className={`${className} disabled:cursor-not-allowed disabled:opacity-50`} disabled={!view.enabled || busy} onClick={connect}>{view.label}</button>
+        <button type="button" className={`${className} disabled:cursor-not-allowed disabled:text-[var(--text-off)]`} disabled={!view.enabled || busy} onClick={connect}>{view.label}</button>
         {error && <p role="alert" className="text-s text-danger">{error}</p>}
       </>
     );

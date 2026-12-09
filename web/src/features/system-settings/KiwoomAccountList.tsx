@@ -6,10 +6,11 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
 import { AddKeyPanel } from "./AddKeyPanel";
-import { BROKERS } from "./brokers";
+import { neutralBrokerName } from "./brokers";
 import { MOCK_KEY_NOTICE } from "./KiwoomKeyForm";
 import { KiwoomKeyRow } from "./KiwoomKeyRow";
 import { brokerKeys, brokersShown, KEY_LIST_REFRESH_MS } from "./kiwoomKeys";
+import { targetText } from "./targetText";
 import { useCommand } from "./useCommand";
 import { useWaitingClock } from "./useWaitingClock";
 
@@ -64,7 +65,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
 
   return (
     <section aria-label="계좌 목록" className="sys-card rounded-m border border-line bg-surface">
-      <p className="text-s text-text-2">접속 대상: {target ? `${target.kind === "kiwoom" ? (mock ? "키움 모의투자" : "키움 REST") : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
+      <p className="text-s text-text-2">접속 대상: {targetText(target, mock)}</p>
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {list.ipHalt !== null && <IpHaltNotice list={list} onOpenIpHelp={onOpenIpHelp} />}
       <div className="flex flex-col gap-0.5">
@@ -76,7 +77,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
         return (
           <div key={broker} className="flex flex-col">
             <div className="flex items-baseline gap-2 pb-1">
-              <h3 className="text-m font-semibold">{BROKERS[broker].name}</h3>
+              <h3 className="text-m font-semibold">{neutralBrokerName(broker)}</h3>
               <span className="text-s text-text-2" aria-label={`${keys.length}개 / 상한 ${list.limit}개`}>{keys.length} / {list.limit}</span>
             </div>
             <ul className="flex flex-col">
