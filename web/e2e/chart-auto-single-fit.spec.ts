@@ -20,14 +20,15 @@ const STEP_MINUTES = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "60m": 60 } as cons
 type Session = keyof typeof SESSIONS;
 type MinutePeriod = keyof typeof STEP_MINUTES;
 
-function minuteHistory(period: MinutePeriod, session: Session, days?: number): Bar[] {
+function minuteHistory(period: MinutePeriod, session: Session, days?: number, lastDayBars = Infinity): Bar[] {
   const step = STEP_MINUTES[period];
   const { openMinute, perDay } = SESSIONS[session];
   days ??= Math.max(DAYS, Math.ceil(MIN_HISTORY_BARS / Math.ceil(perDay / step)));
   const bars: Bar[] = [];
   for (let day = 0; day < days; day++) {
     const base = FIRST_DAY + day * 86_400;
-    for (let minute = 0; minute < perDay; minute += step) {
+    const dayBars = day === days - 1 ? lastDayBars : Infinity;
+    for (let minute = 0; minute < perDay && (minute / step) < dayBars; minute += step) {
       const i = bars.length;
       bars.push({ t: base + (openMinute + minute) * 60, o: 5000 + (i % 50), h: 5060, l: 4950, c: 5000 + ((i * 7) % 50), v: 1000 });
     }
@@ -117,14 +118,16 @@ async function settled(page: Page) {
 function expectedFirstTime(all: readonly Bar[], plotWidth: number): number {
   const shown = Math.min(FIRST_PAGE_MAX, Math.floor(plotWidth / MIN_BAR_PX)) - RIGHT_OFFSET;
   const skipped = all.length - shown;
-  for (let i = skipped; i < all.length; i++) if (i > 0 && kstDay(all[i]!.t) !== kstDay(all[i - 1]!.t)) return all[i]!.t;
+  for (let i = skipped; i < all.length; i++) {
+    if (i > 0 && kstDay(all[i]!.t) !== kstDay(all[i - 1]!.t)) return (all.length - i) * 2 >= shown ? all[i]!.t : all[skipped]!.t;
+  }
   return all[skipped]!.t;
 }
 
-async function open(page: Page, scenario: Scenario, period: MinutePeriod, visibleBars: number | null, session: Session, viewport: { width: number; height: number }) {
+async function open(page: Page, scenario: Scenario, period: MinutePeriod, visibleBars: number | null, session: Session, viewport: { width: number; height: number }, history?: Bar[]) {
   await page.setViewportSize(viewport);
   await page.addInitScript(installChartProbe);
-  const all = minuteHistory(period, session);
+  const all = history ?? minuteHistory(period, session);
   let releaseFirst!: () => void;
   let releaseOlder!: () => void;
   const limits = serve(scenario, all, period, {
@@ -189,6 +192,22 @@ for (const session of ["krx", "combined"] as const) {
     expect(view.shown).toBeLessThanOrEqual(121);
     expect((await recorded(page)).fits).toBe(1);
     expect((await recorded(page)).keys).toHaveLength(1);
+  });
+}
+
+const FRESH_OPEN_BARS = 5;
+
+for (const session of ["krx", "combined"] as const) {
+  test(`automatic 1m (${session}) right after the open shows the full count from the day before instead of the few new bars`, async ({ page, scenario }) => {
+    const history = minuteHistory("1m", session, 3, FRESH_OPEN_BARS);
+    const { limits } = await open(page, scenario, "1m", null, session, { width: 900, height: 700 }, history);
+    const view = await painted(page);
+    expect(limits.first).toBe(Math.floor(900 / MIN_BAR_PX));
+    expect(view.shown).toBeGreaterThanOrEqual(Math.floor(view.plotWidth / MIN_BAR_PX) - RIGHT_OFFSET);
+    expect(view.firstTime).toBe(expectedFirstTime(history, view.plotWidth));
+    expect(view.firstTime).toBeLessThan(history.at(-FRESH_OPEN_BARS)!.t);
+    expect(view.spacing).toBeGreaterThanOrEqual(MIN_BAR_PX - 0.001);
+    expect((await recorded(page)).fits).toBe(1);
   });
 }
 

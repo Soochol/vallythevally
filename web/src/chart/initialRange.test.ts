@@ -102,6 +102,16 @@ describe("the automatic minute range keeps bars readable and starts on a day bou
     expect(initialRangeOf({ bars, period: "1m", visibleBars: null, narrow: false, plotWidth: 750 }, 0, 399).from).toBe(200 - 0.5);
   });
 
+  test.each(MINUTE_PERIODS)("%s: a day boundary leaving under half the bars keeps the full count from the day before", (period) => {
+    const input = { bars: minuteDays(3, 300).slice(0, 605), period, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 0, 604)).toEqual({ from: 605 - 244, to: 604 + RIGHT_OFFSET });
+  });
+
+  test("a day boundary leaving exactly half the bars still snaps", () => {
+    const input = { bars: minuteDays(3, 300).slice(0, 722), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 0, 721)).toEqual({ from: 600 - 0.5, to: 721 + RIGHT_OFFSET });
+  });
+
   test("an unmeasured chart falls back to the bar count rules", () => {
     const input = { bars: minuteDays(5, 100), period: "1m" as const, visibleBars: null, narrow: false };
     expect(initialRangeOf(input, 0, 499).from).toBe(500 - 130);
