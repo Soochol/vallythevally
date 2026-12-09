@@ -1,3 +1,4 @@
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
@@ -13,7 +14,7 @@ import { EngineHost, type HostDeps } from "./host";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS } from "./orderBudget";
-import { ORDER_WINDOW_MS } from "./orderLedger";
+import { ORDER_WINDOW_MS, resultUnknown } from "./orderLedger";
 import type { WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type VaultSignal, type WorkerStore } from "./service";
 import { FakeSocket } from "./testkit";
@@ -162,6 +163,10 @@ class NetAudit implements OrderAudit {
 
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null> {
     return this.net.call(LEDGER_TIMEOUT_MS, () => this.server.ledger(keys), null);
+  }
+
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    return this.net.call(RESOLVE_TIMEOUT_MS, () => this.server.diagnostic(request), false);
   }
 }
 
@@ -500,6 +505,10 @@ class GatedAudit implements OrderAudit {
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null> {
     return this.pass(() => this.inner.ledger(keys));
   }
+
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    return this.pass(() => this.inner.diagnostic(request));
+  }
 }
 
 const isNumbered = (result: OrderAuditResult | null | undefined): result is OrderAuditResult & { readonly orderNo: string } =>
@@ -526,7 +535,8 @@ export class CrossRun {
   readonly engineFenced: string[] = [];
   readonly appResults = new Map<string, string>();
   readonly refusedBy = new Map<string, number>();
-  lastSync: { readonly claimed: readonly string[] } | null = null;
+  lastSync: { readonly claimed: readonly string[]; readonly orders: readonly { readonly key: string }[] } | null = null;
+  private readonly ownUnknown = new Set<string>();
   announceOwed = false;
   generation = 0;
   tab: Tab;
@@ -553,7 +563,7 @@ export class CrossRun {
       if (version !== undefined && (this.tabHeard.length === 0 || version > this.tabHeard.at(-1)!.version)) {
         this.tabHeard.push({ version, atMs: Date.now() });
       }
-      for (const key of Object.keys(state.closed)) {
+      for (const key of [...Object.keys(state.closed), ...[...this.server.rows.keys()].filter((known) => closedResultOf(known) !== undefined)]) {
         this.everClosed.add(key);
         if (!this.closedAt.has(key)) this.closedAt.set(key, Date.now());
       }
@@ -574,6 +584,7 @@ export class CrossRun {
     const gate = new Gate();
     this.gate = gate;
     this.lastSync = null;
+    this.ownUnknown.clear();
     const workerAudit = new GatedAudit(new NetAudit(this.server, this.net, true), gate);
     const setTimer = (run: () => void, ms: number) => setTimeout(() => {
       if (!gate.dead) run();
@@ -616,7 +627,8 @@ export class CrossRun {
         return Promise.resolve({
           command: (command: EngineCommandWire) => {
             if (command.type === "sync_orders" && !gate.dead) {
-              this.lastSync = { claimed: command.claimed };
+              this.lastSync = { claimed: command.claimed, orders: command.orders };
+              this.checkRevived(command.orders);
               if (command.announce === true) this.announceOwed = false;
             }
             host.command(command);
@@ -646,8 +658,22 @@ export class CrossRun {
   private engineEvent(event: EngineEvent): void {
     const typed = event as { type: string; key?: string; outcome?: { status: string; error?: { code: string } }; orderNo?: string | null; by?: string };
     if (typed.type.startsWith("order_")) this.note("engine " + typed.type + " " + (typed.key ?? "") + (typed.outcome ? " " + (typed.outcome.status === "ok" ? "ok" : typed.outcome.error?.code) : "") + (typed.orderNo !== undefined ? " no=" + typed.orderNo : ""));
-    if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown_pending" && typed.key !== undefined) this.engineFenced.push(typed.key);
+    if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown" && typed.key !== undefined) this.ownUnknown.add(typed.key);
+    if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown_pending" && typed.key !== undefined && !this.engineHoldsAnother(typed.key)) this.engineFenced.push(typed.key);
     if (typed.type === "order_resolved" && typeof typed.orderNo === "string" && typed.key !== undefined && this.refusedBy.get(typed.key) === this.generation) this.fail("engine: (iv) 이 워커가 보내지 않았다고 답한 " + typed.key + "에 엔진이 주문번호 " + typed.orderNo + "를 붙였다");
+  }
+
+  private engineHoldsAnother(fenced: string): boolean {
+    const synced = this.lastSync?.orders.some((order) => order.key !== fenced) ?? false;
+    return synced || [...this.ownUnknown].some((key) => key !== fenced && this.server.rows.get(key)?.result === null);
+  }
+
+  private checkRevived(orders: readonly { readonly key: string }[]): void {
+    for (const { key } of orders) {
+      const row = this.server.rows.get(key);
+      if (row === undefined || row.result !== null || this.ownUnknown.has(key)) continue;
+      if (!resultUnknown({ atMs: row.atMs, unknownReported: row.unknownReported === true }, Date.now())) this.fail("sync: (xv) 아직 진행 중인 " + key + "를 엔진에 되살렸다");
+    }
   }
 
   private openTab(): Tab {
@@ -857,7 +883,7 @@ export class CrossRun {
     const tabOpen = (state.ledger?.open ?? []).map((row) => row.idempotencyKey).join(",");
     if (serverOpen !== tabOpen) this.fail(label + ": (i) 탭 장부 open [" + tabOpen + "] != 서버 open [" + serverOpen + "] (탭 v" + state.ledger?.version + ", 서버 v" + server.version + ")");
     if (!this.locked && this.tab.deskVersion !== server.version) this.fail(label + ": (i) 워커 장부 v" + this.tab.deskVersion + " != 서버 v" + server.version);
-    const serverHolds = server.open.some((row) => row.command.type === "place");
+    const serverHolds = server.open.some((row) => row.command.type === "place" && resultUnknown(row, Date.now()));
     if (holdsOrders(state, CROSS_REF) !== serverHolds) this.fail(label + ": (i) 탭 울타리 " + holdsOrders(state, CROSS_REF) + " != 서버 " + serverHolds);
     const lines = linesOf(state, CROSS_REF);
     for (const row of server.open) {
@@ -896,7 +922,7 @@ export class CrossRun {
       const missing = this.server.claimed().filter((orderNo) => !this.lastSync!.claimed.includes(orderNo));
       if (missing.length > 0) this.fail(label + ": (xi) 엔진이 받은 claimed에 서버가 가진 주문번호 " + missing.join(",") + "가 없다");
     }
-    for (const key of this.engineFenced.splice(0)) this.fail(label + ": (vii) 서버가 기록한 " + key + "를 엔진이 unknown_pending으로 막았다");
+    for (const key of this.engineFenced.splice(0)) this.fail(label + ": (vii) 쥔 결과 모름 주문이 없는데 엔진이 " + key + "를 unknown_pending으로 막았다");
   }
 
   async drain(): Promise<void> {

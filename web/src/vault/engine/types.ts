@@ -1,3 +1,4 @@
+import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnostic";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { BookState } from "../../api/generated/contract/BookState";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
@@ -86,12 +87,13 @@ export type EngineOrderEvent =
   | { readonly type: "order_refusal"; readonly key: string; readonly text: string }
   | { readonly type: "order_unresolved"; readonly key: string; readonly command?: OrderCommand }
   | { readonly type: "order_manual"; readonly key: string }
+  | { readonly type: "order_diagnostic"; readonly key: string; readonly diagnostic: OrderDiagnostic }
   | { readonly type: "order_outside_engine"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
   | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
-export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_manual", "order_outside_engine", "order_resolved", "account_query_result", "account"];
+export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_manual", "order_diagnostic", "order_outside_engine", "order_resolved", "account_query_result", "account"];
 
 export type DeskEvent =
   | { readonly type: "order_ledger"; readonly ledger: OrderLedgerSnapshot }

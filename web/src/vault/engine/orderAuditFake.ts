@@ -1,3 +1,4 @@
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOrigin";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
@@ -6,7 +7,7 @@ import type { OrderIntentRequest } from "../../api/generated/contract/OrderInten
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import { LEDGER_RESULT_KEYS_MAX, resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
-import { accountRefOfTarget, ORDER_WINDOW_MS } from "./orderLedger";
+import { accountRefOfTarget, ORDER_WINDOW_MS, resultUnknown } from "./orderLedger";
 
 interface FakeRow {
   readonly key: string;
@@ -17,6 +18,7 @@ interface FakeRow {
   settledAtMs?: number;
   lapsed?: boolean;
   sendStartedAtMs?: number;
+  unknownReported?: boolean;
 }
 
 export type FakeAuditPath = "intent" | "result" | "ledger" | "send_started";
@@ -37,6 +39,7 @@ export class FakeLedgerServer implements OrderAudit {
   version = 0;
   nowMs = 1_000;
   down = false;
+  readonly diagnostics: OrderDiagnosticRequest[] = [];
   readonly rows = new Map<string, FakeRow>();
   readonly calls: { readonly path: FakeAuditPath; readonly body?: unknown }[] = [];
 
@@ -55,13 +58,18 @@ export class FakeLedgerServer implements OrderAudit {
   }
 
   snapshot(): OrderLedgerSnapshot {
-    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined }));
+    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined, unknownReported: row.unknownReported === true }));
     return { version: this.version, open, claimed: this.claimed() };
   }
 
   open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
     this.rows.set(key, { key, origin, command, atMs: this.nowMs, result: null, ...(origin === "gateway" ? { sendStartedAtMs: this.nowMs } : {}) });
     this.version += 1;
+  }
+
+  openUnknown(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
+    this.open(key, command, origin);
+    this.rows.get(key)!.unknownReported = true;
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {
@@ -91,7 +99,7 @@ export class FakeLedgerServer implements OrderAudit {
       return { kind: "duplicate", ledger: this.snapshot(), result: prior.result };
     }
     const account = accountRefOfTarget(order.command.target);
-    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && accountRefOfTarget(row.command.target) === account);
+    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && resultUnknown({ atMs: row.atMs, unknownReported: row.unknownReported === true }, this.nowMs) && accountRefOfTarget(row.command.target) === account);
     if (fenced) return { kind: "refused", code: "unknown_pending", ledger: this.snapshot() };
     this.open(key, order.command, origin);
     return { kind: "recorded", ledger: this.snapshot() };
@@ -105,7 +113,13 @@ export class FakeLedgerServer implements OrderAudit {
     if (row === undefined) return { kind: "gone" };
     const incoming = request.result;
     if (row.result === null) {
-      if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) {
+        if (this.openPlace(row) && row.unknownReported !== true) {
+          row.unknownReported = true;
+          this.version += 1;
+        }
+        return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      }
       row.result = incoming;
       row.settledAtMs = this.nowMs;
       this.version += 1;
@@ -146,12 +160,18 @@ export class FakeLedgerServer implements OrderAudit {
     return { ...this.snapshot(), results };
   }
 
+  async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    if (this.down) return false;
+    this.diagnostics.push(request);
+    return true;
+  }
+
   count(path: FakeAuditPath): number {
     return this.calls.filter((call) => call.path === path).length;
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "send-started";
+export type FakeHttpPath = "intent" | "result" | "ledger" | "send-started" | "diagnostic";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -162,6 +182,8 @@ const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswe
 
 export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
   switch (path) {
+    case "diagnostic":
+      return (await server.diagnostic(body as OrderDiagnosticRequest)) ? { status: 204 } : { status: 503 };
     case "ledger": {
       const keys = (query.get("results") ?? "").split(",").filter((key) => key !== "");
       if (new Set(keys).size > LEDGER_RESULT_KEYS_MAX) return refusal(400, "invalid_request");

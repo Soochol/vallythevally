@@ -4,7 +4,7 @@ use api::settings::ScheduledRuns;
 use common::{Browser, Device, Harness, INTERNAL_TOKEN, Options};
 use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy, OrderUnresolvedList};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution, SignedOrderSwitch};
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState};
+use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderAuditResultRequest, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState};
 use contract::session::{ApiErrorBody, SessionView};
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
@@ -152,12 +152,13 @@ async fn an_intent_needs_a_fresh_valid_signature_from_the_session_device_and_the
 }
 
 #[tokio::test]
-async fn an_open_intent_fences_new_places_on_that_account_but_not_cancels_or_other_accounts() {
+async fn an_unknown_place_fences_new_places_on_that_account_but_not_cancels_or_other_accounts() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "fence").await;
     let mut other_user = self::seat(&harness, "fence-other-user").await;
     recorded(seat.intent(&harness, place(1), "order-key-000000001").await, OrderIntentState::Recorded).await;
 
+    assert_eq!(seat.result("order-key-000000001", OrderAuditResult::Unknown).await.status(), 204);
     assert_eq!(code(seat.intent(&harness, place(2), "order-key-000000002").await).await, (409, "unknown_pending".to_owned()));
     recorded(seat.intent(&harness, cancel(), "order-key-000000003").await, OrderIntentState::Recorded).await;
     recorded(seat.intent(&harness, place_at("87654321", 1), "order-key-000000004").await, OrderIntentState::Recorded).await;
@@ -171,7 +172,9 @@ async fn an_open_intent_fences_new_places_on_that_account_but_not_cancels_or_oth
     let accepted = OrderAuditResult::Accepted { order_no: OrderNo::parse("0000123").unwrap() };
     assert_eq!(seat.result("order-key-000000001", accepted).await.status(), 204);
     recorded(seat.intent(&harness, place(2), "order-key-000000002").await, OrderIntentState::Recorded).await;
-    assert_eq!(code(seat.intent(&harness, place(3), "order-key-000000005").await).await, (409, "unknown_pending".to_owned()));
+    recorded(seat.intent(&harness, place(3), "order-key-000000005").await, OrderIntentState::Recorded).await;
+    assert_eq!(seat.result("order-key-000000005", OrderAuditResult::Unknown).await.status(), 204);
+    assert_eq!(code(seat.intent(&harness, place(4), "order-key-000000006").await).await, (409, "unknown_pending".to_owned()));
 }
 
 #[tokio::test]
@@ -241,6 +244,7 @@ async fn the_vault_origin_can_call_the_order_routes_with_cors_and_other_origins_
         ("/v1/orders/intent", "POST"),
         ("/v1/orders/result", "POST"),
         ("/v1/orders/send-started", "POST"),
+        ("/v1/orders/diagnostic", "POST"),
         ("/v1/orders/switch", "POST"),
         ("/v1/orders/unresolved", "GET"),
     ] {
@@ -284,6 +288,8 @@ async fn the_vault_origin_can_call_the_order_routes_with_cors_and_other_origins_
     assert_eq!(intent_reply.headers()["access-control-allow-origin"], common::VAULT_ORIGIN);
     assert_eq!(intent_reply.headers()["access-control-allow-credentials"], "true");
     recorded(intent_reply, OrderIntentState::Recorded).await;
+
+    assert_eq!(seat.result("order-key-000000021", OrderAuditResult::Unknown).await.status(), 204);
 
     let blocked_body = intent_body(signed(&seat.device, place(2), &key("order-key-000000022"), now), OrderAuditOrigin::Web);
     let blocked = seat.browser.send_from(Method::POST, "/v1/orders/intent", &blocked_body, common::VAULT_ORIGIN).await;
@@ -381,6 +387,7 @@ async fn a_gateway_origin_open_intent_fences_the_user_path_and_shows_its_origin(
     let from_gateway = |event: AuditEvent| GatewayAuditRecord { account, device_key: None, at_ms: now, event };
     post_gateway_audit(&harness, &from_gateway(AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) })).await;
     assert_eq!(harness.store.open_order_rows_of(seat.account).await.unwrap(), 1);
+    harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS);
     assert_eq!(code(seat.intent(&harness, place(1), "order-key-000000001").await).await, (409, "unknown_pending".to_owned()));
     let open = seat.open().await;
     assert_eq!(open.orders.iter().map(|order| (order.idempotency_key.as_str().to_owned(), order.origin)).collect::<Vec<_>>(), vec![("order-key-000000009".to_owned(), OrderAuditOrigin::Gateway)]);
@@ -402,17 +409,20 @@ async fn a_gateway_origin_open_intent_fences_the_user_path_and_shows_its_origin(
 }
 
 #[tokio::test]
-async fn simultaneous_places_on_one_broker_account_let_exactly_one_through() {
+async fn simultaneous_places_on_one_broker_account_both_go_through_until_one_is_unknown() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "racing").await;
     let now = harness.now_ms();
     let bodies: Vec<String> = (1..=2).map(|index| intent_body(signed(&seat.device, place(index), &key(&format!("order-key-00000000{index}")), now), OrderAuditOrigin::Web)).collect();
     let mut second = seat.browser.on(seat.browser.base.clone());
     let (one, two) = tokio::join!(seat.browser.post("/v1/orders/intent", &bodies[0]), second.post("/v1/orders/intent", &bodies[1]));
-    let mut statuses = [one.status().as_u16(), two.status().as_u16()];
-    statuses.sort_unstable();
-    assert_eq!(statuses, [200, 409]);
-    assert_eq!(user_intents(&seat.audit().await), 1);
+    assert_eq!([one.status().as_u16(), two.status().as_u16()], [200, 200]);
+    assert_eq!(user_intents(&seat.audit().await), 2);
+
+    harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS - 1);
+    recorded(seat.intent(&harness, place(3), "order-key-000000003").await, OrderIntentState::Recorded).await;
+    harness.clock.advance_ms(1);
+    assert_eq!(code(seat.intent(&harness, place(4), "order-key-000000004").await).await, (409, "unknown_pending".to_owned()));
 }
 
 #[tokio::test]

@@ -95,6 +95,16 @@ test("끝 2자리를 모르는 옛 켜짐 기록이면 계좌 줄이 계좌 —�
   expect(lookups).toBe(0);
 });
 
+test("가리기를 끄면 계좌 줄이 키움 계좌번호를 증권사 이름 없이 4-4로 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  scenario.on((url) => url.pathname === "/api/trading/account-number", () => ({ body: { accountNumber: "1234560110" } }));
+  await openOrderWindow(page, scenario);
+  await page.getByTestId("order-settings-button").click();
+  await page.getByRole("checkbox", { name: "계좌번호 가리기" }).uncheck();
+  await expect(page.getByTestId("account-label")).toHaveText("1234-5601");
+});
+
 test("계좌번호 조회가 실패하면 가린 모양과 실패 title을 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);

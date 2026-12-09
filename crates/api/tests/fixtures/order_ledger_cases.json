@@ -91,6 +91,7 @@
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -134,6 +135,7 @@
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -141,7 +143,79 @@
       ]
     },
     {
-      "name": "열린 Place가 있으면 같은 계좌 새 Place만 unknown_pending이고 다른 계좌 Place·취소·정정은 기록된다",
+      "name": "결과 모름을 받은 Place가 있으면 같은 계좌 새 Place만 unknown_pending이고 다른 계좌 Place·취소·정정은 기록된다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "result",
+          "at": 1800000000001,
+          "key": "ledger-case-a-0001",
+          "result": {
+            "result": "unknown"
+          },
+          "expect": "recorded"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000002,
+          "key": "ledger-case-b-0001",
+          "command": "place_changed",
+          "origin": "web",
+          "expect": "unknown_pending"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000003,
+          "key": "ledger-case-c-0001",
+          "command": "place_other_account",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000004,
+          "key": "ledger-case-d-0001",
+          "command": "cancel",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000005,
+          "key": "ledger-case-e-0001",
+          "command": "amend",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "read",
+          "at": 1800000000006,
+          "asked": [],
+          "expect": {
+            "version": 5,
+            "open": [
+              "ledger-case-a-0001",
+              "ledger-case-c-0001"
+            ],
+            "sendStarted": [],
+            "unknownReported": [
+              "ledger-case-a-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "응답 마감 전의 진행 중 Place는 같은 계좌 새 Place를 막지 않는다",
       "steps": [
         {
           "do": "intent",
@@ -153,47 +227,60 @@
         },
         {
           "do": "intent",
-          "at": 1800000000001,
+          "at": 1800000022149,
+          "key": "ledger-case-b-0001",
+          "command": "place_changed",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "read",
+          "at": 1800000022149,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [
+              "ledger-case-a-0001",
+              "ledger-case-b-0001"
+            ],
+            "sendStarted": [],
+            "unknownReported": [],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "응답 마감이 지난 열린 Place는 같은 계좌 새 Place를 막는다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "intent",
+          "at": 1800000022150,
           "key": "ledger-case-b-0001",
           "command": "place_changed",
           "origin": "web",
           "expect": "unknown_pending"
         },
         {
-          "do": "intent",
-          "at": 1800000000002,
-          "key": "ledger-case-c-0001",
-          "command": "place_other_account",
-          "origin": "web",
-          "expect": "recorded"
-        },
-        {
-          "do": "intent",
-          "at": 1800000000003,
-          "key": "ledger-case-d-0001",
-          "command": "cancel",
-          "origin": "web",
-          "expect": "recorded"
-        },
-        {
-          "do": "intent",
-          "at": 1800000000004,
-          "key": "ledger-case-e-0001",
-          "command": "amend",
-          "origin": "web",
-          "expect": "recorded"
-        },
-        {
           "do": "read",
-          "at": 1800000000005,
+          "at": 1800000022150,
           "asked": [],
           "expect": {
-            "version": 4,
+            "version": 1,
             "open": [
-              "ledger-case-a-0001",
-              "ledger-case-c-0001"
+              "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -231,6 +318,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -260,6 +348,7 @@
               "ledger-case-b-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": [
               "0000901"
@@ -319,6 +408,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "refused",
@@ -452,6 +542,7 @@
             "version": 9,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "resolved",
@@ -478,7 +569,7 @@
       ]
     },
     {
-      "name": "열린 Place의 unknown·duplicate는 행을 열어 두고 버전을 올리지 않는다",
+      "name": "열린 Place의 unknown·duplicate는 행을 열어 두고 처음 한 번만 버전을 올린다",
       "steps": [
         {
           "do": "intent",
@@ -513,11 +604,14 @@
             "ledger-case-a-0001"
           ],
           "expect": {
-            "version": 1,
+            "version": 2,
             "open": [
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [
+              "ledger-case-a-0001"
+            ],
             "results": {},
             "claimed": []
           }
@@ -539,9 +633,10 @@
             "ledger-case-a-0001"
           ],
           "expect": {
-            "version": 2,
+            "version": 3,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -603,6 +698,7 @@
             "version": 3,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-d-0001": {
                 "result": "unknown"
@@ -636,6 +732,7 @@
             "version": 0,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -663,6 +760,7 @@
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -675,6 +773,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -687,6 +786,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -709,6 +809,7 @@
               "ledger-case-b-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -746,6 +847,7 @@
             "version": 3,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -790,6 +892,7 @@
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -825,6 +928,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -861,6 +965,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -908,6 +1013,7 @@
               "ledger-case-b-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -940,6 +1046,7 @@
               "ledger-case-c-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -999,6 +1106,7 @@
               "ledger-case-b-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "refused",
@@ -1029,6 +1137,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1063,6 +1172,7 @@
               "ledger-case-b-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1090,6 +1200,7 @@
               "ledger-case-a-0001"
             ],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1112,6 +1223,7 @@
             "sendStarted": [
               "ledger-case-a-0001"
             ],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1134,6 +1246,7 @@
             "sendStarted": [
               "ledger-case-a-0001"
             ],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1183,6 +1296,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -1221,6 +1335,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1265,6 +1380,7 @@
             "sendStarted": [
               "ledger-case-c-0001"
             ],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1289,6 +1405,7 @@
               "ledger-case-a-0001",
               "ledger-case-c-0001"
             ],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }
@@ -1326,11 +1443,14 @@
           "at": 1800000000002,
           "asked": [],
           "expect": {
-            "version": 2,
+            "version": 3,
             "open": [
               "ledger-case-a-0001"
             ],
             "sendStarted": [
+              "ledger-case-a-0001"
+            ],
+            "unknownReported": [
               "ledger-case-a-0001"
             ],
             "results": {},
@@ -1370,6 +1490,7 @@
             "version": 2,
             "open": [],
             "sendStarted": [],
+            "unknownReported": [],
             "results": {},
             "claimed": []
           }

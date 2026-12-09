@@ -8,6 +8,7 @@ import { useAccountStore } from "../../stores/account";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { PROVIDER_NAME } from "../account/provider";
+import { maskedTail } from "../direct-feed/accountNumber";
 import { IpRegisterCard } from "../key-wizard/IpRegisterCard";
 import { RecoveryCard } from "../key-wizard/RecoveryCard";
 import { WizardShell } from "../key-wizard/WizardShell";
@@ -280,7 +281,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
                   {orders.data.accounts.map((item) => (
                     <li key={item.keyId} className="flex items-center justify-between rounded-m border border-line bg-raised px-3 py-2 text-m">
                       <span className="font-semibold">{item.alias}</span>
-                      <span className="font-mono text-text-2">{item.accountTail ? `****-**${item.accountTail}` : "계좌 확인 중"}</span>
+                      <span className="font-mono text-text-2">{item.accountTail ? maskedTail(item.accountTail) : "계좌 확인 중"}</span>
                     </li>
                   ))}
                 </ul>

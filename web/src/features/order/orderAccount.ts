@@ -4,6 +4,7 @@ import type { OrdersState } from "../../api/generated/OrdersState";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { isBrokerAppOnlyHere } from "../../shell";
+import { maskedTail } from "../direct-feed/accountNumber";
 import { brokerTagAmong } from "../system-settings/brokers";
 
 export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
@@ -55,7 +56,7 @@ export const canPick = (accounts: readonly OrdersAccount[]): boolean => accounts
 export const withBrokerTag = (brokerTag: string | null, text: string): string => (brokerTag === null ? text : `${brokerTag} ${text}`);
 
 export const accountNumberText = (brokerTag: string | null, tail: string | null): string => {
-  if (tail !== null) return withBrokerTag(brokerTag, `****-**${tail}`);
+  if (tail !== null) return withBrokerTag(brokerTag, maskedTail(tail));
   return withBrokerTag(brokerTag, brokerTag === null ? "계좌 —" : "—");
 };
 

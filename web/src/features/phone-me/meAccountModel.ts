@@ -3,6 +3,7 @@ import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Connection } from "../../api/socket";
 import type { WatchQuote } from "../../stores/quoteBook";
+import { maskedTail } from "../direct-feed/accountNumber";
 import { newestFirst } from "../order/accountLists";
 import { atWatchQuote } from "../order/holdingSummary";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, type PhoneTableSort } from "../phone-ui/types";
@@ -22,7 +23,7 @@ export function isPersonalEngineReachable({ publicMode, connection }: AccountRea
 
 export function neutralAccountLabel(tail: string | null): string {
   if (tail === null || tail.trim() === "") return "계좌";
-  return `계좌 ****-**${tail.trim()}`;
+  return `계좌 ${maskedTail(tail.trim())}`;
 }
 
 export type HoldingSortKey = "name" | "profit" | "rate" | "qty" | "avg" | "weight";

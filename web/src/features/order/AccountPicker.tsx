@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { fullAccount } from "../direct-feed/accountNumber";
 import { Popover } from "../overlay/Popover";
 import { openSystemSettings } from "../system-settings/open";
 import { fetchAccountNumber } from "./orderApi";
 import { accountNumberText, canPick, MANAGE_ACCOUNTS_TEXT, type OrderAccountChoice, optionNote, optionText, selectedKeyAlias, withBrokerTag } from "./orderAccount";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
-
-const groupedAccountNumber = (digits: string) => `${digits.slice(0, 4)}-${digits.slice(4, 8)}`;
 
 function useAccountNumberText(choice: OrderAccountChoice, maskAccount: boolean): { text: string; failure: string | undefined } {
   const current = choice.current;
@@ -14,7 +13,7 @@ function useAccountNumberText(choice: OrderAccountChoice, maskAccount: boolean):
   const reveal = !maskAccount && current !== null && current.tail !== null && ref !== null;
   const lookup = useQuery({ queryKey: ["trading", "account-number", ref], queryFn: ({ signal }) => fetchAccountNumber(ref, signal), enabled: reveal, gcTime: 0, staleTime: Infinity, retry: false, refetchOnWindowFocus: false });
   const failure = reveal && lookup.isError ? (lookup.error instanceof Error ? lookup.error.message : "계좌번호를 불러오지 못했습니다") : undefined;
-  const text = reveal && lookup.data ? withBrokerTag(current.brokerTag, groupedAccountNumber(lookup.data.accountNumber)) : accountNumberText(current?.brokerTag ?? null, current?.tail ?? null);
+  const text = reveal && lookup.data ? withBrokerTag(current.brokerTag, fullAccount(current.broker, lookup.data.accountNumber)) : accountNumberText(current?.brokerTag ?? null, current?.tail ?? null);
   return { text, failure };
 }
 
