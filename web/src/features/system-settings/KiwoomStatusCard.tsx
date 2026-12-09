@@ -49,7 +49,7 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
   const failing = linkDotTone(status) === "red";
   const blockReason = connectBlockReason(view, confirmations);
   return (
-    <section aria-label={label} className="sys-card rounded-m border border-line bg-surface">
+    <section aria-label={label} className="sys-card sys-flat">
       {heading && (
         <div className="flex flex-col gap-0.5">
           <h3 className="text-m font-semibold">{heading}</h3>
@@ -84,9 +84,9 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
         </div>
       )}
       {view.disconnect && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="button" className="btn" disabled={busy} onClick={onDisconnect}>연결 끊기</button>
-          {view.disconnectNote && <p className="text-s min-w-0 text-text-2">{view.disconnectNote}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="text-s min-w-0 flex-1 text-text-2">{view.disconnectNote}</p>
+          <button type="button" className="btn ml-auto" disabled={busy} onClick={onDisconnect}>연결 끊기</button>
         </div>
       )}
       {footer}
@@ -98,7 +98,7 @@ function FirstSteps() {
   return (
     <ol aria-label="처음 연결하는 순서" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
       {FIRST_STEPS.map((step, index) => (
-        <li key={step} className="text-m flex items-center gap-2 rounded-m border border-line bg-raised px-3 py-2">
+        <li key={step} className="text-m flex items-center gap-2 rounded-m bg-raised px-3 py-2">
           <span aria-hidden="true" className="text-xs grid size-5 flex-none place-items-center rounded-full bg-accent-soft font-semibold text-accent">{index + 1}</span>
           <span className="min-w-0">{step}</span>
         </li>
@@ -131,7 +131,7 @@ function ConnectedFacts({ status }: { status: KiwoomLinkStatus }) {
     <dl className="text-m grid grid-cols-3 gap-3 max-md:grid-cols-1">
       {facts.map(([label, value]) => (
         <div key={label} className="flex flex-col gap-0.5">
-          <dt className="text-s text-text-3">{label}</dt>
+          <dt className="text-xs text-text-3">{label}</dt>
           <dd className="text-text">{value}</dd>
         </div>
       ))}

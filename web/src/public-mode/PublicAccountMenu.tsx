@@ -47,7 +47,7 @@ export function PublicAccountMenu() {
         {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}
       </div>
       {deleting && (
-        <section aria-label="계정 삭제" className="sys-card rounded-m border border-line bg-surface">
+        <section aria-label="계정 삭제" className="sys-card sys-flat">
           <p className="text-m">{DELETE_WARNING}</p>
           {status.provider === "naver" && <p className="text-s text-text-2">{NAVER_UNLINK_NOTE}</p>}
           <Field label={`확인하려면 “${DELETE_PHRASE}”을 입력하세요`} autoFocus value={phrase} autoComplete="off" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
