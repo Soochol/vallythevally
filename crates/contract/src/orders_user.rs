@@ -6,6 +6,7 @@ use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedO
 
 pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = 32;
 pub const ORDER_ANSWER_LATEST_MS: i64 = 22_150;
+pub const ORDER_BATCH_MAX: usize = 20;
 
 pub fn order_answer_limit_module() -> String {
     format!("export const ORDER_ANSWER_LATEST_MS = {ORDER_ANSWER_LATEST_MS};\n")
@@ -136,6 +137,56 @@ pub struct OrderLedgerRefusal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub result: Option<OrderAuditResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderIntentBatchItem {
+    Refused {
+        idempotency_key: IdempotencyKey,
+        code: String,
+    },
+    Accepted {
+        idempotency_key: IdempotencyKey,
+        state: OrderIntentState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        result: Option<OrderAuditResult>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentBatchReply {
+    pub items: Vec<OrderIntentBatchItem>,
+    pub ledger: OrderLedgerSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderResultBatchItem {
+    Refused {
+        idempotency_key: IdempotencyKey,
+        code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        result: Option<OrderAuditResult>,
+    },
+    Recorded {
+        idempotency_key: IdempotencyKey,
+        result: OrderAuditResult,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderResultBatchReply {
+    pub items: Vec<OrderResultBatchItem>,
+    pub ledger: OrderLedgerSnapshot,
 }
 
 #[cfg(test)]

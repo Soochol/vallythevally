@@ -1,4 +1,4 @@
-use super::MemoryStore;
+use super::{MemoryStore, Store};
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
@@ -190,6 +190,12 @@ impl OrderTable {
         }
     }
 
+    fn prune(&mut self, account: AccountId, now_ms: i64) {
+        self.lapse(account, now_ms);
+        let since_ms = window_start(now_ms);
+        self.rows.retain(|(owner, _), row| *owner != account || row.settled_at_ms.unwrap_or(row.at_ms) >= since_ms);
+    }
+
     fn row_mut(&mut self, account: AccountId, key: &IdempotencyKey) -> Option<&mut IntentRow> {
         self.rows.get_mut(&(account, key.as_str().to_owned()))
     }
@@ -237,12 +243,38 @@ impl OrderTable {
     }
 }
 
+impl Store {
+    pub async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(store.record_order_intents(account, device_key, intents, at_ms)),
+            Store::Postgres(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
+            Store::Sqlite(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
+        }
+    }
+
+    pub async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(store.record_order_results(account, device_key, results, at_ms)),
+            Store::Postgres(store) => store.record_order_results(account, device_key, results, at_ms).await,
+            Store::Sqlite(store) => store.record_order_results(account, device_key, results, at_ms).await,
+        }
+    }
+}
+
 impl MemoryStore {
+    fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Vec<OrderIntentOutcome> {
+        let mut table = self.order_rows();
+        table.prune(account, at_ms);
+        intents.into_iter().map(|intent| self.judge_order_intent(&mut table, account, device_key, intent, at_ms)).collect()
+    }
+
     pub fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> OrderIntentOutcome {
         let mut table = self.order_rows();
-        table.lapse(account, at_ms);
-        let since_ms = window_start(at_ms);
-        table.rows.retain(|(owner, _), row| *owner != account || row.settled_at_ms.unwrap_or(row.at_ms) >= since_ms);
+        table.prune(account, at_ms);
+        self.judge_order_intent(&mut table, account, device_key, intent, at_ms)
+    }
+
+    fn judge_order_intent(&self, table: &mut OrderTable, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> OrderIntentOutcome {
         if let Some(existing) = table.rows.get(&(account, intent.key.as_str().to_owned())) {
             return if existing.command == intent.command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict };
         }
@@ -262,6 +294,16 @@ impl MemoryStore {
     pub fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> OrderResultOutcome {
         let mut table = self.order_rows();
         table.lapse(account, at_ms);
+        self.judge_order_result(&mut table, account, device_key, key, result, at_ms)
+    }
+
+    fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Vec<OrderResultOutcome> {
+        let mut table = self.order_rows();
+        table.lapse(account, at_ms);
+        results.into_iter().map(|(key, result)| self.judge_order_result(&mut table, account, device_key, &key, result, at_ms)).collect()
+    }
+
+    fn judge_order_result(&self, table: &mut OrderTable, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> OrderResultOutcome {
         match table.settle(account, key, &result, at_ms) {
             None => OrderResultOutcome::NotFound,
             Some(Settlement::Same) => OrderResultOutcome::Recorded,

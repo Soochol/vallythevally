@@ -140,58 +140,91 @@ async fn settle_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &Idem
     Ok(Some(settlement))
 }
 
+async fn prune_in(connection: &mut sqlx::PgConnection, owner: &[u8], at_ms: i64) -> Result<(), sqlx::Error> {
+    lock_ledger_in(connection, owner, at_ms).await?;
+    sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND COALESCE(settled_at_ms, at_ms) < $2").bind(owner).bind(window_start(at_ms)).execute(&mut *connection).await?;
+    Ok(())
+}
+
+async fn judge_intent_in(connection: &mut sqlx::PgConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+    let owner = account.as_bytes().as_slice();
+    let command = command_text(&intent.command);
+    let existing: Option<String> = sqlx::query_scalar("SELECT command FROM order_intents WHERE account_id = $1 AND idempotency_key = $2").bind(owner).bind(intent.key.as_str()).fetch_optional(&mut *connection).await?;
+    if let Some(existing) = existing {
+        return Ok(if existing == command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict });
+    }
+    let target = intent.command.target();
+    let broker = i16::from(target.broker.wire());
+    if needs_fence(OrderIntentKind::of(&intent.command)) {
+        let blocked: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND NOT lapsed AND (unknown_reported OR at_ms <= $4) LIMIT 1",
+        )
+            .bind(owner)
+            .bind(broker)
+            .bind(target.broker_account.as_str())
+            .bind(answer_overdue_before(at_ms))
+            .fetch_optional(&mut *connection)
+            .await?;
+        if blocked.is_some() {
+            return Ok(OrderIntentOutcome::UnknownPending);
+        }
+    }
+    sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).execute(&mut *connection).await?;
+    sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
+    let event = AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command };
+    append_audit_in(connection, account, at_ms, device_key, event).await?;
+    Ok(OrderIntentOutcome::Recorded)
+}
+
+async fn judge_result_in(connection: &mut sqlx::PgConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
+    Ok(match settle_in(connection, account.as_bytes().as_slice(), key, &result, at_ms).await? {
+        None => OrderResultOutcome::NotFound,
+        Some(Settlement::Same) => OrderResultOutcome::Recorded,
+        Some(Settlement::Conflict) => OrderResultOutcome::Conflict,
+        Some(Settlement::Close | Settlement::Replace | Settlement::StayOpen) => {
+            append_audit_in(connection, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
+            OrderResultOutcome::Recorded
+        }
+    })
+}
+
 impl PgStore {
     pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
-        let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
-        lock_ledger_in(&mut transaction, owner, at_ms).await?;
-        sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND COALESCE(settled_at_ms, at_ms) < $2").bind(owner).bind(window_start(at_ms)).execute(&mut *transaction).await?;
-        let command = command_text(&intent.command);
-        let existing: Option<String> = sqlx::query_scalar("SELECT command FROM order_intents WHERE account_id = $1 AND idempotency_key = $2").bind(owner).bind(intent.key.as_str()).fetch_optional(&mut *transaction).await?;
-        if let Some(existing) = existing {
-            transaction.commit().await?;
-            return Ok(if existing == command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict });
-        }
-        let target = intent.command.target();
-        let broker = i16::from(target.broker.wire());
-        if needs_fence(OrderIntentKind::of(&intent.command)) {
-            let blocked: Option<i32> = sqlx::query_scalar(
-                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND NOT lapsed AND (unknown_reported OR at_ms <= $4) LIMIT 1",
-            )
-                .bind(owner)
-                .bind(broker)
-                .bind(target.broker_account.as_str())
-                .bind(answer_overdue_before(at_ms))
-                .fetch_optional(&mut *transaction)
-                .await?;
-            if blocked.is_some() {
-                transaction.commit().await?;
-                return Ok(OrderIntentOutcome::UnknownPending);
-            }
-        }
-        sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).execute(&mut *transaction).await?;
-        sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *transaction).await?;
-        let event = AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command };
-        append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
+        prune_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
+        let outcome = judge_intent_in(&mut transaction, account, device_key, intent, at_ms).await?;
         transaction.commit().await?;
-        Ok(OrderIntentOutcome::Recorded)
+        Ok(outcome)
+    }
+
+    pub(super) async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        prune_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
+        let mut outcomes = Vec::with_capacity(intents.len());
+        for intent in intents {
+            outcomes.push(judge_intent_in(&mut transaction, account, device_key, intent, at_ms).await?);
+        }
+        transaction.commit().await?;
+        Ok(outcomes)
     }
 
     pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
-        let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
-        lock_ledger_in(&mut transaction, owner, at_ms).await?;
-        let outcome = match settle_in(&mut transaction, owner, key, &result, at_ms).await? {
-            None => OrderResultOutcome::NotFound,
-            Some(Settlement::Same) => OrderResultOutcome::Recorded,
-            Some(Settlement::Conflict) => OrderResultOutcome::Conflict,
-            Some(Settlement::Close | Settlement::Replace | Settlement::StayOpen) => {
-                append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
-                OrderResultOutcome::Recorded
-            }
-        };
+        lock_ledger_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
+        let outcome = judge_result_in(&mut transaction, account, device_key, key, result, at_ms).await?;
         transaction.commit().await?;
         Ok(outcome)
+    }
+
+    pub(super) async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        lock_ledger_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
+        let mut outcomes = Vec::with_capacity(results.len());
+        for (key, result) in results {
+            outcomes.push(judge_result_in(&mut transaction, account, device_key, &key, result, at_ms).await?);
+        }
+        transaction.commit().await?;
+        Ok(outcomes)
     }
 
     pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
