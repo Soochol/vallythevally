@@ -122,7 +122,7 @@
 
 .inv-bar-track {
   position: relative;
-  height: var(--size-4);
+  height: 4px;
   border-radius: var(--r-s);
   background: var(--line-subtle);
   overflow: hidden;
@@ -178,8 +178,7 @@
 }
 
 .inv-tr:where(:not(.inv-th)) {
-  height: var(--inv-row-h, var(--size-24));
-  border-bottom: 1px solid var(--line-subtle);
+  height: var(--inv-row-h, 24px);
   font-size: var(--fs-row);
 }
 
@@ -192,8 +191,8 @@
 }
 
 .inv-est-dot {
-  width: var(--size-6);
-  height: var(--size-6);
+  width: 6px;
+  height: 6px;
   border-radius: var(--r-round);
   background: var(--warning);
   flex-shrink: 0;
@@ -221,7 +220,7 @@
 }
 
 .inv-cell {
-  padding: 0 calc(var(--win-gap) + var(--size-1));
+  padding: 0 calc(var(--win-gap) + var(--s0));
   height: 100%;
   display: flex;
   align-items: center;
@@ -262,7 +261,6 @@
   text-align: center;
   font-size: var(--fs-row-sub);
   color: var(--text-3);
-  border-top: 1px solid var(--line-subtle);
 }
 
 .inv-notice {
