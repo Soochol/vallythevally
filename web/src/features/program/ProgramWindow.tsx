@@ -21,11 +21,13 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { useFeedDownSince } from "../market-window/feedStatus";
+import { recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { ColHead } from "../ui/ColHead";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
 
 const SPARK_WIDTH = 100;
@@ -73,6 +75,11 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       setDownReason(null);
     }
     let sawRow = false;
+    const gaps = {
+      open: (at: number) => {
+        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at }));
+      },
+    };
     const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
@@ -88,13 +95,13 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       } else if (m.type === "sub_error") {
         setRejected(m.code);
       } else if (m.type === "feed_link") {
-        setLinkLive(m.live);
-        setDownReason(m.live ? null : (m.reason ?? null));
-        if (!m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
+        setLinkLive(m.link !== "lost");
+        setDownReason(m.link === "lost" ? (m.reason ?? null) : null);
+        recordFeedGap(m, gaps);
       } else if (m.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+        recordFeedGap(m, gaps);
       }
     });
     return () => {
@@ -102,7 +109,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       stopFeed();
     };
   }, [code, today, sourceRevision, active, fold, foldHeld]);
-  const connected = linkLive && socketOpen;
+  const connected = socketOpen && linkLive;
   const downSince = useFeedDownSince(connected);
   return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, downReason: linkLive ? null : downReason, showFreshLive };
 }
@@ -178,7 +185,7 @@ const Table = memo(function Table({
   const truncatedText = droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다";
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
-      <div className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></div>
+      <ColHead className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></ColHead>
       <div ref={windowed.scroller} className="pg-body" onScroll={windowed.onScroll}>
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>

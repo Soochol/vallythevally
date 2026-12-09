@@ -519,7 +519,8 @@ test("KIS 계좌 제약 안내, HTS ID 없음 경고, OPSP8996 다른 프로그�
 
   const { client } = renderSettings("kiwoom");
   expect(await screen.findByTestId("feed-line")).toBeTruthy();
-  expect(screen.getByTestId("feed-line").textContent).toContain("키움");
+  expect(screen.getByTestId("feed-line").textContent).toContain("증권사 1");
+  expect(screen.getByTestId("feed-line").textContent).not.toMatch(/키움|한투/);
 
   const accounts = screen.getByRole("region", { name: "계좌 목록" });
   fireEvent.click(await within(accounts).findByRole("button", { name: "＋ 계좌 연결 더하기" }));
@@ -715,6 +716,6 @@ test("한투 키를 더한 뒤 닿지 못하면 결과 문구는 한투를 말�
   fireEvent.change(screen.getByLabelText("계좌번호"), { target: { value: "12345678-01" } });
   fireEvent.submit(screen.getByRole("form", { name: "키 더하기" }));
 
-  expect((await screen.findByTestId("add-result")).textContent).toContain("대기 · 한투에 닿지 못함");
+  expect((await screen.findByTestId("add-result")).textContent).toContain("대기 · 증권사에 닿지 못함");
   client.clear();
 });

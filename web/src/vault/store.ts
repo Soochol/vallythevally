@@ -1,3 +1,4 @@
+import type { PersistedAccumulateState } from "../accumulate-engine/persistedState";
 import { buffer, concat, utf8 } from "./bytes";
 import { takesKeyField } from "./brokerKeys";
 import type { VaultBroker } from "./protocol";
@@ -116,24 +117,20 @@ export class VaultStore {
     return this.save("engineDisabledKeys", fingerprints);
   }
 
-  engineOrderSwitch(): Promise<{ enabled: boolean; signedAtMs: number } | null> {
-    return this.load<{ enabled: boolean; signedAtMs: number } | null>("engineOrderSwitch", null);
-  }
-
-  saveEngineOrderSwitch(state: { enabled: boolean; signedAtMs: number }): Promise<void> {
-    return this.save("engineOrderSwitch", state);
-  }
-
   accumulateState(): Promise<unknown | null> {
     return this.load<unknown | null>("accumulateState", null);
   }
 
-  saveAccumulateState(state: unknown): Promise<void> {
+  saveAccumulateState(state: PersistedAccumulateState): Promise<void> {
     return this.save("accumulateState", state);
   }
 
   async dropOrderJournal(): Promise<void> {
     await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).delete("orderJournal"));
+  }
+
+  async dropOrderSwitch(): Promise<void> {
+    await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).delete("engineOrderSwitch"));
   }
 
   tokens(): Promise<StoredToken[]> {

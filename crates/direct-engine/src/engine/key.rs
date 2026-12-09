@@ -1,5 +1,5 @@
-use broker_core::limit::{KIS_SENDS_PER_WINDOW, RateWindows};
-use broker_core::seats::{BlockReason, KeyId, KeyState};
+use broker_core::limit::RateWindows;
+use broker_core::seats::{BlockReason, KeyId};
 use contract::Broker;
 use contract::envelope::BrokerKey;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayErrorCode, OrderNo};
@@ -20,6 +20,7 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::Market;
 
+use super::origin::OriginShelf;
 use super::reads::Purpose;
 use super::{Engine, Pending, TOKEN_REFRESH_MARGIN_MS};
 
@@ -76,13 +77,19 @@ pub(super) enum PhaseTarget {
     Authed { token: SecretText, refresh: TokenRefresh },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Drain {
+    Key(KeyId),
+    IpScoped,
+}
+
 pub(super) struct Entry {
     pub(super) key: BrokerKey,
     pub(super) phase: KeyPhase,
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
     pub(super) windows: RateWindows,
-    pub(super) kis_state: KeyState,
+    pub(super) origins: OriginShelf,
     pub(super) kis_approval: Option<SecretText>,
     pub(super) kis_cipher: Option<NoticeCipher>,
 }
@@ -121,26 +128,6 @@ fn non_empty_hts_id(key: &BrokerKey) -> Option<&str> {
 }
 
 impl Engine {
-    pub(super) fn set_host_capabilities(&mut self, now_ms: i64, kis: bool, out: &mut Vec<Output>) {
-        if self.capabilities.kis == kis {
-            return;
-        }
-        self.capabilities.kis = kis;
-        let kis_ids: Vec<KeyId> = self.keys.iter().filter(|(_, entry)| entry.key.broker == Broker::Kis).map(|(id, _)| *id).collect();
-        for id in kis_ids {
-            if kis {
-                if self.usable(id) {
-                    self.enter(now_ms, id, PhaseTarget::Issue, out);
-                } else {
-                    let reason = self.park_reason_for(id);
-                    self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
-                }
-            } else {
-                self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Unsupported), out);
-            }
-        }
-    }
-
     pub(super) fn enter(&mut self, now_ms: i64, id: KeyId, target: PhaseTarget, out: &mut Vec<Output>) {
         if !self.keys.contains_key(&id) {
             return;
@@ -155,7 +142,7 @@ impl Engine {
                     ParkReason::IpRegistrationNeeded => GatewayErrorCode::AuthBlocked,
                     _ => GatewayErrorCode::NotConnected,
                 };
-                self.drain_key_queues(now_ms, id, fail_code, out);
+                self.drain_queues(now_ms, Drain::Key(id), fail_code, out);
             }
             PhaseTarget::Backoff { until } => {
                 if !self.usable(id) {
@@ -167,7 +154,7 @@ impl Engine {
                 if let Some(entry) = self.keys.get_mut(&id) {
                     entry.phase = KeyPhase::Backoff { until };
                 }
-                self.drain_key_queues(now_ms, id, GatewayErrorCode::NotConnected, out);
+                self.drain_queues(now_ms, Drain::Key(id), GatewayErrorCode::NotConnected, out);
             }
             PhaseTarget::Issue => {
                 if !self.usable(id) {
@@ -289,72 +276,29 @@ impl Engine {
                     out.push(Output::WsClose { key: id });
                 }
                 entry.market.reset();
+                entry.origins = OriginShelf::default();
                 entry.kis_approval = None;
                 entry.kis_cipher = None;
             }
         }
     }
 
-    fn drain_key_queues(&mut self, now_ms: i64, id: KeyId, code: GatewayErrorCode, out: &mut Vec<Output>) {
-        let mut kept_orders = Vec::with_capacity(self.queued.len());
-        let mut drop_orders = Vec::new();
-        for item in std::mem::take(&mut self.queued) {
-            if item.1.key == id {
-                drop_orders.push(item.1);
-            } else {
-                kept_orders.push(item);
-            }
-        }
+    pub(super) fn drain_queues(&mut self, now_ms: i64, scope: Drain, code: GatewayErrorCode, out: &mut Vec<Output>) {
+        let states = &self.states;
+        let covers = |id: KeyId| match scope {
+            Drain::Key(key) => id == key,
+            Drain::IpScoped => states.ip_scoped(id),
+        };
+        let (drop_orders, kept_orders): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queued).into_iter().partition(|(_, sent)| covers(sent.key));
+        let (drop_reads, kept_reads): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queued_reads).into_iter().partition(|(_, read)| covers(read.key));
         self.queued = kept_orders;
-        for sent in drop_orders {
+        self.queued_reads = kept_reads;
+        for (_, sent) in drop_orders {
             self.unsent(sent.idempotency, code, out);
         }
-        let mut kept_reads = Vec::with_capacity(self.queued_reads.len());
-        let mut drop_reads = Vec::new();
-        for item in std::mem::take(&mut self.queued_reads) {
-            if item.1.key == id {
-                drop_reads.push(item.1);
-            } else {
-                kept_reads.push(item);
-            }
-        }
-        self.queued_reads = kept_reads;
-        for read in drop_reads {
+        for (_, read) in drop_reads {
             if !matches!(read.purpose, Purpose::Account) {
                 self.read_failed(now_ms, read, code, out);
-            }
-        }
-    }
-
-    pub(super) fn add_key(&mut self, now_ms: i64, id: KeyId, key: BrokerKey, out: &mut Vec<Output>) {
-        if self.keys.contains_key(&id) {
-            return;
-        }
-        let broker = key.broker;
-        let initially_disabled = self.pending_disabled.remove(&id);
-        let initial_phase = if broker == Broker::Kis && !self.capabilities.kis { KeyPhase::Parked(ParkReason::Unsupported) } else { KeyPhase::Parked(ParkReason::Idle) };
-        let windows = match broker {
-            Broker::Kiwoom => RateWindows::default(),
-            Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
-        };
-        let kis_state = if initially_disabled { KeyState::Disabled } else { KeyState::Active };
-        self.keys.insert(id, Entry { key, phase: initial_phase, shown: None, market: Market::default(), windows, kis_state, kis_approval: None, kis_cipher: None });
-        match broker {
-            Broker::Kiwoom => {
-                if initially_disabled {
-                    let _ = self.pool.set_disabled(id, true);
-                }
-                let plan = self.pool.add_key(id);
-                self.apply_plan(now_ms, plan, out);
-            }
-            Broker::Kis => {}
-        }
-        if self.usable(id) {
-            self.enter(now_ms, id, PhaseTarget::Issue, out);
-        } else {
-            let reason = self.park_reason_for(id);
-            if let Some(entry) = self.keys.get_mut(&id) {
-                entry.phase = KeyPhase::Parked(reason);
             }
         }
     }
@@ -367,157 +311,6 @@ impl Engine {
                 _ => {}
             }
         }
-    }
-
-    pub(super) fn remove_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
-        self.pending_disabled.remove(&id);
-        let broker = self.keys.get(&id).map(|entry| entry.key.broker);
-        if broker.is_some() {
-            self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
-            self.keys.remove(&id);
-        }
-        if broker == Some(Broker::Kiwoom) || self.pool.key_state(&id).is_some() {
-            let plan = self.pool.remove_key(id);
-            self.apply_plan(now_ms, plan, out);
-        }
-    }
-
-    pub(super) fn set_key_disabled(&mut self, now_ms: i64, id: KeyId, disabled: bool, out: &mut Vec<Output>) {
-        match self.keys.get(&id).map(|entry| entry.key.broker) {
-            None => {
-                if disabled {
-                    self.pending_disabled.insert(id);
-                } else {
-                    self.pending_disabled.remove(&id);
-                }
-            }
-            Some(Broker::Kis) => {
-                if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.kis_state = if disabled {
-                        KeyState::Disabled
-                    } else if entry.kis_state == KeyState::Disabled {
-                        KeyState::Active
-                    } else {
-                        entry.kis_state
-                    };
-                }
-                if disabled {
-                    self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
-                } else if !self.usable(id) {
-                    let reason = self.park_reason_for(id);
-                    self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
-                } else if self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
-                    self.enter(now_ms, id, PhaseTarget::Issue, out);
-                }
-            }
-            Some(Broker::Kiwoom) => {
-                let plan = self.pool.set_disabled(id, disabled);
-                if disabled {
-                    self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
-                } else if self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
-                    self.enter(now_ms, id, PhaseTarget::Issue, out);
-                }
-                self.apply_plan(now_ms, plan, out);
-            }
-        }
-    }
-
-    pub(super) fn retry_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
-        match self.keys.get_mut(&id) {
-            Some(entry) if entry.key.broker == Broker::Kis => {
-                if matches!(entry.kis_state, KeyState::Blocked { .. }) {
-                    entry.kis_state = KeyState::Active;
-                }
-                if self.usable(id) {
-                    self.enter(now_ms, id, PhaseTarget::Issue, out);
-                }
-            }
-            _ => {
-                let plan = self.pool.unblock_key(id);
-                self.apply_plan(now_ms, plan, out);
-                self.enter(now_ms, id, PhaseTarget::Issue, out);
-            }
-        }
-    }
-
-    pub(super) fn reconnect(&mut self, now_ms: i64, out: &mut Vec<Output>) {
-        let plan = self.pool.reconnect();
-        self.apply_plan(now_ms, plan, out);
-        let ids: Vec<KeyId> = self.keys.iter().filter(|(_, entry)| entry.key.broker == Broker::Kiwoom).map(|(id, _)| *id).collect();
-        for id in ids {
-            self.enter(now_ms, id, PhaseTarget::Issue, out);
-        }
-    }
-
-    pub(super) fn halt(&mut self, now_ms: i64, out: &mut Vec<Output>) {
-        let ids: Vec<KeyId> = self.keys.iter().filter(|(_, entry)| entry.key.broker == Broker::Kiwoom).map(|(id, _)| *id).collect();
-        for id in ids {
-            self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::IpRegistrationNeeded), out);
-            out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::AuthBlocked }));
-        }
-        let mut kept_orders = Vec::with_capacity(self.queued.len());
-        let mut drop_orders = Vec::new();
-        for item in std::mem::take(&mut self.queued) {
-            if self.keys.get(&item.1.key).is_none_or(|entry| entry.key.broker == Broker::Kiwoom) {
-                drop_orders.push(item.1);
-            } else {
-                kept_orders.push(item);
-            }
-        }
-        self.queued = kept_orders;
-        for sent in drop_orders {
-            self.unsent(sent.idempotency, GatewayErrorCode::AuthBlocked, out);
-        }
-        let mut kept_reads = Vec::with_capacity(self.queued_reads.len());
-        let mut drop_reads = Vec::new();
-        for item in std::mem::take(&mut self.queued_reads) {
-            if self.keys.get(&item.1.key).is_none_or(|entry| entry.key.broker == Broker::Kiwoom) {
-                drop_reads.push(item.1);
-            } else {
-                kept_reads.push(item);
-            }
-        }
-        self.queued_reads = kept_reads;
-        for read in drop_reads {
-            if !matches!(read.purpose, Purpose::Account) {
-                self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
-            }
-        }
-    }
-
-    pub(super) fn block(&mut self, now_ms: i64, id: KeyId, reason: BlockReason, out: &mut Vec<Output>) {
-        let Some(broker) = self.keys.get(&id).map(|entry| entry.key.broker) else { return };
-        let park = match reason {
-            BlockReason::InUseElsewhere => ParkReason::InUseElsewhere,
-            BlockReason::TokenRejected => ParkReason::TokenRejected,
-            BlockReason::TokenLost => ParkReason::TokenLost,
-        };
-        let state = if reason == BlockReason::InUseElsewhere { BrokerSessionState::KeyInUseElsewhere } else { BrokerSessionState::AuthBlocked };
-        match broker {
-            Broker::Kiwoom => {
-                let plan = self.pool.block_key(id, reason, now_ms);
-                self.enter(now_ms, id, PhaseTarget::Parked(park), out);
-                out.push(Output::Event(EngineEvent::Session { key: id, state }));
-                self.apply_plan(now_ms, plan, out);
-            }
-            Broker::Kis => {
-                if let Some(entry) = self.keys.get_mut(&id)
-                    && entry.kis_state == KeyState::Active
-                {
-                    entry.kis_state = KeyState::Blocked { reason, since_ms: now_ms };
-                }
-                self.enter(now_ms, id, PhaseTarget::Parked(park), out);
-                out.push(Output::Event(EngineEvent::Session { key: id, state }));
-            }
-        }
-    }
-
-    pub(super) fn reject_ip(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
-        if !self.keys.get(&id).is_some_and(|entry| entry.key.broker == Broker::Kiwoom) {
-            return;
-        }
-        let plan = self.pool.ip_rejected(id, now_ms);
-        self.apply_plan(now_ms, plan, out);
     }
 
     pub(super) fn token_reply(&mut self, now_ms: i64, id: KeyId, call_id: u64, result: HttpResult, out: &mut Vec<Output>) {
@@ -687,12 +480,14 @@ impl Engine {
     }
 
     pub(super) fn close_authed_socket(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.spoil_open_listings(id, None);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
             out.push(Output::WsClose { key: id });
             entry.market.reset();
+            entry.origins = OriginShelf::default();
             entry.kis_approval = None;
             entry.kis_cipher = None;
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
@@ -728,12 +523,14 @@ impl Engine {
     }
 
     pub(super) fn ws_closed(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.spoil_open_listings(id, None);
         let usable = self.usable(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
             entry.market.reset();
+            entry.origins = OriginShelf::default();
             entry.kis_approval = None;
             entry.kis_cipher = None;
             if usable {
@@ -795,7 +592,8 @@ impl Engine {
                 for notice in notices.iter().filter(|notice| notice.matches_account(&target)) {
                     let order_no = OrderNo::parse(&notice.order_no).ok();
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
-                    out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity } }));
+                    self.forget_origin(id, order_no.as_ref());
+                    out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity, order: None } }));
                 }
             }
             KisWsFrame::Registered { .. } | KisWsFrame::Undecryptable | KisWsFrame::Other => {}
@@ -815,11 +613,16 @@ impl Engine {
         let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account };
         for frame in frames.iter().filter(|frame| frame.is_for(target.broker_account.as_str())) {
             let update = match frame.kind {
-                AccountKind::Balance => AccountUpdate::BalanceChanged,
+                AccountKind::Balance => AccountUpdate::BalanceChanged { holding: frame.holding.clone() },
                 AccountKind::OrderFill => {
                     let order_no = frame.fill.as_ref().and_then(|fill| fill.order_no.as_deref()).and_then(|text| OrderNo::parse(text).ok());
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
-                    AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity) }
+                    let named_order_no = order_no.clone().or_else(|| frame.order.as_ref().map(|order| order.order_no.clone()));
+                    self.forget_origin(id, named_order_no.as_ref());
+                    if let Some(original) = frame.order.as_ref().and_then(|order| order.original_order_no.as_ref()) {
+                        self.forget_origin(id, Some(original));
+                    }
+                    AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity), order: frame.order.clone() }
                 }
             };
             out.push(Output::Event(EngineEvent::Account { target: target.clone(), update }));

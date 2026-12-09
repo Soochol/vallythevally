@@ -3,10 +3,9 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import type { FakeGateway } from "./fixtures/gateway";
-import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const FORBIDDEN = /8005|8050|1904|점검|장애/;
@@ -27,21 +26,6 @@ const nowTm = (): string => new Date(Date.now() + 9 * 3_600_000).toISOString().s
 const count = (kiwoom: SyntheticKiwoom, apiId: string): number => kiwoom.apiRequests.filter((request) => request.apiId === apiId).length;
 const accountEvent = (orderNo: string): string => JSON.stringify({ trnm: "REAL", data: [{ type: "00", item: "", values: { "9201": ACCOUNT, "9203": orderNo, "913": "접수", "915": "+0" } }] });
 
-async function enableOrders(page: Page, tail: string): Promise<void> {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${tail}`);
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-}
-
 async function openMarket(page: Page, withBook: boolean): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -61,9 +45,9 @@ async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoo
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await enableOrders(page, ACCOUNT.slice(-2));
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
+  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
 function withPortfolioWindow(scenario: Scenario): void {
@@ -146,7 +130,7 @@ function suite(withGateway: boolean): void {
       await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
       expect(intentsWhenOrdered).toBe(1);
       await expect.poll(() => audits.of("result").length).toBe(1);
-      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 4)).toEqual(["switch", "intent", "send-started", "result"]);
+      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 3)).toEqual(["intent", "send-started", "result"]);
 
       sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0000999"));
       await expect(chipAt(page, "buy", BASE)).toHaveCount(1);
@@ -268,7 +252,6 @@ function suite(withGateway: boolean): void {
       await frame.getByRole("button", { name: "키 저장" }).click();
       await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
       await wizard.getByRole("button", { name: "다음" }).click();
-      await wizard.getByRole("button", { name: "다음" }).click();
 
       await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
       expect(await wizard.innerText()).not.toContain("게이트웨이");
@@ -277,7 +260,7 @@ function suite(withGateway: boolean): void {
 
       await expect(page.getByTestId("key-gate")).toHaveCount(0);
       await expect(win(page)).toBeVisible();
-      await expect(win(page)).toContainText("****-**00");
+      await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
     });
   });
 }

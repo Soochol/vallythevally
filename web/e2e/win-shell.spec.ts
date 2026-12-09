@@ -233,3 +233,47 @@ test("휴대폰 화면은 홈·아래 탭과 종목 허브의 머리·봉 주기
   expect(await pageScroll(page)).toEqual([0, 0]);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(SCREENS, { recursive: true }); await page.screenshot({ path: path.join(SCREENS, "win-shell-phone-390x844.png") }); }
 });
+
+const maximizeOf = (page: Page, id: string) => windowHeaderById(page, id).getByRole("button", { name: /크게 보기$/ });
+const resizeMarkOpacity = (page: Page, id: string) => canvasWindow(page, id).locator(".window-resize-se").evaluate((handle) => getComputedStyle(handle, "::after").opacity);
+
+test("창 머리 조작과 크기 표식은 활성 창이거나 포인터·키보드 초점이 있을 때만 보인다", async ({ page }) => {
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const idle = maximizeOf(page, "watchlist");
+  await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "1");
+  await expect(idle).toHaveCSS("opacity", "0");
+  await expect.poll(() => resizeMarkOpacity(page, "watchlist")).toBe("0");
+  await expect(windowHeaderById(page, "watchlist").locator(".window-title")).toHaveCSS("opacity", "1");
+  await expect(windowHeaderById(page, "watchlist").locator(".link-dot")).toHaveCSS("opacity", "1");
+
+  await canvasWindow(page, "watchlist").locator(".window-panel").hover();
+  await expect(idle).toHaveCSS("opacity", "1");
+  await expect.poll(() => resizeMarkOpacity(page, "watchlist")).not.toBe("0");
+  await page.mouse.move(2, 2);
+  await expect(idle).toHaveCSS("opacity", "0");
+
+  await canvasWindow(page, "watchlist").locator(".window-panel button").first().focus();
+  await expect(idle).toHaveCSS("opacity", "1");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(idle).toHaveCSS("opacity", "0");
+
+  await page.keyboard.press("Shift");
+  await windowHeaderById(page, "watchlist").focus();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(canvasWindow(page, "watchlist")).toHaveAttribute("data-active-window", "");
+  await expect(idle).toHaveCSS("opacity", "1");
+  await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
+});
+
+test.describe("터치 화면", () => {
+  test.use({ hasTouch: true });
+
+  test("창 머리 조작과 크기 표식은 활성 창이 아니어도 늘 보인다", async ({ page }) => {
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    await expect(maximizeOf(page, "watchlist")).toHaveCSS("opacity", "1");
+    await expect.poll(() => resizeMarkOpacity(page, "watchlist")).not.toBe("0");
+  });
+});

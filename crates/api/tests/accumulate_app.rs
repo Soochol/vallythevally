@@ -53,7 +53,7 @@ async fn error_code(response: reqwest::Response) -> (u16, String) {
 }
 
 #[tokio::test]
-async fn app_claim_succeeds_once_per_rule_and_day_and_blocks_duplicate_or_concurrent_claims() {
+async fn app_claim_is_idempotent_for_the_same_device_and_refused_for_another_device() {
     let harness = Harness::start_with(Options { accumulate: ScheduledRuns::Off, ..Options::default() }).await;
     let (mut browser, _) = signed_in_with_rule(&harness, "alice", "rule-0001").await;
     let body = serde_json::to_string(&AppAccumulateClaimRequest {
@@ -74,8 +74,27 @@ async fn app_claim_succeeds_once_per_rule_and_day_and_blocks_duplicate_or_concur
     assert_eq!(reply.plan, sample_plan());
     assert_eq!(reply.idempotency_key.as_str(), "acc-rule-0001-20270118");
 
-    let second = browser.send_from(Method::POST, "/v1/accumulate/claims", &body, VAULT_ORIGIN).await;
-    assert_eq!(error_code(second).await, (409, "already_claimed".to_owned()));
+    let replanned = AccumulatePlan { quantity: 1, ..sample_plan() };
+    let retried_body = serde_json::to_string(&AppAccumulateClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0001").unwrap(),
+        run_date: "20270118".to_owned(),
+        plan: replanned,
+    })
+    .unwrap();
+    let retried = browser.send_from(Method::POST, "/v1/accumulate/claims", &retried_body, VAULT_ORIGIN).await;
+    assert_eq!(retried.status(), 200);
+    let retried: AppAccumulateClaimReply = retried.json().await.unwrap();
+    assert_eq!(retried.plan, replanned);
+    assert_eq!(retried.idempotency_key.as_str(), "acc-rule-0001-20270118");
+
+    let mut other = harness.login("google", "alice").await;
+    assert_eq!(other.post("/v1/device-key", &Device::new().binding(harness.now_ms())).await.status(), 200);
+    let refused = other.send_from(Method::POST, "/v1/accumulate/claims", &body, VAULT_ORIGIN).await;
+    assert_eq!(error_code(refused).await, (409, "already_claimed".to_owned()));
+    let mut unbound = harness.login("google", "alice").await;
+    let refused = unbound.send_from(Method::POST, "/v1/accumulate/claims", &body, VAULT_ORIGIN).await;
+    assert_eq!(error_code(refused).await, (409, "already_claimed".to_owned()));
 
     let next_day_body = serde_json::to_string(&AppAccumulateClaimRequest {
         origin: OrderAuditOrigin::App,
@@ -85,10 +104,9 @@ async fn app_claim_succeeds_once_per_rule_and_day_and_blocks_duplicate_or_concur
     })
     .unwrap();
     let mut seat_a = browser.on(harness.base.clone());
-    let mut seat_b = browser.on(harness.base.clone());
     let (res_a, res_b) = tokio::join!(
         seat_a.send_from(Method::POST, "/v1/accumulate/claims", &next_day_body, VAULT_ORIGIN),
-        seat_b.send_from(Method::POST, "/v1/accumulate/claims", &next_day_body, VAULT_ORIGIN),
+        other.send_from(Method::POST, "/v1/accumulate/claims", &next_day_body, VAULT_ORIGIN),
     );
     let mut statuses = [res_a.status().as_u16(), res_b.status().as_u16()];
     statuses.sort_unstable();
@@ -383,13 +401,7 @@ async fn server_scheduler_never_adopts_app_claim_before_or_after_cutoff() {
     assert_eq!(browser.post("/v1/accumulate/claims", &claim_body).await.status(), 200);
 
     let gateway = Arc::new(RecordingGateway::default());
-    let runner = AccumulateScheduler {
-        store: harness.store.clone(),
-        market: Arc::new(StaticMarket { price: Some(71_000) }),
-        gateway: gateway.clone(),
-        clock: harness.clock.clone(),
-        cells: harness.config.cells,
-    };
+    let runner = AccumulateScheduler::new(harness.store.clone(), Arc::new(StaticMarket { price: Some(71_000) }), gateway.clone(), harness.clock.clone(), harness.config.cells);
 
     let monday_ten_ms: i64 = 65 * 3600 * 1000;
     harness.clock.advance_ms(monday_ten_ms);
@@ -462,13 +474,7 @@ async fn app_run_requires_app_claim_and_active_rule_and_release_only_frees_unrec
 
     let gateway = Arc::new(RecordingGateway::default());
     gateway.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-    let runner = AccumulateScheduler {
-        store: harness.store.clone(),
-        market: Arc::new(StaticMarket { price: Some(71_000) }),
-        gateway: gateway.clone(),
-        clock: harness.clock.clone(),
-        cells: harness.config.cells,
-    };
+    let runner = AccumulateScheduler::new(harness.store.clone(), Arc::new(StaticMarket { price: Some(71_000) }), gateway.clone(), harness.clock.clone(), harness.config.cells);
     harness.clock.advance_ms(65 * 3600 * 1000);
     assert!(runner.run_due().await.unwrap().is_empty());
     assert_eq!(gateway.seen.lock().unwrap().len(), 1);
@@ -486,4 +492,31 @@ async fn app_run_requires_app_claim_and_active_rule_and_release_only_frees_unrec
     })
     .unwrap();
     assert_eq!(error_code(browser.post("/v1/accumulate/runs", &skip_over_server).await).await, (409, "already_claimed".to_owned()));
+}
+
+#[tokio::test]
+async fn app_claimed_run_is_recorded_even_after_the_rule_expires_or_is_deleted() {
+    let harness = Harness::start_with(Options { accumulate: ScheduledRuns::Off, ..Options::default() }).await;
+    let (mut browser, _) = signed_in_with_rule(&harness, "grace", "rule-0007").await;
+    let claim = |run_date: &str| {
+        serde_json::to_string(&AppAccumulateClaimRequest { origin: OrderAuditOrigin::App, rule_id: AccumulateRuleId::parse("rule-0007").unwrap(), run_date: run_date.to_owned(), plan: sample_plan() }).unwrap()
+    };
+    let record = |run_date: &str, reply: AccumulateRunReply| {
+        serde_json::to_string(&AppAccumulateRunRequest { origin: OrderAuditOrigin::App, rule_id: AccumulateRuleId::parse("rule-0007").unwrap(), run_date: run_date.to_owned(), reply }).unwrap()
+    };
+    let accepted = || AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000127").unwrap(), duplicate: false };
+    assert_eq!(browser.post("/v1/accumulate/claims", &claim("20270118")).await.status(), 200);
+    assert_eq!(browser.post("/v1/accumulate/claims", &claim("20270119")).await.status(), 200);
+
+    harness.clock.advance_ms(20 * 86_400_000);
+    assert_eq!(browser.get(&format!("{}/v1/session", harness.base)).await.status(), 200);
+    harness.clock.advance_ms(11 * 86_400_000);
+    assert_eq!(browser.post("/v1/accumulate/runs", &record("20270118", accepted())).await.status(), 200);
+    let unclaimed = record("20270120", AccumulateRunReply::Skipped { reason: AccumulateSkip::Missed });
+    assert_eq!(error_code(browser.post("/v1/accumulate/runs", &unclaimed).await).await, (400, "invalid_request".to_owned()));
+
+    let deleted = browser.send(Method::DELETE, "/v1/documents/accumulate_rules/rule-0007", &json!({ "readVersion": 1 }).to_string()).await;
+    assert_eq!(deleted.status(), 200);
+    assert_eq!(browser.post("/v1/accumulate/runs", &record("20270119", accepted())).await.status(), 200);
+    assert_eq!(error_code(browser.post("/v1/accumulate/runs", &unclaimed).await).await, (404, "document_not_found".to_owned()));
 }

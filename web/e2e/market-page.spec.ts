@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { anyMarketOverviewCall, indexCardWithoutBreadth, marketOverviewBaseline, marketOverviewCalls, marketOverviewScopedCalls, SECTOR_NAMES, serveMarketRankings } from "./fixtures/market-data";
 import { card, main, revealCard, sectorTile } from "./fixtures/market-page";
 import { KIS_MARKET_SOURCE, KIWOOM_MARKET_SOURCE } from "./fixtures/market-source";
@@ -5,6 +6,12 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, expect, fixedWait, test } from "./harness";
 
 const PER_MARKET_ROUTES = ["sectors", "flow", "flow/intraday", "turnover"] as const;
+
+async function openViTab(stocks: Locator) {
+  await stocks.getByRole("button", { name: "더 보기", exact: true }).click();
+  await stocks.page().getByRole("menuitemradio", { name: "VI 발동" }).click();
+  await expect(stocks.getByRole("tab", { name: "VI 발동", selected: true })).toBeVisible();
+}
 
 test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러 범위를 좁히고 다시 누르면 전체로 돌아간다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
@@ -225,7 +232,7 @@ test("종목 탭 행과 VI 발동 탭 행을 누르면 연동 색 차트에 그 
   serveMarketRankings(scenario);
   await page.goto("/market");
   const stocks = await revealCard(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByText("상승 VI").first()).toBeVisible();
   await expect(stocks.getByText("10:15:32")).toBeVisible();
   await expect(stocks.getByText("정적", { exact: true })).toBeVisible();
@@ -293,7 +300,7 @@ test("범위 전환 중 파생·VI·프로 응답이 대기 중이면 이전 범
   await expect(disc.getByTestId("disclosure-total")).toContainText("총 4건");
 
   const stocks = card(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByRole("button", { name: "SK하이닉스" })).toBeVisible();
 
   const kosdaqDerived = scenario.hold((url) => url.pathname === "/api/market-overview/derived" && url.searchParams.get("scope") === "kosdaq");
@@ -332,7 +339,7 @@ test("한투 단독 원천에서는 VI 발동과 장중 테마가 요청 없이 
   await page.goto("/market");
 
   const stocks = await revealCard(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByTestId("feed-unavailable")).toBeVisible();
   expect(scenario.requests.some((r) => new URL(r.url()).pathname === "/api/market-overview/vi")).toBe(false);
 
@@ -531,7 +538,7 @@ function intradayWithFutures() {
   }
   points.push(
     { at: dayStart + 930 * 60, individualEok: -550, foreignEok: 720, institutionEok: -170, programEok: 450, futuresIndividualEok: -480, futuresForeignEok: 1020, futuresInstitutionEok: -540 },
-    { at: dayStart + 945 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
+    { at: dayStart + 970 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
   );
   return { ...base, points };
 }
@@ -539,7 +546,7 @@ function intradayWithFutures() {
 test.describe("지수선물 수급 (FlowCard 안 B)", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("코스피에서 선물 콤팩트 구역·원장 배지·동조 칩·단위 전환·선물 겹치기와 툴팁이 동작한다", async ({ page, scenario }) => {
+  test("코스피에서 선물 콤팩트 구역·원장 배지·동조 칩·단위 전환·누적선 범례 칩과 툴팁이 동작한다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: flowWithFutures("kospi") });
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayWithFutures() });
 
@@ -547,29 +554,53 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     const flow = await revealCard(page, "누가 사고 파나");
     const futSection = flow.getByTestId("futures-section");
     await expect(futSection).toBeVisible();
-    await expect(futSection).toContainText("원장 3/20일");
+    await expect(futSection).toContainText("지수선물 원장 3/20일");
     await expect(futSection.getByTestId("futures-sync")).toHaveAttribute("data-state", "sync");
     await expect(futSection.getByTestId("futures-sync")).toContainText("동조");
     await expect(futSection.getByRole("list", { name: "선물 주체별 순매수 막대" }).locator("li")).toHaveCount(3);
     await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,300억");
 
-    const unitGroup = futSection.getByRole("group", { name: "선물 단위" });
-    const overlayGroup = flow.getByRole("group", { name: "선물 겹치기" });
-    await unitGroup.getByRole("button", { name: "계약" }).click();
-    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,220계약");
-    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeDisabled();
-
-    await unitGroup.getByRole("button", { name: "억원" }).click();
-    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeEnabled();
-    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("09:00");
-    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:30");
-
-    await overlayGroup.getByRole("button", { name: "선물 겹치기" }).click();
-    await expect(flow.locator('.mk-line[data-subject="futuresForeign"]')).toHaveAttribute("d", /^M/);
+    const legend = flow.getByRole("list", { name: "누적선 범례" });
+    const futuresChip = legend.getByRole("button", { name: "선물 외국인" });
+    const xaxis = flow.locator(".mk-lines-xaxis li");
+    const futuresLine = flow.locator('.mk-line[data-subject="futuresForeign"]');
+    await expect(flow.getByRole("group", { name: "선물 겹치기" })).toHaveCount(0);
+    await expect(legend.getByRole("button")).toHaveCount(5);
+    await expect(futuresChip).toHaveAttribute("aria-pressed", "true");
+    await expect(futuresLine).toHaveAttribute("d", /^M/);
     await expect(flow.locator(".mk-lines-ext")).toHaveCount(2);
-    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("08:45");
-    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:45");
-    await expect(flow.getByRole("list", { name: "누적선 범례" })).toContainText("선물 외국인");
+    await expect(xaxis.first()).toHaveText("08:45");
+    await expect(xaxis.last()).toHaveText("16:10");
+    const futuresEnd = flow.locator('.mk-lines-ends li[data-subject="futuresForeign"]');
+    await expect
+      .poll(async () => {
+        const [label, column] = await Promise.all([futuresEnd.boundingBox(), flow.locator(".mk-lines-ends").boundingBox()]);
+        return label!.x + label!.width - (column!.x + column!.width);
+      })
+      .toBeLessThanOrEqual(0);
+
+    await futSection.getByRole("group", { name: "선물 단위" }).getByRole("button", { name: "계약" }).click();
+    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,220계약");
+    await expect(futuresChip).toBeEnabled();
+    await expect(futuresLine).toHaveCount(1);
+
+    await futuresChip.click();
+    await expect(futuresChip).toHaveAttribute("aria-pressed", "false");
+    await expect(futuresLine).toHaveCount(0);
+    await expect(flow.locator(".mk-lines-ext")).toHaveCount(0);
+    await expect(xaxis.first()).toHaveText("09:00");
+    await expect(xaxis.last()).toHaveText("15:30");
+    await expect(flow.getByRole("list", { name: "선 끝 값" }).locator("li")).toHaveCount(4);
+
+    const topTick = flow.locator(".mk-lines-yaxis li").first();
+    await expect(topTick).toHaveText("+720억");
+    await legend.getByRole("button", { name: "외국인", exact: true }).click();
+    await expect(flow.locator('.mk-line[data-subject="foreign"]')).toHaveCount(0);
+    await expect(topTick).toHaveText("+450억");
+
+    await futuresChip.click();
+    await expect(futuresLine).toHaveAttribute("d", /^M/);
+    await expect(topTick).toHaveText("+1,120억");
 
     const pointer = flow.getByTestId("flow-pointer");
     await pointer.scrollIntoViewIfNeeded();
@@ -578,7 +609,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(pointer.getByRole("tooltip")).toContainText("선물 외국인");
   });
 
-  test("한투 미연결 응답에서는 오류 상자 없이 선물 구역을 접고 머리 배지만 보인다", async ({ page, scenario }) => {
+  test("선물 자료가 없는 응답에서는 오류 상자 없이 선물 구역을 접고 중립 머리 배지만 보인다", async ({ page, scenario }) => {
     const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", {
       body: {
@@ -587,7 +618,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
           status: "failed",
           error: {
             code: "bad_request",
-            message: "지수선물 수급은 한투 연결과 일별 원장이 준비돼야 볼 수 있습니다",
+            message: "지수선물 자료를 준비 중입니다",
             reason: "unsupported_by_source",
             retryAt: null,
             manualActionRequired: false,
@@ -598,7 +629,8 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
 
     await page.goto("/market");
     const flow = await revealCard(page, "누가 사고 파나");
-    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물: 한투 연결 시");
+    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물 자료 준비 중");
+    await expect(flow.locator(".mk-card-basis")).not.toContainText("한투");
     await expect(flow.getByTestId("futures-section")).toHaveCount(0);
     await expect(flow.getByRole("alert")).toHaveCount(0);
   });

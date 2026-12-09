@@ -77,7 +77,7 @@ test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일�
   expect(screen.getByRole("tab", { name: "일반" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("false");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();
-  expect(screen.getByRole("region", { name: "화면 스타일과 색상" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "화면 색상" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "목록 밀도" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "화면 배율" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -85,7 +85,7 @@ test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일�
   client.clear();
 });
 
-test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 밀도를 변경할 수 있다", () => {
+test("공개 시스템 설정 일반 탭에서 색상 모드·목록 밀도를 변경할 수 있다", () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     return { body: {} };
@@ -93,13 +93,10 @@ test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 
 
   const { client } = renderWithProviders(<PublicSystemSettings menu={null} />);
 
-  const themeSection = screen.getByRole("region", { name: "화면 스타일과 색상" });
-  fireEvent.click(within(themeSection).getByRole("radio", { name: "소프트 카드" }));
-  expect(document.documentElement.dataset.style).toBe("bento");
+  const themeSection = screen.getByRole("region", { name: "화면 색상" });
   expect(document.documentElement.dataset.theme).toBe("dark");
 
   fireEvent.click(within(themeSection).getByRole("radio", { name: "화이트" }));
-  expect(document.documentElement.dataset.style).toBe("bento");
   expect(document.documentElement.dataset.theme).toBe("light");
 
   const densitySection = screen.getByRole("region", { name: "목록 밀도" });
@@ -179,7 +176,7 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
 });
 
-test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 5단계 마법사와 출구 IP를 표시한다", async () => {
+test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 4단계 마법사와 출구 IP를 표시한다", async () => {
   sessionStorage.clear();
   useWizardStore.getState().show();
   const { client, unmount } = renderWithProviders(<PublicSetupWizard />);
@@ -201,7 +198,7 @@ test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금�
     });
 
     const rendered = renderWithProviders(<PublicSetupWizard />);
-    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(5);
+    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /^키움증권/ }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));

@@ -13,6 +13,7 @@ import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys
 import { RANKING_NAME } from "./rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
+import { TableHead } from "../ui/ColHead";
 
 interface Props {
   windowId?: WindowId | null;
@@ -154,7 +155,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
           <col />
           {columns.map((c, i) => <col key={c.key} style={{ width: columnWidth(c, i === columns.length - 1, winPadXPx, winPadXsPx) }} />)}
         </colgroup>
-        <thead>
+        <TableHead>
           <tr>
             <th scope="col" className="rk-rank">#</th>
             <th scope="col" className="rk-name">종목<NarrowHiddenNote labels={hidden.map((c) => c.label)} /></th>
@@ -162,7 +163,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
               <th key={c.key} scope="col" className="rk-num" title={c.label}>{c.label}</th>
             ))}
           </tr>
-        </thead>
+        </TableHead>
         <tbody>
           {rows.map((row) => (
             <RankingTableRow

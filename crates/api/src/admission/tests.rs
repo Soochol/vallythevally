@@ -322,6 +322,16 @@ async fn each_kind_of_account_write_has_its_own_budget() {
 }
 
 #[tokio::test]
+async fn a_batch_call_spends_one_order_write_from_the_budget_single_calls_share() {
+    let server = server(Some(GuardSettings::default())).await;
+    let alice = server.cookie("alice").await;
+    let mut orders = server.statuses(20, Method::POST, "/v1/orders/intents?ledger=1", &alice).await;
+    orders.extend(server.statuses(20, Method::POST, "/v1/orders/results?ledger=1", &alice).await);
+    orders.extend(server.statuses(11, Method::POST, "/v1/orders/intent", &alice).await);
+    limited_after(&orders, 50);
+}
+
+#[tokio::test]
 async fn account_deletion_attempts_are_limited_per_hour() {
     let server = server_full(Some(GuardSettings::default()), 10, PUBLIC_MIN_ACCOUNT_AGE_SECS, Some(Arc::new(FailingGateway))).await;
     let alice = server.cookie("alice").await;

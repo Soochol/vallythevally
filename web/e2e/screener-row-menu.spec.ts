@@ -141,7 +141,7 @@ test("결과 표 정렬과 키보드 이동, 행에서 Enter로 칸 열기를 �
   await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
 });
 
-test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 포커스를 남기지 않으며 방향키 탐색은 포커스를 유지한다", async ({ page }) => {
+test("고른 결과 행은 구분선 없이 왼쪽 선을 두고 마우스 이동·클릭 시 키 포커스를 남기지 않으며 방향키 탐색은 포커스를 유지한다", async ({ page }) => {
   const shadows = await page.evaluate(() => {
     const sample = (value: string) => {
       const el = document.createElement("i");
@@ -153,7 +153,7 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
     };
     return {
       divider: sample("inset 0 1px 0 var(--line-subtle)"),
-      leftBar: sample("inset 2px 0 0 var(--accent)"),
+      leftBar: sample("var(--sel-ring-start)"),
       focusRing: sample("inset 0 0 0 2px var(--accent)"),
     };
   });
@@ -179,7 +179,7 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   await expect(row0.getByRole("button")).not.toBeFocused();
   const row0ClickStyle = await readRowStyle(row0);
   expect(row0ClickStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(row0ClickStyle.boxShadow).toBe("none");
+  expect(row0ClickStyle.boxShadow).toContain(shadows.leftBar);
   expect(row0ClickStyle.borderLeftWidth).toBe("0px");
   expect(row0ClickStyle.beforeContent).toBe("none");
   expect(row0ClickStyle.buttonOutline).toBe("none");
@@ -190,9 +190,9 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   await expect(row1.getByRole("button")).not.toBeFocused();
   const row1ClickStyle = await readRowStyle(row1);
   expect(row1ClickStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(row1ClickStyle.boxShadow).toContain(shadows.divider);
-  expect(row1ClickStyle.boxShadow).not.toContain(shadows.leftBar);
+  expect(row1ClickStyle.boxShadow).toContain(shadows.leftBar);
   expect(row1ClickStyle.boxShadow).not.toContain(shadows.focusRing);
+  expect(row1ClickStyle.boxShadow).not.toContain(shadows.divider);
   expect(row1ClickStyle.borderLeftWidth).toBe("0px");
   expect(row1ClickStyle.beforeContent).toBe("none");
   expect(row1ClickStyle.buttonOutline).toBe("none");
@@ -204,17 +204,18 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   const row2KeyStyle = await readRowStyle(row2);
   expect(row2KeyStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(row2KeyStyle.focusVisible).toBe(true);
-  expect(row2KeyStyle.boxShadow).toContain(shadows.divider);
+  expect(row2KeyStyle.boxShadow).toContain(shadows.leftBar);
   expect(row2KeyStyle.boxShadow).not.toContain(shadows.focusRing);
-  expect(row2KeyStyle.boxShadow).not.toContain(shadows.leftBar);
+  expect(row2KeyStyle.boxShadow).not.toContain(shadows.divider);
   expect(row2KeyStyle.buttonOutline).toBe("none");
 
   await row0.hover();
   await expect(row2.getByRole("button")).not.toBeFocused();
   const row2AfterMove = await readRowStyle(row2);
   expect(row2AfterMove.focusVisible).toBe(false);
-  expect(row2AfterMove.boxShadow).toContain(shadows.divider);
+  expect(row2AfterMove.boxShadow).toContain(shadows.leftBar);
   expect(row2AfterMove.boxShadow).not.toContain(shadows.focusRing);
+  expect(row2AfterMove.boxShadow).not.toContain(shadows.divider);
 
   await page.keyboard.press("ArrowUp");
   await expect(row1).toHaveAttribute("aria-selected", "true");
@@ -225,8 +226,9 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   await expect(row1.getByRole("button")).not.toBeFocused();
   const row1AfterReclick = await readRowStyle(row1);
   expect(row1AfterReclick.focusVisible).toBe(false);
-  expect(row1AfterReclick.boxShadow).toContain(shadows.divider);
+  expect(row1AfterReclick.boxShadow).toContain(shadows.leftBar);
   expect(row1AfterReclick.boxShadow).not.toContain(shadows.focusRing);
+  expect(row1AfterReclick.boxShadow).not.toContain(shadows.divider);
 
   await row1.getByRole("button").click({ button: "right" });
   await expect(menu(page)).toBeVisible();

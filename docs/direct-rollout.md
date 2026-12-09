@@ -32,10 +32,10 @@
 
 ## 4. 직결 설정 확인 및 기존 게이트웨이 정리
 
-- `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`를 명시하고, 기존에 남아 있던 `TIKK_API_GATEWAY_INTERNAL_URL`을 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 유지; 죽은 내부 게이트웨이 주소가 `TIKK_API_GATEWAY=on`과 함께 남아 있으면 `account_cells` 행이 있는 계정의 삭제·임대 해지가 `503 gateway_unavailable`로 실패한다).
+- `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`를 명시하고(줄이 없어도 `off`이며, `off`에서 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `tikk-api`는 클라이언트를 만들지 않고 시작 때 경고한다), 기존에 남아 있던 `TIKK_API_GATEWAY_INTERNAL_URL`을 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 유지; 죽은 내부 게이트웨이 주소가 `TIKK_API_GATEWAY=on`과 함께 남아 있으면 `account_cells` 행이 있는 계정의 삭제·임대 해지가 `503 gateway_unavailable`로 실패한다).
 - `TIKK_API_ACCUMULATE`가 꺼져 있다([여러 사용자 서비스 배포](multiuser-deploy.md)의 "api 운영 설정").
-- 기존 운영 호스트에 게이트웨이 셀이 남아 있으면 업그레이드 때 정리한다(`Caddyfile`의 `gw.` 프록시는 2차 `gw-retire-b` 전까지 남아 있으므로 프로세스를 반드시 내린다):
-  1. `tikk-gw@*.service`(및 `tikk-gw.service`) 중지·비활성화(`systemctl --user disable --now 'tikk-gw@*.service'`, 시스템 유닛이면 `sudo systemctl disable --now 'tikk-gw@*.service'`). `deploy/multiuser-install`도 남은 사용자 `tikk-gw` 유닛을 자동으로 중지·비활성화한다.
+- 기존 운영 호스트에 게이트웨이 셀이 남아 있으면 업그레이드 때 정리한다(저장소 `Caddyfile`에는 `gw.` 사이트가 없지만 서버에 옛 설정이 남아 있을 수 있으므로 프로세스를 반드시 내린다):
+  1. `tikk-gw` 유닛 중지·비활성화: `systemctl --user stop 'tikk-gw@*.service'` 뒤 `systemctl --user disable tikk-gw@.service`(템플릿을 끄면 모든 인스턴스가 비활성화된다). `tikk-gw.service`가 있으면 `systemctl --user disable --now tikk-gw.service`도 실행한다. 시스템 유닛이면 같은 명령을 `--user` 대신 `sudo systemctl`로 실행한다. `disable`에는 `tikk-gw@*.service` 같은 glob을 주지 않는다(경고만 내고 성공으로 끝나며 아무것도 꺼지지 않는다). 끝나면 `systemctl --user list-units --all 'tikk-gw*'`와 `systemctl --user list-unit-files 'tikk-gw*'`(시스템 유닛은 `--user` 없이)에 `active`·`enabled`·`indirect`가 없는지 확인한다. `deploy/multiuser-install`은 남은 사용자 `tikk-gw` 유닛만 자동으로 중지·비활성화하고, 시스템 유닛은 경고만 낸다.
   2. `/opt/tikk/bin/broker-gw`, `/etc/tikk/gw*.env`, 기존 `tikk-gw@.service` 유닛 파일 제거 및 `daemon-reload`.
 - 웹 설치(`deploy/multiuser-install`)는 직결 모드(`TIKK_DIRECT=on`)만 허용하며 `TIKK_DIRECT=off`·`vault-csp-gateway`·`tikk-gw` meta를 거절한다.
 
@@ -48,7 +48,9 @@
 
 `vault-csp.caddy`는 Caddy가 설정을 읽을 때만 가져오므로 파일만 바뀌어서는 금고 응답 헤더가 그대로다. `deploy/multiuser/Caddyfile`의 전역 `admin`은 컨테이너 안 유닉스 소켓(`unix//tmp/caddy-admin.sock`, 밖에 열리지 않는다)이라 설치가 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`)로 재적재한다. 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돌고, 다른 방식으로 돌면 `TIKK_CADDY_RELOAD`·`TIKK_CADDY_ADMIN_PROBE`(관리 소켓 HTTP 200 응답 확인)·`TIKK_CADDY_RESTART`를 그에 맞게 지정한다.
 
-첫 롤아웃은 장 밖에서 사람이 서버 PC의 Caddyfile(컨테이너 `/etc/caddy/Caddyfile`에 거는 호스트 파일)을 이 저장소의 `deploy/multiuser/Caddyfile`로 먼저 바꾼 뒤 `deploy/multiuser-install`을 실행한다. 이전 Caddyfile은 `admin off`라 관리 소켓이 응답하지 않으므로 설치가 `docker restart tikk-caddy`(`TIKK_CADDY_RESTART`)를 한 번 실행한다. 재시작은 연결과 웹소켓을 끊으므로 반드시 장 밖에서 한다. 소켓이 응답하기 시작한 뒤로는 재적재만 하고 연결을 끊지 않는다.
+서버 PC의 Caddyfile은 손으로 바꾸지 않는다. 저장소의 `deploy/multiuser/Caddyfile`은 환경 파일과 추가 마운트가 필요해 파일만 바꿔 다시 읽히거나 재시작하면 실패한다. `deploy/multiuser-install`은 서버의 지금 Caddyfile을 둔 채 실행하고, Caddyfile 교체는 설치가 끝난 뒤 [공개 입구](cloud-entry.md)의 `전환 전 확인`과 `Caddy 전환` 절차(`deploy/entry/caddyctl check`, `apply`)로 승인을 받아 장 밖에서 한다.
+
+첫 롤아웃처럼 서버의 Caddyfile이 `admin off`면 관리 소켓이 응답하지 않으므로 설치가 `docker restart tikk-caddy`(`TIKK_CADDY_RESTART`)를 한 번 실행한다. 재시작은 연결과 웹소켓을 끊으므로 반드시 장 밖에서 한다. 소켓이 응답하기 시작한 뒤로는 재적재만 하고 연결을 끊지 않는다.
 
 설치는 임시 폴더에 새 `index.html`·에셋·`vault-csp.caddy`를 만들고 이전 웹 폴더를 백업한다. 변경 여부는 적용 기록(`<공개 웹 폴더>.csp-applied`)뿐 아니라 실제 `<공개 웹 폴더>/vault-csp.caddy` 파일과도 대조한다. `vault-csp.caddy`가 바뀌었으면 먼저 `vault-csp.caddy`를 바꾸고 Caddy를 재적재(또는 첫 롤아웃의 재시작)한 뒤, 관리 소켓이 `TIKK_CADDY_WAIT`초(기본 30) 안에 HTTP 200으로 실제 응답하는지 확인한다. 파일 존재 여부나 명령 종료 코드만 보지 않는다. Caddy 반영이 끝난 뒤에만 웹 폴더에 새 `index.html`과 에셋을 채우고 서비스를 다시 띄우며, 모든 서비스와 입구 `curl` 응답이 확인돼야 `<공개 웹 폴더>.csp-applied`를 갱신한다. Caddy 재적재·재시작, 소켓 응답 확인, 웹 폴더 반영, `systemctl --user` 재시작, 입구 `curl` 확인 가운데 어느 단계라도 실패하면 웹 폴더와 `vault-csp.caddy`를 이전 상태로 되돌리고, 라이브 Caddy가 새 설정을 읽은 상태라면 라이브 Caddy까지 이전 설정으로 재적재·재시작하고 관리 소켓 응답을 다시 확인하며, 확인되지 않으면 직접 확인하라고 알린다. 첫 롤아웃처럼 이전 `vault-csp.caddy`가 없던 때는 `Caddyfile`이 그 파일을 늘 import하므로 지우지 않고 `import vault-csp-direct` 파일을 남긴다. `TIKK_CADDY_RELOAD`만 지정하면 기본 소켓 확인(docker)은 건너뛰고 항상 그 명령으로 재적재한다. `TIKK_WEB_DIR` 끝의 `/`는 무시한다. 설치 뒤 `https://vault.<공개 호스트>/vault.html` 응답의 `Content-Security-Policy`에 `gw.<공개 호스트>`가 없는지 확인한다.
 
@@ -74,5 +76,5 @@
 
 ## 8. 하지 않은 것
 
-- 웹·금고·Caddy·`api`·`contract`에 남은 죽은 게이트웨이 경로(`gw-stop` 포함) 삭제는 별도 2차 작업(`gw-retire-b`)이다.
+- 웹·금고·`api`·`contract`에 남은 죽은 게이트웨이 경로(`gw-stop`, `Caddyfile`의 `vault-csp-gateway` 조각 포함) 삭제는 별도 2차 작업(`gw-retire-b`)이다.
 - 지난 자료의 직접 조회는 이 절차의 범위가 아니다(`PastBars` 이음매는 그대로다).

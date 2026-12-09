@@ -2,10 +2,11 @@ import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
+import { GatewayNotSent } from "../../gateway/notSent";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
 import type { OrderFillReport } from "./orderSound";
-import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
+import { AMEND_CANCEL_UNKNOWN_TEXT, ORDER_UNSENT_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { PendingState } from "./pendingWrites";
 
 export const MARGIN_SETTLEMENT_TEXT = "결제일(D+2)까지 입금";
@@ -55,6 +56,7 @@ export interface OrderStatus {
   readonly unknown?: boolean;
   readonly fades?: boolean;
   readonly action?: { readonly label: string; readonly run: () => void };
+  readonly coversFillsOf?: readonly string[];
 }
 
 const describe = (command: OrderCommand): string => {
@@ -80,7 +82,7 @@ export function statusOfCommand(command: NotedCommand): OrderStatus {
 
 export const statusOfFill = (report: OrderFillReport): OrderStatus => ({
   tone: "ok",
-  text: `체결 · ${SIDE_LABEL[report.side]} ${report.filledQuantity.toLocaleString("ko-KR")} · ${formatPrice(report.price, false)}원${report.remaining > 0 ? ` · 남음 ${report.remaining.toLocaleString("ko-KR")}` : ""}`,
+  text: `체결 · ${SIDE_LABEL[report.side]} ${report.filledQuantity.toLocaleString("ko-KR")}${report.price > 0 ? ` · ${formatPrice(report.price, false)}원` : ""}${report.remaining > 0 ? ` · 남음 ${report.remaining.toLocaleString("ko-KR")}` : ""}`,
 });
 
 export function withMargin(status: OrderStatus, margin: number): OrderStatus {
@@ -96,7 +98,6 @@ export const RETRY_LABEL = "다시 보내기";
 
 export const CANCEL_REFUSAL: Readonly<Record<Exclude<CancelPlan["kind"], "ready">, OrderStatus>> = {
   empty: { tone: "info", text: "취소할 주문이 없습니다", fades: true },
-  sending: { tone: "error", text: "보내는 중인 주문이 있어 취소하지 않았습니다" },
 };
 
 const won = (price: number): string => `${formatPrice(price, false)}원`;
@@ -107,24 +108,62 @@ export const statusOfSending = (side: OrderSide, quantity: number, price: number
 export const statusOfCanceling = (target?: { readonly side: OrderSide; readonly price: number }): OrderStatus =>
   ({ tone: "info", text: target ? `${PENDING_TEXT.canceling} · ${SIDE_LABEL[target.side]} ${won(target.price)}` : PENDING_TEXT.canceling });
 
+export const statusOfCancelProgress = (done: number, total: number): OrderStatus =>
+  ({ tone: "info", text: `${PENDING_TEXT.canceling} ${done}/${total}` });
+
+export interface SweepTally {
+  readonly done: number;
+  readonly total: number;
+  readonly cancelled: number;
+  readonly gone: number;
+  readonly filled: number;
+  readonly unsent: number;
+  readonly unknownPlaces: number;
+  readonly unknownCancels: number;
+  readonly refusal: OrderStatus | null;
+  readonly retry: OrderStatus["action"] | null;
+}
+
+export function statusOfCancelSweep(tally: SweepTally): OrderStatus {
+  if (tally.done < tally.total) return statusOfCancelProgress(tally.done, tally.total);
+  const accepted = tally.cancelled > 0 ? ` (접수 ${tally.cancelled}건)` : "";
+  const retry = tally.retry === null ? {} : { action: tally.retry };
+  if (tally.unknownPlaces > 0) return { tone: "warn", unknown: true, text: `결과를 모르는 주문 ${tally.unknownPlaces}건은 취소하지 못했습니다${accepted}`, ...retry };
+  if (tally.unknownCancels > 0) return { tone: "warn", text: `${AMEND_CANCEL_UNKNOWN_TEXT}${accepted}`, ...retry };
+  if (tally.refusal !== null) return { ...tally.refusal, ...retry };
+  const finished = tally.gone + tally.filled;
+  const finishedText = tally.gone > 0 ? "이미 체결·취소" : "이미 체결";
+  const unsent = tally.unsent > 0 ? `보내지 않음 · ${tally.unsent}건` : null;
+  if (tally.cancelled > 0) {
+    const done = finished > 0 ? `취소 접수 · ${tally.cancelled}건 (${finished}건은 ${finishedText})` : `취소 접수 · ${tally.cancelled}건`;
+    return { tone: "ok", text: [done, unsent].filter((part) => part !== null).join(" · ") };
+  }
+  if (unsent !== null) return { tone: "info", text: unsent };
+  if (finished > 0) return { tone: "info", text: tally.gone > 0 ? `이미 체결·취소된 주문 · ${finished}건` : `이미 체결됨 · ${finished}건` };
+  return { tone: "info", text: "취소할 주문이 없습니다", fades: true };
+}
+
 export const statusOfModifying = (from: number, to: number): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.modifying} · ${won(from)} → ${won(to)}` });
 
-export const isUnanswered = (error: unknown): boolean => !(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal";
+export const isUnanswered = (error: unknown): boolean =>
+  !(error instanceof GatewayNotSent) && (!(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal");
 
 export const retryLabelOf = (account: string | null): string => (account === null ? RETRY_LABEL : `${RETRY_LABEL} · ${account}`);
 
+function retryableFailure(text: string, retry: (() => void) | undefined, account: string | null): OrderStatus {
+  if (!retry) return { tone: "error", text };
+  let used = false;
+  const run = () => {
+    if (used) return;
+    used = true;
+    retry();
+  };
+  return { tone: "error", text, action: { label: retryLabelOf(account), run } };
+}
+
 export function statusOfFailure(error: unknown, retry?: () => void, account: string | null = null): OrderStatus {
-  if (!(error instanceof ApiRequestError) || isUnanswered(error)) {
-    const text = "서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다";
-    if (!retry) return { tone: "error", text };
-    let used = false;
-    const run = () => {
-      if (used) return;
-      used = true;
-      retry();
-    };
-    return { tone: "error", text, action: { label: retryLabelOf(account), run } };
-  }
+  if (error instanceof GatewayNotSent) return retryableFailure(ORDER_UNSENT_TEXT, retry, account);
+  if (!(error instanceof ApiRequestError) || isUnanswered(error)) return retryableFailure("서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다", retry, account);
   return { tone: "error", text: `거절 · ${error.message}` };
 }

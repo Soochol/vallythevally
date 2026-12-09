@@ -90,10 +90,12 @@ describe("HeatmapList F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
 
   test("F14: heatmapPage.css에서 .hm-list-add-drop z-index는 .hm-sticky-head(--z-chrome=20)보다 낮다", () => {
     const chromeMatch = /--z-chrome:\s*(\d+)/.exec(tokensCss);
-    const dropMatch = /\.hm-list-add-drop\s*\{[^}]*z-index:\s*(\d+)/.exec(heatmapPageCss);
+    const dropMatch = /\.hm-list-add-drop\s*\{[^}]*z-index:\s*var\(--([\w-]+)\)/.exec(heatmapPageCss);
     expect(chromeMatch).not.toBeNull();
     expect(dropMatch).not.toBeNull();
-    expect(Number(dropMatch![1])).toBeLessThan(Number(chromeMatch![1]));
+    const dropLevel = new RegExp(`--${dropMatch![1]}:\\s*(\\d+)`).exec(tokensCss);
+    expect(dropLevel).not.toBeNull();
+    expect(Number(dropLevel![1])).toBeLessThan(Number(chromeMatch![1]));
     expect(heatmapPageCss).toContain(".hm-sticky-head { position: sticky; top: 0; z-index: var(--z-chrome);");
   });
 });

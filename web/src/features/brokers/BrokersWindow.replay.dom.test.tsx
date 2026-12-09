@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { BrokerDay } from "../../api/generated/BrokerDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useBookReplayStore } from "../../stores/bookReplay";
@@ -44,7 +44,7 @@ function setupBrokersReplay(bookReplay: boolean) {
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("brokers-0"), link: "a", kind: "brokers" },
       ],
     },

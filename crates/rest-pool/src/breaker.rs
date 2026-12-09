@@ -66,12 +66,13 @@ impl Outcome {
         let Err(error) = result else { return Outcome::Answered };
         match error {
             KiwoomError::NotConnected | KiwoomError::Interrupted { .. } | KiwoomError::TokenFile(_) => Outcome::TokenLost,
+            KiwoomError::Gated { cause: GateCause::EndpointDown(_), .. } => Outcome::PathStopped,
             KiwoomError::Gated { cause: GateCause::Failure(failure), .. } if failure.policy().stop.closes_path_gate() => Outcome::PathStopped,
             KiwoomError::Gated { until, cause: GateCause::Failure(failure) } if is_daily_limit(failure) => Outcome::DailyLimited { until: Some(*until) },
             KiwoomError::Gated { until, cause } => Outcome::Gated {
                 until: *until,
                 cause: match cause {
-                    GateCause::Failure(failure) => CoolingCause::of_category(failure.category()),
+                    GateCause::Failure(failure) | GateCause::EndpointDown(failure) => CoolingCause::of_category(failure.category()),
                     GateCause::IssueInterval => CoolingCause::Failing,
                 },
             },
@@ -336,6 +337,8 @@ mod tests {
     fn a_gate_tells_its_cause_and_a_maintenance_page_is_an_upstream_failure_not_a_plain_transient_one() {
         let page = server::kiwoom::error::judge(server::kiwoom::api::ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
         assert_eq!(Outcome::of(Err(&KiwoomError::Failed(page.clone()))), Outcome::UpstreamDown);
+        let one_endpoint = KiwoomError::Gated { until: at(30), cause: GateCause::EndpointDown(page.clone()) };
+        assert_eq!(Outcome::of(Err(&one_endpoint)), Outcome::PathStopped);
         let gated = KiwoomError::Gated { until: at(30), cause: GateCause::Failure(page) };
         assert_eq!(Outcome::of(Err(&gated)), Outcome::Gated { until: at(30), cause: CoolingCause::UpstreamDown });
         let interval = KiwoomError::Gated { until: at(30), cause: GateCause::IssueInterval };

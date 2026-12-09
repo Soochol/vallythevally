@@ -21,7 +21,7 @@ const isInside = (path: string, folder: string): boolean => path.startsWith(`${f
 
 interface ScannedScript { code: string; literals: string[] }
 
-function scanScript(text: string): ScannedScript {
+export function scanScript(text: string): ScannedScript {
   let code = "";
   const literals: string[] = [];
   let index = 0;
@@ -194,7 +194,7 @@ function namedColorsIn(value: string): string[] {
   return [...value.replace(/url\([^)]*\)/gi, "").matchAll(NAMED_COLOR)].map((match) => match[0]);
 }
 
-function declarationsOf(text: string, isStyleSheetText: boolean): { property: string; value: string }[] {
+export function declarationsOf(text: string, isStyleSheetText: boolean): { property: string; value: string }[] {
   const pattern = isStyleSheetText
     ? /(?:^|[{;])\s*([a-z-][\w-]*)\s*:\s*([^;{}]+)/gi
     : /(?<![\w-])([a-z-][\w-]*)\s*:\s*([^;}\n"'`]+)/gi;
@@ -450,6 +450,106 @@ export function findListRowTsxFontViolations(files: readonly SourceFile[], targe
     for (const value of scriptValues(scanned.code, SCRIPT_SIZE_KEY)) {
       if (!ALLOWED_INLINE_ROW_FONT_SIZE.test(withoutImportant(value))) {
         violations.push({ path: file.path, rule: "목록 행 TSX 글자 유틸리티", detail: `fontSize: ${value}` });
+      }
+    }
+  }
+  return violations;
+}
+
+const FEATURE_ROOT = "/src/features/";
+export const TITLE_HEAD_CLASSES: readonly string[] = [
+  "bt-preview-head",
+  "bt-result-head",
+  "etf-flow-rank-head",
+  "hm-add-pop-head",
+  "hm-atlas-head",
+  "hm-cat-diffrow-head",
+  "hm-group-head",
+  "hm-list-head",
+  "hm-skeleton-head",
+  "hm-sticky-head",
+  "idx-grid-cell-head",
+  "idx-head",
+  "inv-head",
+  "jrn-fc-head",
+  "jrn-gm-head",
+  "jrn-tl-head",
+  "mk-book-pressure-head",
+  "mk-card-head",
+  "mk-dna-fut-head",
+  "mk-ma-spark-head",
+  "pf-head",
+  "ph-card-head",
+  "phone-explore-card-head",
+  "phone-flow-stream-head",
+  "phone-stock-axis-head",
+  "phone-stock-landscape-head",
+  "phone-watch-group-head",
+  "phone-watch-head",
+  "pm-head",
+  "scn-head",
+  "sim-lib-history-head",
+  "sim-list-head",
+  "sys-head",
+  "thm-head",
+  "tm-card-head",
+  "tm-head",
+  "tm-pop-head",
+  "wh-head",
+];
+export const COLUMN_HEAD_EXCEPTION_CLASSES: readonly string[] = ["etf-butterfly-head", "phone-flow-mirror-head"];
+
+const NOT_COLUMN_HEAD_CLASSES = new Set([...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES]);
+const HEAD_COMPOUND = /^(?:th|thead)(?![\w-])|\.[\w-]*colhead[\w-]*|\.[\w-]+-(?:th|lhead)(?![\w-])|\[role=["']?columnheader["']?\]/;
+const HEAD_SUFFIX_CLASS = /\.([\w-]+-head)(?![\w-])/g;
+const SHARED_HEAD_ELEMENT = /<(?:ColHead|TableHead)\b[^<>]*?\bclassName="([^"]*)"/g;
+const COLUMN_CELL_ELEMENT = /<th\b(?![^<>]*\bscope="row")[^<>]*?\bclassName="([^"]*)"/g;
+const BODY_CELL_COMPOUND = /^td(?![\w-])|:(?:where|is)\(td\)/;
+const HEAD_LOOK_PROPERTIES = new Set(["font", "font-size", "font-weight", "line-height", "color", "background", "background-color", "height", "min-height"]);
+const SHARED_HEAD_VALUE = /^(?:var\(\s*--colhead-|inherit$)/;
+
+const NEGATION = /:not\((?:[^()]|\([^()]*\))*\)/g;
+const ROW_HEADER = /\[scope=["']?row["']?\]/;
+const OUTSIDE_THEAD = /(?<![\w.#-])(?:tbody|tfoot)(?![\w-])/;
+const INSIDE_THEAD = /(?<![\w.#-])thead(?![\w-])/;
+const TABLE_ROW = /^tr(?![\w-])/;
+
+const classNamesIn = (selector: string): string[] => [...selector.matchAll(/\.([\w-]+)/g)].map((match) => match[1]!);
+
+function sharedHeadClasses(files: readonly SourceFile[]): Set<string> {
+  const names = files
+    .filter((file) => file.path.endsWith(".tsx"))
+    .flatMap((file) => [...file.text.matchAll(SHARED_HEAD_ELEMENT), ...file.text.matchAll(COLUMN_CELL_ELEMENT)])
+    .flatMap((match) => whitespaceTokens(match[1]!));
+  return new Set(names);
+}
+
+function targetsColumnHead(selector: string, headClasses: ReadonlySet<string>): boolean {
+  const compounds = selector.trim().split(/(?<![(\s])\s*[>+~]\s*|\s+(?![^()]*\))/);
+  const written = compounds.at(-1) ?? "";
+  const compound = written.replace(NEGATION, "").replace(/:where\(\)/g, "");
+  if (ROW_HEADER.test(compound) || BODY_CELL_COMPOUND.test(compound) || OUTSIDE_THEAD.test(selector)) return false;
+  const isHeadName = (name: string) => headClasses.has(name) || HEAD_COMPOUND.test(`.${name}`);
+  const excludesHead = [...written.matchAll(NEGATION)].some((negation) => classNamesIn(negation[0]).some(isHeadName));
+  if (excludesHead) return false;
+  return HEAD_COMPOUND.test(compound)
+    || [...compound.matchAll(HEAD_SUFFIX_CLASS)].some((match) => !NOT_COLUMN_HEAD_CLASSES.has(match[1]!))
+    || classNamesIn(compound).some((name) => headClasses.has(name))
+    || (TABLE_ROW.test(compound) && compounds.slice(0, -1).some((ancestor) => INSIDE_THEAD.test(ancestor)));
+}
+
+export function findColumnHeadViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  const headClasses = sharedHeadClasses(files);
+  for (const file of files) {
+    if (!isStyleSheet(file.path) || !file.path.startsWith(FEATURE_ROOT)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").filter((selector) => targetsColumnHead(selector, headClasses));
+      if (selectors.length === 0) continue;
+      for (const { property, value } of declarationsOf(match[2]!, true)) {
+        if (!HEAD_LOOK_PROPERTIES.has(property) || SHARED_HEAD_VALUE.test(withoutImportant(value))) continue;
+        violations.push({ path: file.path, rule: "열 머리 모양 직접 정하기", detail: `${selectors.join(", ")}: ${property}` });
       }
     }
   }

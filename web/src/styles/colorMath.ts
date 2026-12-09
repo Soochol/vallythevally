@@ -1,3 +1,4 @@
+import { normalizeHex } from "../lib/colors";
 import { themeFromKey, type Theme, type ThemeKey } from "../persist/theme";
 
 export interface Rgba { r: number; g: number; b: number; a: number }
@@ -7,7 +8,7 @@ const FUNCTION_COLOR = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]
 
 export function parseColor(value: string): Rgba {
   const text = value.trim();
-  const hex = HEX_COLOR.exec(text);
+  const hex = HEX_COLOR.exec(text.startsWith("#") ? normalizeHex(text) ?? "" : "");
   if (hex) return { r: parseInt(hex[1]!, 16), g: parseInt(hex[2]!, 16), b: parseInt(hex[3]!, 16), a: 1 };
   const fn = FUNCTION_COLOR.exec(text);
   if (fn) return { r: Number(fn[1]), g: Number(fn[2]), b: Number(fn[3]), a: fn[4] === undefined ? 1 : Number(fn[4]) };
@@ -120,9 +121,5 @@ export function parseThemeProperties(css: string, theme: ThemeKey | Theme): Map<
   const rootMatch = /:root\s*\{([^}]*)\}/.exec(css);
   const properties = parseCustomProperties(rootMatch?.[1] ?? css);
   if (resolved.mode === "light") applyBlock(css, '[data-theme="light"]', properties);
-  if (resolved.style !== "editorial") {
-    applyBlock(css, `[data-style="${resolved.style}"]`, properties);
-    applyBlock(css, `[data-style="${resolved.style}"][data-theme="${resolved.mode}"]`, properties);
-  }
   return properties;
 }

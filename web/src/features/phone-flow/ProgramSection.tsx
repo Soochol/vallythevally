@@ -13,6 +13,7 @@ import { marketSocket } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { kstDateOf } from "../brokers/history";
 import { signedEok, toneOf } from "../market-page/marketFormat";
+import { recordFeedGap } from "../../feed/lossGate";
 import { formatQuantity, withSign } from "../market-window/format";
 import {
   DirectionBar,
@@ -79,18 +80,17 @@ function usePhoneSymbolProgram(code: SymbolCode, live: boolean) {
     }
     if (!active) return;
 
+    const gaps = { open: (at: number) => foldLive((state) => reduceProgramLive(state, { type: "gap", at })) };
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (message) => {
       if (message.type === "feed_program") {
         if (kstDateOf(message.row.t * 1000) !== today) return;
         foldLive((state) => reduceProgramLive(state, { type: "row", row: message.row }));
-      } else if (message.type === "feed_link" && !message.live) {
-        foldLive((state) => reduceProgramLive(state, { type: "gap", at: message.at }));
+      } else {
+        recordFeedGap(message, gaps);
       }
     });
 
-    return () => {
-      stopFeed();
-    };
+    return stopFeed;
   }, [code, today, sourceRevision, active, foldLive, commitLive]);
 
   const past = useMemo(

@@ -6,6 +6,7 @@ import { gatewayRuntime } from "../../gateway/start";
 import { installedEngineCaller } from "../../gateway/transport";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { fetchExecutions, fetchOpenOrders } from "./orderApi";
+import { refreshOrderQueries } from "./orderRefresh";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
 import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "./unresolved";
 import { type OrderCandidate, UnresolvedOrderRow } from "./UnresolvedOrderRow";
@@ -45,11 +46,11 @@ export function UnresolvedOrders({ accountRef }: { readonly accountRef: string |
   useEffect(() => {
     if (lastSettled.current === settledSignature) return;
     lastSettled.current = settledSignature;
-    if (settledSignature !== "") void client.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
+    if (settledSignature !== "") refreshOrderQueries(client, ORDER_QUERY_KEY);
   }, [settledSignature, client]);
   if (accountRef === null || lines.length === 0) return null;
   return (
-    <ul className="flex flex-col" aria-label="결과를 확인하는 주문" data-testid="unresolved-orders">
+    <ul className="od-unresolved" aria-label="결과를 확인하는 주문" data-testid="unresolved-orders">
       {lines.map((line) => (
         <UnresolvedOrderRow
           key={line.key}

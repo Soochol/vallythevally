@@ -1,3 +1,4 @@
+import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { EngineKeyListing, EnginePlace } from "../protocol";
@@ -18,16 +19,14 @@ export interface AccumulateHost {
   readonly keys: () => readonly EngineKeyListing[];
   readonly accountOf: (keyId: string) => string | null;
   readonly isKeyOwned: (keyId: string) => boolean;
-  readonly isKeyOwnershipPending?: (keyId: string) => boolean;
-  readonly isKeyAccountPending?: (keyId: string) => boolean;
-  readonly isOrderSwitchReady?: () => boolean;
-  readonly orderSwitchOn: () => boolean;
+  readonly isKeyOwnershipPending: (keyId: string) => boolean;
+  readonly isKeyAccountPending: (keyId: string) => boolean;
   readonly query: (target: EngineAccountTarget, query: EngineAccountQuery) => Promise<GatewayOutcome>;
   readonly placeOrder: (order: SignedOrder) => Promise<AccumulateOrderOutcome>;
   readonly broadcast: (event: unknown) => void;
   readonly loadWasm?: () => Promise<ArrayBuffer>;
-  readonly loadState?: () => Promise<unknown | null>;
-  readonly saveState?: (state: unknown) => Promise<void>;
+  readonly loadState: () => Promise<unknown>;
+  readonly saveState: (state: PersistedAccumulateState) => Promise<void>;
 }
 
 export interface AccumulateHook {

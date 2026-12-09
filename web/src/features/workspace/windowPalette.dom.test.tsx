@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AddWindowMenu 묶음 + 팔레트", () => {
-  test("targetGroup 트리거는 같은 3열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
+  test("targetGroup 트리거는 같은 두 열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
     const initialDock = fittedDock(useLayoutStore.getState().layout);
     const firstGroup = listGroups(initialDock.root)[0];
     expect(firstGroup).toBeDefined();
@@ -42,7 +42,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const grids = [...menu.querySelectorAll<HTMLElement>("[data-menu-grid]")];
     expect(grids.length).toBeGreaterThan(0);
     for (const grid of grids) {
-      expect(grid.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
+      expect(grid.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
     }
 
     for (const label of ["차트·분석", "호가·체결", "수급", "종목 찾기"]) {
@@ -57,7 +57,9 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     fireEvent.click(trades, { shiftKey: true });
 
     expect(screen.getByRole("menu", { name: "창 더하기" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: /^체결/ }).textContent).toContain("1개 열림");
+    expect(within(menu).getByRole("menuitem", { name: /^체결/ }).textContent).not.toContain("열림");
+    expect(menu.querySelector("[data-menu-hint]")).toBeNull();
+    expect(useLayoutStore.getState().layout.windows.filter((window) => window.kind === "trades")).toHaveLength(1);
 
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^체결/ }), { shiftKey: false });
     expect(screen.queryByRole("menu", { name: "창 더하기" })).toBeNull();
@@ -110,7 +112,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
   });
 
-  test("차트 8개 한도에 차면 전체 한도 미만이라도 차트 타일 안에 사유를 화면에 보인다", () => {
+  test("차트 8개 한도에 차면 전체 한도 미만이라도 차트 줄 안에 사유를 화면에 보인다", () => {
     const base = structuredClone(DEFAULT_LAYOUT);
     const chartTemplate = base.windows.find((window) => window.kind === "chart")!;
     for (let i = 1; i < 8; i += 1) {

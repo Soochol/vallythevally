@@ -172,7 +172,7 @@ test("이름 끝의 숫자 설정값은 눌러서 바꾸는 토큰으로 나누�
   const row = (legend.priceBox.children[1] as unknown as FakeElement).children[0]!;
   const name = row.children.find((child) => "indicatorEdit" in child.dataset)!;
   const tokens = row.children.find((child) => "indicatorTokens" in child.dataset)!;
-  expect(name.textContent).toBe(ma.name.slice(0, -2));
+  expect(name.children.map((child) => child.textContent).join("")).toBe(ma.name.slice(0, -2));
   expect(name.title).toBe(ma.name);
   expect(tokens.hidden).toBe(false);
   expect(tokens.children.map((child) => [child.dataset.indicatorToken, child.textContent])).toEqual([["period", "20"]]);

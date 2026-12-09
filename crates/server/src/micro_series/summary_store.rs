@@ -281,7 +281,7 @@ pub(super) async fn latest_summary_day(
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let conn = store_read.connect()?;
+        let conn = store_read.connect_probed()?;
         for chunk in desc_dates.chunks(LATEST_SCAN_CHUNK_DAYS) {
             let scanned = scan_closed_day_files(&store_read, &paths_read, &shared_dir_read, stock, chunk)?;
             if scanned.candidates.is_empty() {
@@ -351,7 +351,7 @@ pub(super) async fn load_watch_summaries_batch(
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let conn = store_read.connect()?;
+        let conn = store_read.connect_probed()?;
         let mut remaining: HashSet<StockCode> = stocks_owned.iter().copied().collect();
         let mut offset = 0usize;
         let mut chunk_index = 0usize;
@@ -633,7 +633,7 @@ fn raw_store_day_exists(hoga_dir: Option<&Path>, date_str: &str) -> Result<bool,
     let Some(dir) = hoga_dir else {
         return Ok(false);
     };
-    dir_exists(&dir.join("store").join(date_str))
+    dir_exists(&collected_store::warm::day_dir(dir, date_str))
 }
 
 fn scan_closed_day_files(
@@ -824,7 +824,7 @@ fn read_candidate_files(params: ReadCandidatesParams<'_>) -> Result<(BTreeMap<Ks
         #[cfg(test)]
         fallback_probes,
     } = params;
-    let conn = store.connect().map_err(SummaryLoadError::Io)?;
+    let conn = store.connect_probed().map_err(SummaryLoadError::Io)?;
     let resolved = resolve_valid_day_files(&conn, shared_dir, stock, &scanned.candidates).map_err(SummaryLoadError::Io)?;
 
     let base_raw_days = non_closed_days + scanned.missing_trading_dates.len() + resolved.invalid_dates.len();

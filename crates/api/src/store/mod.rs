@@ -29,6 +29,7 @@ use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -45,7 +46,7 @@ pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
 pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
-pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
 pub use postgres::PgStore;
 pub use sqlite::SqliteStore;
 pub use pg_to_sqlite::{MigrateError, Migrated, migrate_postgres, verify_copy};
@@ -401,7 +402,28 @@ impl ClaimOrigin {
 pub struct AccumulateClaim {
     pub plan: contract::accumulate::AccumulatePlan,
     pub origin: ClaimOrigin,
+    pub claimant: Option<DeviceKeyFingerprint>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimStep {
+    Write,
+    Answer(ClaimOutcome),
+}
+
+impl ClaimStep {
+    pub(super) fn of(held: Option<AccumulateClaim>, wanted: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>) -> Self {
+        let Some(held) = held else { return ClaimStep::Write };
+        match (held.origin, wanted.origin) {
+            (ClaimOrigin::App, ClaimOrigin::App) if wanted.claimant.is_some() && held.claimant == wanted.claimant => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) if stale == Some(held.plan) => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) => ClaimStep::Answer(ClaimOutcome::Claimed(held.plan)),
+            _ => ClaimStep::Answer(ClaimOutcome::OwnedByOther(held)),
+        }
+    }
+}
+
+pub(super) const RELEASE_APP_CLAIM: &str = "DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimOutcome {
@@ -725,6 +747,10 @@ impl Store {
         dispatch!(self.ai_budget(now_ms))
     }
 
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        dispatch!(self.ai_budget_month(now_ms))
+    }
+
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
         dispatch!(self.ai_claim_budget_alert(now_ms, alert_percent, budget_micros))
     }
@@ -767,6 +793,10 @@ impl Store {
 
     pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
         dispatch!(self.mark_order_send_started(account, key, at_ms))
+    }
+
+    pub async fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<OrderDiagnosticOutcome, sqlx::Error> {
+        dispatch!(self.record_order_diagnostic(account, device_key, key, diagnostic, at_ms))
     }
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {

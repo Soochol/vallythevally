@@ -1,6 +1,6 @@
 # 운영자도 정문만 쓰고, 운영 화면은 읽기 전용 운영 라우트이며, 서버를 움직이는 조작은 관리 채널에 남긴다
 
-지금 서버 PC에는 공용 정문(`tikk-api`, `tikk-feed`, `tikk-gw`)과 별도로 1인용 운영자 리스너(`vally-server`, `tailscale serve` 443)가 함께 떠 있다. 이 이중 구성은 배포 절차, SQLite 사용자 DB, 스크리너·ETF 쓰기 경로, 운영자 시세·주문 키 관리를 두 벌로 남긴다.
+지금 서버 PC에는 공용 정문(`tikk-api`, `tikk-feed`. 함께 있던 `tikk-gw`는 [ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역)과 별도로 1인용 운영자 리스너(`vally-server`, `tailscale serve` 443)가 함께 떠 있다. 이 이중 구성은 배포 절차, SQLite 사용자 DB, 스크리너·ETF 쓰기 경로, 운영자 시세·주문 키 관리를 두 벌로 남긴다.
 
 [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 주문·계좌·내 종목 실시간을 사용자 PC 직결 엔진으로 옮기고 공용 실시간을 수집기 탭으로 단일화했다. 정문에는 이미 백테스트, 유사 패턴, 스크리너 읽기 사본, 고래 창, 문서 9종, 히트맵 카탈로그 게시가 들어 있다. 사용자가 2026-12-06 승인한 운영자 서버 은퇴 설계(`operator-parity-fable`)에 따라 운영자도 `https://tikk.trading` 정문만 쓰고, 서버 PC의 운영자 리스너와 `vally-server.service`를 두 단계로 내린다. 이 결정이 없애는 대상은 서버 PC의 `vally-server` 운영 배포이며, 데스크톱 앱의 개인 엔진과 프리뷰(`tailscale serve` 8443 → 8082)는 남긴다.
 
@@ -32,7 +32,7 @@
 
 ### 매매 복기, 셋업 이전, 테마 CLI 작업 공간
 
-- **매매 복기 포렌식은 브라우저에서 계산한다.** `crates/server/src/trading/forensics.rs`와 `entry_intraday.rs`의 순수 계산을 `tokio` 없는 `crates/journal-core`와 WASM으로 빼고, 브라우저 워커가 직결 엔진의 체결 이력(`fills_range`, 확정일은 브라우저 IndexedDB 캐시)과 `shared-reads`의 시세를 받아 계산한다. 체결 내역이 사용자 PC를 떠나지 않는다.
+- **매매 복기 포렌식은 브라우저에서 계산한다.** `crates/server/src/trading/forensics.rs`와 `entry_intraday.rs`의 순수 계산을 `tokio` 없는 `crates/journal-core`와 WASM으로 빼고, 브라우저 워커가 직결 엔진의 체결 이력(`fills_range`, 확정일은 브라우저 IndexedDB 캐시)과 `shared-reads`의 시세를 받아 계산한다. 체결 내역이 사용자 PC를 떠나지 않는다. 직결 엔진의 `fills_range`는 키움에서 평일 하루에 `kt00007` 한 번, 한투에서 89일 이내 기간 조회이며 주문과 결과 대조보다 낮은 우선순위로 보낸다. 구간 나누기와 못 받는 경계 판정은 브라우저 일지 한 곳이 맡고, 증권사가 주지 않는 날은 확정일 캐시에 빈 날로 남기지 않는다(운영자 서버는 빈 날로 확정했다). 한투 계좌의 지난 날은 데스크톱 앱에서만 본다.
 - **진입 맥락과 메모는 계정 문서 `journal`에 저장한다.** 월별 문서(`id = <YYYY-MM>`)에 메모·태그·진입 때 화면 설정 맥락만 담고, 시세 파생값과 체결 원문은 넣지 않는다.
 - **셋업 내보내기·가져오기는 웹이 `/v1/documents`로 처리한다.** 운영자 리스너의 `/api/setup/export`와 같은 묶음 형식을 써서 운영자 `vally.db`의 셋업과 진입 맥락을 정문 운영자 계정 문서로 옮긴다. 모으기·자동감시 규칙은 같은 묶음을 데스크톱 앱이 가져온다.
 - **히트맵 테마 CLI의 작업 공간을 운영자 계정의 `heatmap_themes/main` 문서로 옮긴다.** `tikk-api`에 카탈로그 토큰으로 지키는 내부 라우트(`GET/PUT /internal/v1/heatmap/workspace`, `GET /internal/v1/symbols`)를 두고, `scripts/themes.py`는 SSH 포워드로 정문 루프백에 붙는다. 작업 공간 계정은 `TIKK_API_CATALOG_WORKSPACE`로 지정하며 초판은 `TIKK_API_CATALOG_EDITORS`와 같다.

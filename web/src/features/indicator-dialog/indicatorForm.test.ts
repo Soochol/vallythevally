@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
 import { colorsFrom, isFinancial, isFinancialBar, isFlow, isQuote, isVolumeProfile, KIND_ORDER, KINDS, validateNonTechnicalSpec } from "../../chart/indicators/kinds";
 import type { HexColor } from "../../lib/colors";
-import { addIndicator, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../../chart/settings";
+import { addIndicator, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../../chart/settings";
 import {
   canOverlayPrice,
   checkForm,
@@ -127,7 +127,7 @@ test("패널 이름은 가격 패널이거나 지표 패널 순서다", () => {
   let n = 0;
   const id = () => `id-${++n}`;
   const style: IndicatorConfig["style"] = { colors: ["ind-2"], width: 1 };
-  const withRsi = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "rsi", period: 14, signal: null }, style, id).settings;
+  const withRsi = addIndicator(SAVED_CHART_BASE_SETTINGS, { kind: "rsi", period: 14, signal: null }, style, id).settings;
   const withMa = addIndicator(withRsi, { kind: "ma", method: "sma", period: 5 }, style, id).settings;
   expect(withMa.indicators.map((i) => panelLabel(withMa.panels, i.panel))).toEqual([
     "지표 패널 1",
@@ -175,8 +175,8 @@ test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 
 });
 
 test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", () => {
-  expect(nextColor(DEFAULT_CHART_SETTINGS.indicators)).toBe("ind-5");
-  const withMa = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "ma", method: "sma", period: 5 }, { colors: ["ind-5"], width: 1 }).settings;
+  expect(nextColor(SAVED_CHART_BASE_SETTINGS.indicators)).toBe("ind-5");
+  const withMa = addIndicator(SAVED_CHART_BASE_SETTINGS, { kind: "ma", method: "sma", period: 5 }, { colors: ["ind-5"], width: 1 }).settings;
   expect(nextColor(withMa.indicators)).toBe("ind-6");
 });
 

@@ -1,4 +1,3 @@
-import type { AccumulatePlan } from "../api/generated/contract/AccumulatePlan";
 import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRunRecord";
 import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
@@ -7,13 +6,16 @@ import type { OrderAuditResult } from "../api/generated/contract/OrderAuditResul
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
-import { normalizeBrokerAccount, sameBrokerAccount } from "../vault/brokerKeys";
-import type { AccumulateHook, AccumulateHost } from "../vault/engine/accumulateHook";
+import type { AccumulateHook, AccumulateHost, AccumulateOrderOutcome } from "../vault/engine/accumulateHook";
 import type { DeskEvent } from "../vault/engine/types";
 import type { EnginePlace } from "../vault/protocol";
+import { AppRpc } from "./appRpc";
+import { Backoff } from "./backoff";
+import { keyAvailability } from "./keyAvailability";
 import {
   DEFAULT_CONFIRM_WON,
   DEFAULT_DAILY_LIMIT_WON,
+  isRecord,
   type AccumulateCalendarSync,
   type AccumulateMarketContext,
   type AccumulateMarketReplyPayload,
@@ -23,39 +25,28 @@ import {
   type AccumulateWorkerEvent,
   type AccumulateWorkerSnapshot,
 } from "./protocol";
-import { parsePersistedState, type PendingOrderState, type PersistedAccumulateState, type UnresolvedOrderState } from "./persistedState";
-import { initAccumulateWasm, wasmAccumulateCore, type AccumulateCoreBindings, type SettleFillEntry } from "./wasmCore";
+import { parsePersistedState, type PendingOrderState, type PendingRecordState, type PersistedAccumulateState, type UnresolvedOrderState } from "./persistedState";
+import { AccumulateRunApi } from "./runApi";
+import { readFills, settlePendingOrders } from "./settlement";
+import { initAccumulateWasm, wasmAccumulateCore, type AccumulateCoreBindings, type EvaluateResult } from "./wasmCore";
 
 export { initAccumulateWasm };
 
 const MIN_WAKE_MS = 1_000;
 const MAX_WAKE_MS = 60_000;
-const FILLS_BACKOFF_BASE_MS = 5_000;
-const FILLS_BACKOFF_MAX_MS = 60_000;
-const APP_RPC_TIMEOUT_MS = 10_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
+const DAY_MS = 86_400_000;
 const EOD_SETTLE_MINUTES = 15 * 60 + 40;
+const UNRESOLVABLE_AFTER_DAYS = 2;
+const NO_MARKET_CONTEXT: AccumulateMarketContext = { currentWon: null, bestAskWon: null, halted: false, viActive: false };
 
-interface PendingRpc<T> {
-  readonly resolve: (value: T) => void;
-  readonly timer: unknown;
-}
-
-interface ClaimReply {
-  readonly ruleId: string;
-  readonly runDate: string;
-  readonly plan: AccumulatePlan;
-  readonly idempotencyKey: string;
-}
+type PlaceOrderDecision = Extract<EvaluateResult, { kind: "place_order" }>;
+type RuleOutcome = "done" | "transient";
 
 export interface AccumulateSchedulerDeps {
   readonly core?: AccumulateCoreBindings;
   readonly fetch?: typeof fetch;
   readonly confirmWon?: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function kstMinuteOfDay(nowMs: number): number {
@@ -67,18 +58,17 @@ function runKey(ruleId: string, runDate: string): string {
   return `${ruleId}|${runDate}`;
 }
 
+function dayNumber(yyyymmdd: string): number {
+  return Date.UTC(Number(yyyymmdd.slice(0, 4)), Number(yyyymmdd.slice(4, 6)) - 1, Number(yyyymmdd.slice(6, 8))) / DAY_MS;
+}
+
 const PERMANENT_ACCOUNT_ERRORS: ReadonlySet<GatewayErrorCode> = new Set([
-  "order_switch_off",
   "unknown_broker_account",
   "invalid_keys",
   "auth_blocked",
   "unsupported",
   "key_in_use",
 ]);
-
-function targetKey(target: BrokerAccountRef): string {
-  return `${target.broker}:${normalizeBrokerAccount(target.brokerAccount)}`;
-}
 
 function validStrings(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -97,13 +87,13 @@ function parseRules(value: unknown): SignedAccumulateRule[] {
 
 export class AccumulateScheduler implements AccumulateHook {
   private readonly core: AccumulateCoreBindings;
-  private readonly fetcher: typeof fetch;
+  private readonly api: AccumulateRunApi;
   private readonly confirmWon: number;
   private ready = false;
   private disposed = false;
   private runsLoaded = false;
   private stateLoaded = false;
-  private stateLoadPromise: Promise<void> | null = null;
+  private stateLoading: Promise<boolean> | null = null;
   private rules: readonly SignedAccumulateRule[] = [];
   private settings: AccumulateSettingsState = { paused: false, dailyLimitWon: DEFAULT_DAILY_LIMIT_WON };
   private closedDays: string[] = [];
@@ -113,6 +103,7 @@ export class AccumulateScheduler implements AccumulateHook {
   private readonly claimedToday = new Set<string>();
   private readonly pendingOrders = new Map<string, PendingOrderState>();
   private readonly unresolvedOrders = new Map<string, UnresolvedOrderState>();
+  private readonly pendingRecords = new Map<string, PendingRecordState>();
   private readonly closedOrderQueue: { readonly key: string; readonly result: OrderAuditResult }[] = [];
   private lastTradingDay: string | null = null;
   private todayLiveSpentWon = 0;
@@ -122,22 +113,23 @@ export class AccumulateScheduler implements AccumulateHook {
   private tickChain: Promise<void> | null = null;
   private rescanNeeded = false;
   private reconcileRequested = false;
-  private fillsFailureCount = 0;
-  private nextFillsRetryMs: number | null = null;
-  private runsLoadFailures = 0;
-  private transientFailures = 0;
-  private nextTransientRetryMs: number | null = null;
-  private nextRpcId = 1;
-  private readonly marketRpcs = new Map<number, PendingRpc<AccumulateMarketContext | null>>();
-  private readonly signRpcs = new Map<number, PendingRpc<SignedOrder | null>>();
+  private readonly stateBackoff = new Backoff();
+  private readonly runsBackoff = new Backoff();
+  private readonly fillsBackoff = new Backoff();
+  private readonly transientBackoff = new Backoff();
+  private readonly recordBackoff = new Backoff();
+  private readonly marketRpc: AppRpc<AccumulateMarketContext>;
+  private readonly signRpc: AppRpc<SignedOrder>;
 
   constructor(
     private readonly host: AccumulateHost,
     deps: AccumulateSchedulerDeps = {},
   ) {
     this.core = deps.core ?? wasmAccumulateCore;
-    this.fetcher = deps.fetch ?? ((input, init) => fetch(input, init));
+    this.api = new AccumulateRunApi(host.auditOrigin, deps.fetch ?? ((input, init) => fetch(input, init)));
     this.confirmWon = deps.confirmWon ?? DEFAULT_CONFIRM_WON;
+    this.marketRpc = new AppRpc(host);
+    this.signRpc = new AppRpc(host);
   }
 
   onReady(): void {
@@ -179,11 +171,6 @@ export class AccumulateScheduler implements AccumulateHook {
 
   onOrderEvent(event: DeskEvent): void {
     if (!this.isAppActive()) return;
-    if (event.type === "order_switch") {
-      this.broadcastSnapshot();
-      void this.scheduleTick();
-      return;
-    }
     if (event.type === "order_closed") {
       this.closedOrderQueue.push({ key: event.key, result: event.result });
       void this.scheduleTick();
@@ -228,7 +215,7 @@ export class AccumulateScheduler implements AccumulateHook {
         return this.snapshot();
       }
       case "set_settings": {
-        await this.ensureStateLoaded();
+        if (!(await this.ensureStateLoaded())) throw new Error("accumulate state unavailable");
         if (isRecord(payload)) {
           const paused = typeof payload.paused === "boolean" ? payload.paused : this.settings.paused;
           const dailyLimitWon =
@@ -245,24 +232,14 @@ export class AccumulateScheduler implements AccumulateHook {
       case "market_context_reply": {
         if (isRecord(payload) && typeof payload.requestId === "number") {
           const reply = payload as unknown as AccumulateMarketReplyPayload;
-          const pending = this.marketRpcs.get(reply.requestId);
-          if (pending) {
-            this.marketRpcs.delete(reply.requestId);
-            this.host.clearTimer(pending.timer);
-            pending.resolve(reply.context ?? null);
-          }
+          this.marketRpc.answer(reply.requestId, reply.context ?? null);
         }
         return { ok: true };
       }
       case "sign_order_reply": {
         if (isRecord(payload) && typeof payload.requestId === "number") {
           const reply = payload as unknown as AccumulateSignReplyPayload;
-          const pending = this.signRpcs.get(reply.requestId);
-          if (pending) {
-            this.signRpcs.delete(reply.requestId);
-            this.host.clearTimer(pending.timer);
-            pending.resolve(reply.order ?? null);
-          }
+          this.signRpc.answer(reply.requestId, reply.order ?? null);
         }
         return { ok: true };
       }
@@ -287,68 +264,75 @@ export class AccumulateScheduler implements AccumulateHook {
     return total;
   }
 
-  private hasUnresolvedForSlot(ruleId: string, runDate: string): boolean {
+  private isSlotClosed(ruleId: string, runDate: string): boolean {
+    const key = runKey(ruleId, runDate);
+    if (this.recordedRuns.has(key) || this.claimedToday.has(key)) return true;
     for (const item of this.unresolvedOrders.values()) {
       if (item.ruleId === ruleId && item.runDate === runDate) return true;
     }
     return false;
   }
 
-  private ensureStateLoaded(): Promise<void> {
-    if (this.stateLoaded) return Promise.resolve();
-    if (!this.host.loadState) {
-      this.stateLoaded = true;
-      return Promise.resolve();
-    }
-    if (this.stateLoadPromise !== null) return this.stateLoadPromise;
-    const loading = this.host
+  private ensureStateLoaded(): Promise<boolean> {
+    if (this.stateLoaded) return Promise.resolve(true);
+    this.stateLoading ??= this.host
       .loadState()
-      .then((raw) => {
-        const persisted = parsePersistedState(raw);
-        if (persisted !== null) {
-          this.settings = persisted.settings;
-          this.lastTradingDay = persisted.tradingDay;
-          this.todayLiveSpentWon = persisted.todayLiveSpentWon;
-          for (const pending of persisted.pendingOrders) {
-            const slotKey = runKey(pending.ruleId, pending.runDate);
-            if (!this.pendingOrders.has(slotKey)) this.pendingOrders.set(slotKey, { ...pending });
-            this.claimedToday.add(slotKey);
-          }
-          for (const unresolved of persisted.unresolvedOrders) {
-            if (!this.unresolvedOrders.has(unresolved.idempotencyKey)) this.unresolvedOrders.set(unresolved.idempotencyKey, unresolved);
-            this.claimedToday.add(runKey(unresolved.ruleId, unresolved.runDate));
-          }
-        }
-        this.stateLoaded = true;
-      })
-      .catch(() => undefined)
+      .then(
+        (raw) => {
+          this.restore(parsePersistedState(raw));
+          this.stateLoaded = true;
+          return true;
+        },
+        () => false,
+      )
       .finally(() => {
-        if (this.stateLoadPromise === loading) this.stateLoadPromise = null;
+        this.stateLoading = null;
       });
-    this.stateLoadPromise = loading;
-    return loading;
+    return this.stateLoading;
   }
 
-  private async persistState(): Promise<void> {
-    if (!this.host.saveState) return;
-    const payload: PersistedAccumulateState = {
-      version: 1,
-      settings: this.settings,
-      tradingDay: this.lastTradingDay,
-      todayLiveSpentWon: this.todayLiveSpentWon,
-      pendingOrders: [...this.pendingOrders.values()],
-      unresolvedOrders: [...this.unresolvedOrders.values()],
-    };
+  private restore(persisted: PersistedAccumulateState | null): void {
+    if (persisted === null) return;
+    this.settings = persisted.settings;
+    this.lastTradingDay = persisted.tradingDay;
+    this.todayLiveSpentWon = persisted.todayLiveSpentWon;
+    for (const pending of persisted.pendingOrders) {
+      const slotKey = runKey(pending.ruleId, pending.runDate);
+      this.pendingOrders.set(slotKey, { ...pending });
+      this.claimedToday.add(slotKey);
+    }
+    for (const unresolved of persisted.unresolvedOrders) {
+      this.unresolvedOrders.set(unresolved.idempotencyKey, unresolved);
+      this.claimedToday.add(runKey(unresolved.ruleId, unresolved.runDate));
+    }
+    for (const record of persisted.pendingRecords) {
+      const slotKey = runKey(record.ruleId, record.runDate);
+      this.pendingRecords.set(slotKey, record);
+      this.claimedToday.add(slotKey);
+    }
+  }
+
+  private async persistState(): Promise<boolean> {
+    if (!this.stateLoaded) return false;
     try {
-      await this.host.saveState(payload);
+      await this.host.saveState({
+        version: 1,
+        settings: this.settings,
+        tradingDay: this.lastTradingDay,
+        todayLiveSpentWon: this.todayLiveSpentWon,
+        pendingOrders: [...this.pendingOrders.values()],
+        unresolvedOrders: [...this.unresolvedOrders.values()],
+        pendingRecords: [...this.pendingRecords.values()],
+      });
+      return true;
     } catch {
-      return;
+      return false;
     }
   }
 
   private snapshot(): AccumulateWorkerSnapshot {
     return {
-      active: this.isAppActive(),
+      active: this.isAppActive() && this.stateLoaded,
       paused: this.settings.paused,
       dailyLimitWon: this.settings.dailyLimitWon,
       ruleCount: this.rules.length,
@@ -374,17 +358,16 @@ export class AccumulateScheduler implements AccumulateHook {
     }
   }
 
+  private wakeIn(ms: number): void {
+    this.wakeTimer = this.host.setTimer(() => {
+      this.wakeTimer = null;
+      void this.scheduleTick();
+    }, ms);
+  }
+
   private cancelRpcs(): void {
-    for (const pending of this.marketRpcs.values()) {
-      this.host.clearTimer(pending.timer);
-      pending.resolve(null);
-    }
-    this.marketRpcs.clear();
-    for (const pending of this.signRpcs.values()) {
-      this.host.clearTimer(pending.timer);
-      pending.resolve(null);
-    }
-    this.signRpcs.clear();
+    this.marketRpc.cancel();
+    this.signRpc.cancel();
   }
 
   private scheduleTick(): Promise<void> {
@@ -412,52 +395,19 @@ export class AccumulateScheduler implements AccumulateHook {
   private async runTick(): Promise<void> {
     if (!this.isAppActive()) return;
     this.clearTimer();
-    await this.ensureStateLoaded();
-    if (!this.isAppActive()) return;
-    if (!this.runsLoaded) {
-      await this.loadRuns();
-      if (!this.isAppActive()) return;
-      if (!this.runsLoaded) {
-        this.runsLoadFailures += 1;
-        const delay = Math.min(FILLS_BACKOFF_MAX_MS, FILLS_BACKOFF_BASE_MS * 2 ** Math.min(this.runsLoadFailures - 1, 6));
-        this.wakeTimer = this.host.setTimer(() => {
-          this.wakeTimer = null;
-          void this.scheduleTick();
-        }, delay);
-        this.broadcastSnapshot();
-        return;
-      }
-      this.runsLoadFailures = 0;
-    }
+    if (!(await this.prepareTick())) return;
 
-    const nowMs = this.host.now();
-    const initialPlan = this.planDay(nowMs);
-    if (this.lastTradingDay !== initialPlan.tradingDay) {
-      const hadPreviousDay = this.lastTradingDay !== null;
-      this.lastTradingDay = initialPlan.tradingDay;
-      if (hadPreviousDay) {
-        this.todayLiveSpentWon = 0;
-        this.claimedToday.clear();
-        this.fillsFailureCount = 0;
-        this.nextFillsRetryMs = null;
-        this.transientFailures = 0;
-        this.nextTransientRetryMs = null;
-        for (const [slotKey, pending] of [...this.pendingOrders]) {
-          if (pending.runDate !== initialPlan.tradingDay) this.pendingOrders.delete(slotKey);
-        }
-        for (const [idKey, unresolved] of [...this.unresolvedOrders]) {
-          if (unresolved.runDate !== initialPlan.tradingDay) this.unresolvedOrders.delete(idKey);
-        }
-      }
-      await this.persistState();
-    }
+    const initialPlan = this.planDay(this.host.now());
+    const tradingDay = initialPlan.tradingDay;
+    if (this.lastTradingDay !== tradingDay) await this.startDay(tradingDay);
 
-    await this.processClosedOrders(initialPlan.tradingDay);
+    await this.processClosedOrders(tradingDay);
+    await this.flushRecords();
     if (!this.isAppActive()) return;
 
     for (const ruleId of initialPlan.missed) {
       if (!this.isAppActive()) return;
-      await this.recordRun(ruleId, initialPlan.tradingDay, { type: "skipped", reason: "missed" }, "missed");
+      await this.closeSlot(ruleId, tradingDay, { type: "skipped", reason: "missed" }, "missed");
     }
 
     const byId = new Map(this.rules.map((entry) => [entry.rule.id, entry]));
@@ -466,48 +416,79 @@ export class AccumulateScheduler implements AccumulateHook {
       if (!this.isAppActive()) return;
       const signed = byId.get(ruleId);
       if (!signed) continue;
-      const outcome = await this.executeDueRule(signed, initialPlan.tradingDay);
-      if (outcome === "transient") deferredTransient = true;
+      if ((await this.executeDueRule(signed, tradingDay)) === "transient") deferredTransient = true;
     }
-    if (deferredTransient) {
-      this.transientFailures += 1;
-      const delay = Math.min(FILLS_BACKOFF_MAX_MS, FILLS_BACKOFF_BASE_MS * 2 ** Math.min(this.transientFailures - 1, 6));
-      this.nextTransientRetryMs = this.host.now() + delay;
-    } else if (initialPlan.dueNow.length > 0) {
-      this.transientFailures = 0;
-      this.nextTransientRetryMs = null;
-    }
+    if (deferredTransient) this.transientBackoff.fail(this.host.now());
+    else if (initialPlan.dueNow.length > 0) this.transientBackoff.reset();
 
     const triggeredReconcile = this.reconcileRequested;
     this.reconcileRequested = false;
     const reconcileNowMs = this.host.now();
     const eodDue = this.pendingOrders.size > 0 && kstMinuteOfDay(reconcileNowMs) >= EOD_SETTLE_MINUTES;
-    const fillsRetryReady = this.nextFillsRetryMs === null || reconcileNowMs >= this.nextFillsRetryMs;
-    if (this.pendingOrders.size > 0 && (triggeredReconcile || (eodDue && fillsRetryReady))) {
+    if (this.pendingOrders.size > 0 && (triggeredReconcile || (eodDue && this.fillsBackoff.ready(reconcileNowMs)))) {
       await this.reconcilePending(eodDue);
     }
 
     if (!this.isAppActive()) return;
-    const afterMs = this.host.now();
-    const afterPlan = this.planDay(afterMs);
-    this.nextRuns = afterPlan.nextRuns;
-    this.nextWakeMs = afterPlan.nextWakeMs;
-    this.broadcastSnapshot();
+    this.scheduleNextWake();
+  }
 
-    if (this.rules.length > 0 || this.pendingOrders.size > 0) {
-      let wakeAtMs = afterPlan.nextWakeMs;
-      if (this.pendingOrders.size > 0 && this.nextFillsRetryMs !== null && wakeAtMs < this.nextFillsRetryMs) {
-        wakeAtMs = this.nextFillsRetryMs;
-      }
-      if (this.nextTransientRetryMs !== null && wakeAtMs < this.nextTransientRetryMs) {
-        wakeAtMs = this.nextTransientRetryMs;
-      }
-      const waitMs = Math.min(MAX_WAKE_MS, Math.max(MIN_WAKE_MS, wakeAtMs - afterMs));
-      this.wakeTimer = this.host.setTimer(() => {
-        this.wakeTimer = null;
-        void this.scheduleTick();
-      }, waitMs);
+  private async prepareTick(): Promise<boolean> {
+    const loaded = await this.ensureStateLoaded();
+    if (!this.isAppActive()) return false;
+    if (!loaded) {
+      this.wakeIn(this.stateBackoff.fail(this.host.now()));
+      this.broadcastSnapshot();
+      return false;
     }
+    this.stateBackoff.reset();
+    if (this.runsLoaded) return true;
+    await this.loadRuns();
+    if (!this.isAppActive()) return false;
+    if (!this.runsLoaded) {
+      this.wakeIn(this.runsBackoff.fail(this.host.now()));
+      this.broadcastSnapshot();
+      return false;
+    }
+    this.runsBackoff.reset();
+    return true;
+  }
+
+  private async startDay(tradingDay: string): Promise<void> {
+    const hadPreviousDay = this.lastTradingDay !== null;
+    this.lastTradingDay = tradingDay;
+    if (hadPreviousDay) {
+      this.todayLiveSpentWon = 0;
+      this.claimedToday.clear();
+      this.fillsBackoff.reset();
+      this.transientBackoff.reset();
+      for (const [slotKey, pending] of [...this.pendingOrders]) {
+        if (pending.runDate !== tradingDay) this.pendingOrders.delete(slotKey);
+      }
+      for (const [idKey, unresolved] of [...this.unresolvedOrders]) {
+        if (dayNumber(tradingDay) - dayNumber(unresolved.runDate) < UNRESOLVABLE_AFTER_DAYS) continue;
+        this.unresolvedOrders.delete(idKey);
+        this.queueRecord(unresolved.ruleId, unresolved.runDate, { type: "refused", error: { code: "unknown", manualActionRequired: false } });
+      }
+    }
+    await this.persistState();
+  }
+
+  private scheduleNextWake(): void {
+    const nowMs = this.host.now();
+    const plan = this.planDay(nowMs);
+    this.nextRuns = plan.nextRuns;
+    this.nextWakeMs = plan.nextWakeMs;
+    this.broadcastSnapshot();
+    if (this.rules.length === 0 && this.pendingOrders.size === 0 && this.pendingRecords.size === 0) return;
+
+    let wakeAtMs = plan.nextWakeMs;
+    const fillsRetryAt = this.pendingOrders.size > 0 ? this.fillsBackoff.retryAt : null;
+    if (fillsRetryAt !== null) wakeAtMs = Math.max(wakeAtMs, fillsRetryAt);
+    if (this.transientBackoff.retryAt !== null) wakeAtMs = Math.max(wakeAtMs, this.transientBackoff.retryAt);
+    const recordRetryAt = this.pendingRecords.size > 0 ? this.recordBackoff.retryAt : null;
+    if (recordRetryAt !== null) wakeAtMs = Math.min(wakeAtMs, recordRetryAt);
+    this.wakeIn(Math.min(MAX_WAKE_MS, Math.max(MIN_WAKE_MS, wakeAtMs - nowMs)));
   }
 
   private async processClosedOrders(tradingDay: string): Promise<void> {
@@ -516,37 +497,36 @@ export class AccumulateScheduler implements AccumulateHook {
     for (const event of events) {
       const unresolved = this.unresolvedOrders.get(event.key);
       if (!unresolved) continue;
-      if (event.result.result === "unknown" || event.result.result === "duplicate") continue;
+      const { result } = event;
+      if (result.result === "unknown" || result.result === "duplicate") continue;
       this.unresolvedOrders.delete(event.key);
-      if (event.result.result === "accepted" || (event.result.result === "resolved" && typeof event.result.orderNo === "string" && event.result.orderNo.length > 0)) {
-        const orderNo = event.result.orderNo!;
-        const slotKey = runKey(unresolved.ruleId, unresolved.runDate);
+      const orderNo = result.result === "accepted" || result.result === "resolved" ? result.orderNo : undefined;
+      if (typeof orderNo === "string" && orderNo.length > 0) {
         if (unresolved.runDate === tradingDay) {
-          this.todayLiveSpentWon += unresolved.amountWon;
-          this.pendingOrders.set(slotKey, {
-            ruleId: unresolved.ruleId,
-            runDate: unresolved.runDate,
-            target: unresolved.target,
-            orderNo,
-            orderedQuantity: unresolved.orderedQuantity,
-            basis: unresolved.basis,
-            budgetWon: unresolved.budgetWon,
-            filledQuantity: 0,
-            filledAmountWon: 0,
-          });
+          this.trackFills(unresolved, unresolved.amountWon, orderNo);
           this.reconcileRequested = true;
         }
-        await this.persistState();
-        await this.recordRun(unresolved.ruleId, unresolved.runDate, { type: "accepted", orderNo, duplicate: false });
+        await this.closeSlot(unresolved.ruleId, unresolved.runDate, { type: "accepted", orderNo, duplicate: false });
         continue;
       }
-      await this.persistState();
-      if (event.result.result === "refused") {
-        await this.recordRun(unresolved.ruleId, unresolved.runDate, { type: "refused", error: { code: event.result.code, manualActionRequired: false } });
-      } else {
-        await this.recordRun(unresolved.ruleId, unresolved.runDate, { type: "refused", error: { code: "unknown", manualActionRequired: false } });
-      }
+      const code = result.result === "refused" ? result.code : "unknown";
+      await this.closeSlot(unresolved.ruleId, unresolved.runDate, { type: "refused", error: { code, manualActionRequired: false } });
     }
+  }
+
+  private trackFills(order: Omit<UnresolvedOrderState, "idempotencyKey">, amountWon: number, orderNo: string): void {
+    this.todayLiveSpentWon += amountWon;
+    this.pendingOrders.set(runKey(order.ruleId, order.runDate), {
+      ruleId: order.ruleId,
+      runDate: order.runDate,
+      target: order.target,
+      orderNo,
+      orderedQuantity: order.orderedQuantity,
+      basis: order.basis,
+      budgetWon: order.budgetWon,
+      filledQuantity: 0,
+      filledAmountWon: 0,
+    });
   }
 
   private planDay(nowMs: number) {
@@ -571,63 +551,44 @@ export class AccumulateScheduler implements AccumulateHook {
     });
   }
 
-  private keyAvailability(target: BrokerAccountRef): { readonly state: "ready"; readonly keyId: string } | { readonly state: "pending" } | { readonly state: "unavailable" } {
-    if (this.host.isOrderSwitchReady && !this.host.isOrderSwitchReady()) return { state: "pending" };
-    if (!this.host.orderSwitchOn()) return { state: "unavailable" };
-    let sawPending = false;
-    for (const key of this.host.keys()) {
-      if (key.disabled || key.broker !== target.broker) continue;
-      const account = this.host.accountOf(key.id);
-      if (account === null) {
-        if (this.host.isKeyOwnershipPending?.(key.id)) {
-          sawPending = true;
-          continue;
-        }
-        const accountPending = this.host.isKeyAccountPending
-          ? this.host.isKeyAccountPending(key.id)
-          : key.broker === "kiwoom" && this.host.isKeyOwned(key.id);
-        if (accountPending) sawPending = true;
-        continue;
-      }
-      if (!sameBrokerAccount(account, target.brokerAccount)) continue;
-      if (this.host.isKeyOwned(key.id)) return { state: "ready", keyId: key.id };
-      if (this.host.isKeyOwnershipPending?.(key.id)) sawPending = true;
-    }
-    return sawPending ? { state: "pending" } : { state: "unavailable" };
+  private keyReady(target: BrokerAccountRef): boolean {
+    return keyAvailability(this.host, target) === "ready";
   }
 
-  private async executeDueRule(signed: SignedAccumulateRule, tradingDay: string): Promise<"done" | "pending" | "transient"> {
+  private async executeDueRule(signed: SignedAccumulateRule, tradingDay: string): Promise<RuleOutcome> {
     const rule = signed.rule;
-    const key = runKey(rule.id, tradingDay);
-    if (this.recordedRuns.has(key) || this.claimedToday.has(key) || this.hasUnresolvedForSlot(rule.id, tradingDay)) return "done";
+    if (this.isSlotClosed(rule.id, tradingDay)) return "done";
 
-    const availability = this.keyAvailability(rule.target);
-    if (availability.state === "pending") return "pending";
-    const accountAvailable = availability.state === "ready";
-    let context: AccumulateMarketContext = { currentWon: null, bestAskWon: null, halted: false, viActive: false };
+    const availability = keyAvailability(this.host, rule.target);
+    if (availability === "pending" && !this.settings.paused) return "done";
+    const accountAvailable = availability === "ready";
+    let context = NO_MARKET_CONTEXT;
 
     if (!this.settings.paused && accountAvailable) {
-      context = (await this.requestMarketContext(rule.symbol, rule.orderKind === "best_limit")) ?? context;
+      const answered = await this.requestMarketContext(rule.symbol, rule.orderKind === "best_limit");
+      if (!this.isAppActive()) return "done";
+      if (answered === null) return "transient";
+      context = answered;
     }
-    if (!this.isAppActive()) return "done";
 
-    const spentWon = this.effectiveTodaySpentWon(tradingDay);
-    const preEval = this.core.evaluate({
-      signed,
-      settings: this.settings,
-      todayLiveSpentWon: spentWon,
-      currentWon: context.currentWon,
-      bestAskWon: context.bestAskWon,
-      accountAvailable,
-      buyingPowerWon: Number.MAX_SAFE_INTEGER,
-      confirmWon: this.confirmWon,
-      halted: context.halted,
-      viActive: context.viActive,
-      tradingDay,
-    });
+    const evaluate = (available: boolean, buyingPowerWon: number) =>
+      this.core.evaluate({
+        signed,
+        settings: this.settings,
+        todayLiveSpentWon: this.effectiveTodaySpentWon(tradingDay),
+        currentWon: context.currentWon,
+        bestAskWon: context.bestAskWon,
+        accountAvailable: available,
+        buyingPowerWon,
+        confirmWon: this.confirmWon,
+        halted: context.halted,
+        viActive: context.viActive,
+        tradingDay,
+      });
 
+    const preEval = evaluate(accountAvailable, Number.MAX_SAFE_INTEGER);
     if (preEval.kind === "skip") {
-      await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: preEval.contractSkip }, preEval.reason);
+      await this.closeSlot(rule.id, tradingDay, { type: "skipped", reason: preEval.contractSkip }, preEval.reason);
       return "done";
     }
 
@@ -635,87 +596,82 @@ export class AccumulateScheduler implements AccumulateHook {
     if (!this.isAppActive()) return "done";
     if (power.kind === "transient") return "transient";
 
-    const decision = this.core.evaluate({
-      signed,
-      settings: this.settings,
-      todayLiveSpentWon: this.effectiveTodaySpentWon(tradingDay),
-      currentWon: context.currentWon,
-      bestAskWon: context.bestAskWon,
-      accountAvailable: power.kind === "ok",
-      buyingPowerWon: power.kind === "ok" ? power.cashWon : 0,
-      confirmWon: this.confirmWon,
-      halted: context.halted,
-      viActive: context.viActive,
-      tradingDay,
-    });
-
+    const decision = evaluate(power.kind === "ok", power.kind === "ok" ? power.cashWon : 0);
     if (decision.kind === "skip") {
-      await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: decision.contractSkip }, decision.reason);
+      await this.closeSlot(rule.id, tradingDay, { type: "skipped", reason: decision.contractSkip }, decision.reason);
       return "done";
     }
 
-    const recheckBeforeSign = this.keyAvailability(rule.target);
-    if (recheckBeforeSign.state === "pending") return "pending";
-    if (recheckBeforeSign.state !== "ready") {
-      await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: "order_switch_off" }, "account_unavailable");
+    const beforeSign = keyAvailability(this.host, rule.target);
+    if (beforeSign === "pending") return "done";
+    if (beforeSign !== "ready") {
+      await this.closeSlot(rule.id, tradingDay, { type: "skipped", reason: "order_switch_off" }, "account_unavailable");
       return "done";
     }
 
     const signedOrder = await this.requestOrderSignature(decision.command, decision.idempotencyKey, this.host.now());
     if (signedOrder === null || signedOrder.idempotencyKey !== decision.idempotencyKey) return "done";
-    if (!this.isAppActive() || this.keyAvailability(rule.target).state !== "ready") return "done";
+    if (!this.isAppActive() || !this.keyReady(rule.target)) return "done";
 
-    const claim = await this.claimRun(rule.id, tradingDay, decision.plan);
+    return this.claimAndPlace(rule, tradingDay, decision, signedOrder);
+  }
+
+  private async claimAndPlace(rule: SignedAccumulateRule["rule"], tradingDay: string, decision: PlaceOrderDecision, signedOrder: SignedOrder): Promise<RuleOutcome> {
+    const key = runKey(rule.id, tradingDay);
+    const claim = await this.api.claim(rule.id, tradingDay, decision.plan);
     if (claim.kind === "conflict") {
       this.claimedToday.add(key);
       return "done";
     }
     if (claim.kind === "retryable_error") return "transient";
-    if (!this.isAppActive() || this.keyAvailability(rule.target).state !== "ready" || claim.reply.idempotencyKey !== signedOrder.idempotencyKey) {
-      await this.releaseClaim(rule.id, tradingDay);
+    const stillPlaceable = () => this.isAppActive() && this.keyReady(rule.target);
+    if (!stillPlaceable() || claim.reply.idempotencyKey !== signedOrder.idempotencyKey) {
+      await this.api.release(rule.id, tradingDay);
       return "done";
+    }
+
+    const inFlight: UnresolvedOrderState = {
+      ruleId: rule.id,
+      runDate: tradingDay,
+      target: rule.target,
+      idempotencyKey: signedOrder.idempotencyKey,
+      orderedQuantity: decision.quantity,
+      amountWon: decision.amountWon,
+      basis: rule.basis,
+      budgetWon: rule.basis.kind === "amount" ? rule.basis.won : 0,
+    };
+    this.unresolvedOrders.set(inFlight.idempotencyKey, inFlight);
+    const saved = await this.persistState();
+    if (!saved || !stillPlaceable()) {
+      this.unresolvedOrders.delete(inFlight.idempotencyKey);
+      await this.persistState();
+      await this.api.release(rule.id, tradingDay);
+      return saved ? "done" : "transient";
     }
 
     this.claimedToday.add(key);
     const placed = await this.host.placeOrder(signedOrder);
-    if (placed.outcome.status === "ok" && placed.outcome.reply.type === "order_accepted") {
-      this.todayLiveSpentWon += decision.amountWon;
-      const orderNo = placed.outcome.reply.orderNo;
-      this.pendingOrders.set(key, {
-        ruleId: rule.id,
-        runDate: tradingDay,
-        target: rule.target,
-        orderNo,
-        orderedQuantity: decision.quantity,
-        basis: rule.basis,
-        budgetWon: rule.basis.kind === "amount" ? rule.basis.won : 0,
-        filledQuantity: 0,
-        filledAmountWon: 0,
-      });
-      await this.persistState();
-      await this.recordRun(rule.id, tradingDay, { type: "accepted", orderNo, duplicate: placed.outcome.reply.duplicate });
-      return "done";
-    }
-
-    if (placed.outcome.status === "err") {
-      if (placed.outcome.error.code === "unknown") {
-        this.unresolvedOrders.set(signedOrder.idempotencyKey, {
-          ruleId: rule.id,
-          runDate: tradingDay,
-          target: rule.target,
-          idempotencyKey: signedOrder.idempotencyKey,
-          orderedQuantity: decision.quantity,
-          amountWon: decision.amountWon,
-          basis: rule.basis,
-          budgetWon: rule.basis.kind === "amount" ? rule.basis.won : 0,
-        });
-        await this.persistState();
-        this.broadcastSnapshot();
-        return "done";
-      }
-      await this.recordRun(rule.id, tradingDay, { type: "refused", error: placed.outcome.error });
-    }
+    await this.settlePlacement(inFlight, placed.outcome);
     return "done";
+  }
+
+  private async settlePlacement(inFlight: UnresolvedOrderState, outcome: AccumulateOrderOutcome["outcome"]): Promise<void> {
+    if (outcome.status === "err" && outcome.error.code === "unknown") {
+      this.broadcastSnapshot();
+      return;
+    }
+    this.unresolvedOrders.delete(inFlight.idempotencyKey);
+    if (outcome.status === "err") {
+      await this.closeSlot(inFlight.ruleId, inFlight.runDate, { type: "refused", error: outcome.error });
+      return;
+    }
+    if (outcome.reply.type !== "order_accepted") {
+      await this.persistState();
+      return;
+    }
+    const { orderNo, duplicate } = outcome.reply;
+    this.trackFills(inFlight, inFlight.amountWon, orderNo);
+    await this.closeSlot(inFlight.ruleId, inFlight.runDate, { type: "accepted", orderNo, duplicate });
   }
 
   private async queryBuyingPower(target: BrokerAccountRef, symbol: string, price: number): Promise<{ readonly kind: "ok"; readonly cashWon: number } | { readonly kind: "unavailable" } | { readonly kind: "transient" }> {
@@ -730,157 +686,67 @@ export class AccumulateScheduler implements AccumulateHook {
   }
 
   private async reconcilePending(finalizeEod: boolean): Promise<void> {
-    const targets = new Map<string, BrokerAccountRef>();
-    for (const pending of this.pendingOrders.values()) targets.set(targetKey(pending.target), pending.target);
-    const fillsByTarget = new Map<string, readonly SettleFillEntry[]>();
-    let anyFailed = false;
-    for (const [key, target] of targets) {
-      const outcome = await this.host.query(target, { type: "fills" });
-      if (outcome.status !== "ok" || outcome.reply.type !== "fills") {
-        anyFailed = true;
-        continue;
-      }
-      fillsByTarget.set(
-        key,
-        outcome.reply.items.map((item) => ({
-          orderNo: item.orderNo,
-          isBuy: item.side === "buy",
-          quantity: item.quantity,
-          priceWon: item.price,
-        })),
-      );
-    }
-    if (anyFailed) {
-      this.fillsFailureCount += 1;
-      const delay = Math.min(FILLS_BACKOFF_MAX_MS, FILLS_BACKOFF_BASE_MS * 2 ** Math.min(this.fillsFailureCount - 1, 6));
-      this.nextFillsRetryMs = this.host.now() + delay;
-    } else {
-      this.fillsFailureCount = 0;
-      this.nextFillsRetryMs = null;
-    }
-    let stateChanged = false;
-    for (const [slotKey, pending] of [...this.pendingOrders]) {
-      const fills = fillsByTarget.get(targetKey(pending.target));
-      if (!fills) continue;
-      const decision = this.core.settle({
-        orderNo: pending.orderNo,
-        orderedQuantity: pending.orderedQuantity,
-        prevFilledQuantity: pending.filledQuantity,
-        prevFilledAmountWon: pending.filledAmountWon,
-        basis: pending.basis,
-        carryEnabled: false,
-        budgetWon: pending.budgetWon,
-        fills,
-        finalizeEod,
-      });
-      if (decision.kind === "filled") {
-        pending.filledQuantity = decision.filled_quantity;
-        pending.filledAmountWon = decision.filled_amount_won;
-        this.pendingOrders.delete(slotKey);
-        stateChanged = true;
-        this.emit({ kind: "settlement", ruleId: pending.ruleId, runDate: pending.runDate, filledQuantity: decision.filled_quantity, filledAmountWon: decision.filled_amount_won, outcome: "filled" });
-      } else if (decision.kind === "unfilled") {
-        this.pendingOrders.delete(slotKey);
-        stateChanged = true;
-        this.emit({ kind: "settlement", ruleId: pending.ruleId, runDate: pending.runDate, filledQuantity: 0, filledAmountWon: 0, outcome: "unfilled" });
-      } else if (decision.kind === "progress") {
-        pending.filledQuantity = decision.filled_quantity;
-        pending.filledAmountWon = decision.filled_amount_won;
-        stateChanged = true;
-        this.emit({ kind: "settlement", ruleId: pending.ruleId, runDate: pending.runDate, filledQuantity: decision.filled_quantity, filledAmountWon: decision.filled_amount_won, outcome: "progress" });
-      }
-    }
-    if (stateChanged) await this.persistState();
+    const fills = await readFills(this.host.query, this.pendingOrders.values());
+    if (fills.failed) this.fillsBackoff.fail(this.host.now());
+    else this.fillsBackoff.reset();
+    const settled = settlePendingOrders(this.core, this.pendingOrders, fills, finalizeEod);
+    for (const event of settled) this.emit(event);
+    if (settled.length > 0) await this.persistState();
     this.broadcastSnapshot();
   }
 
   private async loadRuns(): Promise<void> {
-    try {
-      const response = await this.fetcher(`${this.host.auditOrigin}/v1/accumulate/runs`, { credentials: "include" });
-      if (!response.ok) return;
-      const rows = (await response.json()) as AccumulateRunRecord[];
-      if (!Array.isArray(rows)) return;
-      for (const row of rows) this.recordedRuns.set(runKey(row.ruleId, row.runDate), row);
-      this.runsLoaded = true;
-    } catch {
-      return;
-    }
+    const rows = await this.api.runs();
+    if (rows === null) return;
+    for (const row of rows) this.recordedRuns.set(runKey(row.ruleId, row.runDate), row);
+    this.runsLoaded = true;
   }
 
-  private async claimRun(ruleId: string, runDate: string, plan: AccumulatePlan): Promise<{ readonly kind: "claimed"; readonly reply: ClaimReply } | { readonly kind: "conflict" } | { readonly kind: "retryable_error" }> {
-    try {
-      const response = await this.fetcher(`${this.host.auditOrigin}/v1/accumulate/claims`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin: "app", ruleId, runDate, plan }),
-      });
-      if (response.status === 409) return { kind: "conflict" };
-      if (!response.ok) return { kind: "retryable_error" };
-      const reply = (await response.json()) as ClaimReply;
-      return { kind: "claimed", reply };
-    } catch {
-      return { kind: "retryable_error" };
-    }
-  }
-
-  private async releaseClaim(ruleId: string, runDate: string): Promise<void> {
-    try {
-      await this.fetcher(`${this.host.auditOrigin}/v1/accumulate/claims`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin: "app", ruleId, runDate }),
-      });
-    } catch {
-      return;
-    }
-  }
-
-  private async recordRun(ruleId: string, runDate: string, reply: AccumulateRunReply, detailReason?: string): Promise<void> {
+  private queueRecord(ruleId: string, runDate: string, reply: AccumulateRunReply, detailReason?: string): string {
     const key = runKey(ruleId, runDate);
-    if (this.recordedRuns.has(key)) return;
-    try {
-      const response = await this.fetcher(`${this.host.auditOrigin}/v1/accumulate/runs`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin: "app", ruleId, runDate, reply }),
-      });
-      if (response.ok) {
-        const record = (await response.json()) as AccumulateRunRecord;
-        this.recordedRuns.set(key, record);
-        this.emit(detailReason === undefined ? { kind: "run_recorded", record } : { kind: "run_recorded", record, detailReason });
-      } else if (response.status === 409) {
-        this.claimedToday.add(key);
-      }
-    } catch {
+    if (this.recordedRuns.has(key)) return key;
+    this.pendingRecords.set(key, detailReason === undefined ? { ruleId, runDate, reply } : { ruleId, runDate, reply, detailReason });
+    this.claimedToday.add(key);
+    return key;
+  }
+
+  private async closeSlot(ruleId: string, runDate: string, reply: AccumulateRunReply, detailReason?: string): Promise<void> {
+    const key = this.queueRecord(ruleId, runDate, reply, detailReason);
+    await this.persistState();
+    await this.deliverRecord(key);
+  }
+
+  private async flushRecords(): Promise<void> {
+    if (!this.recordBackoff.ready(this.host.now())) return;
+    for (const key of [...this.pendingRecords.keys()]) {
+      if (!this.isAppActive()) return;
+      await this.deliverRecord(key);
+    }
+  }
+
+  private async deliverRecord(key: string): Promise<void> {
+    const queued = this.pendingRecords.get(key);
+    if (!queued) return;
+    const result = await this.api.record(queued);
+    const refusedForGood = result.kind === "rejected" && queued.reply.type === "skipped";
+    if (result.kind === "recorded") {
+      this.recordedRuns.set(key, result.record);
+      this.emit(queued.detailReason === undefined ? { kind: "run_recorded", record: result.record } : { kind: "run_recorded", record: result.record, detailReason: queued.detailReason });
+    } else if (result.kind !== "conflict" && !refusedForGood) {
+      this.recordBackoff.fail(this.host.now());
       return;
     }
+    this.pendingRecords.delete(key);
+    if (this.pendingRecords.size === 0) this.recordBackoff.reset();
+    await this.persistState();
   }
 
   private requestMarketContext(symbol: string, needOrderBook: boolean): Promise<AccumulateMarketContext | null> {
-    const requestId = this.nextRpcId++;
-    return new Promise((resolve) => {
-      const timer = this.host.setTimer(() => {
-        this.marketRpcs.delete(requestId);
-        resolve(null);
-      }, APP_RPC_TIMEOUT_MS);
-      this.marketRpcs.set(requestId, { resolve, timer });
-      this.emit({ kind: "market_context_request", requestId, symbol, needOrderBook });
-    });
+    return this.marketRpc.ask((requestId) => this.emit({ kind: "market_context_request", requestId, symbol, needOrderBook }));
   }
 
   private requestOrderSignature(command: OrderCommand, idempotencyKey: string, signedAtMs: number): Promise<SignedOrder | null> {
-    const requestId = this.nextRpcId++;
-    return new Promise((resolve) => {
-      const timer = this.host.setTimer(() => {
-        this.signRpcs.delete(requestId);
-        resolve(null);
-      }, APP_RPC_TIMEOUT_MS);
-      this.signRpcs.set(requestId, { resolve, timer });
-      this.emit({ kind: "sign_order_request", requestId, command, idempotencyKey, signedAtMs });
-    });
+    return this.signRpc.ask((requestId) => this.emit({ kind: "sign_order_request", requestId, command, idempotencyKey, signedAtMs }));
   }
 }
 

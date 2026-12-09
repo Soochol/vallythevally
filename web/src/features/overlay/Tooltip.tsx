@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Kbd } from "../ui/Kbd";
 import { Popover } from "./Popover";
 
 const SHOW_DELAY_MS = 400;
@@ -139,5 +140,5 @@ const KEYS_IN_TITLE = /^(.*?) \(([^()]+)\)(.*)$/;
 function TipText({ text }: { text: string }) {
   const [, name, keys, rest] = KEYS_IN_TITLE.exec(text) ?? [];
   if (name === undefined || keys === undefined) return text;
-  return <span className="inline-flex items-center gap-1.5">{name}<kbd>{keys}</kbd>{rest}</span>;
+  return <span className="inline-flex items-center gap-1.5">{name}<Kbd variant="box">{keys}</Kbd>{rest}</span>;
 }

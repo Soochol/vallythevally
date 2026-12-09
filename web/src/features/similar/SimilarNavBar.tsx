@@ -4,6 +4,7 @@ import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { isChartLinkedToSimilar, useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { useUiStore } from "../../stores/ui";
+import { Kbd } from "../ui/Kbd";
 import { formatCompactRange } from "./explain";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 import "./similar.css";
@@ -142,7 +143,7 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
           title="기준 패턴으로 돌아가기 (Esc)"
         >
           <span>↶ 기준 패턴</span>
-          <kbd className="sim-kbd">Esc</kbd>
+          <Kbd variant="box">Esc</Kbd>
         </button>
         </div>
       </div>
@@ -184,7 +185,7 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
           title="보던 위치로 돌아가기 (Esc)"
         >
           <span>{resumeBtnLabel}</span>
-          <kbd className="sim-kbd">Esc</kbd>
+          <Kbd variant="box">Esc</Kbd>
         </button>
 
         {resume.kind === "case" && (

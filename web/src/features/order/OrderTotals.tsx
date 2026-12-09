@@ -85,7 +85,7 @@ export function OrderTotalCell({ side, groups, writable, replayLocked = false, o
         data-dragging={dragging ? "" : undefined}
         onPointerDown={(e) => {
           if (total.count === 0) return;
-          if (canEdit) drag.begin({ source: { kind: "total", side, groups: sideGroups }, origin: e.currentTarget.getBoundingClientRect(), onMoved: () => setOpen(false) }, e);
+          if (canEdit) drag.begin({ source: { kind: "total", side, groups: sideGroups }, origin: (e.currentTarget.closest(".od-footer, .od-totals") ?? e.currentTarget).getBoundingClientRect(), onMoved: () => setOpen(false) }, e);
           else watchBlockedDrag(e);
         }}
         onClick={() => setOpen((was) => !was)}>

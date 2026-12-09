@@ -26,6 +26,7 @@ import {
 } from "./etfModel";
 import type { HistoryUrlState, HistoryXrayOption } from "./etfUrlState";
 import { type SortAccessors, type SortState, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const VISIBLE_ROWS = 40;
 
@@ -358,7 +359,7 @@ function Changes({
         </div>
         <div className="etf-table-wrap">
           <table className="etf-table" aria-label="종목별 증감 표">
-            <thead>
+            <TableHead data-surface="page">
               <tr>
                 <SortHeader columnKey="name" label="종목" sort={sort} onSort={onSort} />
                 <SortHeader columnKey="before" label="앞 CU당 수량" sort={sort} onSort={onSort} numeric hide="m" />
@@ -374,7 +375,7 @@ function Changes({
                 <SortHeader columnKey="kind" label="구분" sort={sort} onSort={onSort} />
                 <th scope="col" className="etf-num">동작</th>
               </tr>
-            </thead>
+            </TableHead>
             <tbody>
               {shown.length === 0 ? (
                 <tr className="etf-empty-row">

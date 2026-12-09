@@ -9,6 +9,7 @@ import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
 import { pageOf, reasonText, sortedBy, tradeKey, type ReasonCount, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
+import { SortHead, TableHead } from "../ui/ColHead";
 
 export const TRADES_PER_PAGE = 50;
 
@@ -98,23 +99,24 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
       </div>
       <div className="bt-scroll">
         <table className="bt-trades">
-          <thead>
+          <TableHead data-surface="page">
             <tr>
-              {COLUMNS.map((column) => {
+              {COLUMNS.map((column, index) => {
                 const sort = column.sort;
                 if (!sort) return <th key={column.label} scope="col">{column.label}</th>;
-                const active = view.sort === sort;
                 return (
-                  <th key={column.label} scope="col" aria-sort={active ? (view.descending ? "descending" : "ascending") : "none"}>
-                    <button type="button" className="bt-sort" onClick={() => onView(sortedBy(view, sort))}>
-                      {column.label}
-                      <span aria-hidden="true">{active ? (view.descending ? " ▼" : " ▲") : ""}</span>
-                    </button>
-                  </th>
+                  <SortHead
+                    key={column.label}
+                    align={index === 0 ? "start" : "end"}
+                    direction={view.sort === sort ? (view.descending ? "descending" : "ascending") : null}
+                    onSort={() => onView(sortedBy(view, sort))}
+                  >
+                    {column.label}
+                  </SortHead>
                 );
               })}
             </tr>
-          </thead>
+          </TableHead>
           <tbody ref={body}>
             {shown.map((t) => {
               const key = tradeKey(t);

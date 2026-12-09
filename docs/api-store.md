@@ -62,7 +62,7 @@ WAL이 16,384프레임(64MB)을 넘으면 쓰기 작업자가 묶음 사이에 `
 
 ```sh
 flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 \
-  cargo build --locked --release -p server -p api -p feed-hub -p broker-gw --example store_measure
+  cargo build --locked --release -p server -p api -p feed-hub --example store_measure
 target/release/examples/store_measure m1 --backends off,on0
 target/release/examples/store_measure paced --backends off,on0 --rates 117,1000
 target/release/examples/store_measure m3
@@ -72,6 +72,7 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 
 - `m1`: 계정 200개에 의도→결과 20,000쌍, 동시 호출 1·16·64·256, 박동 67건/초.
 - `paced`: 초당 정한 수의 Synced 쓰기를 넣는다. 지연은 넣기로 한 시각부터 잰다.
+- `--repeat n`: `m1`·`paced`를 n번 되풀이한다. 저장소를 번갈아 재고, 각 회의 줄 뒤에 열마다의 중앙값 줄을 낸다.
 - `m3`: 문서 5,000개·감사 100,000줄 계정 삭제와 정리 작업의 가장 긴 트랜잭션.
 
 ### 개발 PC 값(2026-12-07)
@@ -134,11 +135,45 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 
 **WAL**: `PASSIVE`만 돌리던 때는 1.1GB까지 자랐고, 작업자가 되감은 뒤에는 최대 103MB였다.
 
-**`fdatasync`**: 번들 SQLite는 `fsync`를 부른다. `LIBSQLITE3_FLAGS=-DHAVE_FDATASYNC=1`로 빌드해 견주었으나 WAL 블록을 다시 쓰게 된 뒤에는 차이가 편차 안이라 바꾸지 않았다.
+위 표는 `fsync`를 부르던 빌드의 값이다.
+
+### `fdatasync`
+
+[`.cargo/config.toml`](../.cargo/config.toml)의 `LIBSQLITE3_FLAGS=-DHAVE_FDATASYNC=1`로 번들 SQLite가 `fsync` 대신 `fdatasync`를 부른다. 확정마다 WAL을 디스크에 내리는 것과 파일 크기처럼 읽는 데 필요한 메타데이터를 함께 내리는 것은 같아 내구성은 같다.
+
+개발 PC(2026-12-09, SQLite 켬, release, 두 빌드를 번갈아 5회의 중앙값). 다른 세션의 빌드가 함께 돌아 load average 18~64였다.
+
+| 들어오는 Synced 쓰기 | 빌드 | 받는 쓰기/초 | 의도 p50 ms | 의도 p99 ms | p99 범위 |
+|---|---|---|---|---|---|
+| 117/초(20초) | `fsync` | 117 | 3.77 | 12.13 | 5.2~14.3 |
+| 117/초(20초) | `fdatasync` | 117 | 2.13 | 7.55 | 7.2~11.8 |
+| 1,000/초(10초) | `fsync` | 999 | 2.42 | 23.42 | 5.6~115.8 |
+| 1,000/초(10초) | `fdatasync` | 999 | 3.89 | 18.99 | 4.5~20.8 |
+
+1,000/초는 회차 사이의 편차가 빌드 사이의 차이보다 커서 우열을 말하지 않는다.
 
 ### 서버 PC(M2)
 
-전환 전 장 마감 뒤 위 명령을 임시 파일로 돌린다. 통과선: 주문 50건/초 + 박동 67건/초에서 의도 p50 ≤ 4ms·p99 ≤ 10ms, 켬에서 Synced 1,000/초를 받으면서 의도 p99 ≤ 10ms. `paced`의 117/초와 1,000/초가 여기에 해당하고 박동은 늘 함께 돈다.
+전환 전 장 마감 뒤 임시 파일로 돌린다. 박동은 늘 함께 돈다.
+
+```sh
+target/release/examples/store_measure paced --backends on0 --rates 117,1000 --repeat 3
+```
+
+통과선은 중앙값 줄로 본다.
+
+| 들어오는 Synced 쓰기 | 통과선(3회 중앙값) |
+|---|---|
+| 117/초(주문 50건/초 + 박동 67건/초) | 의도 p50 ≤ 4ms, p99 ≤ 10ms |
+| 1,000/초 | 받는 양(`쓰기/초`) ≥ 990/초, 의도 p99 ≤ 50ms |
+
+1,000/초의 p99 통과선은 10ms였다. 서버 PC의 SATA SSD에는 SQLite 없이 `fsync`만 117/초로 돌려도 p50이 2ms에서 14~27ms로 느려지는 구간이 간헐적으로 생기고, 그 통과선은 운영 Postgres도 맞추지 못했다. 1,000/초는 가정한 최대 부하의 약 8.5배다.
+
+| 서버 PC 의도 p99 ms(2026-12-09, `fsync` 빌드) | Postgres(운영과 같은 설정의 임시 DB) | SQLite 켬 |
+|---|---|---|
+| 117/초에서 10ms 이하 | 4회 중 4회 | 9회 중 6회(넘은 값 13.4·51.6·65.7) |
+| 1,000/초의 회차별 값 | 9.0·10.4·120·201 | 16.7·17.3·50.8·64.4·110·111 |
+| 1,000/초에서 10ms 이하 | 4회 중 1회 | 6회 중 0회 |
 
 ## 백업
 

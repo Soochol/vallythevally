@@ -27,16 +27,13 @@ async fn run() -> Result<(), String> {
         }
     };
     let gateway = api::accumulate::gateway_from_settings(&settings).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?;
+    if gateway.is_none() && settings.gateway_internal_url.is_some() {
+        tracing::warn!("TIKK_API_GATEWAY_INTERNAL_URL이 남아 있지만 게이트웨이 클라이언트는 만들지 않았다. api.env에서 이 줄을 지운다");
+    }
     match settings.scheduled_runs {
         ScheduledRuns::On => {
             if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {
-                let scheduler = api::accumulate::AccumulateScheduler {
-                    store: store.clone(),
-                    market: Arc::new(api::accumulate::ReadsMarket(reads)),
-                    gateway,
-                    clock: Arc::new(SystemClock),
-                    cells: settings.config.cells,
-                };
+                let scheduler = api::accumulate::AccumulateScheduler::new(store.clone(), Arc::new(api::accumulate::ReadsMarket(reads)), gateway, Arc::new(SystemClock), settings.config.cells);
                 api::accumulate::spawn(Arc::new(scheduler));
                 tracing::info!("모으기 예약 실행을 켰다");
             }

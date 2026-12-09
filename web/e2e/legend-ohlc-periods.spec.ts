@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { Period } from "../src/api/generated/Period";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../src/chart/settings";
 import { formatPercent, formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
@@ -96,7 +96,7 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
       symbol: "005930",
       venue: "combined",
       period: "D",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40 },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40 },
     }),
   });
 
@@ -131,7 +131,7 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
   replySeries(scenario, "Q", quarterlyBars);
   replySeries(scenario, "Y", yearlyBars);
 
-  const legacySlot = { ...extractPeriodSettings(DEFAULT_CHART_SETTINGS), showOhlcChange: false };
+  const legacySlot = { ...extractPeriodSettings(SAVED_CHART_BASE_SETTINGS), showOhlcChange: false };
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...layout,
@@ -141,7 +141,7 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
       venue: "combined",
       period: "D",
       chartSettings: {
-        ...DEFAULT_CHART_SETTINGS,
+        ...SAVED_CHART_BASE_SETTINGS,
         visibleBars: 40,
         showOhlcChange: true,
         byPeriod: { M: legacySlot, Q: legacySlot, Y: legacySlot },
@@ -180,7 +180,7 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
       symbol: "005930",
       venue: "combined",
       period: "5m",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, showOhlcChange: true },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, showOhlcChange: true },
     }),
   });
 
@@ -203,7 +203,7 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
       "vally.phone.state",
       JSON.stringify({ symbol: "005930", period: "5m", lastMinute: "5m", priceAlerts: [], chartSettings: settings }),
     );
-  }, { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, showLegend: false, showOhlcChange: true });
+  }, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, showLegend: false, showOhlcChange: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

@@ -28,17 +28,12 @@ function kindItem(
   const chartFull = kind === "chart" && count >= maxCount;
   const totalBlocked = windowCount >= MAX_WINDOWS && (!singleton || count === 0);
   const blockedReason = chartFull ? CHART_LIMIT_REASON : totalBlocked ? WINDOW_LIMIT_REASON : undefined;
-  const hint = kind === "chart"
-    ? `${count}/${maxCount}`
-    : count > 0
-      ? (singleton ? "열려 있음" : `${count}개 열림`)
-      : undefined;
   const defaultTitle = singleton && count > 0
     ? "이미 열려 있습니다. 고르면 앞으로 올립니다"
     : (linkDisplay.description || undefined);
   return {
     kind: "action",
-    icon: <Icon size={20} />,
+    icon: <Icon size={16} />,
     meta: linkDisplay.glyph ? (
       <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
         {linkDisplay.glyph}
@@ -49,7 +44,6 @@ function kindItem(
     disabled: blockedReason !== undefined,
     disabledReason: chartFull ? CHART_LIMIT_REASON : undefined,
     describedBy: !chartFull && totalBlocked ? limitNoticeId : undefined,
-    hint,
     keepOpen: (event) => event.shiftKey,
     onSelect: (event) => {
       const id = addWindow(kind, workspaceRoom(), targetGroup);
@@ -98,7 +92,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       label="창 더하기"
       root={root}
       items={items}
-      columns={3}
+      columns={2}
       className="window-palette"
       minTop={belowTopbar}
       header={targetHeader}

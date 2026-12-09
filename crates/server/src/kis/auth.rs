@@ -154,6 +154,10 @@ impl KisAuth {
         KisAuth(Arc::new(Inner { mode: Mode::Supplied, clock, state: Mutex::new(State::default()), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
     }
 
+    pub(super) fn now(&self) -> KstTime {
+        self.0.clock.now()
+    }
+
     pub fn is_supplied(&self) -> bool {
         matches!(self.0.mode, Mode::Supplied)
     }

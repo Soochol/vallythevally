@@ -102,8 +102,8 @@ test("히트맵 페이지는 정책 위반 없이 돈다", async ({ page, scenar
   await csp.expectNoViolations();
 });
 
-test("여러 사용자 운영 앱 정책(금고·게이트웨이 출처 추가)으로도 로그인 뒤 작업 공간이 위반 없이 돈다", async ({ page, scenario }) => {
-  const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://gw.tikk.test", "https://vault.tikk.test"));
+test("여러 사용자 운영 앱 정책(실시간·금고 출처 추가)으로도 로그인 뒤 작업 공간이 위반 없이 돈다", async ({ page, scenario }) => {
+  const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://vault.tikk.test"));
   scenario.publicMode.enable(SESSION);
   await page.goto("/");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
@@ -113,7 +113,7 @@ test("여러 사용자 운영 앱 정책(금고·게이트웨이 출처 추가)�
 });
 
 test("백테스트 페이지는 공개 CSP 아래에서 위반 없이 CodeMirror 편집기를 가로로 배치한다", async ({ page, scenario }) => {
-  const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://gw.tikk.test", "https://vault.tikk.test"));
+  const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://vault.tikk.test"));
   scenario.publicMode.enable(SESSION);
   scenario.on("/api/backtest/run", () => ({ body: { kind: "invalid", diagnostics: [] } }));
   await page.setViewportSize({ width: 1440, height: 900 });

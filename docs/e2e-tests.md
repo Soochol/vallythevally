@@ -44,6 +44,8 @@ grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 - `scenario.hold`로 응답을 붙잡고 `reply`로 풀어 늦은 응답을 시험한다
 - 앱이 내놓는 `data-*` 속성(`data-value` 등)
 
+차트 화면을 열거나 새로고침할 때는 `harness.ts`의 `openChart(page, url)`와 `reloadChart(page)`를 쓴다. 새 문서의 `/api/bars` 응답까지는 시험 제한 안에서 기다리고, 그 뒤의 상태만 `expect`로 확인한다. `page.goto` 바로 뒤의 15초 단언은 부팅 전체를 기다리게 되어 부하에서 먼저 실패한다. 다른 화면은 `navigateUntilResponse(page, 경로, 이동)`로 첫 화면이 기대는 응답을 기다린다.
+
 `expect`의 제한 시간은 기본 15초이고 더 짧게 두지 않는다. 바깥 `toPass`가 다시 시도하는 안쪽 단언 하나의 짧은 제한만 예외다. 부하에서 짧은 제한이 먼저 실패하면 흔들리는 시험이 된다.
 
 ## 고정 대기는 "N초 안에 일어나지 않는다"를 볼 때만 쓴다
@@ -79,7 +81,7 @@ Playwright 설정이 `fullyParallel: true`라서 같은 파일의 시험도 서�
 재현 수단은 두 가지다.
 
 - 결정적 방법: `scenario.hold`와 `reply`로 응답을 늦추고, `clockStart`와 `page.clock`으로 가상 시간을 넘기고, 앱이 내놓는 상태·전환 완료 신호(`data-*`, `aria-*`)를 기다린다.
-- 그 실행에만 거는 제한: 아래 `VALLY_E2E_CPU_THROTTLE`이다.
+- 그 실행에만 거는 제한: 아래 `VALLY_E2E_CPU_THROTTLE`과 `VALLY_E2E_BOOT_DELAY_MS`다. 뒤의 것은 `GET /api/ui-state` 응답을 그 밀리초만큼 늦춰 부팅이 느린 상황을 결정적으로 만든다. `16000`이면 `page.goto` 바로 뒤의 15초 단언이 실패한다.
 
 PC 전체에 인위적 부하를 걸지 않는다. 무한 루프, `stress`·`stress-ng`, 코어 수만큼의 바쁜 프로세스, 같은 시험 실행을 여러 벌 동시에 띄우는 것이 모두 해당한다. 이 PC는 다른 작업자와 chute 병합 검증이 함께 쓰므로 전체 부하는 그들을 함께 느리게 하고 다른 시험을 흔든다. 위 수단으로 재현하지 못하면 부하를 키우지 않고, 무엇을 시도했는지 보고하고 멈춘다.
 
@@ -88,6 +90,12 @@ env VALLY_E2E_CPU_THROTTLE=4 python3 scripts/web.py e2e --repeat-each=20 --worke
 ```
 
 `VALLY_E2E_CPU_THROTTLE`은 1 이상의 수이며, `scenario` fixture가 그 context의 모든 페이지에 Chromium CPU 제한을 건다. 실제 부하는 시험 실행기와 정적 호스트도 느리게 하므로 완전히 같지는 않지만, 브라우저 안의 타이머·애니메이션·렌더 경합을 반복으로 재현하기에는 충분하다. `--repeat-each`와 `--workers`는 Playwright 인수다. `--workers`가 12를 넘으면 12로 줄어든다.
+
+시험이 Docker 컨테이너를 띄울 때는 `--network host`나 `--network none`을 쓴다. 기본 bridge 네트워크는 호스트에 veth 인터페이스를 만들었다 지우고, 그때 이 PC에서 돌던 Chromium의 요청이 `net::ERR_NETWORK_CHANGED`로 끊긴다. 화면 조각을 못 받은 e2e는 창을 찾다가 시험 제한 90초를 넘긴다.
+
+## 부하 실패는 기록하고 모아서 고친다
+
+부하 때만 실패한 시험은 [`web/e2e/FLAKY.md`](../web/e2e/FLAKY.md)의 표에 한 줄을 더한다.
 
 ## 기계 검사
 

@@ -9,7 +9,7 @@ use hoga_format::{Span, Stream, StreamKind};
 use crate::api;
 use crate::clock::kst;
 use crate::collected::kind::CollectedTradeTick;
-use crate::collected_store::{CollectedStore, file_exists, path_str};
+use crate::collected_store::{CollectedStore, StoreReadError, all_files_exist, file_exists, path_str};
 use crate::market_source::stream::{Exchange, TradeSide};
 use crate::micro_events::{StoredBook, StoredTrade};
 use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
@@ -237,8 +237,7 @@ struct TradeMinuteMeta {
 pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<ArchiveDayReplayData, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
     let previous_close = read_meta_previous_close(hogaplay_dir);
     if !has_books && !has_trades {
         return Ok(ArchiveDayReplayData {
@@ -248,9 +247,11 @@ pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Arch
             trades: Vec::new(),
         });
     }
-    let conn = store.connect()?;
-    let books = if has_books { query_day_books(&conn, &book_path)? } else { Vec::new() };
-    let trades = if has_trades { query_day_trades(&conn, &trade_path)? } else { Vec::new() };
+    let (books, trades) = store.read(|conn| {
+        let books = if has_books { query_day_books(conn, &book_path)? } else { Vec::new() };
+        let trades = if has_trades { query_day_trades(conn, &trade_path)? } else { Vec::new() };
+        Ok::<_, String>((books, trades))
+    })?;
     let covered = contiguous_covered(books.first().map(|b| b.minute), books.last().map(|b| b.minute));
     Ok(ArchiveDayReplayData { previous_close, covered, books, trades })
 }
@@ -258,20 +259,17 @@ pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Arch
 pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> Result<api::BookReplayMeta, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
 
-    let mut book_by_min = BTreeMap::new();
-    let mut trade_by_min = BTreeMap::new();
-    if has_books || has_trades {
-        let conn = store.connect()?;
-        if has_books {
-            book_by_min = query_book_meta(&conn, &book_path)?;
-        }
-        if has_trades {
-            trade_by_min = query_trade_meta(&conn, &trade_path)?;
-        }
-    }
+    let (book_by_min, trade_by_min) = if has_books || has_trades {
+        store.read(|conn| {
+            let book_by_min = if has_books { query_book_meta(conn, &book_path)? } else { BTreeMap::new() };
+            let trade_by_min = if has_trades { query_trade_meta(conn, &trade_path)? } else { BTreeMap::new() };
+            Ok::<_, String>((book_by_min, trade_by_min))
+        })?
+    } else {
+        (BTreeMap::new(), BTreeMap::new())
+    };
 
     let covered = contiguous_covered(book_by_min.keys().next().copied(), book_by_min.keys().next_back().copied());
     let mut span_counts: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
@@ -363,25 +361,28 @@ pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str
 pub fn read_span(store: &CollectedStore, hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_minute: u16) -> Result<Span, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
     let from_ts = day_minute_to_hhmmss_mmm(start_minute);
     let to_ts = day_minute_to_hhmmss_mmm(start_minute.saturating_add(SPAN_MINUTES));
 
-    let mut streams = Vec::new();
-    if has_books || has_trades {
-        let conn = store.connect()?;
-        if has_books
-            && let Some(stream) = query_book_span(&conn, &book_path, from_ts, to_ts)?
-        {
-            streams.push(stream);
-        }
-        if has_trades
-            && let Some(stream) = query_trade_span(&conn, &trade_path, from_ts, to_ts)?
-        {
-            streams.push(stream);
-        }
-    }
+    let streams = if has_books || has_trades {
+        store.read(|conn| {
+            let mut streams = Vec::new();
+            if has_books
+                && let Some(stream) = query_book_span(conn, &book_path, from_ts, to_ts)?
+            {
+                streams.push(stream);
+            }
+            if has_trades
+                && let Some(stream) = query_trade_span(conn, &trade_path, from_ts, to_ts)?
+            {
+                streams.push(stream);
+            }
+            Ok::<_, String>(streams)
+        })?
+    } else {
+        Vec::new()
+    };
 
     Ok(Span {
         date: date_u32,
@@ -399,7 +400,10 @@ pub fn read_trade_ticks(store: &CollectedStore, hogaplay_dir: &Path, date: KstDa
     }
     let path_text = path_str(&path)?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
-    let conn = store.connect()?;
+    store.read(|conn| query_trade_ticks(conn, path_text, day_start_ms))
+}
+
+fn query_trade_ticks(conn: &Connection, path_text: &str, day_start_ms: i64) -> Result<Vec<CollectedTradeTick>, String> {
     let mut stmt = conn.prepare(ALL_TRADE_TICKS_QUERY).map_err(|e| format!("아카이브 체결 조회 준비 실패({path_text}): {e}"))?;
     let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 체결 조회 실행 실패({path_text}): {e}"))?;
 
@@ -456,14 +460,15 @@ pub(crate) fn read_stored_books_and_trades(
     let trade_path = hogaplay_dir.join(TRADES_FILE);
     let has_trades = file_exists(&trade_path)?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
-    let conn = store.connect()?;
-    let books = query_stored_books(&conn, &book_path, day_start_ms)?;
-    let trades = if has_trades {
-        query_stored_trades(&conn, &trade_path, day_start_ms)?
-    } else {
-        Vec::new()
-    };
-    Ok(Some(StoredDayStream { books, trades }))
+    store.read(|conn| {
+        let books = query_stored_books(conn, &book_path, day_start_ms)?;
+        let trades = if has_trades {
+            query_stored_trades(conn, &trade_path, day_start_ms)?
+        } else {
+            Vec::new()
+        };
+        Ok::<_, String>(Some(StoredDayStream { books, trades }))
+    })
 }
 
 fn query_stored_books(conn: &Connection, path: &Path, day_start_ms: i64) -> Result<Vec<StoredBook>, String> {
@@ -787,70 +792,57 @@ struct ArchiveMinuteAcc {
     peak: Ladder,
 }
 
-pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Option<QuoteDay>, String> {
+#[derive(Debug)]
+pub enum QuoteDayError {
+    Corrupt(String),
+    Unavailable(String),
+}
+
+const ENVIRONMENT_ERROR_PREFIXES: [&str; 7] = [
+    "IO Error: Cannot open file",
+    "IO Error: Could not read from file",
+    "IO Error: No files found",
+    "Out of Memory Error:",
+    "Invalid Error: std::bad_alloc",
+    "INTERRUPT Error:",
+    "FATAL Error:",
+];
+
+impl StoreReadError for QuoteDayError {
+    fn unavailable(reason: String) -> Self {
+        QuoteDayError::Unavailable(reason)
+    }
+
+    fn reason(&self) -> Option<&str> {
+        match self {
+            QuoteDayError::Unavailable(reason) => Some(reason),
+            QuoteDayError::Corrupt(_) => None,
+        }
+    }
+}
+
+fn query_failure(context: &str, path: &Path, error: duckdb::Error) -> QuoteDayError {
+    let blames_file = matches!(&error, duckdb::Error::DuckDBFailure(_, Some(message)) if !ENVIRONMENT_ERROR_PREFIXES.iter().any(|prefix| message.starts_with(prefix)));
+    let reason = format!("{context}({}): {error}", path.display());
+    if blames_file && reads_to_the_end(path) { QuoteDayError::Corrupt(reason) } else { QuoteDayError::Unavailable(reason) }
+}
+
+fn reads_to_the_end(path: &Path) -> bool {
+    std::fs::File::open(path).and_then(|mut file| std::io::copy(&mut file, &mut std::io::sink())).is_ok()
+}
+
+fn corrupt_row(column: &str, path: &str, error: duckdb::Error) -> QuoteDayError {
+    QuoteDayError::Corrupt(format!("{column} 읽기 실패({path}): {error}"))
+}
+
+pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Option<QuoteDay>, QuoteDayError> {
     let snaps_path = hogaplay_dir.join(SNAPSHOTS_FILE);
-    if !file_exists(&snaps_path)? {
+    if !file_exists(&snaps_path).map_err(QuoteDayError::Unavailable)? {
         return Ok(None);
     }
-    let path_s = path_str(&snaps_path)?;
     let regular_close_ts_ms = read_meta_regular_session_close_ms(hogaplay_dir)
         .unwrap_or(DEFAULT_REGULAR_SESSION_CLOSE_TS_MS);
-    let conn = store.connect()?;
-    let mut stmt = conn
-        .prepare(QUOTE_MINUTES_QUERY)
-        .map_err(|e| format!("아카이브 분 호가 조회 준비 실패({path_s}): {e}"))?;
-    let mut rows = stmt
-        .query(params![path_s, regular_close_ts_ms])
-        .map_err(|e| format!("아카이브 분 호가 조회 실행 실패({path_s}): {e}"))?;
-
-    let mut by_minute: BTreeMap<u16, ArchiveMinuteAcc> = BTreeMap::new();
-    while let Some(row) = rows.next().map_err(|e| format!("아카이브 분 호가 행 읽기 실패({path_s}): {e}"))? {
-        let minute_raw = row.get::<_, i32>(0).map_err(|e| format!("minute 읽기 실패({path_s}): {e}"))?;
-        let Ok(minute) = u16::try_from(minute_raw) else { continue };
-        let sec = row.get::<_, i32>(1).map_err(|e| format!("sec 읽기 실패({path_s}): {e}"))?.max(0) as u32;
-        let rn_close = row.get::<_, i64>(2).map_err(|e| format!("rn_close 읽기 실패({path_s}): {e}"))?;
-        let rn_peak = row.get::<_, i64>(3).map_err(|e| format!("rn_peak 읽기 실패({path_s}): {e}"))?;
-        let ask_cnt = row.get::<_, i64>(4).map_err(|e| format!("ask_cnt 읽기 실패({path_s}): {e}"))?;
-        let bid_cnt = row.get::<_, i64>(5).map_err(|e| format!("bid_cnt 읽기 실패({path_s}): {e}"))?;
-        let level_total = row.get::<_, i64>(6).map_err(|e| format!("level_total 읽기 실패({path_s}): {e}"))?;
-        let single_price = ask_cnt <= 3 && bid_cnt <= 3;
-
-        let mut asks = Vec::with_capacity(10);
-        for level in 0..10 {
-            let price = row.get::<_, Option<i64>>(7 + level * 2).map_err(|e| format!("ask_p 읽기 실패({path_s}): {e}"))?.unwrap_or(0).abs();
-            let qty = row.get::<_, Option<i64>>(8 + level * 2).map_err(|e| format!("ask_q 읽기 실패({path_s}): {e}"))?.unwrap_or(0).max(0);
-            if price > 0 && qty > 0 {
-                asks.push(LevelQty(price, qty));
-            }
-        }
-        asks.sort_unstable_by_key(|level| level.0);
-
-        let mut bids = Vec::with_capacity(10);
-        for level in 0..10 {
-            let price = row.get::<_, Option<i64>>(27 + level * 2).map_err(|e| format!("bid_p 읽기 실패({path_s}): {e}"))?.unwrap_or(0).abs();
-            let qty = row.get::<_, Option<i64>>(28 + level * 2).map_err(|e| format!("bid_q 읽기 실패({path_s}): {e}"))?.unwrap_or(0).max(0);
-            if price > 0 && qty > 0 {
-                bids.push(LevelQty(price, qty));
-            }
-        }
-        bids.sort_unstable_by_key(|level| Reverse(level.0));
-
-        let ladder = Ladder { asks, bids };
-        let entry = by_minute.entry(minute).or_insert_with(|| ArchiveMinuteAcc {
-            close_sec: sec,
-            single_price,
-            close: Ladder::default(),
-            peak: Ladder::default(),
-        });
-        if rn_close == 1 {
-            entry.close_sec = sec;
-            entry.single_price = single_price;
-            entry.close = ladder.clone();
-        }
-        if rn_peak == 1 && !single_price && level_total > 0 {
-            entry.peak = ladder;
-        }
-    }
+    let by_minute = store.read(|conn| query_quote_minutes(conn, &snaps_path, regular_close_ts_ms))?;
 
     if by_minute.is_empty() {
         return Ok(None);
@@ -882,6 +874,67 @@ pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Opt
     }
 
     Ok(Some(QuoteDay { closed: true, minutes, gaps }))
+}
+
+fn query_quote_minutes(conn: &Connection, path: &Path, regular_close_ts_ms: i64) -> Result<BTreeMap<u16, ArchiveMinuteAcc>, QuoteDayError> {
+    let path_s = path_str(path).map_err(QuoteDayError::Unavailable)?;
+    let mut stmt = conn
+        .prepare(QUOTE_MINUTES_QUERY)
+        .map_err(|e| query_failure("아카이브 분 호가 조회 준비 실패", path, e))?;
+    let mut rows = stmt
+        .query(params![path_s, regular_close_ts_ms])
+        .map_err(|e| query_failure("아카이브 분 호가 조회 실행 실패", path, e))?;
+
+    let mut by_minute: BTreeMap<u16, ArchiveMinuteAcc> = BTreeMap::new();
+    while let Some(row) = rows.next().map_err(|e| query_failure("아카이브 분 호가 행 읽기 실패", path, e))? {
+        let minute_raw = row.get::<_, i32>(0).map_err(|e| corrupt_row("minute", path_s, e))?;
+        let Ok(minute) = u16::try_from(minute_raw) else { continue };
+        let sec = row.get::<_, i32>(1).map_err(|e| corrupt_row("sec", path_s, e))?.max(0) as u32;
+        let rn_close = row.get::<_, i64>(2).map_err(|e| corrupt_row("rn_close", path_s, e))?;
+        let rn_peak = row.get::<_, i64>(3).map_err(|e| corrupt_row("rn_peak", path_s, e))?;
+        let ask_cnt = row.get::<_, i64>(4).map_err(|e| corrupt_row("ask_cnt", path_s, e))?;
+        let bid_cnt = row.get::<_, i64>(5).map_err(|e| corrupt_row("bid_cnt", path_s, e))?;
+        let level_total = row.get::<_, i64>(6).map_err(|e| corrupt_row("level_total", path_s, e))?;
+        let single_price = ask_cnt <= 3 && bid_cnt <= 3;
+
+        let mut asks = Vec::with_capacity(10);
+        for level in 0..10 {
+            let price = row.get::<_, Option<i64>>(7 + level * 2).map_err(|e| corrupt_row("ask_p", path_s, e))?.unwrap_or(0).abs();
+            let qty = row.get::<_, Option<i64>>(8 + level * 2).map_err(|e| corrupt_row("ask_q", path_s, e))?.unwrap_or(0).max(0);
+            if price > 0 && qty > 0 {
+                asks.push(LevelQty(price, qty));
+            }
+        }
+        asks.sort_unstable_by_key(|level| level.0);
+
+        let mut bids = Vec::with_capacity(10);
+        for level in 0..10 {
+            let price = row.get::<_, Option<i64>>(27 + level * 2).map_err(|e| corrupt_row("bid_p", path_s, e))?.unwrap_or(0).abs();
+            let qty = row.get::<_, Option<i64>>(28 + level * 2).map_err(|e| corrupt_row("bid_q", path_s, e))?.unwrap_or(0).max(0);
+            if price > 0 && qty > 0 {
+                bids.push(LevelQty(price, qty));
+            }
+        }
+        bids.sort_unstable_by_key(|level| Reverse(level.0));
+
+        let ladder = Ladder { asks, bids };
+        let entry = by_minute.entry(minute).or_insert_with(|| ArchiveMinuteAcc {
+            close_sec: sec,
+            single_price,
+            close: Ladder::default(),
+            peak: Ladder::default(),
+        });
+        if rn_close == 1 {
+            entry.close_sec = sec;
+            entry.single_price = single_price;
+            entry.close = ladder.clone();
+        }
+        if rn_peak == 1 && !single_price && level_total > 0 {
+            entry.peak = ladder;
+        }
+    }
+
+    Ok(by_minute)
 }
 
 fn merge_price_max_ladders(first: Option<&Ladder>, second: Option<&Ladder>) -> Ladder {
@@ -966,6 +1019,129 @@ mod tests {
             dir.join("trades.parquet").display()
         ))
         .unwrap();
+    }
+
+    fn quote_day_failure(dir: &Path) -> QuoteDayError {
+        read_quote_day(&CollectedStore::new(), dir).map(|day| day.map(|day| day.minutes.len())).unwrap_err()
+    }
+
+    fn write_many_row_snapshots(dir: &Path) -> Vec<u8> {
+        let first_row = book_row_sql(90_000_000, 0, &[(76_100, 100)], &[(76_000, 200)]);
+        write_snapshots_parquet(dir, &[format!(
+            "SELECT * EXCLUDE (i) REPLACE ((ts_ms + i)::BIGINT AS ts_ms, i::INTEGER AS seq, (ask_q1 + i)::BIGINT AS ask_q1, (bid_q1 + i)::BIGINT AS bid_q1) FROM ({first_row}), range(3000) rows(i)"
+        )]);
+        std::fs::read(dir.join(SNAPSHOTS_FILE)).unwrap()
+    }
+
+    #[test]
+    fn quote_day_calls_only_broken_file_contents_corrupt() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("hogaplay");
+        let good = write_many_row_snapshots(&hp);
+        let snapshots = hp.join(SNAPSHOTS_FILE);
+        let overwritten = |from: usize, to: usize, change: fn(u8) -> u8| {
+            let mut bytes = good.clone();
+            bytes[from..to].iter_mut().for_each(|byte| *byte = change(*byte));
+            bytes
+        };
+        let broken = [
+            b"not a parquet file".to_vec(),
+            Vec::new(),
+            good[..good.len() / 2].to_vec(),
+            overwritten(good.len() - 200, good.len() - 8, |_| 0),
+            overwritten(4, 400, |_| 0xff),
+        ];
+        for (case, bytes) in broken.iter().enumerate() {
+            std::fs::write(&snapshots, bytes).unwrap();
+            let outcome = read_quote_day(&CollectedStore::new(), &hp).map(|day| day.is_some());
+            assert!(matches!(outcome, Err(QuoteDayError::Corrupt(_))), "{case}: {outcome:?}");
+        }
+
+        write_snapshots_parquet(&hp, &["SELECT 1 AS other_column".to_owned()]);
+        let failure = quote_day_failure(&hp);
+        assert!(matches!(failure, QuoteDayError::Corrupt(_)), "{failure:?}");
+
+        std::fs::write(&snapshots, &good).unwrap();
+        std::fs::set_permissions(&snapshots, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let failure = quote_day_failure(&hp);
+        assert!(matches!(failure, QuoteDayError::Unavailable(_)), "{failure:?}");
+
+        std::fs::set_permissions(&hp, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let failure = quote_day_failure(&hp);
+        std::fs::set_permissions(&hp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(failure, QuoteDayError::Unavailable(_)), "{failure:?}");
+    }
+
+    #[test]
+    fn quote_day_calls_damaged_page_headers_corrupt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("hogaplay");
+        let good = write_many_row_snapshots(&hp);
+        let store = CollectedStore::new();
+        let mut short_reads = 0;
+        for at in (4..good.len() - 16).filter(|&at| good[at] == 0x15 && good[at + 2] == 0x15).take(80) {
+            let mut bytes = good.clone();
+            bytes[at..at + 7].copy_from_slice(&[0x15, 0x00, 0x15, 0xf4, 0xf0, 0xed, 0x01]);
+            std::fs::write(hp.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            match read_quote_day(&store, &hp) {
+                Ok(_) => {}
+                Err(QuoteDayError::Corrupt(reason)) => short_reads += usize::from(reason.contains("Could not read enough bytes")),
+                Err(failure) => panic!("{at}: {failure:?}"),
+            }
+        }
+        assert!(short_reads > 0, "파일 끝을 넘겨 읽는 손상이 한 번도 나오지 않았다");
+    }
+
+    #[test]
+    fn a_probed_connection_replaces_a_database_that_a_file_invalidated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken_dir = tmp.path().join("broken");
+        let good = write_many_row_snapshots(&broken_dir);
+        let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+        let store = CollectedStore::new();
+        let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+            let mut bytes = good.clone();
+            bytes[at + 1] = 0x37;
+            std::fs::write(broken_dir.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            matches!(read_quote_day(&store, &broken_dir), Err(QuoteDayError::Corrupt(reason)) if reason.contains("INTERNAL Error"))
+        });
+        assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
+
+        store.connect_probed().unwrap().execute_batch("SELECT 1").unwrap();
+        store.connect().unwrap().execute_batch("SELECT 1").unwrap();
+    }
+
+    #[test]
+    fn a_file_that_invalidates_duckdb_does_not_break_later_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken_dir = tmp.path().join("broken");
+        let good_dir = tmp.path().join("good");
+        let good = write_many_row_snapshots(&broken_dir);
+        write_many_row_snapshots(&good_dir);
+        let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+        let store = CollectedStore::new();
+        let held_before_the_damage = store.connect().unwrap();
+        let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+            let mut bytes = good.clone();
+            bytes[at + 1] = 0x37;
+            std::fs::write(broken_dir.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            match read_quote_day(&store, &broken_dir) {
+                Err(QuoteDayError::Corrupt(reason)) => reason.contains("INTERNAL Error"),
+                Ok(_) => false,
+                Err(failure) => panic!("{at}: {failure:?}"),
+            }
+        });
+        assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
+        assert!(held_before_the_damage.execute_batch("SELECT 1").is_err());
+        let seven = store.read(|conn| conn.query_row("SELECT 7", [], |row| row.get::<_, i64>(0)).map_err(|e| e.to_string()));
+        assert_eq!(seven, Ok(7));
+        store.connect().unwrap().execute_batch("SELECT 1").unwrap();
+
+        let path = good_dir.join(SNAPSHOTS_FILE);
+        let minutes = store.read_on(held_before_the_damage, |conn| query_quote_minutes(conn, &path, DEFAULT_REGULAR_SESSION_CLOSE_TS_MS)).unwrap();
+        assert_eq!(minutes.len(), 1);
+        assert_eq!(read_quote_day(&store, &good_dir).unwrap().unwrap().minutes.len(), 1);
     }
 
     #[test]

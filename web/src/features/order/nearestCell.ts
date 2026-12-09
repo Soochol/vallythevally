@@ -67,11 +67,26 @@ export function cellFromElement(element: Element | null): ResolvedOrderCell | nu
   return { side: cell.dataset.side as OrderSide, price: Number(cell.dataset.price), rowKey: cell.dataset.rowKey };
 }
 
-export function resolveOrderCellAt(container: HTMLElement, x: number, y: number, target?: EventTarget | null): ResolvedOrderCell | null {
-  const element = target instanceof Element ? target : document.elementFromPoint(x, y);
-  if (element?.closest(".od-colhead, [data-empty]")) return null;
-  const direct = cellFromElement(element);
-  if (direct !== null) return direct;
+export interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface LadderGeometry {
+  readonly bounds: Box;
+  readonly blocked: readonly Box[];
+  readonly cells: readonly OrderCellRect[];
+}
+
+const BLOCKED_SELECTOR = ".od-colhead, [data-empty]";
+
+export const boxContains = (box: Box, x: number, y: number): boolean => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+
+const hits = (box: Box, x: number, y: number): boolean => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+
+function readOrderCells(container: HTMLElement): OrderCellRect[] {
   const rects: OrderCellRect[] = [];
   for (const node of container.querySelectorAll<HTMLElement>("[data-order-cell]")) {
     if (node.dataset.price === undefined || node.dataset.rowKey === undefined) continue;
@@ -87,5 +102,28 @@ export function resolveOrderCellAt(container: HTMLElement, x: number, y: number,
       bottom: rect.bottom,
     });
   }
-  return findNearestOrderCell(rects, x, y);
+  return rects;
+}
+
+export function readLadderGeometry(container: HTMLElement): LadderGeometry {
+  return {
+    bounds: container.getBoundingClientRect(),
+    blocked: Array.from(container.querySelectorAll(BLOCKED_SELECTOR), (node) => node.getBoundingClientRect()),
+    cells: readOrderCells(container),
+  };
+}
+
+export const blockedAt = (geometry: LadderGeometry, x: number, y: number): boolean => geometry.blocked.some((box) => hits(box, x, y));
+
+export function orderCellIn(geometry: LadderGeometry, x: number, y: number): ResolvedOrderCell | null {
+  if (blockedAt(geometry, x, y)) return null;
+  const direct = geometry.cells.find((cell) => hits(cell, x, y));
+  if (direct) return { side: direct.side, price: direct.price, rowKey: direct.rowKey };
+  return findNearestOrderCell(geometry.cells, x, y);
+}
+
+export function resolveOrderCellAt(container: HTMLElement, x: number, y: number, target?: EventTarget | null): ResolvedOrderCell | null {
+  const element = target instanceof Element ? target : document.elementFromPoint(x, y);
+  if (element?.closest(BLOCKED_SELECTOR)) return null;
+  return cellFromElement(element) ?? findNearestOrderCell(readOrderCells(container), x, y);
 }

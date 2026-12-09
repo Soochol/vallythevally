@@ -4,8 +4,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use domain::KstDate;
 use serde::Deserialize;
+
+use super::warm;
 
 const SUPPORTED_FORMAT_VERSION: u32 = 1;
 const DEFAULT_BUCKETS: u64 = 64;
@@ -117,7 +118,7 @@ pub(crate) fn read_path_stamp(path: &Path) -> Result<Option<FileStamp>, String> 
 }
 
 pub(crate) fn read_stamp(data_dir: &Path, date: &str) -> Result<Option<FileStamp>, String> {
-    read_path_stamp(&data_dir.join("store").join(date).join("complete.json"))
+    read_path_stamp(&warm::day_dir(data_dir, date).join("complete.json"))
 }
 
 impl DayIndexCache {
@@ -135,7 +136,7 @@ impl DayIndexCache {
         {
             return Ok((Some(stamp), cached.state.clone()));
         }
-        let path = data_dir.join("store").join(date).join("complete.json");
+        let path = warm::day_dir(data_dir, date).join("complete.json");
         let bytes = std::fs::read(&path).map_err(|e| format!("{}를 읽을 수 없습니다: {e}", path.display()))?;
         let raw: RawComplete = serde_json::from_slice(&bytes).map_err(|e| format!("{}를 해석할 수 없습니다: {e}", path.display()))?;
         let state = if raw.format_version != SUPPORTED_FORMAT_VERSION {
@@ -149,28 +150,8 @@ impl DayIndexCache {
     }
 
     pub(crate) fn available_dates(&self, data_dir: &Path) -> Result<Vec<String>, String> {
-        let store_dir = data_dir.join("store");
-        let entries = match std::fs::read_dir(&store_dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("{}를 읽을 수 없습니다: {e}", store_dir.display())),
-        };
-        let mut dates: Vec<String> = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("{} 항목을 읽을 수 없습니다: {e}", store_dir.display()))?;
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if KstDate::parse_yyyymmdd(&name).is_none() {
-                continue;
-            }
-            if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
-                dates.push(name);
-            }
-        }
-        dates.sort_unstable_by(|a, b| b.cmp(a));
-        dates.truncate(MAX_DAY_FOLDERS);
-        dates.reverse();
         let mut ready = Vec::new();
-        for date in dates {
+        for date in recent_days(data_dir)? {
             match self.load(data_dir, &date) {
                 Ok((_, DayIndexState::Ready(_))) => ready.push(date),
                 Ok(_) => {}
@@ -183,28 +164,8 @@ impl DayIndexCache {
     }
 
     pub(crate) fn collected_days(&self, data_dir: &Path, stock_code: &str) -> Result<Vec<String>, String> {
-        let store_dir = data_dir.join("store");
-        let entries = match std::fs::read_dir(&store_dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("{}를 읽을 수 없습니다: {e}", store_dir.display())),
-        };
-        let mut dates: Vec<String> = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("{} 항목을 읽을 수 없습니다: {e}", store_dir.display()))?;
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if KstDate::parse_yyyymmdd(&name).is_none() {
-                continue;
-            }
-            if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
-                dates.push(name);
-            }
-        }
-        dates.sort_unstable_by(|a, b| b.cmp(a));
-        dates.truncate(MAX_DAY_FOLDERS);
-        dates.reverse();
         let mut collected = Vec::new();
-        for date in dates {
+        for date in recent_days(data_dir)? {
             match self.load(data_dir, &date) {
                 Ok((_, DayIndexState::Ready(index))) if index.stocks.contains_key(stock_code) => collected.push(date),
                 Ok(_) => {}
@@ -215,6 +176,12 @@ impl DayIndexCache {
         }
         Ok(collected)
     }
+}
+
+fn recent_days(data_dir: &Path) -> Result<Vec<String>, String> {
+    let days = warm::day_names(data_dir).map_err(|e| format!("{}의 저장소를 읽을 수 없습니다: {e}", data_dir.display()))?;
+    let older = days.len().saturating_sub(MAX_DAY_FOLDERS);
+    Ok(days.into_iter().skip(older).collect())
 }
 
 fn build_index(raw: RawComplete) -> DayIndex {
@@ -336,6 +303,75 @@ mod tests {
             panic!("expected ready index");
         };
         assert_eq!(empty_raw_index.stocks["005930"].end_minute_exclusive, DEFAULT_END_MINUTE_EXCLUSIVE);
+    }
+
+    fn sealed(root: &Path, date: &str, code: &str) {
+        let day_dir = root.join("store").join(date);
+        std::fs::create_dir_all(&day_dir).unwrap();
+        std::fs::write(
+            day_dir.join("complete.json"),
+            format!(r#"{{"format_version":1,"stocks":[{{"code":"{code}","registered":true,"received":true}}]}}"#),
+        )
+        .unwrap();
+    }
+
+    fn point_at(data: &Path, root: &Path) {
+        std::fs::create_dir_all(data.join("store")).unwrap();
+        std::fs::write(warm::pointer_path(data), warm::pointer_bytes(root)).unwrap();
+    }
+
+    #[test]
+    fn days_missing_locally_are_listed_and_opened_from_the_warm_root() {
+        let data = tempfile::tempdir().unwrap();
+        let archive = tempfile::tempdir().unwrap();
+        sealed(archive.path(), "20261120", "005930");
+        sealed(data.path(), "20261123", "005930");
+        let cache = DayIndexCache::new();
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261123"]);
+        assert!(matches!(cache.load(data.path(), "20261120").unwrap().1, DayIndexState::Missing));
+
+        point_at(data.path(), archive.path());
+
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261120", "20261123"]);
+        assert_eq!(cache.collected_days(data.path(), "005930").unwrap(), ["20261120", "20261123"]);
+        assert!(matches!(cache.load(data.path(), "20261120").unwrap().1, DayIndexState::Ready(_)));
+        assert!(read_stamp(data.path(), "20261120").unwrap().is_some());
+        assert_eq!(warm::day_dir(data.path(), "20261120"), archive.path().join("store/20261120"));
+    }
+
+    #[test]
+    fn the_local_copy_wins_while_a_day_is_in_both_roots_and_the_move_reloads_the_index() {
+        let data = tempfile::tempdir().unwrap();
+        let archive = tempfile::tempdir().unwrap();
+        sealed(data.path(), "20261120", "005930");
+        sealed(archive.path(), "20261120", "000660");
+        point_at(data.path(), archive.path());
+        let cache = DayIndexCache::new();
+        assert_eq!(cache.collected_days(data.path(), "005930").unwrap(), ["20261120"]);
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261120"]);
+
+        std::fs::remove_dir_all(data.path().join("store/20261120")).unwrap();
+
+        assert_eq!(cache.collected_days(data.path(), "000660").unwrap(), ["20261120"]);
+    }
+
+    #[test]
+    fn an_unreachable_or_unreadable_warm_root_leaves_local_days_alone() {
+        let data = tempfile::tempdir().unwrap();
+        let archive = tempfile::tempdir().unwrap();
+        sealed(data.path(), "20261123", "005930");
+        let cache = DayIndexCache::new();
+
+        point_at(data.path(), &archive.path().join("unmounted"));
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261123"]);
+
+        std::fs::write(archive.path().join("store"), "not a folder").unwrap();
+        point_at(data.path(), archive.path());
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261123"]);
+
+        std::fs::write(warm::pointer_path(data.path()), "{broken").unwrap();
+        assert_eq!(cache.available_dates(data.path()).unwrap(), ["20261123"]);
+        assert!(matches!(cache.load(data.path(), "20261120").unwrap().1, DayIndexState::Missing));
     }
 
     #[cfg(unix)]

@@ -28,9 +28,9 @@ test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르�
   expect(contentMinSize("order", "micro")).toEqual({ w: 280, h: 320 });
   expect(contentMinSize("book", "micro")).toEqual({ w: 220, h: 180 });
   expect(contentMinSize("chart", "micro")).toBe(contentMinSize("chart"));
-  expect(minWindowSize("order", "micro")).toEqual({ w: 280, h: 354 });
-  expect(minWindowSize("book", "micro")).toEqual({ w: 220, h: 214 });
-  expect(minWindowSize("book")).toEqual({ w: 220, h: 234 });
+  expect(minWindowSize("order", "micro")).toEqual({ w: 280, h: 348 });
+  expect(minWindowSize("book", "micro")).toEqual({ w: 220, h: 208 });
+  expect(minWindowSize("book")).toEqual({ w: 220, h: 228 });
 });
 
 test("새로 여는 창의 기본 폭은 등락률 켜짐과 상관없이 호가주문 440px, 10호가 320px이다", () => {

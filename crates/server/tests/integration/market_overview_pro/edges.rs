@@ -584,7 +584,9 @@ fn session_dna_futures_uses_futures_windows_does_not_double_count_all_scope_and_
         fut(9, 15, 25_000),
         fut(12, 0, 15_000),
         fut(15, 20, 30_000),
-        fut(15, 45, 42_000),
+        fut(15, 45, 36_000),
+        fut(16, 10, 42_000),
+        fut(16, 11, 99_000),
     ];
 
     let dna_all = build_session_dna(at(today, 15, 45, 0), MarketOverviewScope::All, &samples, None, None, &StockCatalog::default()).unwrap();
@@ -614,8 +616,8 @@ fn session_dna_futures_uses_futures_windows_does_not_double_count_all_scope_and_
     assert_eq!((open_f.sample_count, open_f.traded), (1, true));
     assert!((mid_f.foreign_delta_eok - (-100.0)).abs() < 1e-9);
     assert_eq!((mid_f.sample_count, mid_f.traded), (1, true));
-    assert!((close_f.foreign_delta_eok - 270.0).abs() < 1e-9, "15:45까지 마감 구간에 포함한다");
-    assert_eq!((close_f.sample_count, close_f.traded), (2, true));
+    assert!((close_f.foreign_delta_eok - 270.0).abs() < 1e-9, "16:10까지 마감 구간에 포함하고 16:11은 뺀다");
+    assert_eq!((close_f.sample_count, close_f.traded), (3, true));
     assert_eq!((main_f.traded, main_f.sample_count), (false, 0));
     assert_eq!((late_f.traded, late_f.sample_count), (false, 0));
 

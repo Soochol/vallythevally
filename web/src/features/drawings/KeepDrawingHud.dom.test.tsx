@@ -7,7 +7,7 @@ import { drawingSync } from "../../chart/drawings/sync";
 import { hlineDefaults } from "../../chart/drawings/tools/hline";
 import type { DrawingBody } from "../../chart/drawings/types";
 import type { ChartHost } from "../../chart/extensions";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { layoutReceipt } from "../../persist/layoutReceipt";
@@ -204,7 +204,7 @@ describe("DrawingOverlay 에디터 해제 회귀", () => {
       } as unknown as ChartHost["chart"],
       series: () => series as unknown as ReturnType<ChartHost["series"]>,
       bars: () => [{ t: 1_762_646_400, o: 70_000, h: 71_000, l: 69_000, c: 70_500, v: 100 }],
-      view: () => ({ symbol: "005930", venue: null, period: "D", settings: DEFAULT_CHART_SETTINGS, info: undefined }),
+      view: () => ({ symbol: "005930", venue: null, period: "D", settings: SAVED_CHART_BASE_SETTINGS, info: undefined }),
       fineBars: { subscribe: () => () => {}, demand: () => {}, barsIn: () => ({ kind: "empty" }) } as unknown as ChartHost["fineBars"],
       drawingTargets: () => [{
         key: "price",

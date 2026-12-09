@@ -149,6 +149,7 @@ class DevCacheTest(unittest.TestCase):
             (second / name).write_text(before)
         self.assertNotEqual(key, dev.fingerprint(second, {"rustc": "different"}, False, {}))
         self.assertNotEqual(key, dev.fingerprint(second, {"rustc": "same"}, False, {"RUSTFLAGS": "-C opt-level=1"}))
+        self.assertNotEqual(key, dev.fingerprint(second, {"rustc": "same"}, False, {"LIBSQLITE3_FLAGS": "-DHAVE_FDATASYNC=0"}))
         self.assertNotEqual(key, dev.fingerprint(second, {"rustc": "same"}, False, {}, ("vally-server",)))
         self.assertEqual(key, dev.fingerprint(second, {"rustc": "same"}, False, {"CARGO_TARGET_DIR": str(second / "target"), "CARGO_BUILD_JOBS": "8"}))
 

@@ -18,6 +18,20 @@ export interface WatchMicroEntry {
 const EMPTY_MICRO: WatchMicroEntry = { programNetMillionWon: undefined, whaleNetMillionWon: undefined };
 const POLL_MS = 10_000;
 
+export interface VisibilitySource {
+  hidden(): boolean;
+  onChange(handler: () => void): () => void;
+}
+
+const documentVisibility: VisibilitySource = {
+  hidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
+  onChange: (handler) => {
+    if (typeof document === "undefined") return () => {};
+    document.addEventListener("visibilitychange", handler);
+    return () => document.removeEventListener("visibilitychange", handler);
+  },
+};
+
 type FetchBatch = (symbols: readonly SymbolCode[], signal?: AbortSignal) => Promise<WatchMicroPage>;
 
 function sameEntry(a: WatchMicroEntry | undefined, b: WatchMicroEntry): boolean {
@@ -40,12 +54,16 @@ export class WatchMicroBook {
   private status: MicroSeriesState | "idle" = "idle";
   private failures = 0;
   private heldUntilMs = 0;
+  private pausedByHidden = false;
 
   constructor(
     private readonly fetchBatch: FetchBatch,
     private readonly random: () => number = Math.random,
     private readonly nowMs: () => number = () => serverNow(useServerClock.getState().serverTimeOrigin),
-  ) {}
+    private readonly visibility: VisibilitySource = documentVisibility,
+  ) {
+    visibility.onChange(() => this.onVisibilityChange());
+  }
 
   lease(symbols: readonly SymbolCode[]): () => void {
     this.leases.add(symbols);
@@ -103,6 +121,25 @@ export class WatchMicroBook {
     }
   }
 
+  private onVisibilityChange(): void {
+    if (this.visibility.hidden()) {
+      this.pausedByHidden = true;
+      this.stopPolling();
+      return;
+    }
+    if (!this.pausedByHidden) return;
+    this.pausedByHidden = false;
+    this.start();
+  }
+
+  private start(): void {
+    if (this.watched.length === 0) return;
+    if (this.status === "disabled") return;
+    const heldMs = this.heldUntilMs - this.nowMs();
+    if (heldMs > 0) this.pollAfter(heldMs);
+    else void this.poll();
+  }
+
   private reconcile(): void {
     this.scheduled = false;
     const seen = new Set<SymbolCode>();
@@ -116,11 +153,12 @@ export class WatchMicroBook {
     this.watched = next;
     this.failures = 0;
     this.stopPolling();
-    if (next.length === 0) return;
-    if (this.status === "disabled") return;
-    const heldMs = this.heldUntilMs - this.nowMs();
-    if (heldMs > 0) this.pollAfter(heldMs);
-    else void this.poll();
+    if (this.visibility.hidden()) {
+      this.pausedByHidden = true;
+      return;
+    }
+    this.pausedByHidden = false;
+    this.start();
   }
 
   private async poll(): Promise<void> {

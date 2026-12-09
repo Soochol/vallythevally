@@ -1,8 +1,8 @@
 # 증권사 능력별 건강 상태와 증거 창 판정
 
-상태: **승인됨(2026-12-08, 사용자가 Q1~Q8 모두 권장안으로 결정. 6절).** 구현은 아직 없다.
+상태: **승인됨(2026-12-08, 사용자가 Q1~Q8 모두 권장안으로 결정. 6절).** core 트랙 1단계(판정 기계 확장·타입·ADR 0089·용어)는 구현됐다. ADR 번호는 그 사이 0088이 다른 ADR에 쓰여 0089로 정했다. 아래 5절 선언 명령은 실행한 그대로 남긴다.
 
-2026-12-08 09:37 사건을 계기로 한 구조 재설계다. core 트랙 첫 PR이 이 문서의 3절과 6절을 ADR 0088로 옮기고 [ADR 0078](../adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)의 해당 항목을 고친다. 최소 완화(`kiwoom-502-gate`)는 따로 진행 중이며 이 제안의 0단계로 본다.
+2026-12-08 09:37 사건을 계기로 한 구조 재설계다. core 트랙 첫 PR이 이 문서의 3절과 6절을 ADR 0089로 옮기고 [ADR 0078](../adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)의 해당 항목을 고친다. 최소 완화(`kiwoom-502-gate`)는 따로 진행 중이며 이 제안의 0단계로 본다.
 
 ## 1. 사건
 
@@ -144,7 +144,7 @@ CapState       { state, since, retryAt?, cause }
 
 | 트랙 | PR → step 순서 | 앞 step 의존 | touch-set(파일·glob) | 순차/병렬 |
 |---|---|---|---|---|
-| core | 1. 판정 기계 확장(능력·범위·증거 세기·시간표·스냅샷 타입), ADR 0088, 용어 → 2. 어댑터: 키움·한투 응답을 `Evidence`로(더하기만, 동작 불변) | `kiwoom-502-gate` 머지 뒤 | `crates/broker-core/src/health.rs`, `crates/broker-core/src/health/**`, `crates/broker-core/src/lib.rs`, `crates/contract/src/health.rs`, `crates/contract/src/lib.rs`, `web/src/api/generated/contract/Health*.ts`, `crates/kiwoom-core/src/error/**`, `crates/kiwoom-core/src/classify.rs`, `crates/kis-core/src/error.rs`, `crates/kis-core/src/classify.rs`, `docs/adr/0088-*.md`, `docs/adr/0078-*.md`, `docs/kiwoom-scheduled-disconnects.md`, `GLOSSARY.md` | 순차 |
+| core | 1. 판정 기계 확장(능력·범위·증거 세기·시간표·스냅샷 타입), ADR 0089, 용어 → 2. 어댑터: 키움·한투 응답을 `Evidence`로(더하기만, 동작 불변) | `kiwoom-502-gate` 머지 뒤 | `crates/broker-core/src/health.rs`, `crates/broker-core/src/health/**`, `crates/broker-core/src/lib.rs`, `crates/contract/src/health.rs`, `crates/contract/src/lib.rs`, `web/src/api/generated/contract/Health*.ts`, `crates/kiwoom-core/src/error/**`, `crates/kiwoom-core/src/classify.rs`, `crates/kis-core/src/error.rs`, `crates/kis-core/src/classify.rs`, `docs/adr/0088-*.md`, `docs/adr/0078-*.md`, `docs/kiwoom-scheduled-disconnects.md`, `GLOSSARY.md` | 순차 |
 | server | 1. 그림자: 새 판정을 대기열에 붙이고 지금 관문과 다른 결정을 로그로만 남김 → (1거래일 기록으로 3.2 숫자 확정) → 2. 키움 전환: 관문이 판정을 따름, 소켓이 `Stream` 증거를 냄, 시간표 → 3. 한투: 별도 작업이 먼저 고친 5xx 처리를 판정으로 옮김 → 4. 내려주기: WS 메시지, 운영자 경로, 머리글 전달 | core:2 | `crates/server/src/kiwoom/{rest,upstream,stream,link,operations}.rs`, `crates/server/src/market_source/health.rs`, `crates/server/src/kis/{rest,market_rest,stream,feed}.rs`, `crates/server/src/{api,ws,http}.rs`, `crates/shared-reads/src/query.rs`, `crates/api/src/ops/status.rs`, `crates/contract/src/ops.rs`, `web/src/api/generated/ServerMessage.ts` | 순차 |
 | pool | 1. 차선 차단기를 판정 읽기로 줄이고 수집기 감시를 같은 기계로 | server:2 | `crates/rest-pool/src/**`, `crates/rest-pool/tests/**`, `crates/collector/src/query.rs`, `crates/collector/src/query/health.rs`, `crates/collector/src/protocol.rs`, `crates/collector/src/supervise/status*.rs` | server와 병렬(server:2 뒤) |
 | direct | 1. 직결 엔진에 키별 판정과 건강 이벤트, 약한 실패 재전송 1회 | core:2 | `crates/direct-engine/src/**`, `crates/direct-engine/tests/**`, `crates/engine-wasm/src/**` | server와 병렬 |

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { WhaleSocketEvent } from "../../api/socket";
+import { createWhaleLossGate } from "../../feed/lossGate";
 import type { WindowId } from "../../layout/kinds";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
@@ -17,7 +18,9 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("../../stores/realtime", async () => {
   const { WhaleBook } = await import("../../stores/whaleBook");
+  const { create } = await import("zustand");
   return {
+    useRealtimeStore: create(() => ({ connection: { socket: "closed" as const } })),
     whaleBook: new WhaleBook({
       subscribeWhales: (cb) => {
         hoisted.emitWhale = cb;
@@ -54,6 +57,8 @@ vi.mock("../../api/queries", () => ({
 
 import { whaleBook } from "../../stores/realtime";
 import { WhaleWindow } from "./WhaleWindow";
+
+afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   installDomShims();
@@ -424,6 +429,8 @@ test("useSymbolSearch가 이전 검색어 결과를 유지하는 동안 새 검�
 });
 
 test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 유지)에서 Skeleton 대신 정해진 문구와 배지를 보인다", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -482,4 +489,23 @@ test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 �
   });
   expect(screen.queryByTestId("whale-status-badge")).toBeNull();
   expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+});
+
+test("장 마감 뒤 수집이 쉬는 동안에는 수집 끊김 배지를 보이지 않는다", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-11-09T21:15:00+09:00"));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <WhaleWindow id={"whale-off-hours" as WindowId} />
+    </QueryClientProvider>,
+  );
+  const loss = createWhaleLossGate((event) => hoisted.emitWhale?.(event));
+  act(() => {
+    loss.receive({ type: "whale_snapshot", watchedCount: 2_731, events: [], summaries: [] });
+    loss.receive({ type: "whale_unavailable", reason: "interrupted" });
+  });
+  expect(screen.queryByTestId("whale-status-badge")).toBeNull();
+  loss.dispose();
+  expect(screen.getByTestId("whale-watched-count").textContent).toContain("2,731");
 });

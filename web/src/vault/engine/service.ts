@@ -1,3 +1,4 @@
+import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import { isBrokerAccount } from "../brokerKeys";
@@ -8,9 +9,9 @@ import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
 import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
 import { encodeMarketBatch } from "./marketWire";
+import { ModuleRelay } from "./moduleRelay";
 import type { OrderAudit } from "./orderAudit";
-import { OrderDesk, type OrderTarget } from "./orderDesk";
-import type { OrderSwitchStorage } from "./orderSwitch";
+import { OrderDesk, type OrderTarget, type RetiredOrderStorage } from "./orderDesk";
 import {
   APP_EVENT_TYPES,
   parseAppPortMessage,
@@ -36,10 +37,10 @@ export interface RunningEngine {
   dispose(): void;
 }
 
-export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
+export interface WorkerStore extends EngineKeySource, RetiredOrderStorage {
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
   accumulateState?(): Promise<unknown | null>;
-  saveAccumulateState?(state: unknown): Promise<void>;
+  saveAccumulateState?(state: PersistedAccumulateState): Promise<void>;
 }
 
 export interface EngineStartHooks {
@@ -82,7 +83,7 @@ interface AppPortState {
 type Stage =
   | { readonly name: "idle" }
   | { readonly name: "other_engine" }
-  | { readonly name: "loading"; readonly controls: Set<ControlPort>; readonly waitingApps: Set<AppPort> }
+  | { readonly name: "loading"; readonly relay: ModuleRelay<{ type: "need_module" }, ControlPort>; readonly waitingApps: Set<AppPort> }
   | { readonly name: "running"; readonly engine: RunningEngine };
 
 interface AppliedKey {
@@ -106,9 +107,15 @@ function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
         ...(measure() && timing !== undefined ? { timing } : {}),
       }),
     queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
-    done: (id) => port.postMessage({ type: "done", id }),
     failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
   };
+}
+
+const isSettledKeyView = (view: string): boolean => view === "blocked" || view === "disabled" || view === "unsupported" || view === "waiting";
+
+interface AccumulateModuleLoad {
+  readonly relay: ModuleRelay<{ type: "need_accumulate_module" }, ControlPort>;
+  readonly waiters: { resolve: (bytes: ArrayBuffer) => void; reject: (error: Error) => void }[];
 }
 
 export class EngineService {
@@ -145,9 +152,7 @@ export class EngineService {
   private queryDesk: QueryDesk<PortTarget> | null = null;
   private accumulate: AccumulateHook | null = null;
   private readonly controls = new Set<ControlPort>();
-  private accumulateModuleWaiters: { resolve: (bytes: ArrayBuffer) => void; reject: (error: Error) => void }[] = [];
-  private accumulateModuleAsked: ControlPort | null = null;
-  private readonly accumulateModuleFailedControls = new Set<ControlPort>();
+  private accumulateLoad: AccumulateModuleLoad | null = null;
   private readonly internalTargets = new Set<PortTarget>();
   private internalRequestId = 0;
   private vaultSubscribed = false;
@@ -184,13 +189,13 @@ export class EngineService {
       case "shell_bridge":
         return this.applyKisBridge(message.bridge);
       case "module":
-        return this.load(message.bytes, control);
+        return this.load(message.bytes);
       case "module_failed":
         return this.moduleFailed(control);
       case "accumulate_module":
         return this.receiveAccumulateModule(message.bytes);
       case "accumulate_module_failed":
-        return this.accumulateModuleFailed(control);
+        return this.withdrawAccumulateControl(control);
       case "lock":
         return this.lock();
       case "bye":
@@ -216,11 +221,10 @@ export class EngineService {
       case "order":
         if (!this.orderDesk) return state.target.orderResult(message.id, message.order.idempotencyKey, NOT_CONNECTED);
         return this.orderDesk.place(state.target, message.id, message.order, state.measure ? message.tClick : undefined);
-      case "order_switch":
-        if (!this.orderDesk) return state.target.failed(message.id, "unsupported");
-        return this.orderDesk.setSwitch(state.target, message.id, message.signed);
       case "order_ledger_heard":
         return this.orderDesk?.heard(message.version);
+      case "order_withdraw":
+        return this.orderDesk?.withdraw(message.key);
       case "query":
         if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
         return this.queryDesk.ask(state.target, message.id, message.target, message.query);
@@ -316,7 +320,7 @@ export class EngineService {
     tabLock: string | undefined,
   ): Promise<void> {
     this.controls.add(control);
-    if (this.accumulateModuleWaiters.length > 0 && this.accumulateModuleAsked === null) this.askNextAccumulateControl();
+    this.accumulateLoad?.relay.offer(control);
     this.ensureAppPort(appPort, measure);
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
@@ -333,7 +337,7 @@ export class EngineService {
     }
     this.ownership ??= this.deps.ownEngine();
     const owns = await this.ownership;
-    if (this.stage.name === "idle") this.stage = owns ? { name: "loading", controls: new Set(), waitingApps: new Set() } : { name: "other_engine" };
+    if (this.stage.name === "idle") this.stage = owns ? { name: "loading", relay: new ModuleRelay({ type: "need_module" }), waitingApps: new Set() } : { name: "other_engine" };
     switch (this.stage.name) {
       case "other_engine":
         return appPort.postMessage({ type: "unavailable", reason: "other_engine" });
@@ -368,9 +372,7 @@ export class EngineService {
     return this.loadKeys(
       this.reloadKeys(true).then(async () => {
         if (this.lockEpoch !== epoch || this.locked) return;
-        await this.orderDesk?.open();
-        if (this.lockEpoch !== epoch || this.locked) return;
-        this.accumulate?.onReady?.();
+        this.readyAccumulateAfter(this.orderDesk?.open(), epoch);
       }),
     );
   }
@@ -384,10 +386,9 @@ export class EngineService {
   }
 
   private moduleFailed(control: ControlPort): void {
-    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
-    const next = this.stage.controls.values().next();
-    if (!next.done) return next.value.postMessage({ type: "need_module" });
-    const waitingApps = this.stage.waitingApps;
+    if (this.stage.name !== "loading" || this.loadInFlight) return;
+    const { relay, waitingApps } = this.stage;
+    if (!relay.withdraw(control) || !relay.exhausted) return;
     this.stage = { name: "idle" };
     for (const waiter of waitingApps) {
       if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
@@ -396,67 +397,51 @@ export class EngineService {
 
   private dropControl(control: ControlPort): void {
     this.controls.delete(control);
-    this.accumulateModuleFailedControls.delete(control);
-    if (this.accumulateModuleAsked === control) {
-      this.accumulateModuleAsked = null;
-      this.askNextAccumulateControl();
-    }
-    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
-    const next = this.stage.controls.values().next();
-    if (!next.done) next.value.postMessage({ type: "need_module" });
+    this.withdrawAccumulateControl(control);
+    if (this.stage.name === "loading" && !this.loadInFlight) this.stage.relay.withdraw(control);
   }
 
   private requestAccumulateModule(): Promise<ArrayBuffer> {
     return new Promise((resolve, reject) => {
-      this.accumulateModuleWaiters.push({ resolve, reject });
-      if (this.accumulateModuleAsked === null) this.askNextAccumulateControl();
+      if (this.accumulateLoad) {
+        this.accumulateLoad.waiters.push({ resolve, reject });
+        return;
+      }
+      const relay = new ModuleRelay<{ type: "need_accumulate_module" }, ControlPort>({ type: "need_accumulate_module" });
+      this.accumulateLoad = { relay, waiters: [{ resolve, reject }] };
+      for (const control of this.controls) relay.offer(control);
+      this.failExhaustedAccumulateLoad();
     });
   }
 
-  private askNextAccumulateControl(): void {
-    if (this.accumulateModuleWaiters.length === 0) return;
-    for (const control of this.controls) {
-      if (this.accumulateModuleFailedControls.has(control)) continue;
-      this.accumulateModuleAsked = control;
-      control.postMessage({ type: "need_accumulate_module" });
-      return;
-    }
-    const waiters = this.accumulateModuleWaiters;
-    this.accumulateModuleWaiters = [];
-    this.accumulateModuleAsked = null;
-    this.accumulateModuleFailedControls.clear();
-    const error = new Error("accumulate module unavailable");
-    for (const waiter of waiters) waiter.reject(error);
-  }
-
   private receiveAccumulateModule(bytes: ArrayBuffer): void {
-    const waiters = this.accumulateModuleWaiters;
-    this.accumulateModuleWaiters = [];
-    this.accumulateModuleAsked = null;
-    this.accumulateModuleFailedControls.clear();
+    const waiters = this.accumulateLoad?.waiters ?? [];
+    this.accumulateLoad = null;
     for (const waiter of waiters) waiter.resolve(bytes);
   }
 
-  private accumulateModuleFailed(control: ControlPort): void {
-    this.accumulateModuleFailedControls.add(control);
-    if (this.accumulateModuleAsked !== control) return;
-    this.accumulateModuleAsked = null;
-    this.askNextAccumulateControl();
+  private withdrawAccumulateControl(control: ControlPort): void {
+    if (this.accumulateLoad?.relay.withdraw(control)) this.failExhaustedAccumulateLoad();
+  }
+
+  private failExhaustedAccumulateLoad(): void {
+    if (!this.accumulateLoad?.relay.exhausted) return;
+    const { waiters } = this.accumulateLoad;
+    this.accumulateLoad = null;
+    const error = new Error("accumulate module unavailable");
+    for (const waiter of waiters) waiter.reject(error);
   }
 
   private askModule(control: ControlPort, appPort: AppPort): void {
     if (this.stage.name !== "loading") return;
     this.stage.waitingApps.add(appPort);
-    const first = this.stage.controls.size === 0;
-    this.stage.controls.add(control);
-    if (first) control.postMessage({ type: "need_module" });
+    this.stage.relay.offer(control);
   }
 
-  private async load(bytes: ArrayBuffer, control: ControlPort): Promise<void> {
+  private async load(bytes: ArrayBuffer): Promise<void> {
     if (this.stage.name !== "loading" || this.loadInFlight || !this.endpoints || !this.auditOrigin) return;
     this.loadInFlight = true;
     const waitingApps = this.stage.waitingApps;
-    this.stage.controls.add(control);
     const hooks: EngineStartHooks = {
       measure: () => this.isMeasuring(),
       epochNow: () => this.epochNow(),
@@ -493,7 +478,7 @@ export class EngineService {
       now: this.deps.now,
       send: sendOrder,
       audit: this.deps.createAudit(this.auditOrigin),
-      switches: store,
+      retired: store,
       broadcast: (event) => {
         this.broadcast({ type: "order_event", event });
         this.accumulate?.onOrderEvent?.(event);
@@ -524,11 +509,15 @@ export class EngineService {
       await this.loadKeys(this.reloadKeys(false));
     }
     if (this.locked || this.lockEpoch !== lockEpoch) return;
-    const switchReady = this.orderDesk.open();
+    const ledgerRead = this.orderDesk.open();
     this.readyUnready();
-    await switchReady;
-    if (this.locked || this.lockEpoch !== lockEpoch) return;
-    this.accumulate?.onReady?.();
+    this.readyAccumulateAfter(ledgerRead, lockEpoch);
+  }
+
+  private readyAccumulateAfter(ledgerRead: Promise<void> | undefined, lockEpoch: number): void {
+    void Promise.resolve(ledgerRead).then(() => {
+      if (!this.locked && this.lockEpoch === lockEpoch) this.accumulate?.onReady?.();
+    });
   }
 
   private replay(port: AppPort): void {
@@ -681,7 +670,7 @@ export class EngineService {
     const appEvent = event as EngineAppEvent;
     if (appEvent.type === "key") {
       this.keyViews.set(appEvent.key, appEvent);
-      if (appEvent.view.type === "blocked" || appEvent.view.type === "disabled" || appEvent.view.type === "unsupported") {
+      if (isSettledKeyView(appEvent.view.type)) {
         this.accumulate?.onKeysChanged?.(this.listing);
       }
     } else if (appEvent.type === "key_account") {
@@ -738,8 +727,6 @@ export class EngineService {
       isKeyOwned: (keyId) => this.owned.has(keyId),
       isKeyOwnershipPending: (keyId) => this.claimFirst && !this.owned.has(keyId) && !this.elsewhere.has(keyId),
       isKeyAccountPending: (keyId) => this.isKeyAccountPending(keyId),
-      isOrderSwitchReady: () => this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined,
-      orderSwitchOn: () => this.orderDesk?.currentSwitch === true,
       query: (target, query) => this.internalQuery(target, query),
       placeOrder: (order) => this.internalOrder(order),
       broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
@@ -762,7 +749,7 @@ export class EngineService {
     if (this.accountViews.get(keyId)?.type === "key_account") return false;
     if (this.elsewhere.has(keyId)) return false;
     const keyView = this.keyViews.get(keyId);
-    if (keyView?.type === "key" && (keyView.view.type === "blocked" || keyView.view.type === "disabled" || keyView.view.type === "unsupported")) return false;
+    if (keyView?.type === "key" && isSettledKeyView(keyView.view.type)) return false;
     return true;
   }
 
@@ -777,7 +764,6 @@ export class EngineService {
           this.internalTargets.delete(internal);
           resolve(outcome);
         },
-        done: () => undefined,
         failed: () => undefined,
       };
       this.internalTargets.add(internal);
@@ -796,7 +782,6 @@ export class EngineService {
           resolve(text === undefined ? { key, outcome } : { key, outcome, text });
         },
         queryResult: () => undefined,
-        done: () => undefined,
         failed: () => {
           this.internalTargets.delete(internal);
           resolve({ key: order.idempotencyKey, outcome: NOT_CONNECTED });

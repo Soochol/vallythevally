@@ -6,6 +6,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { GatewayRefused, targetOf } from "../../gateway/orders";
 import { isBrokerAppOnlyHere } from "../../shell";
+import { brokerTagAmong } from "../system-settings/brokers";
 
 export const REFETCH_COALESCE_MS = 250;
 export const FAILURE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000];
@@ -33,6 +34,7 @@ export interface AccountView {
   readonly alias: string;
   readonly tail: string | null;
   readonly broker: OrdersAccount["broker"];
+  readonly brokerTag: string | null;
   readonly appOnly: boolean;
   readonly balance: TradingBalance | null;
   readonly deposit: number | null;
@@ -50,13 +52,14 @@ const LOADING: PortfolioSnapshot = { phase: "loading", accounts: [] };
 
 const isUnsupported = (error: unknown): boolean => error instanceof GatewayRefused && error.error.code === "unsupported";
 
-const freshView = (account: OrdersAccount, target: BrokerAccountRef, appOnly: boolean): AccountView => ({
+const freshView = (account: OrdersAccount, target: BrokerAccountRef, appOnly: boolean, brokerTag: string | null): AccountView => ({
   ref: account.accountRef!,
   target,
   keyId: account.keyId,
   alias: account.alias,
   tail: account.accountTail,
   broker: account.broker,
+  brokerTag,
   appOnly,
   balance: null,
   deposit: null,
@@ -122,7 +125,9 @@ export class PortfolioAccounts {
       if (target === null || account.accountRef === null) continue;
       const appOnly = isBrokerAppOnlyHere(account.broker) && this.deps.directOn();
       const before = known.get(account.accountRef);
-      accounts.push(before === undefined ? freshView(account, target, appOnly) : before.alias === account.alias && before.appOnly === appOnly ? before : { ...before, alias: account.alias, appOnly });
+      const brokerTag = brokerTagAmong(account.broker, status.accounts);
+      const unchanged = before !== undefined && before.alias === account.alias && before.appOnly === appOnly && before.brokerTag === brokerTag;
+      accounts.push(before === undefined ? freshView(account, target, appOnly, brokerTag) : unchanged ? before : { ...before, alias: account.alias, appOnly, brokerTag });
     }
     this.emit({ phase: "ready", accounts });
     this.rewatch();

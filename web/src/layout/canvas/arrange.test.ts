@@ -247,8 +247,8 @@ describe("가지런히", () => {
 
   test("열은 창 사이 간격까지 넣어 최소 높이를 지킬 수 있을 때만 함께 쓴다", () => {
     const charts = [win("c1", "chart"), win("c2", "chart")];
-    expect(tidyWindows(charts, area(1256, 394)).rects[id("c2")]).toMatchObject({ x: 0, y: 200 });
-    expect(tidyWindows(charts, area(1256, 393)).rects[id("c2")]).toMatchObject({ y: 0 });
+    expect(tidyWindows(charts, area(1256, 382)).rects[id("c2")]).toMatchObject({ x: 0, y: 194 });
+    expect(tidyWindows(charts, area(1256, 381)).rects[id("c2")]).toMatchObject({ y: 0 });
   });
 
   test("높이만 모자라도 최소 크기를 못 지킨 창으로 센다", () => {

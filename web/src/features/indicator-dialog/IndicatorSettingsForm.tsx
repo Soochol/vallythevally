@@ -55,7 +55,7 @@ const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
 const percent = (opacity: number) => Math.round(opacity * 100);
 
 const NUMBER_INPUT =
-  "ui-field w-24 disabled:opacity-50";
+  "ui-field w-24 disabled:text-[var(--text-off)]";
 
 export function useValidator(): Validate | "loading" | "failed" {
   const [validate, setValidate] = useState<Validate | "loading" | "failed">("loading");
@@ -111,7 +111,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
         {KINDS[kind].fields.length === 0 && <p className="ind-form-empty">정할 값이 없는 지표입니다.</p>}
         {kind === "ichimoku" && (
           <Row label="기간 프리셋">
-            <span role="group" aria-label="일목균형표 기간 프리셋" className="flex flex-wrap items-center gap-1.5">
+            <span role="group" aria-label="일목균형표 기간 프리셋" className="flex flex-wrap items-center gap-2">
               {ICHIMOKU_PERIOD_PRESETS.map((preset) => {
                 const active =
                   draft.form.text.conversion === preset.conversion
@@ -216,7 +216,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                 {kind === "ma" && f.key === "period" && <span role="group" aria-label="자주 쓰는 기간" className="flex items-center gap-1">
                   {PERIOD_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={text === preset} className="ind-form-preset-sm" onClick={() => setText(f.key, preset)}>{preset}</button>)}
                 </span>}
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1">
                   <input
                     id={inputId}
                     data-field={f.key}
@@ -274,7 +274,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
           const minimal = ichi.showCloud && !ichi.showConversion && !ichi.showBase && ichi.showSpanA && ichi.showSpanB && !ichi.showLagging;
           return <>
           <Row label="보기 프리셋">
-            <span role="group" aria-label="일목균형표 보기 모드" className="flex flex-wrap items-center gap-1.5">
+            <span role="group" aria-label="일목균형표 보기 모드" className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 aria-pressed={allShown}
@@ -310,7 +310,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             </span>
           </Row>
           <Row label="표시 요소">
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               {ICHIMOKU_TOGGLES.map(([key, label]) => {
                 const checked = ichi[key];
                 return (

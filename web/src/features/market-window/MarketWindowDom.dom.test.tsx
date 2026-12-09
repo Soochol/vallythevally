@@ -258,7 +258,7 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
-  expect(screen.getByTestId("order-colhead")).toBeTruthy();
+  expect(screen.getByTestId("order-colhead").classList.contains("ui-colhead")).toBe(true);
   await waitFor(() => expect(screen.getByTestId("order-explorer").hasAttribute("disabled")).toBe(false));
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
 
@@ -280,6 +280,7 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   const viTop = await waitFor(() => screen.getByTestId("order-vi-top"));
   expect(viTop.tagName).toBe("DIV");
   expect(viTop.classList.contains("od-colhead")).toBe(true);
+  expect(viTop.classList.contains("ui-colhead")).toBe(true);
   expect(viTop.classList.contains("od-xhead")).toBe(true);
   expect(screen.queryByTestId("order-colhead")).toBeNull();
   expect(viTop.querySelector("button button")).toBeNull();

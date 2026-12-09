@@ -95,7 +95,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
                       aria-controls={showContent ? `${ids}-panel` : undefined}
                       tabIndex={m.id === current.id ? 0 : -1}
                       onClick={() => dispatch({ type: "choose", menu: m.id })}
-                      className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--sel-edge)] phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
+                      className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text"
                     >
                       <span aria-hidden="true" className="flex-none">{MENU_ICON[m.id]}</span>
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>

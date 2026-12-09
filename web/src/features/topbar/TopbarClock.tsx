@@ -15,14 +15,26 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
   const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(origin) / 1000));
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
     const syncAndSchedule = () => {
       const nowMs = serverNow(origin);
       setNowSec(Math.floor(nowMs / 1000));
       timer = setTimeout(syncAndSchedule, nextSecondDelayMs(nowMs));
     };
-    syncAndSchedule();
-    return () => clearTimeout(timer);
+    const followVisibility = () => {
+      stop();
+      if (document.visibilityState !== "hidden") syncAndSchedule();
+    };
+    followVisibility();
+    document.addEventListener("visibilitychange", followVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", followVisibility);
+      stop();
+    };
   }, [origin]);
 
   const { closedToday, session, sessionLabel } = useMarketDayState(nowSec);

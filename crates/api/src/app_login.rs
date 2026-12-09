@@ -16,6 +16,7 @@ use contract::ticket::AccountId;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use subtle::ConstantTimeEq;
 use url::Url;
 
 const HANDOFF_CODE_SECONDS: i64 = 60;
@@ -124,7 +125,7 @@ impl AppLogin {
         let mut tables = self.tables();
         tables.pending.retain(|_, row| row.expires_at > now);
         let row = tables.pending.get(idp_state)?;
-        if row.provider != provider || !ct_eq(&row.browser_hash, &sha256(browser_secret)) || row.expires_at <= now {
+        if row.provider != provider || !bool::from(row.browser_hash.ct_eq(&sha256(browser_secret))) || row.expires_at <= now {
             return None;
         }
         let row = tables.pending.remove(idp_state)?;
@@ -191,17 +192,6 @@ fn is_base64url(value: &str) -> bool {
 
 fn is_valid_verifier(value: &str) -> bool {
     (VERIFIER_MIN_LEN..=VERIFIER_MAX_LEN).contains(&value.len()) && is_unreserved(value)
-}
-
-fn ct_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&a, &b) in left.iter().zip(right.iter()) {
-        diff |= a ^ b;
-    }
-    diff == 0
 }
 
 fn loopback_done_url(port: LoopbackPort, pairs: &[(&str, &str)]) -> String {
@@ -385,7 +375,7 @@ async fn finish(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let Some(record) = state.app_login.take_code(&request.code, now) else {
         return Ok(invalid_grant(html_error));
     };
-    if !is_valid_verifier(&request.verifier) || !ct_eq(s256_challenge(&request.verifier).as_bytes(), record.challenge.as_str().as_bytes()) {
+    if !is_valid_verifier(&request.verifier) || !bool::from(s256_challenge(&request.verifier).as_bytes().ct_eq(record.challenge.as_str().as_bytes())) {
         return Ok(invalid_grant(html_error));
     }
     let session = random_string(32);

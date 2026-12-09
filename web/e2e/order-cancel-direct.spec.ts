@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { type Scenario, expect, pollSaved, test } from "./harness";
-import { ACCOUNT, type Api, BASE, chipAt, CODE, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, writesTo } from "./order-window";
+import { ACCOUNT, type Api, BASE, cellAt, chipAt, CODE, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, writesTo } from "./order-window";
 
 const OUTSIDE = { x: 5, y: 5 };
 const LOWER = BASE - 100;
@@ -50,14 +50,14 @@ test("빈 곳 우클릭의 전체 모두 취소는 한 번 눌러 가격과 방�
   await expect(menu).toBeVisible();
   const menuStyle = await menu.evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--raised)";
+    probe.style.backgroundColor = "var(--overlay)";
     document.body.append(probe);
-    const raised = getComputedStyle(probe).backgroundColor;
+    const overlay = getComputedStyle(probe).backgroundColor;
     probe.remove();
     const computed = getComputedStyle(el);
-    return { backgroundColor: computed.backgroundColor, raised, backdropFilter: computed.backdropFilter };
+    return { backgroundColor: computed.backgroundColor, overlay, backdropFilter: computed.backdropFilter };
   });
-  expect(menuStyle.backgroundColor).toBe(menuStyle.raised);
+  expect(menuStyle.backgroundColor).toBe(menuStyle.overlay);
   expect(menuStyle.backdropFilter).toBe("none");
   await menu.getByRole("menuitem", { name: "전체 모두 취소" }).click();
   await pollSaved(() => batchesOf(api)).toEqual([`buy:${LOWER}`, `buy:${BASE}`, `sell:${UPPER}`]);
@@ -139,3 +139,44 @@ test("칩을 끄는 동안 창이 초점을 잃으면 끌기가 중단되고 이
   expect(api.writes).toHaveLength(0);
   await expect(chipAt(page, "buy", BASE)).toHaveText("12");
 });
+
+async function cancelAllWhileSending(page: Page, scenario: Scenario) {
+  const api = await open(page, scenario, []);
+  const place = scenario.hold((url, request) => url.pathname === "/api/trading/commands/place" && request.method() === "POST");
+  await cellAt(page, "buy", BASE).dblclick();
+  await place.received;
+  await expect(chipAt(page, "buy", BASE)).toHaveAttribute("data-pending", "sending");
+  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "전체 모두 취소" }).click();
+  await expect(status(page)).toContainText("취소 중 0/1");
+  expect(api.writes).toEqual([]);
+  return { api, place };
+}
+
+test("보내는 중의 전체 모두 취소는 거절되지 않고 접수되면 그 주문번호를 이어서 취소한다", async ({ page, scenario }) => {
+  const { api, place } = await cancelAllWhileSending(page, scenario);
+  place.reply({ body: commandOf("buy", { orderNo: "0000099" }) });
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
+  expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000099", commandId: expect.stringMatching(/^batch-/) });
+  await expect(status(page)).toContainText("취소 접수 · 1건");
+  await expect(chipAt(page, "buy", BASE)).toHaveCount(0);
+  expect(writesTo(api, "cancel-batch")).toEqual([]);
+});
+
+test("보내는 중이던 주문의 결과를 모르면 취소하지 않고 건수를 알린다", async ({ page, scenario }) => {
+  const { api, place } = await cancelAllWhileSending(page, scenario);
+  place.reply({ body: commandOf("buy", { state: "unknown", orderNo: null }) });
+  await expect(status(page)).toContainText("결과를 모르는 주문 1건은 취소하지 못했습니다");
+  expect(api.writes).toEqual([]);
+});
+
+test("이어서 취소하기 전에 체결된 주문은 정보로 알린다", async ({ page, scenario }) => {
+  const { place } = await cancelAllWhileSending(page, scenario);
+  const cancel = scenario.hold((url, request) => url.pathname === "/api/trading/commands/cancel" && request.method() === "POST");
+  place.reply({ body: commandOf("buy", { orderNo: "0000099" }) });
+  await cancel.received;
+  cancel.reply({ body: commandOf("cancel", { state: "rejected", reason: "order_not_found", orderNo: null, targetOrderNo: "0000099" }) });
+  await expect(status(page)).toContainText("이미 체결됨 · 1건");
+  await expect(status(page)).toHaveAttribute("data-tone", "info");
+});
+

@@ -9,7 +9,7 @@ async function openAtPausedClock(page: Page, path: string, now: number): Promise
   await page.goto(path);
 }
 
-test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱신된다", async ({ page, scenario }) => {
+test("차트 Topbar에 초까지 KST 시계와 장 상태가 표시되고 초가 바뀌면 갱신된다", async ({ page, scenario }) => {
   await openAtPausedClock(page, "/", scenario.now);
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
@@ -18,8 +18,10 @@ test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱�
   await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
   await expect(clock).toHaveAttribute("data-session", "regular");
 
-  await page.clock.runFor(1000);
+  await page.clock.runFor(1_000);
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:01");
+  await page.clock.runFor(59_000);
+  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:01:00");
 
   const searchBox = await bar.locator(".shell-search").boundingBox();
   const timeBox = await clock.locator(".topbar-clock-time").boundingBox();

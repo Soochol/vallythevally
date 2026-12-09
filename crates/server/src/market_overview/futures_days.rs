@@ -262,7 +262,10 @@ mod tests {
         assert!(read_records(&ledger_path(tmp.path())).unwrap().is_none());
 
         book.record(at(15, 45), futures_sample(at(15, 45)), book.ticket()).await;
-        confirm_futures_day(&book, tmp.path(), at(15, 47), at(15, 47));
+        confirm_futures_day(&book, tmp.path(), at(16, 9), at(16, 9));
+        assert!(!book.futures_day_confirmed(observed, IndexFutures::Kospi200));
+
+        confirm_futures_day(&book, tmp.path(), at(16, 10), at(16, 10));
         assert!(book.futures_day_confirmed(observed, IndexFutures::Kospi200));
         let (rows, _) = read_records(&ledger_path(tmp.path())).unwrap().unwrap();
         assert_eq!((rows.len(), rows[0].closed_at), (1, at(15, 45).unix()));

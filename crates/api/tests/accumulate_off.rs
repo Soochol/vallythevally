@@ -204,10 +204,22 @@ async fn an_account_with_a_legacy_cell_deletes_lease_and_account_without_gateway
     let view: contract::session::SessionView = browser.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
     assert!(harness.store.assigned_cell(view.account).await.unwrap().is_some());
 
-    let gateway_off_base = harness.second_instance_with(|config| config.gateway_tickets = api::config::GatewayTickets::Off).await;
-    let mut off_browser = browser.on(gateway_off_base);
-    assert_eq!(off_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
-    assert_eq!(off_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let leftover = [
+        ("TIKK_API_SHARED_DIR", "/srv/shared"),
+        ("TIKK_API_INTERNAL_TOKEN", "internal-token-internal-token-0123456789"),
+        ("TIKK_API_GATEWAY_INTERNAL_URL", "http://127.0.0.1:1"),
+    ];
+    let switched_on = settings_with(&[&leftover[..], &[("TIKK_API_GATEWAY", "on")]].concat()).unwrap();
+    let on_base = harness.second_instance_through(api::accumulate::gateway_from_settings(&switched_on).unwrap(), |config| config.gateway_tickets = switched_on.config.gateway_tickets).await;
+    let mut on_browser = browser.on(on_base);
+    assert_eq!(on_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 503);
+    assert_eq!(on_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 503);
+
+    let unset = settings_with(&leftover).unwrap();
+    let unset_base = harness.second_instance_through(api::accumulate::gateway_from_settings(&unset).unwrap(), |config| config.gateway_tickets = unset.config.gateway_tickets).await;
+    let mut unset_browser = browser.on(unset_base);
+    assert_eq!(unset_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
+    assert_eq!(unset_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
 }
 
 #[tokio::test]
@@ -217,7 +229,7 @@ async fn with_scheduled_runs_on_the_scheduler_still_runs_a_leased_rule() {
     let device = Device::new();
     let _browser = leased_with_a_gateway_actor(&harness, &device).await;
     harness.clock.advance_ms(MONDAY_TEN_MS);
-    let scheduler = AccumulateScheduler { store: harness.store.clone(), market: Arc::new(Market), gateway: gateway.clone(), clock: harness.clock.clone(), cells: harness.config.cells };
+    let scheduler = AccumulateScheduler::new(harness.store.clone(), Arc::new(Market), gateway.clone(), harness.clock.clone(), harness.config.cells);
     let task = api::accumulate::spawn(Arc::new(scheduler));
     tokio::time::timeout(Duration::from_secs(5), async {
         while gateway.seen.lock().unwrap().is_empty() {

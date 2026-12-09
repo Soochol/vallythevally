@@ -15,7 +15,7 @@
 
 .pf-holdings {
   flex: 1;
-  border-top: var(--size-1) solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
 .pf-list {
@@ -29,11 +29,11 @@
 .pf-holding-row {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(var(--size-120), 1.6fr) repeat(3, minmax(var(--size-72), 1fr)) minmax(var(--size-120), 1.2fr);
+  grid-template-columns: minmax(120px, 1.6fr) repeat(3, minmax(72px, 1fr)) minmax(120px, 1.2fr);
   align-items: center;
-  gap: var(--size-6);
-  padding: var(--size-4) var(--s3);
-  min-height: var(--size-32);
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  min-height: 32px;
 }
 
 .pf-head {
@@ -41,11 +41,11 @@
   top: 0;
   background: var(--surface);
   color: var(--text-2);
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .pf-account {
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .pf-account[data-dim] .pf-figure {
@@ -53,10 +53,10 @@
 }
 
 .pf-holding-row {
-  grid-template-columns: minmax(var(--size-120), 1.6fr) repeat(5, minmax(var(--size-60), 1fr)) minmax(var(--size-60), 0.8fr);
+  grid-template-columns: minmax(120px, 1.6fr) repeat(5, minmax(60px, 1fr)) minmax(60px, 0.8fr);
   width: 100%;
   border: 0;
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -111,7 +111,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--size-6);
+  gap: var(--s2);
   min-width: 0;
 }
 
@@ -128,16 +128,16 @@
 
 .pf-pick {
   margin: 0;
-  padding: var(--size-4) var(--s3);
+  padding: var(--s1) var(--s2);
   list-style: none;
   background: var(--surface);
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .pf-pick-item {
   width: 100%;
-  min-height: var(--size-24);
-  border: var(--size-1) solid var(--line);
+  min-height: 24px;
+  border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--raised);
   color: var(--text);
@@ -147,6 +147,6 @@
 }
 
 .pf-pick-locked {
-  min-height: var(--size-24);
+  min-height: 24px;
   color: var(--text-3);
 }

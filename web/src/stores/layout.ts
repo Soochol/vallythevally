@@ -16,7 +16,8 @@ import {
   applyPeriodSettings,
   type ChartSettings,
   type ChartStyle,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  defaultChartSettings,
+  defaultPeriodSettings,
   type ExtremeBasis,
   extractPeriodSettings,
   type IndicatorAxis,
@@ -68,7 +69,6 @@ import {
 import {
   ARRANGEMENT_STEPS,
   blankWindow,
-  cloneOtherSlots,
   DEFAULT_LAYOUT,
   freeChartId,
   freeWindowId,
@@ -432,23 +432,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (dock && targetGroup && !findGroup(dock.root, targetGroup)) return null;
       const source = chartWindow(layout, from);
       const templates = useUiStore.getState().prefs.chartPeriodTemplates;
-      const sourceProfile = periodProfileOf(source.period);
-      const templateForSource = templates[sourceProfile];
-      const nextChartSettings = templateForSource
-        ? applyPeriodSettings(source.chartSettings, templateForSource)
-        : source.chartSettings;
-      const nextSettingsByPeriod = cloneOtherSlots(source.settingsByPeriod, sourceProfile, templates);
-      const { settingsByPeriod: _sourceByPeriod, ...sourceBase } = source;
       const link = resolveNewWindowLink(layout, "chart", lastUsedLink, groupSymbols, options?.activeWindow ?? source.id, options?.link);
       const targetGroupSymbol = link === null ? null : groupSymbolForLink(layout, link, groupSymbols);
       const id = freeChartId(layout.windows);
-      const baseAdded: ChartWindowState = {
-        ...sourceBase,
-        id,
-        link,
-        chartSettings: nextChartSettings,
-        ...(nextSettingsByPeriod ? { settingsByPeriod: nextSettingsByPeriod } : {}),
-      };
+      const baseAdded: ChartWindowState = { id, link, kind: "chart", symbol: source.symbol, period: source.period, chartSettings: defaultChartSettings(source.period, templates) };
       const added = targetGroupSymbol !== null ? chartWithSymbol(baseAdded, targetGroupSymbol) : baseAdded;
       const windows = [...layout.windows, added];
       if (useCanvas) {
@@ -727,7 +714,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           return next === current ? c : { ...c, chartSettings: applyPeriodSettings(c.chartSettings, next) };
         }
         const templates = useUiStore.getState().prefs.chartPeriodTemplates;
-        const current = c.settingsByPeriod?.[profile] ?? templates[profile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+        const current = c.settingsByPeriod?.[profile] ?? defaultPeriodSettings(profile, templates);
         const next = update(current);
         if (next === current) return c;
         return withSettingsByPeriod(c, { ...c.settingsByPeriod, [profile]: next });
@@ -739,7 +726,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!source) return null;
       const profile = periodProfileOf(source.period);
       const applied = extractPeriodSettings(source.chartSettings);
-      const currentTemplate = useUiStore.getState().prefs.chartPeriodTemplates[profile];
+      const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+      const currentTemplate = templates[profile];
       const previousTemplate = currentTemplate ? structuredClone(currentTemplate) : undefined;
       const cells = new Map<WindowId, PeriodChartSettings | undefined>();
       for (const chart of charts) {
@@ -748,10 +736,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           : chart.settingsByPeriod?.[profile];
         cells.set(chart.id, previous ? structuredClone(previous) : undefined);
       }
-      const baseTemplate = currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
-      const nextTemplate = mergePeriodSettings(baseTemplate, applied, scope);
+      const nextTemplate = mergePeriodSettings(defaultPeriodSettings(profile, templates), applied, scope);
       useUiStore.getState().setChartPeriodTemplate(profile, nextTemplate);
-      patchWindows((w) => applyPeriodSettingsToWindow(w, profile, applied, currentTemplate, scope));
+      patchWindows((w) => applyPeriodSettingsToWindow(w, profile, applied, templates, scope));
       return {
         profile,
         scope,

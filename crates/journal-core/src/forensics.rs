@@ -251,6 +251,7 @@ pub enum InstrumentKind {
     Etn,
     Reit,
     Infrastructure,
+    #[serde(alias = "mutualFund")]
     MutualFund,
     Index,
 }
@@ -459,17 +460,6 @@ pub fn analyze_execution<T: TickLike, P: ProgramRowLike, M: MicroEventLike>(
     intended_price: Option<u64>,
     data: Option<&SymbolSeriesRef<'_, T, P, M>>,
 ) -> ExecutionForensic {
-    analyze_execution_with_slippage(fill, date, kind, intended_price, data, tick::slippage_ticks)
-}
-
-pub fn analyze_execution_with_slippage<T: TickLike, P: ProgramRowLike, M: MicroEventLike>(
-    fill: &FillRef<'_>,
-    date: KstDate,
-    kind: SymbolKind,
-    intended_price: Option<u64>,
-    data: Option<&SymbolSeriesRef<'_, T, P, M>>,
-    slippage_fn: impl Fn(FillSide, u64, u64, SymbolKind) -> i64,
-) -> ExecutionForensic {
     let parsed_tod = parse_fill_time(fill.time);
     let day_start = day_start_unix(date);
     let fill_at = match parsed_tod {
@@ -500,7 +490,7 @@ pub fn analyze_execution_with_slippage<T: TickLike, P: ProgramRowLike, M: MicroE
 
     let ref_price = intended_price.or_else(|| nearest_reference_price(collected.ticks, fill_secs, post_end_secs));
     let slippage_ticks = match ref_price {
-        Some(reference) if reference > 0 && fill.price > 0 => Some(slippage_fn(fill.side, reference, fill.price, kind)),
+        Some(reference) if reference > 0 && fill.price > 0 => Some(tick::slippage_ticks(fill.side, reference, fill.price, kind)),
         _ => None,
     };
 

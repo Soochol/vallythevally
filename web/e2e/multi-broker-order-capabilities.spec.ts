@@ -46,13 +46,16 @@ test("모든 경로를 지원하는 계좌는 경로 칸이 그대로이고 안�
   await expect(page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" }).getByRole("button")).toHaveText(["SOR", "KRX", "NXT"]);
 });
 
-test("정정을 지원하지 않는 계좌에서 주문을 다른 가격으로 끌면 보내지 않고 취소 뒤 새 주문을 안내한다", async ({ page, scenario, gateway, legacyTrading }) => {
+test("정정을 지원하지 않는 계좌에서 주문을 다른 가격으로 끌면 놓을 수 없다고 알리고 놓아도 보내지 않는다", async ({ page, scenario, gateway, legacyTrading }) => {
   gateway.capabilities = { ...BROKERS.kiwoom.trading, amend: "none" };
   gateway.open = [{ orderNo: "0000777", symbol: CODE, side: "buy", price: { kind: "limit", price: BASE - 100 }, quantity: 5, remainingQuantity: 5, placedAtMs: Date.now() }];
   await openOrderWindow(page, scenario);
   await expect(chipAt(page, "buy", BASE - 100)).toBeVisible();
-  await dragChip(page, chipAt(page, "buy", BASE - 100), await center(cellAt(page, "buy", BASE - 200)));
-  await expect(status(page)).toContainText("이 계좌는 정정을 지원하지 않습니다. 주문을 취소한 뒤 새로 내세요");
+  await dragChip(page, chipAt(page, "buy", BASE - 100), await center(cellAt(page, "buy", BASE - 200)), false);
+  await expect(page.getByTestId("order-ghost")).toContainText("이 계좌는 정정할 수 없습니다");
+  await page.mouse.up();
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
+  await expect(page.getByText("이 계좌는 정정을 지원하지 않습니다")).toHaveCount(0);
   expect(gateway.calls("order")).toHaveLength(0);
   expect(legacyTrading).toHaveLength(0);
 });

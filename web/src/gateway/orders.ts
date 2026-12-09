@@ -1,13 +1,13 @@
 import { useOutageStore } from "../features/status/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
 import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
-import { isBrokerAccount } from "../vault/brokerKeys";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { isBrokerAccount, userAccountTail } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -20,7 +20,6 @@ import type { OrderCommand as GatewayCommand } from "../api/generated/contract/O
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
-import type { OrderCancelBatchInput } from "../api/generated/OrderCancelBatchInput";
 import type { OrderCancelInput } from "../api/generated/OrderCancelInput";
 import type { OrderCommand } from "../api/generated/OrderCommand";
 import type { OrderCommands } from "../api/generated/OrderCommands";
@@ -30,7 +29,6 @@ import type { OrderReconciliation } from "../api/generated/OrderReconciliation";
 import type { OrderRejectReason } from "../api/generated/OrderRejectReason";
 import type { OrdersAccountCheck } from "../api/generated/OrdersAccountCheck";
 import type { OrdersStatus } from "../api/generated/OrdersStatus";
-import type { OrdersSwitchInput } from "../api/generated/OrdersSwitchInput";
 import type { TradingAccountNumber } from "../api/generated/TradingAccountNumber";
 import type { TradingBalance } from "../api/generated/TradingBalance";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
@@ -41,14 +39,74 @@ import type { TradingOrderable } from "../api/generated/TradingOrderable";
 import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
+import type { BrokerExecutionHistory, BrokerPast } from "../api/trading";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
+import { GatewayNotSent } from "./notSent";
 import type { OrderFence } from "../features/order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
-import { signOrder, signResolution, signSwitch } from "./signing";
+import { signOrder, signResolution } from "./signing";
 
 export interface GatewayCaller {
   call(call: GatewayCall): Promise<GatewayOutcome>;
+  withdraw?(idempotencyKey: string): void;
+}
+
+export interface PlaceHandOver {
+  withdrawn(): boolean;
+  handedOver(withdraw: () => void): void;
+}
+
+export interface AcceptedCancelInput {
+  readonly account?: string;
+  readonly batchId: string;
+  readonly code: string;
+  readonly orderNo: string;
+  readonly quantity: number;
+}
+
+export const CANCELS_IN_FLIGHT = 20;
+
+export interface CancelPricesInput {
+  readonly account?: string;
+  readonly batchId: string;
+  readonly code: string;
+  readonly prices: readonly { readonly side: OrderSide; readonly price: number }[];
+}
+
+export interface CancelBatchWatch {
+  claim(orderNo: string): boolean;
+  progress(command: OrderCommand | null, done: number, total: number): void;
+}
+
+export interface CancelBatchResult extends OrderCommands {
+  readonly alreadyDone: readonly string[];
+}
+
+const DONE_ELSEWHERE_REASONS: ReadonlySet<OrderRejectReason | null> = new Set(["kiwoom_rejected", "order_not_found"]);
+
+export async function goneAmong(commands: readonly OrderCommand[], listedOrderNos: () => Promise<ReadonlySet<string>>): Promise<readonly string[]> {
+  const refused = commands.flatMap((command) => (command.state === "rejected" && DONE_ELSEWHERE_REASONS.has(command.reason) && command.targetOrderNo !== null ? [command.targetOrderNo] : []));
+  if (refused.length === 0) return [];
+  try {
+    const listed = await listedOrderNos();
+    return refused.filter((orderNo) => !listed.has(orderNo));
+  } catch {
+    return [];
+  }
+}
+
+async function settleAtMost<T, R>(items: readonly T[], width: number, run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const index = next++;
+      [results[index]] = await Promise.allSettled([run(items[index]!)]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return results;
 }
 
 export interface CommandStore {
@@ -132,11 +190,10 @@ export interface GatewayOrderDeps {
 }
 
 export const NOT_PLACED_TEXT = "주문되지 않음";
+const REFUSED_TEXT = "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요";
 
 const MAX_COMMANDS = 200;
-const MAX_FILL_RANGE_DAYS = 31;
-const DAY_MS = 86_400_000;
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
 
@@ -148,11 +205,9 @@ export function targetOf(ref: string): BrokerAccountRef | null {
   return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 
-const tailOf = (account: string): string => account.replace(/-/g, "").slice(-2);
-
 export class GatewayRefused extends ApiRequestError {
   constructor(readonly error: GatewayError) {
-    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : `주문 서버 거절: ${error.code}`, {
+    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : REFUSED_TEXT, {
       reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
       retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
       manualActionRequired: error.manualActionRequired,
@@ -201,7 +256,7 @@ function kstClock(atMs: number): string {
 
 const kstDay = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10);
 
-const addDays = (day: string, count: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
+const isoOfCompactDay = (day: string): string => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 
 function profitRateCenti(holding: Holding): number | null {
   const cost = holding.averagePrice * holding.quantity;
@@ -219,6 +274,7 @@ const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand =>
 
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
+  private readonly mayHaveLeft = new Set<string>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
   private readonly fallbackMargins = memoryMargins();
@@ -275,28 +331,17 @@ export class GatewayOrders {
     }
     if (reply.type !== "accounts") throw new ApiRequestError("internal", "주문 서버 답이 계좌 목록이 아니다");
     this.accounts = reply.items;
-    const state = reply.orderSwitch ? "on" : "off";
-    const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: tailOf(item.target.brokerAccount) }) as const);
+    const state = reply.items.length > 0 ? "on" : "off";
+    const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: userAccountTail(item.target.brokerAccount) }) as const);
     const first = accounts[0];
     return { state, accountRef: first?.accountRef ?? null, accountTail: first?.accountTail ?? null, message: first ? "" : NOT_CONNECTED_TEXT, accounts };
-  }
-
-  async switchOrders(input: OrdersSwitchInput): Promise<OrdersStatus> {
-    if (input.enabled && input.confirmAccountTail === null) throw new ApiRequestError("bad_request", "주문을 켜려면 계좌번호 끝자리를 확인해야 합니다");
-    if (input.enabled && input.confirmAccountTail !== null) {
-      if (this.accounts.length === 0) await this.status();
-      const chosen = input.keyId ? this.accounts.find((item) => accountRefOf(item.target) === input.keyId) : this.accounts[0];
-      if (!chosen || tailOf(chosen.target.brokerAccount) !== input.confirmAccountTail) throw new ApiRequestError("conflict", "계좌번호 끝자리가 맞지 않습니다", { reason: "account_changed" });
-    }
-    await this.askOrNetwork({ type: "order_switch", switch: await signSwitch(this.deps.signer, input.enabled, this.deps.now()) });
-    return this.status();
   }
 
   async checkAccount(keyId: string): Promise<OrdersAccountCheck> {
     await this.status();
     const found = this.accounts.find((item) => accountRefOf(item.target) === keyId);
     if (!found) throw new ApiRequestError("not_found", "주문 서버에서 이 계좌를 찾지 못했습니다");
-    return { broker: found.target.broker, accountTail: tailOf(found.target.brokerAccount) };
+    return { broker: found.target.broker, accountTail: userAccountTail(found.target.brokerAccount) };
   }
 
   async accountNumber(account: string | null): Promise<TradingAccountNumber> {
@@ -361,29 +406,27 @@ export class GatewayOrders {
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
   }
 
-  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> {
+  async executionHistory(account: string | null, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> {
     const target = await this.target(account);
     const today = kstDay(this.deps.now());
-    const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
-    const compact = (day: string) => day.replaceAll("-", "");
     const last = to < today ? to : today;
-    const fills: FillDay[] = [];
-    for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
-      const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
-      const end = chunkEnd < last ? chunkEnd : last;
-      const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(start), to: compact(end) });
-      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
-      fills.push(...reply.days);
-    }
+    const { fills, past } = from <= last ? await this.fillsBetween(target, from, last) : { fills: [], past: { kind: "full" } as const };
     const days = await Promise.all(
       fills.map(async (day) => ({
-        day: `${day.day.slice(0, 4)}-${day.day.slice(4, 6)}-${day.day.slice(6, 8)}`,
+        day: isoOfCompactDay(day.day),
         executions: await Promise.all(
           day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
         ),
       })),
     );
-    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 };
+    return { history: { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 }, past };
+  }
+
+  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<{ readonly fills: readonly FillDay[]; readonly past: BrokerPast }> {
+    const compact = (day: string) => day.replaceAll("-", "");
+    const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
+    if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
+    return { fills: reply.days, past: reply.unserved === undefined ? { kind: "full" } : { kind: reply.unserved.type, day: isoOfCompactDay(reply.unserved.day) } };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {
@@ -519,21 +562,32 @@ export class GatewayOrders {
     return command;
   }
 
-  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">): Promise<OrderCommand> {
+  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<OrderCommand> {
     const at = Math.floor(this.deps.now() / 1000);
     const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand => {
       if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.ask(commandId);
       return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     };
+    const resend = this.signed.has(commandId);
+    if (!resend && handOver?.withdrawn()) return this.rejectNow(commandId, target, base, "not_sent");
     const first = this.signed.get(commandId) ?? command;
     this.signed.set(commandId, first);
     let outcome;
     try {
       const cashOnly = this.margins().load(accountRefOf(target)) === "cash_only";
-      outcome = await this.deps.gateway.call({ type: "order", order: await signOrder(this.deps.signer, first, commandId, this.deps.now()), cashOnly });
+      const order = await signOrder(this.deps.signer, first, commandId, this.deps.now());
+      if (!resend && handOver?.withdrawn()) {
+        this.signed.delete(commandId);
+        return this.rejectNow(commandId, target, base, "not_sent");
+      }
+      const answering = this.deps.gateway.call({ type: "order", order, cashOnly });
+      handOver?.handedOver(() => this.deps.gateway.withdraw?.(commandId));
+      outcome = await answering;
     } catch (error) {
       if (error instanceof GatewayUnanswered) {
-        if (error.sent) record("unknown", null, null);
+        if (!error.sent && !this.mayHaveLeft.has(commandId)) throw new GatewayNotSent(error.message);
+        this.mayHaveLeft.add(commandId);
+        record("unknown", null, null);
         throw new ApiRequestError("network", error.message);
       }
       throw error;
@@ -552,7 +606,7 @@ export class GatewayOrders {
     return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state: "rejected", reason, orderNo: null, reconciled: false, createdAt: at, updatedAt: at });
   }
 
-  async place(input: OrderPlaceInput): Promise<OrderCommand> {
+  async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<OrderCommand> {
     const target = await this.target(input.account);
     const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
@@ -561,7 +615,7 @@ export class GatewayOrders {
     if (!priceKindSupported(capabilities, kind) || !routeSupported(capabilities, input.venue ?? "krx")) return this.rejectNow(input.commandId, target, base, "invalid_order");
     if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price: OrderPrice = kind === "limit" ? { kind: "limit", price: input.price! } : { kind };
-    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base);
+    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base, handOver);
   }
 
   private async openOrder(target: BrokerAccountRef, orderNo: string): Promise<OpenOrder | null> {
@@ -582,19 +636,45 @@ export class GatewayOrders {
   async cancel(input: OrderCancelInput): Promise<OrderCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
-    const base = { kind: "cancel", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: null, targetOrderNo: input.orderNo } as const;
-    if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
-    return this.send(input.commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
+    if (!order) return this.rejectNow(input.commandId, target, { kind: "cancel", code: null, venue: null, quantity: null, price: null, targetOrderNo: input.orderNo }, "order_not_found");
+    return this.cancelListed(input.commandId, target, order);
   }
 
-  async cancelBatch(input: OrderCancelBatchInput): Promise<OrderCommands> {
+  async cancelAccepted(input: AcceptedCancelInput): Promise<CancelBatchResult> {
     const target = await this.target(input.account);
-    const matching = (await this.fetchOpen(target)).filter((order) => order.symbol === input.code && order.side === input.side && limitPrice(order.price) === input.price);
-    const commands: OrderCommand[] = [];
-    for (const order of matching) {
-      commands.push(await this.cancel({ account: accountRefOf(target), commandId: await batchCommandId(input.batchId, order.orderNo), orderNo: order.orderNo }));
-    }
-    return { accountRef: accountRefOf(target), blocked: this.blocked(accountRefOf(target), null), commands };
+    const command = await this.cancelListed(await batchCommandId(input.batchId, input.orderNo), target, { symbol: input.code, orderNo: input.orderNo, remainingQuantity: input.quantity });
+    const ref = accountRefOf(target);
+    return { accountRef: ref, blocked: this.blocked(ref, null), commands: [command], alreadyDone: await this.goneAmongRejected(target, [command]) };
+  }
+
+  private cancelListed(commandId: string, target: BrokerAccountRef, order: Pick<OpenOrder, "symbol" | "orderNo" | "remainingQuantity">): Promise<OrderCommand> {
+    const base = { kind: "cancel", code: order.symbol, venue: null, quantity: order.remainingQuantity, price: null, targetOrderNo: order.orderNo } as const;
+    return this.send(commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
+  }
+
+  async cancelBatch(input: CancelPricesInput, watch?: CancelBatchWatch): Promise<CancelBatchResult> {
+    const target = await this.target(input.account);
+    const matching = (await this.fetchOpen(target)).filter(
+      (order) => order.symbol === input.code && input.prices.some((at) => at.side === order.side && at.price === limitPrice(order.price)) && (watch?.claim(order.orderNo) ?? true),
+    );
+    watch?.progress(null, 0, matching.length);
+    let done = 0;
+    const settled = await settleAtMost(matching, CANCELS_IN_FLIGHT, async (order) => {
+      const command = await this.cancelListed(await batchCommandId(input.batchId, order.orderNo), target, order);
+      done += 1;
+      watch?.progress(command, done, matching.length);
+      return command;
+    });
+    const commands = settled.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+    const ref = accountRefOf(target);
+    return { accountRef: ref, blocked: this.blocked(ref, null), commands, alreadyDone: await this.goneAmongRejected(target, commands) };
+  }
+
+  private goneAmongRejected(target: BrokerAccountRef, commands: readonly OrderCommand[]): Promise<readonly string[]> {
+    return goneAmong(commands, async () => new Set((await this.fetchOpen(target)).map((order) => order.orderNo)));
   }
 
   async reconcile(account: string | null): Promise<OrderReconciliation> {

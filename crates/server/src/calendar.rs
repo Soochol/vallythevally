@@ -289,6 +289,37 @@ pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarSnapshot {
+    pub market_closed_today: bool,
+    pub closed_days: Option<Vec<String>>,
+    pub open_overrides: Option<Vec<String>>,
+}
+
+impl CalendarSnapshot {
+    pub fn weekdays_only(date: KstDate) -> Self {
+        Self { market_closed_today: !is_weekday(date), closed_days: None, open_overrides: None }
+    }
+
+    pub async fn load_async(paths: CollectorPaths, date: KstDate) -> Self {
+        if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+            return Self::weekdays_only(date);
+        }
+        let year = date.year();
+        tokio::task::spawn_blocking(move || {
+            let calendar = TradingDayCalendar::load(&paths, [year - 1, year, year + 1]);
+            let (closed_days, open_overrides) = calendar.snapshot_days();
+            Self {
+                market_closed_today: !calendar.is_trading_day(date),
+                closed_days: (!closed_days.is_empty()).then_some(closed_days),
+                open_overrides: (!open_overrides.is_empty()).then_some(open_overrides),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Self::weekdays_only(date))
+    }
+}
+
 pub async fn is_trading_day_async(paths: CollectorPaths, date: KstDate) -> bool {
     if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
         return is_weekday(date);
