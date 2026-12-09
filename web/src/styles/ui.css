@@ -18,6 +18,9 @@
 .ui-tabs button { min-height:var(--ctl-l); padding:0 var(--size-6) var(--size-8); border-radius:var(--r-s) var(--r-s) 0 0; border-bottom:var(--size-2) solid transparent; color:var(--text-2); font-size:var(--ctrl-fs-b); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .ui-tabs button:not([aria-selected=true]):not(:disabled):hover { background:var(--hover); color:var(--text); }
 .ui-tabs button:disabled { color:var(--text-3); cursor:not-allowed; }
+.ui-tabs-list { display:flex; flex:none; gap:inherit; }
+.ui-tabs-more { display:inline-flex; flex:none; }
+.ui-tabs-more > button { display:inline-flex; align-items:center; gap:var(--s1); }
 .ui-tabs [aria-selected=true] { border-color:var(--sel-edge); color:var(--text); font-weight:600; }
 .ui-tabs button span { margin-left:var(--size-8); padding:var(--size-4) var(--size-8); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--ctrl-fs-sub); }
 .ui-sheet-handle { display:none; }
@@ -50,7 +53,7 @@
 .ui-island { background:var(--bg); box-shadow:none; }
 .ui-popover[role=menu] { position:fixed; inset:auto; padding:var(--s1); max-width:min(var(--size-320), calc(100vw - var(--size-16))); }
 .ui-menu { display:flex; min-width:var(--size-120); flex-direction:column; white-space:nowrap; padding:var(--s1); font-size:var(--ctrl-fs-b); }
-.ui-menu-item { display:flex; min-height:var(--ctrl-row); flex-shrink:0; align-items:center; gap:var(--ctrl-gap); border-radius:var(--r-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); line-height:1.35; text-align:left; }
+.ui-menu-item { display:flex; min-height:var(--menu-row); flex-shrink:0; align-items:center; gap:var(--ctrl-gap); border-radius:var(--r-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); line-height:1.35; text-align:left; }
 .ui-menu-filter { margin-bottom:var(--ctrl-gap-s); height:var(--ctl-m); flex:none; border-radius:var(--r-s); border:var(--size-1) solid var(--line); background:var(--bg); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); color:var(--text); outline:none; }
 .ui-menu-heading { padding:var(--s2) var(--ctrl-pad-x) var(--s0); font-size:var(--fs-xs); color:var(--text-2); }
 .ui-menu-separator { margin-block:var(--s1); border-top:var(--size-1) solid var(--line-subtle); }

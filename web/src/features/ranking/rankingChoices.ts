@@ -20,22 +20,6 @@ export const RANKING_CATEGORIES: readonly RankingCategory[] = Object.freeze([
 
 export const categoryOf = (kind: RankingKind): RankingCategory => RANKING_CATEGORIES.find((c) => c.kinds.includes(kind)) ?? RANKING_CATEGORIES[0]!;
 
-export const KIWOOM_TR: Readonly<Record<RankingKind, string>> = Object.freeze({
-  tradeAmount: "ka10032",
-  tradeVolume: "ka10030",
-  turnover: "ka10030",
-  volumeSurge: "ka10023",
-  gainers: "ka10027",
-  losers: "ka10027",
-  expected: "ka10029",
-  investorNetBuy: "ka10065",
-  foreignStreak: "ka10035",
-  program: "ka90003",
-  bidAskBalance: "ka10020",
-  creditRatio: "ka10033",
-  mostViewed: "ka00198",
-});
-
 export const VENUE_LABEL: Readonly<Record<Venue, string>> = Object.freeze({ combined: "통합", krx: "KRX", nxt: "NXT" });
 
 const MARKET_LABEL: Readonly<Record<RankingMarket, string>> = Object.freeze({ all: "전체", kospi: "코스피", kosdaq: "코스닥" });

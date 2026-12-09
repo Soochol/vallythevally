@@ -19,6 +19,7 @@ const view = (ref: string, alias: string, holdings: TradingHolding[], over: Part
   alias,
   tail: ref.slice(-2),
   broker: "kiwoom",
+  brokerTag: null,
   appOnly: false,
   balance: { accountRef: ref, holdings, creditHoldings: [], totalPurchase: 0, totalEvaluation: holdings.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0), totalProfit: holdings.reduce((sum, item) => sum + item.evaluationProfit, 0) },
   deposit: 3_000_000,

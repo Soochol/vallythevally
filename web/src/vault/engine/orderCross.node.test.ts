@@ -1,3 +1,4 @@
+import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import { readFileSync, writeFileSync } from "node:fs";
@@ -298,6 +299,7 @@ describe("F111 늦게 도착한 보냄 시작 표시 (실제 WASM 엔진·OrderD
     run.server.sync();
     await run.server.intent({ order: { deviceKey: "A".repeat(43), command, idempotencyKey: key, signedAtMs: Date.now(), signature: "S".repeat(86) }, origin: "web" });
     await run.step({ type: "beat" });
+    await deps.advance(ORDER_ANSWER_LATEST_MS);
     await until(() => stage() === "manual");
     const lookups = run.kiwoom.lookupCalls;
     await run.server.sendStarted(key);

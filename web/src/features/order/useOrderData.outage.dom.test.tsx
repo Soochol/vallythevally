@@ -25,7 +25,7 @@ vi.mock("./orderApi", async (importOriginal) => ({
 
 import { useOrderData } from "./useOrderData";
 
-const balanceState = { data: null, isError: false, updatedAt: 0, refetch: () => {} };
+const balanceState = { data: null, isError: false, isRefreshing: false, updatedAt: 0, refetch: () => {} };
 
 beforeEach(() => {
   vi.useFakeTimers();

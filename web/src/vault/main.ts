@@ -12,8 +12,11 @@ import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
+const PASTE_BLOCKED_NOTICE = "붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요.";
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
+
+type FormIntent = "append" | "replace" | null;
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
 
@@ -48,6 +51,8 @@ export class Vault {
   private connected = false;
   private brokers: VaultBroker[] = [];
   private keyCount = 0;
+  private storedBrokers: VaultBroker[] = [];
+  private formIntent: FormIntent = null;
   private viewMode: VaultViewMode = "list";
   private listSignature: string | null = null;
   private refreshQueue: Promise<void> = Promise.resolve();
@@ -57,6 +62,10 @@ export class Vault {
   private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장됩니다. 앱 화면은 키를 읽을 수 없습니다.");
   private readonly list = element("ul", { className: "vault-keys" });
   private readonly formWrap = element("div", { className: "vault-form-wrap" });
+  private form: HTMLFormElement | null = null;
+  private readonly addMore = element("button", { type: "button", className: "vault-btn", onclick: () => this.openForm("append") }, "키 하나 더 추가");
+  private readonly replaceKey = element("button", { type: "button", className: "vault-btn", onclick: () => this.openForm("replace") }, "키 교체");
+  private readonly savedActions = element("div", { className: "vault-actions", hidden: true }, this.addMore, this.replaceKey);
   private readonly note = element("p", { className: "vault-note", role: "status" });
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
@@ -95,6 +104,7 @@ export class Vault {
     this.cancelPrompt?.();
     this.viewMode = view;
     if (broker) this.keysBroker = broker;
+    this.formIntent = null;
     this.syncBrokerFields();
     this.root.dataset.view = view;
     const isList = view === "list";
@@ -103,6 +113,28 @@ export class Vault {
     this.lead.hidden = this.manageMode || !isList;
     this.formWrap.hidden = this.manageMode || isSync;
     this.updateListVisibility();
+    this.updateFormFold();
+  }
+
+  private sameBrokerStored(): number {
+    return this.storedBrokers.filter((broker) => broker === this.keysBroker).length;
+  }
+
+  private updateFormFold(): void {
+    if (!this.form) return;
+    const stored = this.sameBrokerStored();
+    const folded = this.viewMode === "keys" && stored > 0 && this.formIntent === null;
+    this.form.hidden = folded;
+    this.savedActions.hidden = !folded;
+    this.replaceKey.hidden = stored !== 1;
+  }
+
+  private openForm(intent: FormIntent): void {
+    this.formIntent = intent;
+    this.note.textContent = "";
+    this.syncBrokerFields();
+    this.updateFormFold();
+    this.form?.querySelector<HTMLInputElement>('input[name="appKey"]')?.focus();
   }
 
   private updateListVisibility(): void {
@@ -313,6 +345,7 @@ export class Vault {
     const next = this.refreshQueue.then(async () => {
       const keys = await this.store.keys();
       this.keyCount = keys.length;
+      this.storedBrokers = keys.map((key) => key.broker);
       const signature = JSON.stringify(keys.map((key) => [key.broker, key.label, key.appKey]));
       if (signature !== this.listSignature) {
         this.listSignature = signature;
@@ -329,6 +362,7 @@ export class Vault {
         );
       }
       this.updateListVisibility();
+      this.updateFormFold();
     });
     this.refreshQueue = next.catch(() => {});
     return next;
@@ -345,8 +379,13 @@ export class Vault {
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
 
-  private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, applySuggested: (value: string) => void): void {
+  private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, pasteBlocked: boolean, applySuggested: (value: string) => void): void {
     const nodes: Node[] = [];
+    if (pasteBlocked) {
+      const blocked = element("span", { className: "vault-shape-hint", role: "alert" }, PASTE_BLOCKED_NOTICE);
+      blocked.dataset.severity = "warning";
+      nodes.push(blocked);
+    }
     if (trimmed) {
       const hint = element("span", { className: "vault-shape-hint" }, KEY_TRIMMED_NOTICE);
       hint.dataset.severity = "info";
@@ -382,15 +421,16 @@ export class Vault {
     const appSecretHint = element("div", { className: "vault-hint-row" });
     let appKeyTrimmed = false;
     let appSecretTrimmed = false;
+    let blockedPaste: HTMLInputElement | null = null;
 
     const updateHints = () => {
       const shape = checkKeyPairShape(appKey.value, appSecret.value);
-      this.renderShapeHint(appKeyHint, shape.appKey, appKeyTrimmed, (value) => {
+      this.renderShapeHint(appKeyHint, shape.appKey, appKeyTrimmed, blockedPaste === appKey, (value) => {
         appKey.value = value;
         appKeyTrimmed = false;
         updateHints();
       });
-      this.renderShapeHint(appSecretHint, shape.appSecret, appSecretTrimmed, (value) => {
+      this.renderShapeHint(appSecretHint, shape.appSecret, appSecretTrimmed, blockedPaste === appSecret, (value) => {
         appSecret.value = value;
         appSecretTrimmed = false;
         updateHints();
@@ -398,19 +438,26 @@ export class Vault {
     };
 
     const pasteInto = (input: HTMLInputElement, setTrimmed: (flag: boolean) => void) => {
-      void navigator.clipboard.readText().then(
+      const reading = navigator.clipboard?.readText() ?? Promise.reject(new Error("clipboard unavailable"));
+      void reading.then(
         (raw) => {
           const result = trimKeyInput(raw);
           input.value = result.value;
           setTrimmed(result.trimmed);
+          blockedPaste = null;
           updateHints();
         },
-        () => input.focus(),
+        () => {
+          blockedPaste = input;
+          updateHints();
+          input.focus();
+        },
       );
     };
 
     appKey.addEventListener("input", () => {
       appKeyTrimmed = false;
+      blockedPaste = null;
       updateHints();
     });
     appKey.addEventListener("blur", () => {
@@ -423,6 +470,7 @@ export class Vault {
     });
     appSecret.addEventListener("input", () => {
       appSecretTrimmed = false;
+      blockedPaste = null;
       updateHints();
     });
     appSecret.addEventListener("blur", () => {
@@ -455,7 +503,7 @@ export class Vault {
       htsField.hidden = !takesKeyField(active, "hts_id");
       accountField.hidden = !takesKeyField(active, "account_no");
       label.placeholder = `${BROKER_GUIDE[active].keyLabelPrefix} 1 (비우면 자동 지정)`;
-      brokerNote.textContent = `${BROKER_GUIDE[active].name} 키를 넣습니다.`;
+      brokerNote.textContent = `${BROKER_GUIDE[active].name} 키를 ${this.formIntent === "replace" ? "새 값으로 바꿉니다" : "넣습니다"}.`;
     };
     broker.addEventListener("change", () => this.syncBrokerFields());
 
@@ -488,11 +536,13 @@ export class Vault {
       appKey.value = "";
       appKeyTrimmed = false;
       appSecretTrimmed = false;
+      blockedPaste = null;
       updateHints();
       void this.add(key).then(() => form.reset());
     });
+    this.form = form;
     this.syncBrokerFields();
-    this.formWrap.replaceChildren(form);
+    this.formWrap.replaceChildren(this.savedActions, form);
     this.root.replaceChildren(this.heading, this.lead, this.list, this.formWrap, this.prompt, this.note);
   }
 
@@ -518,12 +568,14 @@ export class Vault {
     }
     const sameBrokerCount = keys.filter((stored) => stored.broker === normalized.broker).length;
     const remaining =
-      this.viewMode === "keys" && sameBrokerCount === 1
+      this.viewMode === "keys" && this.formIntent === "replace" && sameBrokerCount === 1
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
     await this.store.saveKeys([...remaining, normalized]);
     this.connected = false;
     this.brokers = [];
+    this.formIntent = null;
+    this.syncBrokerFields();
     await this.refresh();
     this.notifyVaultChanged("key_saved");
     this.note.textContent = "키를 저장했습니다.";

@@ -27,7 +27,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   expect(slider.max).toBe("7");
   expect(slider.step).toBe("1");
   expect(slider.value).toBe("3");
-  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 28px · 체결 21px · 글자 13px");
+  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결 21px · 글자 13px");
 
   const ticks = within(densitySection).getByTestId("density-ticks").children;
   expect(ticks).toHaveLength(7);
@@ -38,7 +38,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
 
   const readout = within(densitySection).getByTestId("density-readout");
   expect(readout.textContent).toContain("촘촘");
-  expect(readout.textContent).toContain("목록 28px · 체결 21px · 글자 13px");
+  expect(readout.textContent).toContain("목록 26px · 체결 21px · 글자 13px");
 
   const preview = within(densitySection).getByTestId("density-preview");
   expect(preview.querySelector('[data-preview-kind="list"]')).toBeTruthy();

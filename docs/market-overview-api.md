@@ -74,7 +74,7 @@
 
 - `investors`: 기간의 거래일마다 개인·외국인·기관 순매수(억원)를 오래된 날부터 준다. 거래일은 `ka20006`이 정하고, 날마다 `ka10051`을 `base_dt`로 불러 종합 행을 읽는다. 거래일 중 하나라도 실패하면 구역 전체가 실패한다. 오늘보다 앞선 날은 그 관측일 동안 서버 메모리에 두므로 다시 부르지 않는다. 처음 부르는 60일은 키움 호출 60건(차례로, 초당 4건 한도)이다.
 - `program`: `ka90010`의 가장 최근 `period`개 거래일의 프로그램 순매수(억원). `arbitrageEok`(차익), `nonArbitrageEok`(비차익), `totalEok`(전체).
-- `futures`: 코스피200 지수선물 기간 순매수(`MarketOverviewPart<MarketOverviewFuturesFlow>`, 구버전 판 호환을 위한 선택 필드). 자체 일별 원장(`market-futures-days/days.jsonl`, [ADR 0073](adr/0073-index-futures-day-ledger.md))에서 기간 거래일과 일치하는 확정 일만 돌려준다(`index: "kospi200"`, `days`: `{date, individualEok, foreignEok, institutionEok, individualContracts?, foreignContracts?, institutionContracts?}`, `coverageDays`). 오늘 장중 잠정치는 포함하지 않는다. 원장 파일이 없거나 한투 보조 공급원이 없으면 `failed(unsupported_by_source)`다. 원장 파일은 있으나 아직 비어 있으면 `ok({index: "kospi200", days: [], coverageDays: 0})`다.
+- `futures`: 코스피200 지수선물 기간 순매수(`MarketOverviewPart<MarketOverviewFuturesFlow>`, 구버전 판 호환을 위한 선택 필드). 자체 일별 원장(`market-futures-days/days.jsonl`, [ADR 0073](adr/0073-index-futures-day-ledger.md))에서 기간 거래일과 일치하는 확정 일만 돌려준다(`index: "kospi200"`, `days`: `{date, individualEok, foreignEok, institutionEok, individualContracts?, foreignContracts?, institutionContracts?}`, `coverageDays`). 오늘 장중 잠정치는 포함하지 않는다. 원장은 공용 자료 모드면 공용 자료 폴더에서 읽는다. 아니면 `<VALLY_HOGA_DATA_DIR>/shared`의 수집기 원장을 먼저 읽고(서버의 한투 보조 공급원이 필요 없다), 그 원장이 없을 때만 한투 보조 공급원이 있는 서버가 자기 상태 폴더의 원장을 읽는다. 읽을 원장이 없으면 `failed(unsupported_by_source)`다. 원장 파일은 있으나 아직 비어 있으면 `ok({index: "kospi200", days: [], coverageDays: 0})`다.
 
 외국인은 키움이 `내국인대우외국인`을 따로 주므로 그 값은 합치지 않는다. `foreignEok`은 키움의 외국인 열이다.
 

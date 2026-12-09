@@ -46,7 +46,6 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `IpRejected { id }` | 호스트가 빌려 준 토큰이 8050을 맞았다고 알린다. 엔진 스스로 8050을 본 것과 같게 풀 전체를 멈춘다 |
 | `CallRest { request, key, api_id, body, continue_key }` | 그 키의 토큰으로 시세 REST를 부른다(`api_id`는 `ka10081` 같은 시세 api, 발급 api는 거절). 한도 창은 거치지 않는다 |
 | `Reconnect` | 8050 정지 뒤 사용자가 누르는 "다시 연결" |
-| `SetOrderSwitch { enabled, signed_at_ms }` | 주문 스위치. 더 새 서명만 받는다. 기본은 꺼짐 |
 | `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
 | `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
 | `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
@@ -71,7 +70,6 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `Session { key, state }` | 계좌 소켓 상태(`connected`·`reconnecting`·`auth_blocked`·`key_in_use_elsewhere`) |
 | `Market { key, data }` | 그 키 소켓으로 받은 시세. `data`는 허브와 같은 `contract::ingest::MarketData`(통합 시장의 `trades`·`book`·`program`·`brokers`)다. 비밀이 없다 |
 | `Account { target, update }` | 계좌 실시간 알림. 자기 키의 계좌와 맞는 것만 나온다 |
-| `OrderSwitch { enabled }` | 스위치 현재 값 |
 | `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
 | `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 엔진이 조회로 대조한다 |
 | `RestResult { request, outcome }` | `CallRest`의 답이다. `answered { status, body, next_key }`는 응답을 그대로 돌려주고(응답이 토큰 거절이면 그 키를 막기도 한다: 8005 계열은 `TokenLost`, 8050은 풀 정지), `unreached { timed_out }`은 전송 실패, `refused { reason }`은 호출 없이 거절(`unknown_api`·`not_connected`)이다 |
@@ -128,11 +126,10 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 1. 한투인데 호스트 능력(`HostCapabilities.kis`)이 꺼져 있으면 `unsupported`.
 2. 프로필 기능 집합 밖이면 `unsupported`.
 3. 장부의 같은 멱등 키: 다른 내용이면 `idempotency_conflict`, 진행 중이면 기다렸다가 `duplicate: true`로 같은 결과, 끝났으면 `duplicate: true`로 같은 결과.
-4. 스위치가 꺼져 있으면 `order_switch_off`.
-5. 같은 계좌에 결과를 모르는 주문이 있으면 `unknown_pending`(울타리).
-6. 수량 0은 `business_rejected`, 멈춘 풀은 `auth_blocked`, 계좌에 맞는 키가 없으면 `unknown_broker_account`, 키는 있는데 쓸 수 없으면 `not_connected`.
-7. (키, TR) 한도 창에 자리가 없으면 대기열에 두고 `next_wake_ms`를 그 시각으로 낸다.
-8. `Http(HttpCall)`로 보낸다. 유량 초과 응답은 창이 비면 2번까지 다시 보낸다.
+4. 같은 계좌에 결과를 모르는 주문이 있으면 `unknown_pending`(울타리).
+5. 수량 0은 `business_rejected`, 멈춘 풀은 `auth_blocked`, 계좌에 맞는 키가 없으면 `unknown_broker_account`, 키는 있는데 쓸 수 없으면 `not_connected`.
+6. (키, TR) 한도 창에 자리가 없으면 대기열에 두고 `next_wake_ms`를 그 시각으로 낸다.
+7. `Http(HttpCall)`로 보낸다. 유량 초과 응답은 창이 비면 2번까지 다시 보낸다.
 
 보낸 뒤의 결과: 연결도 못 한 실패는 장부에서 지우고 `broker_unavailable`(같은 키로 다시 보낼 수 있다). `Place`에서 응답을 못 읽었거나 응답 단계 실패는 `Unknown`(수동 확인 필요)으로 남기고 `OrderUnresolved`를 낸 뒤 대조 보류에 넣는다. 정정·취소에서 응답이 끊기면 보류·대조·`OrderUnresolved` 없이 `Unknown` 결과를 한 번 내고 장부에서 끝낸 뒤, 그 계좌의 `Account`(`OrderChanged`) 사건을 내어 화면이 미체결 목록을 다시 읽게 한다.
 
@@ -140,7 +137,7 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 
 `Place`의 결과를 모르면 엔진이 `Tick`에서 대조한다. 대조 정책(`Place`만 보류, 날짜 변경 판정, 부재 재확인·실패 상한)은 `broker-core::reconcile`에 한 곳으로 둔다. 같은 계좌의 키로 미결 목록과 오늘 체결 목록(`kt00007`)을 읽고 `broker-core`의 `judge`로 가린다. 찾으면 `OrderResolved`(`probe`, 같은 계좌의 체결 알림이 먼저 알려 준 번호면 `fill_notice`)이고, 두 번 연달아 없으면 내지 않은 것으로 확정한다. 후보가 둘 이상이거나, 읽지 못한 답이 세 번 이어지거나, 보낸 날이 지났으면 `manual`로 두어 사용자가 `ResolveOrder`로 확정할 때까지 새 `Place`를 `unknown_pending`(`manual_action_required`)으로 막는다. 대조 읽기는 주문보다 낮은 순위(`Recovery`)로 한도 창에 든다. `ReviveOrders`는 `Place`만 되살리고 정정·취소가 섞여 오면 버리고 건수를 센다(`ignored_non_place_revivals`). `ResolveOrder`가 엔진에 보류 중이지 않은 키를 받으면 장부를 바꾸지 않고 `OrderOutsideEngine`을 낸다.
 
-계좌 조회(`QueryAccount`)는 주문 스위치와 상관없이 그 계좌번호를 가진 키 가운데 토큰이 있고 막히지 않은 키로 읽는다. 계좌번호를 가진 키가 없으면 `unknown_broker_account`, 있어도 토큰이 없으면 `not_connected`, 풀이 멈췄으면 `auth_blocked`로 호출 없이 답한다. 쪽은 주문 조회와 같은 규칙(최대 20쪽, 되풀이 `next_key`는 `unknown`)으로 읽고, 주문 가능(`kt00011`)은 첫 쪽만 읽는다. 읽을 수 없는 답은 `unknown`이다. 한도 창에서는 대조와 같은 `Recovery` 순위다.
+계좌 조회(`QueryAccount`)는 그 계좌번호를 가진 키 가운데 토큰이 있고 막히지 않은 키로 읽는다. 계좌번호를 가진 키가 없으면 `unknown_broker_account`, 있어도 토큰이 없으면 `not_connected`, 풀이 멈췄으면 `auth_blocked`로 호출 없이 답한다. 쪽은 주문 조회와 같은 규칙(최대 20쪽, 되풀이 `next_key`는 `unknown`)으로 읽고, 주문 가능(`kt00011`)은 첫 쪽만 읽는다. 읽을 수 없는 답은 `unknown`이다. 한도 창에서는 대조와 같은 `Recovery` 순위다.
 
 의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증, 확정 결과 기록은 호스트가 한다. 호스트는 `OrderResolved`와 `OrderResult`를 감사에 남기고, 시작할 때 `GET /v1/orders/unresolved`의 목록을 `ReviveOrders`로 넣는다.
 

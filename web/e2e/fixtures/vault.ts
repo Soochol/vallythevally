@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { BrowserContext, Route } from "@playwright/test";
+import { expect, type BrowserContext, type FrameLocator, type Route } from "@playwright/test";
 import { buffer, concat, fromBase64url, i64le, toBase64url, utf8 } from "../../src/vault/bytes";
 import { certificateSigningInput } from "../../src/vault/certificate";
 import { decodeEnvelope, encodeEnvelope, envelopeAad, HPKE_INFO, ticketParty } from "../../src/vault/envelope";
@@ -10,6 +10,14 @@ import { open, seal } from "../../src/vault/hpke";
 
 export const VAULT_ORIGIN = "https://vault.tikk.test";
 export const GATEWAY_ORIGIN = "https://gw.tikk.test";
+
+export async function submitVaultPrompt(vaultFrame: FrameLocator, name: string): Promise<void> {
+  const submit = vaultFrame.getByRole("button", { name });
+  await expect(async () => {
+    if (await submit.isVisible()) await submit.click({ timeout: 1_000 });
+    await expect(submit).toBeHidden({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
 const vaultAssets = new Map<string, Buffer>();

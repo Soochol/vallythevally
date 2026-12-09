@@ -29,6 +29,7 @@ use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -45,7 +46,7 @@ pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
 pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
-pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
 pub use postgres::PgStore;
 pub use sqlite::SqliteStore;
 pub use pg_to_sqlite::{MigrateError, Migrated, migrate_postgres, verify_copy};
@@ -792,6 +793,10 @@ impl Store {
 
     pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
         dispatch!(self.mark_order_send_started(account, key, at_ms))
+    }
+
+    pub async fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<OrderDiagnosticOutcome, sqlx::Error> {
+        dispatch!(self.record_order_diagnostic(account, device_key, key, diagnostic, at_ms))
     }
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {

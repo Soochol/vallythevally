@@ -102,10 +102,10 @@ export function appOnlyOf(value: unknown): AppOnlyAccountListing[] {
   const items: AppOnlyAccountListing[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
-    const { broker, brokerAccount, alias } = item as { broker?: unknown; brokerAccount?: unknown; alias?: unknown };
-    if (!isBroker(broker) || typeof alias !== "string") continue;
+    const { id, broker, brokerAccount, alias } = item as { id?: unknown; broker?: unknown; brokerAccount?: unknown; alias?: unknown };
+    if (typeof id !== "string" || !KEY_ID.test(id) || !isBroker(broker) || typeof alias !== "string") continue;
     if (brokerAccount !== null && !isBrokerAccount(brokerAccount)) continue;
-    items.push({ broker, brokerAccount, alias });
+    items.push({ id, broker, brokerAccount, alias });
   }
   return items;
 }

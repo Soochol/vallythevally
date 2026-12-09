@@ -239,7 +239,7 @@ fn block_on_fetch_runtime<T: Send, F: Future<Output = T>>(work: impl FnOnce() ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
@@ -259,7 +259,7 @@ mod tests {
         gathering: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
     }
 
-    struct Cache {
+    pub(crate) struct Cache {
         folder: tempfile::TempDir,
         served: Served,
     }
@@ -313,7 +313,22 @@ mod tests {
             cache
         }
 
-        fn day(&self) -> PathBuf {
+        pub(crate) fn answering_only_a_book_and_trade_pair() -> Cache {
+            let cache = Cache::holding(&[("0D/056.parquet", "books"), ("0B/056.parquet", "trades")]);
+            cache.answer_only_together(2);
+            cache
+        }
+
+        fn answer_only_together(&self, requests: usize) {
+            *self.served.gathering.lock().unwrap() = Some(Arc::new(tokio::sync::Barrier::new(requests)));
+        }
+
+        pub(crate) fn assert_book_and_trade_were_fetched(&self) {
+            assert!(self.day().join("0D/056.parquet").is_file());
+            assert!(self.day().join("0B/056.parquet").is_file());
+        }
+
+        pub(crate) fn day(&self) -> PathBuf {
             self.folder.path().join("store/20261116")
         }
 
@@ -368,7 +383,7 @@ mod tests {
     #[test]
     fn files_asked_for_together_are_in_flight_together() {
         let cache = Cache::holding(&[("0D/000.parquet", "books"), ("0B/000.parquet", "trades"), ("0w/000.parquet", "program")]);
-        *cache.served.gathering.lock().unwrap() = Some(Arc::new(tokio::sync::Barrier::new(3)));
+        cache.answer_only_together(3);
         let paths = ["0D/000.parquet", "0B/000.parquet", "0w/000.parquet", "0B/001.parquet"].map(|path| cache.day().join(path));
 
         let found = super::super::files_exist(&paths.each_ref().map(PathBuf::as_path));

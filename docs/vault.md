@@ -80,7 +80,7 @@
 - WASM 바이트는 금고 페이지가 읽어 워커에 넘긴다. 워커는 자기 출처의 정적 파일을 따로 받지 않는다.
 - 키움 토큰·REST·시세 소켓은 웹·앱 모두 워커가 직접 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)·`auditUrl`(https)로 바꾼다. 배포 설정에는 넣지 않는다.
 - 데스크톱 앱의 한투 다리: 앱 화면이 `shell_info`로 받은 포트·입장권을 금고 iframe에 `shell_bridge {port, ticket}`로 넘긴다. 금고 문서는 LNA 권한 확보를 위해 첫 `OPTIONS` 확인 요청을 문서 컨텍스트에서 보낸 뒤 워커에 `shell_bridge`를 전달한다. 워커는 `EngineHandle.withCapabilities(..., kis)` 능력을 켜고, `vault/engine/kisBridge.ts`가 한투 REST(`http://127.0.0.1:<포트>/kis/{real|mock}/rest/...`, `x-tikk-bridge-ticket` 헤더)와 체결통보 WS(`ws://127.0.0.1:<포트>/kis/{real|mock}/ws`, `tikk-bridge.<입장권>` 서브프로토콜)를 운반한다. 앱에서는 `engine_hello`에 `place: "app"`을 실어 주문 의도 감사(`origin: "app"`)와 장부 동기화를 앱 자리로 기록한다.
-- 워커가 금고 IndexedDB(`tikk-vault`)를 직접 열어 직결 가능한 증권사 키(`placement.web = direct`, 다리가 켜진 앱에서는 `kis` 포함), 주문 일지, 주문 스위치를 읽고 쓴다. 저장된 키에 유효한 `accountNo`가 있으면 `EngineService`가 `key_account` 사건으로 즉시 전파한다. 포트 메시지에는 앱키·시크릿·토큰을 담는 칸이 없다. 어느 금고 페이지에서든 키를 저장·삭제·되살리면 `BroadcastChannel("tikk-vault-changed")`로 바뀜만 알리고, 워커가 저장소를 다시 읽어 엔진에 반영한 뒤 지문·증권사·별칭 목록을 모든 포트에 방송한다.
+- 워커가 금고 IndexedDB(`tikk-vault`)를 직접 열어 직결 가능한 증권사 키(`placement.web = direct`, 다리가 켜진 앱에서는 `kis` 포함), 주문 일지를 읽고 쓴다. 저장된 키에 유효한 `accountNo`가 있으면 `EngineService`가 `key_account` 사건으로 즉시 전파한다. 포트 메시지에는 앱키·시크릿·토큰을 담는 칸이 없다. 어느 금고 페이지에서든 키를 저장·삭제·되살리면 `BroadcastChannel("tikk-vault-changed")`로 바뀜만 알리고, 워커가 저장소를 다시 읽어 엔진에 반영한 뒤 지문·증권사·별칭 목록을 모든 포트에 방송한다.
 - 모으기 등록 자리(빈 훅): `vault/engine/accumulateHook.ts`가 `AccumulateHost`·`AccumulateHook` 인터페이스와 등록기를 두고, `worker.ts`가 `web/src/accumulate-engine/register.ts`를 선택 glob으로 발견한다. 등록된 훅이 없으면 `accumulate` 포트 메시지는 `failed(unsupported)`로 거절하고 추가 타이머·요청을 만들지 않는다.
 - 탭 생존: 금고 iframe이 탭마다 배타 Web Lock `tikk-engine-tab:<무작위>`를 쥐고 이름을 `hello`에 싣는다. 워커는 같은 잠금을 기다리다 얻으면 그 포트를 내린다. `pagehide`의 `bye`는 빠른 길로 남긴다.
 - 토큰·앱키·요청 본문은 콘솔과 IndexedDB에 남기지 않는다.
@@ -95,7 +95,7 @@
 
 - 포트 넘기기: 앱이 금고 iframe에 `engine_hello {id, version, claimFirst?, measure?}`를 보내면 금고 iframe은 `MessageChannel`을 만들어 한쪽을 SharedWorker에 넘기고 다른 한쪽을 `postMessage({type: "engine_port", version}, appOrigin, [port])`로 부모 탭에 한 번 넘긴다. 그 뒤 모든 엔진 메시지는 이 `MessagePort`를 통해 앱 탭과 SharedWorker 사이에서 직접 오가며 금고 페이지를 지나지 않는다. 금고 iframe에는 워커 띄우기, 포트 넘기기, 탭 생존 잠금만 남는다.
 - 워커 입구 검증: 워커는 포트에서 받은 모든 입력을 믿지 않고 입구 파서(`portProtocol.ts`의 `parseAppPortMessage`)로 모양과 허용 목록을 거른다.
-- 앱 → 워커(포트): `command {id, command}`(`want_symbols` 1,000개 이하·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`), `order {id, order, tClick?}`, `order_switch {id, signed}`, `order_resolve {id, resolution}`, `query {id, target, query}`, `accumulate {id, action, payload?}`, `public_ip {id}`, `bye`. `add_key`·`place_order`·`remove_key` 등은 `unknown_command`로 거절한다. 금고 iframe은 `engine_command` 등 엔진 중계 명령을 받지 않는다(`unknown_command`).
+- 앱 → 워커(포트): `command {id, command}`(`want_symbols` 1,000개 이하·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`), `order {id, order, tClick?}`, `order_resolve {id, resolution}`, `query {id, target, query}`, `accumulate {id, action, payload?}`, `public_ip {id}`, `bye`. `add_key`·`place_order`·`remove_key` 등은 `unknown_command`로 거절한다. 금고 iframe은 `engine_command` 등 엔진 중계 명령을 받지 않는다(`unknown_command`).
 - 워커 → 앱(포트): `ready {version}`, `locked`, `unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `keys`(비밀 없는 목록, 저장소 변경 때마다 모든 포트에 방송), `event`(키·자리·세션·`key_account`), `market`(배처 묶음), `order_result {id, key, outcome, text?, timing?}`, `order_event {event}`, `query_result {id, outcome}`, `accumulate_result {id, payload}`, `accumulate_event {event}`, `done {id}`, `failed {id, code}`.
 - 금고 → 앱(창 메시지): `engine_port {version}`(포트 이전), `engine_unavailable {reason}`. 버전 상수는 `ENGINE_VERSION`(`protocol.ts`, 현재 `2`) 하나다. 판이 다르면 포트를 만들지 않고 `engine_unavailable(version)`만 답한다.
 - 배처(`vault/engine/batcher.ts`): 한가할 때 첫 시세 프레임은 타이머 없이 즉시 보낸다. 직전에 보낸 지 `MARKET_COALESCE_MS`(4ms) 안에 온 것만 모아 창 끝에 한 번 보낸다. 같은 종목·거래소의 호가는 마지막 값만 남긴다.
@@ -108,13 +108,13 @@
 
 ### 주문(워커 단일 소유, 서명된 주문, 의도 먼저)
 
-- 주문·조회 책상(`OrderDesk`·`QueryDesk`), 멱등 일지, 주문 스위치, 감사 호출은 모두 SharedWorker(`EngineService`) 한 곳만 소유한다. 금고 페이지에는 주문 상태가 없다.
-- 앱 → 워커(포트): `order {id, order, tClick?}`(`SignedOrder`), `order_switch {id, signed}`(`SignedOrderSwitch`), `order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `portProtocol.ts`의 `parseAppPortMessage`가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
-- 워커 → 앱(포트): `order_result {id, key, outcome, text?, timing?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `order_event {event}`(`order_result`·`order_unresolved`·`order_manual`·`order_resolved`·`order_switch`·`account`). `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다. 새로 붙은 포트에는 끝나지 않은 주문(`order_unresolved`)과 수동 확인 대상(`order_manual`)을 다시 알려 준다.
-- 감사 호출은 워커가 직접 `<앱 출처>/v1/orders/{intent,result,switch,unresolved}`를 `credentials: "include"`로 부른다(15초 제한). `api`는 금고 출처의 CORS와 사전 요청을 허용한다.
-- 책상 단계: `starting`(일지·스위치 읽기 → `claimed`·`permitted`를 `refused(not_connected)`로 정산 → `settled` 보고 밀어내기 → `/v1/orders/unresolved`로 되살리기) → `ready`. `starting` 동안 온 주문은 줄에 세웠다가 처리하고, 10초를 넘으면 `not_connected`로 답한다.
+- 주문·조회 책상(`OrderDesk`·`QueryDesk`), 멱등 일지, 감사 호출은 모두 SharedWorker(`EngineService`) 한 곳만 소유한다. 금고 페이지에는 주문 상태가 없다.
+- 앱 → 워커(포트): `order {id, order, tClick?}`(`SignedOrder`), `order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `portProtocol.ts`의 `parseAppPortMessage`가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
+- 워커 → 앱(포트): `order_result {id, key, outcome, text?, timing?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `order_event {event}`(`order_result`·`order_unresolved`·`order_manual`·`order_resolved`·`account`). `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다. 새로 붙은 포트에는 끝나지 않은 주문(`order_unresolved`)과 수동 확인 대상(`order_manual`)을 다시 알려 준다.
+- 감사 호출은 워커가 직접 `<앱 출처>/v1/orders/{intent,result,unresolved}`를 `credentials: "include"`로 부른다(15초 제한). `api`는 금고 출처의 CORS와 사전 요청을 허용한다.
+- 책상 단계: `starting`(일지 읽기 → `claimed`·`permitted`를 `refused(not_connected)`로 정산 → `settled` 보고 밀어내기 → `/v1/orders/unresolved`로 되살리기) → `ready`. `starting` 동안 온 주문은 줄에 세웠다가 처리하고, 10초를 넘으면 `not_connected`로 답한다.
 - 맡음은 동기다: `place`가 들어오면 어떤 `await`보다 먼저 메모리 색인에 키를 올려 같은 키의 둘째 요청이 첫 요청에 합류한다. `claimed` 일지 쓰기와 의도 감사 호출은 함께 시작하고, 둘 다 끝난 뒤 `sent`를 일지에 쓰고 나서야 엔진에 `place_order`를 보낸다. 의도 응답 유실 뒤 같은 맡음 안에서 다시 보낸 `duplicate`만 허가로 보고, 첫 응답 `duplicate`는 수동 확인으로 둔다.
-- 스위치는 기기 설정이다. 금고 IndexedDB의 `engineOrderSwitch`(봉인)에 두고 기본은 꺼짐이며, 엔진이 준비되면 저장된 값을 엔진에 되돌린다. 켤 때만 감사가 성공해야 하고, 끌 때는 감사가 실패해도 끈다.
+- 주문 스위치는 없다([ADR 0088](adr/0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md)). 옛 `engineOrderSwitch` 저장값은 데스크를 열 때 지운다.
 - 멱등 일지(`orderJournal`, 봉인, 24시간·2,000건 이하)가 곧 상태 기계이고 곧 감사 outbox다. 옛 레코드(상태 칸 없음)는 결과가 있으면 `reported`, 없으면 `sent`로 읽는다.
 
 | 상태 | 뜻 | 들어오는 때 | 다시 켜졌을 때 |
@@ -164,7 +164,7 @@
 | 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts`, `crates/contract/src/envelope.rs` |
 | 다른 계정 입장권으로 키를 보내지 않음 | `e2e/vault.spec.ts` 마지막 시험, `src/vault/connect.test.ts`, `crates/api/tests/tickets.rs`(세션 CORS) |
 | 두 키 토큰·소켓·종목 등록·체결/호가 전달, 이 키 쓰지 않기, 8050 정지·재연결, 버전 불일치, 잠금, 명령 허용 목록, 저장소 | `e2e/vault-engine.spec.ts`(합성 TLS 서버, 시험은 `--ignore-certificate-errors`와 로컬망 검사 끔) |
-| 서명된 주문: 스위치 꺼짐·켜기, 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
+| 서명된 주문: 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
 | 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
 | 증권사 카드의 웹 주문 칩, 증권사 안내 두 줄, 이 PC IP 확인(누를 때만 외부 호출, 실패 경고), 한국투자는 IP 칸 없음 | `src/features/key-wizard/*.test.*`, `e2e/key-wizard-broker-picker.spec.ts` |
 | 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(한가할 때 즉시·4ms 모으기·마지막 호가)·직통 포트 입구 검증 | `src/vault/engine/*.test.ts`, `src/feed/enginePort.test.ts` |

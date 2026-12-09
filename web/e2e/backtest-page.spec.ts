@@ -4,7 +4,7 @@ import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
 import type { BacktestResponse } from "../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
-import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
+import { cell, expect, fixedWait, test, withFirstChart, type Scenario, navigateUntilResponse } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
 import { tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
@@ -240,7 +240,7 @@ test("읽은 대로 요약이 코드 문장을 따라 바뀐다", async ({ page,
 
 test("서버 답을 기다리지 않고 편집기 안에서 오류 줄을 바로 알린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.goto("/backtest");
+  await navigateUntilResponse(page, "/api/backtest/run", () => page.goto("/backtest"));
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const held = scenario.hold("/api/backtest/run");
   await writeCode(page, `${await readCode(page)}x = smaa(close, 5)\n`);
@@ -256,7 +256,7 @@ test("서버 답을 기다리지 않고 편집기 안에서 오류 줄을 바로
 test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍선이 따라온다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.clock.install();
-  await page.goto("/backtest");
+  await navigateUntilResponse(page, "/api/backtest/run", () => page.goto("/backtest"));
   await expect(page.getByRole("button", { name: "서식 맞추기" })).toBeEnabled();
   const editor = code(page);
   await editor.focus();

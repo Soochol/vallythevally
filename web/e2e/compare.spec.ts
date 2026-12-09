@@ -17,7 +17,7 @@ const settingsOf = async (scenario: Scenario) => firstChart(await layoutOf(scena
 
 const VOLUME = { id: "v1", spec: { kind: "volume", maPeriod: null }, panel: "p1", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
-async function seed(scenario: Scenario, over: { compare?: string[]; scale?: string; indicators?: object[]; panels?: object[] } = {}, period: Parameters<Scenario["market"]["page"]>[0]["period"] = "1m") {
+async function seed(scenario: Scenario, over: { compare?: string[]; scale?: string; indicators?: object[]; panels?: object[]; visibleBars?: number } = {}, period: Parameters<Scenario["market"]["page"]>[0]["period"] = "1m") {
   const layout = await layoutOf(scenario);
   const { id, name, sync, placement, revision } = layout;
   const chartSettings = { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], ...over };
@@ -335,7 +335,7 @@ for (const scale of ["normal", "log", "percent"] as const) {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    await seed(scenario, { compare: ["006400"], scale });
+    await seed(scenario, { compare: ["006400"], scale, visibleBars: 130 });
     await page.addInitScript(installChartProbe);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");

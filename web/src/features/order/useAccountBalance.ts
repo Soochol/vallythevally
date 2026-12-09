@@ -5,6 +5,7 @@ import { invalidateOrdersOnStaleError } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../api/trading";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
+import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
 import { observeOrderFill } from "./orderSound";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
 import { useOutagePausedInterval } from "../status/useOutagePause";
@@ -50,7 +51,7 @@ class BalanceHub {
     const stopAccount = marketSocket.watchTradingAccount((changed) => {
       if (this.accounts.has(changed.accountRef)) {
         if (changed.fill) observeOrderFill(this.client, changed.accountRef, changed.fill);
-        void this.client.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
+        refreshOrderQueries(this.client, ORDER_QUERY_KEY);
         void this.client.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
         void this.client.invalidateQueries({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY });
       }
@@ -82,6 +83,7 @@ function hubOf(client: QueryClient): BalanceHub {
 export interface AccountBalanceState {
   readonly data: TradingBalance | null;
   readonly isError: boolean;
+  readonly isRefreshing: boolean;
   readonly updatedAt: number;
   readonly refetch: () => void;
 }
@@ -100,7 +102,7 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
     refetchInterval: pollMs,
     refetchOnMount: "always",
     staleTime: 0,
-    retry: false,
+    ...ORDER_READ_RETRY,
   });
 
   useEffect(() => {
@@ -117,6 +119,7 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
   return {
     data: balance.data ?? null,
     isError: balance.isError,
+    isRefreshing: isRetryingRateLimit(balance),
     updatedAt: balance.dataUpdatedAt,
     refetch: () => {
       void balance.refetch();

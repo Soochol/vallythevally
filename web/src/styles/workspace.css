@@ -99,7 +99,7 @@
 .link-swatch-switch[data-on]::after { transform:translateX(var(--size-12)); background:var(--accent-ink); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .link-swatch-grid { --swatch:var(--size-36); } }
 .dock-tab-close { opacity:var(--close-shown); }
-.dock-tab-close:disabled { opacity:calc(var(--close-shown) * .35); cursor:not-allowed; }
+.dock-tab-close:disabled, .dock-tab-close:disabled * { color: var(--text-off); cursor:not-allowed; }
 .dock-tab-group { --close-shown:0; }
 .dock-tab-group:hover, .dock-tab-group:focus-within { --close-shown:1; }
 @media (hover:none) { .dock-tab-group { --close-shown:1; } }
@@ -171,7 +171,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); box-shadow:var(--sel-ring); }
 .window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
-.window-action:disabled { opacity:.35; cursor:not-allowed; }
+.window-action:disabled, .window-action:disabled * { color: var(--text-off); cursor:not-allowed; }
 @media (hover:hover) and (pointer:fine) {
   .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) .window-actions :is(.window-action, .sim-head-btn) { opacity:0; }
   .window-frame:not([data-active-window], :hover, :focus-within) .window-resize-se::after { opacity:0; }
@@ -286,7 +286,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ow-act:hover:not(:disabled) { background:var(--accent-soft); color:var(--text); }
 .ow-act:focus-visible { outline:none; color:var(--text); box-shadow:inset 0 0 0 var(--size-2) var(--accent); }
 .ow-act[aria-pressed=true] { color:var(--accent); }
-.ow-act:disabled { opacity:0.4; cursor:not-allowed; }
+.ow-act:disabled, .ow-act:disabled * { color: var(--text-off); cursor:not-allowed; }
 .ow-empty { padding:var(--ctrl-pad) var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); color:var(--text-2); text-align:center; }
 .ow-foot { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--ctrl-gap-s) var(--ctrl-gap); margin-top:var(--ctrl-gap-s); padding:var(--ctrl-pad-x) var(--ctrl-gap-s) var(--ctrl-gap-s); border-top:var(--size-1) solid var(--line); }
 .ow-hint { display:inline-flex; align-items:center; gap:var(--size-4); font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }

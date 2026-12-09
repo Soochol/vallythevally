@@ -112,7 +112,7 @@ fn env_of<'a>(
 fn unsupported_futures_error() -> ApiErrorBody {
     ApiErrorBody {
         code: ApiErrorCode::BadRequest,
-        message: "지수선물 수급은 한투 연결과 일별 원장이 준비돼야 볼 수 있습니다".to_owned(),
+        message: "지수선물 자료를 준비 중입니다".to_owned(),
         reason: Some(ApiErrorReason::UnsupportedBySource),
         retry_at: None,
         manual_action_required: false,
@@ -121,8 +121,9 @@ fn unsupported_futures_error() -> ApiErrorBody {
 }
 
 async fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>> {
-    if st.shared_data.is_enabled() {
-        return st.shared_data.futures_days.current();
+    let collected = st.shared_data.futures_days.current();
+    if st.shared_data.is_enabled() || collected.is_some() {
+        return collected;
     }
     futures_flow_source(st)?;
     let root = st.market_overview.futures_days_root()?;
