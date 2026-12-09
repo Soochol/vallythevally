@@ -12,11 +12,11 @@
   align-items: center;
   gap: var(--ctrl-gap-s);
   flex-wrap: wrap;
-  min-height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s3)));
+  min-height: var(--win-head-h);
   height: auto;
   overflow: visible;
-  padding-top: var(--s1);
-  padding-bottom: var(--s1);
+  padding-top: var(--s0);
+  padding-bottom: var(--s0);
 }
 
 .inv-controls {
@@ -37,7 +37,7 @@
 }
 
 .inv-seg-btn {
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-gap-s);
   border: 0;
   background: transparent;
@@ -59,9 +59,8 @@
   font-weight: 600;
 }
 
-.inv-seg-btn:disabled {
-  color: var(--text-3);
-  opacity: 0.5;
+.inv-seg-btn:disabled, .inv-seg-btn:disabled * {
+  color: var(--text-off);
   cursor: not-allowed;
 }
 
@@ -78,7 +77,7 @@
 .inv-summary-item {
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: var(--s0);
   min-width: 0;
 }
 
@@ -86,7 +85,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--s1);
+  gap: var(--s0);
   font-size: var(--fs-row-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -95,7 +94,7 @@
 .inv-summary-meta {
   display: flex;
   align-items: center;
-  gap: var(--s1);
+  gap: var(--s0);
   min-width: 0;
   overflow: hidden;
 }
@@ -174,11 +173,14 @@
   display: grid;
   grid-template-columns: var(--inv-cols);
   min-width: var(--inv-min-w);
-  height: var(--inv-row-h, var(--size-24));
   align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-tr:where(:not(.inv-th)) {
+  height: var(--inv-row-h, var(--size-24));
   border-bottom: 1px solid var(--line-subtle);
   font-size: var(--fs-row);
-  font-variant-numeric: tabular-nums;
 }
 
 .inv-tr:not(.inv-th):hover {
@@ -211,12 +213,11 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  height: var(--win-colhead-h);
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: var(--fs-row-sub);
-  font-weight: 600;
+  padding-inline: 0;
+}
+
+.inv-th > .inv-cell-day {
+  color: inherit;
 }
 
 .inv-cell {
@@ -237,7 +238,7 @@
 .inv-cell-day {
   justify-content: flex-start;
   color: var(--text-2);
-  gap: var(--s1);
+  gap: var(--s0);
 }
 
 .inv-cell-group {
@@ -265,7 +266,7 @@
 }
 
 .inv-notice {
-  padding: var(--s1) var(--win-pad-xs);
+  padding: var(--s0) var(--win-pad-xs);
   font-size: var(--fs-row-sub);
   color: var(--text-2);
   background: var(--warning-soft);

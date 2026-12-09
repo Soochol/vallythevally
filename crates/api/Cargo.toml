@@ -33,6 +33,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 
 [dev-dependencies]
+test-features = { path = "../test-features" }
 tempfile = "3"
 account-server = { path = "../account-server", features = ["fake-idp"] }
 ring = "0.17"

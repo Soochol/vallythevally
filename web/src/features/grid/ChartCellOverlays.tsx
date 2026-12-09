@@ -13,7 +13,7 @@ export interface ChartOverlayClassNames {
   readonly keptBars: string;
   readonly olderError: string;
   readonly olderLoading: string;
-  readonly intradayEnd: string;
+  readonly historyEnd: string;
   readonly errorWrap: string;
 }
 
@@ -21,7 +21,7 @@ export const DESKTOP_CHART_OVERLAY_CLASSES: ChartOverlayClassNames = {
   keptBars: "absolute inset-x-2 bottom-9 z-[15] flex items-center gap-2 rounded-m border border-warning bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] px-3 py-1 text-s text-text shadow-dialog",
   olderError: "absolute left-2 top-1/2 z-[15] flex max-w-[min(44ch,calc(100%-96px))] -translate-y-1/2 flex-col items-start gap-2 rounded-m border border-warning bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] px-3 py-2 text-s text-text shadow-dialog",
   olderLoading: "pointer-events-none absolute left-2 top-1/2 z-[15] rounded-m bg-surface px-3 py-2 text-s text-text-2 shadow-dialog",
-  intradayEnd: "absolute left-2 top-1/2 z-[15] flex max-w-[min(44ch,calc(100%-96px))] -translate-y-1/2 flex-col items-start gap-2 rounded-m border border-line bg-surface px-3 py-2 text-s text-text-2 shadow-dialog",
+  historyEnd: "pointer-events-none absolute left-2 top-1/2 z-[15] flex max-w-[min(44ch,calc(100%-96px))] -translate-y-1/2 flex-col items-start gap-1 rounded-m border border-line bg-surface px-2 py-1 text-s text-text-2",
   errorWrap: "absolute inset-0 z-[15] grid place-items-center bg-chart-bg p-6",
 };
 
@@ -100,12 +100,14 @@ export function ChartCellOverlays({
           과거 봉을 불러오는 중입니다
         </div>
       )}
-      {status.kind === "ready" && status.intradayEnd && (
-        <div role="status" className={classNames.intradayEnd}>
-          <p>분봉은 최근 1년까지 볼 수 있습니다. 더 과거는 일봉으로 보세요</p>
-          <button type="button" className="btn btn-sm" onClick={onSwitchToDaily}>
-            일봉으로 보기
-          </button>
+      {status.kind === "ready" && status.historyEnd !== null && (
+        <div role="status" className={classNames.historyEnd}>
+          <p>더 이전 봉이 없습니다</p>
+          {status.historyEnd === "intraday" && (
+            <button type="button" className="btn btn-sm pointer-events-auto" onClick={onSwitchToDaily}>
+              일봉으로 보기
+            </button>
+          )}
         </div>
       )}
       {error && (

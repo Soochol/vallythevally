@@ -8,7 +8,7 @@ import type { Period } from "../api/generated/Period";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { barInterval } from "./crosshairSync";
-import { DEFAULT_CHART_SETTINGS, type ChartSettings } from "./settings";
+import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
 import { toChartTime } from "./time";
 
@@ -153,7 +153,7 @@ function createHarness() {
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
     period,
-    settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10, ...settings },
+    settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10, ...settings },
     info: undefined,
     keepDateOnPeriodChange: true,
     ...overrides,

@@ -104,7 +104,7 @@
 }
 
 .bt-rail-mini {
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
@@ -426,7 +426,7 @@
 }
 
 .bt-status-actions .bt-tool {
-  min-height: var(--ctl-xs);
+  min-height: var(--ctl-s);
   padding: 0 var(--size-8);
   font-size: var(--fs-xs);
 }
@@ -536,15 +536,6 @@
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);
-}
-
-.bt-sort {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
 }
 
 .bt-trace-summary {
@@ -757,8 +748,8 @@
   font-weight: 600;
 }
 
-.bt-periods button:disabled {
-  opacity: 0.5;
+.bt-periods button:disabled, .bt-periods button:disabled * {
+  color: var(--text-off);
 }
 
 .bt-params {
@@ -933,8 +924,8 @@
   font-size: var(--fs-s);
 }
 
-.bt-tool:disabled {
-  opacity: 0.5;
+.bt-tool:disabled, .bt-tool:disabled * {
+  color: var(--text-off);
 }
 
 .bt-section-title {
@@ -997,16 +988,17 @@
   white-space: nowrap;
 }
 
-.bt-months th[scope="col"],
-.bt-trades th[scope="col"] {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
 .bt-trades th:first-child,
 .bt-trades td:first-child,
 .bt-months th[scope="row"] {
   text-align: left;
+}
+
+.bt-months thead th,
+.bt-trades thead th,
+.bt-compare-table thead th,
+.bt-candidates-table thead th {
+  border-bottom: 0;
 }
 
 .bt-months {
@@ -1120,8 +1112,8 @@
   color: var(--text-2);
 }
 
-.bt-pager button:disabled {
-  opacity: 0.5;
+.bt-pager button:disabled, .bt-pager button:disabled * {
+  color: var(--text-off);
 }
 
 .bt-trace-head {
@@ -1412,11 +1404,6 @@
   text-align: left;
 }
 
-.bt-compare-table th[scope="col"] {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
 .bt-compare-table td[data-verdict="better"] {
   color: var(--up);
 }
@@ -1474,8 +1461,19 @@
 
 .bt-sweep-grid th {
   padding: var(--size-4) var(--size-6);
+}
+
+.bt-sweep-grid th[scope="row"] {
   color: var(--text-3);
   font-weight: 500;
+}
+
+.bt-sweep-grid thead th {
+  border: 0;
+}
+
+.bt-sweep-grid thead th[data-group-edge] {
+  border-left: var(--size-1) solid var(--colhead-line);
 }
 
 .bt-sweep-grid td button {
@@ -1792,7 +1790,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--size-4);
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
@@ -1925,8 +1923,8 @@
   font-weight: 600;
 }
 
-.bt-rail-mini:disabled {
-  opacity: 0.5;
+.bt-rail-mini:disabled, .bt-rail-mini:disabled * {
+  color: var(--text-off);
 }
 
 .bt-run-record-row {
@@ -2024,7 +2022,7 @@
 .bt-run-memo-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
@@ -2333,11 +2331,6 @@
 .bt-candidates-table th:last-child,
 .bt-candidates-table td:last-child {
   text-align: right;
-}
-
-.bt-candidates-table th {
-  color: var(--text-3);
-  font-weight: 500;
 }
 
 .bt-ai-usage[data-tone="off"] {

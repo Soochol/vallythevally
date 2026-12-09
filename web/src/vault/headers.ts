@@ -25,13 +25,12 @@ export function vaultWorkerContentSecurityPolicy(
   return `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src ${appOrigin} ${connectSourcesFor(brokerSources, variant)}`;
 }
 
-export function appContentSecurityPolicy(basePolicy: string, feedOrigin: string, gatewayOrigin: string, vaultOrigin: string): string {
-  const gatewaySocket = gatewayOrigin.replace(/^https:/, "wss:");
+export function appContentSecurityPolicy(basePolicy: string, feedOrigin: string, vaultOrigin: string): string {
   const directives = basePolicy
     .trim()
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part !== "" && !part.startsWith("frame-src"))
-    .map((part) => (part.startsWith("connect-src") ? `${part} ${feedOrigin} ${gatewayOrigin} ${gatewaySocket}` : part));
+    .map((part) => (part.startsWith("connect-src") ? `${part} ${feedOrigin}` : part));
   return [...directives, `frame-src ${vaultOrigin}`].join("; ");
 }

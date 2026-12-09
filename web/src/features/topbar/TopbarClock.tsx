@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatKstClockSeconds } from "../../chart/time";
+import { formatKstClock, formatKstClockSeconds } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
 import { useMarketDayState } from "../status/marketClosed";
@@ -38,7 +38,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
       data-testid="topbar-clock"
       data-session={session}
     >
-      <span className="topbar-clock-time">{clockText}</span>
+      <span className="topbar-clock-time">{formatKstClock(nowSec)}</span>
       <span className="topbar-clock-session">{sessionLabel}</span>
       <SessionMoments nowSec={nowSec} session={session} closedToday={closedToday} />
     </time>

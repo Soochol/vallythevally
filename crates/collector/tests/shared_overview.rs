@@ -363,7 +363,7 @@ async fn samples_are_four_per_regular_minute_once_resume_after_a_restart_and_old
     let name = key("rest-01");
     let job = JobName::IntradaySamples.job();
     let window = job.window();
-    assert_eq!((window.start, window.end), (TimeOfDay::hms(8, 45, 0).unwrap(), TimeOfDay::hms(15, 47, 0).unwrap()));
+    assert_eq!((window.start, window.end), (TimeOfDay::hms(8, 45, 0).unwrap(), TimeOfDay::hms(16, 11, 0).unwrap()));
     let tick = |job: Arc<dyn SharedJob>| {
         let (rest, shared, clock, name) = (&rest, &shared, &clock, &name);
         async move { run_once(job.as_ref(), Market::Kiwoom(rest), Seat { shared, day: monday(), clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: name }).await }
@@ -497,7 +497,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let kis_key = key("rest-kis");
 
     let start = at(monday(), 8, 40, 0).unix();
-    let end = at(monday(), 15, 50, 0).unix();
+    let end = at(monday(), 16, 15, 0).unix();
     for minute in (start..=end).step_by(60) {
         let delta = minute - clock.now().unix();
         if delta > 0 {
@@ -514,9 +514,9 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let lines = samples_file(&shared, "20261109");
     let futures_times: Vec<i64> = lines.iter().filter(|l| l["value"]["kind"] == "futures").map(|l| l["at"].as_i64().unwrap()).collect();
     let spot_times: Vec<i64> = lines.iter().filter(|l| l["value"]["kind"] != "futures").map(|l| l["at"].as_i64().unwrap()).collect();
-    assert_eq!(futures_times.len(), 422, "08:45~15:46 매분 1건");
+    assert_eq!(futures_times.len(), 446, "08:45~16:10 매분 1건");
     assert_eq!(futures_times.first().copied(), Some(at(monday(), 8, 45, 0).unix()));
-    assert_eq!(futures_times.last().copied(), Some(at(monday(), 15, 46, 0).unix()));
+    assert_eq!(futures_times.last().copied(), Some(at(monday(), 16, 10, 0).unix()));
     assert_eq!(spot_times.len(), 391 * 4, "09:00~15:30 매분 4건");
     assert_eq!(spot_times.iter().copied().min(), Some(at(monday(), 9, 0, 0).unix()));
     assert_eq!(spot_times.iter().copied().max(), Some(at(monday(), 15, 30, 0).unix()));
@@ -525,17 +525,18 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let (rows, errors) = server::market_overview::read_records(&ledger).unwrap().unwrap();
     assert_eq!((rows.len(), errors), (1, 0));
     assert_eq!(rows[0].day.0, monday());
+    assert_eq!(rows[0].closed_at, at(monday(), 16, 10, 0).unix());
     assert_eq!(rows[0].foreign_million_won, 385_000);
     assert_eq!(rows[0].foreign_contracts, Some(3598));
 
-    let rerun_clock = Clock::fake(at(monday(), 15, 46, 0));
+    let rerun_clock = Clock::fake(at(monday(), 16, 10, 0));
     let rerun_kis_rest = futures_kis_rest(&kis, &rerun_clock, folders.data.path());
     let rerun_job = JobName::IntradaySamples.job();
     run_once(rerun_job.as_ref(), Market::Kis(Some(&rerun_kis_rest)), Seat { shared: &shared, day: monday(), clock: &rerun_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
         .await
         .unwrap();
     let (rows_after, _) = server::market_overview::read_records(&ledger).unwrap().unwrap();
-    assert_eq!(rows_after.len(), 1, "같은 날 15:46을 다시 돌려도 원장 줄은 한 줄이다");
+    assert_eq!(rows_after.len(), 1, "같은 날 16:10을 다시 돌려도 원장 줄은 한 줄이다");
 
     let shared_data = server::shared_data::SharedData::new();
     shared_data.poll_reads(&shared).await;
@@ -548,7 +549,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let kiwoom_only_clock = Clock::fake(at(monday(), 8, 45, 0));
     let kiwoom_only_rest = kiwoom.rest(&kiwoom_only_clock);
     let kiwoom_only_job = JobName::IntradaySamples.job();
-    for minute in [at(monday(), 8, 45, 0), at(monday(), 9, 0, 0), at(monday(), 15, 46, 0)] {
+    for minute in [at(monday(), 8, 45, 0), at(monday(), 9, 0, 0), at(monday(), 16, 10, 0)] {
         let delta = minute.unix() - kiwoom_only_clock.now().unix();
         if delta > 0 {
             kiwoom_only_clock.jump(delta);
@@ -567,7 +568,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
 }
 
 #[tokio::test(start_paused = true)]
-async fn missing_1546_tick_after_restart_still_seals_futures_ledger_at_1547_from_1545_sample() {
+async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from_1545_sample() {
     let folders = Folders::new();
     let shared = folders.shared();
     let clock = Clock::fake(at(monday(), 15, 44, 0));
@@ -589,7 +590,7 @@ async fn missing_1546_tick_after_restart_still_seals_futures_ledger_at_1547_from
     let ledger = server::market_overview::ledger_path(&shared);
     assert!(!ledger.exists());
 
-    let restarted_clock = Clock::fake(at(monday(), 15, 47, 0));
+    let restarted_clock = Clock::fake(at(monday(), 16, 11, 0));
     let restarted_kis_rest = futures_kis_rest(&kis, &restarted_clock, folders.data.path());
     let restarted_job = JobName::IntradaySamples.job();
     run_once(

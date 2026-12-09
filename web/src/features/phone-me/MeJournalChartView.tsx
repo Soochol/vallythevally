@@ -16,6 +16,7 @@ import "../journal-page/journalPage.css";
 import { Chip, Segmented } from "../phone-ui";
 import { buildPickedFillsSheet, isSameJournalFill } from "./meJournalChartModel";
 import { directionOfNumber } from "./meJournalModel";
+import { ColHead } from "../ui/ColHead";
 
 export interface MeJournalChartViewProps {
   readonly trade: JournalTrade;
@@ -165,12 +166,12 @@ export function MeJournalChartView({
             </button>
           </div>
 
-          <div className="phone-me-fill-colhead" aria-hidden="true">
+          <ColHead data-surface="phone" className="phone-me-fill-colhead" aria-hidden="true">
             <span>시각</span>
             <span>구분</span>
             <span className="phone-me-align-right">가격</span>
             <span className="phone-me-align-right">수량</span>
-          </div>
+          </ColHead>
 
           <ul className="phone-me-fill-list">
             {sheet.fills.map((fill, index) => {

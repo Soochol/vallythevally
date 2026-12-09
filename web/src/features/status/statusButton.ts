@@ -1,1 +1,1 @@
-export const STATUS_BUTTON = "flex h-[var(--ctl-xs)] flex-none items-center gap-1.5 rounded-s bg-raised px-2 text-s text-text hover:bg-overlay disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-raised";
+export const STATUS_BUTTON = "flex h-[var(--ctl-s)] flex-none items-center gap-1.5 rounded-s bg-raised px-2 text-s text-text hover:bg-overlay disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-raised";

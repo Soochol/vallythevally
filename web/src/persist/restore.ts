@@ -6,6 +6,7 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { ApiRequestError } from "../api/http";
 import { parseChartSettingsBundle } from "../chart/settings";
+import { withDefaultChartSettings } from "../layout/chartDefaults";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
@@ -131,7 +132,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
 
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
   const restored = stored ? await restoreLayout(stored, src) : {
-    layout: DEFAULT_LAYOUT, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
+    layout: { ...DEFAULT_LAYOUT, windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates) }, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
   };
   const { layout } = restored;
   const uiDocumentPresent = isFields(rawUi) && (serverUi > 0 || "lastLayoutId" in rawUi || "coach" in rawUi);

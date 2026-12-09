@@ -19,6 +19,7 @@ import { DEFAULT_TRADE_HIGHLIGHT, isTradeHighlighted } from "../trades/highlight
 import { formatSecond, type TradeRow, visibleEntries } from "../trades/tape";
 import { useOlderTrades } from "../trades/useOlderTrades";
 import { useTradeTape } from "../trades/useTradeTape";
+import { ColHead } from "../ui/ColHead";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
 const MAX_VISIBLE_TRADES = 60;
@@ -318,12 +319,12 @@ function renderTradesBody(props: StockTradesListProps) {
 
   return (
     <>
-      <div className="phone-stock-trades-head">
+      <ColHead data-surface="phone" className="phone-stock-trades-head">
         <span>시각</span>
         <span className="text-right">체결가</span>
         <span className="text-right">체결량</span>
         <span className="text-right">크기</span>
-      </div>
+      </ColHead>
       <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
         {props.rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
           const priceDir =

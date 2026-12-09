@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { useServerClock } from "../../stores/serverClock";
 import { useOutageStore } from "./outageStore";
 import { pauseDeadline, serverSecondsNow } from "./upstreamOutage";
+import { useRealtimeFlowing } from "./useRealtimeFlowing";
 
 export function useOutagePausedInterval(intervalMs: number): number | false {
   const outage = useOutageStore((state) => state.outage);
   const clockOrigin = useServerClock((state) => state.serverTimeOrigin);
-  const deadline = outage === null ? null : pauseDeadline(outage);
+  const flowing = useRealtimeFlowing();
+  const deadline = outage === null || flowing ? null : pauseDeadline(outage);
   const [wakes, wake] = useState(0);
   useEffect(() => {
     if (deadline === null) return;

@@ -109,54 +109,32 @@ describe("order reporter", () => {
     ]);
   });
 
-  test("an order waits only for the report of its own account already in flight", async () => {
+  test("flushing an account posts nothing twice for a report already in flight", async () => {
     const audit = new HeldAudit();
     const { reporter } = reporterWith(audit);
-    expect(reporter.settling(ACCOUNT)).toBeNull();
+    reporter.flush(ACCOUNT);
     reporter.report("k", ACCOUNT, ACCEPTED);
-    reporter.report("m", OTHER_ACCOUNT, ACCEPTED);
-    let settled = false;
-    void reporter.settling(ACCOUNT)!.then(() => (settled = true));
-    audit.answer({ kind: "recorded", result: ACCEPTED, ledger: LEDGER });
-    await flush();
-    expect(settled).toBe(true);
-    expect(reporter.settling(ACCOUNT)).toBeNull();
-    expect(reporter.settling(OTHER_ACCOUNT)).not.toBeNull();
+    reporter.flush(ACCOUNT);
+    expect(audit.posts).toHaveLength(1);
   });
 });
 
-describe("an order waits for reports still waiting to retry (F94)", () => {
-  test("a report waiting for its retry is sent at once when an order of its account needs the ledger settled", async () => {
+describe("a report waiting to retry goes out when its account orders again (F94)", () => {
+  test("flushing sends it at once and leaves other accounts to their retry timer", async () => {
     const server = new FakeLedgerServer();
     server.open("k", PLACE);
+    server.open("m", PLACE);
     const { reporter } = reporterWith(server);
     server.down = true;
     reporter.report("k", ACCOUNT, ACCEPTED);
+    reporter.report("m", OTHER_ACCOUNT, ACCEPTED);
     await flush();
     server.down = false;
-    const waiting = reporter.settling(ACCOUNT);
-    expect(waiting).not.toBeNull();
-    await waiting;
+    reporter.flush(ACCOUNT);
+    await flush();
     expect(server.rows.get("k")?.result).toEqual(ACCEPTED);
-    expect(reporter.settling(ACCOUNT)).toBeNull();
-  });
-});
-
-describe("an order waits for the closing report queued behind a post in flight (F107)", () => {
-  test("settling ends only after the queued report of the same key has been posted", async () => {
-    const audit = new HeldAudit();
-    const { reporter } = reporterWith(audit);
-    reporter.report("k", ACCOUNT, { result: "unknown" });
-    reporter.report("k", ACCOUNT, ACCEPTED);
-    let settled = false;
-    void reporter.settling(ACCOUNT)!.then(() => (settled = true));
-    audit.answer({ kind: "recorded", result: { result: "unknown" }, ledger: LEDGER });
-    await flush();
-    expect(audit.posts.map((post) => post.result)).toEqual([{ result: "unknown" }, ACCEPTED]);
-    expect(settled).toBe(false);
-    audit.answer({ kind: "recorded", result: ACCEPTED, ledger: LEDGER });
-    await flush();
-    expect(settled).toBe(true);
+    expect(server.rows.get("m")?.result).toBeNull();
+    expect(reporter.pendingKeys).toEqual(["m"]);
   });
 });
 

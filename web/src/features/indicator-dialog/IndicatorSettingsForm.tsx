@@ -55,7 +55,7 @@ const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
 const percent = (opacity: number) => Math.round(opacity * 100);
 
 const NUMBER_INPUT =
-  "ui-field w-24 disabled:opacity-50";
+  "ui-field w-24 disabled:text-[var(--text-off)]";
 
 export function useValidator(): Validate | "loading" | "failed" {
   const [validate, setValidate] = useState<Validate | "loading" | "failed">("loading");

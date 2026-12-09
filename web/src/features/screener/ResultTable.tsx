@@ -23,11 +23,10 @@ import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
-import { SortIcon } from "../icons";
+import { SortHead, TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
-import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
   LIST_PRICE_WIDTH,
@@ -491,20 +490,19 @@ export const ResultTable = memo(function ResultTable({
         />
       ))}
     </colgroup>
-    <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}>
+    <TableHead className="sticky top-0 z-10">
       <tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
-        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal phone:h-11 ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}>
-          <button
-            type="button"
-            data-chart-control
-            aria-label={`${label} 순으로 정렬`}
-            onClick={() => onSort(nextSort(sort, key))}
-            className={`-mx-1 flex h-full w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text phone:h-11 ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
-          >
-            {label}{sort.key === key && <SortIcon dir={sort.descending ? "down" : "up"} />}
-          </button>
-        </th>
+        <SortHead
+          key={key}
+          align={index === 0 ? "start" : "end"}
+          direction={sort.key === key ? sort.descending ? "descending" : "ascending" : null}
+          onSort={() => onSort(nextSort(sort, key))}
+          className={`phone:h-11 ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}
+          buttonProps={{ "data-chart-control": true, "aria-label": `${label} 순으로 정렬`, className: "phone:h-11" }}
+        >
+          {label}
+        </SortHead>
       ))}
       </tr>
       {showExitedBar && diff && onPurgeExited && (
@@ -524,7 +522,7 @@ export const ResultTable = memo(function ResultTable({
           </td>
         </tr>
       )}
-    </thead>
+    </TableHead>
     <tbody
       onFocusCapture={(e) => {
         if (e.target instanceof HTMLElement) {

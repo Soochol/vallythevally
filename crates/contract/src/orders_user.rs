@@ -1,10 +1,16 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::audit::{OrderAuditOrigin, OrderAuditResult};
+use crate::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
 
 pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = 32;
+pub const ORDER_ANSWER_LATEST_MS: i64 = 22_150;
+pub const ORDER_BATCH_MAX: usize = 20;
+
+pub fn order_answer_limit_module() -> String {
+    format!("export const ORDER_ANSWER_LATEST_MS = {ORDER_ANSWER_LATEST_MS};\n")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,6 +46,12 @@ pub struct OrderAuditResultRequest {
     pub resolution: Option<SignedOrderResolution>,
 }
 
+impl OrderAuditResultRequest {
+    pub fn batchable(&self) -> bool {
+        self.resolution.is_none() && !matches!(self.result, OrderAuditResult::Resolved { by: OrderResolvedBy::User, .. })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
@@ -51,6 +63,11 @@ pub struct OrderIntentOpen {
     pub at_ms: i64,
     #[serde(default)]
     pub send_started: bool,
+    #[serde(default)]
+    pub unknown_reported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub answer_left_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -128,6 +145,56 @@ pub struct OrderLedgerRefusal {
     pub result: Option<OrderAuditResult>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderIntentBatchItem {
+    Refused {
+        idempotency_key: IdempotencyKey,
+        code: String,
+    },
+    Accepted {
+        idempotency_key: IdempotencyKey,
+        state: OrderIntentState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        result: Option<OrderAuditResult>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentBatchReply {
+    pub items: Vec<OrderIntentBatchItem>,
+    pub ledger: OrderLedgerSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderResultBatchItem {
+    Refused {
+        idempotency_key: IdempotencyKey,
+        code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        result: Option<OrderAuditResult>,
+    },
+    Recorded {
+        idempotency_key: IdempotencyKey,
+        result: OrderAuditResult,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderResultBatchReply {
+    pub items: Vec<OrderResultBatchItem>,
+    pub ledger: OrderLedgerSnapshot,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,7 +208,7 @@ mod tests {
 
     #[test]
     fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
-        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true }).unwrap();
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false, answer_left_ms: None }).unwrap();
         row.as_object_mut().unwrap().remove("sendStarted");
         assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
     }

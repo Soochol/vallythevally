@@ -1,4 +1,4 @@
-import { expect, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { type BrowserContext, type Request } from "@playwright/test";
 import { boardOf, parseOrder } from "../../../dev/fakeHeatmapBoard";
 import type { BacktestFromScreen } from "../../../src/api/generated/BacktestFromScreen";
 import type { Fundamentals } from "../../../src/api/generated/Fundamentals";
@@ -16,10 +16,8 @@ import { WHALE_STREAM_SYMBOL } from "../../../src/feed/frame";
 import type { StreamRef } from "../../../src/feed/protocol";
 import { toBase64url } from "../../../src/vault/bytes";
 import { DEFAULT_LAYOUT_ID } from "../../harness";
-import { openSystemSettings } from "../../system-menu";
 import { serveBacktest } from "../backtest-data";
 import type { FakeFeedHub } from "../feed-hub";
-import { FakeGateway } from "../gateway";
 import { HEATMAP_NAMES, HEATMAP_TABLE, heatmapQuote, QUOTED_AT, type HeatmapTable } from "../heatmap-data";
 import type { Scenario } from "../scenario";
 import { highResult, readyStatus, screenerScenario } from "../screener";
@@ -196,36 +194,6 @@ export function setupOperatorJournalRoutes(scenario: Scenario, day: JournalSampl
   }));
 }
 
-export async function startOperatorJournalGateway(fillDays: readonly FillDay[]): Promise<FakeGateway> {
-  const gateway = await FakeGateway.start();
-  gateway.accountTarget = { broker: "kiwoom", brokerAccount: "5000000100" };
-  gateway.accountLabel = "주계좌";
-  gateway.fillDays = fillDays;
-  return gateway;
-}
-
-export async function routeOperatorJournalApi(context: BrowserContext, gateway: FakeGateway): Promise<void> {
-  await gateway.routeApi(context);
-  await context.route(/\/v1\/session$/, (route) => {
-    if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        account: "acct-op",
-        provider: PUBLIC_BASE_SESSION.provider,
-        createdAt: PUBLIC_BASE_SESSION.createdAt,
-        deviceKeyBound: gateway.deviceKeyBound,
-        catalogEditor: true,
-        roles: ["operator", "catalog_editor"],
-      }),
-    });
-  });
-  await context.routeWebSocket((url) => url.href.startsWith(gateway.url), (ws) => {
-    ws.connectToServer();
-  });
-}
-
 const INITIAL_OPERATOR_THEMES: HeatmapThemes = {
   revision: 100,
   themes: [
@@ -374,21 +342,6 @@ export async function overlayOperatorDirectSession(
       }),
     });
   });
-}
-
-export async function enableDirectOrders(page: Page, tail: string): Promise<void> {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${tail}`);
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
 }
 
 export function installOperatorContextRoutes(scenario: Scenario, account: string): void {

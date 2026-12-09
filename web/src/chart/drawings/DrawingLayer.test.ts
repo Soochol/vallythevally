@@ -34,17 +34,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("drawingColor는 같은 dark 테마 안에서 data-style이 바뀌면 캐시를 무효화한다", () => {
-  const dataset: Record<string, string> = { theme: "dark", style: "bento" };
+test("drawingColor는 data-theme이 바뀌면 캐시를 무효화한다", () => {
+  const dataset: Record<string, string> = { theme: "dark" };
   vi.stubGlobal("document", { documentElement: { dataset } });
   vi.stubGlobal("getComputedStyle", () => ({
     getPropertyValue: (name: string) => {
       if (name !== "--accent") return "";
-      return dataset.style === "glass" ? "#B49BFF" : "#42E3A8";
+      return dataset.theme === "light" ? "#16181C" : "#ECEEF1";
     },
   }));
 
-  expect(drawingColor("$accent")).toBe("#42E3A8");
-  dataset.style = "glass";
-  expect(drawingColor("$accent")).toBe("#B49BFF");
+  expect(drawingColor("$accent")).toBe("#ECEEF1");
+  dataset.theme = "light";
+  expect(drawingColor("$accent")).toBe("#16181C");
 });

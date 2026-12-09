@@ -266,6 +266,24 @@ test("작업 영역으로 돌아오면 당일 체결을 다시 받는 동안 보
   await expect(rows(page)).toHaveCount(3);
 });
 
+test.describe("장 마감 뒤", () => {
+  test.use({ clockStart: "20261109211503" });
+
+  test("재접속이 되풀이돼도 끊김 줄과 끊김 상태를 남기지 않는다", async ({ page, scenario }) => {
+    tradesOf(scenario, "combined");
+    const sub = await openTradesWindow(page, scenario);
+    await expect(rows(page)).toHaveCount(4);
+    for (const clock of ["21:15:03", "21:17:12", "21:19:50"]) {
+      scenario.live.emit({ type: "feed_subscribed", sub, kind: "trades" });
+      scenario.live.emit({ type: "feed_link", sub, live: false, at: at(clock) });
+    }
+    scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: at("19:59:59"), price: 70_100, qty: 1, venue: null, strength: null }] });
+    await expect(rows(page).first()).toContainText("19:59:59");
+    await expect(page.getByTestId("trade-gap")).toHaveCount(0);
+    await expect(page.getByTestId("feed-down")).toHaveCount(0);
+  });
+});
+
 test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const sub = await openTradesWindow(page, scenario);
@@ -287,7 +305,7 @@ test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하
 });
 
 test.describe("체결 창 띠 반응형", () => {
-  const TRADES_STRIP_ROW_HEIGHT = 32;
+  const TRADES_STRIP_ROW_HEIGHT = 28;
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
   const NARROW_STRIP_WIDTHS = [240, 280, 300, 330, 360, 420];
@@ -330,7 +348,7 @@ test.describe("체결 창 띠 반응형", () => {
     await expect.poll(async () => (await tradesLayout(page)).strips, { message: `${where} ${TALL_WINDOW_HEIGHT}px` }).toBe(TRADES_STRIP_ROW_HEIGHT);
   }
 
-  test("체결 창 상단 헤더는 높이와 무관하게 32px 한 줄이다", async ({ page, scenario }) => {
+  test("체결 창 상단 헤더는 높이와 무관하게 28px 한 줄이다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     await expectStripsAt(page, (height) => frame.evaluate((element, value) => {

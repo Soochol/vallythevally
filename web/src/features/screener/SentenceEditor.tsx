@@ -57,7 +57,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
   ];
   const invalid = !checked.ok;
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line">
-    <div ref={head} data-chart-control className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s3)))] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
+    <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
         <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[var(--ctrl-fs-b)] font-[700]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
@@ -137,7 +137,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
           key={preset.id}
           type="button"
           disabled={busy}
-          className="h-6 rounded-s bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:opacity-40"
+          className="h-6 rounded-s bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:text-[var(--text-off)]"
           onClick={() => {
             setPresetVersion((version) => version + 1);
             onChange((current) => {

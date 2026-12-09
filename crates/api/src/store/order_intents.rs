@@ -1,8 +1,9 @@
-use super::MemoryStore;
+use super::{MemoryStore, Store};
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
-use contract::orders_user::{OrderIntentOpen, OrderLedgerResult, OrderLedgerSnapshot};
+use contract::order_diagnostic::OrderDiagnostic;
+use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderIntentOpen, OrderLedgerResult, OrderLedgerSnapshot};
 use contract::ticket::AccountId;
 use std::collections::HashMap;
 
@@ -34,6 +35,13 @@ pub enum OrderResultOutcome {
 pub enum OrderSendStartOutcome {
     Marked,
     Closed,
+    NotFound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderDiagnosticOutcome {
+    Recorded,
+    Repeated,
     NotFound,
 }
 
@@ -86,6 +94,23 @@ pub(super) const fn needs_fence(kind: OrderIntentKind) -> bool {
     kind.is_place()
 }
 
+pub(super) fn answer_overdue_before(now_ms: i64) -> i64 {
+    now_ms.saturating_sub(ORDER_ANSWER_LATEST_MS)
+}
+
+pub(super) fn answer_left_ms(at_ms: i64, now_ms: i64) -> i64 {
+    at_ms.saturating_add(ORDER_ANSWER_LATEST_MS).saturating_sub(now_ms).max(0)
+}
+
+pub(super) fn diagnostics_with(held: &str, diagnostic: OrderDiagnostic) -> Result<Option<String>, serde_json::Error> {
+    let mut kept: Vec<OrderDiagnostic> = serde_json::from_str(held)?;
+    if kept.contains(&diagnostic) {
+        return Ok(None);
+    }
+    kept.push(diagnostic);
+    serde_json::to_string(&kept).map(Some)
+}
+
 pub(super) fn window_start(now_ms: i64) -> i64 {
     now_ms.saturating_sub(ORDER_LEDGER_WINDOW_MS)
 }
@@ -106,15 +131,21 @@ struct IntentRow {
     settled_at_ms: Option<i64>,
     lapsed: bool,
     send_started_at_ms: Option<i64>,
+    unknown_reported: bool,
+    diagnostics: Vec<OrderDiagnostic>,
 }
 
 impl IntentRow {
     fn new(key: IdempotencyKey, origin: OrderAuditOrigin, command: OrderCommand, at_ms: i64) -> Self {
-        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None }
+        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None, unknown_reported: false, diagnostics: Vec::new() }
     }
 
     fn open_place(&self) -> bool {
         self.result.is_none() && self.kind.is_place() && !self.lapsed
+    }
+
+    fn holds_new_orders(&self, now_ms: i64) -> bool {
+        self.open_place() && (self.unknown_reported || self.at_ms <= answer_overdue_before(now_ms))
     }
 
     fn settle(&mut self, result: OrderAuditResult, at_ms: i64) {
@@ -159,6 +190,12 @@ impl OrderTable {
         }
     }
 
+    fn prune(&mut self, account: AccountId, now_ms: i64) {
+        self.lapse(account, now_ms);
+        let since_ms = window_start(now_ms);
+        self.rows.retain(|(owner, _), row| *owner != account || row.settled_at_ms.unwrap_or(row.at_ms) >= since_ms);
+    }
+
     fn row_mut(&mut self, account: AccountId, key: &IdempotencyKey) -> Option<&mut IntentRow> {
         self.rows.get_mut(&(account, key.as_str().to_owned()))
     }
@@ -168,6 +205,9 @@ impl OrderTable {
         let settlement = Settlement::of(row.kind, row.result.as_ref(), result);
         if settlement.writes() {
             row.settle(result.clone(), at_ms);
+            self.bump(account);
+        } else if settlement == Settlement::StayOpen && row.open_place() && !row.unknown_reported {
+            row.unknown_reported = true;
             self.bump(account);
         }
         Some(settlement)
@@ -184,7 +224,7 @@ impl OrderTable {
                 Some(OrderLedgerResult { idempotency_key: key.clone(), result: row.result.clone()? })
             })
             .collect();
-        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some() }).collect();
+        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some(), unknown_reported: row.unknown_reported, answer_left_ms: Some(answer_left_ms(row.at_ms, now_ms)) }).collect();
         OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open, claimed: self.claimed(account, now_ms) }, results }
     }
 
@@ -203,18 +243,44 @@ impl OrderTable {
     }
 }
 
+impl Store {
+    pub async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(store.record_order_intents(account, device_key, intents, at_ms)),
+            Store::Postgres(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
+            Store::Sqlite(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
+        }
+    }
+
+    pub async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(store.record_order_results(account, device_key, results, at_ms)),
+            Store::Postgres(store) => store.record_order_results(account, device_key, results, at_ms).await,
+            Store::Sqlite(store) => store.record_order_results(account, device_key, results, at_ms).await,
+        }
+    }
+}
+
 impl MemoryStore {
+    fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Vec<OrderIntentOutcome> {
+        let mut table = self.order_rows();
+        table.prune(account, at_ms);
+        intents.into_iter().map(|intent| self.judge_order_intent(&mut table, account, device_key, intent, at_ms)).collect()
+    }
+
     pub fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> OrderIntentOutcome {
         let mut table = self.order_rows();
-        table.lapse(account, at_ms);
-        let since_ms = window_start(at_ms);
-        table.rows.retain(|(owner, _), row| *owner != account || row.settled_at_ms.unwrap_or(row.at_ms) >= since_ms);
+        table.prune(account, at_ms);
+        self.judge_order_intent(&mut table, account, device_key, intent, at_ms)
+    }
+
+    fn judge_order_intent(&self, table: &mut OrderTable, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> OrderIntentOutcome {
         if let Some(existing) = table.rows.get(&(account, intent.key.as_str().to_owned())) {
             return if existing.command == intent.command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict };
         }
         let target = intent.command.target();
         if needs_fence(OrderIntentKind::of(&intent.command)) {
-            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.open_place() && row.command.target() == target);
+            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.holds_new_orders(at_ms) && row.command.target() == target);
             if blocked {
                 return OrderIntentOutcome::UnknownPending;
             }
@@ -228,6 +294,16 @@ impl MemoryStore {
     pub fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> OrderResultOutcome {
         let mut table = self.order_rows();
         table.lapse(account, at_ms);
+        self.judge_order_result(&mut table, account, device_key, key, result, at_ms)
+    }
+
+    fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Vec<OrderResultOutcome> {
+        let mut table = self.order_rows();
+        table.lapse(account, at_ms);
+        results.into_iter().map(|(key, result)| self.judge_order_result(&mut table, account, device_key, &key, result, at_ms)).collect()
+    }
+
+    fn judge_order_result(&self, table: &mut OrderTable, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> OrderResultOutcome {
         match table.settle(account, key, &result, at_ms) {
             None => OrderResultOutcome::NotFound,
             Some(Settlement::Same) => OrderResultOutcome::Recorded,
@@ -252,6 +328,17 @@ impl MemoryStore {
             table.bump(account);
         }
         OrderSendStartOutcome::Marked
+    }
+
+    pub fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> OrderDiagnosticOutcome {
+        let mut table = self.order_rows();
+        let Some(row) = table.row_mut(account, key) else { return OrderDiagnosticOutcome::NotFound };
+        if row.diagnostics.contains(&diagnostic) {
+            return OrderDiagnosticOutcome::Repeated;
+        }
+        row.diagnostics.push(diagnostic);
+        self.append_audit(account, at_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key.clone(), diagnostic });
+        OrderDiagnosticOutcome::Recorded
     }
 
     pub fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {

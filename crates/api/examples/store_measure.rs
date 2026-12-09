@@ -7,6 +7,7 @@ use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use sqlx::{Connection, PgPool};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -206,8 +207,32 @@ struct Measured {
     syncs: Option<i64>,
 }
 
+struct Row {
+    figures: [f64; 5],
+    batch: String,
+    syncs: String,
+}
+
+impl Row {
+    fn line(&self, label: &str, load: &str) -> String {
+        let [writes, intent_p50, intent_p99, result_p50, result_p99] = self.figures;
+        format!("| {label} | {load} | {writes:.0} | {intent_p50:.2} | {intent_p99:.2} | {result_p50:.2} | {result_p99:.2} | {} | {} |", self.batch, self.syncs)
+    }
+
+    fn median(rows: &[Row]) -> Row {
+        let figures = std::array::from_fn(|column| median(rows.iter().map(|row| row.figures[column]).collect()));
+        Row { figures, batch: "-".to_owned(), syncs: "-".to_owned() }
+    }
+}
+
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let middle = values.len() / 2;
+    if values.len() % 2 == 1 { values[middle] } else { (values[middle - 1] + values[middle]) / 2.0 }
+}
+
 impl Measured {
-    fn row(mut self, label: &str, load: &str) -> String {
+    fn row(mut self) -> Row {
         self.latencies.intent.sort_unstable();
         self.latencies.result.sort_unstable();
         let pairs = self.latencies.result.len() as f64;
@@ -218,14 +243,14 @@ impl Measured {
             }
             _ => ("-".to_owned(), self.syncs.map_or_else(|| "-".to_owned(), |count| count.to_string())),
         };
-        format!(
-            "| {label} | {load} | {:.0} | {:.2} | {:.2} | {:.2} | {:.2} | {batch} | {syncs} |",
+        let figures = [
             pairs * 2.0 / self.elapsed.as_secs_f64(),
             percentile_ms(&self.latencies.intent, 50),
             percentile_ms(&self.latencies.intent, 99),
             percentile_ms(&self.latencies.result, 50),
             percentile_ms(&self.latencies.result, 99),
-        )
+        ];
+        Row { figures, batch, syncs }
     }
 }
 
@@ -238,6 +263,15 @@ fn header(load: &str) {
 enum Load {
     Closed { concurrency: usize, pairs: usize },
     Paced { writes_per_second: usize, seconds: usize },
+}
+
+impl Load {
+    fn label(self) -> String {
+        match self {
+            Load::Closed { concurrency, .. } => concurrency.to_string(),
+            Load::Paced { writes_per_second, .. } => format!("{writes_per_second}/초"),
+        }
+    }
 }
 
 async fn closed(store: &Store, accounts: &Arc<Vec<AccountId>>, concurrency: usize, pairs: usize) -> Result<Latencies, Failure> {
@@ -288,7 +322,7 @@ async fn paced(store: &Store, accounts: &Arc<Vec<AccountId>>, writes_per_second:
     Ok(all)
 }
 
-async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Result<(), Failure> {
+async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Result<Row, Failure> {
     let opened = Opened::new(backend, folder, run).await?;
     let accounts = create_accounts(&opened.store, ACCOUNTS).await?;
     let seats = claim_seats(&opened.store, &accounts).await?;
@@ -296,16 +330,16 @@ async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Res
     let beats = Beats::start(opened.store.clone(), seats);
     let before = opened.store.storage_stats();
     let started = Instant::now();
-    let (latencies, label) = match load {
-        Load::Closed { concurrency, pairs } => (closed(&opened.store, &accounts, concurrency, pairs).await?, concurrency.to_string()),
-        Load::Paced { writes_per_second, seconds } => (paced(&opened.store, &accounts, writes_per_second, seconds).await?, format!("{writes_per_second}/초")),
+    let latencies = match load {
+        Load::Closed { concurrency, pairs } => closed(&opened.store, &accounts, concurrency, pairs).await?,
+        Load::Paced { writes_per_second, seconds } => paced(&opened.store, &accounts, writes_per_second, seconds).await?,
     };
     let elapsed = started.elapsed();
     let after = opened.store.storage_stats();
     beats.stop().await?;
     let syncs = opened.syncs().await?.zip(syncs_before).map(|(after, before)| after - before);
-    println!("{}", Measured { latencies, elapsed, before, after, syncs }.row(&backend.label(), &label));
-    opened.close().await
+    opened.close().await?;
+    Ok(Measured { latencies, elapsed, before, after, syncs }.row())
 }
 
 async fn timed(label: &str, path: &Path, work: impl AsyncFnOnce(&Store) -> Result<(), sqlx::Error>) -> Result<(), Failure> {
@@ -365,13 +399,14 @@ fn numbers(text: &str) -> Result<Vec<usize>, Failure> {
 #[tokio::main]
 async fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
-    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends pg,off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n]")?;
+    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends pg,off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n] [--repeat n]")?;
     let mut folder = PathBuf::from("target/tmp/store-measure");
     let mut backends = "off,on0".to_owned();
     let mut pairs = 20_000;
     let mut concurrency = vec![1, 16, 64, 256];
     let mut rates = vec![100, 1_000];
     let mut seconds = 30;
+    let mut repeat = NonZeroUsize::MIN;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or_else(|| format!("{flag}에 값이 없습니다"))?;
         match flag.as_str() {
@@ -381,6 +416,7 @@ async fn main() -> Result<(), Failure> {
             "--concurrency" => concurrency = numbers(&value)?,
             "--rates" => rates = numbers(&value)?,
             "--seconds" => seconds = value.parse()?,
+            "--repeat" => repeat = value.parse()?,
             _ => return Err(format!("알 수 없는 옵션: {flag}").into()),
         }
     }
@@ -396,9 +432,19 @@ async fn main() -> Result<(), Failure> {
     header(if scenario == "m1" { "동시 호출" } else { "들어오는 쓰기" });
     let mut run = 0;
     for load in &loads {
-        for backend in &backends {
-            run += 1;
-            measure(*backend, &folder, run, *load).await?;
+        let mut rows: Vec<Vec<Row>> = backends.iter().map(|_| Vec::new()).collect();
+        for _ in 0..repeat.get() {
+            for (backend, measured) in backends.iter().zip(&mut rows) {
+                run += 1;
+                let row = measure(*backend, &folder, run, *load).await?;
+                println!("{}", row.line(&backend.label(), &load.label()));
+                measured.push(row);
+            }
+        }
+        if repeat.get() > 1 {
+            for (backend, measured) in backends.iter().zip(&rows) {
+                println!("{}", Row::median(measured).line(&format!("{} 중앙값({repeat}회)", backend.label()), &load.label()));
+            }
         }
     }
     Ok(())

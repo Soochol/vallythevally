@@ -23,7 +23,8 @@
 [data-indicator-row]:hover .indicator-grip { opacity: 1; color: var(--accent); }
 [data-indicator-row] [data-indicator-tools] > button[data-fade] { opacity: 0; }
 [data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade] { opacity: 1; }
-[data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade]:disabled { opacity: 0.4; }
+[data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade]:disabled { color: var(--text-off); opacity: 1; }
+[data-indicator-row] [data-indicator-tools] > button[data-fade]:disabled * { color: var(--text-off); }
 .indicator-axis-pill {
   height: var(--size-16);
   min-width: var(--size-18);
@@ -157,7 +158,7 @@
   flex: none;
   align-items: stretch;
   align-self: center;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0;
   gap: var(--size-1);
   border: none;
@@ -238,8 +239,8 @@
 }
 @container (max-width: 320px) {
   .window-head {
-    gap: var(--s1);
-    padding: 0 var(--s2);
+    gap: var(--s0);
+    padding: 0 var(--s1);
   }
   .window-head .window-actions {
     gap: var(--size-2);
@@ -334,7 +335,7 @@
   display: inline-block;
   flex: none;
   width: 0;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   align-self: center;
 }
 [data-jump-cal-trigger][aria-expanded="true"] {
@@ -363,8 +364,8 @@
 .chart-jump-cal-nav {
   display: grid;
   place-items: center;
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   border-radius: var(--r-s);
   color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -377,9 +378,8 @@
   outline: none;
   box-shadow: inset 0 0 0 var(--size-2) var(--accent);
 }
-.chart-jump-cal-nav:disabled {
-  color: var(--text-3);
-  opacity: 0.35;
+.chart-jump-cal-nav:disabled, .chart-jump-cal-nav:disabled * {
+  color: var(--text-off);
   cursor: not-allowed;
 }
 .chart-jump-cal-grid {
@@ -398,7 +398,7 @@
 .chart-jump-cal-day {
   display: grid;
   place-items: center;
-  height: var(--ctrl-s);
+  height: var(--ctl-s);
   border-radius: var(--r-s);
   color: var(--text);
   font-size: var(--ctrl-fs-sub);
@@ -412,9 +412,8 @@
   outline: none;
   box-shadow: inset 0 0 0 var(--size-2) var(--accent);
 }
-.chart-jump-cal-day:disabled {
-  color: var(--text-3);
-  opacity: 0.35;
+.chart-jump-cal-day:disabled, .chart-jump-cal-day:disabled * {
+  color: var(--text-off);
   cursor: not-allowed;
 }
 .chart-jump-cal-day[data-today] {
@@ -443,7 +442,7 @@
   font-size: var(--ctrl-fs-sub);
 }
 .chart-jump-cal-today {
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-m);

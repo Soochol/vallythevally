@@ -4,6 +4,7 @@ import { formatNumber } from "./codeText";
 import { formatPercent, metricRows, type Pinned } from "./compare";
 import { diffLines } from "./offline";
 import { paramDiff, type ExperimentRun, type RunParamValue } from "./runs";
+import { TableHead } from "../ui/ColHead";
 
 export interface RunCompareTarget extends Pinned {
   source: string;
@@ -189,7 +190,7 @@ export function RunDiffPanel({ target, result, currentSource, currentParams, onC
       </div>
       <div className="bt-compare-scroll">
         <table className="bt-compare-table" aria-label="Run Diff 지표">
-          <thead>
+          <TableHead data-surface="page">
             <tr>
               <th scope="col">지표</th>
               <th scope="col" className="bt-num">
@@ -202,7 +203,7 @@ export function RunDiffPanel({ target, result, currentSource, currentParams, onC
                 B − A
               </th>
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.key} data-metric={row.key}>

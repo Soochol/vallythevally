@@ -1,3 +1,4 @@
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOrigin";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
@@ -5,9 +6,8 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { LEDGER_RESULT_KEYS_MAX, resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
-import { accountRefOfTarget, ORDER_WINDOW_MS } from "./orderLedger";
+import { accountRefOfTarget, ORDER_WINDOW_MS, resultUnknown } from "./orderLedger";
 
 interface FakeRow {
   readonly key: string;
@@ -18,9 +18,10 @@ interface FakeRow {
   settledAtMs?: number;
   lapsed?: boolean;
   sendStartedAtMs?: number;
+  unknownReported?: boolean;
 }
 
-export type FakeAuditPath = "intent" | "result" | "ledger" | "switch" | "send_started";
+export type FakeAuditPath = "intent" | "result" | "ledger" | "send_started";
 
 const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
 
@@ -38,6 +39,7 @@ export class FakeLedgerServer implements OrderAudit {
   version = 0;
   nowMs = 1_000;
   down = false;
+  readonly diagnostics: OrderDiagnosticRequest[] = [];
   readonly rows = new Map<string, FakeRow>();
   readonly calls: { readonly path: FakeAuditPath; readonly body?: unknown }[] = [];
 
@@ -56,13 +58,18 @@ export class FakeLedgerServer implements OrderAudit {
   }
 
   snapshot(): OrderLedgerSnapshot {
-    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined }));
+    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined, unknownReported: row.unknownReported === true }));
     return { version: this.version, open, claimed: this.claimed() };
   }
 
   open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
     this.rows.set(key, { key, origin, command, atMs: this.nowMs, result: null, ...(origin === "gateway" ? { sendStartedAtMs: this.nowMs } : {}) });
     this.version += 1;
+  }
+
+  openUnknown(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
+    this.open(key, command, origin);
+    this.rows.get(key)!.unknownReported = true;
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {
@@ -92,7 +99,7 @@ export class FakeLedgerServer implements OrderAudit {
       return { kind: "duplicate", ledger: this.snapshot(), result: prior.result };
     }
     const account = accountRefOfTarget(order.command.target);
-    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && accountRefOfTarget(row.command.target) === account);
+    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && resultUnknown({ atMs: row.atMs, unknownReported: row.unknownReported === true }, this.nowMs) && accountRefOfTarget(row.command.target) === account);
     if (fenced) return { kind: "refused", code: "unknown_pending", ledger: this.snapshot() };
     this.open(key, order.command, origin);
     return { kind: "recorded", ledger: this.snapshot() };
@@ -106,7 +113,13 @@ export class FakeLedgerServer implements OrderAudit {
     if (row === undefined) return { kind: "gone" };
     const incoming = request.result;
     if (row.result === null) {
-      if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) {
+        if (this.openPlace(row) && row.unknownReported !== true) {
+          row.unknownReported = true;
+          this.version += 1;
+        }
+        return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      }
       row.result = incoming;
       row.settledAtMs = this.nowMs;
       this.version += 1;
@@ -147,9 +160,10 @@ export class FakeLedgerServer implements OrderAudit {
     return { ...this.snapshot(), results };
   }
 
-  async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {
-    this.calls.push({ path: "switch" });
-    return !this.down;
+  async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    if (this.down) return false;
+    this.diagnostics.push(request);
+    return true;
   }
 
   count(path: FakeAuditPath): number {
@@ -157,7 +171,7 @@ export class FakeLedgerServer implements OrderAudit {
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started";
+export type FakeHttpPath = "intent" | "result" | "intents" | "results" | "ledger" | "send-started" | "diagnostic";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -166,16 +180,32 @@ export interface FakeHttpAnswer {
 
 const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswer => ({ status, body: { code, message: code, ...rest } });
 
+async function answerBatchHttp(server: FakeLedgerServer, path: "intent" | "result", query: URLSearchParams, requests: readonly unknown[]): Promise<FakeHttpAnswer> {
+  const items: object[] = [];
+  for (const request of requests) {
+    const idempotencyKey = path === "intent" ? (request as OrderIntentRequest).order.idempotencyKey : (request as OrderAuditResultRequest).idempotencyKey;
+    const one = await answerLedgerHttp(server, path, query, request);
+    if (one.status === 503) return one;
+    const { ledger: _ledger, message: _message, ...item } = one.body as Record<string, unknown>;
+    items.push({ idempotencyKey, ...item });
+  }
+  return { status: 200, body: { items, ledger: server.snapshot() } };
+}
+
 export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
   switch (path) {
-    case "switch":
-      return { status: 204 };
+    case "diagnostic":
+      return (await server.diagnostic(body as OrderDiagnosticRequest)) ? { status: 204 } : { status: 503 };
     case "ledger": {
       const keys = (query.get("results") ?? "").split(",").filter((key) => key !== "");
       if (new Set(keys).size > LEDGER_RESULT_KEYS_MAX) return refusal(400, "invalid_request");
       const view = await server.ledger(keys);
       return view === null ? { status: 503 } : { status: 200, body: view };
     }
+    case "intents":
+      return answerBatchHttp(server, "intent", query, body as readonly unknown[]);
+    case "results":
+      return answerBatchHttp(server, "result", query, body as readonly unknown[]);
     case "intent": {
       const verdict = await server.intent(body as OrderIntentRequest);
       if (verdict.kind === "unreachable") return { status: 503 };

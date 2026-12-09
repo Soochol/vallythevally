@@ -20,6 +20,7 @@ import { axisPriceFormat } from "../../chart/axisFormat";
 import { displayBars, type History } from "../../chart/barFeed";
 import { DaySeparators } from "../../chart/daySeparators";
 import { JumpableFeed } from "../../chart/jumpFeed";
+import { olderCover } from "../../chart/olderCover";
 import { readThemeTokens, type ThemeTokens } from "../../chart/theme";
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime } from "../../chart/time";
 import { PendingScroll } from "../../chart/timeAxis";
@@ -38,7 +39,6 @@ import {
 } from "./journalEngine";
 import { JOURNAL_TFS, TF_TO_PERIOD, type JournalBar, type JournalFill, type JournalTf, type JournalTrade } from "./journalTypes";
 
-const LOAD_OLDER_WITHIN = 50;
 const MAX_INITIAL_OLDER_PAGES = 10;
 const RIGHT_OFFSET_BARS = 12;
 export const JOURNAL_MARKER_HIT_RADIUS_PX = 44;
@@ -264,6 +264,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const dataGenRef = useRef(0);
   const layoutSettledRef = useRef(false);
   const settingDataRef = useRef(false);
+  const hasOlderRef = useRef(false);
+  const reachingEntryRef = useRef(false);
   const tokensRef = useRef<ThemeTokens>(readThemeTokens());
 
   const propsRef = useRef({ trades, tf, today, afterCost, highlightFill, onPickFills });
@@ -291,6 +293,16 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     setLegend(buildLegendState(bar, curTrades, curTf, bars, clamped));
   };
 
+  const ensureOlderCover = () => {
+    const chart = chartRef.current;
+    if (!chart || reachingEntryRef.current || !hostRef.current?.clientWidth) return;
+    feedRef.current?.fillOlder(olderCover({
+      scale: chart.timeScale(),
+      bars: barsRef.current,
+      hasOlder: hasOlderRef.current,
+    }));
+  };
+
   const clearChartData = () => {
     const candle = candleRef.current;
     const volume = volumeRef.current;
@@ -298,6 +310,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     barsRef.current = [];
     barsTfRef.current = null;
     layoutSettledRef.current = false;
+    hasOlderRef.current = false;
     if (candle && volume) {
       settingDataRef.current = true;
       try {
@@ -424,6 +437,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       if (chartRef.current !== chart || dataGenRef.current !== gen) return;
       layoutSettledRef.current = true;
       syncMarkerDataset();
+      if (shiftLogicalBy !== 0) ensureOlderCover();
     });
   };
 
@@ -502,9 +516,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       }
       syncMarkerDataset();
       if (settingDataRef.current || range === null) return;
-      if (range.from < LOAD_OLDER_WITHIN) {
-        feedRef.current?.needOlder();
-      }
+      ensureOlderCover();
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange);
 
@@ -577,6 +589,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     feedRef.current = null;
     setChartNotice(null);
     setOlderError(false);
+    reachingEntryRef.current = false;
 
     if (isDemo) {
       applyBars(synthesizeDemoBars(propsRef.current.trades, tf), null);
@@ -587,6 +600,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     let initialPages = 0;
 
     const loadOlderToEntry = (feed: JumpableFeed) => {
+      reachingEntryRef.current = true;
       void feed.olderUntil((h) => {
         initialPages += 1;
         const list = displayBars(h);
@@ -594,10 +608,15 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         const firstDay = toJournalBars([list[0]!])[0]!.day;
         return firstDay <= minEntryDay;
       }).then(() => {
-        if (!disposed && chartRef.current && barsRef.current.length > 0) {
+        if (disposed) return;
+        reachingEntryRef.current = false;
+        if (chartRef.current && barsRef.current.length > 0) {
           chartRef.current.timeScale().setVisibleLogicalRange(
             computeTradeFocusRange(barsRef.current, propsRef.current.trades, propsRef.current.tf),
           );
+          requestAnimationFrame(() => {
+            if (!disposed) ensureOlderCover();
+          });
         }
       });
     };
@@ -618,6 +637,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
     const handleHistory = (history: History, mode: "reset" | "prepended" | "jump", added = 0) => {
       if (disposed) return;
+      hasOlderRef.current = history.nextBefore !== null;
       const raw = displayBars(history);
       if (raw.length === 0) {
         if (mode === "reset" && tf !== "D" && maxExitDay < today) {

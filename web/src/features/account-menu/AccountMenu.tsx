@@ -5,18 +5,22 @@ import { logoutPublic } from "../../public-mode/accountActions";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
-import { KeyboardIcon, MoonIcon, SunIcon } from "../icons";
+import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
+import { useIpDialog } from "../direct-feed/ipDialog";
+import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../icons";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { openSystemSettings } from "../system-settings/open";
 import { useCommand } from "../system-settings/useCommand";
 import { rovingTarget } from "../ui/roving";
 import { AccountAvatar } from "./AccountAvatar";
-import type { AccountMenuView, KeyStorage } from "./accountMenuView";
+import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
 import "./account-menu.css";
 
 const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-body[data-sheet] button:not(:disabled)';
 
-const STORAGE_TEXT: Record<KeyStorage, string> = { browser_vault: "키는 이 브라우저 금고에 보관됩니다", keychain: "키는 이 PC 키체인에 보관됩니다" };
+const STORAGE_TEXT: Record<KeyStorage, string> = { browser_vault: "키는 브라우저 금고에 보관", keychain: "키는 PC 키체인에 보관" };
+
+const ITEM_GLYPHS: Record<AccountMenuItemId, typeof UserIcon> = { account: UserIcon, kiwoom: WalletIcon, general: GearIcon };
 
 const THEMES: readonly { mode: ThemeMode; label: string; Glyph: typeof SunIcon }[] = [
   { mode: "dark", label: "다크", Glyph: MoonIcon },
@@ -60,6 +64,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const logoutItem = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
   const replayCoachTour = useReplayCoachTour();
+  const ipNeeded = useIpRegistrationNeeded();
   const { head, key, items } = view;
   const variant = VARIANTS[sheet ? "sheet" : "menu"];
   const itemRole = variant.itemRole;
@@ -81,7 +86,10 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
 
   const startKeyAction = () => {
     if (key.action === "start_wizard") run(() => useWizardStore.getState().show());
-    else run(() => openSystemSettings("kiwoom"));
+    else run(() => {
+      if (ipNeeded) useIpDialog.getState().show();
+      openSystemSettings("kiwoom");
+    });
   };
 
   const doLogout = async () => {
@@ -110,7 +118,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   return (
     <div className="acct-body" data-sheet={sheet ? "" : undefined} onKeyDown={onKeyDown}>
       <div className="acct-head">
-        <AccountAvatar mark={view.trigger.mark} size={40} badge />
+        <AccountAvatar mark={view.trigger.mark} size={28} badge />
         <div className="acct-head-text">
           <b title={head.title}>{head.title}</b>
           <span>{head.sub}</span>
@@ -119,10 +127,10 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
       <section aria-label="시세 연결" className="acct-key" data-tone={key.tone}>
         <div className="acct-key-line">
           <span className="conn-dot" data-tone={key.tone} aria-hidden="true" />
-          <b>{key.title}</b>
+          <span>{key.title}</span>
+          <span className="acct-key-storage">{STORAGE_TEXT[key.storage]}</span>
         </div>
-        <p>{key.detail}</p>
-        <p className="acct-key-storage">{STORAGE_TEXT[key.storage]}</p>
+        {key.detail !== null && <p>{key.detail}</p>}
         {key.action !== null && (
           <button type="button" role={itemRole} className="btn acct-key-action" onClick={startKeyAction}>
             {key.action === "start_wizard" ? "키 등록 시작" : "고치기"}
@@ -130,22 +138,15 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
         )}
       </section>
       <div className="acct-items">
-        {items.map((item) => (
-          <button key={item.id} type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
-            <span>{item.label}</span>
-            {variant.showKeyHints && item.hint && <kbd>{item.hint}</kbd>}
-          </button>
-        ))}
-      </div>
-      <div role="group" aria-label="화면 색" className="acct-theme">
-        {THEMES.map(({ mode: value, label, Glyph }) => (
-          <button key={value} type="button" role={variant.themeRole} aria-checked={variant.themeSelection === "checked" ? mode === value : undefined} aria-pressed={variant.themeSelection === "pressed" ? mode === value : undefined} data-selected={mode === value ? "" : undefined} className="acct-theme-item" onClick={() => chooseThemeMode(value)}>
-            <Glyph size={14} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="acct-items">
+        {items.map((item) => {
+          const Glyph = ITEM_GLYPHS[item.id];
+          return (
+            <button key={item.id} type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
+              <span className="acct-item-label"><Glyph size={14} />{item.label}</span>
+              {variant.showKeyHints && item.hint && <kbd>{item.hint}</kbd>}
+            </button>
+          );
+        })}
         {variant.showHotkeySheet && (
           <button type="button" role={itemRole} className="acct-item" aria-haspopup="dialog" onClick={() => run(() => useSelectionStore.getState().openHotkeySheet())}>
             <span className="acct-item-label"><KeyboardIcon size={14} />단축키</span>
@@ -154,14 +155,25 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
         )}
         {showReplay && (
           <button type="button" role={itemRole} className="acct-item" onClick={() => run(replayCoachTour)}>
-            <span>화면 안내 다시 보기</span>
+            <span className="acct-item-label"><InfoIcon size={14} />화면 안내 다시 보기</span>
           </button>
         )}
+      </div>
+      <div className="acct-theme-row">
+        <span aria-hidden="true">화면</span>
+        <div role="group" aria-label="화면 색" className="acct-theme">
+          {THEMES.map(({ mode: value, label, Glyph }) => (
+            <button key={value} type="button" role={variant.themeRole} aria-checked={variant.themeSelection === "checked" ? mode === value : undefined} aria-pressed={variant.themeSelection === "pressed" ? mode === value : undefined} data-selected={mode === value ? "" : undefined} className="acct-theme-item" onClick={() => chooseThemeMode(value)}>
+              <Glyph size={14} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
       </div>
       {view.canLogout && (
         <div className="acct-items acct-items-last">
           <button ref={logoutItem} type="button" role={itemRole} className="acct-item acct-logout" onClick={() => setConfirmingLogout(true)}>
-            <span>로그아웃</span>
+            <span className="acct-item-label"><ExternalLinkIcon size={14} />로그아웃</span>
           </button>
         </div>
       )}

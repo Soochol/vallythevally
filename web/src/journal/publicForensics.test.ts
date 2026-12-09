@@ -229,12 +229,8 @@ describe("trading.ts mode branching", () => {
     vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
       orders: {
         executionHistory: async () => ({
-          accountRef: "kiwoom:5000000100",
-          today: "2026-11-09",
-          from: "2026-11-09",
-          to: "2026-11-09",
-          days: [],
-          pendingDays: 0,
+          history: { accountRef: "kiwoom:5000000100", today: "2026-11-09", from: "2026-11-09", to: "2026-11-09", days: [], pendingDays: 0 },
+          past: { kind: "full" },
         }),
       },
     } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);

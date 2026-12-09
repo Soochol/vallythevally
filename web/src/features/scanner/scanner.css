@@ -9,7 +9,7 @@
 }
 .scn-head {
   box-sizing: border-box;
-  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
+  height: var(--win-head-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -59,7 +59,7 @@
 @container scn (width < 360px) {
   .scn-head {
     gap: var(--size-4);
-    padding: 0 var(--s2);
+    padding: 0 var(--s1);
   }
   .scn-head .ui-live-status > :not(.ui-live-dot):not(.ui-live-pause) {
     display: none;
@@ -77,29 +77,6 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  height: var(--win-colhead-h);
-  border-bottom: var(--size-1) solid var(--line);
-  background: var(--strip-cover);
-  color: var(--text-3);
-  font-size: var(--fs-row-sub);
-  font-weight: 500;
-}
-.scn-sort-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.scn-sort-btn:hover {
-  color: var(--text);
-}
-.scn-colhead [aria-sort="descending"] .scn-sort-btn,
-.scn-colhead [aria-sort="ascending"] .scn-sort-btn {
-  color: var(--text);
-  font-weight: 600;
 }
 .scn-row {
   height: var(--tape-row-h);

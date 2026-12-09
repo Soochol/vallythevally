@@ -1074,12 +1074,21 @@ fn scan_closed_day_snapshot(
     if expected_files.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let conn = store.connect()?;
+    store.read(|conn| query_closed_day_snapshot(conn, &index.stocks, &day_dir, date, &expected_files))
+}
+
+fn query_closed_day_snapshot(
+    conn: &duckdb::Connection,
+    stocks: &HashMap<String, crate::collected_store::StockCoverage>,
+    day_dir: &Path,
+    date: KstDate,
+    expected_files: &[PathBuf],
+) -> Result<Option<Vec<CachedSnapshotRow>>, String> {
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
 
-    let expected_list = sql_parquet_list(&expected_files)?;
-    let expected_cols = parquet_columns(&conn, &expected_list)?;
+    let expected_list = sql_parquet_list(expected_files)?;
+    let expected_cols = parquet_columns(conn, &expected_list)?;
     if !expected_cols.contains("symbol") || !expected_cols.contains("recv_ms") || !expected_cols.contains("f20") || !expected_cols.contains("f10") {
         return Ok(Some(Vec::new()));
     }
@@ -1103,7 +1112,7 @@ fn scan_closed_day_snapshot(
         while let Some(row) = rows.next().map_err(|e| format!("장전 0H 스냅샷 행 읽기 실패: {e}"))? {
             let raw_symbol: String = row.get(0).map_err(|e| format!("symbol 읽기 실패: {e}"))?;
             let Some(code) = normalize_al_stock_code(&raw_symbol) else { continue };
-            if !index.stocks.contains_key(&code) {
+            if !stocks.contains_key(&code) {
                 continue;
             }
             let recv_ms: i64 = row.get(1).map_err(|e| format!("recv_ms 읽기 실패: {e}"))?;
@@ -1138,7 +1147,7 @@ fn scan_closed_day_snapshot(
     let ext_files = list_parquet_files(&day_dir.join("0g"))?;
     if !ext_files.is_empty() {
         let ext_list = sql_parquet_list(&ext_files)?;
-        let ext_cols = parquet_columns(&conn, &ext_list)?;
+        let ext_cols = parquet_columns(conn, &ext_list)?;
         if ext_cols.contains("symbol") && ext_cols.contains("recv_ms") && ext_cols.contains("f592") {
             let ext_sql = format!(
                 "SELECT DISTINCT symbol, CAST(f592 AS VARCHAR) FROM read_parquet({ext_list}, union_by_name = true) WHERE recv_ms >= $1 AND recv_ms < $2 AND f592 IS NOT NULL"
@@ -1161,7 +1170,7 @@ fn scan_closed_day_snapshot(
     let tick_files = list_parquet_files(&day_dir.join("0B"))?;
     if !tick_files.is_empty() {
         let tick_list = sql_parquet_list(&tick_files)?;
-        let tick_cols = parquet_columns(&conn, &tick_list)?;
+        let tick_cols = parquet_columns(conn, &tick_list)?;
         if tick_cols.contains("symbol")
             && tick_cols.contains("recv_ms")
             && tick_cols.contains("f20")

@@ -264,37 +264,32 @@ test.describe("390×844 폰 셸", () => {
     await expectTouchTargets(page);
   });
 
-  test("bento와 editorial 모두에서 390×844 폰 /market 탭 버튼이 44px 터치 하한과 가로 클리핑 없음을 지킨다", async ({ scenario, page }) => {
+  test("390×844 폰 /market 탭 버튼이 44px 터치 하한과 가로 클리핑 없음을 지킨다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openPhoneWithMicro(page, "/market");
     const mkTabs = page.locator(".mk-tabs button");
     await expect(mkTabs.first()).toBeVisible();
 
-    for (const style of ["bento", "editorial"] as const) {
-      await page.evaluate((value) => {
-        document.documentElement.dataset.style = value;
-      }, style);
-      const metrics = await page.locator(".mk-tabs").evaluate((list) => {
-        const listStyle = getComputedStyle(list);
-        const buttons = [...list.querySelectorAll<HTMLElement>("button")].map((button) => ({
-          text: (button.textContent ?? "").trim(),
-          height: Math.round(button.getBoundingClientRect().height),
-          clientWidth: button.clientWidth,
-          scrollWidth: button.scrollWidth,
-        }));
-        return {
-          padLeft: parseFloat(listStyle.paddingLeft),
-          padRight: parseFloat(listStyle.paddingRight),
-          buttons,
-        };
-      });
-      expect(metrics.padLeft, style).toBe(0);
-      expect(metrics.padRight, style).toBe(0);
-      expect(metrics.buttons.length, style).toBeGreaterThanOrEqual(4);
-      for (const button of metrics.buttons) {
-        expect(button.height, `${style}:${button.text}`).toBeGreaterThanOrEqual(44);
-        expect(button.scrollWidth, `${style}:${button.text}`).toBeLessThanOrEqual(button.clientWidth);
-      }
+    const metrics = await page.locator(".mk-tabs").evaluate((list) => {
+      const listStyle = getComputedStyle(list);
+      const buttons = [...list.querySelectorAll<HTMLElement>("button")].map((button) => ({
+        text: (button.textContent ?? "").trim(),
+        height: Math.round(button.getBoundingClientRect().height),
+        clientWidth: button.clientWidth,
+        scrollWidth: button.scrollWidth,
+      }));
+      return {
+        padLeft: parseFloat(listStyle.paddingLeft),
+        padRight: parseFloat(listStyle.paddingRight),
+        buttons,
+      };
+    });
+    expect(metrics.padLeft).toBe(0);
+    expect(metrics.padRight).toBe(0);
+    expect(metrics.buttons.length).toBeGreaterThanOrEqual(4);
+    for (const button of metrics.buttons) {
+      expect(button.height, button.text).toBeGreaterThanOrEqual(44);
+      expect(button.scrollWidth, button.text).toBeLessThanOrEqual(button.clientWidth);
     }
   });
 });

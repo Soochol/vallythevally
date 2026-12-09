@@ -1,12 +1,10 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import {
   parseAccountQuery,
   parseAccountTarget,
   parseEngineCommand,
   parseSignedOrder,
-  parseSignedSwitch,
   type EngineAppCommand,
   type EngineKeyListing,
   type EnginePlace,
@@ -48,8 +46,8 @@ export type WorkerToControl = { readonly type: "need_module" } | { readonly type
 export type AppToWorker =
   | { readonly type: "command"; readonly id?: number; readonly command: EngineAppCommand }
   | { readonly type: "order"; readonly id: number; readonly order: SignedOrder; readonly tClick?: number }
-  | { readonly type: "order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
   | { readonly type: "order_ledger_heard"; readonly version: number }
+  | { readonly type: "order_withdraw"; readonly key: string }
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "accumulate"; readonly id: number; readonly action: string; readonly payload?: unknown }
   | { readonly type: "public_ip"; readonly id: number }
@@ -69,20 +67,21 @@ export type WorkerToApp =
   | { readonly type: "accumulate_result"; readonly id: number; readonly payload: unknown }
   | { readonly type: "accumulate_event"; readonly event: unknown }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
-  | { readonly type: "done"; readonly id: number }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure }
   | { readonly type: "market_bin"; readonly buffer: ArrayBuffer; readonly timing?: MarketTiming };
 
 export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats", "session"];
 
 const ACCUMULATE_ACTION = /^[a-z0-9_.-]{1,64}$/;
+const WITHDRAWN_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 
 export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; readonly id: number };
 
 export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const { type, id, command, order, tClick, signed, target, query, version, action, payload } = raw as Record<string, unknown>;
+  const { type, id, command, order, tClick, target, query, version, action, payload, key } = raw as Record<string, unknown>;
   if (type === "bye") return { type: "bye" };
+  if (type === "order_withdraw") return typeof key === "string" && WITHDRAWN_KEY.test(key) ? { type: "order_withdraw", key } : null;
   if (type === "order_ledger_heard") return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { type: "order_ledger_heard", version } : null;
   const hasId = typeof id === "number" && Number.isSafeInteger(id);
   const reject = (): ParsedAppPortMessage | null => (hasId ? { type: "unknown", id } : null);
@@ -97,10 +96,6 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
     if (!parsed) return { type: "unknown", id };
     if (tClick !== undefined && (typeof tClick !== "number" || !Number.isFinite(tClick))) return { type: "unknown", id };
     return tClick === undefined ? { type: "order", id, order: parsed } : { type: "order", id, order: parsed, tClick };
-  }
-  if (type === "order_switch") {
-    const parsed = parseSignedSwitch(signed);
-    return parsed ? { type: "order_switch", id, signed: parsed } : { type: "unknown", id };
   }
   if (type === "query") {
     const parsedTarget = parseAccountTarget(target);

@@ -136,7 +136,7 @@ test("연속 그리기 중 배치하면 플로팅 스타일 막대가 시야를 
   await expect.poll(() => hud.getByTestId("keep-drawing-exit").evaluate((el) => {
     const r = el.getBoundingClientRect();
     return `${Math.round(r.width)}x${Math.round(r.height)}`;
-  })).toBe("22x22");
+  })).toBe("24x24");
   const p1 = await chartPoint(page, 0.35, 0.4);
   const p2 = await chartPoint(page, 0.55, 0.6);
   await page.mouse.click(p1.x, p1.y);

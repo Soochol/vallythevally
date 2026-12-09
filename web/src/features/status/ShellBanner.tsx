@@ -8,6 +8,7 @@ import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 import { useOutageStore } from "./outageStore";
+import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { outageBannerDetail, outageBannerText } from "./upstreamOutage";
 import { useServerTime } from "./useServerTime";
 
@@ -30,6 +31,7 @@ const TONE_FACE: Record<BannerTone, { face: string; icon: string }> = {
 function useBanner(): Banner | null {
   const stopped = useKiwoomStore((s) => s.stopped);
   const outage = useOutageStore((s) => s.outage);
+  const flowing = useRealtimeFlowing();
   const now = useServerTime("minute");
   const publicMode = usePublicMode();
   const connection = useConnectionView();
@@ -42,7 +44,7 @@ function useBanner(): Banner | null {
     return { id: "stopped", tone: "danger", text: "시세 조회가 멈췄습니다. 시스템 설정에서 확인하세요", detail: stopped, action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") } };
   }
   if (outage && !outage.dismissed) {
-    return { id: "outage", tone: "warning", text: outageBannerText(outage), detail: outageBannerDetail(outage, now), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
+    return { id: "outage", tone: "warning", text: outageBannerText(outage, flowing), detail: outageBannerDetail(outage, now, flowing), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
   }
   if (!publicMode && connection.tone === "red") {
     return { id: "connection", tone: "danger", text: connection.text, detail: null, action: connection.action?.kind === "restart" ? { label: connection.action.label, run: restart } : null };
@@ -73,7 +75,7 @@ export function ShellBanner() {
   const banner = useBanner();
   if (!banner) return null;
   return (
-    <div role="alert" data-testid="shell-banner" data-banner={banner.id} className={`absolute inset-x-3 top-[calc(var(--island-gap)+var(--island-h)+var(--s1))] z-[var(--z-banner)] flex min-h-8 items-center gap-2 rounded-m border px-3 py-1 text-s text-text shadow-[var(--shadow-s)] phone:left-[calc(var(--size-8)+var(--safe-left))] phone:right-[calc(var(--size-8)+var(--safe-right))] phone:top-[calc(var(--safe-top)+var(--size-48)+var(--s1))] phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left)+var(--size-8))] phone-land:top-[calc(var(--safe-top)+var(--phone-head-h)+var(--s1))] ${TONE_FACE[banner.tone].face}`}>
+    <div role="alert" data-testid="shell-banner" data-banner={banner.id} className={`absolute inset-x-3 top-[calc(var(--island-gap)+var(--island-h)+var(--s0))] z-[var(--z-banner)] flex min-h-8 items-center gap-2 rounded-m border px-3 py-1 text-s text-text shadow-[var(--shadow-s)] phone:left-[calc(var(--size-8)+var(--safe-left))] phone:right-[calc(var(--size-8)+var(--safe-right))] phone:top-[calc(var(--safe-top)+var(--size-48)+var(--s0))] phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left)+var(--size-8))] phone-land:top-[calc(var(--safe-top)+var(--phone-head-h)+var(--s0))] ${TONE_FACE[banner.tone].face}`}>
       <span aria-hidden="true" className={`flex flex-none ${TONE_FACE[banner.tone].icon}`}><WarningIcon size={14} /></span>
       <span className="min-w-0 flex-1 truncate" title={banner.text}>{banner.text}</span>
       {banner.detail && <Details text={banner.detail} />}

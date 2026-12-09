@@ -32,6 +32,7 @@ import {
 } from "./scannerModel";
 import "./scanner.css";
 import { linkUserText } from "../status/linkText";
+import { ColHead, type HeadSort, SortHead } from "../ui/ColHead";
 
 const NOOP = () => {};
 
@@ -129,8 +130,8 @@ export function ScannerWindow({ id }: { id: WindowId }) {
     for (const feed of activeFeeds) feed.retry();
   };
 
-  const ariaSortOf = (key: ScannerSortKey): "ascending" | "descending" | "none" =>
-    sort === key ? (sortDir === "asc" ? "ascending" : "descending") : "none";
+  const directionOf = (key: ScannerSortKey): HeadSort | null =>
+    sort === key ? (sortDir === "asc" ? "ascending" : "descending") : null;
 
   return (
     <div className="scn-window" data-testid="scanner-window">
@@ -178,26 +179,20 @@ export function ScannerWindow({ id }: { id: WindowId }) {
           <EmptyState title="조건에 맞는 실시간 신호가 없습니다" />
         ) : (
           <>
-            <div className="scn-colhead" role="row">
+            <ColHead className="scn-colhead" role="row">
               <span role="columnheader">신호</span>
               <span role="columnheader">종목</span>
               <span role="columnheader" className="scn-num">현재가</span>
-              <span role="columnheader" className="scn-num" aria-sort={ariaSortOf("rate")}>
-                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("rate")}>
-                  등락률
-                </button>
-              </span>
-              <span role="columnheader" className="scn-num" aria-sort={ariaSortOf("scale")}>
-                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("scale")}>
-                  {scaleColumnLabel(filter)}
-                </button>
-              </span>
-              <span role="columnheader" aria-sort={ariaSortOf("strength")}>
-                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("strength")}>
-                  트리거
-                </button>
-              </span>
-            </div>
+              <SortHead cell="span" className="scn-num" align="end" direction={directionOf("rate")} onSort={() => toggleSort("rate")}>
+                등락률
+              </SortHead>
+              <SortHead cell="span" className="scn-num" align="end" direction={directionOf("scale")} onSort={() => toggleSort("scale")}>
+                {scaleColumnLabel(filter)}
+              </SortHead>
+              <SortHead cell="span" direction={directionOf("strength")} onSort={() => toggleSort("strength")}>
+                트리거
+              </SortHead>
+            </ColHead>
             {events.map((ev) => {
               const active = watched === ev.code;
               const rateClass =

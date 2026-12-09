@@ -19,7 +19,7 @@ const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
     Some(time) => time,
     None => unreachable!(),
 };
-const CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(15, 47, 0) {
+const CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(16, 11, 0) {
     Some(time) => time,
     None => unreachable!(),
 };

@@ -1,8 +1,9 @@
+use contract::order_diagnostic::{OrderDiagnostic, OrderUnknownCause, OrderAnswerStage, OrderBrokerFault};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -98,7 +99,6 @@ impl Rig {
     fn live() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
         rig.connect();
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
         rig
     }
 
@@ -172,7 +172,6 @@ fn a_key_without_an_account_number_asks_for_it_after_the_token_and_names_the_acc
     rig.send(Input::WsOpened { key: key_id() });
     rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
     rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
-    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
     let order = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: wanted }, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
     let sent = rig.order("named", order);
     assert_eq!(calls(&sent)[0].api_id, "kt10000");
@@ -367,6 +366,37 @@ fn another_refusal_carries_no_text_because_only_the_neutral_one_is_safe_to_show(
     assert!(!events(&out).iter().any(|event| matches!(event, EngineEvent::OrderRefusal { .. })));
 }
 
+fn diagnosed(outputs: &[Output]) -> Vec<OrderDiagnostic> {
+    events(outputs).into_iter().filter_map(|event| if let EngineEvent::OrderDiagnostic { diagnostic, .. } = event { Some(*diagnostic) } else { None }).collect()
+}
+
+#[test]
+fn every_unknown_place_reply_records_why_it_could_not_be_read() {
+    let cases = [
+        (HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: false }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::AwaitResponse, timed_out: false, resends: 0 }),
+        (HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::ReadBody, timed_out: true, resends: 0 }),
+        (answer(r#"{"return_code":0,"return_msg":"ok"}"#), OrderUnknownCause::UnreadableAck { status: 200, resends: 0 }),
+        (HttpResult::Answered { status: 503, body: String::new(), next_key: None }, OrderUnknownCause::BrokerFault { fault: OrderBrokerFault::UpstreamDown, status: 503, resends: 0 }),
+    ];
+    for (reply, cause) in cases {
+        let mut rig = Rig::live();
+        let sent = rig.order("why", place(1));
+        rig.now += 4_100;
+        let lost = rig.reply(calls(&sent)[0].id, reply);
+        assert_eq!(diagnosed(&lost), vec![OrderDiagnostic { cause, elapsed_ms: 4_100 }]);
+        assert!(events(&lost).contains(&&EngineEvent::OrderUnresolved { key: idem("why") }));
+    }
+}
+
+#[test]
+fn an_accepted_place_records_no_diagnostic() {
+    let mut rig = Rig::live();
+    let sent = rig.order("fine", place(1));
+    let done = rig.reply(calls(&sent)[0].id, answer(r#"{"return_code":0,"return_msg":"ok","ord_no":"0000009"}"#));
+    assert_eq!(results(&done, &idem("fine")), vec![accepted("0000009")]);
+    assert!(diagnosed(&done).is_empty());
+}
+
 #[test]
 fn a_lost_place_is_found_in_the_open_orders_and_the_fence_lifts() {
     let mut rig = Rig::live();
@@ -400,7 +430,7 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     rig.lost_place("amb");
     let rows = [open_row("0000701", 1, 1, "1"), open_row("0000702", 1, 1, "1")];
     let out = rig.probe_reads(&open_page(&rows), NO_FILLS);
-    assert_eq!(events(&out), vec![&EngineEvent::OrderManual { key: idem("amb") }]);
+    assert_eq!(events(&out), vec![&EngineEvent::OrderDiagnostic { key: idem("amb"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 0 } }, &EngineEvent::OrderManual { key: idem("amb") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
     let blocked = rig.order("after", place(1));
     assert!(matches!(results(&blocked, &idem("after"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, manual_action_required: true, .. } }));
@@ -409,6 +439,36 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     assert!(events(&rig.send(Input::Tick)).is_empty());
     let next = rig.order("after2", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
+}
+
+#[test]
+fn a_lost_place_never_takes_the_number_of_a_look_alike_order_still_on_its_way() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    let second = rig.order("b", place(1));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let early = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&early).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + broker_core::judge::PROBE_RETRY_MS));
+
+    let done = rig.reply(calls(&second)[0].id, answer(r#"{"return_code":0,"return_msg":"ok","ord_no":"0000702"}"#));
+    assert_eq!(results(&done, &idem("b")), vec![accepted("0000702")]);
+    rig.now += broker_core::judge::PROBE_RETRY_MS;
+    let absent = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&absent).is_empty());
+    rig.now += broker_core::judge::ABSENT_RECHECK_MS;
+    let settled = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: None, by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
+fn a_different_order_on_its_way_does_not_delay_the_lookup_of_a_lost_place() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    rig.order("b", place(2));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
 }
 
 #[test]
@@ -430,7 +490,7 @@ fn a_cancel_with_an_unknown_reply_settles_once_refreshes_account_and_never_fence
     let lost = rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true });
     assert_eq!(results(&lost, &idem("cx-lost")), vec![refused(GatewayErrorCode::Unknown)]);
     assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
-    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None, order: None } }));
     assert!(calls(&rig.send(Input::Tick)).is_empty());
     let next = rig.order("after-cx", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
@@ -445,7 +505,7 @@ fn an_amend_with_an_unknown_reply_settles_once_refreshes_account_and_never_fence
     let lost = rig.reply(calls(&sent)[0].id, answer("not json"));
     assert_eq!(results(&lost, &idem("am-lost")), vec![refused(GatewayErrorCode::Unknown)]);
     assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
-    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None, order: None } }));
     let next = rig.order("after-am", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
 }
@@ -494,7 +554,7 @@ fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_tha
         manual.extend(events(&garbled).into_iter().cloned());
         rig.now += broker_core::judge::PROBE_RETRY_MS;
     }
-    assert_eq!(manual, vec![EngineEvent::OrderManual { key: idem("bad") }]);
+    assert_eq!(manual, vec![EngineEvent::OrderDiagnostic { key: idem("bad"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::LookupFailed { code: GatewayErrorCode::BrokerUnavailable, failures: 3 }, elapsed_ms: 6_000 } }, EngineEvent::OrderManual { key: idem("bad") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
     let after = rig.send(Input::Tick);
     assert!(calls(&after).is_empty() && events(&after).is_empty());
@@ -757,6 +817,32 @@ fn open_order_and_fill_queries_use_their_own_endpoints() {
 }
 
 #[test]
+fn a_single_bad_gateway_page_is_asked_again_after_a_short_pause_and_only_a_second_one_fails_the_query() {
+    let page = || HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 1, target: target(), query: AccountQuery::OpenOrders });
+    let first = rig.reply(calls(&asked)[0].id, page());
+    assert!(calls(&first).is_empty() && query_result(&first, 1).is_empty());
+    let other = rig.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Fills });
+    assert_eq!(calls(&other).len(), 1);
+    rig.now += 499;
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    rig.now += 1;
+    let again = rig.send(Input::Tick);
+    assert_eq!((calls(&again).len(), calls(&again)[0].api_id.as_str()), (1, "ka10075"));
+    let done = rig.reply(calls(&again)[0].id, answer(NO_OPEN));
+    assert_eq!(query_result(&done, 1), vec![GatewayOutcome::Ok { reply: GatewayReply::OpenOrders { items: vec![] } }]);
+
+    let asked = rig.command(Command::QueryAccount { request: 3, target: target(), query: AccountQuery::OpenOrders });
+    rig.reply(calls(&asked)[0].id, page());
+    rig.now += 500;
+    let again = rig.send(Input::Tick);
+    let failed = rig.reply(calls(&again)[0].id, page());
+    assert!(calls(&failed).is_empty());
+    assert_eq!(query_result(&failed, 3), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+}
+
+#[test]
 fn a_query_for_another_account_or_a_key_without_a_token_is_refused_without_a_call() {
     let mut rig = Rig::live();
     let other = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };
@@ -819,14 +905,11 @@ fn a_marked_sync_does_not_wake_an_order_the_engine_already_handed_to_the_user() 
 #[test]
 fn an_order_the_engine_refused_before_sending_is_never_revived_even_when_a_later_sync_lists_it_as_marked() {
     let mut rig = Rig::live();
-    rig.command(Command::SetOrderSwitch { enabled: false, signed_at_ms: rig.now + 1 });
-    assert_eq!(results(&rig.order("off", place(1)), &idem("off")), vec![refused(GatewayErrorCode::OrderSwitchOff)]);
-    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now + 2 });
     let elsewhere = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };
     let stranger = OrderCommand::Place { target: elsewhere, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
     assert_eq!(results(&rig.order("stranger", stranger.clone()), &idem("stranger")), vec![refused(GatewayErrorCode::UnknownBrokerAccount)]);
     assert_eq!(results(&rig.order("zero", place(0)), &idem("zero")), vec![refused(GatewayErrorCode::BusinessRejected)]);
-    let synced_out = rig.command(synced(&[("off", place(1)), ("stranger", stranger), ("zero", place(0))]));
+    let synced_out = rig.command(synced(&[("stranger", stranger), ("zero", place(0))]));
     assert!(events(&synced_out).is_empty(), "엔진이 보내기 전에 거절한 주문은 되살려 조회하지 않는다");
     assert!(calls(&rig.send(Input::Tick)).is_empty());
 }
@@ -841,4 +924,100 @@ fn an_order_fenced_by_the_engine_is_never_revived_but_a_conflicting_key_keeps_th
     assert!(events(&synced_out).is_empty(), "울타리로 막은 주문은 되살리지 않고, 보낸 주문의 보류는 그대로다");
     let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
     assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("first"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
+
+const HISTORY_NOW_MS: i64 = 1_794_963_600_000;
+
+fn history_rig() -> Rig {
+    let mut rig = Rig { engine: Engine::new(0), now: HISTORY_NOW_MS };
+    rig.connect();
+    rig
+}
+
+fn fills_on(request: u64, from: &str, to: &str) -> Command {
+    Command::QueryAccount { request, target: target(), query: AccountQuery::FillsRange { from: from.to_owned(), to: to.to_owned() } }
+}
+
+fn history_ok(days: Vec<FillDay>, refused_day: Option<&str>) -> GatewayOutcome {
+    GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved: refused_day.map(|day| UnservedPast::RefusedDay { day: day.to_owned() }) } }
+}
+
+fn business(reason: u32) -> String {
+    format!(r#"{{"return_code":20,"return_msg":"[2000]({reason}:합성 사유)"}}"#)
+}
+
+#[test]
+fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
+    let mut rig = history_rig();
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let call = calls(&asked)[0];
+    assert_eq!(call.api_id, "kt00007");
+    assert!(call.body.expose().contains(r#""ord_dt":"20261113""#), "{}", call.body.expose());
+    let first = rig.reply(call.id, answer_with_next(r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"09:05:00","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#, "P2"));
+    assert_eq!(calls(&first)[0].continue_key.as_deref(), Some("P2"));
+    let done = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
+    match &query_result(&done, 1)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved: None } }] => {
+            assert_eq!((days.len(), days[0].day.as_str(), days[0].items.len()), (1, "20261113", 1));
+            assert_eq!(days[0].items[0].filled_at_ms, 1_794_528_300_000);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
+    let mut rig = history_rig();
+    let closed = rig.command(fills_on(1, "20261113", "20261113"));
+    let closed = rig.reply(calls(&closed)[0].id, answer(&business(571489)));
+    assert_eq!(query_result(&closed, 1), vec![history_ok(Vec::new(), None)]);
+    let old = rig.command(fills_on(2, "20260105", "20260105"));
+    let old = rig.reply(calls(&old)[0].id, answer(&business(500001)));
+    assert_eq!(query_result(&old, 2), vec![history_ok(Vec::new(), Some("20260105"))]);
+    rig.now += 2_000;
+    let today = rig.command(fills_on(3, "20261118", "20261118"));
+    let today = rig.reply(calls(&today)[0].id, answer(&business(500001)));
+    assert_eq!(query_result(&today, 3), vec![refused(GatewayErrorCode::BusinessRejected)]);
+    let plain = rig.command(Command::QueryAccount { request: 4, target: target(), query: AccountQuery::Fills });
+    let plain = rig.reply(calls(&plain)[0].id, answer(&business(571489)));
+    assert_eq!(query_result(&plain, 4), vec![refused(GatewayErrorCode::BusinessRejected)]);
+}
+
+#[test]
+fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_page_again() {
+    let mut rig = history_rig();
+    let page = HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let held = rig.reply(calls(&asked)[0].id, page);
+    assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());
+    rig.now += 500;
+    let mut outputs = rig.send(Input::Tick);
+    for number in 0..25 {
+        let id = calls(&outputs)[0].id;
+        rig.now += 1_100;
+        outputs = rig.reply(id, answer_with_next(NO_FILLS, &format!("P{number}")));
+    }
+    let done = rig.reply(calls(&outputs)[0].id, answer(NO_FILLS));
+    assert_eq!(query_result(&done, 1), vec![history_ok(Vec::new(), None)]);
+}
+
+#[test]
+fn a_kiwoom_history_query_takes_one_past_day_only() {
+    let mut rig = history_rig();
+    for (request, from, to) in [(1, "20261112", "20261113"), (2, "20261119", "20261119"), (3, "2026-11-13", "2026-11-13")] {
+        let refusal = rig.command(fills_on(request, from, to));
+        assert!(calls(&refusal).is_empty());
+        assert_eq!(query_result(&refusal, request), vec![refused(GatewayErrorCode::Unsupported)]);
+    }
+}
+
+#[test]
+fn history_queries_leave_room_in_the_fill_window_for_recovery_reads() {
+    let mut rig = history_rig();
+    let sent: usize = (1..=5).map(|request| calls(&rig.command(fills_on(request, "20261113", "20261113"))).len()).sum();
+    assert_eq!(sent, 3);
+    let recovery_reads: usize = (6..=7).map(|request| calls(&rig.command(Command::QueryAccount { request, target: target(), query: AccountQuery::Fills })).len()).sum();
+    assert_eq!(recovery_reads, 2);
+    rig.now += 1_100;
+    assert_eq!(calls(&rig.send(Input::Tick)).iter().filter(|call| call.api_id == "kt00007").count(), 2);
 }

@@ -105,10 +105,6 @@ impl Rig {
         self.frame(n, LOGIN_OK);
         self.frame(n, REG_OK);
     }
-
-    fn orders_on(&mut self) {
-        self.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: self.now });
-    }
 }
 
 #[test]
@@ -141,11 +137,11 @@ fn a_ping_is_echoed_and_an_account_frame_is_reported_only_for_the_keys_own_accou
     assert_eq!(echoed, vec![Output::WsSend { key: key_id(1), text: SecretText::new(r#"{"trnm":"PING"}"#.to_owned()) }]);
     let own = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"50000001","9203":"0000123","913":"체결","915":"+2"}}]}"#;
     let reported = rig.frame(1, own);
-    assert_eq!(events(&reported), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::OrderChanged { order_no: Some(contract::gateway::OrderNo::parse("0000123").unwrap()), filled_quantity: Some(2) } }]);
+    assert_eq!(events(&reported), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::OrderChanged { order_no: Some(contract::gateway::OrderNo::parse("0000123").unwrap()), filled_quantity: Some(2), order: None } }]);
     let other = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000009"}}]}"#;
     assert!(rig.frame(1, other).is_empty());
     let balance = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000001"}}]}"#;
-    assert_eq!(events(&rig.frame(1, balance)), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::BalanceChanged }]);
+    assert_eq!(events(&rig.frame(1, balance)), vec![&EngineEvent::Account { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, update: AccountUpdate::BalanceChanged { holding: None } }]);
 }
 
 #[test]
@@ -248,12 +244,9 @@ fn a_login_rejection_blocks_the_key() {
 }
 
 #[test]
-fn an_order_is_refused_while_the_switch_is_off_and_when_the_command_is_outside_the_engine() {
+fn an_order_is_refused_when_the_command_is_outside_the_engine() {
     let mut rig = Rig::new();
     rig.live(1);
-    let off = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) });
-    assert_eq!(result_of(&off, &idem("a")), vec![&refused(GatewayErrorCode::OrderSwitchOff)]);
-    rig.orders_on();
     let kis = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kis, broker_account: account(1) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Market, quantity: 1 };
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("b"), command: kis }), &idem("b")), vec![&refused(GatewayErrorCode::Unsupported)]);
     let market_amend = OrderCommand::Amend { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, symbol: symbol(5930), original_order_no: contract::gateway::OrderNo::parse("1").unwrap(), price: OrderPrice::Market, quantity: 1 };
@@ -266,7 +259,6 @@ fn an_order_is_refused_while_the_switch_is_off_and_when_the_command_is_outside_t
 fn an_order_is_sent_with_the_keys_token_and_an_accepted_reply_settles_it_and_a_repeat_is_a_duplicate() {
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     let sent = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 3) });
     let call = http_calls(&sent)[0].clone();
     assert_eq!((call.api_id.as_str(), call.path.as_str()), ("kt10000", "/api/dostk/ordr"));
@@ -287,7 +279,6 @@ fn an_order_is_sent_with_the_keys_token_and_an_accepted_reply_settles_it_and_a_r
 fn an_order_that_never_connected_is_forgotten_and_one_lost_after_sending_is_held_and_fences_the_account() {
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     let first = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) });
     let unsent = rig.reply(http_calls(&first)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
     assert_eq!(result_of(&unsent, &idem("a")), vec![&refused(GatewayErrorCode::BrokerUnavailable)]);
@@ -306,7 +297,6 @@ fn an_order_that_never_connected_is_forgotten_and_one_lost_after_sending_is_held
 fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_resent_twice_then_refused() {
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     for n in 0..5 {
         let sent = rig.command(Command::PlaceOrder { key: idem(&format!("w{n}")), command: place(1, 1) });
         assert_eq!(http_calls(&sent).len(), 1);
@@ -321,7 +311,6 @@ fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_res
 
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     let mut call = http_calls(&rig.command(Command::PlaceOrder { key: idem("r"), command: place(1, 1) }))[0].id;
     for _ in 0..2 {
         let resent = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None });
@@ -338,7 +327,6 @@ fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_res
 fn an_order_refused_for_an_unregistered_ip_stops_the_pool_and_a_stopped_pool_refuses_new_orders() {
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     let sent = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) });
     let stopped = rig.reply(http_calls(&sent)[0].id, answer(IP_BODY));
     assert_eq!(result_of(&stopped, &idem("a")), vec![&refused(GatewayErrorCode::AuthBlocked)]);
@@ -346,16 +334,6 @@ fn an_order_refused_for_an_unregistered_ip_stops_the_pool_and_a_stopped_pool_ref
     let next = rig.command(Command::PlaceOrder { key: idem("b"), command: place(1, 1) });
     let [GatewayOutcome::Err { error }] = result_of(&next, &idem("b"))[..] else { panic!("{next:?}") };
     assert_eq!((error.code, error.manual_action_required), (GatewayErrorCode::AuthBlocked, true));
-}
-
-#[test]
-fn a_stale_switch_signature_changes_nothing() {
-    let mut rig = Rig::new();
-    let first = rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: 2_000 });
-    assert_eq!(events(&first), vec![&EngineEvent::OrderSwitch { enabled: true }]);
-    let stale = rig.command(Command::SetOrderSwitch { enabled: false, signed_at_ms: 1_500 });
-    assert_eq!(events(&stale), vec![&EngineEvent::OrderSwitch { enabled: true }]);
-    assert!(rig.engine.order_switch());
 }
 
 #[test]
@@ -367,7 +345,6 @@ fn only_wire_frames_carry_a_secret_and_no_event_or_debug_text_shows_one() {
     all.extend(rig.send(Input::WsOpened { key: key_id(1) }));
     all.extend(rig.frame(1, LOGIN_OK));
     all.extend(rig.frame(1, REG_OK));
-    rig.orders_on();
     all.extend(rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) }));
     for output in &all {
         let debug = format!("{output:?}");
@@ -401,7 +378,6 @@ fn input_and_output_round_trip_through_json_with_the_tagged_shape() {
 fn an_order_for_a_symbol_the_market_cannot_take_is_refused_without_retry_and_keeps_the_path_open() {
     let mut rig = Rig::new();
     rig.live(1);
-    rig.orders_on();
     let sent = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) });
     let body = r#"{"return_code":20,"return_msg":"NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]"}"#;
     let refused_out = rig.reply(http_calls(&sent)[0].id, answer(body));

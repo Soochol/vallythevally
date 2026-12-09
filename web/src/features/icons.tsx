@@ -410,6 +410,7 @@ export const ClockIcon = ({ size = 12 }: P) => (
   </Icon>
 );
 export const UndoIcon = ({ size = 16 }: P) => <Icon size={size} path="M9 8H15a4.5 4.5 0 0 1 0 9H8M9 4 5 8l4 4" />;
+export const RedoIcon = ({ size = 16 }: P) => <Icon size={size} path="M15 8H9a4.5 4.5 0 0 0 0 9h7M15 4l4 4-4 4" />;
 export const LogScaleIcon = ({ size = 16 }: P) => <Icon size={size} path="M4 20h16M4 4v16M7 17c4 0 5-3 7-6s3-4 5-5" />;
 export const JournalIcon = ({ size = 16 }: P) => (
   <Icon size={size}>

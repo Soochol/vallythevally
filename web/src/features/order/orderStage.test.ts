@@ -5,7 +5,7 @@ import { advanceView, closedViewOf, openLinesOf, openStageOf, shownYet, STAGE_SH
 
 const PLACE: OrderCommand = { type: "place", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const CANCEL: OrderCommand = { type: "cancel", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", originalOrderNo: "0000123" };
-const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = PLACE): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 10, sendStarted: true });
+const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = PLACE): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 10, sendStarted: true, unknownReported: false });
 
 describe("open line stage", () => {
   test("follows the table of server row and engine view", () => {

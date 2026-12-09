@@ -8,5 +8,6 @@ Environment=RUST_LOG=info
 EnvironmentFile=-%h/.config/vally/warm.env
 WorkingDirectory=%h
 Nice=10
+UMask=0007
 IOSchedulingClass=idle
 ExecStart=%h/.local/bin/collector warm cache --data %h/vally-data/hoga

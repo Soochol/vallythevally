@@ -240,9 +240,8 @@ describe("워커 한투 키 적재와 자리 app", () => {
       keys: async () => [{ broker: "kis", label: "한투 1", appKey: "KIS-KEY", appSecret: "KIS-SEC", accountNo: "50012356-01" }],
       engineDisabledKeys: async () => [],
       saveEngineDisabledKeys: async () => undefined,
-      engineOrderSwitch: async () => ({ enabled: true, signedAtMs: 1 }),
-      saveEngineOrderSwitch: async () => undefined,
       dropOrderJournal: async () => undefined,
+      dropOrderSwitch: async () => undefined,
     };
 
     const service = new EngineService({
@@ -259,7 +258,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
         sendStarted: async () => "marked",
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "1" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
-        switchChanged: async () => true,
+        diagnostic: async () => true,
       }),
       startEngine: async (_bytes, _endpoints, _onEvent, hooks) => {
         bridges.push(hooks.kisBridge ?? null);
@@ -310,8 +309,8 @@ describe("워커 한투 키 적재와 자리 app", () => {
       {
         version: 4,
         open: [
-          { origin: "web", idempotencyKey: "web-1", command: signedOrder.command, atMs: 1, sendStarted: true },
-          { origin: "app", idempotencyKey: "app-1", command: signedOrder.command, atMs: 2, sendStarted: true },
+          { origin: "web", idempotencyKey: "web-1", command: signedOrder.command, atMs: 1, sendStarted: true, unknownReported: false },
+          { origin: "app", idempotencyKey: "app-1", command: signedOrder.command, atMs: 2, sendStarted: true, unknownReported: false },
         ],
         claimed: [],
       },

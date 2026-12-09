@@ -4,7 +4,7 @@
 .tr-tape { flex:1; min-height:0; overflow:hidden auto; overflow-anchor:none; }
 .tr-new-pill { position:absolute; top:calc(var(--win-colhead-h) + var(--win-gap)); left:50%; z-index:3; max-width:calc(100% - var(--win-pad-x)); padding:var(--size-3) var(--win-pad-x); border:0; border-radius:var(--r-pill); background:var(--accent); color:var(--accent-ink); box-shadow:var(--shadow-s); font:inherit; font-size:var(--fs-row-sub); font-weight:600; white-space:nowrap; transform:translateX(-50%); cursor:pointer; }
 .tr-head, .tr-row { display:grid; grid-template-columns:var(--size-72) 1fr 1fr; align-items:center; padding:0 var(--win-pad-x); }
-.tr-head { position:sticky; top:0; z-index:2; box-sizing:border-box; height:var(--win-colhead-h); border-bottom:var(--size-1) solid var(--line); background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-row-sub); }
+.tr-head { position:sticky; top:0; z-index:2; }
 .tr-head span:nth-child(n+2), .tr-row > span:nth-child(n+2) { text-align:right; }
 .tr-row { position:relative; box-sizing:border-box; height:var(--tape-row-h); font-size:var(--fs-row); }
 .tr-row:hover { background:var(--hover); }
@@ -39,8 +39,7 @@
   .tr-strips .ui-seg .ui-seg-item { padding:0 var(--size-3); }
 }
 @container tr (width < 300px) {
-  .tr-head, .tr-row { grid-template-columns:var(--size-48) 1fr 1fr; }
-  .tr-hour { display:none; }
+  .tr-head, .tr-row { grid-template-columns:var(--size-64) 1fr 1fr; padding:0 var(--size-4); }
 }
 @container tr (width < 280px) {
   .tr-strips .mw-head-name { display:none; }
@@ -51,7 +50,7 @@
 .tr-older-retry { padding:var(--size-1) var(--win-gap); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--raised); color:var(--text); font:inherit; cursor:pointer; }
 .tr-older-retry:hover { background:var(--hover); }
 @keyframes tr-spin { to { transform:rotate(360deg); } }
-.tr-empty { margin:0; padding:var(--s6) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
+.tr-empty { margin:0; padding:var(--s5) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
 
 .tr-row[data-fresh][data-side=buy] { animation:flash-row-up var(--flash-row) ease-out; }
 .tr-row[data-fresh][data-side=sell] { animation:flash-row-down var(--flash-row) ease-out; }

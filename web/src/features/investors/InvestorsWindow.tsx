@@ -39,6 +39,7 @@ import { computeAllLeadingStreaks, summarizePeriod } from "./summary";
 import { type HistoryEndReason, useInvestorDays } from "./useInvestorDays";
 import "./investors.css";
 import { linkUserText } from "../status/linkText";
+import { ColHead } from "../ui/ColHead";
 
 const SCROLL_LOAD_THRESHOLD_PX = 24;
 
@@ -214,18 +215,19 @@ const InvestorsTable = memo(function InvestorsTable({
       style={tableStyle}
     >
       <div ref={windowed.scroller} className="inv-body" data-testid="investors-scroller" onScroll={handleScroll}>
-        <div className="inv-tr inv-th" role="row">
+        <ColHead className="inv-tr inv-th" role="row">
           {columns.map((col) => (
             <span
               key={col.key}
               role="columnheader"
               data-col={col.key}
-              className={`inv-cell ${col.kind === "date" ? "inv-cell-day" : "inv-cell-num"}${col.groupStart ? " inv-cell-group" : ""}`}
+              data-group-edge={col.groupStart ? "" : undefined}
+              className={`inv-cell ${col.kind === "date" ? "inv-cell-day" : "inv-cell-num"}`}
             >
               {col.label}
             </span>
           ))}
-        </div>
+        </ColHead>
         <div ref={windowed.list} style={windowed.spacing}>
           {visibleRows.map((row, offset) => {
             const rowIndex = windowed.range.start + offset;

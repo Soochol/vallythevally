@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { quoteBook, viBook } from "../../stores/realtime";
@@ -53,7 +53,7 @@ function seedTapeMatrix(id: WindowId, patch: TapeMatrixWindowPatch = {}) {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     windows: [
-      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id, link: null, kind: "tape_matrix" },
     ],
   });
@@ -383,7 +383,7 @@ test("연동 색이 없는 창에서 카드를 누르면 활성 차트에 종목
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     windows: [
-      { id: chartId, link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: chartId, link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: matrixId, link: null, kind: "tape_matrix", cols: "2", symbols: ["000660"] },
     ],
   });

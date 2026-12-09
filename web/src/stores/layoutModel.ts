@@ -23,10 +23,9 @@ import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
   type ChartSettings,
-  DEFAULT_CHART_SETTINGS,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  CODE_DEFAULT_PERIOD_SETTINGS,
+  defaultPeriodSettings,
   extractPeriodSettings,
-  PERIOD_PROFILES,
   type PeriodApplyScope,
   type PeriodChartSettings,
   type PeriodProfile,
@@ -35,6 +34,7 @@ import {
   samePeriodSettings,
 } from "../chart/settings";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
+import { withDefaultChartSettings } from "../layout/chartDefaults";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { Size } from "../layout/dock/geometry";
 import { windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
@@ -176,11 +176,11 @@ export const DEFAULT_LAYOUT: EditableLayout = {
   id: DEFAULT_LAYOUT_ID,
   name: "기본",
   sync: { crosshair: true, scroll: true, crosshairScope: "all" },
-  windows: [
-    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+  windows: withDefaultChartSettings([
+    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D" },
     { id: windowId("watchlist"), link: "a", kind: "watchlist" },
     { id: windowId("screener"), link: "a", kind: "screener" },
-  ],
+  ], {}),
   placement: { v: 1, dock: null, canvas: null },
 };
 
@@ -189,33 +189,17 @@ export function withSettingsByPeriod(cell: ChartWindowState, nextMap: PeriodSett
   return Object.keys(nextMap).length > 0 ? { ...rest, settingsByPeriod: nextMap } : rest;
 }
 
-export function cloneOtherSlots(
-  source: PeriodSettingsMap | undefined,
-  activeProfile: PeriodProfile,
-  templates: PeriodSettingsMap,
-): PeriodSettingsMap | undefined {
-  if (!source) return undefined;
-  const next: PeriodSettingsMap = {};
-  for (const key of PERIOD_PROFILES) {
-    const value = source[key];
-    if (key === activeProfile || value === undefined || templates[key] !== undefined) continue;
-    next[key] = structuredClone(value);
-  }
-  return Object.keys(next).length > 0 ? next : undefined;
-}
-
 export function switchCellPeriod(cell: ChartWindowState, period: Period, templates: PeriodSettingsMap): ChartWindowState {
   if (cell.period === period) return cell;
   const prevProfile = periodProfileOf(cell.period);
   const nextProfile = periodProfileOf(period);
   if (prevProfile === nextProfile) return { ...cell, period };
   const prevCurrent = extractPeriodSettings(cell.chartSettings);
-  const prevTemplate = templates[prevProfile];
   const nextMap: PeriodSettingsMap = { ...cell.settingsByPeriod };
-  const nextTarget = nextMap[nextProfile] ?? templates[nextProfile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+  const nextTarget = nextMap[nextProfile] ?? defaultPeriodSettings(nextProfile, templates);
   delete nextMap[nextProfile];
-  const keepPrev = !samePeriodSettings(prevCurrent, DEFAULT_PERIOD_CHART_SETTINGS)
-    || (prevTemplate !== undefined && !samePeriodSettings(prevCurrent, prevTemplate));
+  const keepPrev = !samePeriodSettings(prevCurrent, CODE_DEFAULT_PERIOD_SETTINGS[prevProfile])
+    || !samePeriodSettings(prevCurrent, defaultPeriodSettings(prevProfile, templates));
   if (keepPrev) {
     nextMap[prevProfile] = prevCurrent;
   }

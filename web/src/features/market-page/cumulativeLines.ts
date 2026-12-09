@@ -5,6 +5,11 @@ export type Subject = (typeof SUBJECTS)[number];
 
 export const SUBJECT_LABEL: Record<Subject, string> = { individual: "개인", foreign: "외국인", institution: "기관", program: "프로그램" };
 
+export const LINE_KEYS = [...SUBJECTS, "futuresForeign"] as const;
+export type LineKey = (typeof LINE_KEYS)[number];
+
+export const LINE_LABEL: Record<LineKey, string> = { ...SUBJECT_LABEL, futuresForeign: "선물 외국인" };
+
 const FIELD: Record<Subject, "individualEok" | "foreignEok" | "institutionEok" | "programEok"> = {
   individual: "individualEok",
   foreign: "foreignEok",
@@ -22,13 +27,10 @@ export interface CumulativeLines {
   to: number;
   min: number;
   max: number;
+  visible: ReadonlySet<LineKey>;
   series: Record<Subject, LinePoint[][]>;
   futuresForeign: LinePoint[][];
   spotRange: { from: number; to: number } | null;
-}
-
-export interface CumulativeLinesOptions {
-  includeFutures?: boolean;
 }
 
 function hasAnySpotValue(point: MarketOverviewIntradayPoint): boolean {
@@ -42,12 +44,12 @@ function hasAnySpotValue(point: MarketOverviewIntradayPoint): boolean {
 
 export function cumulativeLines(
   points: readonly MarketOverviewIntradayPoint[],
-  options: CumulativeLinesOptions = {},
+  visible: ReadonlySet<LineKey> = new Set(LINE_KEYS),
 ): CumulativeLines | null {
   if (points.length === 0) return null;
   const ordered = points.toSorted((a, b) => a.at - b.at);
   const spotPoints = ordered.filter(hasAnySpotValue);
-  const includeFutures = options.includeFutures === true;
+  const includeFutures = visible.has("futuresForeign");
   const spotRange = spotPoints.length > 0 ? { from: spotPoints[0]!.at, to: spotPoints.at(-1)!.at } : null;
 
   const active = includeFutures
@@ -62,7 +64,7 @@ export function cumulativeLines(
   const series = { individual: [], foreign: [], institution: [], program: [] } as Record<Subject, LinePoint[][]>;
   let min = 0;
   let max = 0;
-  for (const subject of SUBJECTS) {
+  for (const subject of SUBJECTS.filter((key) => visible.has(key))) {
     let segment: LinePoint[] = [];
     for (const point of span) {
       const raw = point[FIELD[subject]];
@@ -96,7 +98,7 @@ export function cumulativeLines(
     if (segment.length > 0) futuresForeign.push(segment);
   }
 
-  return { from, to, min, max, series, futuresForeign, spotRange };
+  return { from, to, min, max, visible, series, futuresForeign, spotRange };
 }
 
 export interface Frame {

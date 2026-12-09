@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
+import { inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
@@ -43,32 +44,34 @@ test("아바타 메뉴의 단축키 항목은 단축키 판을 연다", async ({
   await expect(page).toHaveURL(/\/market$/);
 });
 
-test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴에 왼쪽 2px 가장자리가 있다", async ({ page }) => {
+test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴는 가장자리 없이 면·글자색·굵기로 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
-  await expect(railLink(page, "작업 영역")).toHaveCSS("box-shadow", /\s2px 0px 0px 0px inset$/);
+  const current = railLink(page, "작업 영역");
+  await expect(current).toHaveCSS("box-shadow", "none");
+  await expect(current).toHaveCSS("font-weight", "600");
+  const [selected] = await inkAndFill(current);
+  const [resting] = await inkAndFill(railLink(page, "시장 종합"));
+  expect(selected!.fill).not.toBe(resting!.fill);
+  expect(selected!.ink).not.toBe(resting!.ink);
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
 });
 
-test("아바타 메뉴의 색상 모드 항목은 현재 스타일을 유지한 채 라이트와 다크만 전환한다", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("vally.theme", "bento-dark"));
+test("아바타 메뉴의 색상 모드 항목은 라이트와 다크만 전환한다", async ({ page }) => {
   await page.goto("/");
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
 
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "화이트" }).click();
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "light");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-light");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-light");
 
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "다크" }).click();
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-dark");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-dark");
 });
 
 test("시장 종합에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 영역에 돌아온다", async ({ page }) => {

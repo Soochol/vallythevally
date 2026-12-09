@@ -8,6 +8,7 @@ import { SortHeader } from "./SortHeader";
 import { formatPercent } from "./etfModel";
 import type { SimilarUrlState } from "./etfUrlState";
 import { type SortAccessors, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const TOP_SIMILAR_LIMIT = 6;
 const FULL_BPS = 10_000;
@@ -74,7 +75,7 @@ export function SimilarTab({
       </div>
       <div className="etf-table-wrap">
         <table className="etf-table" aria-label="유사 ETF 표">
-          <thead>
+          <TableHead data-surface="page">
             <tr>
               <SortHeader columnKey="name" label="유사 ETF" sort={state.order} onSort={handleSort} />
               <SortHeader columnKey="style" label="유형" sort={state.order} onSort={handleSort} hide="s" />
@@ -89,7 +90,7 @@ export function SimilarTab({
               <SortHeader columnKey="common" label="공통 종목" sort={state.order} onSort={handleSort} numeric />
               <th scope="col" className="etf-num">동작</th>
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {items.map((item) => {
               const activeShareBps = Math.max(0, FULL_BPS - item.overlapBps);

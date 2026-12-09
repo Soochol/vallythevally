@@ -102,7 +102,7 @@ impl KisOverview {
     }
 
     async fn investor_net_now(&self, market: Market, sector: &str, priority: Priority) -> Result<Option<InvestorNetEok>, SourceError> {
-        let query = vec![("FID_INPUT_ISCD", codes(market).index.to_owned()), ("FID_INPUT_ISCD_2", sector.to_owned())];
+        let query = vec![("FID_INPUT_ISCD", codes(market).investor_market.to_owned()), ("FID_INPUT_ISCD_2", sector.to_owned())];
         let body: InvestorFlowBody = self.body(KisApiId::InvestorTimeByMarket, query, priority).await?;
         Ok(body.output.first().and_then(InvestorFlowRow::net))
     }

@@ -17,7 +17,7 @@ export function DataAgeNote({ recordedAt, cadence, live }: Props) {
   const { label, stale } = assessDataAge(recordedAt, now, cadence, live ?? openNow);
   if (label === null) return null;
   return (
-    <span className="data-age" data-testid="data-age" data-stale={stale}>
+    <span className={stale ? "data-age ui-badge" : "data-age"} data-tone={stale ? "warning" : undefined} data-testid="data-age" data-stale={stale}>
       {label}
       {stale && ` · ${STALE_NOTE}`}
     </span>
