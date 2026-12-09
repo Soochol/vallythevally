@@ -1,0 +1,52 @@
+.flow-plot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.flow-plot-readout {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0 var(--s2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-plot-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s1);
+}
+
+.flow-plot-name {
+  color: var(--text-3);
+}
+
+.flow-plot-value {
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+
+.flow-plot-note {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.flow-plot-canvas {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.flow-plot-canvas:focus-visible {
+  box-shadow: var(--ring-focus);
+}
