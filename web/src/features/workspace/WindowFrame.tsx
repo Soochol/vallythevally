@@ -38,8 +38,9 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
   const kind = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.kind ?? null);
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
+  const cellTargeted = useSymbolDragStore((s) => s.cell?.windowId === id);
   const canDrop = kind !== null && isSymbolDropKind(kind);
-  const dropActive = canDrop && dragPayload !== null && dragPayload.sourceWindow !== id && dragTarget?.surface === "panel" && dragTarget.windowId === id;
+  const dropActive = canDrop && dragPayload !== null && dragPayload.sourceWindow !== id && dragTarget?.surface === "panel" && dragTarget.windowId === id && !cellTargeted;
   useLayoutEffect(() => {
     const element = frame.current!;
     element.addEventListener("pointerdown", activate, true);
