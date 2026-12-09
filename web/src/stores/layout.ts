@@ -2,12 +2,14 @@ import { create } from "zustand";
 import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { InvestorView } from "../api/generated/InvestorView";
+import type { ProgramFlow } from "../api/generated/ProgramFlow";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { TradesFlow } from "../api/generated/TradesFlow";
 import type { WatchView } from "../api/generated/WatchView";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
@@ -93,7 +95,9 @@ import {
   applyPeriodSettingsToWindow,
   patchIndexIntradayWindow,
   patchInvestorsWindow,
+  patchProgramFlowWindow,
   patchSimilarWindow,
+  patchTradesFlowWindow,
   patchWatchViewWindow,
   restorePeriodSettingsOnWindow,
   returnToArrangementStep,
@@ -168,6 +172,8 @@ interface LayoutState {
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setInvestorsView(window: WindowId, view: InvestorView | null): void;
+  setTradesFlow(window: WindowId, flow: TradesFlow | null): void;
+  setProgramFlow(window: WindowId, flow: ProgramFlow | null): void;
   setWindowTapeMatrix(window: WindowId, patch: TapeMatrixWindowPatch): void;
   addTapeMatrixSymbol(window: WindowId, code: SymbolCode): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
@@ -662,6 +668,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowSimilar: (id, patch) => patchWindows((w) => (w.id === id ? patchSimilarWindow(w, patch) : w)),
     setWindowIndexIntraday: (id, patch) => patchWindows((w) => (w.id === id ? patchIndexIntradayWindow(w, patch) : w)),
     setInvestorsView: (id, view) => patchWindows((w) => (w.id === id ? patchInvestorsWindow(w, view) : w)),
+    setTradesFlow: (id, flow) => patchWindows((w) => (w.id === id ? patchTradesFlowWindow(w, flow) : w)),
+    setProgramFlow: (id, flow) => patchWindows((w) => (w.id === id ? patchProgramFlowWindow(w, flow) : w)),
     setWindowTapeMatrix: (id, patch) =>
       patchWindows((w) => {
         if (w.id !== id || w.kind !== "tape_matrix") return w;

@@ -3,12 +3,14 @@ import type { IndexIntradayView } from "./IndexIntradayView";
 import type { IndexSeries } from "./IndexSeries";
 import type { InvestorView } from "./InvestorView";
 import type { Period } from "./Period";
+import type { ProgramFlow } from "./ProgramFlow";
 import type { Ranking } from "./Ranking";
 import type { SimilarLastRef } from "./SimilarLastRef";
 import type { SimilarWindowFilters } from "./SimilarWindowFilters";
 import type { SymbolCode } from "./SymbolCode";
 import type { TapeMatrixSettings } from "./TapeMatrixSettings";
+import type { TradesFlow } from "./TradesFlow";
 import type { Venue } from "./Venue";
 import type { WatchView } from "./WatchView";
 
-export type WindowContent = { "kind": "chart", period: Period, chartSettings: unknown, symbol: SymbolCode, venue: Venue | null, } | { "kind": "watchlist", list?: string, view?: WatchView, } | { "kind": "screener", screen?: string, } | { "kind": "indicators" } | { "kind": "trades", symbol?: SymbolCode, } | { "kind": "book", symbol?: SymbolCode, } | { "kind": "program", symbol?: SymbolCode, } | { "kind": "brokers", symbol?: SymbolCode, view?: "board" | "list" | "table" | "transfer", cards?: "bars" | "both" | "numbers", } | { "kind": "order", venue: Venue, symbol?: SymbolCode, } | { "kind": "ranking", ranking: Ranking, } | { "kind": "premarket", symbol?: SymbolCode, } | { "kind": "scanner" } | { "kind": "themes" } | { "kind": "tape_matrix" } & TapeMatrixSettings | { "kind": "whale" } | { "kind": "portfolio" } | { "kind": "similar", lastRef?: SimilarLastRef, filters?: SimilarWindowFilters, } | { "kind": "index_intraday", series?: Array<IndexSeries>, view?: IndexIntradayView, } | { "kind": "investors", view?: InvestorView, };
+export type WindowContent = { "kind": "chart", period: Period, chartSettings: unknown, symbol: SymbolCode, venue: Venue | null, } | { "kind": "watchlist", list?: string, view?: WatchView, } | { "kind": "screener", screen?: string, } | { "kind": "indicators" } | { "kind": "trades", symbol?: SymbolCode, flow?: TradesFlow, } | { "kind": "book", symbol?: SymbolCode, } | { "kind": "program", symbol?: SymbolCode, flow?: ProgramFlow, } | { "kind": "brokers", symbol?: SymbolCode, view?: "board" | "list" | "table" | "transfer", cards?: "bars" | "both" | "numbers", } | { "kind": "order", venue: Venue, symbol?: SymbolCode, } | { "kind": "ranking", ranking: Ranking, } | { "kind": "premarket", symbol?: SymbolCode, } | { "kind": "scanner" } | { "kind": "themes" } | { "kind": "tape_matrix" } & TapeMatrixSettings | { "kind": "whale" } | { "kind": "portfolio" } | { "kind": "similar", lastRef?: SimilarLastRef, filters?: SimilarWindowFilters, } | { "kind": "index_intraday", series?: Array<IndexSeries>, view?: IndexIntradayView, } | { "kind": "investors", view?: InvestorView, };

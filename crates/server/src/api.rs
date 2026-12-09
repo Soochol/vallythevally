@@ -2983,6 +2983,82 @@ fn deserialize_investor_view<'de, D: serde::Deserializer<'de>>(deserializer: D) 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub enum FlowSpan {
+    #[serde(rename = "m1")]
+    #[ts(rename = "m1")]
+    M1,
+    #[default]
+    #[serde(rename = "m5")]
+    #[ts(rename = "m5")]
+    M5,
+    #[serde(rename = "m20")]
+    #[ts(rename = "m20")]
+    M20,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum FlowUnit {
+    #[default]
+    Quantity,
+    Amount,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TradesFlow {
+    pub open: bool,
+    pub span: FlowSpan,
+}
+
+impl TradesFlow {
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self { open: false, span: FlowSpan::M5 })
+    }
+
+    pub const fn normalized(self) -> Option<Self> {
+        if self.is_default() { None } else { Some(self) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProgramFlow {
+    pub open: bool,
+    pub unit: FlowUnit,
+}
+
+impl ProgramFlow {
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self { open: false, unit: FlowUnit::Quantity })
+    }
+
+    pub const fn normalized(self) -> Option<Self> {
+        if self.is_default() { None } else { Some(self) }
+    }
+}
+
+fn is_default_trades_flow(flow: &Option<TradesFlow>) -> bool {
+    flow.is_none_or(TradesFlow::is_default)
+}
+
+fn is_default_program_flow(flow: &Option<ProgramFlow>) -> bool {
+    flow.is_none_or(ProgramFlow::is_default)
+}
+
+fn deserialize_trades_flow<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TradesFlow>, D::Error> {
+    Ok(Option::<TradesFlow>::deserialize(deserializer)?.and_then(TradesFlow::normalized))
+}
+
+fn deserialize_program_flow<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<ProgramFlow>, D::Error> {
+    Ok(Option::<ProgramFlow>::deserialize(deserializer)?.and_then(ProgramFlow::normalized))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub enum TapeMatrixCols {
     #[default]
     #[serde(rename = "auto")]
@@ -3107,6 +3183,9 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         symbol: Option<SymbolCode>,
+        #[serde(default, deserialize_with = "deserialize_trades_flow", skip_serializing_if = "is_default_trades_flow")]
+        #[ts(optional)]
+        flow: Option<TradesFlow>,
     },
     Book {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3117,6 +3196,9 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         symbol: Option<SymbolCode>,
+        #[serde(default, deserialize_with = "deserialize_program_flow", skip_serializing_if = "is_default_program_flow")]
+        #[ts(optional)]
+        flow: Option<ProgramFlow>,
     },
     Brokers {
         #[serde(default, skip_serializing_if = "Option::is_none")]
