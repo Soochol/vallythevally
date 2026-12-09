@@ -33,6 +33,13 @@ fn names(changes: &[Option<OrderNo>], number: &OrderNo) -> bool {
     changes.iter().any(|changed| changed.as_ref().is_none_or(|changed| changed == number))
 }
 
+fn listed_origins(broker: Broker, bodies: &[String]) -> Option<Vec<OrderOrigin>> {
+    match broker {
+        Broker::Kiwoom => pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok()),
+        Broker::Kis => pages::<KisOpenOrdersPage>(bodies).and_then(|pages| kis_order_origins(&pages).ok()),
+    }
+}
+
 pub(super) struct Sharers {
     pub(super) asked: Vec<Change>,
     pub(super) joined: Vec<Change>,
@@ -81,6 +88,30 @@ impl Engine {
         if let Some(sharers) = self.shared_origin_read(owner) {
             sharers.changed_meanwhile.push(changed.cloned());
         }
+        self.spoil_open_listings(owner, changed);
+    }
+
+    pub(super) fn spoil_open_listings(&mut self, owner: KeyId, changed: Option<&OrderNo>) {
+        let sent = self.pending.values_mut().filter_map(|pending| match pending {
+            Pending::Read(read) => Some(&mut **read),
+            _ => None,
+        });
+        let waiting = self.queued_reads.iter_mut().map(|(_, read)| read);
+        for read in sent.chain(waiting).filter(|read| read.key == owner) {
+            if let Purpose::Query { changed_meanwhile, .. } = &mut read.purpose {
+                changed_meanwhile.push(changed.cloned());
+            }
+        }
+    }
+
+    pub(super) fn shelve_listing(&mut self, now_ms: i64, owner: KeyId, broker: Broker, changed_meanwhile: &[Option<OrderNo>], bodies: &[String]) {
+        if changed_meanwhile.contains(&None) {
+            return;
+        }
+        let Some(entry) = self.keys.get_mut(&owner).filter(|entry| entry.socket_is_live()) else { return };
+        let Some(mut origins) = listed_origins(broker, bodies) else { return };
+        origins.retain(|origin| !names(changed_meanwhile, &origin.order_no));
+        entry.origins.stock(now_ms, origins);
     }
 
     pub(super) fn change_order(&mut self, now_ms: i64, owner: KeyId, change: Change, out: &mut Vec<Output>) {
@@ -123,11 +154,7 @@ impl Engine {
 
     pub(super) fn origins_read(&mut self, now_ms: i64, owner: KeyId, revoked: bool, sharers: Sharers, bodies: &[String], out: &mut Vec<Output>) {
         let Some(broker) = sharers.asked.first().map(|change| change.command.target().broker) else { return };
-        let origins = match broker {
-            Broker::Kiwoom => pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok()),
-            Broker::Kis => pages::<KisOpenOrdersPage>(bodies).and_then(|pages| kis_order_origins(&pages).ok()),
-        };
-        let Some(mut origins) = origins else {
+        let Some(mut origins) = listed_origins(broker, bodies) else {
             for change in sharers.into_changes() {
                 self.unsent(change.idempotency, GatewayErrorCode::Unknown, out);
             }
@@ -166,7 +193,9 @@ impl Engine {
     }
 
     fn send_change(&mut self, now_ms: i64, key: KeyId, revoked: bool, origin: &OrderOrigin, change: Change, out: &mut Vec<Output>) {
+        let original = change.original().map(|(original, _)| original.clone());
         let Change { idempotency, command } = change;
+        self.forget_origin(key, original.as_ref());
         let (api, body) = match command.target().broker {
             Broker::Kiwoom => match &command {
                 OrderCommand::Amend { original_order_no, symbol, price: OrderPrice::Limit { price }, quantity, .. } => {
@@ -194,6 +223,6 @@ impl Engine {
                 }
             }
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original }, out);
     }
 }

@@ -1,7 +1,7 @@
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::engine::ORIGIN_REUSE_MS;
@@ -175,18 +175,155 @@ impl Rig {
     }
 }
 
+fn place() -> OrderCommand {
+    OrderCommand::Place { target: target(Broker::Kiwoom), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+}
+
+fn withdraw(rig: &mut Rig, tag: &str) -> Vec<Output> {
+    rig.command(Command::WithdrawOrder { key: idem(tag) })
+}
+
+fn full_write_window(rig: &mut Rig) -> Vec<u64> {
+    (0..5).map(|index| calls(&rig.order(&format!("w{index}"), place()))[0].id).collect()
+}
+
+fn listing(rig: &mut Rig) -> u64 {
+    let asked = rig.command(Command::QueryAccount { request: 7, target: target(Broker::Kiwoom), query: AccountQuery::OpenOrders });
+    assert_eq!(apis(&asked), vec!["ka10075"]);
+    calls(&asked)[0].id
+}
+
 #[test]
-fn six_amends_sent_one_after_another_cost_eight_broker_calls_instead_of_thirteen() {
+fn a_listing_the_tab_asked_for_gives_a_cancel_its_route_and_remainder_without_another_lookup() {
+    let mut rig = Rig::live();
+    let asked = listing(&mut rig);
+    rig.reply(asked, answer(&page_of(&[open_row("0000101", 7, "2"), open_row("0000102", 3, "1")])));
+    let first = rig.order("c1", cancel("0000101"));
+    assert_eq!(apis(&first), vec!["kt10003"]);
+    assert_eq!((body_of(calls(&first)[0])["cncl_qty"].clone(), body_of(calls(&first)[0])["dmst_stex_tp"].clone()), ("7".into(), "NXT".into()));
+    assert_eq!(apis(&rig.order("c2", cancel("0000102"))), vec!["kt10003"]);
+    rig.now += ORIGIN_REUSE_MS;
+    assert_eq!(apis(&rig.order("c3", cancel("0000102"))), vec!["ka10075"]);
+}
+
+#[test]
+fn a_fill_notice_while_the_listing_is_out_keeps_that_row_off_the_shelf() {
+    let mut rig = Rig::live();
+    let asked = listing(&mut rig);
+    rig.frame(&fill_notice("0000101"));
+    rig.reply(asked, answer(&open_page(&["0000101", "0000102"])));
+    assert_eq!(apis(&rig.order("other", cancel("0000102"))), vec!["kt10003"]);
+    assert_eq!(apis(&rig.order("filled", cancel("0000101"))), vec!["ka10075"]);
+}
+
+#[test]
+fn a_listing_is_not_shelved_when_the_order_it_names_may_have_changed() {
+    let unnamed_notice = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"50000001","9203":"0000101","913":"접수"}}]}"#;
+    for case in ["unnamed notice", "socket lost", "unreadable", "change sent while out", "change unanswered before"] {
+        let mut rig = Rig::live();
+        if case == "change unanswered before" {
+            let lookup = rig.lookup("earlier", amend("0000101"));
+            assert_eq!(apis(&rig.reply(lookup, answer(&open_page(&["0000101"])))), vec!["kt10002"]);
+        }
+        let asked = listing(&mut rig);
+        match case {
+            "unnamed notice" => drop(rig.frame(unnamed_notice)),
+            "socket lost" => {
+                rig.send(Input::WsClosed { key: key_id() });
+                rig.now = rig.engine.next_wake_ms().unwrap();
+                rig.send(Input::Tick);
+                rig.send(Input::WsOpened { key: key_id() });
+                rig.frame(LOGIN_OK);
+                rig.frame(REG_OK);
+            }
+            "change sent while out" => {
+                let lookup = rig.lookup("meanwhile", amend("0000101"));
+                assert_eq!(apis(&rig.reply(lookup, answer(&open_page(&["0000101"])))), vec!["kt10002"]);
+            }
+            _ => {}
+        }
+        let body = if case == "unreadable" { r#"{"oso":[{"ord_no":"0000101","stk_cd":"005930","oso_qty":"x"}],"return_code":0,"return_msg":"정상"}"#.to_owned() } else { open_page(&["0000101"]) };
+        rig.reply(asked, answer(&body));
+        assert_eq!(apis(&rig.order("next", cancel("0000101"))), vec!["ka10075"], "{case}");
+    }
+}
+
+#[test]
+fn withdrawing_an_order_waiting_for_the_write_window_ends_it_without_ever_sending_it() {
+    let mut rig = Rig::live();
+    let sent = full_write_window(&mut rig);
+    assert!(calls(&rig.order("waiting", place())).is_empty());
+    assert!(calls(&rig.order("also", place())).is_empty());
+    let withdrawn = withdraw(&mut rig, "waiting");
+    assert!(calls(&withdrawn).is_empty());
+    assert_eq!(results(&withdrawn, "waiting"), vec![refused(GatewayErrorCode::NotConnected)]);
+    for call in sent {
+        rig.reply(call, answer(ACK_BODY));
+    }
+    rig.now = rig.engine.next_wake_ms().unwrap();
+    let released = rig.send(Input::Tick);
+    assert_eq!(calls(&released).iter().filter_map(|call| call.order_key.clone()).collect::<Vec<_>>(), vec![idem("also")]);
+    assert!(results(&released, "waiting").is_empty());
+    assert_eq!(rig.count("kt10000"), 6);
+}
+
+#[test]
+fn withdrawing_an_order_that_has_left_the_engine_or_is_unknown_to_it_does_nothing() {
+    let mut rig = Rig::live();
+    let sent = rig.order("gone", place());
+    let none = |outputs: Vec<Output>| outputs.iter().all(|output| !matches!(output, Output::Http(_) | Output::Event(EngineEvent::OrderResult { .. })));
+    assert!(none(withdraw(&mut rig, "gone")));
+    assert!(none(withdraw(&mut rig, "never")));
+    assert_eq!(results(&rig.reply(calls(&sent)[0].id, answer(ACK_BODY)), "gone"), vec![accepted()]);
+    assert!(none(withdraw(&mut rig, "gone")));
+}
+
+#[test]
+fn an_order_the_broker_rate_limited_has_already_left_once_and_is_not_withdrawn() {
+    let mut rig = Rig::live();
+    let sent = rig.order("limited", place());
+    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10000]"}"#.to_owned(), next_key: None };
+    assert!(calls(&rig.reply(calls(&sent)[0].id, limited)).is_empty());
+    assert!(results(&withdraw(&mut rig, "limited"), "limited").is_empty());
+    rig.now = rig.engine.next_wake_ms().unwrap();
+    assert_eq!(apis(&rig.send(Input::Tick)), vec!["kt10000"]);
+}
+
+#[test]
+fn a_withdrawn_cancel_releases_every_waiter_and_the_same_id_can_be_sent_again() {
+    let mut rig = Rig::live();
+    let asked = listing(&mut rig);
+    rig.reply(asked, answer(&open_page(&["0000101"])));
+    full_write_window(&mut rig);
+    assert!(calls(&rig.order("late", cancel("0000101"))).is_empty());
+    assert!(calls(&rig.order("late", cancel("0000101"))).is_empty());
+    assert_eq!(results(&withdraw(&mut rig, "late"), "late").len(), 2);
+    rig.now += 2_000;
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    assert_eq!(apis(&rig.order("late", cancel("0000101"))), vec!["ka10075"]);
+}
+
+#[test]
+fn an_order_notice_and_a_balance_notice_reach_the_host_with_their_detail() {
+    let mut rig = Rig::live();
+    let order = r#"{"trnm":"REAL","data":[{"type":"00","item":"005930","values":{"9201":"50000001","9203":"0000101","9001":"A005930","913":"접수","900":"3","901":"70000","902":"3","904":"0000000","905":"+매수","906":"보통","907":"2"}}]}"#;
+    let balance = r#"{"trnm":"REAL","data":[{"type":"04","item":"005930","values":{"9201":"50000001","9001":"005930","917":"00","930":"5","931":"70100","933":"4"}}]}"#;
+    let updates = |outputs: Vec<Output>| outputs.into_iter().filter_map(|output| match output {
+        Output::Event(EngineEvent::Account { update, .. }) => Some(serde_json::to_value(update).unwrap()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(updates(rig.frame(order)), vec![serde_json::json!({"type": "order_changed", "order": {"orderNo": "0000101", "symbol": "005930", "side": "buy", "price": {"kind": "limit", "price": 70_000}, "quantity": 3, "remainingQuantity": 3, "state": "accepted"}})]);
+    assert_eq!(updates(rig.frame(balance)), vec![serde_json::json!({"type": "balance_changed", "holding": {"symbol": "005930", "quantity": 5, "sellableQuantity": 4, "averagePrice": 70_100}})]);
+}
+
+#[test]
+fn a_listing_and_six_amends_sent_one_after_another_cost_seven_broker_calls_instead_of_thirteen() {
     let mut rig = Rig::live();
     let listed = rig.command(Command::QueryAccount { request: 1, target: target(Broker::Kiwoom), query: AccountQuery::OpenOrders });
     rig.reply(calls(&listed)[0].id, answer(&open_page(&SIX)));
     for (index, original) in SIX.into_iter().enumerate() {
         let tag = format!("s{index}");
         let mut sent = rig.order(&tag, amend(original));
-        if index == 0 {
-            let lookup = calls(&sent)[0].id;
-            sent = rig.reply(lookup, answer(&open_page(&SIX)));
-        }
         if calls(&sent).is_empty() {
             rig.now = rig.engine.next_wake_ms().unwrap();
             sent = rig.send(Input::Tick);
@@ -196,7 +333,7 @@ fn six_amends_sent_one_after_another_cost_eight_broker_calls_instead_of_thirteen
         let done = rig.reply(calls(&sent)[0].id, answer(ACK_BODY));
         assert_eq!(results(&done, &tag), vec![accepted()]);
     }
-    assert_eq!((rig.count("ka10075"), rig.count("kt10002"), rig.http_calls.len()), (2, 6, 8));
+    assert_eq!((rig.count("ka10075"), rig.count("kt10002"), rig.http_calls.len()), (1, 6, 7));
 }
 
 #[test]

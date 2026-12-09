@@ -480,6 +480,7 @@ impl Engine {
     }
 
     pub(super) fn close_authed_socket(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.spoil_open_listings(id, None);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
@@ -522,6 +523,7 @@ impl Engine {
     }
 
     pub(super) fn ws_closed(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.spoil_open_listings(id, None);
         let usable = self.usable(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
@@ -591,7 +593,7 @@ impl Engine {
                     let order_no = OrderNo::parse(&notice.order_no).ok();
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
                     self.forget_origin(id, order_no.as_ref());
-                    out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity } }));
+                    out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity, order: None } }));
                 }
             }
             KisWsFrame::Registered { .. } | KisWsFrame::Undecryptable | KisWsFrame::Other => {}
@@ -611,12 +613,12 @@ impl Engine {
         let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account };
         for frame in frames.iter().filter(|frame| frame.is_for(target.broker_account.as_str())) {
             let update = match frame.kind {
-                AccountKind::Balance => AccountUpdate::BalanceChanged,
+                AccountKind::Balance => AccountUpdate::BalanceChanged { holding: frame.holding.clone() },
                 AccountKind::OrderFill => {
                     let order_no = frame.fill.as_ref().and_then(|fill| fill.order_no.as_deref()).and_then(|text| OrderNo::parse(text).ok());
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
                     self.forget_origin(id, order_no.as_ref());
-                    AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity) }
+                    AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity), order: frame.order.clone() }
                 }
             };
             out.push(Output::Event(EngineEvent::Account { target: target.clone(), update }));

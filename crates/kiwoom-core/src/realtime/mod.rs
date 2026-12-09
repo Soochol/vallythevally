@@ -1,3 +1,4 @@
+pub(crate) mod account_detail;
 mod market_data;
 pub(crate) mod parse;
 #[cfg(test)]

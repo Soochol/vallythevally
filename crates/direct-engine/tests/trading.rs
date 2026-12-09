@@ -490,7 +490,7 @@ fn a_cancel_with_an_unknown_reply_settles_once_refreshes_account_and_never_fence
     let lost = rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true });
     assert_eq!(results(&lost, &idem("cx-lost")), vec![refused(GatewayErrorCode::Unknown)]);
     assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
-    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None, order: None } }));
     assert!(calls(&rig.send(Input::Tick)).is_empty());
     let next = rig.order("after-cx", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
@@ -505,7 +505,7 @@ fn an_amend_with_an_unknown_reply_settles_once_refreshes_account_and_never_fence
     let lost = rig.reply(calls(&sent)[0].id, answer("not json"));
     assert_eq!(results(&lost, &idem("am-lost")), vec![refused(GatewayErrorCode::Unknown)]);
     assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
-    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None, order: None } }));
     let next = rig.order("after-am", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
 }

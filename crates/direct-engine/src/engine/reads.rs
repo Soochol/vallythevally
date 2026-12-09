@@ -7,7 +7,7 @@ use broker_core::reconcile::{ProbeDecision, apply_verdict};
 use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::SymbolCode;
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderNo};
 use contract::secret::SecretText;
 use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_fills, kis_holdings, kis_open_orders};
 use kis_core::api_id::KisTradingApiId;
@@ -26,7 +26,7 @@ use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
 use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, served_from};
-use super::key::{AccountPhase, KeyPhase};
+use super::key::{AccountPhase, Entry, KeyPhase};
 use super::lifecycle::Rejection;
 use super::origin::Sharers;
 use super::view::failed;
@@ -77,7 +77,7 @@ pub(super) struct Read {
 
 pub(super) enum Purpose {
     Account,
-    Query { request: u64, query: AccountQuery, broker: Broker, account: BrokerAccountNo },
+    Query { request: u64, query: AccountQuery, broker: Broker, account: BrokerAccountNo, changed_meanwhile: Vec<Option<OrderNo>> },
     History { request: u64, span: DaySpan },
     Origin(Sharers),
     Open { entry: IdempotencyKey },
@@ -88,7 +88,7 @@ impl Purpose {
     fn asked(request: u64, history: Option<DaySpan>, query: AccountQuery, broker: Broker, account: BrokerAccountNo) -> Purpose {
         match history {
             Some(span) => Purpose::History { request, span },
-            None => Purpose::Query { request, query, broker, account },
+            None => Purpose::Query { request, query, broker, account, changed_meanwhile: Vec::new() },
         }
     }
 }
@@ -173,7 +173,15 @@ impl Engine {
         self.send_read(now_ms, read, out);
     }
 
-    pub(super) fn send_read(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
+    fn note_unsettled_changes(&self, read: &mut Read) {
+        let Purpose::Query { query: AccountQuery::OpenOrders, changed_meanwhile, .. } = &mut read.purpose else { return };
+        if !self.keys.get(&read.key).is_some_and(Entry::socket_is_live) {
+            changed_meanwhile.push(None);
+        }
+        changed_meanwhile.extend(self.unanswered_originals(read.key).cloned().map(Some));
+    }
+
+    pub(super) fn send_read(&mut self, now_ms: i64, mut read: Read, out: &mut Vec<Output>) {
         let Some((app_key, app_secret, token)) = self.authed_credentials(read.key).filter(|_| !read.revoked) else {
             return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out);
         };
@@ -192,6 +200,7 @@ impl Engine {
             self.queued_reads.push((at_ms, read));
             return;
         }
+        self.note_unsettled_changes(&mut read);
         let call_id = self.fresh_id();
         if matches!(read.purpose, Purpose::Account) {
             self.set_account_phase(read.key, AccountPhase::Asking { call: Some(call_id) });
@@ -382,7 +391,13 @@ impl Engine {
         let Read { key, spec, bodies, purpose, revoked, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
-            Purpose::Query { request, query, broker, account } => answer_query(request, account_reply(broker, &query, &account, &bodies, now_ms), out),
+            Purpose::Query { request, query, broker, account, changed_meanwhile } => {
+                let reply = account_reply(broker, &query, &account, &bodies, now_ms);
+                if matches!(query, AccountQuery::OpenOrders) && reply.is_some() && !revoked {
+                    self.shelve_listing(now_ms, key, broker, &changed_meanwhile, &bodies);
+                }
+                answer_query(request, reply, out);
+            }
             Purpose::History { request, span } => {
                 let reply = match spec {
                     ReadSpec::Kiwoom { .. } => kiwoom_history(&bodies, span.from),

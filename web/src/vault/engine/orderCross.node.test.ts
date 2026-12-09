@@ -149,6 +149,8 @@ const until = async (reached: () => boolean): Promise<void> => {
   expect(reached()).toBe(true);
 };
 
+const PAST_THE_ORIGIN_SHELF_MS = 5_000;
+
 const cancelWith = (run: CrossRun, commandId: string, orderNo: string) => run.tab.orders.cancel({ account: CROSS_REF, commandId, orderNo });
 const amendWith = (run: CrossRun, commandId: string, orderNo: string) => run.tab.orders.modify({ account: CROSS_REF, commandId, orderNo, price: 69_900, confirmHighValue: false });
 
@@ -179,6 +181,7 @@ describe("F109 정정·취소 중 금고 잠금 (실제 WASM 엔진·EngineHost�
 
   test("미체결 조회를 기다리는 정정 중에 잠기면 잠금 뒤 정정 TR을 새로 보내지 않고, 답은 결과 모름이다", async () => {
     const { run, orderNo } = await placedRun();
+    await deps.advance(PAST_THE_ORIGIN_SHELF_MS);
     const held = opening<void>();
     run.kiwoom.readHold = held.promise;
     const lookups = run.kiwoom.lookupCalls;
@@ -199,6 +202,7 @@ describe("F109 정정·취소 중 금고 잠금 (실제 WASM 엔진·EngineHost�
 describe("F118 잠근 뒤 바로 다시 열어도 잠금 전 정정·취소는 TR을 새로 보내지 않는다", () => {
   test("미체결 조회 응답이 다시 연 뒤에 와도 정정 TR을 보내지 않는다", async () => {
     const { run, orderNo } = await placedRun();
+    await deps.advance(PAST_THE_ORIGIN_SHELF_MS);
     const held = opening<void>();
     run.kiwoom.readHold = held.promise;
     const lookups = run.kiwoom.lookupCalls;
