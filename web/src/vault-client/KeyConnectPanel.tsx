@@ -119,8 +119,8 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const expandedHeight = promptOpen ? (hasKeys ? "h-96" : "h-80") : "h-40";
 
   return (
-    <div className="flex flex-col gap-[var(--sys-card-gap,var(--size-12))]" data-testid="key-connect">
-      <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="sys-card-row rounded-m border border-line bg-surface">
+    <div className="flex flex-col gap-[var(--sys-card-gap,var(--s3))]" data-testid="key-connect">
+      <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="sys-card-row sys-flat">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-m font-semibold">
             {hasKeys
@@ -139,11 +139,11 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       </section>
       <div
         data-testid="vault-frame-wrap"
-        className={frameExpanded ? "" : "pointer-events-none -mt-[var(--sys-card-gap,var(--size-12))] h-0 overflow-hidden"}
+        className={frameExpanded ? "" : "pointer-events-none -mt-[var(--sys-card-gap,var(--s3))] h-0 overflow-hidden"}
       >
-        <VaultFrame frameRef={frameRef} src={frameSrc} tabIndex={frameExpanded ? undefined : -1} className={`${expandedHeight} w-full rounded-m border border-line bg-surface`} />
+        <VaultFrame frameRef={frameRef} src={frameSrc} tabIndex={frameExpanded ? undefined : -1} className={`${expandedHeight} w-full rounded-m bg-surface`} />
       </div>
-      <div className="flex items-center gap-[var(--sys-card-gap,var(--size-12))]">
+      <div className="flex items-center gap-[var(--sys-card-gap,var(--s3))]">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
           주문 서버에 연결
         </button>

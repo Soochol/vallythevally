@@ -38,7 +38,7 @@ export function ReadOnlyMenuContent({ menu }: { menu: Extract<SystemMenuId, "gen
   if (settings.isPending) return <Skeleton label="설정을 불러오는 중입니다" />;
   if (settings.isError) return <ErrorState message="설정을 불러오지 못했습니다" retry={() => void settings.refetch()} />;
   return (
-    <section aria-label={MENU_TITLE[menu]} className="sys-card rounded-m border border-line bg-surface">
+    <section aria-label={MENU_TITLE[menu]} className="sys-card sys-flat">
       <div className="flex flex-wrap items-center gap-2">
         <Badge>서버 설정 · 읽기 전용</Badge>
         <p className="text-s min-w-0 text-text-2">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>

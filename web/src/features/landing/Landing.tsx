@@ -80,8 +80,8 @@ export function Landing() {
             <dl className="landing-note-list">
               {SERVER_NOTES.map((note) => (
                 <div key={note.title}>
-                  <dt className="text-l font-bold">{note.title}</dt>
-                  <dd className="mt-1.5">{note.body}</dd>
+                  <dt className="text-l font-semibold">{note.title}</dt>
+                  <dd className="mt-2">{note.body}</dd>
                 </div>
               ))}
             </dl>
@@ -89,7 +89,7 @@ export function Landing() {
         </section>
       </main>
       <footer className="landing-footer">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <BrandWordmark className="text-m text-text-2" />
           <nav aria-label="약관 및 정책" className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <a href={LEGAL_PATHS.terms} className="inline-flex min-h-8 items-center text-text-2 underline-offset-4 hover:text-text hover:underline phone:min-h-[var(--touch-min)]">

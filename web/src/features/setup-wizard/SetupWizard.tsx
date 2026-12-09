@@ -56,7 +56,7 @@ export function SetupWizard() {
   if (link === null) {
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
-        <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-10">
+        <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-8">
           <h1 id="setup-wizard-title" className="sr-only">처음 설정</h1>
           <p className="text-m text-text-2">연결 상태를 불러오는 중입니다</p>
         </div>
@@ -213,7 +213,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           <LocalConnectStages status={status} />
 
           {status.state === "connecting" && (
-            <div className="flex flex-col gap-2 rounded-m border border-line bg-raised p-4">
+            <div className="flex flex-col gap-2 rounded-m bg-raised p-4">
               <h3 className="text-m font-semibold">
                 {status.step === "issueInterval" ? "발급 간격 대기" : "연결 중"}
               </h3>
@@ -227,7 +227,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           )}
 
           {status.state === "disconnected" && (
-            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
+            <div className="flex flex-col items-start gap-3 rounded-m bg-raised p-4">
               {panel.view.startNote && <p className="text-m text-text">{panel.view.startNote}</p>}
               <button type="button" className="btn-primary" disabled={panel.command.busy} onClick={() => panel.connect(false)}>
                 {`${WIZARD_BROKER_NAME}에 연결`}
@@ -236,7 +236,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           )}
 
           {status.state === "noKey" && (
-            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
+            <div className="flex flex-col items-start gap-3 rounded-m bg-raised p-4">
               <p className="text-m text-text-2">아직 저장된 {WIZARD_BROKER_NAME} 키가 없습니다. 이전 단계에서 키를 저장하세요.</p>
               <button type="button" className="btn-primary" onClick={() => setStep("keys")}>
                 키 입력으로
@@ -279,7 +279,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
               {orders.data && orders.data.accounts.length > 0 && (
                 <ul aria-label="연결된 계좌" className="flex flex-col gap-2">
                   {orders.data.accounts.map((item) => (
-                    <li key={item.keyId} className="flex items-center justify-between rounded-m border border-line bg-raised px-3 py-2 text-m">
+                    <li key={item.keyId} className="flex items-center justify-between rounded-m bg-raised px-3 py-2 text-m">
                       <span className="font-semibold">{item.alias}</span>
                       <span className="font-mono text-text-2">{item.accountTail ? maskedTail(item.accountTail) : "계좌 확인 중"}</span>
                     </li>
@@ -289,7 +289,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
               <SyncNote sync={account.sync} chosen={chosen} />
               <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
                 {NEXT_THINGS.map((thing) => (
-                  <li key={thing.title} className="flex flex-col gap-1 rounded-m border border-line bg-raised p-3">
+                  <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
                     <span className="text-m font-semibold">{thing.title}</span>
                     <span className="text-s text-text-2">{thing.body}</span>
                   </li>
@@ -315,7 +315,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           {!choosing && (
             <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
               {NEXT_THINGS.map((thing) => (
-                <li key={thing.title} className="flex flex-col gap-1 rounded-m border border-line bg-raised p-3">
+                <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
                   <span className="text-m font-semibold">{thing.title}</span>
                   <span className="text-s text-text-2">{thing.body}</span>
                 </li>

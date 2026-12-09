@@ -24,16 +24,16 @@ export function SyncResetDialog({ open, busy, error = null, onCancel, onConfirm 
       <div className="ui-dialog-head">
         <h2 id={titleId} className="text-l font-semibold text-text">서버 저장을 초기화합니다</h2>
       </div>
-      <div className="flex flex-col gap-4 px-5 py-4">
+      <div className="flex flex-col gap-4 px-4 py-4">
         <div className="grid grid-cols-2 gap-2 text-s max-md:grid-cols-1">
-          <div className="rounded-m border border-line bg-raised p-3">
+          <div className="rounded-m bg-raised p-3">
             <h3 className="mb-1 text-s font-semibold text-success">남는 것</h3>
             <ul className="list-disc pl-4 text-text-2">
               <li>이 기기 금고에 있는 키(있다면)</li>
               <li>계정의 관심종목·레이아웃</li>
             </ul>
           </div>
-          <div className="rounded-m border border-line bg-raised p-3">
+          <div className="rounded-m bg-raised p-3">
             <h3 className="mb-1 text-s font-semibold text-danger">사라지는 것</h3>
             <ul className="list-disc pl-4 text-text-2">
               <li>서버에 저장된 암호화 키(모든 기기 공통)</li>

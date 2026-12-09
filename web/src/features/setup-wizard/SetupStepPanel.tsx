@@ -36,7 +36,7 @@ function ChoosePanel({ local, account, onChosen }: { local: number; account: num
         {CHOICES.map((choice) => {
           const text = choiceText(choice, local, account);
           return (
-            <button key={choice} type="button" aria-pressed={pending === choice} disabled={command.busy} onClick={() => setPending(choice)} className="flex flex-col items-start gap-2 rounded-m border border-[var(--line-strong)] bg-raised p-3 text-left hover:bg-overlay aria-pressed:border-accent aria-pressed:bg-accent-soft">
+            <button key={choice} type="button" aria-pressed={pending === choice} disabled={command.busy} onClick={() => setPending(choice)} className="flex flex-col items-start gap-2 rounded-m border border-transparent bg-raised p-3 text-left hover:bg-overlay aria-pressed:border-accent aria-pressed:bg-accent-soft">
               <span className="text-m font-semibold">{text.title}</span>
               <span className="text-s text-text-2">{text.effect}</span>
               <span className="flex flex-col gap-1 text-s">
@@ -48,7 +48,7 @@ function ChoosePanel({ local, account, onChosen }: { local: number; account: num
         })}
       </div>
       {pending && confirmText && (
-        <div role="group" aria-label="고른 쪽 확인" className="flex flex-col gap-3 rounded-m border border-[var(--line-strong)] p-3">
+        <div role="group" aria-label="고른 쪽 확인" className="flex flex-col gap-3 rounded-m bg-raised p-3">
           <p className="text-m font-semibold text-text">{confirmText.effect} {confirmText.warning}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn" disabled={command.busy} onClick={() => setPending(null)}>다시 고르기</button>

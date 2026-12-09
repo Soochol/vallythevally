@@ -156,7 +156,7 @@ export function SetupBundleSection() {
         {error && <Notice tone="danger">{error}</Notice>}
 
         {(phase.kind === "preview" || phase.kind === "importing") && (
-          <div className="sys-card rounded-m border border-line bg-surface" data-testid="setup-bundle-preview">
+          <div className="sys-card sys-flat" data-testid="setup-bundle-preview">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-m font-semibold text-text">가져오기 미리보기 · {phase.fileName}</strong>
             </div>
@@ -205,7 +205,7 @@ export function SetupBundleSection() {
             )}
 
             {phase.preview.unimported.length > 0 && (
-              <section aria-label="가져오지 않은 항목" className="rounded-s border border-line bg-bg p-3">
+              <section aria-label="가져오지 않은 항목" className="rounded-s bg-bg p-3">
                 <div className="text-s font-semibold text-text">가져오지 않은 항목</div>
                 <ul className="mt-1 flex flex-col gap-1 text-s text-text-2">
                   {phase.preview.unimported.map((entry) => (
@@ -234,7 +234,7 @@ export function SetupBundleSection() {
         )}
 
         {phase.kind === "done" && (
-          <div className="sys-card rounded-m border border-line bg-surface" data-testid="setup-bundle-result">
+          <div className="sys-card sys-flat" data-testid="setup-bundle-result">
             <strong className="text-m font-semibold text-text">가져오기 결과 · {phase.fileName}</strong>
             {phase.result.outcomes.length > 0 && (
               <table className="w-full text-left text-s font-num">
@@ -249,10 +249,10 @@ export function SetupBundleSection() {
                 <tbody className="divide-y divide-line">
                   {phase.result.outcomes.map((row) => (
                     <tr key={row.documentKind} data-result-kind={row.documentKind}>
-                      <td className="py-1.5 pr-3 text-text">{row.label}</td>
-                      <td className="py-1.5 pr-3 text-right text-text">{row.written}</td>
-                      <td className="py-1.5 pr-3 text-right text-text-2">{row.skipped}</td>
-                      <td className={row.failed > 0 ? "py-1.5 text-right text-danger" : "py-1.5 text-right text-text-2"}>{row.failed}</td>
+                      <td className="py-1 pr-3 text-text">{row.label}</td>
+                      <td className="py-1 pr-3 text-right text-text">{row.written}</td>
+                      <td className="py-1 pr-3 text-right text-text-2">{row.skipped}</td>
+                      <td className={row.failed > 0 ? "py-1 text-right text-danger" : "py-1 text-right text-text-2"}>{row.failed}</td>
                     </tr>
                   ))}
                 </tbody>
