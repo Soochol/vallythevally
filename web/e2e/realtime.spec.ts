@@ -31,6 +31,7 @@ test("확정 분봉 뒤 새 현재 봉을 받고 기존 봉과 함께 표시한�
   const chart = chartOf(cell(page));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().some(value => value.period === "1m")).toBe(true);
+  await expect.poll(async () => Number(await chart.getAttribute("data-bar-count"))).toBeGreaterThan(3_000);
   const count = Number(await chart.getAttribute("data-bar-count"));
   scenario.live.bar("005930", bar(AT_1000, 201_000));
   await expect(chart).toHaveAttribute("data-last-close", "201000");

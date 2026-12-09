@@ -165,6 +165,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         </div>
         <Segmented mode="pressed" label="화면에 보이는 봉" options={BAR_PRESET_OPTIONS} value={String(settings.visibleBars)} className="cs-presets"
           onChange={(bars) => { setDraft(null); setVisibleBars(cellId, bars === "null" ? null : Number(bars)); }} />
+        <p className="cs-note">자동: 1·3·5분봉은 최근 5거래일, 10~60분봉은 10거래일</p>
         <div className="cs-divider" />
         <SettingSwitch label="정규장만 보기" detail="분봉에만 적용 · 통합·NXT도 09:00~15:30 봉만 표시" checked={settings.regularHoursOnly} onChange={(on) => setRegularHoursOnly(cellId, on)} />
         <SettingSwitch label="날짜 구분선" detail="분봉에서 날짜가 바뀌는 자리에 세로선" checked={settings.showDaySeparators} onChange={(on) => setShowDaySeparators(cellId, on)} />
