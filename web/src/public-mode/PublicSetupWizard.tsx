@@ -26,6 +26,7 @@ import {
   type WizardStepId,
   writeWizardProgress,
 } from "../features/key-wizard/flow";
+import { conditionOfKey } from "../features/direct-feed/keyStates";
 import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
@@ -33,9 +34,7 @@ import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { useAccountStore } from "../stores/account";
 import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { BROKERS_IN_ORDER } from "../vault/brokerKeys";
-import type { VaultStatus } from "../vault/protocol";
 import { enabledBrokers } from "../vault-client/brokers";
-import { VaultClient } from "../vault-client/client";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egress";
 import { isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp } from "../shell";
@@ -47,6 +46,7 @@ import { fetchBlob, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultS
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { VaultSyncControls } from "../vault-client/VaultSyncControls";
 import { DIRECT_CONNECT_STAGES, directConnectSummary, PUBLIC_CONNECT_STAGES, publicWizardFacts } from "../vault-client/vaultDriver";
+import { useVaultFrame, VaultFrame } from "../vault-client/vaultFrame";
 
 const STEPS = stepsFor("public");
 
@@ -81,13 +81,10 @@ function PublicVaultWizard({
   accountId: string;
   onClose(): void;
 }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const client = useMemo(() => new VaultClient(() => frame.current?.contentWindow ?? null, vault.origin), [vault.origin]);
   const signer = useMemo(() => browserDeviceSigner(), []);
   const queryClient = useQueryClient();
 
   const initialProgress = useMemo(() => readWizardProgress(accountId), [accountId]);
-  const [vaultStatus, setVaultStatus] = useState<VaultStatus | null>(null);
   const [broker, setBroker] = useState<Broker | null>(() => initialProgress.broker ?? null);
   const [ipInfo, setIpInfo] = useState<IpToRegister>({ kind: "gateway_unavailable" });
   const [loadingIp, setLoadingIp] = useState(true);
@@ -96,7 +93,6 @@ function PublicVaultWizard({
   const [directIpChecking, setDirectIpChecking] = useState(false);
   const [ipConfirmed, setIpConfirmed] = useState(() => initialProgress.ipConfirmedAt !== null);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [promptOpen, setPromptOpen] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [remoteBlob, setRemoteBlob] = useState<VaultBlobView | null>(null);
@@ -122,6 +118,28 @@ function PublicVaultWizard({
       mounted.current = false;
     };
   }, []);
+
+  const resetConnect = () => {
+    setConnectState("idle");
+    setConnectStage(0);
+    setRefusal(null);
+    setConnectDetail(null);
+  };
+
+  const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, promptOpen } = useVaultFrame(vault.origin, {
+    onReady: (status) => {
+      if (status.connected) setConnectState("connected");
+      if (initialized.current) return;
+      initialized.current = true;
+      setStep(resumeStep("public", publicWizardFacts(status, readWizardProgress(accountId), null)));
+    },
+    onKeySaved: resetConnect,
+    onKeyRemoved: () => {
+      resetConnect();
+      if (directMode) return;
+      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
+    },
+  });
 
   const vaultReady = vaultStatus !== null;
   const hasKeys = (vaultStatus?.keys ?? 0) > 0;
@@ -162,45 +180,6 @@ function PublicVaultWizard({
       void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
     }
   }, [accountSignature, directMode, directSummary?.state, queryClient]);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => client.receive(event);
-    window.addEventListener("message", onMessage);
-    const stopReady = client.onReady((status) => {
-      setVaultStatus(status);
-      if (status.connected) setConnectState("connected");
-      if (!initialized.current) {
-        initialized.current = true;
-        const progress = readWizardProgress(accountId);
-        const facts = publicWizardFacts(status, progress, null);
-        setStep(resumeStep("public", facts));
-      }
-    });
-    const stopSaved = client.onKeySaved((status) => {
-      setVaultStatus(status);
-      setConnectState("idle");
-      setConnectStage(0);
-      setRefusal(null);
-      setConnectDetail(null);
-    });
-    const stopPrompt = client.onPrompt(setPromptOpen);
-    const stopRemoved = client.onKeyRemoved((status) => {
-      setVaultStatus(status);
-      setConnectState("idle");
-      setConnectStage(0);
-      setRefusal(null);
-      setConnectDetail(null);
-      if (directMode) return;
-      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
-    });
-    return () => {
-      window.removeEventListener("message", onMessage);
-      stopReady();
-      stopSaved();
-      stopPrompt();
-      stopRemoved();
-    };
-  }, [accountId, client, directMode, queryClient]);
 
   useEffect(() => {
     if (!vaultReady) return;
@@ -389,7 +368,7 @@ function PublicVaultWizard({
 
   const showVaultFrame = step === "keys" || (step === "connect" && promptOpen);
   const place = isDesktopApp() ? "이 앱" : "이 브라우저";
-  const readyAccounts = directMode ? presenceKeys.filter((key) => !key.disabled && isBrokerDirectHere(key.broker) && key.owner === "owned" && key.view?.type === "ready") : [];
+  const readyAccounts = directMode ? presenceKeys.filter((key) => isBrokerDirectHere(key.broker) && conditionOfKey(key) === "active") : [];
 
   let footerActions: ReactNode = null;
   if (step === "broker") {
@@ -481,14 +460,7 @@ function PublicVaultWizard({
         )}
 
         <SecureKeyFrame origin={vault.origin} place={place} visible={showVaultFrame} below={step === "connect"}>
-          <iframe
-            ref={frame}
-            title="증권사 키 금고"
-            src={vault.url}
-            allow="clipboard-read"
-            referrerPolicy="no-referrer"
-            className="h-96 w-full rounded-s border border-line bg-surface phone:h-[27rem]"
-          />
+          <VaultFrame frameRef={frameRef} src={vault.url} className="h-96 w-full rounded-s border border-line bg-surface phone:h-[27rem]" />
         </SecureKeyFrame>
 
         {step === "connect" && (
