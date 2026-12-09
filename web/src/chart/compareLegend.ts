@@ -4,7 +4,7 @@ import type { LegendProjection } from "./legendProjection";
 import { sameSlotSignature, type SlotSignature, slotSignature } from "./legendShapes";
 
 const ROW =
-  "flex w-max max-w-full items-center gap-1.5 whitespace-nowrap rounded-s pr-1 text-s " +
+  "flex w-max max-w-full items-center gap-1 whitespace-nowrap rounded-s pr-1 text-s " +
   "bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
@@ -34,7 +34,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): H
 }
 
 export class CompareLegend {
-  readonly box = el("div", "flex flex-col gap-px");
+  readonly box = el("div", "flex flex-col gap-0.5");
   private readonly rows = new Map<string, RowEls>();
 
   private layoutRows: readonly CompareRow[] = [];
@@ -163,7 +163,7 @@ export class CompareLegend {
     const swatch = el("span", "h-0.5 w-2.5 flex-none rounded-full");
     const name = el("span", "text-text-2");
     const value = el("span", "font-medium");
-    const note = el("span", "rounded-[9px] border border-line px-1.5 text-xs text-text-3");
+    const note = el("span", "rounded-s bg-raised px-1 text-xs text-text-3");
     const remove = el("button", `${BTN} opacity-0 group-hover:opacity-100 focus-visible:opacity-100`);
     remove.type = "button";
     remove.dataset.chartControl = "";
