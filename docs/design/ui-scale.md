@@ -44,7 +44,7 @@
 
 | 시험 | 지키는 것 |
 | --- | --- |
-| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)와 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준은 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다 |
+| `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
 | `src/styles/selRing.test.ts` | 고른 표시는 토큰으로만 |

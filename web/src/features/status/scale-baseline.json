@@ -1,0 +1,10 @@
+{
+  "/src/features/status/BeforeConnectCard.tsx": {"raw-spacing":1,"unnamed-z":1},
+  "/src/features/status/ConnectionIndicator.tsx": {"raw-spacing":2},
+  "/src/features/status/FinancialStatus.tsx": {"raw-spacing":2},
+  "/src/features/status/SaveStatus.tsx": {"size-token":2,"raw-spacing":3,"unnamed-z":1},
+  "/src/features/status/SetupChangedNotice.tsx": {"size-token":9},
+  "/src/features/status/ShellBanner.tsx": {"size-token":4},
+  "/src/features/status/StatusBar.tsx": {"raw-spacing":1},
+  "/src/features/status/statusButton.ts": {"raw-spacing":1}
+}

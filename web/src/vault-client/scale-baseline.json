@@ -1,0 +1,6 @@
+{
+  "/src/vault-client/GatewayOrderSwitch.tsx": {"size-token":1},
+  "/src/vault-client/KeyConnectPanel.tsx": {"size-token":3},
+  "/src/vault-client/LeaseControls.tsx": {"size-token":1},
+  "/src/vault-client/SyncResetDialog.tsx": {"raw-spacing":1}
+}
