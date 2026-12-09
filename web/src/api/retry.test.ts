@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiRequestError } from "./http";
-import { retryDelay, shouldRetry } from "./retry";
+import { RETRY_JITTER_MS, retryDelay, shouldRetry } from "./retry";
 
 const NOW = 1_794_182_400_000;
 const at = (secondsFromNow: number) => NOW / 1000 + secondsFromNow;
@@ -20,7 +20,14 @@ test("관문이 열리는 시각이 가까우면 그 시각에 다시 보낸다"
   const gated = kiwoom({ reason: "kiwoom_error", retryAt: at(30), manualActionRequired: false });
   expect(shouldRetry(0, gated, NOW)).toBe(true);
   expect(shouldRetry(2, gated, NOW)).toBe(false);
-  expect(retryDelay(0, gated, NOW)).toBe(30_000);
+  expect(retryDelay(0, gated, NOW, () => 0)).toBe(30_000);
+});
+
+test("서버가 준 시각에 다시 보낼 때는 그 시각보다 이르지 않게 흩는다", () => {
+  const gated = kiwoom({ reason: "rate_limited", retryAt: at(1), manualActionRequired: false });
+  expect(retryDelay(0, gated, NOW, () => 0.5)).toBe(1_000 + RETRY_JITTER_MS / 2);
+  expect(retryDelay(0, gated, NOW, () => 0.999999)).toBe(1_000 + RETRY_JITTER_MS - 1);
+  expect(retryDelay(0, new ApiRequestError("network", "m"), NOW, () => 0.5)).toBe(1_000);
 });
 
 test("관문이 오래 닫혀 있으면 자동으로 다시 보내지 않는다", () => {
