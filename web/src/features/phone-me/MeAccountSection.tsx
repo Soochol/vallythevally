@@ -8,6 +8,7 @@ import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { formatFillTime, profitText, profitTone, signedWonText } from "../order/holdingSummary";
 import { fetchBalance, fetchOpenOrders } from "../order/orderApi";
 import { useOrderAccount } from "../order/useOrderAccount";
+import { ORDER_READ_RETRY } from "../order/orderRefresh";
 import { ORDER_QUERY_KEY } from "../order/useOrderWrites";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneSubscription } from "../phone-shell/usePhoneVisibility";
@@ -131,7 +132,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     queryFn: ({ signal }) => fetchBalance(accountRef, signal),
     enabled: queriesEnabled,
     staleTime: 0,
-    retry: false,
+    ...ORDER_READ_RETRY,
   });
 
   const openOrdersQuery = useQuery({
@@ -139,7 +140,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     queryFn: ({ signal }) => fetchOpenOrders(accountRef, signal),
     enabled: queriesEnabled,
     staleTime: 0,
-    retry: false,
+    ...ORDER_READ_RETRY,
   });
 
   const [sort, setSort] = useState<PhoneTableSort<HoldingSortKey> | null>({

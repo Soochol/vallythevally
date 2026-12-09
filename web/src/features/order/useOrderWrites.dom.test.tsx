@@ -10,6 +10,7 @@ import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
+import { ORDER_REFRESH_SPACING_MS } from "./orderRefresh";
 import { ACCOUNT, BASE, CODE, setupOrderEnv } from "./orderTestHarness";
 import { pendingWrites } from "./pendingWrites";
 import { ORDER_QUERY_KEY, type OrderWriteGuard, type OrderWrites, useOrderWrites } from "./useOrderWrites";
@@ -183,7 +184,7 @@ test("큐에 보류된 무효화가 남아 있는 상태에서 언마운트하�
   expect(invalidationCounts(invalidateSpy)).toEqual({ order: 1, forensics: 1, ordersStatus: 0 });
 
   gates[1]!.resolve(acceptedSell(String(env.placedBodies()[1]!.commandId), "0000302"));
-  await waitFor(() => expect(invalidationCounts(invalidateSpy)).toEqual({ order: 2, forensics: 2, ordersStatus: 0 }));
+  await waitFor(() => expect(invalidationCounts(invalidateSpy)).toEqual({ order: 2, forensics: 2, ordersStatus: 0 }), { timeout: ORDER_REFRESH_SPACING_MS + 1_000 });
 
   client.clear();
 });
