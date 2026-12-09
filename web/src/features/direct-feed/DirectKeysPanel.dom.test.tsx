@@ -147,17 +147,17 @@ test("계좌번호는 처음에 가려지고, 줄 메뉴는 그 줄만 탭 머�
 
   openMenu("주계좌 더 보기");
   choose("계좌번호 보이기");
-  expect(accountOf("주계좌")).toBe("50123456");
+  expect(accountOf("주계좌")).toBe("5012-3456");
   expect(accountOf("받는중")).toBe("****-**54");
   expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).not.toContain("5012345");
 
   openMenu("증권사 · 계좌 더 보기");
   choose("계좌번호 보이기");
-  expect(accountOf("받는중")).toBe("60987654");
+  expect(accountOf("받는중")).toBe("6098-7654");
   openMenu("받는중 더 보기");
   choose("계좌번호 가리기");
   expect(accountOf("받는중")).toBe("****-**54");
-  expect(accountOf("주계좌")).toBe("50123456");
+  expect(accountOf("주계좌")).toBe("5012-3456");
 
   openMenu("증권사 · 계좌 더 보기");
   choose("계좌번호 보이기");
