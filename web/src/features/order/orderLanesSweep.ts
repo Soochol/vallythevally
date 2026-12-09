@@ -1,12 +1,15 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { PlaceHandOver } from "../../gateway/orders";
 import type { PriceKey } from "./orderRules";
-import { type OrderStatus, statusOfCancelSweep } from "./statusText";
+import { type OrderStatus, RETRY_LABEL, statusOfCancelSweep } from "./statusText";
+
+export type SweepRetry = (sweep: CancelSweep) => void;
 
 export type SweepOutcome =
   | { readonly kind: "cancelled" | "gone" | "filled"; readonly orderNo: string }
-  | { readonly kind: "unsent" | "unknownPlace" | "unknownCancel" }
-  | { readonly kind: "refused"; readonly status: OrderStatus };
+  | { readonly kind: "unsent" | "unknownPlace" }
+  | { readonly kind: "unknownCancel"; readonly retry?: SweepRetry }
+  | { readonly kind: "refused"; readonly status: OrderStatus; readonly retry?: SweepRetry };
 
 export interface CancelSweep {
   readonly batchId: string;
@@ -16,13 +19,36 @@ export interface CancelSweep {
   watch(listener: () => void): void;
 }
 
-export function createCancelSweep(batchId: string): CancelSweep {
+export function createCancelSweep(batchId: string, retryLabel: string = RETRY_LABEL, onRenewed?: (renewed: CancelSweep) => void): CancelSweep {
   const orderNos = { cancelled: new Set<string>(), gone: new Set<string>(), filled: new Set<string>() };
   const counts = { unsent: 0, unknownPlace: 0, unknownCancel: 0 };
   const listeners: (() => void)[] = [];
   let total = 0;
   let done = 0;
   let refusal: OrderStatus | null = null;
+  const retries: SweepRetry[] = [];
+  const record = (kind: "cancelled" | "gone" | "filled", orderNo: string) => {
+    if (kind === "cancelled") {
+      orderNos.gone.delete(orderNo);
+      orderNos.filled.delete(orderNo);
+    } else if (orderNos.cancelled.has(orderNo)) {
+      return;
+    }
+    orderNos[kind].add(orderNo);
+  };
+  const retryAction = (): OrderStatus["action"] | null => {
+    if (retries.length === 0) return null;
+    return {
+      label: retryLabel,
+      run: () => {
+        const pending = retries.splice(0);
+        if (pending.length === 0) return;
+        const renewed = createCancelSweep(batchId, retryLabel, onRenewed);
+        for (const retry of pending) retry(renewed);
+        onRenewed?.(renewed);
+      },
+    };
+  };
   const status = (): OrderStatus =>
     statusOfCancelSweep({
       done,
@@ -34,6 +60,7 @@ export function createCancelSweep(batchId: string): CancelSweep {
       unknownPlaces: counts.unknownPlace,
       unknownCancels: counts.unknownCancel,
       refusal,
+      retry: retryAction(),
     });
   return {
     batchId,
@@ -44,8 +71,9 @@ export function createCancelSweep(batchId: string): CancelSweep {
       done += units;
       for (const outcome of outcomes) {
         if (outcome.kind === "refused") refusal = outcome.status;
-        else if ("orderNo" in outcome) orderNos[outcome.kind].add(outcome.orderNo);
+        else if ("orderNo" in outcome) record(outcome.kind, outcome.orderNo);
         else counts[outcome.kind] += 1;
+        if ("retry" in outcome && outcome.retry !== undefined) retries.push(outcome.retry);
       }
       for (const listener of listeners) listener();
     },

@@ -2,10 +2,11 @@ import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
+import { GatewayNotSent } from "../../gateway/notSent";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
 import type { OrderFillReport } from "./orderSound";
-import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
+import { AMEND_CANCEL_UNKNOWN_TEXT, ORDER_UNSENT_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { PendingState } from "./pendingWrites";
 
 export const MARGIN_SETTLEMENT_TEXT = "결제일(D+2)까지 입금";
@@ -120,14 +121,16 @@ export interface SweepTally {
   readonly unknownPlaces: number;
   readonly unknownCancels: number;
   readonly refusal: OrderStatus | null;
+  readonly retry: OrderStatus["action"] | null;
 }
 
 export function statusOfCancelSweep(tally: SweepTally): OrderStatus {
   if (tally.done < tally.total) return statusOfCancelProgress(tally.done, tally.total);
   const accepted = tally.cancelled > 0 ? ` (접수 ${tally.cancelled}건)` : "";
-  if (tally.unknownPlaces > 0) return { tone: "warn", unknown: true, text: `결과를 모르는 주문 ${tally.unknownPlaces}건은 취소하지 못했습니다${accepted}` };
-  if (tally.unknownCancels > 0) return { tone: "warn", text: `${AMEND_CANCEL_UNKNOWN_TEXT}${accepted}` };
-  if (tally.refusal !== null) return tally.refusal;
+  const retry = tally.retry === null ? {} : { action: tally.retry };
+  if (tally.unknownPlaces > 0) return { tone: "warn", unknown: true, text: `결과를 모르는 주문 ${tally.unknownPlaces}건은 취소하지 못했습니다${accepted}`, ...retry };
+  if (tally.unknownCancels > 0) return { tone: "warn", text: `${AMEND_CANCEL_UNKNOWN_TEXT}${accepted}`, ...retry };
+  if (tally.refusal !== null) return { ...tally.refusal, ...retry };
   const finished = tally.gone + tally.filled;
   const finishedText = tally.gone > 0 ? "이미 체결·취소" : "이미 체결";
   const unsent = tally.unsent > 0 ? `보내지 않음 · ${tally.unsent}건` : null;
@@ -143,21 +146,24 @@ export function statusOfCancelSweep(tally: SweepTally): OrderStatus {
 export const statusOfModifying = (from: number, to: number): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.modifying} · ${won(from)} → ${won(to)}` });
 
-export const isUnanswered = (error: unknown): boolean => !(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal";
+export const isUnanswered = (error: unknown): boolean =>
+  !(error instanceof GatewayNotSent) && (!(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal");
 
 export const retryLabelOf = (account: string | null): string => (account === null ? RETRY_LABEL : `${RETRY_LABEL} · ${account}`);
 
+function retryableFailure(text: string, retry: (() => void) | undefined, account: string | null): OrderStatus {
+  if (!retry) return { tone: "error", text };
+  let used = false;
+  const run = () => {
+    if (used) return;
+    used = true;
+    retry();
+  };
+  return { tone: "error", text, action: { label: retryLabelOf(account), run } };
+}
+
 export function statusOfFailure(error: unknown, retry?: () => void, account: string | null = null): OrderStatus {
-  if (!(error instanceof ApiRequestError) || isUnanswered(error)) {
-    const text = "서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다";
-    if (!retry) return { tone: "error", text };
-    let used = false;
-    const run = () => {
-      if (used) return;
-      used = true;
-      retry();
-    };
-    return { tone: "error", text, action: { label: retryLabelOf(account), run } };
-  }
+  if (error instanceof GatewayNotSent) return retryableFailure(ORDER_UNSENT_TEXT, retry, account);
+  if (!(error instanceof ApiRequestError) || isUnanswered(error)) return retryableFailure("서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다", retry, account);
   return { tone: "error", text: `거절 · ${error.message}` };
 }

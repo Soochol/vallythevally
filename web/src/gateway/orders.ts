@@ -42,6 +42,7 @@ import { ApiRequestError } from "../api/http";
 import type { BrokerExecutionHistory, BrokerPast } from "../api/trading";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
+import { GatewayNotSent } from "./notSent";
 import type { OrderFence } from "../features/order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
 import { signOrder, signResolution } from "./signing";
@@ -65,13 +66,6 @@ export interface AcceptedCancelInput {
 }
 
 export const CANCELS_IN_FLIGHT = 20;
-
-export class GatewayNotSent extends ApiRequestError {
-  constructor(message: string) {
-    super("network", message);
-    this.name = "GatewayNotSent";
-  }
-}
 
 export interface CancelPricesInput {
   readonly account?: string;
@@ -280,6 +274,7 @@ const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand =>
 
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
+  private readonly mayHaveLeft = new Set<string>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
   private readonly fallbackMargins = memoryMargins();
@@ -590,7 +585,8 @@ export class GatewayOrders {
       outcome = await answering;
     } catch (error) {
       if (error instanceof GatewayUnanswered) {
-        if (!error.sent) throw new GatewayNotSent(error.message);
+        if (!error.sent && !this.mayHaveLeft.has(commandId)) throw new GatewayNotSent(error.message);
+        this.mayHaveLeft.add(commandId);
         record("unknown", null, null);
         throw new ApiRequestError("network", error.message);
       }

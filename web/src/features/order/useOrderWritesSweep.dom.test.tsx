@@ -5,13 +5,15 @@ import type { OrderCancelBatchInput } from "../../api/generated/OrderCancelBatch
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
 import { ApiRequestError } from "../../api/http";
-import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, GatewayNotSent, type PlaceHandOver } from "../../gateway/orders";
+import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type PlaceHandOver } from "../../gateway/orders";
+import { GatewayNotSent } from "../../gateway/notSent";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { actionInAccount, cancelAction } from "./commandLedger";
 import type { CurrentAccount } from "./orderAccount";
 import { cancelHolds } from "./orderLanes";
+import { AMEND_CANCEL_UNKNOWN_TEXT } from "./unresolvedText";
 import { groupOpenOrders, type PriceGroup } from "./orderRules";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 import { pendingWrites } from "./pendingWrites";
@@ -29,8 +31,9 @@ const broker = vi.hoisted(() => ({
   modifies: [] as { answer: (command: OrderCommand) => void }[],
   serverBatches: [] as OrderCancelBatchInput[],
   places: [] as unknown[],
-  batches: [] as { input: CancelPricesInput; answer: (result: CancelBatchResult) => void }[],
-  followUps: [] as { input: AcceptedCancelInput; answer: (result: CancelBatchResult) => void }[],
+  serverCalls: [] as { input: OrderCancelBatchInput; answer: (result: CancelBatchResult) => void; fail: (error: unknown) => void }[],
+  batches: [] as { input: CancelPricesInput; answer: (result: CancelBatchResult) => void; fail: (error: unknown) => void }[],
+  followUps: [] as { input: AcceptedCancelInput; answer: (result: CancelBatchResult) => void; fail: (error: unknown) => void }[],
 }));
 
 vi.mock("./orderApi", async (original) => ({
@@ -40,16 +43,16 @@ vi.mock("./orderApi", async (original) => ({
       ? { kind: "server" }
       : {
           kind: "engine",
-          cancelPrices: (input: CancelPricesInput, _watch: CancelBatchWatch) => new Promise<CancelBatchResult>((answer) => broker.batches.push({ input, answer })),
+          cancelPrices: (input: CancelPricesInput, _watch: CancelBatchWatch) => new Promise<CancelBatchResult>((answer, fail) => broker.batches.push({ input, answer, fail })),
         },
   cancelOrdersAtPrice: (input: OrderCancelBatchInput) => {
     broker.serverBatches.push(input);
-    return new Promise<CancelBatchResult>(() => undefined);
+    return new Promise<CancelBatchResult>((answer, fail) => broker.serverCalls.push({ input, answer, fail }));
   },
   modifyOrder: () => new Promise<OrderCommand>((answer) => broker.modifies.push({ answer })),
   placeOrder: (input: OrderPlaceInput, handOver: PlaceHandOver) =>
     new Promise<OrderCommand>((answer, fail) => broker.places.push({ input, handOver, answer, fail })),
-  cancelAccepted: (input: AcceptedCancelInput) => new Promise<CancelBatchResult>((answer) => broker.followUps.push({ input, answer })),
+  cancelAccepted: (input: AcceptedCancelInput) => new Promise<CancelBatchResult>((answer, fail) => broker.followUps.push({ input, answer, fail })),
 }));
 
 afterEach(async () => {
@@ -103,7 +106,7 @@ async function sendPlaces(view: ReturnType<typeof mount>, count: number) {
 
 beforeEach(() => {
   setupOrderEnv();
-  Object.assign(broker, { server: false, modifies: [], serverBatches: [], places: [], batches: [], followUps: [] });
+  Object.assign(broker, { server: false, modifies: [], serverBatches: [], serverCalls: [], places: [], batches: [], followUps: [] });
 });
 
 test("아직 넘기지 않은 신규는 거두어 보내지 않고, 넘긴 신규는 거두기를 부른 뒤 접수되면 이어서 취소한다", async () => {
@@ -271,6 +274,149 @@ test("서버 경로의 모두 취소는 한 가격에 취소 중인 주문이 �
 
   expect(broker.serverBatches).toEqual([]);
   await waitFor(() => expect(broker.followUps.map((followUp) => followUp.input.orderNo).sort()).toEqual(["0000101", "0000103"]));
+  release();
+  view.done();
+});
+
+const dropped = () => new ApiRequestError("network", "연결이 끊겼습니다");
+
+test("목록 묶음 취소가 결과를 모른 채 끝나면 뒤에 끝난 신규 취소 접수가 그 문구를 덮지 않고 같은 묶음 ID로 다시 보낼 수 있다", async () => {
+  const view = mount("sweep-fail-batch");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000111", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.batches).toHaveLength(1));
+
+  await act(async () => broker.batches[0]!.fail(dropped()));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000112")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000112")));
+
+  await waitFor(() => expect(view.text()).toBe(`${AMEND_CANCEL_UNKNOWN_TEXT} (접수 1건)`));
+  expect(view.writes().status?.tone).toBe("warn");
+  act(() => view.writes().status!.action!.run());
+  await waitFor(() => expect(broker.batches).toHaveLength(2));
+  expect(broker.batches[1]!.input.batchId).toBe(broker.batches[0]!.input.batchId);
+  await act(async () => broker.batches[1]!.answer(cancelResult("0000111")));
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 1건"));
+  view.done();
+});
+
+test("서버 경로의 가격 일괄 취소가 결과를 모른 채 끝나도 뒤에 끝난 신규 취소 접수가 덮지 않는다", async () => {
+  broker.server = true;
+  const view = mount("sweep-fail-server");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000121", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.serverCalls).toHaveLength(1));
+
+  await act(async () => broker.serverCalls[0]!.fail(dropped()));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000122")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000122")));
+
+  await waitFor(() => expect(view.text()).toBe(`${AMEND_CANCEL_UNKNOWN_TEXT} (접수 1건)`));
+  expect(view.writes().status?.action).toBeDefined();
+  view.done();
+});
+
+test("접수된 신규의 이어서 취소가 결과를 모른 채 끝나면 취소 접수로 끝나지 않고 다시 보내기가 남는다", async () => {
+  const view = mount("sweep-fail-follow");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000131", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.batches).toHaveLength(1));
+  await act(async () => broker.batches[0]!.answer(cancelResult("0000131")));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000132")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+
+  await act(async () => broker.followUps[0]!.fail(dropped()));
+
+  await waitFor(() => expect(view.text()).toBe(`${AMEND_CANCEL_UNKNOWN_TEXT} (접수 1건)`));
+  act(() => view.writes().status!.action!.run());
+  await waitFor(() => expect(broker.followUps).toHaveLength(2));
+  expect(broker.followUps[1]!.input).toEqual(broker.followUps[0]!.input);
+  await act(async () => broker.followUps[1]!.answer(cancelResult("0000132")));
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 1건"));
+  view.done();
+});
+
+test("목록 묶음 취소가 거절 오류로 끝나면 뒤의 취소 접수가 덮지 않고 거절 문구가 남는다", async () => {
+  const view = mount("sweep-fail-refused");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000141", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.batches).toHaveLength(1));
+
+  await act(async () => broker.batches[0]!.fail(new ApiRequestError("conflict", "주문이 잠겨 있습니다")));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000142")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000142")));
+
+  await waitFor(() => expect(view.text()).toContain("거절"));
+  expect(view.writes().status?.tone).toBe("error");
+  expect(view.writes().status?.action).toBeDefined();
+  view.done();
+});
+
+test("다른 창에서 거둔 신규 주문의 창도 묶음이 끝나면 마지막 상태로 갱신된다", async () => {
+  const sender = mount("sweep-cross-sender");
+  const presser = mount("sweep-cross-presser");
+  await sendPlaces(sender, 1);
+  act(() => presser.writes().cancelPrices(groupsOf(openOrder("0000151", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.batches).toHaveLength(1));
+
+  await act(async () => places()[0]!.answer(placed("rejected", null, "not_sent")));
+  expect(sender.text()).toBe("취소 중 1/2");
+  await act(async () => broker.batches[0]!.answer(cancelResult("0000151")));
+
+  await waitFor(() => expect(presser.text()).toBe("취소 접수 · 1건 · 보내지 않음 · 1건"));
+  expect(sender.text()).toBe("취소 접수 · 1건 · 보내지 않음 · 1건");
+  sender.done();
+  presser.done();
+});
+
+test("보내지 못한 이어서 취소는 보내지 않음이 아니라 다시 보낼 수 있는 실패로 남는다", async () => {
+  const view = mount("sweep-follow-notsent");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(sendingAtBase));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000161")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+
+  await act(async () => broker.followUps[0]!.fail(new GatewayNotSent("주문 서버에 보내지 못했다")));
+
+  await waitFor(() => expect(view.writes().status?.tone).toBe("error"));
+  expect(view.text()).not.toContain("취소 접수");
+  expect(view.writes().status?.action).toBeDefined();
+  view.done();
+});
+
+test("서버 경로의 가격 일괄 취소가 이미 취소한 신규 주문은 이어서 취소가 거절돼도 이미 체결로 세지 않는다", async () => {
+  broker.server = true;
+  const view = mount("sweep-server-twice");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(groupsOf(openOrder("0000171", "buy", BASE, 1))));
+  await waitFor(() => expect(broker.serverCalls).toHaveLength(1));
+
+  await act(async () => broker.serverCalls[0]!.answer({ ...cancelResult("0000171"), commands: [cancelResult("0000171").commands[0]!, cancelResult("0000172").commands[0]!] }));
+  await act(async () => places()[0]!.answer(placed("accepted", "0000172")));
+  await waitFor(() => expect(broker.followUps).toHaveLength(1));
+  await act(async () => broker.followUps[0]!.answer(cancelResult("0000172", "rejected", ["0000172"])));
+
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 2건"));
+  view.done();
+});
+
+test("서버 경로에서 일부만 취소 중인 가격은 남은 주문의 결과를 모아 한 문구로 보인다", async () => {
+  broker.server = true;
+  const view = mount("sweep-server-partly-held");
+  const orders = [openOrder("0000181", "buy", BASE, 1), openOrder("0000182", "buy", BASE, 1), openOrder("0000183", "buy", BASE, 1)];
+  const release = cancelHolds.hold(actionInAccount(cancelAction("0000182"), ACCOUNT));
+
+  act(() => view.writes().cancelPrices(groupsOf(...orders)));
+  await waitFor(() => expect(broker.followUps).toHaveLength(2));
+  const byOrder = (orderNo: string) => broker.followUps.find((followUp) => followUp.input.orderNo === orderNo)!;
+  await act(async () => byOrder("0000181").answer(cancelResult("0000181")));
+  expect(view.text()).toBe("취소 중 1/2");
+  await act(async () => byOrder("0000183").answer(cancelResult("0000183", "rejected", ["0000183"])));
+
+  await waitFor(() => expect(view.text()).toBe("취소 접수 · 1건 (1건은 이미 체결·취소)"));
   release();
   view.done();
 });
