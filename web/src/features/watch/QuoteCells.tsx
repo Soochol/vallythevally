@@ -112,7 +112,7 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
           );
         if (column === "change")
           return (
-            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : `font-[600] ${DIRECTION_TEXT[rowDirection]}`}`}>
+            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[rowDirection]}`}`}>
               <span id={ids.column(column)}>{value ?? MISSING}</span>
             </span>
           );
