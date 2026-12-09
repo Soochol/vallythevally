@@ -143,7 +143,7 @@ for (const density of ["max", "micro"] as const) {
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
     await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(220);
     expect(await clippedTexts(book)).toEqual([]);
-    expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("1px");
+    expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("2px");
     await shot(page, info, "book", `book-220-${density}`);
   });
 }
