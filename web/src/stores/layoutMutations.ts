@@ -2,8 +2,10 @@ import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { InvestorView } from "../api/generated/InvestorView";
 import type { LinkColor } from "../api/generated/LinkColor";
+import type { ProgramFlow } from "../api/generated/ProgramFlow";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
+import type { TradesFlow } from "../api/generated/TradesFlow";
 import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
@@ -41,6 +43,8 @@ import {
   type SimilarWindowState,
   type WindowState,
   normalizeInvestorView,
+  normalizeProgramFlow,
+  normalizeTradesFlow,
   normalizeWatchView,
   withSettingsByPeriod,
 } from "./layoutModel";
@@ -157,6 +161,22 @@ export function patchIndexIntradayWindow(
   if (nextSeries !== undefined) next.series = nextSeries;
   if (nextView !== undefined) next.view = nextView;
   return next;
+}
+
+export function patchTradesFlowWindow(w: WindowState, flow: TradesFlow | null): WindowState {
+  if (w.kind !== "trades") return w;
+  const nextFlow = normalizeTradesFlow(flow);
+  if (w.flow === nextFlow || (w.flow !== undefined && nextFlow !== undefined && w.flow.open === nextFlow.open && w.flow.span === nextFlow.span)) return w;
+  const { flow: _old, ...rest } = w;
+  return nextFlow === undefined ? rest : { ...rest, flow: nextFlow };
+}
+
+export function patchProgramFlowWindow(w: WindowState, flow: ProgramFlow | null): WindowState {
+  if (w.kind !== "program") return w;
+  const nextFlow = normalizeProgramFlow(flow);
+  if (w.flow === nextFlow || (w.flow !== undefined && nextFlow !== undefined && w.flow.open === nextFlow.open && w.flow.unit === nextFlow.unit)) return w;
+  const { flow: _old, ...rest } = w;
+  return nextFlow === undefined ? rest : { ...rest, flow: nextFlow };
 }
 
 export function patchInvestorsWindow(w: WindowState, view: InvestorView | null): WindowState {

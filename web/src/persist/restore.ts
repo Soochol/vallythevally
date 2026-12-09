@@ -19,7 +19,7 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../features/tape-matrix/tapeMatrixConfig";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isProgramFlow, isTradesFlow, isWatchView, normalizeInvestorView, normalizeProgramFlow, normalizeTradesFlow, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
@@ -80,6 +80,8 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
   if (w.kind === "watchlist") return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES)) && (absent(w.view) || isWatchView(w.view));
   if (w.kind === "screener") return absent(w.screen) || isId(w.screen, MAX_SCREEN_ID_BYTES);
   if (PINNABLE_KINDS.includes(w.kind) && !isPin(w.symbol)) return false;
+  if (w.kind === "trades") return absent(w.flow) || isTradesFlow(w.flow);
+  if (w.kind === "program") return absent(w.flow) || isProgramFlow(w.flow);
   if (w.kind === "brokers") {
     return (
       (absent(w.view) || isBrokerView(w.view))
@@ -228,9 +230,15 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     }
     case "screener":
       return { ...base, kind: raw.kind, ...optional("screen", raw.screen) };
-    case "trades":
+    case "trades": {
+      const flow = normalizeTradesFlow(raw.flow);
+      return { ...base, kind: raw.kind, ...optional("symbol", raw.symbol), ...(flow ? { flow } : {}) };
+    }
+    case "program": {
+      const flow = normalizeProgramFlow(raw.flow);
+      return { ...base, kind: raw.kind, ...optional("symbol", raw.symbol), ...(flow ? { flow } : {}) };
+    }
     case "book":
-    case "program":
     case "premarket":
       return { ...base, kind: raw.kind, ...optional("symbol", raw.symbol) };
     case "brokers": {

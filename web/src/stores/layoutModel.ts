@@ -8,6 +8,7 @@ import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
+import type { ProgramFlow } from "../api/generated/ProgramFlow";
 import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
@@ -16,6 +17,7 @@ import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { TapeMatrixCols } from "../api/generated/TapeMatrixCols";
 import type { TapeMatrixDepth } from "../api/generated/TapeMatrixDepth";
 import type { TapeMatrixShow } from "../api/generated/TapeMatrixShow";
+import type { TradesFlow } from "../api/generated/TradesFlow";
 import type { Venue } from "../api/generated/Venue";
 import type { WatchArrange } from "../api/generated/WatchArrange";
 import type { WatchColumnCount } from "../api/generated/WatchColumnCount";
@@ -92,7 +94,38 @@ export function normalizeWatchView(view: WatchView | null | undefined): WatchVie
 export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
 export type { BrokerBoardScope, BrokerCards, BrokerView };
 export type PinnableKind = "trades" | "book" | "program" | "premarket";
-export type PinnableWindowState = { id: WindowId; link: LinkColor | null; kind: PinnableKind; symbol?: SymbolCode };
+export type TradesWindowState = { id: WindowId; link: LinkColor | null; kind: "trades"; symbol?: SymbolCode; flow?: TradesFlow };
+export type ProgramWindowState = { id: WindowId; link: LinkColor | null; kind: "program"; symbol?: SymbolCode; flow?: ProgramFlow };
+export type PinnableWindowState =
+  | { id: WindowId; link: LinkColor | null; kind: Exclude<PinnableKind, "trades" | "program">; symbol?: SymbolCode }
+  | TradesWindowState
+  | ProgramWindowState;
+export type { ProgramFlow, TradesFlow };
+
+export const DEFAULT_TRADES_FLOW: TradesFlow = { open: false, span: "m5" };
+export const DEFAULT_PROGRAM_FLOW: ProgramFlow = { open: false, unit: "quantity" };
+
+export function isTradesFlow(value: unknown): value is TradesFlow {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!("open" in value) || !("span" in value)) return false;
+  return typeof value.open === "boolean" && (value.span === "m1" || value.span === "m5" || value.span === "m20");
+}
+
+export function isProgramFlow(value: unknown): value is ProgramFlow {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!("open" in value) || !("unit" in value)) return false;
+  return typeof value.open === "boolean" && (value.unit === "quantity" || value.unit === "amount");
+}
+
+export function normalizeTradesFlow(flow: TradesFlow | null | undefined): TradesFlow | undefined {
+  if (flow === null || flow === undefined || (flow.open === DEFAULT_TRADES_FLOW.open && flow.span === DEFAULT_TRADES_FLOW.span)) return undefined;
+  return { open: flow.open, span: flow.span };
+}
+
+export function normalizeProgramFlow(flow: ProgramFlow | null | undefined): ProgramFlow | undefined {
+  if (flow === null || flow === undefined || (flow.open === DEFAULT_PROGRAM_FLOW.open && flow.unit === DEFAULT_PROGRAM_FLOW.unit)) return undefined;
+  return { open: flow.open, unit: flow.unit };
+}
 export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "brokers"; symbol?: SymbolCode; view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
 export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "order"; venue: Venue; symbol?: SymbolCode };
 export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };

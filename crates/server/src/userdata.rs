@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, ProgramFlow, Revision, Screens, SymbolCode, TapeMatrixSettings, TradesFlow, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 use crate::sync_log;
 use setup::{DocumentKind, SINGLETON_ID};
@@ -313,7 +313,15 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
             }
             None => WindowContent::TapeMatrix(TapeMatrixSettings::default()),
         },
-        "trades" | "book" | "program" | "premarket" => {
+        "trades" | "program" => {
+            let symbol: Option<String> = r.get("symbol");
+            let flow = r
+                .get::<Option<String>, _>("flow_view")
+                .map(|raw| serde_json::from_str::<serde_json::Value>(&raw).map_err(|e| corrupt("흐름 그래프 보기", e)))
+                .transpose()?;
+            serde_json::from_value(serde_json::json!({ "kind": kind, "symbol": symbol, "flow": flow })).map_err(|e| corrupt("흐름 그래프 보기", e))?
+        }
+        "book" | "premarket" => {
             let symbol: Option<String> = r.get("symbol");
             serde_json::from_value(serde_json::json!({ "kind": kind, "symbol": symbol })).map_err(|e| corrupt("창 종류", e))?
         }
@@ -385,6 +393,7 @@ struct WindowRowColumns {
     index_intraday: Option<String>,
     investor_view: Option<String>,
     tape_matrix: Option<String>,
+    flow_view: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -462,10 +471,21 @@ impl WindowRowColumns {
                     ..Self::default()
                 }
             }
-            WindowContent::Trades { symbol }
-            | WindowContent::Book { symbol }
-            | WindowContent::Program { symbol }
-            | WindowContent::PreMarket { symbol } => Self {
+            WindowContent::Trades { symbol, flow } => Self {
+                symbol: symbol.as_ref().map(|s| s.0.clone()),
+                flow_view: flow
+                    .and_then(TradesFlow::normalized)
+                    .map(|v| serde_json::to_string(&v).expect("TradesFlow는 언제나 직렬화된다")),
+                ..Self::default()
+            },
+            WindowContent::Program { symbol, flow } => Self {
+                symbol: symbol.as_ref().map(|s| s.0.clone()),
+                flow_view: flow
+                    .and_then(ProgramFlow::normalized)
+                    .map(|v| serde_json::to_string(&v).expect("ProgramFlow는 언제나 직렬화된다")),
+                ..Self::default()
+            },
+            WindowContent::Book { symbol } | WindowContent::PreMarket { symbol } => Self {
                 symbol: symbol.as_ref().map(|s| s.0.clone()),
                 ..Self::default()
             },
@@ -508,7 +528,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view, tape_matrix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view, tape_matrix, flow_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -529,6 +549,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.index_intraday)
         .bind(cols.investor_view)
         .bind(cols.tape_matrix)
+        .bind(cols.flow_view)
         .execute(&mut *tx)
         .await?;
     }
@@ -902,9 +923,9 @@ mod tests {
         let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
         windows.push(pinned(WindowContent::Watchlist { list: Some("L-등락".into()), view: None }));
         windows.push(pinned(WindowContent::Screener { screen: Some("S1".into()) }));
-        windows.push(pinned(WindowContent::Trades { symbol: Some(SymbolCode("000660".into())) }));
+        windows.push(pinned(WindowContent::Trades { symbol: Some(SymbolCode("000660".into())), flow: None }));
         windows.push(pinned(WindowContent::Book { symbol: Some(SymbolCode("0000D0".into())) }));
-        windows.push(pinned(WindowContent::Program { symbol: Some(SymbolCode("035720".into())) }));
+        windows.push(pinned(WindowContent::Program { symbol: Some(SymbolCode("035720".into())), flow: None }));
         windows.push(pinned(WindowContent::Brokers { symbol: Some(SymbolCode("005930".into())), view: None, cards: None }));
         windows.push(pinned(WindowContent::Order { venue: Venue::Nxt, symbol: Some(SymbolCode("373220".into())) }));
         windows
@@ -935,7 +956,7 @@ mod tests {
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener"})), WindowContent::Screener { screen: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "book"})), WindowContent::Book { symbol: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "order", "venue": "nxt"})), WindowContent::Order { venue: Venue::Nxt, symbol: None });
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "symbol": null})), WindowContent::Trades { symbol: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "symbol": null})), WindowContent::Trades { symbol: None, flow: None });
         let written = serde_json::to_value(LayoutWindow { id: window_id("w"), link: None, content: WindowContent::Watchlist { list: None, view: None } }).unwrap();
         assert_eq!(written, json!({"id": "w", "link": null, "kind": "watchlist"}), "비어 있으면 JSON에 쓰지 않는다");
     }
@@ -943,7 +964,7 @@ mod tests {
     #[test]
     fn a_state_field_on_another_kind_is_dropped_on_reading_not_stored() {
         let read = |w: serde_json::Value| serde_json::from_value::<LayoutWindow>(w).unwrap().content;
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "list": "L1", "screen": "S1"})), WindowContent::Trades { symbol: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "list": "L1", "screen": "S1"})), WindowContent::Trades { symbol: None, flow: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist", "symbol": "005930", "screen": "S1"})), WindowContent::Watchlist { list: None, view: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener", "list": "L1"})), WindowContent::Screener { screen: None });
     }
@@ -957,10 +978,10 @@ mod tests {
         };
         let check = |content: WindowContent| crate::setup_documents::check_layout("L2", &with(content));
         for kind in [
-            WindowContent::Trades { symbol: Some(SymbolCode("IDX:001".into())) },
+            WindowContent::Trades { symbol: Some(SymbolCode("IDX:001".into())), flow: None },
             WindowContent::Book { symbol: Some(SymbolCode("IDX:101".into())) },
             WindowContent::Order { venue: Venue::Krx, symbol: Some(SymbolCode("IDX:001".into())) },
-            WindowContent::Program { symbol: Some(SymbolCode("5930".into())) },
+            WindowContent::Program { symbol: Some(SymbolCode("5930".into())), flow: None },
             WindowContent::Brokers { symbol: Some(SymbolCode("abcdef".into())), view: None, cards: None },
             WindowContent::Watchlist { list: Some(String::new()), view: None },
             WindowContent::Watchlist { list: Some("x".repeat(setup::MAX_WATCHLIST_ID_BYTES + 1)), view: None },
@@ -970,7 +991,7 @@ mod tests {
             let failure = check(kind.clone()).expect_err(&format!("{kind:?}"));
             assert!(matches!(failure, crate::setup_documents::Refusal::Invalid(_)), "{kind:?}");
         }
-        assert!(check(WindowContent::Trades { symbol: Some(SymbolCode("005930".into())) }).is_ok());
+        assert!(check(WindowContent::Trades { symbol: Some(SymbolCode("005930".into())), flow: None }).is_ok());
         assert!(check(WindowContent::Watchlist { list: Some("지워진 목록".into()), view: None }).is_ok(), "없는 id여도 형식만 맞으면 받는다");
         assert!(check(WindowContent::Screener { screen: Some("x".repeat(64)) }).is_ok());
     }
@@ -1016,7 +1037,7 @@ mod tests {
         );
         assert_eq!(migrated.windows[1].content, WindowContent::Watchlist { list: None, view: None });
         assert_eq!(migrated.windows[2].content, WindowContent::Screener { screen: None });
-        assert_eq!(migrated.windows[3].content, WindowContent::Trades { symbol: None });
+        assert_eq!(migrated.windows[3].content, WindowContent::Trades { symbol: None, flow: None });
         assert_eq!(migrated.windows[4].content, WindowContent::Order { venue: Venue::Krx, symbol: None });
         assert_eq!(migrated.windows[0].content, WindowContent::Chart { feed: parse_layout_feed("005930", Some(Venue::Nxt)).unwrap(), period: Period::Day, chart_settings: json!({"v": 1}) });
         let state: (Option<String>, Option<String>, Option<String>) =
@@ -1134,7 +1155,7 @@ mod tests {
         screener.link = Some(LinkColor::C);
         let mut last = chart("last", "000660", Some(Venue::Krx));
         last.link = Some(LinkColor::J);
-        let windows = vec![screener, linked, side(WindowContent::Indicators), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None }), last];
+        let windows = vec![screener, linked, side(WindowContent::Indicators), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None, flow: None }), last];
         let saved = put_layout(&db, &layout("L2", "둘", windows.clone()), UnixSeconds(100)).await.unwrap();
         let read = get_layout(&db, "L2").await.unwrap();
         assert_eq!(saved, read);
@@ -1153,7 +1174,7 @@ mod tests {
     }
 
     fn market_windows() -> Vec<LayoutWindow> {
-        vec![side(WindowContent::Trades { symbol: None }), side(WindowContent::Book { symbol: None }), side(WindowContent::Program { symbol: None }), side(WindowContent::Brokers { symbol: None, view: None, cards: None }), side(WindowContent::Order { venue: Venue::Nxt, symbol: None })]
+        vec![side(WindowContent::Trades { symbol: None, flow: None }), side(WindowContent::Book { symbol: None }), side(WindowContent::Program { symbol: None, flow: None }), side(WindowContent::Brokers { symbol: None, view: None, cards: None }), side(WindowContent::Order { venue: Venue::Nxt, symbol: None })]
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1211,7 +1232,7 @@ mod tests {
         assert_eq!(stored.len(), 13);
         assert!(stored.iter().all(|(kind, ranking)| kind == "ranking" && ranking.is_some()));
 
-        let replaced = vec![chart("c", "005930", Some(Venue::Krx)), side(WindowContent::Trades { symbol: None })];
+        let replaced = vec![chart("c", "005930", Some(Venue::Krx)), side(WindowContent::Trades { symbol: None, flow: None })];
         put_layout(&db, &layout_at("L2", "순위 창", replaced.clone(), 2), UnixSeconds(101)).await.unwrap();
         assert_eq!(get_layout(&db, "L2").await.unwrap().windows, replaced);
         let leftovers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layout_windows WHERE ranking IS NOT NULL").fetch_one(db.read()).await.unwrap();
@@ -1275,7 +1296,7 @@ mod tests {
                     WindowContent::Order { venue, symbol } => (symbol.as_ref().map(|s| s.0.clone()), Some(wire_name(venue)), None, None, None, None),
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
-                    WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
+                    WindowContent::Trades { symbol, .. } | WindowContent::Book { symbol } | WindowContent::Program { symbol, .. } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
                     WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Portfolio | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -1320,9 +1341,9 @@ mod tests {
         vec![
             WindowContent::Watchlist { list: None, view: None },
             WindowContent::Screener { screen: None },
-            WindowContent::Trades { symbol: None },
+            WindowContent::Trades { symbol: None, flow: None },
             WindowContent::Book { symbol: None },
-            WindowContent::Program { symbol: None },
+            WindowContent::Program { symbol: None, flow: None },
             WindowContent::Brokers { symbol: None, view: None, cards: None },
             WindowContent::Order { venue: Venue::Krx, symbol: None },
             WindowContent::Ranking { ranking: every_ranking().remove(0) },
@@ -1353,7 +1374,7 @@ mod tests {
     fn a_layout_holds_up_to_fifty_windows() {
         let layout_of = |count: usize| {
             let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
-            windows.extend((1..count).map(|n| LayoutWindow { id: window_id(&format!("trades-{n}")), link: None, content: WindowContent::Trades { symbol: None } }));
+            windows.extend((1..count).map(|n| LayoutWindow { id: window_id(&format!("trades-{n}")), link: None, content: WindowContent::Trades { symbol: None, flow: None } }));
             layout("L2", "많음", windows)
         };
         assert!(crate::setup_documents::check_layout("L2", &layout_of(50)).is_ok());
@@ -1987,6 +2008,62 @@ mod tests {
             sqlx::query("UPDATE layout_windows SET investor_view = ? WHERE layout_id = 'L9' AND id = 'inv-none'").bind(corrupt_json).execute(&mut *tx).await.unwrap();
             tx.commit().await.unwrap();
             assert!(matches!(get_layout(&db, "L9").await, Err(StoreError::Db(_))), "{corrupt_json}");
+        }
+    }
+
+    #[tokio::test]
+    async fn trades_and_program_flow_round_trips_normalizes_default_and_enforces_column_constraint() {
+        use crate::api::{FlowSpan, FlowUnit};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(45, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L10', '흐름', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L10', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+
+        let open_20m = TradesFlow { open: true, span: FlowSpan::M20 };
+        let closed_1m = TradesFlow { open: false, span: FlowSpan::M1 };
+        let open_amount = ProgramFlow { open: true, unit: FlowUnit::Amount };
+        let side = |id: &str, content: WindowContent| LayoutWindow { id: window_id(id), link: None, content };
+        let updated = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            side("t-none", WindowContent::Trades { symbol: None, flow: None }),
+            side("t-default", WindowContent::Trades { symbol: None, flow: Some(TradesFlow::default()) }),
+            side("t-open", WindowContent::Trades { symbol: Some(SymbolCode("005930".into())), flow: Some(open_20m) }),
+            side("t-closed", WindowContent::Trades { symbol: None, flow: Some(closed_1m) }),
+            side("p-default", WindowContent::Program { symbol: None, flow: Some(ProgramFlow::default()) }),
+            side("p-open", WindowContent::Program { symbol: None, flow: Some(open_amount) }),
+        ];
+        assert!(crate::setup_documents::check_layout("L10", &layout_at("L10", "흐름", updated.clone(), 2)).is_ok());
+        put_layout(&db, &layout_at("L10", "흐름", updated.clone(), 2), UnixSeconds(100)).await.unwrap();
+
+        let mut expected = updated.clone();
+        expected[2].content = WindowContent::Trades { symbol: None, flow: None };
+        expected[5].content = WindowContent::Program { symbol: None, flow: None };
+        assert_eq!(get_layout(&db, "L10").await.unwrap().windows, expected);
+
+        async fn stored(db: &AppDb, id: &str) -> Option<String> {
+            sqlx::query_scalar("SELECT flow_view FROM layout_windows WHERE layout_id = 'L10' AND id = ?").bind(id).fetch_one(db.read()).await.unwrap()
+        }
+        assert_eq!((stored(&db, "t-none").await, stored(&db, "t-default").await, stored(&db, "p-default").await), (None, None, None));
+        assert_eq!(stored(&db, "t-open").await.as_deref(), Some(r#"{"open":true,"span":"m20"}"#));
+        assert_eq!(stored(&db, "p-open").await.as_deref(), Some(r#"{"open":true,"unit":"amount"}"#));
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, flow_view) VALUES ('L10', 'bad1', 90, 'book', '{}')").execute(&mut *tx).await.is_err());
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, flow_view) VALUES ('L10', 'bad2', 91, 'trades', 'not-json')").execute(&mut *tx).await.is_err());
+        }
+
+        for corrupt_json in [r#"{"open":true,"span":"m3"}"#, r#"{"open":"yes","span":"m5"}"#, r#"{}"#] {
+            let mut tx = db.begin_write().await.unwrap();
+            sqlx::query("UPDATE layout_windows SET flow_view = ? WHERE layout_id = 'L10' AND id = 't-none'").bind(corrupt_json).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+            assert!(matches!(get_layout(&db, "L10").await, Err(StoreError::Db(_))), "{corrupt_json}");
         }
     }
 

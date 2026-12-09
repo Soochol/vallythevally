@@ -332,9 +332,9 @@ fn check_tape_matrix(window_id: &str, symbols: &Option<Vec<api::SymbolCode>>) ->
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
     let id = w.id.as_str();
     match &w.content {
-        WindowContent::Trades { symbol }
+        WindowContent::Trades { symbol, .. }
         | WindowContent::Book { symbol }
-        | WindowContent::Program { symbol }
+        | WindowContent::Program { symbol, .. }
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
         | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
@@ -643,6 +643,25 @@ mod tests {
                 view: Some(api::IndexIntradayView { styles: Some(styles), ..Default::default() }),
             };
             assert_eq!(as_http(&check_layout("L1", &make_layout(content)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_width}");
+        }
+    }
+
+    #[test]
+    fn trades_and_program_flow_round_trip_and_omit_defaults() {
+        let closed: api::LayoutWindow = serde_json::from_str(r#"{"id":"t1","link":null,"kind":"trades","flow":{"open":false,"span":"m5"}}"#).unwrap();
+        assert_eq!(closed.content, WindowContent::Trades { symbol: None, flow: None });
+        assert_eq!(serde_json::to_value(&closed).unwrap(), serde_json::json!({"id": "t1", "link": null, "kind": "trades"}));
+
+        let open: api::LayoutWindow = serde_json::from_str(r#"{"id":"t1","link":null,"kind":"trades","flow":{"open":true,"span":"m1"}}"#).unwrap();
+        assert_eq!(open.content, WindowContent::Trades { symbol: None, flow: Some(api::TradesFlow { open: true, span: api::FlowSpan::M1 }) });
+        assert_eq!(serde_json::to_value(&open).unwrap(), serde_json::json!({"id": "t1", "link": null, "kind": "trades", "flow": {"open": true, "span": "m1"}}));
+
+        let program: api::LayoutWindow = serde_json::from_str(r#"{"id":"p1","link":null,"kind":"program","flow":{"open":true,"unit":"amount"}}"#).unwrap();
+        assert_eq!(program.content, WindowContent::Program { symbol: None, flow: Some(api::ProgramFlow { open: true, unit: api::FlowUnit::Amount }) });
+        assert_eq!(serde_json::to_value(&program).unwrap(), serde_json::json!({"id": "p1", "link": null, "kind": "program", "flow": {"open": true, "unit": "amount"}}));
+
+        for bad in [r#"{"open":true,"span":"m3"}"#, r#"{"open":true}"#, r#"{"span":"m5"}"#] {
+            assert!(serde_json::from_str::<api::LayoutWindow>(&format!(r#"{{"id":"t1","link":null,"kind":"trades","flow":{bad}}}"#)).is_err(), "{bad}");
         }
     }
 
