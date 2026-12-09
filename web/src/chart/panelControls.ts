@@ -26,7 +26,7 @@ export class PanelControls {
       let state = this.handles.get(panel.id);
       if (!state) {
         const handle = document.createElement("div");
-        handle.className = "absolute left-0 right-0 z-[5] h-2 -translate-y-1/2 cursor-row-resize touch-none hover:bg-accent-soft focus-visible:bg-accent-soft";
+        handle.className = "absolute left-0 right-0 z-[var(--z-sticky)] h-2 -translate-y-1/2 cursor-row-resize touch-none hover:bg-accent-soft focus-visible:bg-accent-soft";
         handle.dataset.chartControl = "";
         handle.dataset.panelResize = panel.id;
         handle.setAttribute("role", "separator");

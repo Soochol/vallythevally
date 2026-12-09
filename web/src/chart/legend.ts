@@ -11,15 +11,15 @@ import { formatBarTime, formatKstClock } from "./time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;
-const OHLC_LINE = `relative z-[6] flex items-center ${ROW_SURFACE} phone:w-auto`;
-const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-s phone:gap-x-1.5";
+const OHLC_LINE = `relative z-[var(--z-chart-hud)] flex items-center ${ROW_SURFACE} phone:w-auto`;
+const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-xs text-text-2 phone:gap-x-2";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
-const STATUS_PILL = "self-center rounded-s border px-1.5 text-xs";
-const NEUTRAL_PILL = `${STATUS_PILL} border-line text-text-2`;
-const WARNING_PILL = `${STATUS_PILL} border-warning text-warning`;
+const STATUS_PILL = "self-center rounded-s px-1 text-xs";
+const NEUTRAL_PILL = `${STATUS_PILL} bg-raised text-text-2`;
+const WARNING_PILL = `${STATUS_PILL} border border-warning text-warning`;
 
 export interface LegendBar {
   bar: Bar;
@@ -81,7 +81,7 @@ function priceFields() {
   const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap phone:hidden`);
   row.dataset.priceRow = "";
   const fields = {
-    close: el("span", "text-xl font-semibold tracking-[-0.02em]"),
+    close: el("span", "text-l font-semibold tracking-[-0.02em]"),
     change: el("span", "text-s whitespace-pre"),
     time: el("span", "text-xs text-text-2"),
     fetched: el("span", NEUTRAL_PILL, "조회 값"),
@@ -109,7 +109,7 @@ interface OhlcCellEls {
 }
 
 function ohlcLabel(label: string) {
-  return el("i", "mr-[3px] not-italic text-text-2", label);
+  return el("i", "mr-1 not-italic text-text-3", label);
 }
 
 function createOhlcCell([label, value, change]: LegendParts["cells"][number], withChange: boolean): OhlcCellEls {
@@ -221,9 +221,9 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
  * 휴대폰에서는 머리줄과 가격줄을 휴대폰 머리가 대신하므로 숨긴다(§4).
  */
 export class Legend {
-  readonly root = el("div", "chart-legend pointer-events-none absolute left-5 top-4 flex max-w-[calc(100%-90px)] flex-col gap-2");
-  readonly body = el("div", "relative z-[4] flex min-w-0 flex-col gap-2");
-  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-l font-semibold");
+  readonly root = el("div", "chart-legend pointer-events-none absolute left-5 top-4 flex max-w-[calc(100%-94px)] flex-col gap-1");
+  readonly body = el("div", "relative z-[calc(var(--z-chart-extreme)+1)] flex min-w-0 flex-col gap-1");
+  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-m font-semibold");
   private readonly nameFallback = el("span", "pointer-events-none truncate");
   readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center");
   private readonly sub = el("span", "flex-none text-s text-text-3");
@@ -234,7 +234,7 @@ export class Legend {
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
   private readonly notice = el("span", `${WARNING_PILL} break-keep phone:hidden`);
-  private readonly head = el("div", "relative z-[6] flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
+  private readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
   private readonly ohlcLine = el("div", OHLC_ALONE.line);
   private readonly venueAndOhlc = el("div", OHLC_ALONE.group);
   private readonly ohlc = el("div", OHLC_ALONE.values);
@@ -333,7 +333,7 @@ export class Legend {
   setLeftAxisWidth(width: number): void {
     this.leftAxisWidth = width;
     const nextLeft = width > 0 ? `${width + 16}px` : "";
-    const nextMaxWidth = width > 0 ? `calc(100% - ${width + 90}px)` : "";
+    const nextMaxWidth = width > 0 ? `calc(100% - ${width + 94}px)` : "";
     if (this.root.style.left !== nextLeft) this.root.style.left = nextLeft;
     if (this.root.style.maxWidth !== nextMaxWidth) this.root.style.maxWidth = nextMaxWidth;
     this.applyTopRowBudget();
@@ -490,7 +490,7 @@ export class Legend {
       this.lastCloseText = parts.close;
       this.price.fields.close.textContent = parts.close;
     }
-    const closeClass = `text-xl font-semibold tracking-[-0.02em] ${dir}${v.stalledAt === null ? "" : " opacity-70"}`;
+    const closeClass = `text-l font-semibold tracking-[-0.02em] ${dir}${v.stalledAt === null ? "" : " opacity-70"}`;
     if (this.lastCloseClass !== closeClass) {
       this.lastCloseClass = closeClass;
       this.price.fields.close.className = closeClass;

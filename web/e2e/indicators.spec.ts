@@ -678,6 +678,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   await closeAdd(page);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
   const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
+  await page.locator("[data-indicator-row]", { hasText: "일목균형표" }).hover();
   await toggleBtn.click();
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
   const afterHide = await settledViewport();
