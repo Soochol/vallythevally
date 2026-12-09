@@ -1,8 +1,0 @@
-{
-  "/src/features/watch/DeleteGroupDialog.tsx": {"raw-spacing":4},
-  "/src/features/watch/GroupHead.tsx": {"raw-spacing":3,"unnamed-z":2},
-  "/src/features/watch/WatchColumnPicker.tsx": {"raw-spacing":3},
-  "/src/features/watch/Watchlist.tsx": {"size-token":1,"raw-spacing":8,"unnamed-z":1},
-  "/src/features/watch/WatchRow.tsx": {"raw-spacing":1},
-  "/src/features/watch/WatchViBadge.tsx": {"raw-spacing":1}
-}

@@ -47,7 +47,7 @@ function SheetLine({ row }: { row: SheetRow }) {
     <span className="flex flex-wrap items-center justify-end gap-1 text-text-3">
       {row.labels.map((label, i) => <Fragment key={label}>
         {i > 0 && <span className="ui-pop-sub">또는</span>}
-        <span className="flex items-center gap-0.5">{keyParts(label).map((part, j) => <Kbd key={j}>{part}</Kbd>)}</span>
+        <span className="flex items-center gap-0.5">{keyParts(label).map((part, j) => <Kbd key={j} variant="box">{part}</Kbd>)}</span>
       </Fragment>)}
     </span>
   </li>;

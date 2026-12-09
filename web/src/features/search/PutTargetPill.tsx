@@ -55,9 +55,8 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
           onType(e.key);
         }
       }}
-      className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--line-strong)] pl-2.5 pr-2 text-xs hover:bg-[var(--hover)] phone:h-11">
+      className="inline-flex h-[var(--ctl-m)] max-w-full items-center gap-2 rounded-full bg-raised pl-3 pr-2 text-xs hover:bg-overlay phone:h-11">
       <span className="flex-none text-text-3">넣을 곳</span>
-      <span aria-hidden="true" className="h-3.5 w-[3px] flex-none rounded-s bg-accent" />
       <span className="min-w-0 max-w-[9rem] truncate font-semibold text-text">{shownName}</span>
       <span aria-hidden="true" className="flex-none text-text-3"><ChevronIcon size={12} /></span>
     </button>

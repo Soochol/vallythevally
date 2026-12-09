@@ -9,8 +9,8 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { DeleteGroupDialog } from "./DeleteGroupDialog";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
-const GROUP_HEAD = "sticky top-0 z-[1] flex h-[var(--row-h)] items-center gap-[var(--win-gap)] border-y border-line pl-1 pr-1.5 text-row-sub font-[600] text-text-2 phone:h-11 phone:pl-3";
-const FLOW_GROUP_HEAD = "flex h-[var(--row-h)] flex-none items-center gap-[var(--win-gap)] border-y border-line pl-1 pr-1.5 text-row-sub font-[600] text-text-2";
+const GROUP_HEAD = "sticky top-0 z-[var(--z-sticky)] flex h-[var(--row-h)] items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2 phone:h-11 phone:pl-3";
+const FLOW_GROUP_HEAD = "flex h-[var(--row-h)] flex-none items-center gap-[var(--win-gap)] border-t border-[var(--line-subtle)] pl-1 pr-1 text-row-sub font-[600] text-text-2";
 type HeadDropState = "idle" | "accept" | "refuse";
 const HEAD_FILL: Record<HeadDropState, string> = {
   idle: "bg-surface",
@@ -34,7 +34,7 @@ export interface HeadDrop {
   drop(e: React.DragEvent): void;
 }
 
-const COUNT_BADGE = "flex-none rounded-s bg-[var(--hover)] px-1.5 text-row-sub font-[600] leading-4 text-text-2";
+const COUNT_BADGE = "flex-none rounded-s bg-[var(--hover)] px-1 text-row-sub font-[500] leading-4 text-text-2";
 const DROP_NOTE_TONE: Record<DropNoteTone, string> = {
   danger: "text-danger",
   accent: "text-accent",
@@ -164,7 +164,7 @@ function GroupNameInput({ list, group, onDone }: { list: Watchlist; group: Watch
         <CloseIcon />
       </button>
       {problem && (
-        <p id={problemId} role="alert" className="absolute left-0 top-[calc(100%+6px)] z-40 rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog">
+        <p id={problemId} role="alert" className="absolute left-0 top-[calc(100%+6px)] z-[var(--z-pop)] rounded-m bg-overlay px-2 py-1 text-s text-danger shadow-[var(--shadow-s)]">
           {problem}
         </p>
       )}
