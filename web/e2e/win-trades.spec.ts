@@ -309,14 +309,15 @@ test.describe("체결 창 띠 반응형", () => {
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
   const NARROW_STRIP_WIDTHS = [240, 280, 300, 330, 360, 420];
+  const NAME_AND_FIGURES_MIN_WIDTH = 280;
   const LONG_STRENGTH = 123.45;
   const LONG_QUANTITY = 12_000_000;
   const printOf = (second: number): TradePrint => ({ time: `10:00:${String(second).padStart(2, "0")}`, price: 71_000 + 100 * second, quantity: 10 + second, exchange: "krx" });
 
-  async function openStripTradesWindow(page: Page, scenario: Scenario) {
+  async function openStripTradesWindow(page: Page, scenario: Scenario, link: LayoutWindow["link"] = null) {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const chart: LayoutWindow = { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS };
-    const windows: LayoutWindow[] = [chart, ...layout.windows.filter((window) => window.kind !== "chart"), { id: "trades", link: null, kind: "trades" }];
+    const windows: LayoutWindow[] = [chart, ...layout.windows.filter((window) => window.kind !== "chart"), { id: "trades", link, kind: "trades" }];
     scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
     scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: Array.from({ length: 12 }, (_, index) => printOf(index + 1)), skippedRows: 0 } });
     pinQuote(scenario, "005930", 70_000, 1000);
@@ -370,7 +371,10 @@ test.describe("체결 창 띠 반응형", () => {
       const gear = one("[data-testid=trades-settings-button]");
       const buttons = [...window.querySelectorAll<HTMLElement>(".ui-seg button")];
       const names = [...window.querySelectorAll<HTMLElement>(".tr-strips .tr-name")];
+      const symbolName = one("[data-testid=market-symbol-name]");
       return {
+        symbolNameText: symbolName?.textContent?.trim() ?? null,
+        symbolNameInside: symbolName !== null && inside(symbolName),
         stripsHeight: strips.height,
         figureWidths: [strength, cumulative].map((figure) => (figure === null ? null : [Math.round(figure.clientWidth), figure.scrollWidth])),
         strengthText: strength?.textContent ?? null,
@@ -397,12 +401,14 @@ test.describe("체결 창 띠 반응형", () => {
     await expect(page.getByTestId("trade-strength")).toHaveText("123.45%");
   }
 
-  async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
+  async function expectNarrowStrip(page: Page, where: string, integrated: boolean, cumulativeKept = true) {
     await expect.poll(async () => (await stripFit(page)).stripsHeight, { message: where }).toBe(TRADES_STRIP_ROW_HEIGHT);
-    const settled = async () => { const fit = await stripFit(page); return fit.strengthInside && fit.cumulativeInside && fit.buttonsInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
+    const settled = async () => { const fit = await stripFit(page); return fit.symbolNameInside && fit.strengthInside && (!cumulativeKept || fit.cumulativeInside) && fit.buttonsInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
     await expect.poll(settled, { message: where }).toBe(true);
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
+    expect(fit.symbolNameText, note).toBe("삼성전자");
+    expect(fit.symbolNameInside, note).toBe(true);
     expect(fit.strengthText, note).toBe("123.45%");
     expect(fit.strengthWhole, note).toBe(true);
     expect(fit.cumulativeEllipsis, note).toBe(true);
@@ -415,7 +421,19 @@ test.describe("체결 창 띠 반응형", () => {
     }
   }
 
-  test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보인다", async ({ page, scenario }) => {
+    test("연동한 체결 창도 가장 좁은 폭에서 종목명을 보인다", async ({ page, scenario }) => {
+    await openStripTradesWindow(page, scenario, "a");
+    const frame = canvasWindow(page, "trades");
+    await feedLongFigures(page, scenario);
+    await frame.evaluate((element, size) => {
+      element.style.width = `${size.width}px`;
+      element.style.height = `${size.height}px`;
+    }, { width: NARROW_STRIP_WIDTHS[0]!, height: SHORT_WINDOW_HEIGHT });
+    await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(NARROW_STRIP_WIDTHS[0]!);
+    await expectNarrowStrip(page, "연동 캔버스 최소 폭", false, false);
+  });
+
+test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보인다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     const resize = (width: number) => frame.evaluate((element, size) => {
@@ -427,7 +445,7 @@ test.describe("체결 창 띠 반응형", () => {
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `캔버스 ${width}px`, false);
+      await expectNarrowStrip(page, `캔버스 ${width}px`, false, width >= NAME_AND_FIGURES_MIN_WIDTH);
     }
 
     await pickDesktopVenue(page, "NXT");
@@ -436,7 +454,7 @@ test.describe("체결 창 띠 반응형", () => {
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `캔버스 ${width}px 통합 기준`, true);
+      await expectNarrowStrip(page, `캔버스 ${width}px 통합 기준`, true, width >= NAME_AND_FIGURES_MIN_WIDTH);
     }
   });
 });

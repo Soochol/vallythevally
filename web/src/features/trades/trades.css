@@ -41,9 +41,7 @@
 @container tr (width < 300px) {
   .tr-head, .tr-row { grid-template-columns:var(--size-64) 1fr 1fr; padding:0 var(--size-4); }
 }
-@container tr (width < 280px) {
-  .tr-strips .mw-head-name { display:none; }
-}
+.tr-strips .mw-head-name { min-width:var(--s6); }
 .tr-gap { display:flex; align-items:center; justify-content:center; box-sizing:border-box; height:var(--tape-row-h); padding:0 var(--win-pad-x); border-block:var(--size-1) dashed var(--line); overflow:hidden; color:var(--text-3); font-size:var(--fs-row-note); white-space:nowrap; }
 .tr-older { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--win-gap); box-sizing:border-box; min-height:calc(var(--row-h) + var(--size-4)); padding:var(--win-gap) var(--win-pad-x); border-top:var(--size-1) dashed var(--line); color:var(--text-3); font-size:var(--fs-row-note); text-align:center; }
 .tr-older-spin { width:var(--size-12); height:var(--size-12); border:var(--size-2) solid var(--line-strong); border-top-color:var(--accent); border-radius:var(--r-round); flex:none; animation:tr-spin .8s linear infinite; }
