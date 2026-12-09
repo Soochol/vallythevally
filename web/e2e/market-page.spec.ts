@@ -547,7 +547,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     const flow = await revealCard(page, "누가 사고 파나");
     const futSection = flow.getByTestId("futures-section");
     await expect(futSection).toBeVisible();
-    await expect(futSection).toContainText("원장 3/20일");
+    await expect(futSection).toContainText("지수선물 원장 3/20일");
     await expect(futSection.getByTestId("futures-sync")).toHaveAttribute("data-state", "sync");
     await expect(futSection.getByTestId("futures-sync")).toContainText("동조");
     await expect(futSection.getByRole("list", { name: "선물 주체별 순매수 막대" }).locator("li")).toHaveCount(3);
@@ -602,7 +602,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(pointer.getByRole("tooltip")).toContainText("선물 외국인");
   });
 
-  test("한투 미연결 응답에서는 오류 상자 없이 선물 구역을 접고 머리 배지만 보인다", async ({ page, scenario }) => {
+  test("선물 자료가 없는 응답에서는 오류 상자 없이 선물 구역을 접고 중립 머리 배지만 보인다", async ({ page, scenario }) => {
     const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", {
       body: {
@@ -611,7 +611,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
           status: "failed",
           error: {
             code: "bad_request",
-            message: "지수선물 수급은 한투 연결과 일별 원장이 준비돼야 볼 수 있습니다",
+            message: "지수선물 자료를 준비 중입니다",
             reason: "unsupported_by_source",
             retryAt: null,
             manualActionRequired: false,
@@ -622,7 +622,8 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
 
     await page.goto("/market");
     const flow = await revealCard(page, "누가 사고 파나");
-    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물: 한투 연결 시");
+    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물 자료 준비 중");
+    await expect(flow.locator(".mk-card-basis")).not.toContainText("한투");
     await expect(flow.getByTestId("futures-section")).toHaveCount(0);
     await expect(flow.getByRole("alert")).toHaveCount(0);
   });
