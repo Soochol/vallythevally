@@ -12,6 +12,7 @@ import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountRevea
 import { BrokerHeadMenu } from "./BrokerHeadMenu";
 import { FORBIDDEN_WORDS } from "./copy";
 import { DirectKeysPanel } from "./DirectKeysPanel";
+import { IpDialog } from "./IpDialog";
 import { useIpDialog } from "./ipDialog";
 
 const enabled = vi.hoisted(() => ({ value: true }));
@@ -76,6 +77,7 @@ const renderTab = () =>
     <>
       <BrokerHeadMenu vault={VAULT} />
       <DirectKeysPanel vault={VAULT} />
+      <IpDialog />
     </>,
   );
 

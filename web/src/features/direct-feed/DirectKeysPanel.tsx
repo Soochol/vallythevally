@@ -26,7 +26,6 @@ import {
   ROW_OK_TEXT,
   rowMenuLabel,
 } from "./copy";
-import { IpDialog } from "./IpDialog";
 import { useIpDialog } from "./ipDialog";
 import { MoreMenu } from "./MoreMenu";
 import { VaultDialog, type VaultDialogRequest } from "./VaultDialog";
@@ -118,7 +117,6 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
         <EmptyState title={NO_ACCOUNT_TITLE} action={CONNECT_ACCOUNT_ACTION} onAction={launchWizard} />
       )}
       {request !== null && <VaultDialog vault={vault} request={request} onClose={() => setRequest(null)} />}
-      <IpDialog />
     </section>
   );
 }
