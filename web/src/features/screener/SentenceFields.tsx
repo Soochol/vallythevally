@@ -21,7 +21,7 @@ const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
 export const CONDITIONS_NOTE = "최근 기간은 마지막 봉을 포함한 실제 봉 개수입니다. 봉이 없는 기간은 세지 않습니다.";
 
 export function SentenceFields({ draft, locked, onChange }: Props) {
-  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:opacity-60">
+  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
     <div className="space-y-1">
       <div className={TARGET_ROW} role="group" aria-label="대상 시장">
         <span className="mr-1">대상</span>

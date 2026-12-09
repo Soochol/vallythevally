@@ -148,7 +148,7 @@ export function useOrderWrites(
     setStatusEntry((prev) => (prev?.unansweredKey === unansweredKey ? null : prev));
   }, [unansweredSettled, unansweredKey]);
   const broker = account?.broker ?? "kiwoom";
-  const accountText = accountNumberText(broker, account?.tail ?? null);
+  const accountText = accountNumberText(account?.brokerTag ?? null, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
   const writeScopeRef = useRef(writeScope);
   writeScopeRef.current = writeScope;

@@ -122,7 +122,7 @@ test("업데이트 단추는 꺼져 있고 키움 키가 필요하다고 알려 
   mountStorageSettings();
   const update = await screen.findByRole("button", { name: /^업데이트/ });
   expect(update.hasAttribute("disabled")).toBe(true);
-  expect(update.getAttribute("title")).toBe("키움 키가 있어야 갱신합니다");
+  expect(update.getAttribute("title")).toBe("다른 증권사 키가 있어야 갱신합니다");
   activeClient?.clear();
 });
 

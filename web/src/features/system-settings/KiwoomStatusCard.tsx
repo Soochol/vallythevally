@@ -4,10 +4,10 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useSystemSettings } from "../../api/system";
 import { formatKstClockSeconds, formatKstMinute } from "../../chart/time";
 import { linkDotTone } from "./linkDot";
-import { BROKERS } from "./brokers";
+import { UNREACHABLE_TEXT } from "./brokers";
 import { CONNECT_STEPS, connectBlockReason, type Confirmations, formatRemaining, IN_USE_ELSEWHERE_NOTICE, type PanelView } from "./kiwoomPanel";
 
-const titlesOf = (broker: Broker): Record<PanelView["stage"], string> => ({
+const STAGE_TITLES: Record<PanelView["stage"], string> = {
   loading: "연결 상태를 불러오는 중입니다",
   noKey: "키 없음",
   disconnected: "연결 안 함",
@@ -17,13 +17,13 @@ const titlesOf = (broker: Broker): Record<PanelView["stage"], string> => ({
   wait: "발급 간격 대기",
   authBlocked: "인증 차단",
   keyNeedsCheck: "키 확인 필요",
-  network: `${BROKERS[broker].shortName}에 닿지 못함`,
+  network: UNREACHABLE_TEXT,
   upstreamNotAnswering: "응답 없음",
   tokenFileUnusable: "토큰 파일 사용 불가",
   keyFileUnusable: "키 파일 사용 불가",
   pathStopped: "멈춤",
   inUseElsewhere: "다른 프로그램이 사용 중",
-});
+};
 
 const FIRST_STEPS = ["포털에서 앱키 받기", "공인 IP 등록", "여기에 붙여넣기"];
 
@@ -59,7 +59,7 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
       {header}
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="conn-dot" data-tone={linkDotTone(status)} />
-        <h3 className="text-m font-semibold">{titlesOf(broker)[view.stage]}</h3>
+        <h3 className="text-m font-semibold">{STAGE_TITLES[view.stage]}</h3>
         {status?.environment === "mock" && <span className="ui-badge mock-badge" data-tone="warning" data-testid="kiwoom-environment">모의투자</span>}
       </div>
       {status && view.stage !== "inUseElsewhere" && <p className="text-m leading-relaxed text-text-2">{status.message}</p>}
@@ -160,7 +160,7 @@ function TokenFile({ busy, onRecheck }: { busy: boolean; onRecheck(): void }) {
     <div className="flex flex-col items-start gap-2">
       {path && <p className="text-s break-all font-mono text-text-2">{path}</p>}
       <button type="button" className="btn" disabled={busy} onClick={onRecheck}>파일 다시 확인</button>
-      <p className="text-s text-text-2">파일만 다시 읽습니다. 키움에는 아무것도 보내지 않습니다.</p>
+      <p className="text-s text-text-2">파일만 다시 읽습니다. 증권사에는 아무것도 보내지 않습니다.</p>
     </div>
   );
 }

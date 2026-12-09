@@ -1,21 +1,19 @@
-import type { KiwoomTarget } from "../../api/generated/KiwoomTarget";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { useSystemSettings } from "../../api/system";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
+import { targetName } from "./targetText";
 import type { SystemMenuId } from "./menus";
 
 type Entry = readonly [label: string, value: string, code?: true];
 
 const onOff = (on: boolean) => (on ? "켜짐" : "꺼짐");
 
-const targetText = (target: KiwoomTarget) => `${target.kind === "kiwoom" ? "키움" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""}`;
-
 const ENTRIES: Record<"general" | "data" | "about", (s: SystemSettings) => readonly Entry[]> = {
   general: (s) => [
     ["서버 주소", s.bind, true],
     ["로그 수준", s.logFilter, true],
-    ["접속 대상", targetText(s.kiwoomTarget)],
+    ["접속 대상", targetName(s.kiwoomTarget, false)],
     ["서버를 켤 때 스크리너 갱신", onOff(s.screenerUpdateOnStart)],
   ],
   data: (s) => [
@@ -31,7 +29,7 @@ const ENTRIES: Record<"general" | "data" | "about", (s: SystemSettings) => reado
   ],
   about: (s) => [
     ["서버 버전", s.serverVersion, true],
-    ["접속 대상", targetText(s.kiwoomTarget)],
+    ["접속 대상", targetName(s.kiwoomTarget, false)],
   ],
 };
 

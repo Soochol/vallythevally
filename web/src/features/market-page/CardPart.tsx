@@ -8,7 +8,8 @@ import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScop
 import { ApiRequestError } from "../../api/http";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { EmptyState, Skeleton, type SkeletonShape } from "../overlay/State";
-import { brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf } from "../status/marketFeed";
+import { FEED_UNAVAILABLE_TEXT, feedMarkOf } from "../status/marketFeed";
+import { neutralBrokerName } from "../system-settings/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel, scopeLabel } from "./derivedFormat";
@@ -19,7 +20,7 @@ const NOT_PREPARED_HINT = "수집기가 장중(평일 08:00–20:00)에 자료�
 export function FeedMark({ received }: { received: Broker | undefined }) {
   const source = useMarketSource();
   const mark = received === undefined ? null : feedMarkOf(source, received);
-  return mark === null ? null : <span className="mk-feed-mark" data-testid="feed-source-mark" title={`이 칸은 ${brokerShortName(mark)}에서 받았습니다`}>{brokerShortName(mark)}</span>;
+  return mark === null ? null : <span className="mk-feed-mark" data-testid="feed-source-mark" title={`이 칸은 ${neutralBrokerName(mark)}에서 받았습니다`}>{neutralBrokerName(mark)}</span>;
 }
 
 export function FeedUnavailable() {

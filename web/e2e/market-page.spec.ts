@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { anyMarketOverviewCall, indexCardWithoutBreadth, marketOverviewBaseline, marketOverviewCalls, marketOverviewScopedCalls, SECTOR_NAMES, serveMarketRankings } from "./fixtures/market-data";
 import { card, main, revealCard, sectorTile } from "./fixtures/market-page";
 import { KIS_MARKET_SOURCE, KIWOOM_MARKET_SOURCE } from "./fixtures/market-source";
@@ -5,6 +6,12 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, expect, fixedWait, test } from "./harness";
 
 const PER_MARKET_ROUTES = ["sectors", "flow", "flow/intraday", "turnover"] as const;
+
+async function openViTab(stocks: Locator) {
+  await stocks.getByRole("button", { name: "더 보기", exact: true }).click();
+  await stocks.page().getByRole("menuitemradio", { name: "VI 발동" }).click();
+  await expect(stocks.getByRole("tab", { name: "VI 발동", selected: true })).toBeVisible();
+}
 
 test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러 범위를 좁히고 다시 누르면 전체로 돌아간다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
@@ -225,7 +232,7 @@ test("종목 탭 행과 VI 발동 탭 행을 누르면 연동 색 차트에 그 
   serveMarketRankings(scenario);
   await page.goto("/market");
   const stocks = await revealCard(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByText("상승 VI").first()).toBeVisible();
   await expect(stocks.getByText("10:15:32")).toBeVisible();
   await expect(stocks.getByText("정적", { exact: true })).toBeVisible();
@@ -293,7 +300,7 @@ test("범위 전환 중 파생·VI·프로 응답이 대기 중이면 이전 범
   await expect(disc.getByTestId("disclosure-total")).toContainText("총 4건");
 
   const stocks = card(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByRole("button", { name: "SK하이닉스" })).toBeVisible();
 
   const kosdaqDerived = scenario.hold((url) => url.pathname === "/api/market-overview/derived" && url.searchParams.get("scope") === "kosdaq");
@@ -332,7 +339,7 @@ test("한투 단독 원천에서는 VI 발동과 장중 테마가 요청 없이 
   await page.goto("/market");
 
   const stocks = await revealCard(page, "종목");
-  await stocks.getByRole("tab", { name: "VI 발동" }).click();
+  await openViTab(stocks);
   await expect(stocks.getByTestId("feed-unavailable")).toBeVisible();
   expect(scenario.requests.some((r) => new URL(r.url()).pathname === "/api/market-overview/vi")).toBe(false);
 

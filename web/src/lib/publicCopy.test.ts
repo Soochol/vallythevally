@@ -13,6 +13,7 @@ import * as portfolioConnection from "../features/portfolio/connection";
 import * as relayLimitsCopy from "../features/relay-limits/copy";
 import * as linkText from "../features/status/linkText";
 import * as sunsetCopy from "../features/sunset/copy";
+import * as targetText from "../features/system-settings/targetText";
 import { BROKERS } from "../features/system-settings/brokers";
 import {
   collectExportedStrings,
@@ -61,6 +62,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/relay-limits/copy.ts": relayLimitsCopy,
   "/src/features/order/statusText.ts": orderStatusText,
   "/src/features/status/linkText.ts": linkText,
+  "/src/features/system-settings/targetText.ts": targetText,
 };
 
 const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>> = {

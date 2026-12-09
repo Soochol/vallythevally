@@ -363,7 +363,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
 
-test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px(거래원 입체분석은 28px), 열 머리는 24px이다", async ({ page, scenario }) => {
+test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 28px, 열 머리는 22px이다", async ({ page, scenario }) => {
   layoutWith(scenario, [
     { id: "book", link: null, kind: "book" },
     { id: "trades", link: null, kind: "trades" },
@@ -380,14 +380,14 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px(�
   };
 
   await activateWindow(page, "관심종목");
-  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(32);
-  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(24);
+  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(28);
+  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(22);
 
   await activateWindow(page, "스크리너");
-  expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(32);
+  expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(28);
 
   await activateWindow(page, "지표");
-  expect(await heightOf(page.locator(".ia-head"))).toBe(32);
+  expect(await heightOf(page.locator(".ia-head"))).toBe(28);
 
   const headMetrics = async (win: Locator) => {
     const head = win.locator(".mw-head");
@@ -404,20 +404,20 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px(�
   await openBook(page);
   await canvasWindow(page, "book").evaluate((el) => { el.style.width = "400px"; });
   const bookMetrics = await headMetrics(page.getByTestId("book-window"));
-  expect(bookMetrics.height).toBe(32);
+  expect(bookMetrics.height).toBe(28);
   expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(24);
 
   await activateWindow(page, "체결");
   await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "400px"; });
   const tradesMetrics = await headMetrics(page.getByTestId("trades-window"));
   expect(tradesMetrics).toEqual(bookMetrics);
-  expect(await heightOf(page.getByTestId("trades-window").locator(".tr-head"))).toBe(24);
+  expect(await heightOf(page.getByTestId("trades-window").locator(".tr-head"))).toBe(22);
 
   await activateWindow(page, "프로그램 체결");
   await canvasWindow(page, "program").evaluate((el) => { el.style.width = "400px"; });
   const programMetrics = await headMetrics(page.getByTestId("program-window"));
   expect(programMetrics).toEqual(bookMetrics);
-  expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(24);
+  expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(22);
 
   await activateWindow(page, "거래원 입체분석");
   expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(28);
