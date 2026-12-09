@@ -1,16 +1,16 @@
 import type { IRange, ITimeScaleApi, Time } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
-import { kstDay, toChartTime } from "./time";
+import { isIntraday, kstDay, toChartTime } from "./time";
 
 export const RIGHT_OFFSET = 6;
 const SAME_RANGE = 0.001;
 const DESKTOP_BARS = 130;
 const NARROW_BARS = 90;
-const LIBRARY_MIN_BAR_SPACING = 0.5;
-const TRADING_DAYS_MIN_BAR_SPACING = 0.02;
+export const MIN_BAR_PX = 3;
+export const MAX_FIRST_BARS = 900;
 
-export type RangeScale = Pick<ITimeScaleApi<Time>, "timeToIndex" | "setVisibleLogicalRange" | "applyOptions"> & {
+export type RangeScale = Pick<ITimeScaleApi<Time>, "timeToIndex" | "setVisibleLogicalRange" | "applyOptions" | "width"> & {
   getVisibleLogicalRange(): IRange<number> | null;
 };
 
@@ -30,57 +30,34 @@ export interface FitInput {
   narrow: boolean;
   rightOffset?: number;
   replaying?: boolean;
+  plotWidth?: number;
 }
 
-function autoTradingDays(period: Period): number | null {
-  switch (period) {
-    case "1m":
-    case "3m":
-    case "5m":
-      return 5;
-    case "10m":
-    case "15m":
-    case "30m":
-    case "60m":
-      return 10;
-    case "D":
-    case "W":
-    case "M":
-    case "Q":
-    case "Y":
-      return null;
+export function minuteBarsFitting(width: number): number {
+  return Math.min(MAX_FIRST_BARS, Math.max(1, Math.floor(width / MIN_BAR_PX)));
+}
+
+function readableMinuteBars(input: Pick<FitInput, "period" | "visibleBars" | "replaying" | "plotWidth" | "rightOffset">): number | null {
+  const wide = input.plotWidth !== undefined && input.plotWidth > 0;
+  if (input.visibleBars !== null || input.replaying || !isIntraday(input.period) || !wide) return null;
+  return Math.max(1, minuteBarsFitting(input.plotWidth!) - (input.rightOffset ?? RIGHT_OFFSET));
+}
+
+function firstDayStartFrom(bars: readonly Bar[], index: number): number | null {
+  for (let i = index; i < bars.length; i++) {
+    if (kstDay(bars[i]!.t) !== kstDay(bars[i - 1]!.t)) return i;
   }
-}
-
-export function tradingDaysShown(input: Pick<FitInput, "period" | "visibleBars" | "replaying">): number | null {
-  return input.visibleBars === null && !input.replaying ? autoTradingDays(input.period) : null;
-}
-
-function tradingDayWindow(bars: readonly Bar[], days: number) {
-  let first = bars.length;
-  let held = 0;
-  let longestDay = 0;
-  while (first > 0 && held < days) {
-    const dayEnd = first;
-    const day = kstDay(bars[first - 1]!.t);
-    while (first > 0 && kstDay(bars[first - 1]!.t) === day) first--;
-    held++;
-    longestDay = Math.max(longestDay, dayEnd - first);
-  }
-  return { first, shown: bars.length - first, complete: held === days && first > 0, held, longestDay };
-}
-
-export function barsMissingForTradingDays(input: Pick<FitInput, "bars" | "period" | "visibleBars" | "replaying">): number {
-  const days = tradingDaysShown(input);
-  if (days === null) return 0;
-  const window = tradingDayWindow(input.bars, days);
-  return window.complete ? 0 : Math.max(1, (days - window.held + 1) * window.longestDay);
+  return null;
 }
 
 export function initialRangeOf(input: FitInput, startIndex: number, endIndex: number): IRange<number> {
   const to = endIndex + (input.rightOffset ?? RIGHT_OFFSET);
-  const days = tradingDaysShown(input);
-  if (days !== null) return { from: endIndex + 1 - tradingDayWindow(input.bars, days).shown - 0.5, to };
+  const readable = readableMinuteBars(input);
+  if (readable !== null) {
+    const skipped = input.bars.length - readable;
+    const dayStart = skipped > 0 ? firstDayStartFrom(input.bars, skipped) : null;
+    return { from: dayStart === null ? endIndex + 1 - readable : startIndex + dayStart - 0.5, to };
+  }
   const whole = input.visibleBars === null && (input.period === "Y" || input.period === "Q");
   const show = input.visibleBars ?? (input.narrow ? NARROW_BARS : DESKTOP_BARS);
   return whole
@@ -113,14 +90,11 @@ export class InitialRange {
     const start = scale.timeToIndex(toChartTime(first.t), false);
     const end = scale.timeToIndex(toChartTime(last.t), false);
     if (start === null || end === null) return null;
-    const range = initialRangeOf(input, start, end);
+    const range = initialRangeOf({ ...input, plotWidth: scale.width() }, start, end);
     const current = scale.getVisibleLogicalRange();
     const entry = { range, host: this.host(), applied: current !== null && sameRange(current, range) };
     this.fitted = null;
-    scale.applyOptions({
-      lockVisibleTimeRangeOnResize: true,
-      minBarSpacing: tradingDaysShown(input) === null ? LIBRARY_MIN_BAR_SPACING : TRADING_DAYS_MIN_BAR_SPACING,
-    });
+    scale.applyOptions({ lockVisibleTimeRangeOnResize: true });
     scale.setVisibleLogicalRange(range);
     this.fitted = entry;
     this.afterNextPaint(() => {

@@ -1,10 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
-import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { kstDay } from "../src/lib/kst";
 import { installChartProbe } from "./chart-probe";
 import { drawings, mirror } from "./drawing-probe";
-import { cell, chartOf, expect, test, withFirstChart, DEFAULT_LAYOUT_ID, type Scenario } from "./harness";
+import { cell, chartOf, expect, test, type Scenario } from "./harness";
 
 function seed(scenario: Scenario) {
   const common = { symbol: "IDX:001", text: null, style: {}, locked: false, hidden: false, periods: null, group: null, scope: { kind: "symbol" }, revision: 1 } satisfies Omit<DrawingInput, "id" | "tool" | "points" | "z">;
@@ -101,39 +99,5 @@ for (const action of ["pan", "vertical wheel", "horizontal wheel", "width resize
     expect(result.after.locked).toBe(false);
     expect(result.after.spacing).toBeCloseTo(result.taken!.spacing, 6);
     expect(result.after.range!.to).toBeCloseTo(result.taken!.range!.to, 6);
-  });
-}
-
-for (const { period, days, viewport } of [
-  { period: "1m", days: 5, viewport: { width: 1280, height: 800 } },
-  { period: "1m", days: 5, viewport: { width: 700, height: 844 } },
-  { period: "10m", days: 10, viewport: { width: 1280, height: 800 } },
-] as const) {
-  test(`automatic ${period} range at width ${viewport.width} starts at the first bar ${days} trading days back`, async ({ page, scenario }) => {
-    await page.setViewportSize(viewport);
-    await page.addInitScript(installChartProbe);
-    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], visibleBars: null } }) });
-    await page.goto(viewport.width < 768 ? "/?screen=stock&code=005930" : "/");
-    if (viewport.width < 768) await page.getByTestId("phone-period-bar").first().locator("[data-period-chip='minute']").click();
-    const shown = () => page.evaluate(() => {
-      const scale = window.chartProbe?.chart.timeScale();
-      const range = scale?.getVisibleLogicalRange();
-      if (!scale || !range) return null;
-      const count = Number(window.chartProbe.chart.chartElement().closest("section")?.querySelector("[data-bar-count]")?.getAttribute("data-bar-count"));
-      const first = Math.ceil(range.from);
-      const timeAt = (index: number) => {
-        const bar = window.chartProbe.main.dataByIndex(index);
-        return bar ? Number(bar.time) - 32400 : undefined;
-      };
-      return { first: timeAt(first), before: timeAt(first - 1), visible: Array.from({ length: count - first }, (_, i) => timeAt(first + i)!) };
-    });
-    await expect.poll(async () => {
-      const view = await shown();
-      return view?.before === undefined ? 0 : new Set(view.visible.map(kstDay)).size;
-    }).toBe(days);
-    const view = (await shown())!;
-    expect(kstDay(view.before!)).toBeLessThan(kstDay(view.first!));
-    if (viewport.width < 768) await expect(cell(page)).toHaveAttribute("aria-label", /5분$/);
   });
 }
