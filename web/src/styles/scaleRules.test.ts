@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { SCALE_BASELINE } from "./scaleBaseline";
-import { countScaleViolations, findScaleRegressions, isScaledSource, measureScaleBaseline, REGENERATE_SCALE_BASELINE } from "./scaleRules";
+import { SCALE_BASELINE, SCALE_BASELINE_FILES } from "./scaleBaseline";
+import { countScaleViolations, findScaleRegressions, formatScaleBaseline, isScaledSource, measureScaleBaseline, REGENERATE_SCALE_BASELINE, scaleBaselineFileOf, splitScaleBaseline } from "./scaleRules";
 
 const rawSources = import.meta.glob<string>("/src/**/*.{css,ts,tsx}", { query: "?raw", import: "default", eager: true });
+const baselineTexts = import.meta.glob<string>(["/src/**/scale-baseline.json", "/src/styles/scale-baseline/*.json"], { query: "?raw", import: "default", eager: true });
 const sources = Object.entries(rawSources).filter(([path]) => isScaledSource(path)).map(([path, text]) => ({ path, text }));
 const lowered = (path: string, rule: string, found: number, allowed: number) => `${path} ${rule}: ${found}건 < 기준 ${allowed}건, 기준을 낮추세요 (${REGENERATE_SCALE_BASELINE})`;
 
@@ -89,6 +90,24 @@ describe("척도 밖 값 규칙", () => {
       "/src/features/x/x.css unnamed-z: 1건 > 기준 0건",
     ]);
     expect(findScaleRegressions([{ path: file.path, text: ".a { color: red; }" }], { [file.path]: { "unnamed-z": 1 } })).toEqual([lowered(file.path, "unnamed-z", 0, 1)]);
+  });
+
+  it("기준 파일은 화면 폴더마다, styles는 시트마다 나눈다", () => {
+    expect(
+      ["/src/App.tsx", "/src/chart/indicators/legendRows.ts", "/src/features/watch/Watchlist.tsx", "/src/styles/index.css", "/src/vault/vault.css"].map(scaleBaselineFileOf),
+    ).toEqual([
+      "/src/scale-baseline.json",
+      "/src/chart/scale-baseline.json",
+      "/src/features/watch/scale-baseline.json",
+      "/src/styles/scale-baseline/index.json",
+      "/src/vault/scale-baseline.json",
+    ]);
+  });
+
+  it("각 기준 파일은 자기 영역의 항목만 생성기 서식대로 담는다", () => {
+    const expected = Object.fromEntries(Object.entries(splitScaleBaseline(SCALE_BASELINE)).map(([file, baseline]) => [file, formatScaleBaseline(baseline)]));
+    expect(baselineTexts).toEqual(expected);
+    expect(Object.values(SCALE_BASELINE_FILES).flatMap(Object.keys)).toHaveLength(Object.keys(SCALE_BASELINE).length);
   });
 
   it("지금 저장소의 척도 밖 값은 기준 파일과 정확히 같다", () => {
