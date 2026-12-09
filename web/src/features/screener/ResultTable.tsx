@@ -33,6 +33,7 @@ import {
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
   listRowFill,
+  LIST_SELECTED_EDGE,
 } from "../list/listRow";
 import {
   type ColumnMaxes,
@@ -67,7 +68,6 @@ const VIRTUAL_OVERSCAN = 12;
 interface ResultRowProps {
   readonly windowId: WindowId | null;
   readonly row: ScreenerRow;
-  readonly rowIndex: number;
   readonly active: boolean;
   readonly menuOpen: boolean;
   readonly desktop: boolean;
@@ -90,7 +90,6 @@ interface ResultRowProps {
 const ResultRow = memo(function ResultRow({
   windowId,
   row,
-  rowIndex,
   active,
   menuOpen,
   desktop,
@@ -109,7 +108,7 @@ const ResultRow = memo(function ResultRow({
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
-  const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
+  const rowShadow = active ? LIST_SELECTED_EDGE : "";
   const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
@@ -198,7 +197,7 @@ const ResultRow = memo(function ResultRow({
         }
         const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
         return (
-          <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+          <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[500] text-accent" : "text-text-3"}`}>
             {matched.text}
           </td>
         );
@@ -490,7 +489,7 @@ export const ResultTable = memo(function ResultTable({
         />
       ))}
     </colgroup>
-    <TableHead className="sticky top-0 z-10">
+    <TableHead className="sticky top-0 z-[var(--z-sticky)]">
       <tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
         <SortHead
@@ -543,8 +542,7 @@ export const ResultTable = memo(function ResultTable({
       }}
     >
       {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
-      {visibleRows.map((row, offset) => {
-        const rowIndex = range.start + offset;
+      {visibleRows.map((row) => {
         const tracked = diff?.entries.get(row.symbol);
         const diffKind = tracked?.status.kind ?? "active";
         const showNewBadge = diffKind === "entered" && (diff?.showNewBadge ?? true);
@@ -556,7 +554,6 @@ export const ResultTable = memo(function ResultTable({
             key={row.symbol}
             windowId={windowId}
             row={row}
-            rowIndex={rowIndex}
             active={row.symbol === selected}
             menuOpen={menu?.code === row.symbol}
             desktop={desktop}

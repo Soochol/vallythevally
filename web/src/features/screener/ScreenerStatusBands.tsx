@@ -36,7 +36,7 @@ export function StatePanel({ title, children, action, tone, icon, busy }: { titl
   const role = tone === "danger" || tone === "warning" ? "alert" : tone === "info" || busy ? "status" : undefined;
   const defaultIcon = tone === "danger" || tone === "warning" ? <WarningIcon size={24} /> : tone === "info" ? <SpinnerIcon size={20} /> : <EmptyBoxIcon />;
   return (
-    <div role={role} data-tone={tone} className="ui-state min-h-0 flex-1 justify-start pt-10">
+    <div role={role} data-tone={tone} className="ui-state min-h-0 flex-1 justify-start pt-8">
       <span className={`ui-state-icon ${tone === "info" ? "text-accent" : tone === "warning" ? "text-warning" : ""}`}>{icon ?? defaultIcon}</span>
       <p className="ui-state-title">{title}</p>
       {children && <div className="ui-state-body">{children}</div>}
@@ -66,8 +66,8 @@ export function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<
     <StatePanel
       title="저장한 조건식이 없습니다"
       action={
-        <div className="flex flex-col items-center gap-2.5">
-          <button type="button" className="btn-primary btn-sm phone:h-11 phone:px-4" onClick={onCreate}>
+        <div className="flex flex-col items-center gap-3">
+          <button type="button" className="btn btn-sm phone:h-11 phone:px-4" onClick={onCreate}>
             <PlusIcon size={14} />새 조건식
           </button>
           <div role="group" aria-label="추천 프리셋" className="flex max-w-[260px] flex-wrap justify-center gap-1 phone:max-w-full phone:gap-2">
@@ -75,7 +75,7 @@ export function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<
               <button
                 key={preset.id}
                 type="button"
-                className="h-6 rounded-s border border-line bg-raised px-2 text-xs text-text-2 hover:border-accent hover:text-text phone:h-11 phone:min-w-11 phone:px-3 phone:text-s"
+                className="ui-chip phone:h-11 phone:min-w-11 phone:px-3 phone:text-s"
                 onClick={() => onPreset(preset)}
               >
                 {preset.label}
@@ -92,7 +92,7 @@ export function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<
 
 export function StatusErrorBand({ message, onRetry }: { message: string; onRetry(): void }) {
   return (
-    <section aria-label="저장소 상태 오류" role="alert" className="flex-none border-b border-line bg-surface px-3 py-2.5">
+    <section aria-label="저장소 상태 오류" role="alert" className="flex-none border-b border-line-subtle bg-surface px-3 py-3">
       <div className="flex items-center gap-2">
         <span className="conn-dot flex-none" data-tone="red" />
         <span className="min-w-0 flex-1 text-s font-[600] text-danger">저장소 상태를 읽지 못했습니다</span>
@@ -109,7 +109,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
   const reference = status.needDay ?? status.lastDay;
   const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 있습니다.` : "받은 자료가 없습니다.";
   const stamp = writer.at !== null ? formatKstHm(writer.at) : null;
-  const frame = "flex-none border-b border-line bg-surface px-3 py-2.5";
+  const frame = "flex-none border-b border-line-subtle bg-surface px-3 py-3";
 
   if (writer.state === "updating") {
     return (
@@ -122,7 +122,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
           <span className="flex-1" />
           {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored} 수집기 데몬이 자료를 갱신하고 있습니다. 끝나면 사본이 자동으로 반영됩니다.
         </p>
       </section>
@@ -138,7 +138,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
           <span className="flex-1" />
           {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored} 수집기 데몬에서 오류가 발생했습니다. 서버에서 수집기 상태를 확인하세요.
         </p>
       </section>
@@ -154,7 +154,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
           <span className="flex-1" />
           {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored} 상태 응답이 2분 넘게 끊겼습니다. 서버에서 수집기 데몬을 확인하세요.
         </p>
       </section>
@@ -176,7 +176,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
           <span className="flex-1" />
           {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored}{needText} 수집기 데몬이 갱신을 마치면 자동으로 반영됩니다.
         </p>
       </section>
@@ -192,7 +192,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
           <span className="flex-1" />
           {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored} 수집기 데몬이 수정 이력을 확인하면 자동으로 반영됩니다.
         </p>
       </section>
@@ -200,7 +200,7 @@ export function WriterBand({ status, writer }: { status: ScreenerStatus; writer:
   }
 
   return (
-    <section aria-label="업데이트" data-writer-state="ready" className="flex flex-none items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
+    <section aria-label="업데이트" data-writer-state="ready" className="flex flex-none items-center gap-2 border-b border-line-subtle bg-surface px-3 py-1">
       <span aria-hidden="true" className="conn-dot" data-tone="mint" />
       <span className="min-w-0 truncate text-xs text-text-2">
         수집기 최신{status.lastDay && reference ? ` · ${dayLabel(status.lastDay, reference)}까지` : ""}
@@ -227,7 +227,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
   const autoRetryFrom = useAutoRetryClock(status.refetch.autoRetryAt);
   const reference = status.needDay ?? status.lastDay;
   const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 있습니다.` : "받은 자료가 없습니다.";
-  const frame = "flex-none border-b border-line bg-surface px-3 py-2.5";
+  const frame = "flex-none border-b border-line-subtle bg-surface px-3 py-3";
   const kind = updateBandKind(status);
 
   if (kind === "running" && update) {
@@ -272,7 +272,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
         >
           <span className="block h-full origin-left bg-accent" style={{ transform: `scaleX(${percent / 100})` }} />
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {runningNote}
         </p>
       </section>
@@ -299,7 +299,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
             </button>
           )}
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-danger">
+        <p className="mt-2 text-xs leading-[1.45] text-danger">
           {PHASE_LABEL[update.phase]} {progressText(update)}에서 멈춤: {update.error.message}
         </p>
         <p className="mt-0.5 text-xs leading-[1.45] text-text-2">
@@ -344,7 +344,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
             {waitLabel("지금 업데이트")}
           </button>
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">{description}</p>
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">{description}</p>
       </section>
     );
   }
@@ -360,7 +360,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
             {waitLabel("처음 받기")}
           </button>
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           스크리너는 서버에 모아 둔 KRX 일봉으로 찾습니다. 처음에는 종목마다 최근 600관측일을 먼저 받아 짧은 조건부터 쓸 수 있고, 전체 과거는 그 뒤에 이어 받습니다.
         </p>
       </section>
@@ -378,7 +378,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
             {waitLabel("업데이트")}
           </button>
         </div>
-        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+        <p className="mt-2 text-xs leading-[1.45] text-text-2">
           {stored} 실행하려면 {dayLabel(status.needDay, status.needDay)} 자료가 있어야 합니다. {todayNote(status)}
         </p>
       </section>

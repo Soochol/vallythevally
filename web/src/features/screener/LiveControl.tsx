@@ -36,10 +36,10 @@ export function LiveControl({ phase, disabled, title, showShortcut = false, comp
   const active = isLiveActive(phase);
   const label = active ? "중지" : "실행";
   const buttonTitle = active ? "중지 (Ctrl+Enter)" : (title ?? "실행 (Ctrl+Enter)");
-  const sizeClass = compact ? "btn-sm gap-1" : "h-8 gap-1.5 px-4 text-s";
+  const sizeClass = compact ? "btn-sm gap-1" : "h-[var(--ctl-m)] gap-2 px-4 text-s";
   const toneClass = active
     ? "btn border-accent bg-accent-soft text-accent hover:bg-raised"
-    : "btn-primary";
+    : "btn";
 
   return (
     <button
@@ -81,7 +81,7 @@ export function LiveStatusLine({ phase }: { phase: LivePhase }) {
     const ageSecs = Math.max(0, Math.floor((nowMs - phase.lastCheckedAt) / 1_000));
     const remainSecs = Math.max(0, Math.ceil((phase.nextCheckAt - nowMs) / 1_000));
     return (
-      <span data-live-status="waiting" role="status" className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-text-2">
+      <span data-live-status="waiting" role="status" className="inline-flex min-w-0 items-center gap-2 truncate text-xs text-text-2">
         <span aria-hidden="true" className="h-1.5 w-1.5 flex-none rounded-full bg-accent" />
         <span className="truncate">
           자동 갱신 · {CADENCE_LABEL[phase.cadence]} · {ageSecs}초 전 · 다음 약 {remainSecs}초
