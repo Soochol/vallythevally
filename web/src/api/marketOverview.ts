@@ -13,13 +13,19 @@ import type { MarketOverviewThemesCard } from "./generated/MarketOverviewThemesC
 import type { MarketOverviewTurnoverCard } from "./generated/MarketOverviewTurnoverCard";
 import type { MarketOverviewViCard } from "./generated/MarketOverviewViCard";
 import type { Ranking } from "./generated/Ranking";
+import { serverMarketClosedNow } from "../features/status/marketClosed";
+import { pollIntervalMs } from "../lib/marketSession";
+import { serverNow, useServerClock } from "../stores/serverClock";
 import { getJson } from "./http";
 import { fetchRanking } from "./rankings";
 import { withReadableFailedParts } from "./readableErrorBodies";
 
 export const MARKET_REFRESH_MS = 60_000;
 
-const refreshingBase = { staleTime: MARKET_REFRESH_MS, refetchInterval: MARKET_REFRESH_MS, retry: false } as const;
+export const refetchWhileMarketOpen = (refreshMs: number) => (): number =>
+  pollIntervalMs(refreshMs, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000), serverMarketClosedNow());
+
+const refreshingBase = { staleTime: MARKET_REFRESH_MS, refetchInterval: refetchWhileMarketOpen(MARKET_REFRESH_MS), retry: false } as const;
 const refreshing = { ...refreshingBase, placeholderData: keepPreviousData } as const;
 
 const path = (route: string, market: Market, period?: MarketOverviewPeriod) =>

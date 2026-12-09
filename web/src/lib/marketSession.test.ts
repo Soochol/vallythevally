@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeMarketDay, isWeekendKst, marketSession, SESSION_LABEL, sessionLabelOf } from "./marketSession";
+import { describeMarketDay, isPollWindowKst, isWeekendKst, marketSession, pollIntervalMs, POLL_GRACE_SECONDS, SESSION_LABEL, sessionLabelOf } from "./marketSession";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -56,5 +56,42 @@ describe("SESSION_LABEL", () => {
     expect(SESSION_LABEL.openingAuction).toBe("장전 동시호가");
     expect(SESSION_LABEL.closingAuction).toBe("장후 동시호가");
     expect(Object.values(SESSION_LABEL)).not.toContain("장 마감 동시호가");
+  });
+});
+
+describe("pollIntervalMs", () => {
+  const REFRESH = 60_000;
+  const HOUR_MS = 3_600_000;
+
+  it("마감 후 여유는 20시부터 1시간이고, 21:00:00부터 장외다", () => {
+    expect(POLL_GRACE_SECONDS).toBe(3600);
+    expect(isPollWindowKst(kst("2026-11-27T07:59:59"))).toBe(false);
+    expect(isPollWindowKst(kst("2026-11-27T08:00:00"))).toBe(true);
+    expect(isPollWindowKst(kst("2026-11-27T19:59:59"))).toBe(true);
+    expect(isPollWindowKst(kst("2026-11-27T20:00:00"))).toBe(true);
+    expect(isPollWindowKst(kst("2026-11-27T20:59:59"))).toBe(true);
+    expect(isPollWindowKst(kst("2026-11-27T21:00:00"))).toBe(false);
+  });
+
+  it("창 안에서는 원래 주기를 그대로 준다", () => {
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T10:00:00"), false)).toBe(REFRESH);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T20:30:00"), undefined)).toBe(REFRESH);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T20:59:59"), false)).toBe(REFRESH);
+  });
+
+  it("장외에는 다음 08:00까지의 시간을 준다", () => {
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T21:00:00"), false)).toBe(11 * HOUR_MS);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T23:59:59"), false)).toBe(8 * HOUR_MS + 1_000);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-28T00:00:00"), false)).toBe(8 * HOUR_MS);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T07:59:59"), false)).toBe(1_000);
+  });
+
+  it("서버가 오늘 휴장이라고 하면 낮에도 다음 08:00까지 쉰다", () => {
+    expect(pollIntervalMs(REFRESH, kst("2026-11-27T10:00:00"), true)).toBe(22 * HOUR_MS);
+  });
+
+  it("서버가 알려 주지 않으면 주말 낮에도 원래 주기를 유지한다", () => {
+    expect(pollIntervalMs(REFRESH, kst("2026-11-28T10:00:00"), undefined)).toBe(REFRESH);
+    expect(pollIntervalMs(REFRESH, kst("2026-11-28T10:00:00"), false)).toBe(REFRESH);
   });
 });
