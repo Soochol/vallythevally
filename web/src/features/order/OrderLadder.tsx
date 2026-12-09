@@ -469,7 +469,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   };
   const slots = { left: cell("left"), right: cell("right") };
 
-  const all = [...groups.values()].filter((group) => !group.pending);
+  const all = [...groups.values()].filter((group) => !group.pending || group.pending === "sending");
   const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
   const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
   const items = (state: MenuState): OrderListItem[] => {

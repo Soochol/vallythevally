@@ -679,3 +679,73 @@ describe("모두 취소 묶음", () => {
     expect((await orders.commands(KIWOOM_REF)).commands.map((command) => command.state).sort()).toEqual(["accepted", "unknown"]);
   });
 });
+
+describe("보내는 중 거두기", () => {
+  const PLACE = { account: KIWOOM_REF, commandId: "cmd-withdraw-0000001", code: "005930", side: "buy" as const, quantity: 1, price: 70_000, venue: "krx" as const, confirmHighValue: false };
+
+  function desk(answer: () => Promise<GatewayOutcome>, withdraws = true) {
+    const sent: string[] = [];
+    const withdrawn: string[] = [];
+    const commands = memoryCommands();
+    const orders = new GatewayOrders({
+      gateway: {
+        call: (call) => {
+          if (call.type === "order") sent.push(call.order.idempotencyKey);
+          return answer();
+        },
+        ...(withdraws ? { withdraw: (key: string) => void withdrawn.push(key) } : {}),
+      },
+      commands,
+      signer,
+      now: () => 1_764_460_800_000,
+      nameOf: async (code) => code,
+    });
+    return { orders, sent, withdrawn, commands };
+  }
+
+  const handOver = (withdrawn: boolean) => {
+    const seen: (() => void)[] = [];
+    return { seen, withdrawn: () => withdrawn, handedOver: (withdraw: () => void) => void seen.push(withdraw) };
+  };
+
+  test("넘기기 전에 거두면 워커를 부르지 않고 보내지 않음으로 끝내며 기록을 남기지 않는다", async () => {
+    const h = desk(async () => ok({ type: "order_accepted", orderNo: "0000001", duplicate: false }));
+    const command = await h.orders.place(PLACE, handOver(true));
+    expect(command).toMatchObject({ state: "rejected", reason: "not_sent", orderNo: null });
+    expect(h.sent).toEqual([]);
+    expect(h.commands.load(KIWOOM_REF)).toEqual([]);
+  });
+
+  test("넘긴 뒤의 거두기는 같은 멱등 키로 전달되고, 거두기가 없는 호출기에서는 아무 일도 없다", async () => {
+    for (const withdraws of [true, false]) {
+      const h = desk(async () => ok({ type: "order_accepted", orderNo: "0000001", duplicate: false }), withdraws);
+      const watch = handOver(false);
+      await h.orders.place(PLACE, watch);
+      expect(h.sent).toEqual([PLACE.commandId]);
+      watch.seen[0]!();
+      expect(h.withdrawn).toEqual(withdraws ? [PLACE.commandId] : []);
+    }
+  });
+
+  test("답을 못 받아 다시 보내는 주문은 이미 나갔을 수 있어 보내지 않음으로 끝내지 않는다", async () => {
+    let lose = true;
+    const h = desk(async () => {
+      if (!lose) return ok({ type: "order_accepted", orderNo: "0000002", duplicate: false });
+      lose = false;
+      throw new GatewayUnanswered(true);
+    });
+    await expect(h.orders.place(PLACE, handOver(false))).rejects.toThrow(ApiRequestError);
+    const again = handOver(true);
+    await expect(h.orders.place(PLACE, again)).resolves.toMatchObject({ state: "accepted" });
+    expect(h.sent).toEqual([PLACE.commandId, PLACE.commandId]);
+    expect(again.seen).toHaveLength(1);
+  });
+
+  test("접수된 주문의 이어서 취소는 조회 없이 묶음 ID와 주문번호로 만든 ID로 보낸다", async () => {
+    const h = desk(async () => ok({ type: "order_accepted", orderNo: "0000003", duplicate: false }));
+    const result = await h.orders.cancelAccepted({ account: KIWOOM_REF, batchId: "batch-follow", code: "005930", orderNo: "0000001", quantity: 1 });
+    expect(h.sent).toEqual([await batchCommandId("batch-follow", "0000001")]);
+    expect(result.commands).toMatchObject([{ kind: "cancel", state: "accepted", targetOrderNo: "0000001" }]);
+    expect(result.alreadyDone).toEqual([]);
+  });
+});

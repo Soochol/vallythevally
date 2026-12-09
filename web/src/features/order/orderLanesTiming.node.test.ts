@@ -163,3 +163,38 @@ test("걸린 주문 10건 모두 취소는 쓰기 창 두 개로 끝난다", asy
   expect(measured.cancels).toHaveLength(10);
   expect(measured.doneMs).toBeLessThanOrEqual(1_800);
 });
+
+async function cancelAllWhilePlacing(count: number, pressAfterMs: number) {
+  const { run, sent } = await rig();
+  await deps.advance(6_000);
+  const view = mount([]);
+  sent.length = 0;
+  const placedAt = Date.now();
+  act(() => {
+    for (let index = 0; index < count; index += 1) view.writes().place({ side: "buy", price: PRICE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+  });
+  await advance(pressAfterMs);
+  const pressedAt = Date.now();
+  let accepted = false;
+  await until(() => {
+    if (!accepted) act(() => void (accepted = view.cancelAll() === "ready"));
+    return accepted;
+  });
+  const refusedForMs = Date.now() - pressedAt;
+  const writesAt = (api: string) => sent.filter((call) => call.api === api).map((call) => call.at - placedAt);
+  await until(() => view.writes().queued === 0 && writesAt("kt10003").length > 0 && run.kiwoom.orders.every((order) => order.quantity === 0));
+  const doneMs = Date.now() - pressedAt;
+  const status = view.writes().status?.text;
+  const measured = { doneMs, refusedForMs, places: writesAt("kt10000"), cancels: writesAt("kt10003"), status };
+  view.done();
+  return measured;
+}
+
+test("신규 10건을 보내고 1초 뒤의 모두 취소는 거절 없이 남는 주문을 없앤다", async () => {
+  const measured = await cancelAllWhilePlacing(10, 1_000);
+  console.info("[measure] place 10 then cancel-all", JSON.stringify(measured));
+  expect(measured.refusedForMs).toBe(0);
+  expect(measured.places).toHaveLength(10);
+  expect(measured.cancels).toHaveLength(10);
+});
+

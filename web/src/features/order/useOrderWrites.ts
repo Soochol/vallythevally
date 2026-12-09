@@ -9,10 +9,11 @@ import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
 import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll, unansweredIdOf } from "./amendBatch";
 import type { CancelBatchResult } from "../../gateway/orders";
-import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
+import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
-import { batchesCancels, cancelOrder, cancelOrdersAtPrice, cancelOrdersAtPrices, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { batchesCancels, cancelAccepted, cancelOrder, cancelOrdersAtPrice, cancelOrdersAtPrices, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { cancelHolds, createOrderLanes } from "./orderLanes";
+import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, type SweepOutcome } from "./orderLanesSweep";
 import { refreshOrderQueries } from "./orderRefresh";
 import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
@@ -65,6 +66,7 @@ interface Plan<T> {
   settled(result: T): readonly PendingDraft[];
   unansweredIn?(result: T): string | null;
   onResult?(result: T): void;
+  failed?(error: unknown): OrderStatus | null;
 }
 
 interface StatusEntry {
@@ -79,6 +81,22 @@ const acceptedOrderNo = (command: OrderCommand): string | null => command.state 
 
 const commandStalesOrders = (command: OrderCommand): boolean =>
   command.state === "rejected" && (command.reason === "account_changed" || command.reason === "orders_off");
+
+const neverLeft = (command: OrderCommand): boolean => command.state === "rejected" && (command.reason === "not_sent" || command.reason === "not_connected");
+
+function placeOutcomes(command: OrderCommand): readonly SweepOutcome[] {
+  if (neverLeft(command)) return [{ kind: "unsent" }];
+  return command.state === "unknown" || (command.state === "accepted" && command.orderNo === null) ? [{ kind: "unknownPlace" }] : [];
+}
+
+function cancelOutcomes(result: OrderCommands, alreadyDone: readonly string[], finished: "gone" | "filled"): readonly SweepOutcome[] {
+  return result.commands.map((command): SweepOutcome => {
+    const orderNo = command.targetOrderNo ?? command.commandId;
+    if (command.state === "accepted") return { kind: "cancelled", orderNo };
+    if (command.state === "unknown") return { kind: "unknownCancel" };
+    return alreadyDone.includes(orderNo) ? { kind: finished, orderNo } : { kind: "refused", status: statusOfCommand(command) };
+  });
+}
 
 export interface PlaceRequest {
   readonly side: OrderSide;
@@ -181,19 +199,19 @@ export function useOrderWrites(
   }, []);
 
   const locked = webOrderLocked(broker);
-  const enqueue: <T>(plan: Plan<T>) => void = useCallback(<T,>(plan: Plan<T>) => {
+  const enqueue: <T>(plan: Plan<T>) => string | null = useCallback(<T,>(plan: Plan<T>) => {
     if (locked) {
       setStatusEntry({ status: { tone: "error", text: ORDER_LOCK_TEXT }, symbolCode: null, symbolName: null });
-      return;
+      return null;
     }
     if (guardRef.current?.blocked) {
       setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
-      return;
+      return null;
     }
     const callWriteScope = writeScopeRef.current;
     const ledgerKey = actionInAccount(plan.action, accountRef);
     const coalesced = plan.coalesce ? orderLedger.issue(ledgerKey) : null;
-    if (coalesced && !coalesced.send) return;
+    if (coalesced && !coalesced.send) return null;
     const commandId = coalesced?.id ?? orderLedger.issueEach(windowId, ledgerKey);
     setStatusEntry((prev) => (prev?.status.action ? null : prev));
     const marks = [plan.mark, ...(plan.alsoMarks ?? [])];
@@ -240,12 +258,13 @@ export function useOrderWrites(
         invalidateOrdersOnStaleError(queryClient, error);
         const unanswered = isUnanswered(error);
         if (unanswered) settlement = "unanswered";
+        const own = plan.failed?.(error) ?? null;
         if (unanswered || writeScopeRef.current === callWriteScope) {
           const retry = () => {
             setStatusEntry(null);
             enqueue(plan);
           };
-          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered, unanswered ? commandId : undefined);
+          setForPlan(plan, own ?? statusOfFailure(error, retry, accountText), unanswered, unanswered ? commandId : undefined);
         }
       } finally {
         release();
@@ -258,11 +277,49 @@ export function useOrderWrites(
         if (pendingCountRef.current === 0) flushInvalidation();
       }
     });
+    return commandId;
   }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation, locked, lanes]);
+
+  const say = useCallback((next: OrderStatus) => {
+    setStatusEntry({ status: next, symbolCode: null, symbolName: null });
+  }, []);
+
+  const holdKeyOf = useCallback((orderNo: string) => actionInAccount(cancelAction(orderNo), accountRef), [accountRef]);
+
+  const cancelFollowUp = useCallback((sweep: CancelSweep, orderNo: string, quantity: number) => {
+    if (cancelHolds.held(holdKeyOf(orderNo))) {
+      sweep.settle(1, []);
+      return;
+    }
+    const action = cancelAction(orderNo);
+    enqueue<CancelBatchResult>({
+      action,
+      symbolCode: code,
+      symbolName,
+      coalesce: true,
+      lanes: [orderNo],
+      holds: [holdKeyOf(orderNo)],
+      mark: { kind: "canceling", key: action, code, orderNo },
+      starting: sweep.status(),
+      call: () => cancelAccepted({ ...accountField(accountRef), batchId: sweep.batchId, code, orderNo, quantity }),
+      describe: () => sweep.status(),
+      settled: (result) => (result.commands.some((command) => command.state === "accepted") ? [{ kind: "gone", code, orderNo }] : []),
+      onResult: (result) => {
+        sweep.settle(1, cancelOutcomes(result, result.alreadyDone, "filled"));
+        if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
+      failed: () => {
+        sweep.settle(1, []);
+        return null;
+      },
+    });
+  }, [code, symbolName, enqueue, accountRef, holdKeyOf, queryClient]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
     const action = placeAction(code, r.side, r.price, r.quantity, venue);
+    let flight: PlaceFlight | null = null;
+    const sweepOf = (): CancelSweep | null => flight?.sweep ?? null;
     enqueue<OrderCommand>({
       action,
       symbolCode: code,
@@ -270,19 +327,42 @@ export function useOrderWrites(
       coalesce: false,
       mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn },
       starting: statusOfSending(r.side, r.quantity, r.price),
-      call: (commandId) => placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue }),
-      describe: (command) => withMargin(statusOfCommand(command), r.margin ?? 0),
+      call: async (commandId) => {
+        const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: r.price });
+        flight = mine;
+        try {
+          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue }, mine);
+        } finally {
+          mine.land();
+        }
+      },
+      describe: (command) => {
+        const sweep = sweepOf();
+        return sweep !== null && (command.state !== "rejected" || neverLeft(command)) ? sweep.status() : withMargin(statusOfCommand(command), r.margin ?? 0);
+      },
       settled: (command) => {
         const orderNo = acceptedOrderNo(command);
         return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity) }];
       },
       onResult: (command) => {
+        const sweep = sweepOf();
         if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted");
-        if (command.state === "rejected") signalOrderRejected();
+        if (command.state === "rejected" && !(sweep !== null && neverLeft(command))) signalOrderRejected();
         if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+        if (sweep === null) return;
+        const orderNo = acceptedOrderNo(command);
+        if (orderNo === null) sweep.settle(1, placeOutcomes(command));
+        else cancelFollowUp(sweep, orderNo, r.quantity);
+      },
+      failed: (error) => {
+        const sweep = sweepOf();
+        if (sweep === null) return null;
+        const unknown = isUnanswered(error);
+        sweep.settle(1, unknown ? [{ kind: "unknownPlace" }] : []);
+        return unknown ? sweep.status() : null;
       },
     });
-  }, [code, symbolName, venue, enqueue, accountRef, broker, queryClient]);
+  }, [code, symbolName, venue, enqueue, accountRef, broker, queryClient, cancelFollowUp]);
 
   const modifyAll = useCallback((targets: readonly TradingOpenOrder[], price: number) => {
     for (const order of targets) {
@@ -370,12 +450,11 @@ export function useOrderWrites(
     });
   }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
-  const holdKeyOf = useCallback((orderNo: string) => actionInAccount(cancelAction(orderNo), accountRef), [accountRef]);
-
-  const cancelAtPrice = useCallback(({ side, price, orders }: PriceGroup) => {
+  const cancelAtPrice = useCallback(({ side, price, orders }: PriceGroup, sweep: CancelSweep | null) => {
     const action = cancelBatchAction(code, side, price);
     const orderNos = orders.map((order) => order.orderNo);
     if (orderNos.every((orderNo) => cancelHolds.held(holdKeyOf(orderNo)))) return;
+    sweep?.expect(orderNos.length);
     enqueue<OrderCommands>({
       action,
       symbolCode: code,
@@ -384,26 +463,32 @@ export function useOrderWrites(
       lanes: orderNos,
       holds: orderNos.map(holdKeyOf),
       mark: { kind: "canceling-price", key: action, code, side, price },
-      starting: statusOfCanceling({ side, price }),
+      starting: sweep?.status() ?? statusOfCanceling({ side, price }),
       call: (batchId) => cancelOrdersAtPrice({ ...accountField(accountRef), batchId, code, side, price }),
-      describe: (result) => statusOfBatch(result),
+      describe: (result) => sweep?.status() ?? statusOfBatch(result),
       settled: (result) => result.commands.flatMap((command) => command.state === "accepted" && command.targetOrderNo !== null ? [{ kind: "gone", code, orderNo: command.targetOrderNo } satisfies PendingDraft] : []),
       onResult: (result) => {
+        sweep?.settle(orderNos.length, cancelOutcomes(result, [], "gone"));
         if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
+      failed: () => {
+        sweep?.settle(orderNos.length, []);
+        return null;
       },
     });
   }, [code, symbolName, enqueue, accountRef, holdKeyOf, queryClient]);
 
-  const cancelAsBatch = useCallback((targets: readonly PriceGroup[]) => {
+  const cancelAsBatch = useCallback((targets: readonly PriceGroup[], sweep: CancelSweep | null) => {
     const mine = targets.flatMap((group) => group.orders.map((order) => order.orderNo)).filter((orderNo) => !cancelHolds.held(holdKeyOf(orderNo)));
-    if (mine.length === 0) return;
+    if (mine.length === 0) return null;
+    sweep?.expect(mine.length);
     const prices = targets.filter((group) => group.orders.some((order) => mine.includes(order.orderNo))).map(({ side, price }) => ({ side, price }));
     const action = cancelPricesAction(code, prices);
     const priceMark = ({ side, price }: { readonly side: OrderSide; readonly price: number }) =>
       ({ kind: "canceling-price", key: cancelBatchAction(code, side, price), code, side, price }) as const;
     const orderMarkKey = (orderNo: string) => `${action}|order|${orderNo}`;
     const [first, ...rest] = prices;
-    enqueue<CancelBatchResult>({
+    return enqueue<CancelBatchResult>({
       action,
       symbolCode: code,
       symbolName,
@@ -412,7 +497,7 @@ export function useOrderWrites(
       holds: mine.map(holdKeyOf),
       mark: priceMark(first!),
       alsoMarks: rest.map(priceMark),
-      starting: statusOfCanceling(rest.length === 0 ? first : undefined),
+      starting: sweep?.status() ?? statusOfCanceling(rest.length === 0 ? first : undefined),
       call: async (batchId, report) => {
         const joined: (() => void)[] = [];
         const marked: string[] = [];
@@ -432,7 +517,7 @@ export function useOrderWrites(
                 const orderNo = command.targetOrderNo;
                 pendingWrites.resolve(orderMarkKey(orderNo), command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : []);
               }
-              if (total > 1 && done < total) report(statusOfCancelProgress(done, total));
+              if (sweep === null && total > 1 && done < total) report(statusOfCancelProgress(done, total));
             },
           });
         } finally {
@@ -440,18 +525,34 @@ export function useOrderWrites(
           for (const key of marked) pendingWrites.resolve(key, []);
         }
       },
-      describe: (result) => statusOfBatch(result, result.alreadyDone),
+      describe: (result) => sweep?.status() ?? statusOfBatch(result, result.alreadyDone),
       settled: () => [],
       onResult: (result) => {
+        sweep?.settle(mine.length, cancelOutcomes(result, result.alreadyDone, "gone"));
         if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
+      failed: () => {
+        sweep?.settle(mine.length, []);
+        return null;
       },
     });
   }, [code, symbolName, enqueue, accountRef, holdKeyOf, windowId, writeScope, queryClient]);
 
   const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
-    if (batchesCancels()) cancelAsBatch(targets);
-    else for (const group of targets) cancelAtPrice(group);
-  }, [cancelAsBatch, cancelAtPrice]);
+    const flying = guardRef.current?.blocked ? [] : placeFlights.unswept(accountRef, code, targets);
+    const sweep = flying.length === 0 ? null : createCancelSweep();
+    sweep?.expect(flying.length);
+    let batchId: string | null = null;
+    if (batchesCancels()) batchId = cancelAsBatch(targets, sweep);
+    else for (const group of targets) cancelAtPrice(group, sweep);
+    if (sweep === null) {
+      if (guardRef.current?.blocked) say(guardRef.current.onBlocked());
+      return;
+    }
+    sweep.batchId = batchId ?? newIdFor("batch|");
+    for (const flight of flying) flight.ask(sweep);
+    setForPlan({ symbolCode: code, symbolName }, sweep.status());
+  }, [accountRef, code, symbolName, cancelAsBatch, cancelAtPrice, setForPlan, say]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;
@@ -472,10 +573,6 @@ export function useOrderWrites(
       void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
     });
   }, [queryClient, accountRef, writeScope]);
-
-  const say = useCallback((next: OrderStatus) => {
-    setStatusEntry({ status: next, symbolCode: null, symbolName: null });
-  }, []);
 
   const dismiss = useCallback(() => setStatusEntry(null), []);
 

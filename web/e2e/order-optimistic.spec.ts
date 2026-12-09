@@ -191,7 +191,7 @@ test("보내는 중 칩은 끌거나 우클릭으로 취소할 수 없다", asyn
   await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "전체 모두 취소" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "전체 모두 취소" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(chip).toHaveAttribute("data-pending", "sending");
   expect(writesTo(api, "cancel-batch")).toHaveLength(0);

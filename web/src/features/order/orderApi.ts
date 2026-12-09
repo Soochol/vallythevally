@@ -16,7 +16,7 @@ import type { OrdersMargin } from "../../api/generated/OrdersMargin";
 import { getJson, putJson, sendJson } from "../../api/http";
 import type { Broker } from "../../api/generated/Broker";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
-import type { CancelBatchResult, CancelBatchWatch, CancelPricesInput } from "../../gateway/orders";
+import { type AcceptedCancelInput, batchCommandId, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type PlaceHandOver } from "../../gateway/orders";
 import { gatewayRuntime } from "../../gateway/start";
 import { capabilitiesOf } from "./orderCapabilities";
 
@@ -31,12 +31,18 @@ const gateway = () => gatewayRuntime()?.orders ?? null;
 
 export const accountCapabilities = (account: string | null, broker: Broker): TradingCapabilities => (account === null ? null : gateway()?.capabilitiesOf(account)) ?? capabilitiesOf(broker);
 
-export const placeOrder = (input: OrderPlaceInput) => gateway()?.place(input) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
+export const placeOrder = (input: OrderPlaceInput, handOver?: PlaceHandOver) => gateway()?.place(input, handOver) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
 export const modifyOrder = (input: OrderModifyInput) => gateway()?.modify(input) ?? write<OrderCommand>(`${COMMANDS}/modify`, input);
 export const cancelOrder = (input: OrderCancelInput) => gateway()?.cancel(input) ?? write<OrderCommand>(`${COMMANDS}/cancel`, input);
 export const cancelOrdersAtPrice = (input: OrderCancelBatchInput) => write<OrderCommands>(`${COMMANDS}/cancel-batch`, input);
 export const batchesCancels = (): boolean => gateway() !== null;
 export const cancelOrdersAtPrices = (input: CancelPricesInput, watch: CancelBatchWatch): Promise<CancelBatchResult> => gateway()!.cancelBatch(input, watch);
+export async function cancelAccepted(input: AcceptedCancelInput): Promise<CancelBatchResult> {
+  const orders = gateway();
+  if (orders !== null) return orders.cancelAccepted(input);
+  const command = await cancelOrder({ ...(input.account === undefined ? {} : { account: input.account }), commandId: await batchCommandId(input.batchId, input.orderNo), orderNo: input.orderNo });
+  return { accountRef: command.accountRef, blocked: false, commands: [command], alreadyDone: command.state === "rejected" && command.reason === "order_not_found" ? [input.orderNo] : [] };
+}
 export const reconcileOrders = (account: string | null) => gateway()?.reconcile(account) ?? write<OrderReconciliation>(`${COMMANDS}/reconcile${accountQuery(account)}`, {});
 
 export const fetchOpenOrders = (account: string | null, signal?: AbortSignal) => gateway()?.openOrders(account) ?? getJson<TradingOpenOrders>(`/api/trading/open-orders${accountQuery(account)}`, signal);
