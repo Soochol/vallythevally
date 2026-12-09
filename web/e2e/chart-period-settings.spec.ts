@@ -183,7 +183,7 @@ test("주기 프로필별 지표와 시간 설정은 새로고침 뒤에도 일�
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 });
 
-async function openThreeLinkedCharts(page: Page, scenario: Scenario) {
+async function openThreeLinkedCharts(page: Page, scenario: Scenario, firstSettings: ChartSettings = SAVED_CHART_BASE_SETTINGS) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const c1: LayoutWindow = {
@@ -193,7 +193,7 @@ async function openThreeLinkedCharts(page: Page, scenario: Scenario) {
     symbol: "005930",
     venue: "combined",
     period: "3m",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
+    chartSettings: { ...firstSettings, compare: ["000660"] },
   };
   const c2: LayoutWindow = {
     id: "cell-1",
@@ -377,7 +377,7 @@ async function switchToLineFromRightPanel(rightPanel: Locator) {
 }
 
 test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설정과 비교 종목을 보존한 채 지표와 패널만 적용하고 되돌리기를 지원한다", async ({ page, scenario }) => {
-  await openThreeLinkedCharts(page, scenario);
+  await openThreeLinkedCharts(page, scenario, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130 });
   const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
 
   await cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" }).locator("[data-indicator-edit]").click();
@@ -473,7 +473,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
 });
 
 test("우측 패널에서 모두 적용한 지표는 새로고침 뒤에도 남고 새로 고른 분봉에도 쓰이며 봉 모양은 바꾸지 않는다", async ({ page, scenario }) => {
-  await openThreeLinkedCharts(page, scenario);
+  await openThreeLinkedCharts(page, scenario, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130 });
   const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
   await switchToLineFromRightPanel(rightPanel);
   await rightPanel.getByRole("button", { name: "분봉에 모두 적용", exact: true }).click();

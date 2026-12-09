@@ -305,7 +305,7 @@ test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하
 });
 
 test.describe("체결 창 띠 반응형", () => {
-  const TRADES_STRIP_ROW_HEIGHT = 32;
+  const TRADES_STRIP_ROW_HEIGHT = 28;
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
   const NARROW_STRIP_WIDTHS = [240, 280, 300, 330, 360, 420];
@@ -348,7 +348,7 @@ test.describe("체결 창 띠 반응형", () => {
     await expect.poll(async () => (await tradesLayout(page)).strips, { message: `${where} ${TALL_WINDOW_HEIGHT}px` }).toBe(TRADES_STRIP_ROW_HEIGHT);
   }
 
-  test("체결 창 상단 헤더는 높이와 무관하게 32px 한 줄이다", async ({ page, scenario }) => {
+  test("체결 창 상단 헤더는 높이와 무관하게 28px 한 줄이다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     await expectStripsAt(page, (height) => frame.evaluate((element, value) => {

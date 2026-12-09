@@ -25,7 +25,7 @@ export function BrokerPickerCard({ brokers, enabled, connected, selected, onSele
             disabled={!ready}
             aria-pressed={selected === broker}
             onClick={() => onSelect(broker)}
-            className="flex flex-col items-start gap-2 rounded-m border border-[var(--line-strong)] bg-raised p-3 text-left enabled:hover:bg-overlay aria-pressed:border-accent aria-pressed:bg-accent-soft disabled:opacity-60"
+            className="flex flex-col items-start gap-2 rounded-m border border-[var(--line-strong)] bg-raised p-3 text-left enabled:hover:bg-overlay aria-pressed:border-accent aria-pressed:bg-accent-soft disabled:text-[var(--text-off)] disabled:[&_*]:text-[var(--text-off)]"
           >
             <span className="flex w-full items-center justify-between gap-2">
               <strong className="text-m font-semibold text-text">{name}</strong>

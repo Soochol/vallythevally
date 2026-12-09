@@ -98,7 +98,7 @@ function FuturesBars({
       <div className="mk-part-head">
         <h4>코스피200 선물 · 최근 {period}거래일</h4>
         {totals.coverageDays < totals.targetDays && (
-          <Badge>원장 {totals.coverageDays}/{totals.targetDays}일</Badge>
+          <Badge>지수선물 원장 {totals.coverageDays}/{totals.targetDays}일</Badge>
         )}
         <span className="mk-fut-sync" data-state={verdict.state} data-testid="futures-sync">{verdict.label}</span>
         <span className="mk-mini-seg mk-fut-unit" role="group" aria-label="선물 단위">
@@ -355,7 +355,7 @@ export function FlowCard({
           <MarketBasisBadge scope={scope} />
           <Badge>{period}일</Badge>
           {query.data?.context.phase === "preMarket" && <Badge>당일 수급 09:00 개시</Badge>}
-          {futuresUnsupported && <Badge>지수선물: 한투 연결 시</Badge>}
+          {futuresUnsupported && <Badge>지수선물 자료 준비 중</Badge>}
         </>
       }
       source={query.data?.context.source}

@@ -135,7 +135,7 @@
 }
 
 .jrn-icon-btn:hover:not(:disabled) { color: var(--text); background: var(--hover); }
-.jrn-icon-btn:disabled { opacity: 0.3; cursor: default; }
+.jrn-icon-btn:disabled, .jrn-icon-btn:disabled * { color: var(--text-off); cursor: default; }
 
 .jrn-txt-btn {
   height: 26px;

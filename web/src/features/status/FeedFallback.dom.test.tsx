@@ -200,6 +200,6 @@ test("한투가 받는 예상체결 순위는 관리종목 빼기가 꺼지고 �
   const managed = within(screen.getByRole("dialog", { name: "순위 조건" })).getByRole("button", { name: "관리종목 빼기" }) as HTMLButtonElement;
   expect(managed.disabled).toBe(true);
   expect(managed.getAttribute("aria-pressed")).toBe("false");
-  expect(managed.getAttribute("title")).toBe("한투로 받을 때는 고를 수 없습니다");
+  expect(managed.getAttribute("title")).toBe("지금 시세에서는 고를 수 없습니다");
   client.clear();
 });

@@ -138,9 +138,9 @@ test("설정 팝오버에서 확장 축을 고르면 장전 구간이 깔리고 
 
   const futuresRow = dialog.locator('[data-series-setting="kospi200Futures"]');
   await expect(futuresRow.locator('input[type="checkbox"]')).toBeDisabled();
-  await expect(futuresRow).toContainText("선물은 한투 공급원이 필요합니다");
+  await expect(futuresRow).toContainText("선물은 다른 증권사 연결이 필요합니다");
   await expect(win.locator('[data-series-chip="kospi200Futures"]')).toBeDisabled();
-  await expect(win.locator('[data-series-chip="kospi200Futures"]')).toHaveAttribute("title", "선물은 한투 공급원이 필요합니다");
+  await expect(win.locator('[data-series-chip="kospi200Futures"]')).toHaveAttribute("title", "선물은 다른 증권사 연결이 필요합니다");
 
   await dialog.getByRole("group", { name: "시간축" }).getByRole("button", { name: "확장" }).click();
   await expect(win.locator("[data-pre-open-band]")).toHaveCount(1);

@@ -581,7 +581,7 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
 
   fireEvent.click(screen.getByRole("button", { name: "신규 3건 삽입" }));
 
-  const rowHeight = 28;
+  const rowHeight = 26;
   expect(scroller.scrollTop).toBe(325 + 3 * rowHeight);
   const keptRow = document.querySelector<HTMLTableRowElement>('tr[data-code="100010"]')!;
   expect(keptRow.hasAttribute("data-active")).toBe(true);

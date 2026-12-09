@@ -5,12 +5,9 @@ import type { OverviewFeature } from "../../api/generated/OverviewFeature";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingChoicesView } from "../../api/generated/RankingChoicesView";
 import { useMarketSource } from "../../stores/kiwoomLink";
-import { BROKERS } from "../system-settings/brokers";
 
-export const FEED_CHOICE_TOOLTIP = "한투로 받을 때는 고를 수 없습니다";
-export const FEED_UNAVAILABLE_TEXT = "한투로는 받을 수 없습니다. 키움 키를 더하면 보입니다";
-
-export const brokerShortName = (broker: Broker): string => BROKERS[broker].shortName;
+export const FEED_CHOICE_TOOLTIP = "지금 시세에서는 고를 수 없습니다";
+export const FEED_UNAVAILABLE_TEXT = "지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다";
 
 export const feedBrokerOf = (source: MarketSourceStatus | null): Broker | null => source?.feedBroker?.broker ?? null;
 
@@ -117,6 +114,6 @@ export function adaptRanking(source: MarketSourceStatus | null, ranking: Ranking
 
 export const useOverviewOn = (feature: OverviewFeature): boolean => overviewFeatureOn(useMarketSource(), feature);
 
-export const SCREENER_REFRESH_TOOLTIP = "키움 키가 있어야 갱신합니다";
+export const SCREENER_REFRESH_TOOLTIP = "다른 증권사 키가 있어야 갱신합니다";
 
 export const useScreenerRefreshNeedsKiwoom = (): boolean => feedBrokerOf(useMarketSource()) === "kis";
