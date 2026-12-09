@@ -6,14 +6,14 @@
 
 | spec:줄 | 날짜 | 증상 | 원인 | 고친 PR |
 |---|---|---|---|---|
-| `admission-recovery.spec.ts:60` | 2026-12-09 | `data-bar-count`가 15초 안에 0에서 안 바뀜 | 앱 부팅(청크 로드와 순차 API) 전체를 15초 단언 하나가 기다림 | PR_NUMBER |
-| `axis-additions.spec.ts:84,93,109,132,140,155` | 2026-12-09 | 첫 화면 `aria-busy="true"` 15초 초과 | 위와 같은 부팅 대기 | PR_NUMBER |
-| `axis-additions.spec.ts:253` | 2026-12-09 | 시험 90초 초과 | 한 시험이 축 전환 3회와 화면 이동 6회를 돌았음 | PR_NUMBER |
-| `axis-additions.spec.ts:291,314` | 2026-12-09 | `toPass` 3초 초과 | 눈금 다시 그리기에 3초 제한 | PR_NUMBER |
-| `backtest-page.spec.ts:241,256` | 2026-12-09 | KPI·서식 맞추기 단추를 15초 안에 못 찾음 | 부팅 대기 | PR_NUMBER |
-| `chart-period-settings.spec.ts:58,149,278,300,509,778` | 2026-12-09 | 시험 90초 초과 | 한 시험에 여러 동작과 새로고침이 몰림 | PR_NUMBER |
-| `chart-period-settings.spec.ts:876` | 2026-12-09 | 첫 화면 `aria-busy="true"` 15초 초과 | 부팅 대기 | PR_NUMBER |
-| `chart-pro-indicators-suite.spec.ts:151` | 2026-12-09 | 차트 칸을 15초 안에 못 찾음 | 부팅 대기 | PR_NUMBER |
-| `chart-readability.spec.ts:157` | 2026-12-09 | 거래소 선택 클릭 10초 초과 | spec의 `actionTimeout: 10_000` | PR_NUMBER |
-| `chart-readability.spec.ts:221` | 2026-12-09 | 차트 칸을 15초 안에 못 찾음 | 부팅 대기 | PR_NUMBER |
-| `direct-wizard.spec.ts:94` | 2026-12-09 | "저장됨 · v1" 15초 초과(내내 "미사용") | 부하가 아니라 유실 클릭. 보안 칸 iframe이 다시 보인 직후의 클릭이 폼에 닿지 않음. 부하 없이 30회 중 2회 재현 | PR_NUMBER |
+| `admission-recovery.spec.ts:60` | 2026-12-09 | `data-bar-count`가 15초 안에 0에서 안 바뀜 | 앱 부팅(청크 로드와 순차 API) 전체를 15초 단언 하나가 기다림 | #1636 |
+| `axis-additions.spec.ts:84,93,109,132,140,155` | 2026-12-09 | 첫 화면 `aria-busy="true"` 15초 초과 | 위와 같은 부팅 대기 | #1636 |
+| `axis-additions.spec.ts:253` | 2026-12-09 | 시험 90초 초과 | 한 시험이 축 전환 3회와 화면 이동 6회를 돌았음 | #1636 |
+| `axis-additions.spec.ts:291,314` | 2026-12-09 | `toPass` 3초 초과 | 눈금 다시 그리기에 3초 제한 | #1636 |
+| `backtest-page.spec.ts:241,256` | 2026-12-09 | KPI·서식 맞추기 단추를 15초 안에 못 찾음 | 부팅 대기 | #1636 |
+| `chart-period-settings.spec.ts:58,149,278,300,509,778` | 2026-12-09 | 시험 90초 초과 | 한 시험에 여러 동작과 새로고침이 몰림 | #1636 |
+| `chart-period-settings.spec.ts:876` | 2026-12-09 | 첫 화면 `aria-busy="true"` 15초 초과 | 부팅 대기 | #1636 |
+| `chart-pro-indicators-suite.spec.ts:151` | 2026-12-09 | 차트 칸을 15초 안에 못 찾음 | 부팅 대기 | #1636 |
+| `chart-readability.spec.ts:157` | 2026-12-09 | 거래소 선택 클릭 10초 초과 | spec의 `actionTimeout: 10_000` | #1636 |
+| `chart-readability.spec.ts:221` | 2026-12-09 | 차트 칸을 15초 안에 못 찾음 | 부팅 대기 | #1636 |
+| `direct-wizard.spec.ts:94` | 2026-12-09 | "저장됨 · v1" 15초 초과(내내 "미사용") | 부하가 아니라 유실 클릭. 보안 칸 iframe이 다시 보인 직후의 클릭이 폼에 닿지 않음. 부하 없이 30회 중 2회 재현 | #1636 |
