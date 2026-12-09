@@ -125,6 +125,7 @@ export const infoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCo
 type TradeBoxProps = Pick<LadderTrades, "trades" | "strength" | "hold" | "release"> & {
   readonly previousClose: number | null;
   readonly thresholdWon: number | null;
+  readonly initialRows?: number;
 };
 
 const BoxTrade = memo(function BoxTrade({
@@ -149,9 +150,10 @@ const INITIAL_BOX_TRADES = 60;
 const BOX_TRADE_STEP = 60;
 const BOX_EXPAND_THRESHOLD_PX = 120;
 
-const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previousClose, thresholdWon }: TradeBoxProps) {
+export const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previousClose, thresholdWon, initialRows = INITIAL_BOX_TRADES }: TradeBoxProps) {
   const [held, setHeld] = useState(false);
-  const [limit, setLimit] = useState(INITIAL_BOX_TRADES);
+  const [extraRows, setExtraRows] = useState(0);
+  const limit = initialRows + extraRows;
   const heldRef = useRef(false);
   const releaseRef = useRef(release);
   releaseRef.current = release;
@@ -163,11 +165,11 @@ const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previ
     if ((action === "hold") !== heldRef.current) {
       heldRef.current = action === "hold";
       setHeld(heldRef.current);
-      if (!heldRef.current) setLimit(INITIAL_BOX_TRADES);
+      if (!heldRef.current) setExtraRows(0);
       (action === "hold" ? hold : release)();
     }
     if (heldRef.current && element.scrollTop + element.clientHeight >= element.scrollHeight - BOX_EXPAND_THRESHOLD_PX) {
-      setLimit((current) => (current >= trades.length ? current : Math.min(trades.length, current + BOX_TRADE_STEP)));
+      setExtraRows((current) => (initialRows + current >= trades.length ? current : current + BOX_TRADE_STEP));
     }
   };
   const visibleTrades = trades.length > limit ? trades.slice(0, limit) : trades;
@@ -181,8 +183,8 @@ const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previ
   );
 });
 
-export const tradeSlot = (ladderTrades: LadderTrades, previousClose: number | null, thresholdWon: number | null) => (): ReactNode => (
-  <TradeBox trades={ladderTrades.trades} strength={ladderTrades.strength} hold={ladderTrades.hold} release={ladderTrades.release} previousClose={previousClose} thresholdWon={thresholdWon} />
+export const tradeSlot = (ladderTrades: LadderTrades, previousClose: number | null, thresholdWon: number | null, initialRows?: number) => (): ReactNode => (
+  <TradeBox trades={ladderTrades.trades} strength={ladderTrades.strength} hold={ladderTrades.hold} release={ladderTrades.release} previousClose={previousClose} thresholdWon={thresholdWon} initialRows={initialRows} />
 );
 
 const ReplayTradeBox = memo(function ReplayTradeBox({

@@ -62,7 +62,7 @@ type Props = {
   readonly panelControl?: ExpectedHeaderPanelControl;
 } & (
   | ({ readonly variant: "order" } & OrderExplorerControl)
-  | { readonly variant: "book" }
+  | { readonly variant: "book" | "grid" }
 );
 
 function ExplorerTrailButton({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: OrderExplorerControl) {
@@ -310,7 +310,7 @@ export function ExpectedHeaderBar(props: Props) {
     ? panelControl.onToggle
     : () => setStandaloneOpenKey((prev) => (prev === activeKey ? null : activeKey));
 
-  const headClass = variant === "order" ? "od-colhead od-xhead" : "mw-lhead od-xhead";
+  const headClass = variant === "order" ? "od-colhead od-xhead" : variant === "grid" ? "od-xhead od-xhead-grid" : "mw-lhead od-xhead";
   const explorerTrail = props.variant === "order" ? (
     <ExplorerTrailButton
       explorerOn={props.explorerOn}
@@ -395,7 +395,7 @@ export function ExpectedHeaderBar(props: Props) {
               <small className="od-xbar-qty">{formatVolume(latest.qty)}주</small>
             </span>
           )}
-          {!docked && (
+          {!docked && variant !== "grid" && (
             <ExpectedInlineSpark
               series={session.expectedSeries}
               direction={sparkDirection}

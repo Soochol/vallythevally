@@ -9,12 +9,17 @@ import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
 import { recordFeedGap } from "../../feed/lossGate";
-import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
+import { capRetainedRows, emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
 
-export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number, minWon = 0): string =>
-  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}${pages === undefined ? "" : `&pages=${pages}`}${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
+export interface TapeLimits {
+  readonly historyRows?: number;
+  readonly retainRows?: number;
+}
+
+export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number, minWon = 0, historyRows = MAX_TAPE_ROWS): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${historyRows}${pages === undefined ? "" : `&pages=${pages}`}${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
 
 interface Held {
   readonly code: SymbolCode;
@@ -30,7 +35,10 @@ export function useTradeTape(
   historyPages?: number,
   enabled = true,
   minWon = 0,
+  limits?: TapeLimits,
 ) {
+  const historyRows = limits?.historyRows;
+  const retainRows = limits?.retainRows;
   const [held, fold] = useFrameFold<Held>(() => ({ code, venue, tape: emptyTape, shownUntilHistory: null }));
   const state = useMemo(() => {
     if (held.code !== code || held.venue !== venue) return emptyTape;
@@ -40,11 +48,12 @@ export function useTradeTape(
     (action: TapeAction) =>
       fold((previous) => {
         const same = previous.code === code && previous.venue === venue;
-        const tape = tapeReducer(same ? previous.tape : emptyTape, action);
+        const reduced = tapeReducer(same ? previous.tape : emptyTape, action);
+        const tape = retainRows === undefined ? reduced : capRetainedRows(reduced, retainRows);
         const shownUntilHistory = same && action.type !== "history" ? previous.shownUntilHistory : null;
         return { code, venue, tape, shownUntilHistory };
       }),
-    [fold, code, venue],
+    [fold, code, venue, retainRows],
   );
   const resume = useCallback(
     () =>
@@ -138,7 +147,7 @@ export function useTradeTape(
       dispatch({ type: "history", tape, floorWon });
       setHistory("ready");
     };
-    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), controller.signal);
+    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon, historyRows), controller.signal);
     if (historyPages !== undefined) {
       fetchTape(historyPages).then(
         (tape) => {
@@ -178,7 +187,7 @@ export function useTradeTape(
       );
     }
     return () => controller.abort();
-  }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
+  }, [code, venue, historyPages, historyRows, dispatch, showFreshTape, attempt, enabled]);
 
   const connected = socketOpen && linkLive;
   const downSince = useFeedDownSince(connected);
