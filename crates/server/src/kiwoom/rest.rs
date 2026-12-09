@@ -24,7 +24,8 @@ use super::down_record::{DownRecord, DownVerdict};
 use super::error::{self, CONFIRM_DELAY, Category, Failure, Note, Retry, Stop, Surface};
 use super::token_file::FileError;
 use super::upstream::{self, Upstream, UpstreamNotice};
-use crate::market_source::health::{HealthPhase, REST_POLICY, SourceHealthReport, Witness};
+use crate::market_source::health::{GateScope, HealthPhase, QueryDecision, REST_POLICY, ShadowVerdict, SourceHealthReport, Witness};
+use broker_core::health::EvidenceOutcome;
 use super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use super::wire::TokenResponse;
 use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, LinkClosure, UnixSeconds};
@@ -57,6 +58,7 @@ const PATH_GATE_WAITS: &[Duration] = &[
 ];
 const AUTH_GATE_WAIT: Duration = Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64);
 const OUTAGE_JITTER_PERCENT: i32 = 20;
+const SHADOW_LOG_TARGET: &str = "kiwoom_query_shadow";
 const UPSTREAM_TICK: Duration = Duration::from_secs(5);
 const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다. 공인 IP 미등록이거나 반복 발급 잠금입니다. \
      지금 공인 IP를 증권사 포털에 등록하세요. 반복 발급 잠금이면 포털에서 해제됐는지 확인하세요. \
@@ -82,6 +84,11 @@ impl Jitter {
 
     pub fn percent(offset: i32) -> Jitter {
         Jitter(Arc::new(move || offset))
+    }
+
+    fn unit(&self) -> f64 {
+        let offset = (self.0)().clamp(-OUTAGE_JITTER_PERCENT, OUTAGE_JITTER_PERCENT);
+        f64::from(offset + OUTAGE_JITTER_PERCENT) / f64::from(2 * OUTAGE_JITTER_PERCENT)
     }
 
     fn spread(&self, wait: Duration) -> Duration {
@@ -574,6 +581,7 @@ struct Job {
     rate_limited: u8,
     transport_failures: usize,
     confirming: bool,
+    resend_in: Option<Duration>,
     window_blocked_since: Option<Instant>,
     window_oldest_at_send: Option<Instant>,
     total_blocked_since: Option<Instant>,
@@ -827,6 +835,13 @@ pub struct GateReport {
 }
 
 impl Gate {
+    fn closed_by_upstream_fault(&self) -> bool {
+        match self {
+            Gate::Open => false,
+            Gate::Closed { cause, .. } | Gate::Probing { cause, .. } => matches!(cause.category(), Category::UpstreamDown | Category::Transient),
+        }
+    }
+
     fn view(&self) -> Option<GateView> {
         let reason = |cause: &Failure| KiwoomError::Failed(cause.clone()).shown().reason;
         match self {
@@ -1230,6 +1245,7 @@ impl Inner {
                     rate_limited: 0,
                     transport_failures: 0,
                     confirming: false,
+                    resend_in: None,
                     window_blocked_since: None,
                     window_oldest_at_send: None,
                     total_blocked_since: None,
@@ -1729,7 +1745,17 @@ impl Inner {
             }
             let shared_probe = matches!(q.gate, Gate::Probing { probe, .. } if probe == id);
             let witness = if shared_probe { Witness::CANARY } else { upstream::witness_of(api_id) };
-            q.upstream.answered(witness, outcome.as_ref().err(), self.clock.now());
+            let answered_at = self.clock.now();
+            q.upstream.answered(witness, outcome.as_ref().err(), answered_at);
+            let is_query = q.jobs.get(&id).is_some_and(|job| job.once.is_none());
+            let shadow = is_query
+                .then(|| {
+                    let queue = &mut *q;
+                    let jitter = &queue.jitter;
+                    queue.upstream.shadow_observe(api_id, outcome.as_ref().err(), shared_probe, &mut || jitter.unit(), answered_at)
+                })
+                .flatten();
+            let fault_category = outcome.as_ref().err().map(Failure::category);
             if outcome.as_ref().err().is_none_or(Failure::answered_with_envelope) {
                 q.down.answered(api_id);
             }
@@ -1740,7 +1766,7 @@ impl Inner {
                 let oldest_at_send = q.jobs.get(&id).and_then(|job| job.window_oldest_at_send);
                 self.note_rate_limited(&mut q, failure, oldest_at_send);
             }
-            match outcome {
+            let deferred_halt = match outcome {
                 Ok(page) => {
                     if shared_probe {
                         tracing::info!(api_id = api_id.as_str(), "확인 요청이 성공해 관문을 엽니다");
@@ -1765,7 +1791,14 @@ impl Inner {
                 Err(failure) if shared_probe => self.probe_failed(&mut q, id, failure),
                 Err(failure) if path_probe => self.path_probe_failed(&mut q, id, failure),
                 Err(failure) => self.market_failed(&mut q, id, failure),
+            };
+            if let (Some(shadow), Some(category)) = (shadow.filter(|verdict| verdict.evidence.outcome == EvidenceOutcome::Fault), fault_category) {
+                let gate_now = query_decision_now(&q, id, api_id);
+                if gate_now != shadow.decision {
+                    log_query_shadow_difference(api_id, category, gate_now, &shadow);
+                }
             }
+            deferred_halt
         };
         if let Some((waiters, err, pending)) = deferred_halt {
             self.auth.persist_auth_block_async(pending).await;
@@ -1848,6 +1881,7 @@ impl Inner {
 
     fn requeue_after(self: &Arc<Self>, job: &mut Job, id: u64, delay: Duration) {
         job.state = JobState::Backoff;
+        job.resend_in = Some(delay);
         let inner = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
@@ -1962,6 +1996,31 @@ impl Inner {
             Self::finish_or_defer_halt(q, id, err, pending_halt)
         }
     }
+}
+
+fn query_decision_now(q: &Queue, id: u64, api_id: Endpoint) -> QueryDecision {
+    let gate = if q.gate.closed_by_upstream_fault() {
+        GateScope::Shared
+    } else if q.path_gates.get(&api_id).is_some_and(Gate::closed_by_upstream_fault) {
+        GateScope::Path
+    } else {
+        GateScope::Open
+    };
+    let resend_after = q.jobs.get(&id).filter(|job| job.state == JobState::Backoff).and_then(|job| job.resend_in);
+    QueryDecision { gate, resend_after }
+}
+
+fn log_query_shadow_difference(api_id: Endpoint, category: Category, old: QueryDecision, shadow: &ShadowVerdict) {
+    tracing::info!(
+        target: SHADOW_LOG_TARGET,
+        api_id = api_id.as_str(),
+        category = ?category,
+        strength = ?shadow.evidence.strength,
+        old_decision = %old,
+        new_decision = %shadow.decision,
+        new_state = ?shadow.state.state,
+        "조회 관문과 그림자 판정의 결정이 다릅니다"
+    );
 }
 
 fn path_gated(until: KstTime, cause: &Failure) -> KiwoomError {
@@ -2904,6 +2963,94 @@ mod tests {
         assert!(rest.gate_until().is_none() && rest.gates().shared.is_none() && rest.health().phase == HealthPhase::Up);
         call_k(&rest, 1, Priority::Screen).await.unwrap();
         assert_eq!(fake.market_sent().len(), 3);
+    }
+
+    #[derive(Clone, Default)]
+    struct CapturedLogs(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for CapturedLogs {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl CapturedLogs {
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            let writer = self.clone();
+            tracing::subscriber::set_default(tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).with_max_level(tracing::Level::INFO).finish())
+        }
+
+        fn shadow_lines(&self) -> Vec<String> {
+            let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+            text.lines().filter(|line| line.contains(SHADOW_LOG_TARGET)).map(str::to_owned).collect()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lone_bad_gateway_keeps_the_old_gate_behaviour_and_the_shadow_logs_one_line_that_would_not_close_and_resends_once() {
+        let logs = CapturedLogs::default();
+        let _capture = logs.capture();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![bad_gateway(), list_ok()])));
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        tr_call(&rest, ApiId::Ka10004, "a", Priority::Screen).await.unwrap();
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].at.duration_since(sent[0].at), CONFIRM_DELAY);
+        assert!(rest.gate_until().is_none() && rest.gates().shared.is_none() && rest.health().phase == HealthPhase::Up);
+        let lines = logs.shadow_lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("ka10004") && lines[0].contains("strength=Weak"), "{}", lines[0]);
+        assert!(lines[0].contains("old_decision=닫지 않음·재전송 1회(500ms 뒤)"), "{}", lines[0]);
+        assert!(lines[0].contains("new_decision=닫지 않음·재전송 1회(550ms 뒤)"), "{}", lines[0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_maintenance_page_logs_only_the_first_answer_where_the_old_gate_still_asks_again_and_the_shadow_already_closes() {
+        let logs = CapturedLogs::default();
+        let _capture = logs.capture();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), maintenance_page()])));
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        let err = tr_call(&rest, ApiId::Ka10004, "a", Priority::Screen).await.unwrap_err();
+        assert!(matches!(err, KiwoomError::Gated { .. }), "{err:?}");
+        assert_eq!(fake.market_sent().len(), 2, "옛 관문은 한 번 더 보내 확인한 뒤 닫는다");
+        let lines = logs.shadow_lines();
+        assert_eq!(lines.len(), 1, "둘째 응답에서는 옛 결정도 닫음이라 같다: {lines:?}");
+        assert!(lines[0].contains("strength=Strong"), "{}", lines[0]);
+        assert!(lines[0].contains("old_decision=닫지 않음·재전송 1회(500ms 뒤)") && lines[0].contains("new_decision=공유 관문 닫음·재전송 없음"), "{}", lines[0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_second_tr_failing_inside_the_window_logs_nothing_when_both_decisions_close_the_shared_gate() {
+        let logs = CapturedLogs::default();
+        let _capture = logs.capture();
+        let fake = fake_with(Duration::ZERO, |_| bad_gateway());
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        let (first, second) = tokio::join!(tr_call(&rest, ApiId::Ka10081, "a", Priority::Screen), tr_call(&rest, ApiId::Ka10099, "b", Priority::Screen));
+        assert!(matches!(first, Err(KiwoomError::Gated { .. })) && matches!(second, Err(KiwoomError::Gated { .. })));
+        let lines = logs.shadow_lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("ka10081") && lines[0].contains("new_decision=닫지 않음"), "둘째 TR의 응답은 옛·새 모두 공유 관문 닫음이다: {}", lines[0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answers_that_are_only_served_write_no_shadow_line() {
+        let logs = CapturedLogs::default();
+        let _capture = logs.capture();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![list_ok(), list_ok(), list_ok(), list_ok(), list_ok()])));
+        let rest = rest(&fake);
+        for i in 0..5 {
+            call_k(&rest, i, Priority::Screen).await.unwrap();
+        }
+        assert_eq!(fake.market_sent().len(), 5);
+        assert!(logs.shadow_lines().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

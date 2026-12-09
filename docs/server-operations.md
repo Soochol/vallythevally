@@ -742,6 +742,17 @@ curl -sS -X DELETE http://127.0.0.1:8080/api/system/kiwoom/saved-only
 
 지금 값은 `health` 응답의 `savedOnlyUntil`(Unix 초, 꺼져 있으면 `null`)이다. 서버를 다시 켜면 풀린다.
 
+조회 응답마다 새 판정 기계(능력별 건강 재설계의 `Query`, [계획](plans/broker-capability-health.md))에도 증거를 넣어 두고, 지금 관문의 결정과 다를 때만 `kiwoom_query_shadow` 로그 한 줄을 남긴다(그림자 판정). 요청을 보내고 막는 일, 알림, 소켓 재연결 간격은 지금 관문이 그대로 한다. 한 줄은 `api_id`, `category`, `strength`(`Weak`·`Strong`), `old_decision`(지금 관문), `new_decision`(새 판정), `new_state`로 이뤄지고 결정은 "닫지 않음·재전송 1회(550ms 뒤)"처럼 관문 범위(닫지 않음·경로 관문 닫음·공유 관문 닫음)와 재전송을 함께 적는다. 본문·키·계좌는 싣지 않는다. 같은 결정이면 아무것도 쓰지 않고 성공 응답과 주문 쓰기는 보지 않는다. 다음 거래일의 문턱 숫자(재전송 지연, 같은 TR 연속 실패 횟수, 서로 다른 TR 두 곳의 창)는 이 로그로 확정한다. 세는 법은 서버 PC에서 거래일 하루를 잘라 결정 쌍(재전송 대기 시간만 뗀 것)별로 묶는 것이다.
+
+```sh
+journalctl --user -u vally-server.service --since "<거래일> 07:50" --until "<거래일> 20:10" --no-pager -o cat \
+  | grep ' kiwoom_query_shadow: ' \
+  | sed -E 's/.*category=([A-Za-z()]+) strength=([A-Za-z]+) old_decision=(.*) new_decision=(.*) new_state=([A-Za-z]+)$/\1 \2 | 옛 \3 | 새 \4 | \5/; s/\([0-9]+ms 뒤\)//g' \
+  | sort | uniq -c | sort -rn
+```
+
+`옛 닫지 않음·재전송 1회 | 새 공유 관문 닫음·재전송 없음`은 새 판정이 강한 증거 한 건에 바로 닫았을 자리다. 같은 TR의 재전송이 이어서 성공했는지(`journalctl`에서 그 `api_id`의 다음 응답)가 그 오탐 비율의 근거다. `옛 공유 관문 닫음 | 새 닫지 않음`은 새 판정이 닫지 않았을 자리라 약한 증거 문턱을 올릴지 판단하는 근거다. 재전송 대기 시간은 옛 값이 고정 500ms이고 새 값이 300~800ms 안에서 흩어지므로 시간만 다른 줄은 같은 쌍으로 합쳐 센다.
+
 ## 시세 공급원 바꾸기
 
 시세 공급원은 키 목록의 키(키움이든 한투든) 가운데 하나다. 고른 값은 `kiwoom-keys.json`에 남아 서버를 다시 켜도 이어진다. 바꾸는 규칙은 [ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이다.
