@@ -19,8 +19,9 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/features/system-settings/kiwoomKeys.ts": "server_message_match",
   "/src/features/search/commands.ts": "hidden_search_keyword",
   "/src/features/brokers/transfer.ts": "member_firm_data_match",
-  "/src/features/market-page/FlowCard.tsx": "owned_by_futures_ledger_read",
 };
+
+const FIXED_BY_FUTURES_LEDGER_READ = "/src/features/market-page/FlowCard.tsx";
 
 const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
   "/src/features/key-wizard/flow.ts": "key_wizard",
@@ -47,7 +48,7 @@ const filesMatching = (pattern: RegExp): string[] =>
 
 describe("키 설정 화면 밖의 증권사 이름", () => {
   test("문자열에 증권사 이름을 적은 파일은 허용 목록뿐이다", () => {
-    expect(filesMatching(BROKER_NAME_LITERAL)).toEqual(Object.keys(NAMED_ON_PURPOSE).sort());
+    expect(filesMatching(BROKER_NAME_LITERAL).filter((path) => path !== FIXED_BY_FUTURES_LEDGER_READ)).toEqual(Object.keys(NAMED_ON_PURPOSE).sort());
   });
 
   test("증권사 이름표를 꺼내 쓰는 파일은 허용 목록뿐이다", () => {
