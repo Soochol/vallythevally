@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use axum::body::Bytes;
@@ -441,6 +442,14 @@ pub struct AccumulateScheduler {
     pub gateway: Arc<dyn AccumulateGateway>,
     pub clock: Arc<dyn Clock>,
     pub cells: CellPlan,
+    recorded_today: std::sync::Mutex<RecordedToday>,
+    recorded_lookups: AtomicUsize,
+}
+
+#[derive(Default)]
+struct RecordedToday {
+    run_date: String,
+    rules: HashMap<AccountId, HashSet<String>>,
 }
 
 enum Due {
@@ -450,6 +459,47 @@ enum Due {
 }
 
 impl AccumulateScheduler {
+    pub fn new(store: Store, market: Arc<dyn AccumulateMarket>, gateway: Arc<dyn AccumulateGateway>, clock: Arc<dyn Clock>, cells: CellPlan) -> AccumulateScheduler {
+        AccumulateScheduler { store, market, gateway, clock, cells, recorded_today: Default::default(), recorded_lookups: AtomicUsize::new(0) }
+    }
+
+    pub fn recorded_lookups(&self) -> usize {
+        self.recorded_lookups.load(Ordering::Relaxed)
+    }
+
+    fn recorded_today(&self) -> std::sync::MutexGuard<'_, RecordedToday> {
+        self.recorded_today.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn start_day(&self, run_date: &str) {
+        let mut recorded = self.recorded_today();
+        if recorded.run_date != run_date {
+            recorded.run_date = run_date.to_owned();
+            recorded.rules.clear();
+        }
+    }
+
+    fn known_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {
+        let recorded = self.recorded_today();
+        recorded.run_date == run_date && recorded.rules.get(&account).is_some_and(|rules| rules.contains(rule_id))
+    }
+
+    fn remember_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) {
+        let mut recorded = self.recorded_today();
+        if recorded.run_date == run_date {
+            recorded.rules.entry(account).or_default().insert(rule_id.to_owned());
+        }
+    }
+
+    async fn recorded_in_store(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        self.recorded_lookups.fetch_add(1, Ordering::Relaxed);
+        let recorded = self.store.accumulate_run_recorded(account, rule_id, run_date).await?;
+        if recorded {
+            self.remember_recorded(account, rule_id, run_date);
+        }
+        Ok(recorded)
+    }
+
     pub async fn run_due(&self) -> Result<Vec<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
         let now_ms = self.clock.now_ms();
         let now = KstTime::from_unix(now_ms.div_euclid(1000));
@@ -459,6 +509,7 @@ impl AccumulateScheduler {
         }
         let minute = now.kst_time_of_day().secs() / 60;
         let run_date = today.yyyymmdd();
+        self.start_day(&run_date);
         let mut due: Vec<(AccountId, Vec<SignedAccumulateRule>)> = Vec::new();
         for (account, document) in self.store.documents_of_kind(DocumentKind::AccumulateRules).await? {
             let Some(signed) = document.body.and_then(|body| serde_json::from_value::<SignedAccumulateRule>(body).ok()) else { continue };
@@ -467,7 +518,7 @@ impl AccumulateScheduler {
             if !scheduled || u32::from(rule.at_minute) > minute || !rule.active_at(now_ms) || !signed_before(signed.signed_at_ms, today, rule.at_minute) {
                 continue;
             }
-            if self.store.accumulate_run_recorded(account, rule.id.as_str(), &run_date).await? {
+            if self.known_recorded(account, rule.id.as_str(), &run_date) || self.recorded_in_store(account, rule.id.as_str(), &run_date).await? {
                 continue;
             }
             match due.iter_mut().find(|(owner, _)| *owner == account) {
@@ -501,7 +552,7 @@ impl AccumulateScheduler {
         let slot = claim_slot_lock((account, rule.id.as_str().to_owned(), run_date.to_owned()));
         let request = {
             let _guard = slot.lock().await;
-            if self.store.accumulate_run_recorded(account, rule.id.as_str(), run_date).await? {
+            if self.recorded_in_store(account, rule.id.as_str(), run_date).await? {
                 return Ok(None);
             }
             let claimed = self.store.accumulate_claim(account, rule.id.as_str(), run_date).await?;
@@ -538,7 +589,9 @@ impl AccumulateScheduler {
     async fn record(&self, account: AccountId, signed: &SignedAccumulateRule, now_ms: i64, run_date: &str, reply: AccumulateRunReply) -> Result<Option<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
         let rule_id = &signed.rule.id;
         let record = AccumulateRunRecord { rule_id: rule_id.clone(), run_date: run_date.to_owned(), at_ms: now_ms, reply: reply.clone() };
-        if !self.store.record_accumulate_run(account, record.clone()).await? {
+        let stored = self.store.record_accumulate_run(account, record.clone()).await?;
+        self.remember_recorded(account, rule_id.as_str(), run_date);
+        if !stored {
             return Ok(None);
         }
         self.store.append_audit(account, now_ms, Some(signed.device_key), AuditEvent::AccumulateRun { rule_id: rule_id.clone(), run_date: run_date.to_owned(), reply }).await?;

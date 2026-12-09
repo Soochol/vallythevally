@@ -401,13 +401,7 @@ async fn server_scheduler_never_adopts_app_claim_before_or_after_cutoff() {
     assert_eq!(browser.post("/v1/accumulate/claims", &claim_body).await.status(), 200);
 
     let gateway = Arc::new(RecordingGateway::default());
-    let runner = AccumulateScheduler {
-        store: harness.store.clone(),
-        market: Arc::new(StaticMarket { price: Some(71_000) }),
-        gateway: gateway.clone(),
-        clock: harness.clock.clone(),
-        cells: harness.config.cells,
-    };
+    let runner = AccumulateScheduler::new(harness.store.clone(), Arc::new(StaticMarket { price: Some(71_000) }), gateway.clone(), harness.clock.clone(), harness.config.cells);
 
     let monday_ten_ms: i64 = 65 * 3600 * 1000;
     harness.clock.advance_ms(monday_ten_ms);
@@ -480,13 +474,7 @@ async fn app_run_requires_app_claim_and_active_rule_and_release_only_frees_unrec
 
     let gateway = Arc::new(RecordingGateway::default());
     gateway.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-    let runner = AccumulateScheduler {
-        store: harness.store.clone(),
-        market: Arc::new(StaticMarket { price: Some(71_000) }),
-        gateway: gateway.clone(),
-        clock: harness.clock.clone(),
-        cells: harness.config.cells,
-    };
+    let runner = AccumulateScheduler::new(harness.store.clone(), Arc::new(StaticMarket { price: Some(71_000) }), gateway.clone(), harness.clock.clone(), harness.config.cells);
     harness.clock.advance_ms(65 * 3600 * 1000);
     assert!(runner.run_due().await.unwrap().is_empty());
     assert_eq!(gateway.seen.lock().unwrap().len(), 1);
