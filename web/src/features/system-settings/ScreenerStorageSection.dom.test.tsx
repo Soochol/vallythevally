@@ -197,8 +197,8 @@ test("연결 전·한투 단독·공개 모드에서는 업데이트 버튼을 �
   });
   const kisBtn = await within(section).findByRole<HTMLButtonElement>("button", { name: "업데이트" });
   await waitFor(() => expect(kisBtn.disabled).toBe(true));
-  expect(kisBtn.title).toBe("키움 키가 있어야 갱신합니다");
-  expect(section.textContent).toContain("키움 키가 있어야 갱신합니다");
+  expect(kisBtn.title).toBe("다른 증권사 키가 있어야 갱신합니다");
+  expect(section.textContent).toContain("다른 증권사 키가 있어야 갱신합니다");
 
   act(() => {
     useKiwoomLinkStore.getState().receiveSourcePush(KIWOOM_SOURCE);

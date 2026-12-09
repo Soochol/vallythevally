@@ -218,7 +218,7 @@ test("끝까지 내리면 pages 2 요청이 나가 줄이 붙고 더 보기 버�
   await expect(rows(page)).toHaveCount(100);
   expect(server.calls()).toEqual([{ ranking: TRADE_AMOUNT, pages: 1, trigger: "user" }]);
   await expect(page.getByTestId("ranking-foot")).toContainText("100위까지");
-  await expect(page.getByTestId("ranking-foot").locator(".rk-source")).toHaveAttribute("title", "키움 ka10032 · 통합");
+  await expect(page.getByTestId("ranking-foot").locator(".rk-source")).toHaveAttribute("title", "통합");
 
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(200);
@@ -417,7 +417,7 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
   await expect(rows(page)).toHaveCount(0);
   const foot = page.getByTestId("ranking-foot");
   await expect(foot.locator(".rk-source")).toHaveText("받은 순위가 없습니다");
-  await expect(foot.locator(".rk-source")).toHaveAttribute("title", /ka10032/);
+  await expect(foot.locator(".rk-source")).toHaveAttribute("title", "통합");
   await expect(foot).not.toContainText(/키움|한투|ka\d{5}/);
 });
 

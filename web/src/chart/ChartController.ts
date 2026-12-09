@@ -65,7 +65,7 @@ import { type OpenPort, openIndicatorPort } from "./indicators/client";
 import { cutFinancialsPage } from "./indicators/financialFamily";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
-import { olderCover } from "./olderCover";
+import { MAX_HELD_BARS, olderCover } from "./olderCover";
 import { OlderFillSchedule } from "./olderFillSchedule";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
@@ -81,7 +81,7 @@ import type { ThemeTokens } from "./theme";
 import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHours, toChartTime } from "./time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
-import { InitialRange, RIGHT_OFFSET } from "./initialRange";
+import { barsMissingForTradingDays, InitialRange, RIGHT_OFFSET, tradingDaysShown, type FitInput } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
@@ -756,6 +756,7 @@ export class ChartController {
       }
     } else if (!targetChanged && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.refitInitialRange();
+      this.olderFill.coverNextFrame();
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
@@ -2024,7 +2025,23 @@ export class ChartController {
   private fitInitialRange(): IRange<number> | null {
     this.fittedEnd = null;
     this.soughtPast = false;
-    return this.initialRange.fit({ bars: this.bars, period: this.period(), visibleBars: this.view?.settings.visibleBars ?? null, narrow: this.narrow, rightOffset: this.rightOffset() });
+    return this.initialRange.fit(this.fitInput(this.bars, this.rightOffset()));
+  }
+
+  private fitInput(bars: readonly Bar[], rightOffset: number): FitInput {
+    return {
+      bars,
+      period: this.period(),
+      visibleBars: this.view?.settings.visibleBars ?? null,
+      narrow: this.narrow,
+      rightOffset,
+      replaying: this.tickReplay !== null,
+    };
+  }
+
+  private barsThrough(endT: UnixSeconds | null): readonly Bar[] {
+    const after = endT === null ? -1 : barIndexAfter(this.bars, endT);
+    return after === -1 ? this.bars : this.bars.slice(0, after);
   }
 
   private rightEdgeT(period = this.period()): UnixSeconds | null {
@@ -2792,13 +2809,7 @@ export class ChartController {
     const shown = barIndexAfter(this.bars, endT);
     this.fittedEnd = endT;
     this.soughtPast = false;
-    return this.initialRange.fit({
-      bars: shown === -1 ? this.bars : this.bars.slice(0, shown),
-      period: this.period(),
-      visibleBars: this.view?.settings.visibleBars ?? null,
-      narrow: this.narrow,
-      rightOffset: shown === -1 ? this.rightOffset() : 0,
-    });
+    return this.initialRange.fit(this.fitInput(this.barsThrough(endT), shown === -1 ? this.rightOffset() : 0));
   }
 
   private flushPendingEnd(): void {
@@ -2889,7 +2900,7 @@ export class ChartController {
     this.preserveTime(() => {
       this.setBars(bars);
       this.indicators.prepend(h);
-    });
+    }, this.holdsTradingDays());
     if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
@@ -2903,11 +2914,16 @@ export class ChartController {
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
     if (this.tickReplay !== null && !this.tickReplayCanLoadPrior()) return;
     const nextBefore = this.history?.nextBefore;
-    this.feed.fillOlder(olderCover({
-      scale: this.chart.timeScale(),
-      bars: this.bars,
-      hasOlder: nextBefore !== null && nextBefore !== undefined,
-    }));
+    const hasOlder = nextBefore !== null && nextBefore !== undefined;
+    if (this.holdsTradingDays()) {
+      if (hasOlder && this.bars.length < MAX_HELD_BARS) this.feed.fillOlder(barsMissingForTradingDays(this.fitInput(this.barsThrough(this.fittedEnd), 0)));
+      return;
+    }
+    this.feed.fillOlder(olderCover({ scale: this.chart.timeScale(), bars: this.bars, hasOlder }));
+  }
+
+  private holdsTradingDays(): boolean {
+    return this.initialRange.held && tradingDaysShown(this.fitInput(this.bars, 0)) !== null;
   }
 
   private hideOlderLoading(): void {

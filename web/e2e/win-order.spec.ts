@@ -965,7 +965,7 @@ test.describe("주문 후속", () => {
     await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
     await page.locator('button[data-testid="account-label"]').click();
     await page.getByTestId("account-option").nth(1).click();
-    await expect(page.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · 키움 ****-**05");
+    await expect(page.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · ****-**05");
     await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
     await expect(status(page)).toContainText("****-**01");
     const resend = status(page).getByRole("button", { name: /다시 보내기/ });
@@ -1136,7 +1136,7 @@ test("키움 연결 없이 한투 단일 계좌만 켜져 있으면 잠기지 �
   await openOrderWindow(page, scenario);
 
   await expect(page.getByTestId("order-gate")).toHaveCount(0);
-  await expect(page.getByTestId("account-label")).toHaveText("한투 ****-**34");
+  await expect(page.getByTestId("account-label")).toHaveText("****-**34");
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.account).toBe(KIS_ACCOUNT);

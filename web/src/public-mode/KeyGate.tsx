@@ -27,7 +27,7 @@ const ACTION_LABEL: Record<KeyGateActionState, string> = {
 
 export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVault: boolean): KeyGateActionState {
   if (hasRemoteVault) return "restore";
-  if (progress.ipConfirmedAt !== null || progress.storageChosen !== null) return "resume";
+  if (progress.ipConfirmedAt !== null) return "resume";
   return "connect";
 }
 

@@ -34,8 +34,8 @@ test("마법사 첫 단계는 증권사 고르기이고 카드에 지원·주의
   const wizard = await openWizard(page);
   expect(gateway.received).toEqual([]);
 
-  await expect(wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
-  await expect(wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem").first()).toContainText("1. 증권사 고르기");
+  await expect(wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem").first()).toContainText("1. 증권사");
   await expect(wizard.getByRole("button", { name: /^키움증권/ })).toContainText("IP 등록 필요");
   await expect(wizard.getByRole("list", { name: "한국투자증권 주의" })).toContainText("연결 중 시크릿 보관");
   await expect(wizard.getByRole("list", { name: "키움증권 지원" })).toContainText("NXT");

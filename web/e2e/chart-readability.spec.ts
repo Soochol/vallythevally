@@ -5,9 +5,9 @@ import { toChartTime } from "../src/chart/time";
 import { TOOLS } from "../src/chart/drawings/tools";
 import { installChartProbe } from "./chart-probe";
 import { expandDock } from "./drawing-probe";
-import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved } from "./harness";
+import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved, openChart } from "./harness";
 
-test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
+test.use({ clockStart: "20261109100000" });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 40 };
 const SIZES = [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 1024, height: 920 }];
@@ -133,7 +133,7 @@ function readable(charts: Awaited<ReturnType<typeof geometry>>) {
 test("four chart text and full controls remain readable inside their panes", async ({ page, scenario }, testInfo) => {
   await page.addInitScript(installChartProbe);
   seedFourCharts(scenario);
-  await page.goto("/");
+  await openChart(page);
   const captures = [];
   for (const size of SIZES) {
     await page.setViewportSize(size);
@@ -164,7 +164,7 @@ for (const pinned of [false, true]) test(`short canvas rail retains help and ${p
   scenario.documents.saveUiState({ ...state, layoutMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: pinned ? TOOLS.map((tool) => tool.tool) : [] } });
   await page.addInitScript(installChartProbe);
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto("/");
+  await openChart(page);
   await settle(page, 1);
   await quietPresentation(page);
   const saved = storedPresentation(scenario);
@@ -222,7 +222,7 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await page.addInitScript(installChartProbe);
   seedFourCharts(scenario);
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto("/");
+  await openChart(page);
   await settle(page, 4);
   readable(await geometry(page));
   const current = cell(page);
@@ -286,7 +286,7 @@ test("tall normal charts and repeated resize restore geometry and saved presenta
   await page.addInitScript(installChartProbe);
   seed(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await openChart(page);
   await settle(page, 1);
   await quietPresentation(page);
   const normal = await geometry(page);
@@ -323,7 +323,7 @@ test("full pinned rail restores its capacity and saved state after a short resiz
   const state = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.map((tool) => tool.tool) }, revision: state.revision + 1 });
   await page.setViewportSize({ width: 1440, height: 1600 });
-  await page.goto("/");
+  await openChart(page);
   await settle(page, 4);
   await quietPresentation(page);
   const dock = page.getByRole("navigation", { name: "드로잉 도구" });
@@ -358,7 +358,7 @@ test("rail fold boundary keeps stable frames and real help", async ({ page, scen
   scenario.documents.saveLayout({ ...base, windows: base.windows.filter((window) => window.kind === "chart"), placement: { v: 1, dock: null, canvas: { rects: { "cell-0": { x: .02, y: .02, w: .5, h: .38 } }, order: ["cell-0"] } } });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.map((tool) => tool.tool) } });
   await page.setViewportSize({ width: 1015, height: 768 });
-  await page.goto("/");
+  await openChart(page);
   await settle(page, 1);
   const dock = page.getByRole("navigation", { name: "드로잉 도구" });
   const folded = dock.getByRole("button", { name: "고정 도구 펼치기", exact: true });

@@ -65,7 +65,6 @@ impl<C> Unresolved<C> {
 pub struct OrderBook<C, W> {
     records: HashMap<IdempotencyKey, OrderRecord<W>>,
     keys: VecDeque<IdempotencyKey>,
-    switch_signed_at: i64,
     used_ms: i64,
     unresolved: Vec<Unresolved<C>>,
     claimed: HashSet<OrderNo>,
@@ -75,7 +74,7 @@ pub struct OrderBook<C, W> {
 
 impl<C: Clone, W> OrderBook<C, W> {
     pub fn new(now_ms: i64) -> OrderBook<C, W> {
-        OrderBook { records: HashMap::new(), keys: VecDeque::new(), switch_signed_at: i64::MIN, used_ms: now_ms, unresolved: Vec::new(), claimed: HashSet::new(), revival: Revival::Idle, revival_after_ms: i64::MIN }
+        OrderBook { records: HashMap::new(), keys: VecDeque::new(), used_ms: now_ms, unresolved: Vec::new(), claimed: HashSet::new(), revival: Revival::Idle, revival_after_ms: i64::MIN }
     }
 
     pub fn touch(&mut self, now_ms: i64) {
@@ -84,18 +83,6 @@ impl<C: Clone, W> OrderBook<C, W> {
 
     pub fn idle_since(&self) -> i64 {
         self.used_ms
-    }
-
-    pub fn switch_is_newer(&self, signed_at_ms: i64) -> bool {
-        signed_at_ms > self.switch_signed_at
-    }
-
-    pub fn mark_switch(&mut self, signed_at_ms: i64) -> bool {
-        if !self.switch_is_newer(signed_at_ms) {
-            return false;
-        }
-        self.switch_signed_at = signed_at_ms;
-        true
     }
 
     pub fn record(&self, key: &IdempotencyKey) -> Option<&OrderRecord<W>> {
@@ -328,14 +315,6 @@ mod tests {
         assert_eq!(book.due(i64::MAX).len(), 1);
         book.expire_unresolved(UNRESOLVED_ORDER_WINDOW_MS + 1);
         assert!(book.due(i64::MAX).is_empty());
-    }
-
-    #[test]
-    fn a_switch_mark_only_moves_forward() {
-        let mut book = Book::new(0);
-        assert!(book.mark_switch(10));
-        assert!(!book.mark_switch(10) && !book.mark_switch(9));
-        assert!(book.switch_is_newer(11));
     }
 
     #[test]

@@ -108,7 +108,7 @@ function FieldRow({ label, labelFor, children }: { label: string; labelFor?: str
 
 export function ScreenFields({ ids, draft, nameError, nameRef, locked, onChange }: FieldsProps) {
   return (
-    <div className={`screen-fields flex min-h-0 flex-1 flex-col overflow-auto ${locked ? "opacity-60" : ""}`}>
+    <div className={`screen-fields flex min-h-0 flex-1 flex-col overflow-auto ${locked ? "text-text-3 [&_*]:text-text-3" : ""}`}>
       <fieldset disabled={locked} className="contents">
         <section className="screen-part"><h3>조건식 이름</h3>
           <FieldRow label="이름" labelFor={`${ids}-name`}>
