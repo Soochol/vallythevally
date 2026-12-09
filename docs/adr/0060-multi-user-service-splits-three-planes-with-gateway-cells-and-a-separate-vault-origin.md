@@ -11,6 +11,7 @@
 - (2026-12-07 대체) 게이트웨이 셀(`broker-gw`)과 서버 측 계좌·주문 평면을 완전히 퇴역하고 제거했다. 주문·계좌는 사용자 PC의 직결 엔진에서만 나간다. [ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md).
 
 - (2026-12-07 개정) `api` 저장은 Postgres 대신 SQLite 파일이다. [ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md).
+- (2026-12-10 개정, **적용 예정**) 평면은 남기고 "서로 다른 프로세스"는 모듈 경계로 바꾼다. 서빙은 프로세스 하나(`tikk-server`)이고 계정·읽기·시세·edge가 그 안의 모듈이다. 호스트 이름·리스너·입장권·권한의 분리는 그대로다. [ADR 0089](0089-serving-is-one-process-and-the-planes-stay-as-module-boundaries.md). 전환 전까지 서버 PC는 `tikk-api`와 `feed-hub`가 따로 돈다.
 
 ## 정한 것
 
