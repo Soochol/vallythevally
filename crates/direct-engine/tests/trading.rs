@@ -1,3 +1,4 @@
+use contract::order_diagnostic::{OrderDiagnostic, OrderUnknownCause, OrderAnswerStage, OrderBrokerFault};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
@@ -365,6 +366,37 @@ fn another_refusal_carries_no_text_because_only_the_neutral_one_is_safe_to_show(
     assert!(!events(&out).iter().any(|event| matches!(event, EngineEvent::OrderRefusal { .. })));
 }
 
+fn diagnosed(outputs: &[Output]) -> Vec<OrderDiagnostic> {
+    events(outputs).into_iter().filter_map(|event| if let EngineEvent::OrderDiagnostic { diagnostic, .. } = event { Some(*diagnostic) } else { None }).collect()
+}
+
+#[test]
+fn every_unknown_place_reply_records_why_it_could_not_be_read() {
+    let cases = [
+        (HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: false }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::AwaitResponse, timed_out: false, resends: 0 }),
+        (HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::ReadBody, timed_out: true, resends: 0 }),
+        (answer(r#"{"return_code":0,"return_msg":"ok"}"#), OrderUnknownCause::UnreadableAck { status: 200, resends: 0 }),
+        (HttpResult::Answered { status: 503, body: String::new(), next_key: None }, OrderUnknownCause::BrokerFault { fault: OrderBrokerFault::UpstreamDown, status: 503, resends: 0 }),
+    ];
+    for (reply, cause) in cases {
+        let mut rig = Rig::live();
+        let sent = rig.order("why", place(1));
+        rig.now += 4_100;
+        let lost = rig.reply(calls(&sent)[0].id, reply);
+        assert_eq!(diagnosed(&lost), vec![OrderDiagnostic { cause, elapsed_ms: 4_100 }]);
+        assert!(events(&lost).contains(&&EngineEvent::OrderUnresolved { key: idem("why") }));
+    }
+}
+
+#[test]
+fn an_accepted_place_records_no_diagnostic() {
+    let mut rig = Rig::live();
+    let sent = rig.order("fine", place(1));
+    let done = rig.reply(calls(&sent)[0].id, answer(r#"{"return_code":0,"return_msg":"ok","ord_no":"0000009"}"#));
+    assert_eq!(results(&done, &idem("fine")), vec![accepted("0000009")]);
+    assert!(diagnosed(&done).is_empty());
+}
+
 #[test]
 fn a_lost_place_is_found_in_the_open_orders_and_the_fence_lifts() {
     let mut rig = Rig::live();
@@ -398,7 +430,7 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     rig.lost_place("amb");
     let rows = [open_row("0000701", 1, 1, "1"), open_row("0000702", 1, 1, "1")];
     let out = rig.probe_reads(&open_page(&rows), NO_FILLS);
-    assert_eq!(events(&out), vec![&EngineEvent::OrderManual { key: idem("amb") }]);
+    assert_eq!(events(&out), vec![&EngineEvent::OrderDiagnostic { key: idem("amb"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 0 } }, &EngineEvent::OrderManual { key: idem("amb") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
     let blocked = rig.order("after", place(1));
     assert!(matches!(results(&blocked, &idem("after"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, manual_action_required: true, .. } }));
@@ -407,6 +439,36 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     assert!(events(&rig.send(Input::Tick)).is_empty());
     let next = rig.order("after2", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
+}
+
+#[test]
+fn a_lost_place_never_takes_the_number_of_a_look_alike_order_still_on_its_way() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    let second = rig.order("b", place(1));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let early = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&early).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + broker_core::judge::PROBE_RETRY_MS));
+
+    let done = rig.reply(calls(&second)[0].id, answer(r#"{"return_code":0,"return_msg":"ok","ord_no":"0000702"}"#));
+    assert_eq!(results(&done, &idem("b")), vec![accepted("0000702")]);
+    rig.now += broker_core::judge::PROBE_RETRY_MS;
+    let absent = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&absent).is_empty());
+    rig.now += broker_core::judge::ABSENT_RECHECK_MS;
+    let settled = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: None, by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
+fn a_different_order_on_its_way_does_not_delay_the_lookup_of_a_lost_place() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    rig.order("b", place(2));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
 }
 
 #[test]
@@ -492,7 +554,7 @@ fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_tha
         manual.extend(events(&garbled).into_iter().cloned());
         rig.now += broker_core::judge::PROBE_RETRY_MS;
     }
-    assert_eq!(manual, vec![EngineEvent::OrderManual { key: idem("bad") }]);
+    assert_eq!(manual, vec![EngineEvent::OrderDiagnostic { key: idem("bad"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::LookupFailed { code: GatewayErrorCode::BrokerUnavailable, failures: 3 }, elapsed_ms: 6_000 } }, EngineEvent::OrderManual { key: idem("bad") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
     let after = rig.send(Input::Tick);
     assert!(calls(&after).is_empty() && events(&after).is_empty());
