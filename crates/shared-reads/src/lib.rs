@@ -27,7 +27,7 @@ pub use server::screener::follow::COPY_WATCH;
 
 mod query;
 
-pub use query::{QUERY_PATHS, QuerySettings};
+pub use query::{AnsweredWithoutSource, QUERY_PATHS, QuerySettings};
 use query::{ProgramSplit, QueryForward};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +297,10 @@ impl Reads {
         &self.backtest
     }
 
+    pub fn query_settings(&self) -> Option<&QuerySettings> {
+        self.query.as_deref().map(QueryForward::settings)
+    }
+
     pub fn source_phase(&self) -> Option<(server::market_source::health::HealthPhase, i64)> {
         self.query.as_ref()?.source_phase()
     }
@@ -426,12 +430,12 @@ impl Reads {
     }
 }
 
-async fn forward_query(State(query): State<Arc<QueryForward>>, account: Option<Extension<ReadAccount>>, uri: axum::http::Uri) -> Response {
-    query.answer(account.map(|Extension(account)| account.0), &uri).await
+async fn forward_query(State(query): State<Arc<QueryForward>>, uri: axum::http::Uri) -> Response {
+    query.answer(&uri).await
 }
 
-async fn program_series_split(State(split): State<Arc<ProgramSplit>>, account: Option<Extension<ReadAccount>>, Query(q): Query<HashMap<String, String>>, request: axum::extract::Request) -> Response {
-    split.answer(account.map(|Extension(account)| account.0), &q, request).await
+async fn program_series_split(State(split): State<Arc<ProgramSplit>>, Query(q): Query<HashMap<String, String>>, request: axum::extract::Request) -> Response {
+    split.answer(&q, request).await
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

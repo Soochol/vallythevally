@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { SeriesKey } from "../api/bars";
+import type { SymbolDaySummary } from "../api/generated/SymbolDaySummary";
+import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS, withDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import type { BarRoute, FeedRoute } from "./legacy";
 import type { HubEvent, StreamRef } from "./protocol";
@@ -240,6 +242,66 @@ describe("직결 라우터(분봉)", () => {
     expect(got.map((event) => event.type)).toEqual(["subscribed", "bar"]);
     expect(got[1]).toMatchObject({ bar: { t: 120, c: 9 } });
     expect(r.fallbackBars[0]!.stopped).toBe(true);
+  });
+});
+
+describe("직결로 받는 종목의 당일요약", () => {
+  const AT = 1_794_182_400;
+  const summaryOf = (symbol: string, over: Partial<SymbolDaySummary> = {}): SymbolDaySummary => ({ symbol, venue: "combined", price: 100, previousClose: 90, open: 95, high: 101, low: 94, volume: 10, tradeValueWon: 1_000, t: AT, ...over });
+  const trades = (symbol: string, sequence: number, at: number, price: number, quantity: number): HubEvent => ({
+    type: "frame",
+    stream: { channel: "trades", venue: "combined", symbol },
+    frame: { kind: "delta", venue: "combined", symbol: 0, sequence, body: { channel: "trades", data: [{ atMs: at * 1000, price, quantity, side: "sell", venue: "krx" }] } },
+  });
+  const refreshMs = (summary: SymbolDaySummary) => daySummaryQuery(summary.symbol, summary.venue).refetchInterval({ state: { data: summary } });
+
+  test("직결 체결을 받는 동안에는 5초마다 묻지 않고 받은 체결로 값을 잇는다", () => {
+    const r = rig();
+    const symbol = "100001";
+    r.presence.set([symbol]);
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_REFRESH_MS);
+    const stop = r.open({ symbol, kind: "trades" });
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_DIRECT_REFRESH_MS);
+    expect(refreshMs(summaryOf(symbol, { t: null }))).toBe(DAY_SUMMARY_REFRESH_MS);
+    expect(refreshMs(summaryOf(symbol, { venue: "krx" }))).toBe(DAY_SUMMARY_REFRESH_MS);
+    r.engineSubs[0]!.handler(trades(symbol, 2, AT, 120, 4));
+    r.engineSubs[0]!.handler(trades(symbol, 3, AT + 1, 103, 2));
+    r.engineSubs[0]!.handler(trades(symbol, 4, AT + 2, 93, 3));
+    expect(withDirectDayTape(summaryOf(symbol))).toEqual(summaryOf(symbol, { price: 93, high: 103, low: 93, volume: 15, tradeValueWon: 1_000 + 103 * 2 + 93 * 3, t: AT + 2 }));
+    expect(withDirectDayTape(summaryOf(symbol, { t: AT + 2 }))).toEqual(summaryOf(symbol, { t: AT + 2 }));
+    expect(withDirectDayTape(summaryOf(symbol, { t: AT - 86_400 }))).toEqual(summaryOf(symbol, { t: AT - 86_400 }));
+    stop();
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_REFRESH_MS);
+  });
+
+  test("같은 종목 체결을 두 창이 받아도 한 번만 더하고, 첫 창이 닫히면 다음 창이 잇는다", () => {
+    const r = rig();
+    const symbol = "100002";
+    r.presence.set([symbol]);
+    const stopFirst = r.open({ symbol, kind: "trades" });
+    const stopSecond = r.open({ symbol, kind: "trades" });
+    r.engineSubs[0]!.handler(trades(symbol, 2, AT + 1, 100, 2));
+    r.engineSubs[1]!.handler(trades(symbol, 2, AT + 1, 100, 2));
+    expect(withDirectDayTape(summaryOf(symbol)).volume).toBe(12);
+    stopFirst();
+    r.engineSubs[1]!.handler(trades(symbol, 3, AT + 2, 100, 5));
+    expect(withDirectDayTape(summaryOf(symbol)).volume).toBe(17);
+    stopSecond();
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_REFRESH_MS);
+  });
+
+  test("직결 자리를 잃으면 다시 5초마다 묻는다", () => {
+    const r = rig();
+    const symbol = "100003";
+    r.presence.set([symbol]);
+    r.open({ symbol, kind: "trades" });
+    r.presence.set([]);
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_REFRESH_MS);
+    r.presence.set([symbol]);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS);
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(refreshMs(summaryOf(symbol))).toBe(DAY_SUMMARY_DIRECT_REFRESH_MS);
   });
 });
 

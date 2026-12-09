@@ -7,7 +7,6 @@ use axum::body::Body;
 use axum::http::header::{CONNECTION, HOST, RETRY_AFTER, TRANSFER_ENCODING};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use contract::ticket::AccountId;
 use http_body_util::BodyExt;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
@@ -36,7 +35,6 @@ pub const QUERY_PATHS: [&str; 14] = [
 ];
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;
-const REFILL_SECS: i64 = 1;
 const IDLE_CONNECTIONS: usize = 16;
 const SOURCE_HEALTH: HeaderName = HeaderName::from_static("x-tikk-source-health");
 const POOL_PRIMARY_NAME: &str = "kiwoom";
@@ -50,14 +48,16 @@ pub struct QuerySettings {
     pub burst: u32,
 }
 
-struct Bucket {
-    tokens: u32,
-    at_unix: i64,
+#[derive(Debug, Clone, Copy)]
+pub struct AnsweredWithoutSource;
+
+fn without_source(mut response: Response) -> Response {
+    response.extensions_mut().insert(AnsweredWithoutSource);
+    response
 }
 
 pub(crate) struct QueryForward {
     settings: QuerySettings,
-    buckets: Mutex<HashMap<Option<AccountId>, Bucket>>,
     idle: Mutex<Vec<SendRequest<Body>>>,
     clock: Clock,
     saved: Option<SavedBars>,
@@ -94,7 +94,11 @@ fn connection_options(headers: &HeaderMap) -> Vec<String> {
 
 impl QueryForward {
     pub(crate) fn new(settings: QuerySettings, clock: Clock) -> QueryForward {
-        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock, saved: None, source_phase: Mutex::default() }
+        QueryForward { settings, idle: Mutex::default(), clock, saved: None, source_phase: Mutex::default() }
+    }
+
+    pub(crate) fn settings(&self) -> &QuerySettings {
+        &self.settings
     }
 
     pub(crate) fn source_phase(&self) -> Option<(HealthPhase, i64)> {
@@ -110,7 +114,7 @@ impl QueryForward {
         let saved = self.saved.as_ref().filter(|_| uri.path() == BARS_PATH)?;
         let axum::extract::Query(query) = axum::extract::Query::<HashMap<String, String>>::try_from_uri(uri).ok()?;
         let page = server::saved_bars::answer_query(saved, &query).await?;
-        Some(axum::Json(page).into_response())
+        Some(without_source(axum::Json(page).into_response()))
     }
 
     async fn or_saved(&self, uri: &Uri, response: Response) -> Response {
@@ -125,28 +129,7 @@ impl QueryForward {
         Response::from_parts(parts, Body::from(bytes))
     }
 
-    fn admit(&self, account: Option<AccountId>) -> bool {
-        let now = self.clock.now().unix();
-        let rate = self.settings.per_second.max(1);
-        let burst = self.settings.burst.max(1);
-        let refilled_after = i64::from(burst.div_ceil(rate)).max(1);
-        let mut buckets = self.buckets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        buckets.retain(|_, bucket| now - bucket.at_unix < refilled_after);
-        let bucket = buckets.entry(account).or_insert(Bucket { tokens: burst, at_unix: now });
-        let elapsed = u32::try_from((now - bucket.at_unix).max(0)).unwrap_or(u32::MAX);
-        bucket.tokens = bucket.tokens.saturating_add(elapsed.saturating_mul(rate)).min(burst);
-        bucket.at_unix = now;
-        let admitted = bucket.tokens >= 1;
-        if admitted {
-            bucket.tokens -= 1;
-        }
-        admitted
-    }
-
-    pub(crate) async fn answer(&self, account: Option<AccountId>, uri: &Uri) -> Response {
-        if !self.admit(account) {
-            return self.refusal(StatusCode::TOO_MANY_REQUESTS, ApiErrorCode::KiwoomUnavailable, ApiErrorReason::RateLimited, "조회가 너무 잦습니다. 잠시 뒤 다시 시도하세요", REFILL_SECS);
-        }
+    pub(crate) async fn answer(&self, uri: &Uri) -> Response {
         match tokio::time::timeout(ANSWER_LIMIT, self.forward(uri)).await {
             Ok(Ok(response)) => self.or_saved(uri, response).await,
             Ok(Err(error)) => {
@@ -213,16 +196,10 @@ impl QueryForward {
     }
 
     fn unavailable(&self) -> Response {
-        self.refusal(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::KiwoomUnavailable, ApiErrorReason::KiwoomUnreachable, "시세 조회를 잠시 할 수 없습니다. 잠시 뒤 다시 시도하세요", RETRY_AFTER_SECS)
-    }
-
-    fn refusal(&self, status: StatusCode, code: ApiErrorCode, reason: ApiErrorReason, message: &str, retry_after_secs: i64) -> Response {
-        let retry_at = UnixSeconds(self.clock.now().unix() + retry_after_secs);
-        let body = ApiError { error: ApiErrorBody { code, message: message.to_owned(), reason: Some(reason), retry_at: Some(retry_at), manual_action_required: false, link_closure: server::api::LinkClosure::NotClosed } };
-        let mut response = (status, axum::Json(body)).into_response();
-        if let Ok(value) = HeaderValue::from_str(&retry_after_secs.to_string()) {
-            response.headers_mut().insert(RETRY_AFTER, value);
-        }
+        let retry_at = UnixSeconds(self.clock.now().unix() + RETRY_AFTER_SECS);
+        let body = ApiError { error: ApiErrorBody { code: ApiErrorCode::KiwoomUnavailable, message: "시세 조회를 잠시 할 수 없습니다. 잠시 뒤 다시 시도하세요".to_owned(), reason: Some(ApiErrorReason::KiwoomUnreachable), retry_at: Some(retry_at), manual_action_required: false, link_closure: server::api::LinkClosure::NotClosed } };
+        let mut response = (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response();
+        response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECS));
         response
     }
 }
@@ -233,14 +210,16 @@ pub(crate) struct ProgramSplit {
 }
 
 impl ProgramSplit {
-    pub(crate) async fn answer(&self, account: Option<AccountId>, q: &HashMap<String, String>, mut request: Request<Body>) -> Response {
-        if server::micro_series::asks_for_daily_program(q)
-            && let Some(answered) = answered_by_kiwoom(self.query.answer(account, request.uri()).await)
+    pub(crate) async fn answer(&self, q: &HashMap<String, String>, mut request: Request<Body>) -> Response {
+        let asks_pool = server::micro_series::asks_for_daily_program(q);
+        if asks_pool
+            && let Some(answered) = answered_by_kiwoom(self.query.answer(request.uri()).await)
         {
             return answered;
         }
         request.extensions_mut().clear();
-        self.local.clone().oneshot(request).await.unwrap_or_else(|never| match never {})
+        let local = self.local.clone().oneshot(request).await.unwrap_or_else(|never| match never {});
+        if asks_pool { local } else { without_source(local) }
     }
 }
 
