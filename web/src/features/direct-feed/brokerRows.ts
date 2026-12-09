@@ -46,7 +46,7 @@ export function brokerRows(
   pool: EnginePoolView | null,
 ): readonly BrokerRow[] {
   const direct = keys.map((key): BrokerRow => ({
-    rowId: `${key.broker}:${key.alias}`,
+    rowId: key.id,
     keyId: key.id,
     broker: key.broker,
     alias: key.alias,
@@ -57,7 +57,7 @@ export function brokerRows(
     appOrderOnly: webOrderLocked(key.broker),
   }));
   const stored = appOnly.map((item): BrokerRow => ({
-    rowId: `${item.broker}:${item.alias}`,
+    rowId: item.id,
     keyId: null,
     broker: item.broker,
     alias: item.alias,

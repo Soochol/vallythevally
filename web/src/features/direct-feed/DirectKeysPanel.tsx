@@ -104,7 +104,7 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
         <>
           <ul className="flex flex-col">
             {rows.map((row) => (
-              <AccountRow key={row.keyId ?? row.rowId} row={row} open={setRequest} />
+              <AccountRow key={row.rowId} row={row} open={setRequest} />
             ))}
           </ul>
           <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" onClick={() => setRequest({ kind: "add" })}>
