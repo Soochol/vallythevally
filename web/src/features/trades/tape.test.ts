@@ -3,7 +3,7 @@ import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
-import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, capRetainedRows, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -745,4 +745,24 @@ test("F1: 고액(30m) 빈 older 응답으로 35700 이하 세그먼트가 생긴
   const view = visibleEntries(state, "combined", 0);
   expect(view.blocked).toBe(true);
   expect(view.bottom).toEqual({ kind: "more", untilSecond: 36_009, floorWon: 0 });
+});
+
+test("보관 상한을 넘으면 head·구간 모두 최신 줄만 남기고 오래된 줄을 버린다", () => {
+  const history = tapeOf(Array.from({ length: 40 }, (_, i) => print(`09:00:${String(59 - i).padStart(2, "0")}`, 100 + i, 1)));
+  const withLive = run({ type: "history", tape: history }, { type: "live", trades: Array.from({ length: 10 }, (_, i) => live(`10:00:${String(i).padStart(2, "0")}`, 200 + i, 1)), receivedAt: 0 });
+  expect(heldRowCount(withLive)).toBe(50);
+
+  const capped = capRetainedRows(withLive, 30);
+  expect(heldRowCount(capped)).toBe(30);
+  expect(times(capped)).toEqual([...Array.from({ length: 10 }, (_, i) => `l${209 - i}`), ...Array.from({ length: 20 }, (_, i) => `h${100 + i}`)]);
+  expect(capped.liveTotals).toEqual(withLive.liveTotals);
+
+  const headOnly = capRetainedRows(withLive, 5);
+  expect(heldRowCount(headOnly)).toBe(5);
+  expect(headOnly.segments).toHaveLength(0);
+});
+
+test("보관 상한 안이면 상태를 그대로 돌려준다", () => {
+  const state = run({ type: "live", trades: [live("10:00:00", 100, 1)], receivedAt: 0 });
+  expect(capRetainedRows(state, 60)).toBe(state);
 });

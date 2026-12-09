@@ -473,6 +473,17 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
   .od-xhead .od-xbar-qty { display:none; }
   .xh-panel .xh-inline-qty { display:none; }
 }
+.od-xhead-grid { container:xgrid / inline-size; }
+@container xgrid (width < 260px) {
+  .od-xhead-grid .od-xbar-qty, .od-xhead-grid .od-xbar-mkt { display:none; }
+}
+@container xgrid (width < 200px) {
+  .od-xhead-grid .od-xbar-rate { display:none; }
+  .od-xhead-grid .od-xbar-lbl-full { display:none; }
+  .od-xhead-grid .od-xbar-lbl-short { display:inline; }
+  .od-xhead-grid .od-xbar-wait-full { display:none; }
+  .od-xhead-grid .od-xbar-wait-short { display:inline; }
+}
 .xh-stage { position:relative; }
 .xh-mini-anchor { position:sticky; top:var(--mw-colhead-h, var(--win-colhead-h)); z-index:2; height:0; overflow:visible; pointer-events:none; }
 .xh-mini-anchor[data-inset=book] { top:0; }

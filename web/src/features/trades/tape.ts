@@ -238,6 +238,24 @@ export function heldRowCount(state: TapeState): number {
   return total;
 }
 
+export function capRetainedRows(state: TapeState, maxRows: number): TapeState {
+  if (heldRowCount(state) <= maxRows) return state;
+  const head = state.head.length > maxRows ? state.head.slice(0, maxRows) : state.head;
+  let room = maxRows - head.length;
+  const segments: TapeSegment[] = [];
+  for (const segment of state.segments) {
+    if (room <= 0) break;
+    if (segment.rows.length <= room) {
+      segments.push(segment);
+      room -= segment.rows.length;
+    } else {
+      segments.push(makeSegment(segment.rows.slice(0, room), segment.floorWon));
+      room = 0;
+    }
+  }
+  return { ...state, head, segments, historyTotals: historyTotalsOf(segments) };
+}
+
 function historyTotalsOf(segments: readonly TapeSegment[]): VenueTotals {
   let totals = NO_TOTALS;
   for (const segment of segments) {

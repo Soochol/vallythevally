@@ -129,3 +129,17 @@ test("사다리 실시간·복기 체결 행은 기준 금액 이상이면 data-
   expect(renderBox(rows, 100_000, null)).not.toContain("data-hl");
   expect(renderToStaticMarkup(replayTradeSlot(rows, 100_000, null)() as never)).not.toContain("data-hl");
 });
+
+const renderRows = (count: number, initialRows?: number): number =>
+  (renderToStaticMarkup(tradeSlot({ strength: 101.5, sameTimeRatio: null, lastTrade: null, trades: Array.from({ length: count }, (_, i) => trade(70000 + i, "buy", `l${i}`)), hold: noop, release: noop }, 70000, null, initialRows)() as never).match(/data-testid="ladder-trade"/g) ?? []).length;
+
+test("체결 상자는 처음 그릴 줄 수를 정하면 그만큼만 그리고 정하지 않으면 60줄을 그린다", () => {
+  expect(renderRows(100)).toBe(60);
+  expect(renderRows(100, 12)).toBe(12);
+  expect(renderRows(5, 12)).toBe(5);
+});
+
+test("체결 조회 경로는 처음 조회 건수를 정하면 limit에 싣고 정하지 않으면 500을 쓴다", () => {
+  expect(tradeHistoryPath("005930", "combined", 1)).toBe("/api/symbols/005930/trades?venue=combined&limit=500&pages=1");
+  expect(tradeHistoryPath("005930", "combined", 1, 0, 30)).toBe("/api/symbols/005930/trades?venue=combined&limit=30&pages=1");
+});
