@@ -90,9 +90,10 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
 
   const { refetch: refetchPast } = past;
   const { refetch: refetchToday } = today;
+  const pastFailed = past.isError;
   const refetch = useCallback(async () => {
-    await Promise.all([pastActive ? refetchPast() : null, refetchToday()]);
-  }, [pastActive, refetchPast, refetchToday]);
+    await Promise.all([pastActive && pastFailed ? refetchPast() : null, refetchToday()]);
+  }, [pastActive, pastFailed, refetchPast, refetchToday]);
 
   return {
     data,
