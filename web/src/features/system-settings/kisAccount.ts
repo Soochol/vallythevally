@@ -1,5 +1,6 @@
 import type { KisAccountListing } from "../../api/generated/KisAccountListing";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
+import { maskedTail } from "../direct-feed/accountNumber";
 
 export const ACCOUNT_SHAPE_HINT = "12345678-01";
 export const ACCOUNT_NUMBER_HINT = `8자리-2자리 (${ACCOUNT_SHAPE_HINT} 모양). 한투 앱에서 이 앱키를 신청한 계좌`;
@@ -11,7 +12,7 @@ export const ENV_ACCOUNT_NOTE = ".env에서 읽음 · 읽기 전용. 바꾸려�
 
 export const kisListingOf = (key: KiwoomKey): KisAccountListing | null => (key.broker === "kis" ? key.kisAccount : null);
 
-export const kisAccountText = (listing: KisAccountListing | null): string => (listing?.accountTail ? `****-**${listing.accountTail}` : NO_ACCOUNT_TEXT);
+export const kisAccountText = (listing: KisAccountListing | null): string => (listing?.accountTail ? maskedTail(listing.accountTail) : NO_ACCOUNT_TEXT);
 
 export const kisCanEnableOrders = (listing: KisAccountListing | null): boolean => listing !== null && listing.accountTail !== null;
 
@@ -30,7 +31,7 @@ export function accountCheckLine(check: AccountCheck): { readonly tone: "ok" | "
     case "checking":
       return { tone: "wait", text: "계좌를 확인하는 중입니다" };
     case "ok":
-      return { tone: "ok", text: `계좌 ****-**${check.tail} 잔고 조회가 됐습니다` };
+      return { tone: "ok", text: `계좌 ${maskedTail(check.tail)} 잔고 조회가 됐습니다` };
     case "failed":
       return { tone: "error", text: check.message };
   }
