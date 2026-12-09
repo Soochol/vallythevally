@@ -1,7 +1,7 @@
 .acc-page {
   display: flex;
   flex-direction: column;
-  gap: var(--size-14);
+  gap: var(--s3);
   min-width: 0;
   width: 100%;
   container-type: inline-size;
@@ -13,7 +13,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--size-4) var(--size-12);
+  gap: var(--s1) var(--s3);
   color: var(--text-3);
   font-size: var(--fs-s);
 }
@@ -27,8 +27,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-8) var(--size-12);
-  padding: var(--size-8) var(--size-12);
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-m);
   font-size: var(--fs-s);
   font-weight: 600;
@@ -72,29 +72,28 @@
 
 .acc-kpi {
   min-width: 0;
-  padding: var(--size-12) var(--size-14);
+  padding: var(--s3) var(--s3);
   background: var(--surface);
-  border: var(--size-1) solid var(--line-subtle);
   border-radius: var(--r-m);
 }
 
 :root .acc-kpis {
-  border-top: var(--size-1) solid var(--line-strong);
-  border-bottom: var(--size-1) solid var(--line);
-  padding: var(--size-10) 0;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+  padding: var(--s2) 0;
 }
 
 :root .acc-kpi {
   background: transparent;
   border: 0;
-  border-left: var(--size-1) solid var(--line);
+  border-left: 1px solid var(--line);
   border-radius: 0;
-  padding: var(--size-4) var(--size-14);
+  padding: var(--s1) var(--s3);
 }
 
 :root .acc-kpi:first-child {
   border-left: 0;
-  padding-left: var(--size-2);
+  padding-left: var(--s0);
 }
 
 .acc-kpi dt {
@@ -103,7 +102,7 @@
 }
 
 .acc-kpi dd {
-  margin: var(--size-2) 0 0;
+  margin: var(--s0) 0 0;
   font-size: var(--fs-l);
   font-weight: 600;
   white-space: nowrap;
@@ -113,7 +112,7 @@
 
 .acc-kpi small {
   display: block;
-  margin-top: var(--size-2);
+  margin-top: var(--s0);
   color: var(--text-3);
   font-size: var(--fs-xs);
   font-weight: 400;
@@ -125,7 +124,7 @@
 .acc-linkish {
   color: var(--text-2);
   text-decoration: underline;
-  text-underline-offset: var(--size-2);
+  text-underline-offset: 2px;
   font-size: var(--fs-xs);
 }
 
@@ -137,17 +136,17 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--size-6);
+  gap: var(--s1);
 }
 
 .acc-kill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--size-8);
+  gap: var(--s2);
   min-height: var(--ctl-m);
-  padding: 0 var(--size-12);
-  border: var(--size-1) solid var(--line-strong);
+  padding: 0 var(--s3);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-m);
   background: var(--surface);
   color: var(--text);
@@ -167,8 +166,8 @@
 }
 
 .acc-kill-dot {
-  width: var(--size-8);
-  height: var(--size-8);
+  width: 8px;
+  height: 8px;
   border-radius: var(--r-round);
   background: var(--success);
   flex: none;
@@ -180,8 +179,8 @@
 
 .acc-cols {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(var(--size-300), 1fr);
-  gap: var(--size-18);
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: var(--s4);
   align-items: start;
   min-width: 0;
 }
@@ -193,8 +192,8 @@
 .acc-panel-title {
   display: flex;
   align-items: center;
-  gap: var(--size-8);
-  margin: 0 0 var(--size-8);
+  gap: var(--s2);
+  margin: 0 0 var(--s2);
   font-size: var(--fs-m);
   font-weight: 600;
 }
@@ -212,12 +211,11 @@
 
 .acc-rule {
   display: grid;
-  grid-template-columns: minmax(var(--size-140), 1.2fr) minmax(0, 2fr) auto;
-  gap: var(--size-10) var(--size-16);
+  grid-template-columns: minmax(140px, 1.2fr) minmax(0, 2fr) auto;
+  gap: var(--s2) var(--s4);
   align-items: center;
-  padding: var(--size-12) var(--size-14);
+  padding: var(--s3) var(--s3);
   background: var(--surface);
-  border: var(--size-1) solid var(--line-subtle);
   border-radius: var(--r-m);
   min-width: 0;
 }
@@ -225,9 +223,9 @@
 :root .acc-rule {
   background: transparent;
   border: 0;
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
-  padding: var(--size-12) var(--size-2);
+  padding: var(--s3) var(--s0);
 }
 
 .acc-rule[data-on="false"] .acc-rule-id,
@@ -243,7 +241,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--size-6);
+  gap: var(--s1);
   font-size: var(--fs-m);
   font-weight: 600;
 }
@@ -251,16 +249,16 @@
 .acc-rule-sub {
   color: var(--text-3);
   font-size: var(--fs-s);
-  margin-top: var(--size-2);
+  margin-top: var(--s0);
   overflow-wrap: anywhere;
 }
 
 .acc-badge {
   display: inline-flex;
   align-items: center;
-  min-height: var(--size-20);
-  padding: 0 var(--size-8);
-  border: var(--size-1) solid transparent;
+  min-height: 20px;
+  padding: 0 var(--s2);
+  border: 1px solid transparent;
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -284,7 +282,7 @@ button.acc-badge:hover:not(:disabled) {
 .acc-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--size-8);
+  gap: var(--s2);
   margin: 0;
   min-width: 0;
 }
@@ -300,7 +298,7 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-stats dd {
-  margin: var(--size-2) 0 0;
+  margin: var(--s0) 0 0;
   font-size: var(--fs-b);
   white-space: nowrap;
   overflow: hidden;
@@ -312,7 +310,7 @@ button.acc-badge:hover:not(:disabled) {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: var(--size-6);
+  gap: var(--s1);
 }
 
 .acc-switch-btn {
@@ -320,11 +318,11 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-empty {
-  padding: var(--size-24);
+  padding: var(--s5);
   text-align: center;
   color: var(--text-3);
   font-size: var(--fs-b);
-  border: var(--size-1) dashed var(--line-strong);
+  border: 1px dashed var(--line-strong);
   border-radius: var(--r-m);
 }
 
@@ -332,14 +330,14 @@ button.acc-badge:hover:not(:disabled) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-6);
-  margin-bottom: var(--size-10);
+  gap: var(--s1);
+  margin-bottom: var(--s2);
 }
 
 .acc-chip {
   min-height: var(--ctl-s);
-  padding: 0 var(--size-10);
-  border: var(--size-1) solid var(--line-strong);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-pill);
   color: var(--text-2);
   font-size: var(--fs-s);
@@ -361,8 +359,8 @@ button.acc-badge:hover:not(:disabled) {
 .acc-select {
   min-height: var(--ctl-m);
   max-width: 100%;
-  padding: 0 var(--size-8);
-  border: var(--size-1) solid var(--line-strong);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-s);
   background: var(--surface);
   color: var(--text);
@@ -373,25 +371,25 @@ button.acc-badge:hover:not(:disabled) {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: var(--size-656);
+  max-height: 656px;
   overflow-y: auto;
 }
 
 .acc-timeline-item {
   position: relative;
   display: grid;
-  grid-template-columns: var(--size-14) minmax(0, 1fr);
-  gap: var(--size-8);
-  padding: 0 0 var(--size-12);
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: var(--s2);
+  padding: 0 0 var(--s3);
 }
 
 .acc-timeline-item::before {
   content: "";
   position: absolute;
-  left: var(--size-4);
-  top: var(--size-12);
+  left: 4px;
+  top: 12px;
   bottom: 0;
-  width: var(--size-1);
+  width: 1px;
   background: var(--line);
 }
 
@@ -400,9 +398,9 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-tl-dot {
-  width: var(--size-10);
-  height: var(--size-10);
-  margin-top: var(--size-4);
+  width: 10px;
+  height: 10px;
+  margin-top: var(--s1);
   border-radius: var(--r-round);
   background: var(--text-3);
 }
@@ -425,14 +423,14 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-tl-dot[data-outcome="skipped"] {
   background: transparent;
-  border: var(--size-2) solid var(--text-3);
+  border: 2px solid var(--text-3);
 }
 
 .acc-tl-top {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--size-6);
+  gap: var(--s1);
 }
 
 .acc-tl-top time {
@@ -468,23 +466,23 @@ button.acc-badge:hover:not(:disabled) {
 .acc-tl-body {
   color: var(--text-2);
   font-size: var(--fs-s);
-  margin-top: var(--size-2);
+  margin-top: var(--s0);
 }
 
 .acc-tl-reason {
   color: var(--text-3);
   font-size: var(--fs-xs);
-  margin-top: var(--size-2);
+  margin-top: var(--s0);
 }
 
 .acc-tl-tg {
   color: var(--down);
   font-size: var(--fs-xs);
-  margin-top: var(--size-2);
+  margin-top: var(--s0);
 }
 
 .acc-more-wrap {
-  margin-top: var(--size-8);
+  margin-top: var(--s2);
 }
 
 .acc-dlg-body {
@@ -498,7 +496,7 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-field {
   display: grid;
-  grid-template-columns: var(--size-96) minmax(0, 1fr);
+  grid-template-columns: 96px minmax(0, 1fr);
   gap: var(--ctrl-gap-s) var(--ctrl-pad);
   align-items: center;
 }
@@ -524,7 +522,7 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-seg {
   display: inline-flex;
-  border: var(--size-1) solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-pill);
   overflow: hidden;
 }
@@ -545,8 +543,8 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-input {
   min-height: var(--ctl-m);
-  padding: 0 var(--size-8);
-  border: var(--size-1) solid var(--line-strong);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-s);
   background: var(--surface);
   color: var(--text);
@@ -554,7 +552,7 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-input-num {
-  width: var(--size-140);
+  width: 140px;
   text-align: right;
 }
 
@@ -566,13 +564,13 @@ button.acc-badge:hover:not(:disabled) {
 .acc-days {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--size-4);
+  gap: var(--s1);
 }
 
 .acc-days button {
-  width: var(--size-32);
-  min-height: var(--size-28);
-  border: var(--size-1) solid var(--line-strong);
+  width: 32px;
+  min-height: 28px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-s);
   color: var(--text-2);
   font-size: var(--fs-s);
@@ -596,9 +594,8 @@ button.acc-badge:hover:not(:disabled) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-8);
-  padding: var(--size-6) var(--size-10);
-  border: var(--size-1) solid var(--line-strong);
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
   border-radius: var(--r-s);
   background: var(--raised);
   font-size: var(--fs-b);
@@ -606,11 +603,11 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-symbol-list {
   list-style: none;
-  margin: var(--size-4) 0 0;
-  padding: var(--size-4);
-  max-height: var(--size-180);
+  margin: var(--s1) 0 0;
+  padding: var(--s1);
+  max-height: 180px;
   overflow-y: auto;
-  border: var(--size-1) solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-m);
   background: var(--surface);
 }
@@ -619,10 +616,10 @@ button.acc-badge:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-8);
+  gap: var(--s2);
   width: 100%;
   min-height: var(--ctl-m);
-  padding: var(--size-4) var(--size-8);
+  padding: var(--s1) var(--s2);
   border-radius: var(--r-s);
   color: var(--text);
   font-size: var(--fs-s);
@@ -636,7 +633,7 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-preview {
-  padding: var(--size-10) var(--size-12);
+  padding: var(--s2) var(--s3);
   background: var(--raised);
   border-radius: var(--r-m);
   font-size: var(--fs-s);
@@ -651,20 +648,20 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-confirm-list {
   margin: 0;
-  padding-left: var(--size-18);
+  padding-left: var(--s4);
   color: var(--text-2);
   font-size: var(--fs-s);
 }
 
 .acc-confirm-list li {
-  margin: var(--size-4) 0;
+  margin: var(--s1) 0;
 }
 
 .acc-ack {
   display: flex;
   align-items: flex-start;
-  gap: var(--size-8);
-  padding: var(--size-10);
+  gap: var(--s2);
+  padding: var(--s2);
   background: var(--danger-soft);
   border-radius: var(--r-m);
   color: var(--text);
@@ -673,7 +670,7 @@ button.acc-badge:hover:not(:disabled) {
 }
 
 .acc-ack input {
-  margin-top: var(--size-3);
+  margin-top: var(--s0);
   flex: none;
 }
 
@@ -707,7 +704,7 @@ button.acc-badge:hover:not(:disabled) {
 
   :root .acc-kpi:nth-child(odd) {
     border-left: 0;
-    padding-left: var(--size-2);
+    padding-left: var(--s0);
   }
 
   .acc-kpi-actions {
@@ -740,7 +737,7 @@ button.acc-badge:hover:not(:disabled) {
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .acc-dlg-body {
-    padding: var(--size-12) var(--size-16);
+    padding: var(--s3) var(--s4);
   }
 
   .acc-field {
