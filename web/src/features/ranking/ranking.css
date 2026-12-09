@@ -1,7 +1,7 @@
 .rk-window { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; color:var(--text); font-size:var(--fs-row); }
 .rk-head { display:flex; flex:none; flex-direction:column; gap:0; padding:0; }
 .rk-row { box-sizing:border-box; display:flex; flex-wrap:nowrap; align-items:center; gap:var(--win-pad-xs); min-width:0; padding:0 var(--win-pad-x); }
-.rk-row:first-child { height:var(--win-head-h); border-bottom:var(--size-1) solid var(--line-subtle); }
+.rk-row:first-child { height:var(--win-head-h); }
 .rk-row:nth-child(2) { height:calc(var(--ctl-s) + var(--s1)); }
 .rk-grow { flex:1; }
 .rk-cats, .rk-kinds { min-width:0; overflow-x:auto; scrollbar-width:none; }
@@ -11,13 +11,13 @@
 .rk-kind:hover { background:var(--hover); color:var(--text); }
 .rk-kind[aria-selected="true"] { background:var(--accent-soft); color:var(--accent); font-weight:600; }
 .rk-changed { display:flex; flex:1; justify-content:flex-end; gap:var(--win-gap); min-width:0; overflow:hidden; }
-.rk-mini { flex:none; padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); background:var(--raised); font-size:var(--fs-row-sub); line-height:calc(var(--win-chip-h) + var(--size-2)); color:var(--text-2); white-space:nowrap; }
-.rk-condition-button { flex:none; gap:var(--size-4); }
+.rk-mini { flex:none; padding:0 var(--ctrl-pad-x); border-radius:var(--r-pill); background:var(--raised); font-size:var(--fs-row-sub); line-height:calc(var(--win-chip-h) + 2px); color:var(--text-2); white-space:nowrap; }
+.rk-condition-button { flex:none; gap:var(--s1); }
 .rk-popover { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:max-content; max-width:calc(100vw - var(--s5)); padding:var(--ctrl-pad); }
 .rk-conditions { display:flex; flex-direction:column; gap:var(--ctrl-gap); }
 .rk-field { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); font-size:var(--ctrl-fs-s); color:var(--text-2); }
-.rk-field .ui-field { min-height:var(--ctl-m); min-width:var(--size-120); padding-block:0; font-size:var(--ctrl-fs-s); }
-.rk-toggles { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap-s); padding-top:var(--ctrl-gap); border-top:var(--size-1) solid var(--line); }
+.rk-field .ui-field { min-height:var(--ctl-m); min-width:120px; padding-block:0; font-size:var(--ctrl-fs-s); }
+.rk-toggles { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap-s); padding-top:var(--ctrl-gap); border-top:1px solid var(--line); }
 .rk-failure { color:var(--danger); }
 .rk-body { display:flex; flex:1; flex-direction:column; min-height:0; }
 .rk-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; outline:none; scroll-padding-top:var(--win-colhead-h); }
@@ -36,10 +36,10 @@
 .rk-tone-down { color:var(--down); }
 .rk-tone-flat { color:var(--text-3); }
 .rk-unlisted, .rk-unlisted td, .rk-unlisted .rk-name b { color:var(--text-3); }
-.rk-foot { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap); min-width:0; height:var(--ctrl-row); padding:0 var(--win-pad-x); border-top:var(--size-1) solid var(--line); overflow:hidden; font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }
+.rk-foot { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap); min-width:0; height:var(--ctrl-row); padding:0 var(--win-pad-x); border-top:1px solid var(--line); overflow:hidden; font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }
 .rk-foot > :not(.rk-grow) { flex:none; }
 .rk-foot > .rk-failure, .rk-foot > .rk-foot-note, .rk-foot > .rk-hidden { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .rk-source, .rk-hidden { color:var(--text-3); font-size:var(--fs-row-sub); }
 .rk-hidden::before { content:"·"; margin-right:var(--s2); }
-.rk-mark { flex:none; padding:0 var(--win-pad-xs); border:var(--size-1) solid var(--line); border-radius:var(--r-pill); font-size:var(--fs-row-sub); color:var(--text-3); }
+.rk-mark { flex:none; padding:0 var(--win-pad-xs); border:1px solid var(--line); border-radius:var(--r-pill); font-size:var(--fs-row-sub); color:var(--text-3); }
 .rk-field option:disabled { color:var(--text-3); }

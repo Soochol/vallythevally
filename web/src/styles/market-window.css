@@ -328,6 +328,7 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .inline-sym-trigger[draggable="true"]:active { cursor:grabbing; }
 .inline-sym-trigger:hover { background:var(--hover); box-shadow:0 0 0 2px var(--hover); }
 .inline-sym-trigger:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
+.mw-head .inline-sym-trigger { display:inline-flex; align-items:center; height:var(--ctl-s); }
 .inline-sym-chart { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inline-sym-wrap { display:inline-flex; align-items:center; flex:0 1 auto; width:140px; min-width:0; max-width:100%; }
 .inline-sym-input { box-sizing:border-box; width:100%; min-width:0; max-width:100%; height:var(--ctl-s); padding:0 var(--ctrl-gap-s); border:1px solid var(--accent); border-radius:var(--r-s); background:var(--surface); color:var(--text); font-size:var(--ctrl-fs-s); font-weight:600; line-height:1; outline:none; }

@@ -16,7 +16,7 @@
   gap: var(--ctrl-gap-s);
   min-width: 0;
   padding: 0 var(--win-pad-xs);
-  border-bottom: var(--size-1) solid var(--line);
+  border-bottom: 1px solid var(--line);
   background: var(--strip-bg, var(--surface));
   overflow: hidden;
   white-space: nowrap;
@@ -58,7 +58,7 @@
 }
 @container scn (width < 360px) {
   .scn-head {
-    gap: var(--size-4);
+    gap: var(--s1);
     padding: 0 var(--s1);
   }
   .scn-head .ui-live-status > :not(.ui-live-dot):not(.ui-live-pause) {
@@ -81,7 +81,6 @@
 .scn-row {
   height: var(--tape-row-h);
   width: 100%;
-  border-bottom: var(--size-1) solid var(--line-subtle);
   text-align: left;
   font-size: var(--fs-row);
 }
@@ -139,7 +138,7 @@
   align-items: center;
   height: var(--win-colhead-h);
   padding: 0 var(--win-pad-xs);
-  border-top: var(--size-1) solid var(--line);
+  border-top: 1px solid var(--line);
   background: var(--strip-bg, var(--surface));
   color: var(--danger);
   font-size: var(--fs-row-sub);
