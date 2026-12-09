@@ -26,6 +26,7 @@ import {
   type WizardStepId,
   writeWizardProgress,
 } from "../features/key-wizard/flow";
+import { conditionOfKey } from "../features/direct-feed/keyStates";
 import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
@@ -367,7 +368,7 @@ function PublicVaultWizard({
 
   const showVaultFrame = step === "keys" || (step === "connect" && promptOpen);
   const place = isDesktopApp() ? "이 앱" : "이 브라우저";
-  const readyAccounts = directMode ? presenceKeys.filter((key) => !key.disabled && isBrokerDirectHere(key.broker) && key.owner === "owned" && key.view?.type === "ready") : [];
+  const readyAccounts = directMode ? presenceKeys.filter((key) => isBrokerDirectHere(key.broker) && conditionOfKey(key) === "active") : [];
 
   let footerActions: ReactNode = null;
   if (step === "broker") {
