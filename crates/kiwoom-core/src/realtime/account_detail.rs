@@ -1,5 +1,5 @@
 use broker_core::account::{order_no, small, stock_code, unsigned, won};
-use contract::gateway::{AccountUpdateFill, AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
+use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 use serde_json::Value;
 
 fn text<'a>(values: &'a Value, fid: &str) -> Option<&'a str> {
@@ -32,15 +32,12 @@ fn order_state(status: &str, kind: &str) -> Option<AccountUpdateOrderState> {
     }
 }
 
-fn fill_no(values: &Value) -> Option<&str> {
-    text(values, "909").filter(|number| number.len() <= 20 && number.bytes().all(|byte| byte.is_ascii_digit()) && number.bytes().any(|byte| byte != b'0'))
+fn fill_price(values: &Value) -> Option<u32> {
+    won(text(values, "914")?).ok().filter(|price| *price > 0)
 }
 
-fn account_fill(values: &Value) -> Option<AccountUpdateFill> {
-    let price = won(text(values, "914")?).ok()?;
-    let quantity = small(count(values, "915")?).ok()?;
-    (price > 0 && quantity > 0).then_some(())?;
-    Some(AccountUpdateFill { fill_no: fill_no(values)?.to_owned(), price, quantity })
+fn fill_no(values: &Value) -> Option<String> {
+    text(values, "909").filter(|number| number.len() <= 20 && number.bytes().all(|byte| byte.is_ascii_digit()) && number.bytes().any(|byte| byte != b'0')).map(str::to_owned)
 }
 
 pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
@@ -66,7 +63,8 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
         quantity,
         remaining_quantity,
         state,
-        fill: (state == AccountUpdateOrderState::Filled).then(|| account_fill(values)).flatten(),
+        fill_price: fill_price(values).filter(|_| state == AccountUpdateOrderState::Filled),
+        fill_no: fill_no(values).filter(|_| state == AccountUpdateOrderState::Filled),
     })
 }
 

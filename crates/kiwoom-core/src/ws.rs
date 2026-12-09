@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     use crate::error::Category;
     use contract::SymbolCode;
-    use contract::gateway::{AccountUpdateFill, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
+    use contract::gateway::{AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 
     fn none() -> HashSet<String> {
         HashSet::new()
@@ -160,7 +160,8 @@ mod tests {
             quantity: 10,
             remaining_quantity: 7,
             state,
-            fill: None,
+            fill_price: None,
+            fill_no: None,
         }
     }
 
@@ -175,23 +176,26 @@ mod tests {
     }
 
     #[test]
-    fn a_fill_notice_carries_this_execution_price_quantity_and_number() {
-        let order = account_frame_of("00", filled_values()).order.unwrap();
-        assert_eq!(order.fill, Some(AccountUpdateFill { fill_no: "0001234".into(), price: 60_500, quantity: 2 }));
+    fn a_fill_notice_carries_this_execution_price_number_and_quantity() {
+        let frame = account_frame_of("00", filled_values());
+        let order = frame.order.unwrap();
+        assert_eq!((order.fill_price, order.fill_no.as_deref()), (Some(60_500), Some("0001234")));
+        assert_eq!(frame.fill.and_then(|fill| fill.quantity), Some(2));
         assert_eq!((order.quantity, order.remaining_quantity), (10, 7));
     }
 
     #[test]
-    fn a_fill_notice_without_a_readable_execution_keeps_the_order_and_drops_the_fill() {
-        for (fid, bad) in [("909", ""), ("909", "0000000"), ("909", "A1"), ("914", ""), ("914", "0"), ("915", ""), ("915", "0"), ("915", "x")] {
+    fn an_unreadable_execution_field_drops_only_itself() {
+        for (fid, bad, price, number) in [("909", "", Some(60_500), None), ("909", "0000000", Some(60_500), None), ("909", "A1", Some(60_500), None), ("914", "", None, Some("0001234")), ("914", "0", None, Some("0001234")), ("914", "x", None, Some("0001234"))] {
             let mut values = filled_values();
             values[fid] = json!(bad);
             let order = account_frame_of("00", values).order.unwrap();
-            assert_eq!((order.state, order.fill), (AccountUpdateOrderState::Filled, None), "{fid} {bad}");
+            assert_eq!((order.state, order.fill_price, order.fill_no.as_deref()), (AccountUpdateOrderState::Filled, price, number), "{fid} {bad}");
         }
         let mut accepted = filled_values();
         accepted["913"] = json!("접수");
-        assert_eq!(account_frame_of("00", accepted).order.unwrap().fill, None);
+        let order = account_frame_of("00", accepted).order.unwrap();
+        assert_eq!((order.fill_price, order.fill_no), (None, None));
     }
 
     #[test]

@@ -547,16 +547,10 @@ pub struct AccountUpdateOrder {
     pub state: AccountUpdateOrderState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub fill: Option<AccountUpdateFill>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct AccountUpdateFill {
-    pub fill_no: String,
-    pub price: u32,
-    pub quantity: u32,
+    pub fill_price: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill_no: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
