@@ -8,33 +8,35 @@ export type SweepOutcome =
   | { readonly kind: "unsent" | "unknownPlace" | "unknownCancel" }
   | { readonly kind: "refused"; readonly status: OrderStatus };
 
-export interface SweepTally {
-  readonly done: number;
-  readonly total: number;
-  readonly cancelled: number;
-  readonly gone: number;
-  readonly filled: number;
-  readonly unsent: number;
-  readonly unknownPlaces: number;
-  readonly unknownCancels: number;
-  readonly refusal: OrderStatus | null;
-}
-
 export interface CancelSweep {
-  batchId: string;
+  readonly batchId: string;
   expect(units: number): void;
   settle(units: number, outcomes: readonly SweepOutcome[]): void;
   status(): OrderStatus;
+  watch(listener: () => void): void;
 }
 
-export function createCancelSweep(): CancelSweep {
+export function createCancelSweep(batchId: string): CancelSweep {
   const orderNos = { cancelled: new Set<string>(), gone: new Set<string>(), filled: new Set<string>() };
   const counts = { unsent: 0, unknownPlace: 0, unknownCancel: 0 };
+  const listeners: (() => void)[] = [];
   let total = 0;
   let done = 0;
   let refusal: OrderStatus | null = null;
+  const status = (): OrderStatus =>
+    statusOfCancelSweep({
+      done,
+      total,
+      cancelled: orderNos.cancelled.size,
+      gone: orderNos.gone.size,
+      filled: orderNos.filled.size,
+      unsent: counts.unsent,
+      unknownPlaces: counts.unknownPlace,
+      unknownCancels: counts.unknownCancel,
+      refusal,
+    });
   return {
-    batchId: "",
+    batchId,
     expect(units) {
       total += units;
     },
@@ -45,19 +47,12 @@ export function createCancelSweep(): CancelSweep {
         else if ("orderNo" in outcome) orderNos[outcome.kind].add(outcome.orderNo);
         else counts[outcome.kind] += 1;
       }
+      for (const listener of listeners) listener();
     },
-    status: () =>
-      statusOfCancelSweep({
-        done,
-        total,
-        cancelled: orderNos.cancelled.size,
-        gone: orderNos.gone.size,
-        filled: orderNos.filled.size,
-        unsent: counts.unsent,
-        unknownPlaces: counts.unknownPlace,
-        unknownCancels: counts.unknownCancel,
-        refusal,
-      }),
+    status,
+    watch(listener) {
+      listeners.push(listener);
+    },
   };
 }
 
@@ -67,6 +62,11 @@ export interface PlaceSpot {
   readonly side: OrderSide;
   readonly price: number;
 }
+
+type FlightStage =
+  | { readonly kind: "waiting" }
+  | { readonly kind: "handedOver"; readonly recall: () => void }
+  | { readonly kind: "landed" };
 
 export interface PlaceFlight extends PlaceHandOver {
   readonly sweep: CancelSweep | null;
@@ -84,21 +84,22 @@ export function createPlaceFlights(): PlaceFlights {
   return {
     open(spot) {
       let sweep: CancelSweep | null = null;
-      let withdraw: (() => void) | null = null;
+      let stage: FlightStage = { kind: "waiting" };
       const flight: PlaceFlight = {
         get sweep() {
           return sweep;
         },
         withdrawn: () => sweep !== null,
         handedOver(recall) {
-          withdraw = recall;
+          stage = { kind: "handedOver", recall };
           if (sweep !== null) recall();
         },
         ask(next) {
           sweep = next;
-          withdraw?.();
+          if (stage.kind === "handedOver") stage.recall();
         },
         land() {
+          stage = { kind: "landed" };
           flying.delete(flight);
         },
       };

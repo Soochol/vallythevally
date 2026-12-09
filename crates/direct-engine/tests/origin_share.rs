@@ -256,7 +256,7 @@ fn withdrawing_an_order_waiting_for_the_write_window_ends_it_without_ever_sendin
     assert!(calls(&rig.order("also", place())).is_empty());
     let withdrawn = withdraw(&mut rig, "waiting");
     assert!(calls(&withdrawn).is_empty());
-    assert_eq!(results(&withdrawn, "waiting"), vec![refused(GatewayErrorCode::NotConnected)]);
+    assert_eq!(results(&withdrawn, "waiting"), vec![refused(GatewayErrorCode::NotSent)]);
     for call in sent {
         rig.reply(call, answer(ACK_BODY));
     }
@@ -398,6 +398,31 @@ fn a_fill_notice_drops_only_the_row_of_the_order_it_names() {
     rig.frame(&fill_notice(SIX[1]));
     assert_eq!(apis(&rig.order("untouched", amend(SIX[2]))), vec!["kt10002"]);
     rig.lookup("filled", cancel(SIX[1]));
+}
+
+fn change_notice(new_number: &str, original: &str, kind: &str, status: &str) -> String {
+    format!(r#"{{"trnm":"REAL","data":[{{"type":"00","item":"005930","values":{{"9201":"50000001","9203":"{new_number}","9001":"A005930","913":"{status}","915":"+1","900":"2","901":"70000","902":"2","904":"{original}","905":"{kind}","906":"보통","907":"2"}}}}]}}"#)
+}
+
+#[test]
+fn a_change_notice_from_another_device_drops_the_row_of_the_original_order_it_names() {
+    for (kind, status) in [("-매수취소", "확인"), ("+매수정정", "접수")] {
+        let mut rig = Rig::live();
+        rig.stocked_after_amending(SIX[0], &SIX[..3]);
+        rig.frame(&change_notice("0000555", SIX[1], kind, status));
+        assert_eq!(apis(&rig.order("untouched", cancel(SIX[2]))), vec!["kt10003"], "{kind}");
+        assert_eq!(apis(&rig.order("original", cancel(SIX[1]))), vec!["ka10075"], "{kind}");
+    }
+}
+
+#[test]
+fn a_change_notice_while_the_lookup_is_out_keeps_the_original_order_from_being_kept() {
+    let mut rig = Rig::live();
+    let lookup = rig.lookup("first", amend(SIX[0]));
+    rig.frame(&change_notice("0000555", SIX[1], "-매수취소", "확인"));
+    rig.reply(lookup, answer(&open_page(&SIX[..3])));
+    assert_eq!(apis(&rig.order("untouched", amend(SIX[2]))), vec!["kt10002"]);
+    assert_eq!(apis(&rig.order("original", cancel(SIX[1]))), vec!["ka10075"]);
 }
 
 #[test]

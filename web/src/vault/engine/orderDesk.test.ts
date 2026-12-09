@@ -20,7 +20,7 @@ const KEY = "order-key-0000000001";
 const OTHER = "order-key-0000000002";
 const signed = (key = KEY, command: OrderCommand = PLACE): SignedOrder => ({ deviceKey: "D".repeat(43), command, idempotencyKey: key, signedAtMs: 1, signature: "S".repeat(86) });
 const accepted = (orderNo: string): GatewayOutcome => ({ status: "ok", reply: { type: "order_accepted", orderNo, duplicate: false } });
-const err = (code: "not_connected" | "unknown" | "unknown_pending" | "idempotency_conflict" | "broker_unavailable", manualActionRequired = false): GatewayOutcome => ({ status: "err", error: { code, manualActionRequired } });
+const err = (code: "not_connected" | "not_sent" | "unknown" | "unknown_pending" | "idempotency_conflict" | "broker_unavailable", manualActionRequired = false): GatewayOutcome => ({ status: "err", error: { code, manualActionRequired } });
 
 class Port implements OrderTarget {
   readonly results: { id: number; key: string; outcome: GatewayOutcome; text?: string }[] = [];
@@ -135,7 +135,7 @@ describe("워커 주문 데스크", () => {
     await flush();
     expect(r.types()).not.toContain("place_order");
     expect(r.types()).not.toContain("withdraw_order");
-    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected") }]);
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_sent") }]);
     expect(r.server.rows.get(KEY)?.result).toEqual({ result: "refused", code: "not_connected" });
     expect(r.server.rows.get(KEY)?.sendStartedAtMs).toBeUndefined();
   });
@@ -187,7 +187,7 @@ describe("워커 주문 데스크", () => {
     r.server.intentOverride = { kind: "unreachable" };
     await r.desk.place(r.port, 1, signed());
     expect(r.types()).toEqual([]);
-    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected"), text: ORDER_UNSENT_TEXT }]);
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_sent"), text: ORDER_UNSENT_TEXT }]);
     await flush();
     expect(r.server.calls.filter((call) => call.path === "result").map((call) => (call.body as { result: unknown }).result)).toEqual([{ result: "refused", code: "not_connected" }]);
   });
@@ -243,7 +243,7 @@ describe("워커 주문 데스크", () => {
     await placing;
     await flush();
     expect(r.types()).not.toContain("place_order");
-    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected"), text: ORDER_UNSENT_TEXT }]);
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_sent"), text: ORDER_UNSENT_TEXT }]);
     expect(r.server.rows.get(KEY)?.result).toEqual({ result: "refused", code: "not_connected" });
   });
 
@@ -384,7 +384,7 @@ describe("보냄 시작 표시 (Q251)", () => {
     r.server.rows.get(KEY)!.result = { result: "refused", code: "not_connected" };
     expect(await r.desk.markSendStarted(KEY)).toBe(false);
     r.desk.onEvent({ type: "order_result", key: KEY, outcome: err("broker_unavailable") });
-    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected"), text: ORDER_UNSENT_TEXT }]);
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_sent"), text: ORDER_UNSENT_TEXT }]);
     const other = await opened();
     await other.desk.place(other.port, 1, signed());
     other.server.down = true;

@@ -13,7 +13,6 @@ export type GatherTimers = Pick<HttpAuditDeps, "setTimer" | "clearTimer">;
 interface Held<TRequest, TVerdict> {
   readonly request: TRequest;
   readonly answer: (verdict: TVerdict) => void;
-  readonly refuse: (error: unknown) => void;
 }
 
 class Gathering<TRequest, TVerdict> {
@@ -25,13 +24,13 @@ class Gathering<TRequest, TVerdict> {
     private readonly waitMs: number,
     private readonly one: (request: TRequest) => Promise<TVerdict>,
     private readonly many: (requests: readonly TRequest[]) => Promise<readonly TVerdict[]>,
-    private readonly lost: TVerdict,
+    private readonly whenBatchFails: TVerdict,
     private readonly ahead: () => void = () => undefined,
   ) {}
 
   add(request: TRequest): Promise<TVerdict> {
-    return new Promise((answer, refuse) => {
-      this.held.push({ request, answer, refuse });
+    return new Promise((answer) => {
+      this.held.push({ request, answer });
       if (this.held.length >= ORDER_BATCH_MAX) this.send();
       else this.timer ??= this.timers.setTimer(() => this.send(), this.waitMs);
     });
@@ -44,14 +43,12 @@ class Gathering<TRequest, TVerdict> {
     if (batch.length === 0) return;
     this.ahead();
     const verdicts = batch.length === 1 ? this.one(batch[0]!.request).then((verdict) => [verdict]) : this.many(batch.map((held) => held.request));
-    void verdicts.then(
-      (got) => batch.forEach((held, index) => held.answer(got[index] ?? this.lost)),
-      (error: unknown) => batch.forEach((held) => held.refuse(error)),
-    );
+    const failBatch = (): void => batch.forEach((held) => held.answer(this.whenBatchFails));
+    void verdicts.then((got) => (got.length === batch.length ? batch.forEach((held, index) => held.answer(got[index]!)) : failBatch()), failBatch);
   }
 }
 
-const signedByUser = ({ result, resolution }: OrderAuditResultRequest): boolean => resolution !== undefined || (result.result === "resolved" && result.by === "user");
+export const isBatchableResult = ({ result, resolution }: OrderAuditResultRequest): boolean => resolution === undefined && !(result.result === "resolved" && result.by === "user");
 
 export class BatchedOrderAudit implements OrderAudit {
   private readonly intending: Gathering<OrderIntentRequest, IntentVerdict>;
@@ -70,7 +67,7 @@ export class BatchedOrderAudit implements OrderAudit {
   }
 
   result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
-    return signedByUser(request) ? this.inner.result(request) : this.reporting.add(request);
+    return isBatchableResult(request) ? this.reporting.add(request) : this.inner.result(request);
   }
 
   sendStarted(key: string): Promise<SendStartVerdict> {

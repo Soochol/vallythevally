@@ -30,9 +30,6 @@ export interface PriceKey {
   readonly price: number;
 }
 
-export const sendingAt = (writes: readonly PendingWrite[], code: string, targets: readonly PriceKey[]): boolean =>
-  writes.some((write) => write.kind === "sending" && write.code === code && targets.some((target) => target.side === write.side && target.price === write.price));
-
 export type CancelPlan =
   | { readonly kind: "empty" }
   | { readonly kind: "ready"; readonly targets: readonly PriceGroup[]; readonly orderCount: number; readonly sendingQuantity: number };

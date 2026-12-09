@@ -4,7 +4,6 @@ import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
-import type { SweepTally } from "./orderLanesSweep";
 import type { OrderFillReport } from "./orderSound";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { PendingState } from "./pendingWrites";
@@ -110,6 +109,18 @@ export const statusOfCanceling = (target?: { readonly side: OrderSide; readonly 
 
 export const statusOfCancelProgress = (done: number, total: number): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.canceling} ${done}/${total}` });
+
+export interface SweepTally {
+  readonly done: number;
+  readonly total: number;
+  readonly cancelled: number;
+  readonly gone: number;
+  readonly filled: number;
+  readonly unsent: number;
+  readonly unknownPlaces: number;
+  readonly unknownCancels: number;
+  readonly refusal: OrderStatus | null;
+}
 
 export function statusOfCancelSweep(tally: SweepTally): OrderStatus {
   if (tally.done < tally.total) return statusOfCancelProgress(tally.done, tally.total);

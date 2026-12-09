@@ -144,7 +144,7 @@ fn signed_intent(state: &AppState, device_key: DevicePublicKey, request: OrderIn
 fn parse_batch<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<Vec<T>, ApiError> {
     let requests: Vec<T> = parse_body(body)?;
     if requests.is_empty() || requests.len() > ORDER_BATCH_MAX {
-        return Err(ApiError::invalid_request("묶음은 1건에서 20건까지입니다"));
+        return Err(ApiError::invalid_request_message(format!("묶음은 1건에서 {ORDER_BATCH_MAX}건까지입니다")));
     }
     Ok(requests)
 }
@@ -196,10 +196,7 @@ async fn results(State(state): Shared, headers: HeaderMap, body: Bytes) -> Respo
 }
 
 fn batchable_result(request: &OrderAuditResultRequest) -> Result<(), ApiError> {
-    match (&request.result, &request.resolution) {
-        (OrderAuditResult::Resolved { by: OrderResolvedBy::User, .. }, _) | (_, Some(_)) => Err(ApiError::invalid_request("사용자 확정은 한 건씩 보냅니다")),
-        _ => Ok(()),
-    }
+    if request.batchable() { Ok(()) } else { Err(ApiError::invalid_request("사용자 확정은 한 건씩 보냅니다")) }
 }
 
 async fn results_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<OrderResultBatchReply, ApiError> {

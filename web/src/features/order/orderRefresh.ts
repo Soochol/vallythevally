@@ -1,5 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { ApiRequestError } from "../../api/http";
+import { accountQueryKey, commandsQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 
 export const ORDER_REFRESH_SPACING_MS = 1_100;
 export const ORDER_QUIET_MS = 2_000;
@@ -25,6 +26,9 @@ function invalidate(client: QueryClient, queryKey: QueryKey): void {
   void client.invalidateQueries({ queryKey });
 }
 
+const covers = (wider: QueryKey, narrower: QueryKey): boolean =>
+  wider.length < narrower.length && wider.every((part, index) => JSON.stringify(part) === JSON.stringify(narrower[index]));
+
 function coolDown(client: QueryClient, cooldown: Cooldown): void {
   setTimeout(() => {
     if (cooldown.waiting.size === 0) {
@@ -33,10 +37,21 @@ function coolDown(client: QueryClient, cooldown: Cooldown): void {
     }
     const keys = [...cooldown.waiting.values()];
     cooldown.waiting.clear();
-    const widest = Math.min(...keys.map((key) => key.length));
-    for (const key of keys.filter((candidate) => candidate.length === widest)) invalidate(client, key);
+    for (const key of keys.filter((candidate) => !keys.some((other) => covers(other, candidate)))) invalidate(client, key);
     coolDown(client, cooldown);
   }, ORDER_REFRESH_SPACING_MS);
+}
+
+function requestRefresh(client: QueryClient, queryKeys: readonly QueryKey[]): void {
+  const cooling = cooldowns.get(client);
+  if (cooling) {
+    for (const queryKey of queryKeys) cooling.waiting.set(JSON.stringify(queryKey), queryKey);
+    return;
+  }
+  const cooldown: Cooldown = { waiting: new Map() };
+  cooldowns.set(client, cooldown);
+  for (const queryKey of queryKeys) invalidate(client, queryKey);
+  coolDown(client, cooldown);
 }
 
 const quietTimers = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
@@ -47,18 +62,15 @@ export function refreshWhenQuiet(client: QueryClient, group: string, queryKeys: 
   clearTimeout(timers.get(group));
   timers.set(group, setTimeout(() => {
     timers.delete(group);
-    for (const queryKey of queryKeys) invalidate(client, queryKey);
+    requestRefresh(client, queryKeys);
   }, ORDER_QUIET_MS));
 }
 
 export function refreshOrderQueries(client: QueryClient, queryKey: QueryKey): void {
-  const cooling = cooldowns.get(client);
-  if (cooling) {
-    cooling.waiting.set(JSON.stringify(queryKey), queryKey);
-    return;
-  }
-  const cooldown: Cooldown = { waiting: new Map() };
-  cooldowns.set(client, cooldown);
-  invalidate(client, queryKey);
-  coolDown(client, cooldown);
+  requestRefresh(client, [queryKey]);
+}
+
+export function refreshAfterQuiet(client: QueryClient, account: string): void {
+  void client.invalidateQueries({ queryKey: commandsQueryKey(account) });
+  refreshWhenQuiet(client, account, [accountQueryKey(account), orderableAccountQueryKey(account)]);
 }

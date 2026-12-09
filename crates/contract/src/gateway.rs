@@ -467,6 +467,7 @@ pub enum GatewayErrorCode {
     InvalidKeys,
     CellFull,
     OverCashLimit,
+    NotSent,
     Unknown,
 }
 

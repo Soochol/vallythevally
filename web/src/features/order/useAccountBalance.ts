@@ -8,13 +8,10 @@ import { fetchBalance } from "./orderApi";
 import { noticesOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
 import { observeOrderFill } from "./orderSound";
-import { ORDER_QUERY_KEY } from "./useOrderWrites";
+import { balanceQueryKey, ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 
 export const BALANCE_POLL_MS = 15_000;
-const NO_ACCOUNT = "none";
-
-const balanceQueryKey = (account: string | null) => [...ORDER_QUERY_KEY, account ?? NO_ACCOUNT, "balance"] as const;
 
 class BalanceHub {
   private readonly accounts = new Map<string | null, number>();

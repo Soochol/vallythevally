@@ -132,7 +132,7 @@ impl Engine {
     pub(super) fn withdraw_order(&mut self, key: IdempotencyKey, out: &mut Vec<Output>) {
         let Some(at) = self.queued.iter().position(|(_, held)| held.idempotency == key && held.resends == 0) else { return };
         self.queued.remove(at);
-        self.unsent(key, GatewayErrorCode::NotConnected, out);
+        self.unsent(key, GatewayErrorCode::NotSent, out);
     }
 
     pub(super) fn unanswered_originals(&self, owner: KeyId) -> impl Iterator<Item = &OrderNo> {

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::audit::{OrderAuditOrigin, OrderAuditResult};
+use crate::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
 
 pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = 32;
@@ -44,6 +44,12 @@ pub struct OrderAuditResultRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub resolution: Option<SignedOrderResolution>,
+}
+
+impl OrderAuditResultRequest {
+    pub fn batchable(&self) -> bool {
+        self.resolution.is_none() && !matches!(self.result, OrderAuditResult::Resolved { by: OrderResolvedBy::User, .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

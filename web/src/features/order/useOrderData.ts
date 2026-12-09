@@ -15,17 +15,15 @@ import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from 
 import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
-import { type AccountNotice, detailOf, noticesOf } from "./orderLive";
-import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import { detailOf, noticesOf } from "./orderLive";
+import { accountQueryKey, balanceQueryKey, commandsQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
+import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
-import { ORDER_QUERY_KEY, refreshAfterQuiet } from "./useOrderWrites";
 import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
 
 const POLL_MS = 5000;
-const NO_ACCOUNT = "none";
-
-export const ORDERABLE_QUERY_KEY = [...ORDER_QUERY_KEY, "orderable"] as const;
 
 export interface OrderAccess {
   readonly open: boolean;
@@ -107,16 +105,15 @@ export function useOrderData(
   balanceState: AccountBalanceState,
 ): OrderBoardData {
   const client = useQueryClient();
-  const scope = account ?? NO_ACCOUNT;
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useGatewayAccountUpdates(open ? account : null, (notice?: AccountNotice) => {
+  useGatewayAccountUpdates(open ? account : null, (notice?: AccountUpdate) => {
     const detail = detailOf(notice);
     if (detail === null || account === null) {
-      refreshOrderQueries(client, [...ORDER_QUERY_KEY, scope]);
+      refreshOrderQueries(client, accountQueryKey(account));
       return;
     }
-    noticesOf(client).hear(account, detail, { open: [...ORDER_QUERY_KEY, scope, "open"], balance: [...ORDER_QUERY_KEY, scope, "balance"] });
+    noticesOf(client).hear(account, detail, { open: openOrdersQueryKey(account), balance: balanceQueryKey(account) });
     refreshAfterQuiet(client, account);
   });
   const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
@@ -124,10 +121,10 @@ export function useOrderData(
       invalidateOrdersOnStaleError(client, error);
       throw error;
     });
-  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
-  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
+  const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
+  const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({
-    queryKey: [...ORDER_QUERY_KEY, scope, "executions"],
+    queryKey: executionsQueryKey(account),
     queryFn: ({ signal }) =>
       guardOrders(async () => {
         const data = await fetchExecutions(account, signal);
@@ -140,7 +137,7 @@ export function useOrderData(
     ...ORDER_READ_RETRY,
   });
   const orderableEnabled = open && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);

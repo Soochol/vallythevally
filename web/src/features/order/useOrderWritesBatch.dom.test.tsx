@@ -21,9 +21,10 @@ const broker = vi.hoisted(() => ({
 
 vi.mock("./orderApi", async (original) => ({
   ...(await original<typeof import("./orderApi")>()),
-  batchesCancels: () => true,
-  cancelOrdersAtPrices: (input: CancelPricesInput, watch: CancelBatchWatch) =>
-    new Promise<CancelBatchResult>((answer) => broker.batches.push({ input, watch, answer })),
+  cancelRoute: () => ({
+    kind: "engine",
+    cancelPrices: (input: CancelPricesInput, watch: CancelBatchWatch) => new Promise<CancelBatchResult>((answer) => broker.batches.push({ input, watch, answer })),
+  }),
   placeOrder: (input: OrderPlaceInput) => {
     broker.places.push(input);
     return new Promise<OrderCommand>(() => undefined);

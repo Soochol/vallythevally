@@ -66,6 +66,13 @@ export interface AcceptedCancelInput {
 
 export const CANCELS_IN_FLIGHT = 20;
 
+export class GatewayNotSent extends ApiRequestError {
+  constructor(message: string) {
+    super("network", message);
+    this.name = "GatewayNotSent";
+  }
+}
+
 export interface CancelPricesInput {
   readonly account?: string;
   readonly batchId: string;
@@ -83,6 +90,17 @@ export interface CancelBatchResult extends OrderCommands {
 }
 
 const DONE_ELSEWHERE_REASONS: ReadonlySet<OrderRejectReason | null> = new Set(["kiwoom_rejected", "order_not_found"]);
+
+export async function goneAmong(commands: readonly OrderCommand[], listedOrderNos: () => Promise<ReadonlySet<string>>): Promise<readonly string[]> {
+  const refused = commands.flatMap((command) => (command.state === "rejected" && DONE_ELSEWHERE_REASONS.has(command.reason) && command.targetOrderNo !== null ? [command.targetOrderNo] : []));
+  if (refused.length === 0) return [];
+  try {
+    const listed = await listedOrderNos();
+    return refused.filter((orderNo) => !listed.has(orderNo));
+  } catch {
+    return [];
+  }
+}
 
 async function settleAtMost<T, R>(items: readonly T[], width: number, run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
   const results: PromiseSettledResult<R>[] = [];
@@ -556,6 +574,7 @@ export class GatewayOrders {
       return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     };
     const resend = this.signed.has(commandId);
+    if (!resend && handOver?.withdrawn()) return this.rejectNow(commandId, target, base, "not_sent");
     const first = this.signed.get(commandId) ?? command;
     this.signed.set(commandId, first);
     let outcome;
@@ -564,14 +583,15 @@ export class GatewayOrders {
       const order = await signOrder(this.deps.signer, first, commandId, this.deps.now());
       if (!resend && handOver?.withdrawn()) {
         this.signed.delete(commandId);
-        return { commandId, accountRef: accountRefOf(target), ...base, state: "rejected", reason: "not_sent", orderNo: null, reconciled: false, createdAt: at, updatedAt: at };
+        return this.rejectNow(commandId, target, base, "not_sent");
       }
       const answering = this.deps.gateway.call({ type: "order", order, cashOnly });
       handOver?.handedOver(() => this.deps.gateway.withdraw?.(commandId));
       outcome = await answering;
     } catch (error) {
       if (error instanceof GatewayUnanswered) {
-        if (error.sent) record("unknown", null, null);
+        if (!error.sent) throw new GatewayNotSent(error.message);
+        record("unknown", null, null);
         throw new ApiRequestError("network", error.message);
       }
       throw error;
@@ -657,15 +677,8 @@ export class GatewayOrders {
     return { accountRef: ref, blocked: this.blocked(ref, null), commands, alreadyDone: await this.goneAmongRejected(target, commands) };
   }
 
-  private async goneAmongRejected(target: BrokerAccountRef, commands: readonly OrderCommand[]): Promise<readonly string[]> {
-    const refused = commands.flatMap((command) => (command.state === "rejected" && DONE_ELSEWHERE_REASONS.has(command.reason) && command.targetOrderNo !== null ? [command.targetOrderNo] : []));
-    if (refused.length === 0) return [];
-    try {
-      const listed = new Set((await this.fetchOpen(target)).map((order) => order.orderNo));
-      return refused.filter((orderNo) => !listed.has(orderNo));
-    } catch {
-      return [];
-    }
+  private goneAmongRejected(target: BrokerAccountRef, commands: readonly OrderCommand[]): Promise<readonly string[]> {
+    return goneAmong(commands, async () => new Set((await this.fetchOpen(target)).map((order) => order.orderNo)));
   }
 
   async reconcile(account: string | null): Promise<OrderReconciliation> {

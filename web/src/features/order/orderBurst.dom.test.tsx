@@ -7,7 +7,8 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
-import type { AccountNotice, NoticeOrder } from "./orderLive";
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import type { AccountUpdateOrderState } from "../../api/generated/contract/AccountUpdateOrderState";
 import { type OrderFillReport, subscribeOrderFills } from "./orderSound";
 import { GatewayRefused } from "../../gateway/orders";
 import { useOutageStore } from "../status/outageStore";
@@ -16,8 +17,8 @@ const SENDS_PER_WINDOW = 5;
 const WINDOW_MS = 1_000;
 const SENDS_PER_BALANCE = 2;
 
-const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
-const accountUpdate = { emit: (_notice?: AccountNotice) => {} };
+const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [] as number[], openAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
+const accountUpdate = { emit: (_notice?: AccountUpdate) => {} };
 const heard = vi.hoisted(() => ({ sounds: [] as string[], executionCalls: 0, executions: [] as { orderNo: string; code: string; name: string; side: "buy"; quantity: number; price: number; time: string; venue: "krx" }[] }));
 
 vi.mock("../../lib/haptics", async (importOriginal) => ({
@@ -42,6 +43,7 @@ async function limitedBalance(): Promise<TradingBalance> {
 }
 
 function openReply(): Promise<TradingOpenOrders> {
+  broker.openAt.push(Date.now());
   const orders = broker.open;
   if (!broker.holdNextOpen) return Promise.resolve({ accountRef: "acct", orders });
   broker.holdNextOpen = false;
@@ -62,7 +64,7 @@ vi.mock("./orderApi", async (importOriginal) => ({
 }));
 
 vi.mock("../../gateway/useAccountUpdates", () => ({
-  useGatewayAccountUpdates: (_account: string | null, onUpdate: (notice?: AccountNotice) => void) => {
+  useGatewayAccountUpdates: (_account: string | null, onUpdate: (notice?: AccountUpdate) => void) => {
     accountUpdate.emit = onUpdate;
   },
 }));
@@ -73,7 +75,7 @@ import { pendingWrites } from "./pendingWrites";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(broker, { balanceSends: [], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [], open: [], holdings: [], heldOpen: null, holdNextOpen: false });
+  Object.assign(broker, { balanceSends: [], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [], openAt: [], open: [], holdings: [], heldOpen: null, holdNextOpen: false });
   pendingWrites.clear();
   Object.assign(heard, { sounds: [], executionCalls: 0, executions: [] });
   useOutageStore.setState({ outage: null, recoveries: 0 });
@@ -164,11 +166,11 @@ test("한도 거절이 이어지면 다시 받기를 멈추고 직전 값과 함
   view.unmount();
 });
 
-const notice = (orderNo: string, state: NoticeOrder["state"], remainingQuantity: number, originalOrderNo?: string): AccountNotice => ({
+const notice = (orderNo: string, state: AccountUpdateOrderState, remainingQuantity: number, originalOrderNo?: string): AccountUpdate => ({
   type: "order_changed",
   order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state, ...(originalOrderNo === undefined ? {} : { originalOrderNo }) },
 });
-const holdingNotice = (quantity: number): AccountNotice => ({ type: "balance_changed", holding: { symbol: "005930", quantity, sellableQuantity: quantity, averagePrice: 70_000 } });
+const holdingNotice = (quantity: number): AccountUpdate => ({ type: "balance_changed", holding: { symbol: "005930", quantity, sellableQuantity: quantity, averagePrice: 70_000 } });
 const restingAt = (view: Awaited<ReturnType<typeof mount>>) => view.result.current.data.openOrders.map((order) => [order.orderNo, order.openQuantity]);
 const holdingAt = (view: Awaited<ReturnType<typeof mount>>) => view.result.current.balance.data?.holdings.map((holding) => holding.quantity);
 
@@ -249,7 +251,7 @@ test("알림으로 끝난 주문은 접수 답이 남긴 임시 표시도 지운
   view.unmount();
 });
 
-const filled = (orderNo: string, remainingQuantity: number, fill: { readonly fillNo: string; readonly quantity: number; readonly price: number }): AccountNotice => ({
+const filled = (orderNo: string, remainingQuantity: number, fill: { readonly fillNo: string; readonly quantity: number; readonly price: number }): AccountUpdate => ({
   type: "order_changed",
   filledQuantity: fill.quantity,
   order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state: "filled", fillPrice: fill.price, fillNo: fill.fillNo },
@@ -304,3 +306,18 @@ test("상세가 없는 알림은 체결 내역을 바로 묻는다", async () =>
   view.unmount();
 });
 
+test("상세 알림의 2초 타이머와 상세 없는 알림이 겹쳐도 미체결 조회는 쿨다운 간격을 둔다", async () => {
+  const view = await mount();
+  broker.openAt = [];
+  const start = Date.now();
+
+  act(() => accountUpdate.emit(notice("0000001", "accepted", 10)));
+  await advance(1_950);
+  act(() => accountUpdate.emit());
+  await advance(3_000);
+
+  const sentAt = broker.openAt.map((at) => at - start);
+  expect(sentAt).toContain(1_950);
+  expect(sentAt.filter((at) => at >= 1_950 && at < 1_950 + 1_100)).toEqual([1_950]);
+  view.unmount();
+});

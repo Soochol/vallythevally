@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { OrderCancelBatchInput } from "../../api/generated/OrderCancelBatchInput";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
 import { ApiRequestError } from "../../api/http";
-import type { AcceptedCancelInput, CancelBatchResult, CancelBatchWatch, CancelPricesInput, PlaceHandOver } from "../../gateway/orders";
+import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, GatewayNotSent, type PlaceHandOver } from "../../gateway/orders";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { actionInAccount, cancelAction } from "./commandLedger";
 import type { CurrentAccount } from "./orderAccount";
+import { cancelHolds } from "./orderLanes";
 import { groupOpenOrders, type PriceGroup } from "./orderRules";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 import { pendingWrites } from "./pendingWrites";
@@ -22,6 +25,9 @@ interface HeldPlace {
 }
 
 const broker = vi.hoisted(() => ({
+  server: false,
+  modifies: [] as { answer: (command: OrderCommand) => void }[],
+  serverBatches: [] as OrderCancelBatchInput[],
   places: [] as unknown[],
   batches: [] as { input: CancelPricesInput; answer: (result: CancelBatchResult) => void }[],
   followUps: [] as { input: AcceptedCancelInput; answer: (result: CancelBatchResult) => void }[],
@@ -29,16 +35,27 @@ const broker = vi.hoisted(() => ({
 
 vi.mock("./orderApi", async (original) => ({
   ...(await original<typeof import("./orderApi")>()),
-  batchesCancels: () => true,
+  cancelRoute: () =>
+    broker.server
+      ? { kind: "server" }
+      : {
+          kind: "engine",
+          cancelPrices: (input: CancelPricesInput, _watch: CancelBatchWatch) => new Promise<CancelBatchResult>((answer) => broker.batches.push({ input, answer })),
+        },
+  cancelOrdersAtPrice: (input: OrderCancelBatchInput) => {
+    broker.serverBatches.push(input);
+    return new Promise<CancelBatchResult>(() => undefined);
+  },
+  modifyOrder: () => new Promise<OrderCommand>((answer) => broker.modifies.push({ answer })),
   placeOrder: (input: OrderPlaceInput, handOver: PlaceHandOver) =>
     new Promise<OrderCommand>((answer, fail) => broker.places.push({ input, handOver, answer, fail })),
-  cancelOrdersAtPrices: (input: CancelPricesInput, _watch: CancelBatchWatch) =>
-    new Promise<CancelBatchResult>((answer) => broker.batches.push({ input, answer })),
   cancelAccepted: (input: AcceptedCancelInput) => new Promise<CancelBatchResult>((answer) => broker.followUps.push({ input, answer })),
 }));
 
-afterEach(() => {
+afterEach(async () => {
   marketSocket.stop();
+  for (const held of places()) held.answer(placed("rejected", null, "not_sent"));
+  await Promise.resolve();
 });
 
 resetDomAfterEach();
@@ -86,7 +103,7 @@ async function sendPlaces(view: ReturnType<typeof mount>, count: number) {
 
 beforeEach(() => {
   setupOrderEnv();
-  Object.assign(broker, { places: [], batches: [], followUps: [] });
+  Object.assign(broker, { server: false, modifies: [], serverBatches: [], places: [], batches: [], followUps: [] });
 });
 
 test("아직 넘기지 않은 신규는 거두어 보내지 않고, 넘긴 신규는 거두기를 부른 뒤 접수되면 이어서 취소한다", async () => {
@@ -182,5 +199,78 @@ test("주문이 잠긴 동안의 모두 취소는 보내는 주문을 거두지 
   expect(withdraw).not.toHaveBeenCalled();
   expect(places()[0]!.handOver.withdrawn()).toBe(false);
   expect(view.text()).toBe("잠김");
+  view.done();
+});
+
+test("이어서 취소 직전에 주문이 잠기면 그 몫을 거절로 닫고 잠금을 알린다", async () => {
+  const guard = { blocked: false, onBlocked: () => ({ tone: "error" as const, text: "잠김" }) };
+  const view = mount("sweep-lock-follow", guard);
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(sendingAtBase));
+  guard.blocked = true;
+
+  await act(async () => places()[0]!.answer(placed("accepted", "0000081")));
+
+  await waitFor(() => expect(view.text()).toBe("잠김"));
+  expect(broker.followUps).toHaveLength(0);
+  view.done();
+});
+
+test("줄에서 기다리던 목록 주문이 보내기 직전 잠금에 걸려도 모두 취소 몫이 끝난다", async () => {
+  const guard = { blocked: false, onBlocked: () => ({ tone: "error" as const, text: "잠김" }) };
+  const view = mount("sweep-lock-queued", guard);
+  const listed = openOrder("0000091", "buy", BASE, 1);
+  act(() => view.writes().modifyAll([listed], BASE + 100));
+  await sendPlaces(view, 1);
+  const [listedGroup] = groupsOf(listed);
+  act(() => view.writes().cancelPrices([{ ...listedGroup!, pending: "sending" }]));
+  expect(view.text()).toBe("취소 중 0/2");
+  guard.blocked = true;
+
+  await act(async () => broker.modifies[0]!.answer(placed("accepted", "0000092")));
+  await act(async () => places()[0]!.answer(placed("rejected", null, "not_sent")));
+
+  await waitFor(() => expect(view.text()).toBe("잠김"));
+  expect(broker.batches).toHaveLength(0);
+  view.done();
+});
+
+test("증권사로 나가지 않은 채 끝난 신규는 결과 모름이 아니라 보내지 않음으로 센다", async () => {
+  const view = mount("sweep-notsent");
+  await sendPlaces(view, 1);
+  act(() => view.writes().cancelPrices(sendingAtBase));
+
+  await act(async () => places()[0]!.fail(new GatewayNotSent("주문 서버에 보내지 못했다")));
+
+  await waitFor(() => expect(view.text()).toBe("보내지 않음 · 1건"));
+  view.done();
+});
+
+test("다른 창의 보내는 주문까지 거둔 모두 취소도 그 주문이 끝나면 마지막 상태가 바뀐다", async () => {
+  const sender = mount("sweep-window-b");
+  const presser = mount("sweep-window-a");
+  await sendPlaces(sender, 1);
+
+  act(() => presser.writes().cancelPrices(sendingAtBase));
+  expect(presser.text()).toBe("취소 중 0/1");
+
+  await act(async () => places()[0]!.answer(placed("rejected", null, "not_sent")));
+
+  await waitFor(() => expect(presser.text()).toBe("보내지 않음 · 1건"));
+  sender.done();
+  presser.done();
+});
+
+test("서버 경로의 모두 취소는 한 가격에 취소 중인 주문이 섞이면 가격 일괄 취소 대신 남은 주문만 하나씩 취소한다", async () => {
+  broker.server = true;
+  const view = mount("sweep-server-mixed");
+  const orders = [openOrder("0000101", "buy", BASE, 1), openOrder("0000102", "buy", BASE, 1), openOrder("0000103", "buy", BASE, 1)];
+  const release = cancelHolds.hold(actionInAccount(cancelAction("0000102"), ACCOUNT));
+
+  act(() => view.writes().cancelPrices(groupsOf(...orders)));
+
+  expect(broker.serverBatches).toEqual([]);
+  await waitFor(() => expect(broker.followUps.map((followUp) => followUp.input.orderNo).sort()).toEqual(["0000101", "0000103"]));
+  release();
   view.done();
 });

@@ -3,9 +3,10 @@ import type { OrderAuditResultRequest } from "../../api/generated/contract/Order
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import CONTRACT_ORDERS from "../../../../crates/contract/src/orders_user.rs?raw";
+import BATCHABLE_FIXTURE from "../../../../crates/contract/tests/fixtures/order_batchable.json?raw";
 import type { HttpAuditDeps } from "./orderAudit";
 import { answerLedgerHttp, FakeLedgerServer, type FakeHttpAnswer, type FakeHttpPath } from "./orderAuditFake";
-import { INTENT_GATHER_MS, ORDER_BATCH_MAX, RESULT_GATHER_MS, workerOrderAudit } from "./orderBatch";
+import { INTENT_GATHER_MS, isBatchableResult, ORDER_BATCH_MAX, RESULT_GATHER_MS, workerOrderAudit } from "./orderBatch";
 import { INTENT_TIMEOUT_MS } from "./orderBudget";
 import { FakeClock } from "./testkit";
 
@@ -66,6 +67,12 @@ function rig(answerFor: (path: FakeHttpPath, answer: FakeHttpAnswer) => FakeHttp
 describe("워커 감사 묶음", () => {
   test("묶음 상한은 contract와 같다", () => {
     expect(CONTRACT_ORDERS).toContain("pub const ORDER_BATCH_MAX: usize = " + ORDER_BATCH_MAX + ";");
+  });
+
+  test("묶음에 넣을 수 있는 결과는 Rust 계약 시험과 같은 고정값을 따른다", () => {
+    const cases = JSON.parse(BATCHABLE_FIXTURE) as { name: string; batchable: boolean; request: OrderAuditResultRequest }[];
+    expect(cases.some((one) => one.batchable) && cases.some((one) => !one.batchable)).toBe(true);
+    expect(cases.map((one) => [one.name, isBatchableResult(one.request)])).toEqual(cases.map((one) => [one.name, one.batchable]));
   });
 
   test("취소 10건: 의도 호출 1번, 결과 호출 1번, 429 없음", async () => {
@@ -156,6 +163,23 @@ describe("워커 감사 묶음", () => {
     const refused = rig((_path, answer) => ({ status: 503, body: answer.body }));
     const results = indexes(3).map((index) => refused.audit.result(acceptedOf(index)));
     await refused.run(RESULT_GATHER_MS + SERVER_MS + 10);
+    expect((await Promise.all(results)).map((verdict) => verdict.kind)).toEqual(["retry", "retry", "retry"]);
+  });
+
+  test("답의 항목 수가 보낸 수와 다르면 묶음 전체를 못 닿음으로 보고 의도는 보내지 않고 결과는 다시 보낸다", async () => {
+    const shortOf = (answer: FakeHttpAnswer): FakeHttpAnswer => {
+      const body = answer.body as { items: unknown[]; ledger: unknown };
+      return { status: 200, body: { ...body, items: body.items.slice(1) } };
+    };
+    const intending = rig((_path, answer) => shortOf(answer));
+    const intents = indexes(3).map((index) => intending.audit.intent(intentOf(index)));
+    await intending.run(SERVER_MS + 10);
+    expect((await Promise.all(intents)).map((verdict) => verdict.kind)).toEqual(["unreachable", "unreachable", "unreachable"]);
+    expect(intending.calls).toEqual([{ path: "intents", items: 3 }]);
+    const reporting = rig((_path, answer) => shortOf(answer));
+    for (const index of indexes(3)) reporting.server.open(keyOf(index), place(index + 1));
+    const results = indexes(3).map((index) => reporting.audit.result(acceptedOf(index)));
+    await reporting.run(RESULT_GATHER_MS + SERVER_MS + 10);
     expect((await Promise.all(results)).map((verdict) => verdict.kind)).toEqual(["retry", "retry", "retry"]);
   });
 

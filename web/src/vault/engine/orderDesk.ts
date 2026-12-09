@@ -289,7 +289,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
 
   private abandon(flight: Flight<TPort>, text?: string): void {
     this.flights.delete(flight.key);
-    this.answerWaiters(flight, failure("not_connected"), text);
+    this.answerWaiters(flight, failure("not_sent"), text);
     this.reporter.report(flight.key, flight.accountRef, NOT_SENT);
   }
 
@@ -303,7 +303,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const unsent = flight?.unsent === true && !flight.marked && outcome.status === "err";
     if (flight) {
       this.flights.delete(key);
-      if (unsent) this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
+      if (unsent) this.answerWaiters(flight, failure("not_sent"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, outcome, flight.text);
     }
     const command = flight?.command ?? this.openRow(key)?.command ?? null;

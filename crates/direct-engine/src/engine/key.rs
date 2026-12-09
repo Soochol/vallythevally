@@ -617,7 +617,11 @@ impl Engine {
                 AccountKind::OrderFill => {
                     let order_no = frame.fill.as_ref().and_then(|fill| fill.order_no.as_deref()).and_then(|text| OrderNo::parse(text).ok());
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
-                    self.forget_origin(id, order_no.as_ref());
+                    let named_order_no = order_no.clone().or_else(|| frame.order.as_ref().map(|order| order.order_no.clone()));
+                    self.forget_origin(id, named_order_no.as_ref());
+                    if let Some(original) = frame.order.as_ref().and_then(|order| order.original_order_no.as_ref()) {
+                        self.forget_origin(id, Some(original));
+                    }
                     AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity), order: frame.order.clone() }
                 }
             };

@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { OrderPrice } from "../../api/generated/contract/OrderPrice";
-import type { OrderSide } from "../../api/generated/OrderSide";
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import type { AccountUpdateHolding } from "../../api/generated/contract/AccountUpdateHolding";
+import type { AccountUpdateOrder } from "../../api/generated/contract/AccountUpdateOrder";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
@@ -10,41 +11,17 @@ import { PENDING_MEMORY_MS, pendingWrites } from "./pendingWrites";
 
 export const ORDER_NOTICE_LIVE_MS = 30_000;
 
-export interface NoticeOrder {
-  readonly orderNo: string;
-  readonly originalOrderNo?: string;
-  readonly symbol: string;
-  readonly side: OrderSide;
-  readonly price: OrderPrice;
-  readonly quantity: number;
-  readonly remainingQuantity: number;
-  readonly state: "accepted" | "filled" | "change_requested" | "cancelled" | "amended" | "rejected";
-  readonly fillPrice?: number;
-  readonly fillNo?: string;
-}
-
-export interface NoticeHolding {
-  readonly symbol: string;
-  readonly quantity: number;
-  readonly sellableQuantity: number;
-  readonly averagePrice: number;
-}
-
-export type AccountNotice =
-  | { readonly type: "order_changed"; readonly order?: NoticeOrder; readonly filledQuantity?: number }
-  | { readonly type: "balance_changed"; readonly holding?: NoticeHolding };
-
 export type NoticeDetail =
-  | { readonly kind: "order"; readonly order: NoticeOrder; readonly filledQuantity?: number }
-  | { readonly kind: "holding"; readonly holding: NoticeHolding };
+  | { readonly kind: "order"; readonly order: AccountUpdateOrder; readonly filledQuantity?: number }
+  | { readonly kind: "holding"; readonly holding: AccountUpdateHolding };
 
-export function detailOf(notice: AccountNotice | undefined): NoticeDetail | null {
+export function detailOf(notice: AccountUpdate | undefined): NoticeDetail | null {
   if (notice?.type === "order_changed" && notice.order !== undefined) return { kind: "order", order: notice.order, filledQuantity: notice.filledQuantity };
   if (notice?.type === "balance_changed" && notice.holding !== undefined) return { kind: "holding", holding: notice.holding };
   return null;
 }
 
-export function fillOf(order: NoticeOrder, filledNow?: number): { readonly report: OrderFillReport; readonly cumulativeQuantity: number } | null {
+export function fillOf(order: AccountUpdateOrder, filledNow?: number): { readonly report: OrderFillReport; readonly cumulativeQuantity: number } | null {
   const cumulativeQuantity = order.quantity - order.remainingQuantity;
   if (order.state !== "filled" || cumulativeQuantity <= 0) return null;
   const filledQuantity = filledNow !== undefined && filledNow > 0 ? filledNow : cumulativeQuantity;
@@ -54,52 +31,74 @@ export function fillOf(order: NoticeOrder, filledNow?: number): { readonly repor
   };
 }
 
-export function finishedOrderNo(order: NoticeOrder): string | null {
+interface OrderEffect {
+  readonly finished: string | null;
+  readonly resting: boolean;
+  readonly remainingOnlyShrinks: boolean;
+}
+
+const NO_EFFECT: OrderEffect = { finished: null, resting: false, remainingOnlyShrinks: false };
+
+function ignoreUnknownState(_state: never): OrderEffect {
+  return NO_EFFECT;
+}
+
+function effectOf(order: AccountUpdateOrder): OrderEffect {
   switch (order.state) {
-    case "cancelled":
-      return order.originalOrderNo ?? order.orderNo;
-    case "amended":
-      return order.originalOrderNo ?? null;
-    case "rejected":
-      return order.orderNo;
+    case "accepted":
+      return { finished: null, resting: true, remainingOnlyShrinks: true };
     case "filled":
-      return order.remainingQuantity === 0 ? order.orderNo : null;
+      return { finished: order.remainingQuantity === 0 ? order.orderNo : null, resting: order.remainingQuantity > 0, remainingOnlyShrinks: true };
+    case "change_requested":
+      return NO_EFFECT;
+    case "cancelled":
+      return { finished: order.originalOrderNo ?? order.orderNo, resting: false, remainingOnlyShrinks: false };
+    case "amended":
+      return { finished: order.originalOrderNo ?? null, resting: true, remainingOnlyShrinks: false };
+    case "rejected":
+      return { finished: order.orderNo, resting: false, remainingOnlyShrinks: false };
     default:
-      return null;
+      return ignoreUnknownState(order.state);
   }
 }
 
-function listedFrom(orders: readonly TradingOpenOrder[], notice: NoticeOrder): readonly TradingOpenOrder[] {
-  const index = orders.findIndex((order) => order.orderNo === notice.orderNo);
-  const known = orders[index];
+export function finishedOrderNo(order: AccountUpdateOrder): string | null {
+  return effectOf(order).finished;
+}
+
+function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrder, origin: TradingOpenOrder | undefined, sameSymbol: TradingOpenOrder | undefined): readonly TradingOpenOrder[] {
+  const index = kept.findIndex((order) => order.orderNo === notice.orderNo);
+  const known = kept[index];
   const price = notice.price.kind === "limit" ? notice.price.price : 0;
   const row: TradingOpenOrder = known
     ? { ...known, price, quantity: notice.quantity, openQuantity: notice.remainingQuantity }
     : {
         orderNo: notice.orderNo,
         code: notice.symbol,
-        name: orders.find((order) => order.code === notice.symbol)?.name ?? notice.symbol,
+        name: origin?.name ?? sameSymbol?.name ?? notice.symbol,
         side: notice.side,
         quantity: notice.quantity,
         price,
         openQuantity: notice.remainingQuantity,
         status: "접수",
-        orderedAt: "",
-        originalOrderNo: null,
-        venue: "krx",
+        orderedAt: origin?.orderedAt ?? "",
+        originalOrderNo: notice.originalOrderNo ?? null,
+        venue: origin?.venue ?? "krx",
       };
-  return known ? orders.with(index, row) : [...orders, row];
+  return known ? kept.with(index, row) : [...kept, row];
 }
 
-export function openAfterNotice(orders: readonly TradingOpenOrder[], notice: NoticeOrder): readonly TradingOpenOrder[] {
-  if (notice.state === "change_requested") return orders;
-  const finished = finishedOrderNo(notice);
-  const kept = finished === null ? orders : orders.filter((order) => order.orderNo !== finished);
-  const rests = notice.state === "accepted" || notice.state === "amended" || (notice.state === "filled" && notice.remainingQuantity > 0);
-  return rests && notice.remainingQuantity > 0 ? listedFrom(kept, notice) : kept;
+export function openAfterNotice(orders: readonly TradingOpenOrder[], notice: AccountUpdateOrder): readonly TradingOpenOrder[] {
+  const effect = effectOf(notice);
+  const listed = orders.find((order) => order.orderNo === notice.orderNo);
+  if (effect.resting && effect.remainingOnlyShrinks && listed !== undefined && notice.remainingQuantity > listed.openQuantity) return orders;
+  const kept = effect.finished === null ? orders : orders.filter((order) => order.orderNo !== effect.finished);
+  if (!effect.resting || notice.remainingQuantity <= 0) return kept;
+  const origin = listed ?? (notice.originalOrderNo === undefined ? undefined : orders.find((order) => order.orderNo === notice.originalOrderNo));
+  return listedFrom(kept, notice, origin, orders.find((order) => order.code === notice.symbol));
 }
 
-export function balanceAfterNotice(balance: TradingBalance, notice: NoticeHolding): TradingBalance {
+export function balanceAfterNotice(balance: TradingBalance, notice: AccountUpdateHolding): TradingBalance {
   const index = balance.holdings.findIndex((holding) => holding.code === notice.symbol);
   const known = balance.holdings[index];
   if (notice.quantity === 0) return known ? { ...balance, holdings: balance.holdings.filter((holding) => holding !== known) } : balance;
@@ -117,16 +116,57 @@ interface Patch<T> {
 
 class Overlay<T> {
   private readonly patches = new Map<string, readonly Patch<T>[]>();
+  private readonly readsStartedAfter = new Map<string, readonly number[]>();
 
   add(account: string, patch: Patch<T>): void {
+    if ((this.readsStartedAfter.get(account) ?? []).length === 0) return;
     this.patches.set(account, [...(this.patches.get(account) ?? []), patch]);
   }
 
-  settle(account: string, startedAfter: number, data: T): T {
-    const later = (this.patches.get(account) ?? []).filter((patch) => patch.seq > startedAfter);
-    this.patches.set(account, later);
-    return later.reduce((next, patch) => patch.apply(next), data);
+  async read(account: string, startedAfter: number, load: () => Promise<T>): Promise<T> {
+    this.readsStartedAfter.set(account, [...(this.readsStartedAfter.get(account) ?? []), startedAfter]);
+    try {
+      const data = await load();
+      return (this.patches.get(account) ?? []).filter((patch) => patch.seq > startedAfter).reduce<T>((next, patch) => patch.apply(next), data);
+    } finally {
+      this.finishRead(account, startedAfter);
+    }
   }
+
+  size(): number {
+    return [...this.patches.values()].reduce((total, patches) => total + patches.length, 0);
+  }
+
+  private finishRead(account: string, startedAfter: number): void {
+    const reads = [...(this.readsStartedAfter.get(account) ?? [])];
+    reads.splice(reads.indexOf(startedAfter), 1);
+    if (reads.length === 0) {
+      this.readsStartedAfter.delete(account);
+      this.patches.delete(account);
+      return;
+    }
+    this.readsStartedAfter.set(account, reads);
+    const oldest = Math.min(...reads);
+    this.patches.set(account, (this.patches.get(account) ?? []).filter((patch) => patch.seq > oldest));
+  }
+}
+
+interface Remembered<T> {
+  readonly value: T;
+  readonly at: number;
+}
+
+function forgetOlderThan<V>(memory: Map<string, V>, now: number, lifetimeMs: number, atOf: (value: V) => number): void {
+  for (const [key, value] of memory) if (now - atOf(value) >= lifetimeMs) memory.delete(key);
+}
+
+export interface RetainedCounts {
+  readonly heard: number;
+  readonly finished: number;
+  readonly fills: number;
+  readonly fillNos: number;
+  readonly remaining: number;
+  readonly patches: number;
 }
 
 export class OrderNotices {
@@ -137,22 +177,28 @@ export class OrderNotices {
   private readonly finishedAt = new Map<string, number>();
   private readonly fills = new Map<string, { readonly report: OrderFillReport; readonly at: number }>();
   private readonly fillNoAt = new Map<string, number>();
+  private readonly lowestRemaining = new Map<string, Remembered<number>>();
+  private forgetTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly client: QueryClient) {}
 
   hear(account: string, detail: NoticeDetail, keys: { readonly open: QueryKey; readonly balance: QueryKey }): void {
     this.seq += 1;
     this.heardAt.set(account, Date.now());
+    this.forgetLater();
     if (detail.kind === "holding") {
       const apply = (data: TradingBalance) => balanceAfterNotice(data, detail.holding);
       this.balance.add(account, { seq: this.seq, apply });
       this.patchCache(keys.balance, apply);
       return;
     }
+    if (this.outdated(account, detail.order)) return;
+    this.noteRemaining(account, detail.order);
     this.signalFill(account, detail.order, detail.filledQuantity);
     const apply = (data: TradingOpenOrders) => ({ ...data, orders: [...openAfterNotice(data.orders, detail.order)] });
     this.open.add(account, { seq: this.seq, apply });
-    const finished = finishedOrderNo(detail.order);
+    const effect = effectOf(detail.order);
+    const finished = effect.resting && effect.finished === detail.order.orderNo ? null : effect.finished;
     if (finished !== null) {
       this.finishedAt.set(`${account}|${finished}`, Date.now());
       pendingWrites.forget(detail.order.symbol, finished);
@@ -175,17 +221,63 @@ export class OrderNotices {
     return seen !== undefined && Date.now() - seen.at < PENDING_MEMORY_MS ? seen.report : null;
   }
 
-  async openAfter(account: string, read: () => Promise<TradingOpenOrders>): Promise<TradingOpenOrders> {
-    const startedAfter = this.seq;
-    return this.open.settle(account, startedAfter, await read());
+  retainedCounts(): RetainedCounts {
+    return {
+      heard: this.heardAt.size,
+      finished: this.finishedAt.size,
+      fills: this.fills.size,
+      fillNos: this.fillNoAt.size,
+      remaining: this.lowestRemaining.size,
+      patches: this.open.size() + this.balance.size(),
+    };
   }
 
-  async balanceAfter(account: string, read: () => Promise<TradingBalance>): Promise<TradingBalance> {
-    const startedAfter = this.seq;
-    return this.balance.settle(account, startedAfter, await read());
+  openAfter(account: string, read: () => Promise<TradingOpenOrders>): Promise<TradingOpenOrders> {
+    return this.open.read(account, this.seq, read);
   }
 
-  private signalFill(account: string, order: NoticeOrder, filledNow: number | undefined): void {
+  balanceAfter(account: string, read: () => Promise<TradingBalance>): Promise<TradingBalance> {
+    return this.balance.read(account, this.seq, read);
+  }
+
+  private outdated(account: string, order: AccountUpdateOrder): boolean {
+    const effect = effectOf(order);
+    if (!effect.resting) return false;
+    if (this.finished(account, order.orderNo)) return true;
+    const lowest = this.lowestRemaining.get(`${account}|${order.orderNo}`);
+    return effect.remainingOnlyShrinks && lowest !== undefined && Date.now() - lowest.at < PENDING_MEMORY_MS && order.remainingQuantity > lowest.value;
+  }
+
+  private noteRemaining(account: string, order: AccountUpdateOrder): void {
+    const effect = effectOf(order);
+    if (!effect.resting && !effect.remainingOnlyShrinks) return;
+    const key = `${account}|${order.orderNo}`;
+    const lowest = this.lowestRemaining.get(key);
+    const fresh = lowest !== undefined && Date.now() - lowest.at < PENDING_MEMORY_MS;
+    const value = effect.remainingOnlyShrinks && fresh ? Math.min(lowest.value, order.remainingQuantity) : order.remainingQuantity;
+    this.lowestRemaining.set(key, { value, at: Date.now() });
+  }
+
+  private forgetLater(): void {
+    if (this.forgetTimer !== null) return;
+    this.forgetTimer = setTimeout(() => {
+      this.forgetTimer = null;
+      this.forgetExpired();
+      const counts = this.retainedCounts();
+      if (counts.heard + counts.finished + counts.fills + counts.fillNos + counts.remaining > 0) this.forgetLater();
+    }, PENDING_MEMORY_MS);
+  }
+
+  private forgetExpired(): void {
+    const now = Date.now();
+    forgetOlderThan(this.heardAt, now, ORDER_NOTICE_LIVE_MS, (at) => at);
+    forgetOlderThan(this.finishedAt, now, PENDING_MEMORY_MS, (at) => at);
+    forgetOlderThan(this.fills, now, PENDING_MEMORY_MS, (seen) => seen.at);
+    forgetOlderThan(this.fillNoAt, now, PENDING_MEMORY_MS, (at) => at);
+    forgetOlderThan(this.lowestRemaining, now, PENDING_MEMORY_MS, (seen) => seen.at);
+  }
+
+  private signalFill(account: string, order: AccountUpdateOrder, filledNow: number | undefined): void {
     const fill = fillOf(order, filledNow);
     if (fill === null || this.heardFillNo(account, order)) return;
     this.fills.set(`${account}|${order.orderNo}`, { report: fill.report, at: Date.now() });
@@ -193,7 +285,7 @@ export class OrderNotices {
     reportOrderFill(fill.report);
   }
 
-  private heardFillNo(account: string, order: NoticeOrder): boolean {
+  private heardFillNo(account: string, order: AccountUpdateOrder): boolean {
     if (order.fillNo === undefined) return false;
     const key = `${account}|${order.orderNo}|${order.fillNo}`;
     const at = this.fillNoAt.get(key);

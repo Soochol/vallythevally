@@ -12,7 +12,7 @@ import { createOrderFence, type OrderFence, useUnresolvedStore } from "../featur
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";
-import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
+import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayNotSent, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -708,12 +708,23 @@ describe("보내는 중 거두기", () => {
     return { seen, withdrawn: () => withdrawn, handedOver: (withdraw: () => void) => void seen.push(withdraw) };
   };
 
-  test("넘기기 전에 거두면 워커를 부르지 않고 보내지 않음으로 끝내며 기록을 남기지 않는다", async () => {
+  test("넘기기 전에 거두면 서명도 워커 호출도 없이 보내지 않음으로 끝내고 다른 거절처럼 기록한다", async () => {
     const h = desk(async () => ok({ type: "order_accepted", orderNo: "0000001", duplicate: false }));
     const command = await h.orders.place(PLACE, handOver(true));
     expect(command).toMatchObject({ state: "rejected", reason: "not_sent", orderNo: null });
     expect(h.sent).toEqual([]);
-    expect(h.commands.load(KIWOOM_REF)).toEqual([]);
+    expect(h.commands.load(KIWOOM_REF)).toMatchObject([{ commandId: PLACE.commandId, state: "rejected", reason: "not_sent" }]);
+  });
+
+  test("증권사로 나가지 못한 호출 실패는 보내지 않음 오류로 구별된다", async () => {
+    const h = desk(async () => {
+      throw new GatewayUnanswered(false);
+    });
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
+    const lost = desk(async () => {
+      throw new GatewayUnanswered(true);
+    });
+    await expect(lost.orders.place(PLACE)).rejects.not.toBeInstanceOf(GatewayNotSent);
   });
 
   test("넘긴 뒤의 거두기는 같은 멱등 키로 전달되고, 거두기가 없는 호출기에서는 아무 일도 없다", async () => {

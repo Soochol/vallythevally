@@ -141,11 +141,11 @@ test("일괄 취소에서 일부가 거절되면 그 주문만 칩에 남는다"
     commandOf("cancel", { targetOrderNo: "0000001" }),
     commandOf("cancel", { targetOrderNo: "0000002", state: "rejected", reason: "order_not_found", orderNo: null }),
   ] } });
+  await refetch.received;
+  refetch.reply(openOrdersBody([openOrder("0000002", "buy", BASE, 7)]));
   await expect(chipAt(page, "buy", BASE)).toHaveText("7");
   await notPending(chipAt(page, "buy", BASE));
   await expect(status(page)).toContainText("거절");
-  refetch.reply(openOrdersBody([openOrder("0000002", "buy", BASE, 7)]));
-  await expect(chipAt(page, "buy", BASE)).toHaveText("7");
 });
 
 test("취소가 거절되면 칩이 원래대로 돌아온다", async ({ page, scenario }) => {
