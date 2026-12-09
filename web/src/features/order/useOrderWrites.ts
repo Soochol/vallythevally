@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderCommands } from "../../api/generated/OrderCommands";
@@ -14,7 +14,8 @@ import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked
 import { batchesCancels, cancelAccepted, cancelOrder, cancelOrdersAtPrice, cancelOrdersAtPrices, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { cancelHolds, createOrderLanes } from "./orderLanes";
 import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, type SweepOutcome } from "./orderLanesSweep";
-import { refreshOrderQueries } from "./orderRefresh";
+import { noticesOf } from "./orderLive";
+import { refreshOrderQueries, refreshWhenQuiet } from "./orderRefresh";
 import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
@@ -27,6 +28,11 @@ const OK_STATUS_MS = 4_000;
 export const ORDER_QUERY_KEY = ["order"] as const;
 
 const accountField = (ref: string | null): { account?: string } => (ref === null ? {} : { account: ref });
+
+export function refreshAfterQuiet(client: QueryClient, account: string): void {
+  void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, account, "commands"] });
+  refreshWhenQuiet(client, account, [[...ORDER_QUERY_KEY, account], [...ORDER_QUERY_KEY, "orderable", account]]);
+}
 
 let placeSequence = 0;
 
@@ -186,9 +192,10 @@ export function useOrderWrites(
   const flushInvalidation = useCallback(() => {
     if (!needsInvalidateRef.current) return;
     needsInvalidateRef.current = false;
-    refreshOrderQueries(queryClient, ORDER_QUERY_KEY);
+    if (accountRef !== null && noticesOf(queryClient).live(accountRef)) refreshAfterQuiet(queryClient, accountRef);
+    else refreshOrderQueries(queryClient, ORDER_QUERY_KEY);
     void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
-  }, [queryClient]);
+  }, [queryClient, accountRef]);
   useEffect(() => () => {
     pendingWrites.clear({ owner: windowId, scope: writeScope });
     flushInvalidation();
@@ -248,7 +255,8 @@ export function useOrderWrites(
           if (writeScopeRef.current === callWriteScope) setForPlan(plan, progress);
         });
         plan.onResult?.(result);
-        pendingWrites.resolve(plan.mark.key, plan.settled(result));
+        const notices = noticesOf(queryClient);
+        pendingWrites.resolve(plan.mark.key, plan.settled(result).filter((draft) => !(draft.kind === "placed" && accountRef !== null && notices.finished(accountRef, draft.order.orderNo))));
         const unansweredId = plan.unansweredIn?.(result) ?? null;
         if (unansweredId !== null) settlement = "unanswered";
         if (unansweredId !== null || writeScopeRef.current === callWriteScope) {

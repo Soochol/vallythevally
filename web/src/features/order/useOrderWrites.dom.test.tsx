@@ -10,7 +10,8 @@ import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
-import { ORDER_REFRESH_SPACING_MS } from "./orderRefresh";
+import { noticesOf } from "./orderLive";
+import { ORDER_QUIET_MS, ORDER_REFRESH_SPACING_MS } from "./orderRefresh";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 import { pendingWrites } from "./pendingWrites";
 import { ORDER_QUERY_KEY, type OrderWriteGuard, type OrderWrites, useOrderWrites } from "./useOrderWrites";
@@ -202,3 +203,21 @@ test("같은 주문의 앞 쓰기를 기다리던 취소가 보내기 직전 gua
   view.unmount();
   view.client.clear();
 });
+
+test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 조용해진 뒤에 묻는다", async () => {
+  setupOrderEnv();
+  const view = mount("order-quiet");
+  noticesOf(view.client).hear(ACCOUNT, { kind: "holding", holding: { symbol: CODE, quantity: 1, sellableQuantity: 1, averagePrice: BASE } }, { open: ["open"], balance: ["balance"] });
+  const account = () => view.spy.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify([...ORDER_QUERY_KEY, ACCOUNT])).length;
+
+  act(() => view.writes().place(sell));
+  await waitFor(() => expect(view.writes().status?.tone).toBe("ok"));
+  expect(invalidationCounts(view.spy).order).toBe(0);
+  expect(account()).toBe(0);
+
+  await waitFor(() => expect(account()).toBe(1), { timeout: ORDER_QUIET_MS + 1_000 });
+  expect(invalidationCounts(view.spy).order).toBe(0);
+  view.unmount();
+  view.client.clear();
+});
+

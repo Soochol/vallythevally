@@ -15,10 +15,11 @@ import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from 
 import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
+import { type AccountNotice, detailOf, noticesOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
-import { ORDER_QUERY_KEY } from "./useOrderWrites";
+import { ORDER_QUERY_KEY, refreshAfterQuiet } from "./useOrderWrites";
 import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
 
 const POLL_MS = 5000;
@@ -109,15 +110,21 @@ export function useOrderData(
   const scope = account ?? NO_ACCOUNT;
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useGatewayAccountUpdates(open ? account : null, () => {
-    refreshOrderQueries(client, [...ORDER_QUERY_KEY, scope]);
+  useGatewayAccountUpdates(open ? account : null, (notice?: AccountNotice) => {
+    const detail = detailOf(notice);
+    if (detail === null || account === null) {
+      refreshOrderQueries(client, [...ORDER_QUERY_KEY, scope]);
+      return;
+    }
+    noticesOf(client).hear(account, detail, { open: [...ORDER_QUERY_KEY, scope, "open"], balance: [...ORDER_QUERY_KEY, scope, "balance"] });
+    refreshAfterQuiet(client, account);
   });
   const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
     run().catch((error: unknown) => {
       invalidateOrdersOnStaleError(client, error);
       throw error;
     });
-  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => fetchOpenOrders(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
+  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
   const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({
     queryKey: [...ORDER_QUERY_KEY, scope, "executions"],
