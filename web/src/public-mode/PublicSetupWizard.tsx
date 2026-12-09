@@ -58,7 +58,7 @@ export function PublicSetupWizard() {
   if (!vault) {
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
-        <div className="mx-auto flex min-h-full w-full max-w-140 flex-col gap-4 px-4 py-6 md:py-10">
+        <div className="mx-auto flex min-h-full w-full max-w-140 flex-col gap-4 px-4 py-6 md:py-8">
           <h1 id="setup-wizard-title" className="text-l font-semibold">처음 설정</h1>
           <p className="text-m text-text-2">{PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. 관심종목, 조건식, 레이아웃은 이 계정에 저장됩니다.</p>
           <p className="text-m text-text-2">증권사 키는 이 브라우저에만 보관할 예정이어서, 지금은 연결 단계가 없습니다.</p>
@@ -460,12 +460,12 @@ function PublicVaultWizard({
         )}
 
         <SecureKeyFrame origin={vault.origin} place={place} visible={showVaultFrame} below={step === "connect"}>
-          <VaultFrame frameRef={frameRef} src={vault.url} className="h-96 w-full rounded-s border border-line bg-surface phone:h-[27rem]" />
+          <VaultFrame frameRef={frameRef} src={vault.url} className="h-96 w-full rounded-s bg-surface phone:h-[27rem]" />
         </SecureKeyFrame>
 
         {step === "connect" && (
           <div className="flex flex-col gap-4">
-            <ol aria-label="연결 단계" className="flex flex-col gap-1.5 text-s">
+            <ol aria-label="연결 단계" className="flex flex-col gap-2 text-s">
               {connectStages.map((label, index) => {
                 const state =
                   effectiveConnectState === "connected" || index < effectiveConnectStage

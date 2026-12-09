@@ -14,16 +14,18 @@ export const LIST_ROW_HEIGHT = "h-[var(--row-h)]";
 export const DIRECTION_TEXT: Record<ChangeDirection, string> = { up: "text-up", down: "text-down", flat: "text-text-2" };
 
 const RATE_BADGE: Record<ChangeDirection, string> = {
-  up: "text-up font-[600]",
-  down: "text-down font-[600]",
+  up: "text-up font-[500]",
+  down: "text-down font-[500]",
   flat: "text-text-2 font-[500]",
 };
 const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", flat: "" };
 
+export const LIST_SELECTED_EDGE = "shadow-[var(--sel-ring-start)]";
+
 export const listRowFill = (active: boolean) => (active ? "bg-accent-soft" : "hover:bg-[var(--hover)]");
 
 export function SymbolName({ name, code, id }: { name: string; code: SymbolCode; id?: string }) {
-  return <b id={id} title={name === code ? code : `${name} ${code}`} className="block min-w-0 truncate text-row font-[600] tracking-[-0.01em] text-text-name">{name}</b>;
+  return <b id={id} title={name === code ? code : `${name} ${code}`} className="block min-w-0 truncate text-row font-[500] tracking-[-0.01em] text-text-name">{name}</b>;
 }
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {
@@ -51,7 +53,7 @@ export function RateBadge({ direction, children: signed, id, cell, className }: 
       id={id}
       data-cell={cell}
       data-direction={direction}
-      className={`rate-badge inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1.5 text-right text-row-sub leading-none ${RATE_BADGE[direction]}`}
+      className={`rate-badge inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1 text-right text-row-sub leading-none ${RATE_BADGE[direction]}`}
     >
       <span aria-hidden="true" className="inline-flex items-center gap-0.5">
         {RATE_MARK[direction] && <span className="text-row-sub leading-none">{RATE_MARK[direction]}</span>}

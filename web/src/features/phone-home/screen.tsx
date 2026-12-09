@@ -48,7 +48,7 @@ function IndexCardBody({ card }: { readonly card: HomeIndexCardModel }) {
   return (
     <>
       <span className="ph-idx-name">{card.name}</span>
-      <strong className="ph-idx-level num" data-direction={card.direction}>
+      <strong className="ph-idx-level num">
         {card.level === null ? "—" : formatLevel(card.level)}
       </strong>
       <div className="ph-idx-foot">

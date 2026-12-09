@@ -36,7 +36,7 @@ export function VaultDialog({ vault, request, onClose }: { vault: VaultLocation;
         {failed && <p role="alert" className="text-m text-danger">{VAULT_UNAVAILABLE_TEXT}</p>}
         {request.kind === "sync" && <VaultSyncControls client={client} signer={signer} ready={ready} onStatus={setStatus} />}
         <SecureKeyFrame origin={vault.origin} place={isDesktopApp() ? "이 앱" : "이 브라우저"} visible={frameShown} below={false}>
-          <VaultFrame frameRef={frameRef} src={vault.url} className="h-[min(36rem,60dvh)] w-full rounded-s border border-line bg-surface" />
+          <VaultFrame frameRef={frameRef} src={vault.url} className="h-[min(36rem,60dvh)] w-full rounded-s bg-surface" />
         </SecureKeyFrame>
       </div>
       <div className="ui-dialog-foot justify-end">

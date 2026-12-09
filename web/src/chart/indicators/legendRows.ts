@@ -11,11 +11,12 @@ import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen
 export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
 
 const ROW =
-  "group pointer-events-auto flex w-max max-w-full items-center gap-1.5 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-s " +
+  "group pointer-events-auto flex w-max max-w-full items-center gap-1 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-s " +
   "bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
-const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-1.5 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
-const ROWS_BOX = "flex flex-col gap-px";
+const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
+const ROWS_BOX = "flex flex-col gap-0.5";
+const NAME_LEAD = "이동평균 ";
 const TOKEN = "indicator-token";
 
 interface ValueSpan {
@@ -126,7 +127,7 @@ function foldButton(): HTMLButtonElement {
 }
 
 export class IndicatorLegend {
-  readonly priceBox = el("div", "relative flex flex-col gap-px");
+  readonly priceBox = el("div", "relative flex flex-col gap-0.5");
   private readonly rowsBox = el("div", ROWS_BOX);
   private readonly fold = foldButton();
   private readonly rows = new Map<string, RowEls>();
@@ -455,7 +456,7 @@ export class IndicatorLegend {
     if (r.key === key) return;
     r.key = key;
     const panel = key === "panel";
-    r.root.className = panel ? `${ROW} absolute left-2 z-[4]` : ROW;
+    r.root.className = panel ? `${ROW} absolute left-2 z-[calc(var(--z-chart-extreme)+1)]` : ROW;
     if (!panel) {
       r.root.style.removeProperty("top");
       r.root.style.removeProperty("left");
@@ -490,9 +491,9 @@ export class IndicatorLegend {
     const tokens = el("span", "indicator-tokens");
     tokens.dataset.indicatorTokens = "";
     tokens.hidden = true;
-    const values = el("span", "flex flex-none items-center gap-1.5 font-medium tabular-nums");
+    const values = el("span", "flex flex-none items-center gap-1 font-medium tabular-nums");
     values.dataset.indicatorValues = "";
-    const badge = el("span", "flex-none rounded-[9px] border border-line px-1.5 text-xs text-text-3");
+    const badge = el("span", "flex-none rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";
     axis.dataset.size = "xs";
@@ -502,7 +503,7 @@ export class IndicatorLegend {
     axis.hidden = true;
     labelButton(axis, "Y축 전환");
     if (interactive) axis.addEventListener("click", () => this.onCommand(id, "axis", axis));
-    const tools = el("span", "flex flex-none gap-px");
+    const tools = el("span", "flex flex-none gap-0.5");
     tools.dataset.indicatorTools = "";
     const button = (icon: MarkupIcon, label: string, command: IndicatorCommand) => {
       const b = el("button", BTN);
@@ -589,7 +590,8 @@ export class IndicatorLegend {
       r.lastTokens = tokenKey;
       const suffix = tokens.map((token) => token.text).join(" ");
       const head = tokens.length > 0 && row.name.endsWith(` ${suffix}`) ? `${row.name.slice(0, row.name.length - suffix.length - 1)} ` : row.name;
-      r.name.textContent = head;
+      if (head.startsWith(NAME_LEAD)) r.name.replaceChildren(el("span", "indicator-name-lead", NAME_LEAD), el("span", "", head.slice(NAME_LEAD.length)));
+      else r.name.textContent = head;
       r.name.title = row.name;
       r.tokens.hidden = head === row.name;
       const buttons = r.tokens.hidden ? [] : tokens.flatMap((token, i) => {
@@ -610,7 +612,7 @@ export class IndicatorLegend {
       r.detail.hidden = !hasDetail;
       if (hasDetail) {
         r.name.className = "min-w-0 truncate text-text-2 max-md:max-w-[15ch]";
-        r.values.className = "flex min-w-0 gap-1.5 truncate font-medium max-md:max-w-[10ch]";
+        r.values.className = "flex min-w-0 gap-1 truncate font-medium max-md:max-w-[10ch]";
         r.summary.textContent = "";
         r.summary.className = "financial-status-dot";
       }

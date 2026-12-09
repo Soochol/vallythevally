@@ -1,5 +1,5 @@
 import type { Logical } from "lightweight-charts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { DrawingPanel } from "../src/api/generated/DrawingPanel";
 import type { Layout } from "../src/api/generated/Layout";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -9,6 +9,11 @@ import { chartPoint, drawings, expandDock, mirror, open, pickTool } from "./draw
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, openPanelPlace, switchOn } from "./indicator-ui";
 import { selectMinute } from "./select-option";
+
+async function chooseMore(page: Page, rail: Locator, name: string) {
+  await rail.getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
+  await page.getByRole("menu", { name: "드로잉 도구 더 보기", exact: true }).getByRole("menuitemcheckbox", { name, exact: true }).click();
+}
 
 const SYMBOL = "005930";
 const RSI_HLINE_ID = "01900000-0000-7000-8000-000000000301";
@@ -409,7 +414,7 @@ const indicatorRow = (page: Page, id: string, n = 1) => cell(page, n).locator(`[
 async function openObjectTree(page: Page, n = 1) {
   await cell(page, n).click({ position: { x: 12, y: 12 } });
   const rail = await expandDock(page);
-  await rail.getByRole("button", { name: "개체 트리", exact: true }).click();
+  await chooseMore(page, rail, "개체 트리");
   const tree = cell(page, n).getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
   await expect(tree).toBeVisible();
   return tree;

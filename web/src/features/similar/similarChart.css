@@ -11,8 +11,8 @@
   height: var(--ctl-s);
   padding: 0 var(--s1);
   border-radius: var(--r-s);
-  border: 1px solid var(--line);
-  background: transparent;
+  border: 0;
+  background: var(--raised);
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -21,15 +21,15 @@
 }
 
 .sim-head-btn:hover {
-  background: var(--hover);
+  background: var(--overlay);
   color: var(--text);
 }
 
 .sim-head-btn[aria-pressed="true"] {
-  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);
   font-weight: 600;
+  box-shadow: var(--ring-strong);
 }
 
 .sim-chart-overlay {
@@ -74,17 +74,17 @@
   top: var(--s1);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px var(--s1);
+  padding: var(--s0) var(--s1);
   border-radius: var(--r-pill);
   background: var(--overlay);
   border: 1px solid var(--line-strong);
   color: var(--text);
-  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: var(--shadow-s);
+  font-variant-numeric: tabular-nums;
 }
 
 .sim-sel-tag-clamped {
@@ -171,16 +171,16 @@
   bottom: var(--s1);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px var(--s1);
+  padding: var(--s0) var(--s1);
   border-radius: var(--r-pill);
   background: var(--overlay);
   border: 1px solid var(--case);
   color: var(--case);
-  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--shadow-s);
+  font-variant-numeric: tabular-nums;
 }
 
 .sim-after-flow {
@@ -195,10 +195,9 @@
 }
 
 .sim-after-flow-label {
-  padding: 1px var(--s1);
+  padding: 0 var(--s1);
   border-radius: var(--r-pill);
   background: var(--overlay);
-  border: 1px solid var(--line);
   color: var(--text-3);
   font-size: var(--fs-xs);
   white-space: nowrap;
@@ -253,10 +252,10 @@
 }
 
 .sim-nav-pos {
-  font-family: var(--font-mono);
   font-weight: 600;
   color: var(--text);
   padding: 0 var(--s0);
+  font-variant-numeric: tabular-nums;
 }
 
 .sim-nav-info {
@@ -284,14 +283,14 @@
 }
 
 .sim-nav-dates {
-  font-family: var(--font-mono);
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .sim-nav-score {
-  font-family: var(--font-mono);
   font-weight: 600;
   color: var(--case);
+  font-variant-numeric: tabular-nums;
 }
 
 .sim-nav-free-msg {
@@ -354,7 +353,7 @@
   flex-shrink: 0;
   height: var(--ctl-s);
   padding: 0 var(--s1);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-s);
   background: var(--raised);
   color: var(--text);
@@ -363,8 +362,7 @@
 }
 
 .sim-nav-btn:hover {
-  background: var(--hover);
-  border-color: var(--line-strong);
+  background: var(--overlay);
 }
 
 .sim-nav-btn-primary {
@@ -379,9 +377,8 @@
   background: var(--accent);
 }
 
-.sim-nav-btn-primary .sim-kbd {
+.sim-nav-btn-primary .ui-kbd[data-variant="box"] {
   background: color-mix(in srgb, var(--accent-ink) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent-ink) 30%, transparent);
   color: var(--accent-ink);
 }
 

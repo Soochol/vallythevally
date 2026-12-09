@@ -525,7 +525,6 @@ const tokenColor = (page: Page, token: string) => page.evaluate((name) => {
   return color;
 }, token);
 const tradeRow = (page: Page, price: number) => page.locator(`[data-testid=ladder-trade][data-price="${price}"]`);
-const ladderPrice = (page: Page, price: number) => ladderRows(page).filter({ has: page.locator(".mw-px-num", { hasText: new RegExp(`^${price.toLocaleString("en-US")}$`) }) }).locator(".mw-px");
 
 test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격으로 있고 왼쪽 테두리와 대량 글자·막대가 없으며 새 체결이 맨 위에 온다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
@@ -562,7 +561,7 @@ test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격
   await expect(page.getByTestId("ladder-trade").nth(1)).toHaveAttribute("data-price", "70100");
 });
 
-test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본색이고 가격은 같은 가격의 사다리 가격 칸과 같은 색이다", async ({ page, scenario }) => {
+test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본색이고 가격은 방향과 무관하게 중립색이다", async ({ page, scenario }) => {
   await open(page, scenario, 70000, 0);
   await emitTrades(scenario, 1, [[70100, -4], [69900, 5], [70000, 6], [70200, 0]]);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(4);
@@ -573,16 +572,10 @@ test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본�
   expect(await colorOf(tradeRow(page, 70000).locator(".mw-trade-qty"))).toBe(up);
   const noSide = await colorOf(tradeRow(page, 70200).locator(".mw-trade-qty"));
   expect([up, down]).not.toContain(noSide);
-  const priceColors = new Map<number, string>();
-  for (const price of [70100, 69900, 70000]) {
+  for (const price of [70100, 69900, 70000, 70200]) {
     const traded = await colorOf(tradeRow(page, price).locator(".mw-trade-price"));
-    expect(traded).toBe(await colorOf(ladderPrice(page, price)));
-    priceColors.set(price, traded);
+    expect([up, down]).not.toContain(traded);
   }
-  expect(priceColors.get(70100)).toBe(up);
-  expect(priceColors.get(69900)).toBe(down);
-  expect(priceColors.get(70000)).not.toBe(up);
-  expect(priceColors.get(70000)).not.toBe(down);
   expect(text).toBeTruthy();
 });
 
@@ -593,7 +586,7 @@ test("체결이 8건보다 많으면 상자 안에서 스크롤되고 스크롤�
   const box = page.getByTestId("ladder-trades");
   const metrics = await box.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, overflowY: getComputedStyle(element).overflowY, barWidth: getComputedStyle(element, "::-webkit-scrollbar").width, barHidden: getComputedStyle(element).scrollbarWidth === "none" }));
   expect(metrics.scroll).toBeGreaterThan(metrics.client);
-  expect(metrics).toMatchObject({ overflowY: "auto", barWidth: "5px", barHidden: false });
+  expect(metrics).toMatchObject({ overflowY: "auto", barWidth: "4px", barHidden: false });
   const strengthTop = await tops(page.getByTestId("ladder-strength"));
   const rowTops = await tops(ladderRows(page));
   await box.evaluate((element) => { element.scrollTop = 72; });

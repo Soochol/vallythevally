@@ -18,7 +18,7 @@ export function ReplaceLocalScreen({ status }: { status: Extract<AccountStatus, 
   };
   return (
     <main aria-label="계정 바꾸기 확인" className="grid min-h-dvh place-items-center bg-bg p-4">
-      <div className="flex w-full max-w-140 flex-col gap-4 rounded-l border border-line bg-surface p-5 md:p-6">
+      <div className="flex w-full max-w-140 flex-col gap-4 rounded-l bg-surface p-4 md:p-6">
         <h1 className="text-h font-semibold">이 PC의 셋업은 다른 계정 것입니다</h1>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-m">
           <dt className="text-text-2">이 PC 셋업의 계정</dt>
@@ -27,12 +27,12 @@ export function ReplaceLocalScreen({ status }: { status: Extract<AccountStatus, 
           <dd>{PROVIDER_NAME[status.provider]} · 번호 <span className="font-mono">{shortAccountId(status.accountId)}</span></dd>
         </dl>
         <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
-          <section aria-label="이전 계정으로 다시 로그인" className="flex flex-col gap-3 rounded-m border border-line bg-raised p-4">
+          <section aria-label="이전 계정으로 다시 로그인" className="flex flex-col gap-3 rounded-m bg-raised p-4">
             <h2 className="text-m font-semibold">이전 계정으로 다시 로그인</h2>
             <p className="flex-1 text-s text-text-2">지금 계정에서 로그아웃하고 이 PC의 셋업을 쓰던 계정으로 다시 로그인합니다. 아무것도 지워지지 않습니다.</p>
             <button type="button" className="btn-primary self-start" disabled={command.busy} onClick={() => void command.run(logout)}>이전 계정으로 다시 로그인</button>
           </section>
-          <section aria-label="이 PC를 지금 계정으로 바꾸기" className="flex flex-col gap-3 rounded-m border border-line bg-raised p-4">
+          <section aria-label="이 PC를 지금 계정으로 바꾸기" className="flex flex-col gap-3 rounded-m bg-raised p-4">
             <h2 className="text-m font-semibold">이 PC를 지금 계정으로 바꾸기</h2>
             <p className="flex-1 text-s text-text-2">이 PC의 관심종목, 레이아웃, 드로잉 같은 셋업을 지우고 지금 계정의 셋업으로 바꿉니다. 되돌릴 수 없습니다.</p>
             {!asking && <button ref={askButton} type="button" className="btn text-danger self-start" onClick={() => setAsking(true)}>이 PC를 지금 계정으로 바꾸기</button>}

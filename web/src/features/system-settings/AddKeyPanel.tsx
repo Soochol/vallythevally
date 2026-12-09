@@ -50,7 +50,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp, onOpenOrders }: { list: K
           {brokers.map((broker) => {
             const full = atLimit(list, broker);
             return (
-              <button key={broker} type="button" disabled={full} className="flex min-h-16 flex-col items-start gap-0.5 rounded-m border border-[var(--line-strong)] bg-raised p-3 text-left hover:bg-overlay disabled:cursor-not-allowed disabled:border-line disabled:text-text-3 disabled:hover:bg-raised" onClick={() => { dispatch({ type: "reset", alias: defaultAlias(list.keys, broker) }); setPhase({ step: "input", broker }); }}>
+              <button key={broker} type="button" disabled={full} className="flex min-h-16 flex-col items-start gap-0.5 rounded-m bg-accent-soft p-3 text-left hover:bg-hover disabled:cursor-not-allowed disabled:bg-transparent disabled:text-text-3" onClick={() => { dispatch({ type: "reset", alias: defaultAlias(list.keys, broker) }); setPhase({ step: "input", broker }); }}>
                 <span className="font-semibold">{BROKERS[broker].name}</span>
                 <span className="text-s text-text-2">{BROKERS[broker].blurb}</span>
                 <span className="text-s text-text-3">{full ? `${list.limit}개까지입니다` : `남은 자리 ${list.limit - brokerKeys(list, broker).length}개`}</span>

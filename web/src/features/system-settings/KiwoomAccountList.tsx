@@ -58,13 +58,13 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
   }, [status, queryClient]);
 
   if (!list) return (
-    <section aria-label="계좌 목록" className="rounded-m border border-line bg-surface">
+    <section aria-label="계좌 목록" className="sys-flat">
       {query.isError ? <ErrorState message="키 목록을 불러오지 못했습니다" retry={() => void query.refetch()} /> : <Skeleton label="키 목록을 불러오는 중입니다" />}
     </section>
   );
 
   return (
-    <section aria-label="계좌 목록" className="sys-card rounded-m border border-line bg-surface">
+    <section aria-label="계좌 목록" className="sys-card sys-flat">
       <p className="text-s text-text-2">접속 대상: {targetText(target, mock)}</p>
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {list.ipHalt !== null && <IpHaltNotice list={list} onOpenIpHelp={onOpenIpHelp} />}

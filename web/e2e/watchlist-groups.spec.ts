@@ -609,7 +609,7 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "새 그룹", exact: true })).toHaveText(/새 그룹/);
-  expect(await sheet.locator("div.border-b").first().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await sheet.locator(".phone-watch-head").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test("그룹이 가득 차면 새 그룹 칸 위에서 앞서 가리키던 놓을 곳의 강조가 사라진다", async ({ scenario, page }) => {

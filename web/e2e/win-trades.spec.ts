@@ -87,7 +87,7 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   await expect(rows(page).first()).toContainText("10:00:06");
   await expect(rows(page).first()).not.toContainText("대량");
   await expect(rows(page).first()).toHaveAttribute("data-hl", "");
-  await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "700");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "600");
   await expect(rows(page).first().locator(".tr-qty")).toHaveText("500");
   await expect(page.locator(".tr-qty-bar, .tr-big, [data-big]")).toHaveCount(0);
 });

@@ -45,7 +45,7 @@ export function PhoneWatchHeader({
   const [naming, setNaming] = useState<ListNaming | null>(null);
 
   return (
-    <div className="phone-watch-head border-b border-line">
+    <div className="phone-watch-head">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <PhoneListNameInput naming={naming} onDone={() => setNaming(null)} />
@@ -273,7 +273,7 @@ function PhoneListNameInput({
         <p
           id={problemId}
           role="alert"
-          className="absolute left-0 top-[calc(100%+6px)] z-40 rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog"
+          className="absolute left-0 top-[calc(100%+6px)] z-[var(--z-pop)] rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog"
         >
           {problem}
         </p>

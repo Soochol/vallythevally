@@ -19,9 +19,9 @@ export class CrosshairMarker {
   constructor(private readonly host: { element: HTMLElement; chart: IChartApi; bars(): readonly Bar[]; period(): Period }) {
     this.root.dataset.syncedCrosshair = "";
     this.root.setAttribute("aria-hidden", "true");
-    Object.assign(this.root.style, { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden", zIndex: "3" });
+    Object.assign(this.root.style, { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden", zIndex: "var(--z-chart-extreme)" });
     Object.assign(this.line.style, { position: "absolute", top: "0", width: "0", borderLeft: "1px dashed var(--crosshair)" });
-    Object.assign(this.label.style, { position: "absolute", padding: "2px 5px", background: "var(--raised)", color: "var(--text-2)", font: "var(--fs-xs) var(--font-sans)", whiteSpace: "nowrap" });
+    Object.assign(this.label.style, { position: "absolute", padding: "var(--s0) var(--s1)", background: "var(--raised)", color: "var(--text-2)", font: "var(--fs-xs) var(--font-sans)", whiteSpace: "nowrap" });
     this.root.append(this.line, this.label);
     this.root.hidden = true;
     host.element.append(this.root);

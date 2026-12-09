@@ -131,7 +131,7 @@ export function renderExtraContent(
   }
   const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
   return (
-    <span title={withTitle ? matched.text : undefined} className={matched.current ? "font-[600] text-accent" : "text-text-3"}>
+    <span title={withTitle ? matched.text : undefined} className={matched.current ? "font-[500] text-accent" : "text-text-3"}>
       {matched.text}
     </span>
   );

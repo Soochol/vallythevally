@@ -30,7 +30,7 @@ export function IpRegisterCard(props: IpRegisterCardProps) {
   const guide = BROKER_GUIDE[props.broker ?? "kiwoom"];
   return (
     <div className="flex flex-col gap-3">
-      <ul aria-label={`${guide.shortName} 안내`} className="flex flex-col gap-1 rounded-m border border-line bg-surface p-3 text-s text-text-2">
+      <ul aria-label={`${guide.shortName} 안내`} className="flex flex-col gap-1 text-s text-text-2">
         <li>{guide.placementNote}</li>
         <li>{guide.accountNote}</li>
       </ul>
@@ -97,7 +97,7 @@ function PrepareList({
                 ))}
               </div>
             ) : (
-              <div className="flex flex-col items-start gap-2 rounded-m border border-line bg-surface p-3">
+              <div className="flex flex-col items-start gap-2 rounded-m bg-surface p-3">
                 <p role="alert" className="text-s text-warning">
                   출구 IP를 불러오지 못했습니다. 운영 공지에서 출구 IP를 확인하거나 다시 불러오세요.
                 </p>
@@ -148,7 +148,7 @@ function PrepareList({
       </CheckItem>
 
       <CheckItem number={3} title="포털에 IP 등록하기" done={ipConfirmed} show={showIp}>
-        <ol className="flex list-decimal flex-col gap-1 pl-5 text-m text-text-2">
+        <ol className="flex list-decimal flex-col gap-1 pl-4 text-m text-text-2">
           {guide.ipSteps.map((step) => (
             <li key={step}>{step}</li>
           ))}
@@ -171,7 +171,7 @@ function PrepareList({
 function CheckItem({ number, title, done, show = true, children }: { number: number; title: string; done: boolean; show?: boolean; children: ReactNode }) {
   if (!show) return null;
   return (
-    <li className="flex flex-col gap-3 rounded-m border border-line bg-raised p-3">
+    <li className="flex flex-col gap-3 rounded-m bg-raised p-3">
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="grid size-5 flex-none place-items-center rounded-round bg-accent-soft text-xs font-semibold text-accent">
           {number}
