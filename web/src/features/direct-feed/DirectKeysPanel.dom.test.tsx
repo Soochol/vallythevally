@@ -6,7 +6,7 @@ import { lightMode } from "../../feed/direct/lightMode";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { VAULT_READY_TIMEOUT_MS } from "../../vault-client/KeyConnectPanel";
+import { VAULT_READY_TIMEOUT_MS } from "../../vault-client/vaultFrame";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountReveal";
 import { BrokerHeadMenu } from "./BrokerHeadMenu";
