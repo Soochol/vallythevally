@@ -6,7 +6,8 @@ import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
-import { KeyConnectPanel, VAULT_READY_TIMEOUT_MS } from "./KeyConnectPanel";
+import { KeyConnectPanel } from "./KeyConnectPanel";
+import { VAULT_READY_TIMEOUT_MS } from "./vaultFrame";
 
 resetDomAfterEach();
 
@@ -43,6 +44,7 @@ test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 �
   Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
 
   expect(iframe.getAttribute("src")).toBe(`${VAULT_ORIGIN}/vault.html?mode=manage`);
+  expect(iframe.getAttribute("allow")).toBe("clipboard-read");
   expect(wrap.className).toContain("h-0");
   expect(wrap.className).toContain("overflow-hidden");
   expect(wrap.className.split(/\s+/)).not.toContain("hidden");
@@ -85,7 +87,7 @@ test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 �
 function renderPanel() {
   const view = renderWithProviders(<KeyConnectPanel vault={{ url: `${VAULT_ORIGIN}/vault.html`, origin: VAULT_ORIGIN }} />);
   const iframe = screen.getByTitle("증권사 키 금고") as HTMLIFrameElement;
-  const fakeWindow = { postMessage: () => {} };
+  const fakeWindow: { postMessage: (message?: unknown) => void } = { postMessage: () => undefined };
   Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
   return { ...view, fakeWindow };
 }

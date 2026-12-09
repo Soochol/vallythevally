@@ -126,7 +126,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 20px 줄 · 글자 13px입니다");
-  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 28px · 체결 21px · 글자 13px");
+  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 26px · 체결 21px · 글자 13px");
 
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
@@ -175,17 +175,17 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 354 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
 
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 });

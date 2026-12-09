@@ -334,7 +334,12 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
   }
   const sorted = dedupeSortedByTime(page.points);
-  const deltas = diffForeignBrokerPoints(sorted, "auto").map((pt) => ({ t: pt.t, value: pt.deltaQty }));
+  const diffed = diffForeignBrokerPoints(sorted, "auto");
+  let segmentStart = 0;
+  for (let i = 0; i < diffed.length; i++) {
+    if (diffed[i]!.sourceSwitched) segmentStart = i;
+  }
+  const deltas = diffed.slice(segmentStart).map((pt) => ({ t: pt.t, value: pt.deltaQty }));
   const window = buildTimeWindowedSeries(deltas, page.period);
   if (window === null) {
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };

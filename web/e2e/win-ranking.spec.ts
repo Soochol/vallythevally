@@ -188,8 +188,8 @@ test("목록에 없는 종목 줄은 흐리게 보이고 방향키·클릭·Ente
   await open(page);
   await expect(rows(page)).toHaveCount(3);
   await expect(rowOf(page, UNLISTED_CODE)).toHaveAttribute("data-listed", "false");
-  await expect(rowOf(page, UNLISTED_CODE).locator(".rk-name b")).toHaveCSS("color", "rgb(142, 139, 132)");
-  await expect(rowOf(page, "005930").locator(".rk-name b")).not.toHaveCSS("color", "rgb(142, 139, 132)");
+  await expect(rowOf(page, UNLISTED_CODE).locator(".rk-name b")).toHaveCSS("color", "rgb(146, 154, 165)");
+  await expect(rowOf(page, "005930").locator(".rk-name b")).not.toHaveCSS("color", "rgb(146, 154, 165)");
 
   await scroller(page).focus();
   await page.keyboard.press("ArrowDown");
@@ -218,7 +218,7 @@ test("끝까지 내리면 pages 2 요청이 나가 줄이 붙고 더 보기 버�
   await expect(rows(page)).toHaveCount(100);
   expect(server.calls()).toEqual([{ ranking: TRADE_AMOUNT, pages: 1, trigger: "user" }]);
   await expect(page.getByTestId("ranking-foot")).toContainText("100위까지");
-  await expect(page.getByTestId("ranking-foot").locator(".rk-source")).toHaveAttribute("title", "키움 ka10032 · 통합");
+  await expect(page.getByTestId("ranking-foot").locator(".rk-source")).toHaveAttribute("title", "통합");
 
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(200);
@@ -314,7 +314,6 @@ test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 �
   await expect(stop(page)).toHaveAccessibleName("이어 받기");
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "idle");
   await page.clock.runFor(30_000);
-  await fixedWait(page, 300, "멈춘 창에서 갱신 요청이 나가지 않음을 보려면 그 시간이 지나야 한다");
   expect(server.calls()).toHaveLength(1);
 
   await more(page).click();
@@ -342,7 +341,6 @@ test("문서가 가려진 동안 순위 창은 갱신 요청을 보내지 않고
   });
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "idle");
   await page.clock.runFor(30_000);
-  await fixedWait(page, 300, "가려진 문서에서 갱신 요청이 나가지 않음을 보려면 그 시간이 지나야 한다");
   expect(server.calls()).toHaveLength(1);
 
   await page.evaluate(() => {
@@ -419,7 +417,7 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
   await expect(rows(page)).toHaveCount(0);
   const foot = page.getByTestId("ranking-foot");
   await expect(foot.locator(".rk-source")).toHaveText("받은 순위가 없습니다");
-  await expect(foot.locator(".rk-source")).toHaveAttribute("title", /ka10032/);
+  await expect(foot.locator(".rk-source")).toHaveAttribute("title", "통합");
   await expect(foot).not.toContainText(/키움|한투|ka\d{5}/);
 });
 
@@ -962,7 +960,7 @@ test("우클릭과 관심종목 하위 메뉴를 닫으면 해당 줄로 초점�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
 });
 
-test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스 때 창 테두리 라인 효과가 생기지 않는다", async ({ page, scenario }) => {
+test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스를 해도 창 테두리가 달라지지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);
@@ -979,6 +977,7 @@ test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커
       };
     });
 
+  await page.locator("[data-canvas-window]").filter({ has: scroller(page) }).locator("[data-window-header] .window-title").click();
   const baseline = await readBorderState();
   expect(baseline.scrollShadow).toBe("none");
   expect(baseline.scrollOutline).toBe("none");

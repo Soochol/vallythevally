@@ -269,7 +269,7 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
   expect(rankH).toEqual([14, 15, 16, 18, 20, 22, 24]);
   expect(numRowFs).toEqual([11, 11, 11, 11, 12, 12, 12]);
   expect(cardNameFs).toEqual([11, 11, 12, 13, 13, 13, 13]);
-  expect(scopeBtnH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+  expect(scopeBtnH).toEqual([24, 24, 24, 24, 24, 24, 24]);
 
   await applyDensity(page, "compact");
   await win.getByRole("button", { name: "기본", exact: true }).click();
@@ -281,7 +281,7 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
     tblHeadH.push((await metricsOf(win.locator(".br-tbl-head"))).height);
     tblRowFs.push((await metricsOf(win.locator(".br-tbl-row").first())).fontSize);
   }
-  expect(tblHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
+  expect(tblHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
   expect(tblRowFs).toEqual([11, 12, 13, 13, 14, 14, 14]);
 
   await applyDensity(page, "micro");
@@ -325,8 +325,8 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   }
   expect(invRowH).toEqual([19, 21, 24, 27, 31, 33, 35]);
   expect(invRowFs).toEqual([11, 12, 13, 13, 14, 14, 14]);
-  expect(invHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
-  expect(invSegH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+  expect(invHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
+  expect(invSegH).toEqual([24, 24, 24, 24, 24, 24, 24]);
 
   await applyDensity(page, "compact");
   await activateWindowById(page, "trades");
@@ -338,7 +338,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
     trHeadH.push((await metricsOf(page.locator(".tr-head").first())).height);
     trPadL.push((await metricsOf(page.getByTestId("trade-row").first())).paddingLeft);
   }
-  expect(trHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
+  expect(trHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
   expect(trPadL).toEqual([6, 8, 12, 12, 14, 16, 18]);
 
   await applyDensity(page, "compact");
@@ -352,8 +352,8 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
     rkHeadH.push((await metricsOf(rkWin.locator("thead th").first())).height);
     rkKindH.push((await metricsOf(rkWin.locator(".rk-kind").first())).height);
   }
-  expect(rkHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
-  expect(rkKindH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+  expect(rkHeadH).toEqual([20, 21, 22, 26, 28, 30, 32]);
+  expect(rkKindH).toEqual([24, 24, 24, 24, 24, 24, 24]);
 
   const rkLastContentWidth: number[] = [];
   for (const density of SAMPLE_DENSITIES) {
@@ -389,7 +389,7 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
     await applyDensity(page, density);
     cardHeadH.push((await metricsOf(card.locator(".tm-card-head"))).height);
   }
-  expect(cardHeadH).toEqual([24, 26, 28, 30, 32, 34, 36]);
+  expect(cardHeadH).toEqual([24, 25, 26, 30, 32, 34, 36]);
 
   await applyDensity(page, "compact");
   await activateWindowById(page, "index_intraday");
@@ -407,9 +407,9 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
     await expect.poll(async () => Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height"))).toBeGreaterThan(0);
     tagH.push(Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height")));
   }
-  expect(idxHeadH).toEqual([24, 24, 24, 28, 28, 30, 32]);
-  expect(idxChipH).toEqual([24, 24, 24, 28, 28, 28, 28]);
-  expect(idxGearH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+  expect(idxHeadH).toEqual([24, 24, 24, 26, 28, 30, 32]);
+  expect(idxChipH).toEqual([24, 24, 24, 24, 24, 24, 24]);
+  expect(idxGearH).toEqual([24, 24, 24, 24, 24, 24, 24]);
   expect(tagH).toEqual([16, 17, 18, 20, 22, 24, 26]);
 
   await applyDensity(page, "micro");
@@ -445,6 +445,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   await activateWindowById(page, "brokers");
   const brokersWin = page.getByTestId("brokers-window");
   await expect(brokersWin.getByTestId("broker-bars").first()).toBeVisible();
+  await expect(page.locator("[data-index-intraday-window] [data-end-tag]").first()).toBeAttached();
 
   const installScopedCounter = async (selector: string) => {
     await page.evaluate((targetSel) => {
@@ -542,7 +543,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
     expect(tdFirst.paddingLeft).toBe(thFirst.paddingLeft);
     expect(tdLast.paddingRight).toBe(thLast.paddingRight);
   }
-  expect(scrHeadH).toEqual([20, 24, 32]);
+  expect(scrHeadH).toEqual([20, 22, 32]);
 
   await activateWindowById(page, "order");
   const odWin = page.locator(".od").first();
@@ -563,7 +564,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   const ratioBtnH = (await metricsOf(odWin.locator(".mw-strip-ratio-btn"))).height;
   expect(footerH).toBeGreaterThanOrEqual(ratioBtnH + 3);
   const statusH = (await metricsOf(odWin.locator(".mw-status-slot"))).height;
-  expect(statusH).toBeGreaterThanOrEqual(28);
+  expect(statusH).toBeGreaterThanOrEqual(24);
   const accountH = (await metricsOf(odWin.locator(".od-account"))).height;
   const tabH = (await metricsOf(odWin.locator(".od-tab").first())).height;
   expect(accountH).toBeGreaterThanOrEqual(tabH + 1);

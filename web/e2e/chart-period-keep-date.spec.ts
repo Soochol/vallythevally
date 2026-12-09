@@ -166,7 +166,7 @@ test("토글 켜짐에서 과거 일봉을 5분봉으로 바꾸면 일반 5분 �
   await expect(badge(page, 1)).toHaveAttribute("aria-label", new RegExp(date));
 
   expect(normalCalls(scenario, "5m")).toHaveLength(0);
-  expect(jumpCalls(scenario).map((q) => ({ period: q.get("period"), date: q.get("date") }))).toEqual([{ period: "5m", date }]);
+  expect(jumpCalls(scenario).filter((q) => !q.has("before")).map((q) => ({ period: q.get("period"), date: q.get("date") }))).toEqual([{ period: "5m", date }]);
   const expected = lastBarOfDate(scenario, date, "5m");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(expected));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expected);

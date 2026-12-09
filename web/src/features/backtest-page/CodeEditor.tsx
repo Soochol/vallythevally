@@ -187,11 +187,11 @@ const editorTheme = EditorView.theme({
     lineHeight: "1.6",
   },
   ".cm-content": {
-    padding: "var(--size-8) 0",
+    padding: "var(--s2) 0",
     caretColor: "var(--accent)",
   },
   ".cm-line": {
-    padding: "0 var(--size-12)",
+    padding: "0 var(--s3)",
   },
   ".cm-line.bt-line-error": {
     backgroundColor: "var(--danger-soft)",
@@ -210,11 +210,11 @@ const editorTheme = EditorView.theme({
     fontSize: "var(--fs-xs)",
   },
   ".cm-lineNumbers .cm-gutterElement": {
-    padding: "0 var(--size-8) 0 var(--size-6)",
-    minWidth: "var(--size-34)",
+    padding: "0 var(--s2) 0 var(--s1)",
+    minWidth: "34px",
   },
   ".cm-foldGutter .cm-gutterElement": {
-    padding: "0 var(--size-2)",
+    padding: "0 var(--s0)",
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",
@@ -237,14 +237,14 @@ const editorTheme = EditorView.theme({
   ".cm-tooltip-autocomplete > ul": {
     fontFamily: "var(--font-mono)",
     fontSize: "var(--fs-xs)",
-    maxHeight: "var(--size-220)",
+    maxHeight: "220px",
   },
   ".cm-tooltip-autocomplete > ul > li": {
     display: "flex",
     alignItems: "baseline",
     justifyContent: "space-between",
-    gap: "var(--size-10)",
-    padding: "var(--size-4) var(--size-8)",
+    gap: "var(--s2)",
+    padding: "var(--s1) var(--s2)",
     color: "var(--text-2)",
   },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
@@ -262,12 +262,12 @@ const editorTheme = EditorView.theme({
     fontSize: "var(--fs-xs)",
   },
   ".cm-tooltip.cm-completionInfo": {
-    padding: "var(--size-8) var(--size-10)",
-    maxWidth: "var(--size-320)",
+    padding: "var(--s2) var(--s2)",
+    maxWidth: "320px",
   },
   ".cm-diagnostic-error": {
     borderLeft: "2px solid var(--danger)",
-    padding: "var(--size-4) var(--size-8)",
+    padding: "var(--s1) var(--s2)",
     fontSize: "var(--fs-xs)",
   },
   ".cm-lintRange-error": {
@@ -277,8 +277,8 @@ const editorTheme = EditorView.theme({
     backgroundImage: "none",
   },
   ".cm-lint-marker-error": {
-    width: "var(--size-10)",
-    height: "var(--size-10)",
+    width: "10px",
+    height: "10px",
   },
   "&.cm-focused": {
     outline: "none",

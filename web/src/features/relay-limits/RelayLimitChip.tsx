@@ -1,0 +1,40 @@
+import { useRef, useState } from "react";
+import { openKeyWizard } from "../setup-wizard/wizardOpen";
+import { Popover } from "../overlay/Popover";
+import { STATUS_BUTTON } from "../status/statusButton";
+import { RELAY_CHIP_TEXT, RELAY_EXPLANATION_LINES, RELAY_REGISTER_ACTION, RELAY_REGISTER_PROMPT } from "./copy";
+import { useKeylessRelay } from "./useKeylessRelay";
+
+export function RelayLimitChip() {
+  const keyless = useKeylessRelay();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  if (!keyless) return null;
+  return (
+    <>
+      <button ref={anchor} type="button" data-testid="relay-limit-chip" className={`${STATUS_BUTTON} min-w-0`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>
+        <span className="min-w-0 truncate">{RELAY_CHIP_TEXT}</span>
+      </button>
+      {open && (
+        <Popover anchor={anchor} role="dialog" aria-label="실시간 안내" placement="top" onClose={() => setOpen(false)} className="flex max-w-[360px] flex-col gap-2 p-3 text-s" data-testid="relay-limit-explanation">
+          <ul className="flex flex-col gap-1">
+            {RELAY_EXPLANATION_LINES.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <p className="font-semibold">{RELAY_REGISTER_PROMPT}</p>
+          <button
+            type="button"
+            className="btn-primary btn-sm self-start"
+            onClick={() => {
+              setOpen(false);
+              openKeyWizard();
+            }}
+          >
+            {RELAY_REGISTER_ACTION}
+          </button>
+        </Popover>
+      )}
+    </>
+  );
+}

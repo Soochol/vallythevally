@@ -16,7 +16,10 @@ python3 scripts/web.py check src/chart/settings.test.ts
 ```sh
 python3 scripts/web.py e2e e2e/search.spec.ts
 python3 scripts/web.py e2e --grep '조건식' --workers=3
+python3 scripts/web.py e2e --grep @measure --workers=1 e2e/design-gallery-screens.spec.ts
 ```
+
+`@measure` 태그 시험은 기본 실행에서 빠진다. 갤러리 촬영(`design-gallery-screens.spec.ts`)은 마지막 줄처럼 `--grep @measure`로 단독 실행한다.
 
 frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드가 성공한 뒤 실행별 정적 호스트와 Playwright를 시작한다. Rust 서버·DB·원천 수집을 준비하지 않는다. 각 시험의 `Scenario`가 생성된 애플리케이션 DTO 타입에 맞는 HTTP·WebSocket 응답과 문서 저장 상태를 제공한다. 알 수 없는 API·외부 통신은 실패한다. 준비 단계가 실패하면 시험을 실행하지 않는다.
 
@@ -32,26 +35,36 @@ frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드�
 
 `web.py`는 새 실행 폴더를 만들기 전에 `target/web-runs`를 한 번 정리한다. `wasm`·`check`·`e2e`·`doctor`·`live`가 모두 그렇다. 종류(폴더 이름의 첫 `-` 앞)마다 통과한 실행은 최근 5개, 실패한 실행은 최근 10개만 남기고 나머지를 지운다. 최근 순서는 manifest의 `started_at`이고, 없으면 폴더 수정 시각이다. 6시간 넘게 `running`이거나 manifest가 없는 폴더는 실패로 센다. 6시간이 안 된 것은 다른 실행일 수 있어 지우지도 세지도 않는다. 심볼릭 링크, 파일, `<종류>-<고유값>`이 아닌 폴더, `target/dev-runs`는 건드리지 않는다. 지운 것이 있으면 `dev-web:` 줄로 개수와 크기를 알린다. 지우다 실패하면 경고만 내고 실행을 계속한다. 값은 `scripts/web.py`의 `KEPT_PASSED_RUNS`, `KEPT_FAILED_RUNS`, `STALE_RUN_SECONDS`다.
 
-도구가 출력한 경로에서 결과를 확인한다. 기본 worker는 2이며 Playwright 인수로 바꿀 수 있다. 한 실행의 동시 브라우저는 12개가 상한이다. `web.py`는 `--workers`·`-j`가 12를 넘으면(퍼센트는 코어 수로 계산해 비교) `--workers=12`로 줄이고 `dev-web:` 줄로 알린다. `web.py`를 거치지 않는 직접 Playwright 실행도 `chromium` project의 `workers: 12`로 12개를 넘지 않는다. `--output`을 직접 지정하면 해당 경로를 사용하므로 동시 실행마다 다른 경로를 선택한다. 브라우저 임시 경로는 절대 경로로 정규화해 `TMPDIR`로 전달한다.
+도구가 출력한 경로에서 결과를 확인한다. 기본 worker는 6이며 Playwright 인수로 바꿀 수 있다. 기본 worker(6)나 전체 실행 같은 무거운 E2E는 `systemd-run --user --scope -q -p MemoryHigh=16G -p MemoryMax=24G --` 같은 메모리 상한 scope 안에서 돌리는 것을 전제로 한다. 한 실행의 동시 브라우저는 12개가 상한이다. `web.py`는 `--workers`·`-j`가 12를 넘으면(퍼센트는 코어 수로 계산해 비교) `--workers=12`로 줄이고 `dev-web:` 줄로 알린다. `web.py`를 거치지 않는 직접 Playwright 실행도 `chromium` project의 `workers: 12`로 12개를 넘지 않는다. `--output`을 직접 지정하면 해당 경로를 사용하므로 동시 실행마다 다른 경로를 선택한다. 브라우저 임시 경로는 절대 경로로 정규화해 `TMPDIR`로 전달한다.
 
 도구는 `VALLY_E2E_STATIC_DIR`로 이번 UI 빌드를 전달하고 정적 호스트를 빈 포트(`VALLY_E2E_PORT=0`)에 띄운다. 주소는 `VALLY_E2E_BASE_URL`로 Playwright에 전달한다. 종료 시 이번 호스트만 정리한다. 이전 `web/dist`는 이번 산출물로 사용하지 않는다. 직접 Playwright를 실행하는 CI는 `web/dist`와 기본 포트 4173을 사용한다. 동시 직접 실행에서는 서로 다른 `VALLY_E2E_PORT`를 지정한다.
 
 시험은 `harness.ts`의 `test`와 `scenario`를 사용한다. `scenario.documents`는 시험 안의 탭·추가 문맥에서 공유하고 다음 시험에서 새로 만든다. `scenario.reply/on/hold`와 실시간 프레임으로 화면 입력을 명시한다. 자료 수집·계산·재시도·재시작 영속성은 실제 Rust 서비스 시험이 담당한다. [책임 이동 기록](testing-migration.md)을 확인한다.
 
-전체 E2E는 배포 전 수동으로 1회 실행한다.
+전체 E2E는 배포 전 수동으로 1회 실행한다. 기본 워커(6) 또는 12워커 단일 실행과 2-shard 실행을 고를 수 있다(동시에 두 shard를 같은 호스트에 겹쳐 띄우지는 않는다).
 
 ```sh
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e
 env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=12
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=1/2
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=2/2
 ```
 
-`web/` 변경 PR은 관련 E2E spec을 직접 돌려 통과를 확인한다. spec은 화면을 겉에서 시험하고 `../src/`에서는 생성된 API 타입, 차트 설정, 그리기 도우미를 주로 가져온다. 화면 컴포넌트를 거의 가져오지 않으므로 import를 따라가는 선택(Playwright `--only-changed`)은 컴포넌트 변경과 관련된 spec을 잡지 못한다. 다음에서 고른다.
+PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
+
+```sh
+python3 scripts/web.py e2e --quick
+python3 scripts/web.py e2e --quick --base=main
+```
+
+수동으로 고를 때도 같은 기준을 따른다. spec은 화면을 겉에서 시험하고 `../src/`에서는 생성된 API 타입, 차트 설정, 그리기 도우미를 주로 가져온다. 화면 컴포넌트를 거의 가져오지 않으므로 import를 따라가는 선택(Playwright `--only-changed`)은 컴포넌트 변경과 관련된 spec을 잡지 못한다. 다음에서 고른다.
 
 - 고친 spec 자체
-- 고친 기능 영역 이름의 spec(`drawing-*`, `financial-*`, `screener-*`, `chart-*`, `win-*`, `watchlist*` 등)
+- 고친 기능 영역 이름의 spec(`drawing-*`, `financial-*`, `screener-*`, `chart-*`, `win-*`, `watchlist*`, `phone-*` 등)
 - 바뀐 화면의 문구·역할·`data-testid`를 쓰는 spec. `rg -l "종목 검색" web/e2e`로 찾는다.
-- 공용 부품을 고치면 그 부품을 거치는 주요 흐름 spec 몇 개
+- 공용 부품을 고치면 핵심 묶음과 그 부품을 거치는 주요 흐름 spec 몇 개
 
-고른 spec은 한 번에 넘긴다. 준비 단계가 실행마다 한 번 돈다. 작업마다 전체 e2e를 돌리지 않는다.
+고른 spec은 한 번에 넘긴다. 준비 단계가 실행마다 한 번 돈다. 작업마다 전체 e2e를 돌리지 않는다. 전체 E2E를 배포 전에 돌리는 규칙은 그대로 유지한다.
 
 ```sh
 python3 scripts/web.py e2e e2e/search.spec.ts e2e/search-filters.spec.ts

@@ -39,7 +39,7 @@
   - 07:45에 캐시를 비우고, 1분마다 10분 넘게 안 쓴 시리즈를 내린다. 실시간 구독이 없어 붙잡아 둔 시리즈는 없다.
 - **운영자 키 시세 경로**(`server::shared_reads::MarketReads`)는 기존 서버 핸들러에서 공급원·종목 사전·시계만 받는 함수(`SourceReads`)로 뗀 것을 그대로 부른다. 그래서 응답이 같다.
   - `/api/quotes`는 공용 시세 스냅샷을 먼저 쓰고, 스냅샷에 없거나 오래된 종목만 운영자 키(ka10095)로 받는다. 받은 값은 짧게 캐시한다(`QuoteCache`).
-  - 일 요약(ka10095), 펀더멘털(ka10001), 호가(ka10004), 체결(ka10003)은 운영자 키로 바로 받는다. 펀더멘털은 기존 서버와 달리 주문 가격 범위를 기억하지 않는다(주문은 게이트웨이 몫).
+  - 일 요약(ka10095), 펀더멘털(ka10001), 호가(ka10004), 체결(ka10003)은 운영자 키로 바로 받는다. 펀더멘털은 기존 서버와 달리 주문 가격 범위를 기억하지 않는다(주문은 사용자 PC 직결 엔진 몫).
   - 체결은 운영자 키 하나를 함께 쓰므로 한 요청이 받는 쪽 수를 3쪽(`SHARED_TRADE_PAGES`)으로 묶고, 같은 종목·질의는 5초 동안 같은 답을 준다. 질의는 기존 서버와 같은 규칙으로 먼저 검사해(`pages`가 틀리면 `400`) 정규화한 값(거래소, `limit`, 쪽 수, `min_amount`)만 캐시 열쇠로 쓴다. 모르는 질의 이름은 캐시를 나누지 않는다. 캐시는 512개에서 멈춘다. 기존 서버는 30쪽까지 받고 캐시가 없다.
   - 종목 사전은 수집기 사전만 쓴다. 사전이 아직 없으면 기다리지 않고 바로 `404 not_prepared`다(기존 서버는 10초 기다린 뒤 `503`).
   - 키움 테마(ka90001, ka90002)는 운영자 키움 REST로 받아 45초 캐시한다. 캐시는 기한이 지난 항목을 지우고 512개에서 멈춘다. 종목 목록(ka90002)은 같은 기간·거래소의 테마 목록에 있는 코드만 받고, 없으면 `404 not_found`다. 운영자 키 대신 합성 공급원을 넣은 시험에서는 `not_prepared`다.
@@ -54,7 +54,7 @@
   - 수집 저장소 부담도 묶는다. 공용 수집 저장소는 동시 조회 2개, 최근 파일 16개만 들고 있으므로 미시 지표의 조회 기간은 10일(`SHARED_COLLECTED_DAYS`, 기존 31일), 관심종목 미시 열은 한 번에 40종목(`SHARED_WATCH_SYMBOLS`, 기존 200종목)까지다. 넘으면 `400`이다. `from`·`to`는 0 이상 9999년 끝 이하의 Unix 초만 받는다.
   - 오류는 운영자 키 경로와 같은 경계를 지난다. 핸들러 반환 타입이 `H::Failure`이고 `ApiFailure`에서 그 타입으로 가는 길은 `CollectedHost::fail`뿐이라 가리기를 빠뜨릴 수 없다. 공용 쪽 `fail`은 `for_shared_users`다. 수집 파일을 읽지 못한 `500`도 `503 kiwoom_unavailable`과 고정 문구로 나간다.
   - 수집 저장소 캐시(`CollectedStore`)와 서비스(호가 복기, 호가벽, 미시 이벤트, 시초 전)는 `api` 프로세스 안에 따로 둔다. 기존 서버와 파일만 같이 읽는다.
-- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)만 읽는다. 보관소(`VALLY_HOGA_ARCHIVE_DIR`)는 아직 붙이지 않아, 공용 폴더에 남은 날만 답한다.
+- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)을 읽는다. 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`)를 주면 공용 폴더에 그날 그 종목이 없을 때만 보관소 호가로 메운다([분 호가 조회 API](quote-minutes-api.md#읽기와-캐시)). 분 호가는 위 수집 저장소를 같이 쓴다(`CollectedReads::new_quote_cache`). 그래서 보관소 색인은 한 벌이고 다시 띄운 뒤 보관소 폴더를 한 번만 훑으며, 동시 조회 2개 한도도 함께 나눈다. 조회 기간 상한은 그대로 31일이다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기
@@ -96,7 +96,7 @@
 | `GET /api/heatmap/board`, `GET /api/heatmap/flow` | 계정의 `heatmap_themes` 문서, 시세 스냅샷, 1분봉 |
 | `GET /api/quotes` | 공용 시세 스냅샷 먼저. 운영자 키가 있으면 스냅샷에 없는 종목만 키움 REST, 없으면 스냅샷에 있는 종목만 답한다(`OperatorMarket::SnapshotOnly`) |
 | `GET /api/symbols/{code}/{day-summary,fundamentals,order-book,trades}`, `GET /api/kiwoom-themes`, `GET /api/kiwoom-themes/{code}` | 운영자 키움 REST(시세는 공용 스냅샷 먼저). 운영자 키를 줬을 때만 |
-| `GET /api/symbols/{code}/quote-totals`, `quote-depth` | 공용 자료의 분 호가 파일 |
+| `GET /api/symbols/{code}/quote-totals`, `quote-depth` | 공용 자료의 분 호가 파일. 없는 날은 보관소(줬을 때) |
 | `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다. `/api/bars`는 상류 장애·닫힌 관문이면, 조회 풀 경로에서는 풀에 닿지 못하거나 풀이 상류 장애로 답하면 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 답한다(`source: "saved"`, [ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)) |
 | `GET /api/symbols/{code}/{brokers,brokers/days,trades/older,program-trades,tick-cvd,program-series,tape-velocity,foreign-broker-series,volume-profile,fresh-walls,micro-events}`, `premarket/{days,compare}`, `book-replay/{days,meta,span,trades,program}`, `book-replay` | 호가 자료 폴더·보관소·공용 폴더의 수집 자료. 이전 체결·프로그램매매·일별 프로그램은 운영자 키(있을 때) |
 | `GET /api/book-replay/{access,catalog}`, `GET /api/premarket/snapshot`, `GET /api/watch/micro` | 같은 수집 자료 |
@@ -114,10 +114,9 @@
 ## 아직 없는 것
 
 - 계정별 요청 한도(Q57)는 `api`의 `read_limit.rs`가 건다. 운영자 키에 닿을 수 있는 경로(`/api/bars`·`/api/bars/jump`·`/api/quotes`·`/api/kiwoom-themes`·종목별 `day-summary`·`fundamentals`·`order-book`·`trades`)는 계정마다 초당 6건·몰아 60건, 그 밖의 공용 읽기는 초당 30건·몰아 150건이다. 전 종목을 계산하는 유사 패턴 검색(`POST /api/patterns/similar`)은 따로 계정마다 분당 8건·몰아 4건(`PatternSearch`)이다. 넘으면 `429`와 `kiwoom_unavailable`·`rate_limited`·`retryAt`, `Retry-After`를 준다. 웹 공개 모드는 `retryAt`까지 같은 요청을 다시 보내지 않는다(`RetryHold`). 조회 풀 경로(`TIKK_API_QUERY_SOCKET`)에는 조회 풀 쪽 계정별 한도도 있다. 응답 캐시와 같은 요청 합치기는 아직 없다. 체결·이전 체결·프로그램매매 쪽 수 상한과 캐시, 투자자별 일별 캐시(`InvestorDayCache`, 기간 366일 하한 포함)가 있고, 같은 요청이 동시에 오면 합치지 않는다. 외국인 보유(`foreign-holdings`)는 기간 상한만 있고 캐시가 없다. 이전 체결은 캐시가 없고, 연속조회 키가 만료되면 처음부터 다시 받아 한 요청이 4쪽까지 쓸 수 있다. 수집 파일을 읽지 못한 오류도 `503 kiwoom_unavailable`로 가려져 다시 시도하게 된다. 웹은 공개 모드에서 주문 창만 잠그고 나머지 창을 연다(14e-3). 공개 모드에는 `/api/ws`가 없으므로 `marketSocket.serveWithoutSocket`으로 연결을 연 상태로 두고, 시세 허브가 맡지 않는 구독을 REST 경로가 받는다(`web/src/public-mode/restFeeds.ts`). 창 코드는 로컬과 같은 실시간 메시지를 받는다. 봉은 `/api/bars?limit=2`를 분봉 5초·일봉 이상 30초마다 읽어 `subscribed`·`bar`·`confirmed`·`reload`로 바꾸고, 호가는 `order-book`을 5초마다 `feed_book`(시간외 잔량이 있으면 `feed_after_hours`도)으로, 체결은 체결 창과 같은 `trades?limit=500&pages=1`을 3초마다 읽어 새 체결만 `feed_trades`로, 프로그램매매는 `program-trades`를 10초마다 새 시점만 `feed_program`으로, 거래원은 오늘 `brokers`를 `after` 커서로 5초마다 이어 읽어 새 스냅샷을 모두 `feed_brokers`로 보낸다(다시 처음부터 오면 `resync`). 변환은 `restFrames.ts`다. 체결·프로그램은 첫 조회로 기준(날짜·초·행 수)만 잡고, 날짜가 바뀌면 스스로 기준을 새로 잡는다. 첫 조회가 비었거나 전일 폴백이면 이후 당일 체결·시점을 처음부터 보낸다. 체결 창의 처음 받은 행을 가리지 않도록 첫 묶음에서는 기준 초에 새로 붙은 체결을 보내지 않는다. 일시 오류는 `feed_link`로 끊김과 회복을 알리고 15초 뒤 다시 묻는다. 없는 종목·잘못된 요청은 `sub_error`로 알리고 멈춘다. 숨은 탭에서는 첫 조회 뒤로 묻지 않는다. 미시 피드처럼 REST가 없는 종류는 구독 완료만 알린다. 웹은 미시 지표를 10일, 관심종목 미시를 40종목씩 나눠 묻고, 투자자별 자료는 서버 시각으로 오늘부터 365일 전까지만 묻는다(서버 하한 366일보다 하루 안쪽, `web/src/public-mode/sharedLimits.ts`). 허브가 없을 때 체결 매트릭스는 종목마다 호가를 5초마다 읽으므로 12종목이면 운영자 키로 초당 2.4건이고, 호가 창 하나는 호가와 체결을 함께 읽어 초당 약 0.53건이다. 관심종목 현재가는 보이는 목록을 200종목씩 `/api/quotes`로 5초마다 읽어 실시간 `quotes` 메시지로 바꾼다(`restWatchRoute`, `MarketSocket.routeWatch`).
-- 분 호가(`quote-totals`, `quote-depth`)는 아직 보관소를 읽지 않는다.
 - 호가 자료 폴더와 보관소는 `api`가 같은 PC에서 읽기 전용으로 붙인다고 본다. 다른 PC에서 돌면 복제가 필요하다(PR 15 배포).
 
-- 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 단계는 없다. 게이트웨이 추가 호출 조각(14h)에서 붙인다. 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
+- 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 게이트웨이 폴백은 게이트웨이 퇴역([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))으로 두지 않고, 상류 장애·닫힌 관문이면 저장 자료로 답한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
 - 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다. 수집기가 빈 구간을 알려 주는 표시가 생기면 그 구간만 키움으로 메운다.
 - 운영자 키 토큰을 파일에 남기지 않아 `api`를 다시 띄울 때마다 새 토큰을 받는다. 같은 키를 다른 프로세스가 쓰면 그쪽 토큰이 무효가 될 수 있으니 운영자 키는 `api` 전용으로 둔다.
 
@@ -132,7 +131,7 @@
 - `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다. 시장 개요 파생·프로·장중 수급은 시계를 다음 날로 옮겨 메모리 스냅샷으로 답하는지, 공용 자료 폴더에 새 파일이 생기지 않는지도 본다.
 - `crates/server/src/market_overview/snapshot_store.rs`: 메모리 스냅샷 저장소가 SQLite처럼 더 새로운 거래일만 남긴다.
 - `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 주식·지수 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 수집 파일에 없거나 깨졌거나 장 시작 뒤에 시작한 수집 분봉이면 공급원으로 넘어가는지, 공급원 쪽이 오늘 봉만 담았을 때 연속조회를 따라가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
-- `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지 본다.
+- `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지, 공용 폴더에 없는 날·종목만 합성 보관소에서 메우는지, 깨진 보관소 날만 `notCollected`가 되는지, 분 호가가 다른 수집 읽기와 같은 보관소 색인을 쓰는지 본다.
 - `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다. 백테스트는 비로그인 `401`과 계정별 `429`를 본다.
 - `crates/shared-reads/tests/backtest.rs`: 합성 사본으로 백테스트 경로가 계산하는지, 대기열 포화 `503`, 스윕 NDJSON 흘림과 취소를 본다.
 - `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.

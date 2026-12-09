@@ -16,6 +16,7 @@ import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
+import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
 import { RatioBar, Segmented } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
@@ -23,6 +24,7 @@ import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { ColHead } from "../ui/ColHead";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey, type TapeEntry } from "./tape";
@@ -239,6 +241,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           <TradesSettingsPopover />
         </div>
       </div>
+      <RelayLimitNotice code={code} />
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
         {shownContent === null && replay.kind === "none" ? (
@@ -251,11 +254,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
               </button>
             )}
             <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} role="table" aria-label="체결 내역" onScroll={onTapeScroll}>
-              <div role="row" className="tr-head">
+              <ColHead role="row" className="tr-head">
                 <span role="columnheader">시각</span>
                 <span role="columnheader">체결가</span>
                 <span role="columnheader">체결량</span>
-              </div>
+              </ColHead>
               <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
                 {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
                   entry.kind === "gap" ? (

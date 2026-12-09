@@ -3,25 +3,38 @@ import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
+import { useHasOrderableAccount } from "../../public-mode/KeyGate";
+import { usePublicMode } from "../../public-mode/serverMode";
+import { useAccountStore } from "../../stores/account";
 import { useOrderAccount } from "../order/useOrderAccount";
-import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,
   buildRoundTrips,
   computeHistoryQueryRange,
   computePeriodRange,
+  formatUtcMsToDay,
   generateDemoTrades,
   matchTradeFilter,
+  parseDayUtcMs,
   todayKstIso,
 } from "./journalEngine";
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import {
+  isTodayOnlyError,
+  PUBLIC_HISTORY_ERROR_TEXT,
+  PublicNoKeyNotice,
+  TodayOnlyNotice,
+  PastUnavailableNotice,
+} from "./TodayOnlyNotice";
+import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
+import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
@@ -29,31 +42,81 @@ interface AccumulatedHistory {
   readonly days: ReadonlyMap<string, readonly TradingExecution[]>;
 }
 
+interface ContentProps {
+  readonly isAnalytics: boolean;
+  readonly pageTitle: string;
+  readonly publicMode: boolean;
+}
+
 export function JournalPage() {
   const { pathname } = useLocation();
   const isAnalytics = pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH;
+  const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
   const publicMode = usePublicMode();
+  const demoMode = useJournalStore((s) => s.demoMode);
+  const keyConnected = useHasOrderableAccount(publicMode);
+
+  if (publicMode && !keyConnected && !demoMode) {
+    return (
+      <PageFrame title={pageTitle} fullWidth>
+        <div className="jrn-root" data-testid="journal-page">
+          <PublicNoKeyNotice />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  return <JournalContent isAnalytics={isAnalytics} pageTitle={pageTitle} publicMode={publicMode} />;
+}
+
+function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
-  const accountReady = orderAccount.current !== null || ordersStatus.isError;
+  const accountStatus = useAccountStore((s) => s.status);
+  const accountId = accountStatus?.state === "signed_in" && accountStatus.accountId !== "" ? accountStatus.accountId : null;
+  const accountReady = publicMode ? orderAccount.current !== null : orderAccount.current !== null || ordersStatus.isError;
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "";
+
+  const prevAccountRefs = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!publicMode || ordersStatus.data === undefined) return;
+    const nextRefs = new Set(
+      ordersStatus.data.accounts
+        .map((item) => item.accountRef)
+        .filter((ref): ref is string => ref !== null && ref !== ""),
+    );
+    const removed = [...prevAccountRefs.current].some((ref) => !nextRefs.has(ref));
+    prevAccountRefs.current = nextRefs;
+    if (removed && accountId !== null) {
+      void import("../../journal/historyCache").then(({ clearJournalHistoryAccount }) => clearJournalHistoryAccount(accountId));
+    }
+  }, [publicMode, ordersStatus.data, accountId]);
 
   const period = useJournalStore((s) => s.period);
   const afterCost = useJournalStore((s) => s.afterCost);
   const filters = useJournalStore((s) => s.filters);
   const quick = useJournalStore((s) => s.quick);
   const demoMode = useJournalStore((s) => s.demoMode);
-  const notes = useJournalStore((s) => s.notes);
+  const storeNotes = useJournalStore((s) => s.notes);
+  const selection = useJournalStore((s) => s.selection);
   const syncInitialAnchor = useJournalStore((s) => s.syncInitialAnchor);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const patternRequested = useJournalStore((s) => s.patternRequested);
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
-  const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
-  const historyEnabled = !publicMode && !demoMode && accountReady;
+  const historyRange = useMemo<readonly [string, string] | null>(() => {
+    if (publicMode && period.type === "day") {
+      const anchor = normalizeDayString(period.anchor || fallbackToday);
+      const from = formatUtcMsToDay(parseDayUtcMs(anchor) - 14 * 86_400_000);
+      return [from, anchor];
+    }
+    return computeHistoryQueryRange(period, fallbackToday);
+  }, [publicMode, period, fallbackToday]);
+  const historyEnabled = !demoMode && accountReady;
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
-  const { data: historyData, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
+  const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
+  const historyData = historyResult?.history;
 
   const serverToday = useMemo(() => {
     const raw = historyData?.today ?? "";
@@ -61,15 +124,6 @@ export function JournalPage() {
   }, [historyData?.today]);
 
   const today = serverToday || fallbackToday;
-
-  const forensicsDate = useMemo(() => {
-    if (period.type !== "day") return undefined;
-    const anchor = normalizeDayString(period.anchor || today);
-    if (anchor === "" || anchor > today) return undefined;
-    return anchor.replace(/-/g, "");
-  }, [period.type, period.anchor, today]);
-
-  const forensicsQuery = useExecutionForensics(accountRef, historyEnabled, forensicsDate);
 
   const [accumulated, setAccumulated] = useState<AccumulatedHistory>(() => ({
     accountKey,
@@ -105,26 +159,57 @@ export function JournalPage() {
     });
   }, [accountKey, historyData]);
 
+  const daysForAccount = accumulated.accountKey === accountKey ? accumulated.days : new Map<string, readonly TradingExecution[]>();
+
+  const dayForensicsDate = useMemo(() => {
+    if (period.type !== "day") return undefined;
+    const anchor = normalizeDayString(period.anchor || today);
+    if (anchor === "" || anchor > today) return undefined;
+    return anchor.replace(/-/g, "");
+  }, [period.type, period.anchor, today]);
+
+  const publicSelectedDay = useMemo(() => {
+    if (!publicMode) return undefined;
+    if (dayForensicsDate !== undefined) return dayForensicsDate;
+    if (selection?.kind === "trade") {
+      const parts = selection.id.split(":");
+      const dayPart = parts[1];
+      if (dayPart !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(dayPart)) return dayPart.replace(/-/g, "");
+    }
+    if (selection?.kind === "group") {
+      const dayPart = selection.key.split("|")[0];
+      if (dayPart !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(dayPart)) return dayPart.replace(/-/g, "");
+    }
+    const availableDays = [...daysForAccount.keys()].sort();
+    const latest = availableDays[availableDays.length - 1];
+    return latest !== undefined ? latest.replace(/-/g, "") : undefined;
+  }, [publicMode, dayForensicsDate, selection, daysForAccount]);
+
+  const forensicsDate = publicMode ? publicSelectedDay : dayForensicsDate;
+  const forensicsDayIso = forensicsDate !== undefined ? normalizeDayString(forensicsDate) : "";
+  const publicForensicsExecutions = publicMode && forensicsDayIso !== "" ? daysForAccount.get(forensicsDayIso) : undefined;
+  const forensicsEnabled = publicMode
+    ? historyEnabled && forensicsDate !== undefined && publicForensicsExecutions !== undefined && publicForensicsExecutions.length > 0
+    : historyEnabled;
+
+  const forensicsQuery = useExecutionForensics(accountRef, forensicsEnabled, forensicsDate, publicForensicsExecutions);
+
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
-  const backfillStateRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+  const backfillScopeKey = `${accountKey}|${rangeKey}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
-  useEffect(() => {
-    const fullKey = `${accountKey}|${rangeKey}`;
-    if (backfillStateRef.current.key !== fullKey) {
-      backfillStateRef.current = { key: fullKey, pending: null };
-    }
-    if (demoMode || pendingFromServer <= 0 || historyFetching || historyHasError) return;
-    if (backfillStateRef.current.pending !== null && pendingFromServer >= backfillStateRef.current.pending) return;
-    backfillStateRef.current = { key: fullKey, pending: pendingFromServer };
-    void refetchHistory();
-  }, [accountKey, rangeKey, demoMode, pendingFromServer, historyFetching, historyHasError, refetchHistory]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: pendingFromServer,
+    isFetching: historyFetching,
+    isError: historyHasError,
+    refetch: refetchHistory,
+  });
 
   useEffect(() => {
     if (serverToday !== "") syncInitialAnchor(serverToday);
   }, [serverToday, syncInitialAnchor]);
-
-  const daysForAccount = accumulated.accountKey === accountKey ? accumulated.days : new Map<string, readonly TradingExecution[]>();
 
   const mergedHistory = useMemo(
     () =>
@@ -142,30 +227,34 @@ export function JournalPage() {
 
   const range = useMemo(() => computePeriodRange(period, allTrades, today), [period, allTrades, today]);
 
+  const publicNotes = usePublicJournalNotes(publicMode && !demoMode, accountRef, range, realTrades);
+  const notes = publicMode && !demoMode ? publicNotes.notes : storeNotes;
+
   const periodTrades = useMemo(
     () => allTrades.filter((t) => t.exitDay >= range[0] && t.exitDay <= range[1]),
     [allTrades, range],
   );
 
-  const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0);
+  const contextsQuery = useEntryContexts(
+    accountRef,
+    historyRange,
+    historyUpdatedAt,
+    historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0,
+  );
   const patternReadings = useMemo(
     () => buildPatternReadings(allTrades, demoMode ? [] : (contextsQuery.data?.items ?? [])),
     [allTrades, demoMode, contextsQuery.data?.items],
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
 
-  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
-  const contextsFetching = contextsQuery.isFetching;
-  const refetchContexts = contextsQuery.refetch;
-  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
-  useEffect(() => {
-    const key = `${accountKey}|${rangeKey}`;
-    if (contextsBackfillRef.current.key !== key) contextsBackfillRef.current = { key, pending: null };
-    if (demoMode || contextsPending <= 0 || contextsFetching || contextsQuery.isError) return;
-    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
-    contextsBackfillRef.current = { key, pending: contextsPending };
-    void refetchContexts();
-  }, [accountKey, rangeKey, demoMode, contextsPending, contextsFetching, contextsQuery.isError, refetchContexts]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: contextsQuery.data?.pendingDays ?? 0,
+    isFetching: contextsQuery.isFetching,
+    isError: contextsQuery.isError,
+    refetch: contextsQuery.refetch,
+  });
 
   const filteredAllTrades = useMemo(
     () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
@@ -205,35 +294,32 @@ export function JournalPage() {
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
-  const isInitialLoading = !demoMode && historyPending && realTrades.length === 0;
-  const isInitialError = !demoMode && historyHasError && realTrades.length === 0;
-  const historyError = !demoMode && historyHasError ? "체결 이력을 불러오지 못했습니다" : null;
+  const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
+  const pastCut = !demoMode && !todayOnly && historyResult?.past.kind === "cut" ? historyResult.past : null;
+  const isInitialLoading = !demoMode && (historyPending || (publicMode && !accountReady && ordersStatus.isPending)) && realTrades.length === 0;
+  const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
+  const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
+  const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";
+  const historyError = !demoMode && historyHasError && !todayOnly ? historyErrorText : null;
+  const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
     void forensicsQuery.refetch();
   };
 
-  const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
-
   return (
     <PageFrame title={pageTitle} fullWidth>
       <div className="jrn-root" data-testid="journal-page">
-        {publicMode ? (
-          <div className="jrn-state-wrap" data-testid="public-unavailable">
-            <EmptyState title="매매 복기는 준비 중입니다">
-              <p>공개 모드에서는 체결 이력 조회와 매매 복기를 준비하고 있습니다.</p>
-            </EmptyState>
-          </div>
+        {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
+        {todayOnly ? (
+          <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">
             <Skeleton label="매매 복기 데이터를 불러오는 중" rows={8} />
           </div>
         ) : isInitialError ? (
           <div className="jrn-state-wrap">
-            <ErrorState
-              message="매매 복기 데이터를 불러오지 못했습니다"
-              retry={retryHistory}
-            />
+            <ErrorState message={initialErrorText} retry={retryHistory} />
           </div>
         ) : isAnalytics ? (
           <JournalAnalyticsView
@@ -264,6 +350,13 @@ export function JournalPage() {
             historyError={historyError}
             onRetryHistory={retryHistory}
             pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
+            notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}
+            noteSaveState={publicMode && !demoMode ? publicNotes.saveState : undefined}
+            onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
+            onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
+            onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}
+            forensicsItems={demoMode ? [] : (forensicsQuery.data?.items ?? [])}
+            forensicsLoading={!demoMode && forensicsEnabled && forensicsQuery.isPending}
           />
         )}
       </div>

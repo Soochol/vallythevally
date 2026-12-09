@@ -163,9 +163,11 @@ async fn unknown_blocks_new_writes_until_reconciled() {
     assert_eq!(unknown["state"], "unknown");
     *f.mode.lock().unwrap() = WriteMode::Accept;
     refused(&f, buy("cmd-blocked-01", 1, 71_000), "unknown_pending").await;
-    let (_, cancel) = order(&f.app, CANCEL, json!({"commandId": "cmd-blocked-02", "orderNo": "0012345"})).await;
-    assert_eq!((cancel["state"].clone(), cancel["reason"].clone()), (json!("rejected"), json!("unknown_pending")), "취소도 막는다");
-    assert_eq!(writes(&f).len(), 1);
+    let (_, modify) = order(&f.app, MODIFY, json!({"commandId": "cmd-blocked-03", "orderNo": "0012345", "price": 71_100})).await;
+    assert_eq!(modify["state"], "accepted", "정정은 결과 모름 울타리에 막히지 않는다: {modify}");
+    let (_, cancel) = order(&f.app, CANCEL, json!({"commandId": "cmd-blocked-02", "orderNo": "0012346"})).await;
+    assert_eq!(cancel["state"], "accepted", "취소는 결과 모름 울타리에 막히지 않는다: {cancel}");
+    assert_eq!(writes(&f).len(), 3);
     let (_, list) = get(&f.app, "/api/trading/commands").await;
     assert_eq!(list["blocked"], true);
 
@@ -633,20 +635,60 @@ async fn an_unreadable_reply_leaves_unknown_but_does_not_close_the_write_path() 
     assert_eq!(next["state"], "accepted", "{next}");
 }
 
+async fn wait_command_state(app: &Router, write_releases: &mut tokio::sync::watch::Receiver<u64>, id: &str, expected: &str) {
+    let uri = format!("/api/trading/commands/{id}");
+    loop {
+        write_releases.borrow_and_update();
+        let (code, body) = get(app, &uri).await;
+        if code == StatusCode::OK && body["state"] == expected {
+            return;
+        }
+        write_releases.changed().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn a_dropped_http_request_does_not_strand_the_command() {
-    let f = fixture_with(Duration::from_millis(30), Duration::ZERO).await;
-    assert_eq!(enable(&f.app, "01").await.0, StatusCode::OK);
-    for (i, wait) in [0u64, 1, 5, 20, 60].into_iter().enumerate() {
-        let id = format!("cmd-drop-{i:04}");
-        let _ = tokio::time::timeout(Duration::from_millis(wait), order(&f.app, PLACE, buy(&id, 1, 71_000))).await;
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        let (_, command) = order(&f.app, PLACE, buy(&id, 1, 71_000)).await;
-        assert!(command["state"] == "accepted" || command["state"] == "rejected" && command["reason"] == "not_sent", "{wait}ms: {command}");
-        assert_ne!(command["state"], "prepared", "{wait}ms");
+    let f = on().await;
+    let mut write_releases = f.state.db.write_releases();
+
+    for (id, endpoint, mid_state) in [
+        ("cmd-drop-0001", Endpoint::Market(StockBasicInfo::API_ID), "prepared"),
+        ("cmd-drop-0002", Endpoint::Trading(TradingApiId::Kt00011), "prepared"),
+    ] {
+        let hold = f.fake.hold(endpoint);
+        tokio::select! {
+            _ = order(&f.app, PLACE, buy(id, 1, 71_000)) => panic!("{id}가 보류 지점을 지나 완료됐다"),
+            res = tokio::time::timeout(Duration::from_secs(2), hold.arrived()) => res.unwrap(),
+        }
+        let (code, mid) = get(&f.app, &format!("/api/trading/commands/{id}")).await;
+        assert_eq!((code, mid["state"].as_str()), (StatusCode::OK, Some(mid_state)), "{id}: {mid}");
+        hold.release();
+        tokio::time::timeout(Duration::from_secs(2), wait_command_state(&f.app, &mut write_releases, id, "accepted")).await.unwrap();
+        let (_, command) = order(&f.app, PLACE, buy(id, 1, 71_000)).await;
+        assert_eq!(command["state"], "accepted", "{id}: {command}");
     }
-    let accepted = writes(&f).len();
-    assert!(accepted <= 5, "같은 id는 한 번만 나간다: {accepted}");
+
+    let hold_write = f.fake.hold(Endpoint::Trading(TradingApiId::Kt10000));
+    tokio::select! {
+        _ = order(&f.app, PLACE, buy("cmd-drop-0003", 1, 71_000)) => panic!("cmd-drop-0003이 쓰기 보류를 지나 완료됐다"),
+        res = tokio::time::timeout(Duration::from_secs(2), hold_write.arrived()) => res.unwrap(),
+    }
+    let (code, mid) = get(&f.app, "/api/trading/commands/cmd-drop-0003").await;
+    assert_eq!((code, mid["state"].as_str()), (StatusCode::OK, Some("sending")), "{mid}");
+
+    tokio::select! {
+        _ = order(&f.app, PLACE, buy("cmd-drop-0004", 1, 71_000)) => panic!("cmd-drop-0004가 turn 잠금을 지나 완료됐다"),
+        res = tokio::time::timeout(Duration::from_secs(2), wait_command_state(&f.app, &mut write_releases, "cmd-drop-0004", "prepared")) => res.unwrap(),
+    }
+
+    hold_write.release();
+    for id in ["cmd-drop-0003", "cmd-drop-0004"] {
+        tokio::time::timeout(Duration::from_secs(2), wait_command_state(&f.app, &mut write_releases, id, "accepted")).await.unwrap();
+        let (_, command) = order(&f.app, PLACE, buy(id, 1, 71_000)).await;
+        assert_eq!(command["state"], "accepted", "{id}: {command}");
+    }
+    assert_eq!(writes(&f).len(), 4, "같은 id는 한 번만 나간다");
 }
 
 const BASIC_INFO: &str = Endpoint::Market(StockBasicInfo::API_ID).as_str();

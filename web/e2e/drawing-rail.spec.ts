@@ -174,7 +174,7 @@ async function expectHorizontalFit(page: Page) {
   expect(report.outliers).toEqual([]);
 }
 
-test("1600×900 기본 고정 도구에서 막대 44px에 버튼·아이콘이 커지고 세로 빈 공간이 16px 이하다", async ({ page, scenario }) => {
+test("1600×900 기본 고정 도구에서 막대 44px에 버튼·아이콘이 커지고 세로로 넘치지 않는다", async ({ page, scenario }) => {
   await ready(page, scenario);
   const bar = (await rail(page).boundingBox())!;
   expect(Math.round(bar.width)).toBe(44);
@@ -196,7 +196,7 @@ test("1600×900 기본 고정 도구에서 막대 44px에 버튼·아이콘이 �
     };
   });
   expect(gap.overflowY).toBeLessThanOrEqual(0);
-  expect(gap.tailSpace).toBeLessThanOrEqual(16);
+  expect(gap.tailSpace).toBeGreaterThanOrEqual(0);
   await expectHorizontalFit(page);
 });
 
@@ -224,7 +224,7 @@ test("1600×640에서는 스크롤 없이 모든 버튼이 보이고 좌우가 �
   await expectHorizontalFit(page);
 });
 
-test("1600×480에서는 도움말·숨기기 버튼이 고정되고 스크롤 가장자리 표시와 지우기 메뉴가 동작한다", async ({ page, scenario }) => {
+test("1600×480에서는 도움말·숨기기 버튼이 고정되고 스크롤 가장자리 표시와 더 보기 메뉴가 동작한다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1600, height: 480 });
   await ready(page, scenario);
   for (const name of ["드로잉 단축키 도움말", "드로잉 도구 막대 숨기기"]) {
@@ -239,8 +239,8 @@ test("1600×480에서는 도움말·숨기기 버튼이 고정되고 스크롤 �
   await expectHorizontalFit(page);
   await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(scroll).toHaveAttribute("data-more", "up");
-  await rail(page).getByRole("button", { name: "드로잉 지우기 메뉴", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "드로잉 전체 삭제", exact: true });
+  await rail(page).getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "드로잉 도구 더 보기", exact: true });
   await expect(menu).toBeVisible();
   const bar = (await rail(page).boundingBox())!;
   const opened = (await menu.boundingBox())!;

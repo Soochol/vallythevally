@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isPublicMode, usePublicMode } from "../public-mode/serverMode";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
@@ -11,7 +11,7 @@ import type { KiwoomKeyAdd } from "./generated/KiwoomKeyAdd";
 import type { KiwoomKeyAlias } from "./generated/KiwoomKeyAlias";
 import type { KiwoomKeyInput } from "./generated/KiwoomKeyInput";
 import type { KiwoomKeyList } from "./generated/KiwoomKeyList";
-import type { KiwoomMarketKeyInput } from "./generated/KiwoomMarketKeyInput";
+import type { KiwoomKeyDisabledInput } from "./generated/KiwoomKeyDisabledInput";
 import type { KiwoomUsage } from "./generated/KiwoomUsage";
 import type { OrdersAccountCheck } from "./generated/OrdersAccountCheck";
 import type { OrdersStatus } from "./generated/OrdersStatus";
@@ -19,6 +19,7 @@ import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
 import { gatewayRuntime } from "../gateway/start";
+import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "./http";
 
 export async function loadKiwoomLink(signal?: AbortSignal): Promise<void> {
@@ -95,7 +96,7 @@ export const renameKiwoomKey = (keyId: string, input: KiwoomKeyAlias) => putJson
 export const replaceKiwoomKey = (keyId: string, input: KiwoomKeyInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/key"), input);
 export const replaceKisAccount = (keyId: string, input: KisAccountInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/account"), input);
 export const removeKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("DELETE", keyPath(keyId), "{}");
-export const designateMarketKey = (input: KiwoomMarketKeyInput) => putJson<KiwoomKeyList>(`${KIWOOM}/market-key`, input);
+export const setKeyDisabled = (keyId: string, input: KiwoomKeyDisabledInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/disabled"), input);
 export const connectKiwoomKey = (keyId: string, input: KiwoomConnectInput) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/connect"), JSON.stringify(input));
 export const disconnectKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/disconnect"), "{}");
 
@@ -116,6 +117,13 @@ const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
 
 export function useOrdersStatus() {
   const queryClient = useQueryClient();
+  const engineAccounts = useKeyPresenceStore(accountSignatureOf);
+  const lastEngineAccounts = useRef(engineAccounts);
+  useEffect(() => {
+    if (lastEngineAccounts.current === engineAccounts) return;
+    lastEngineAccounts.current = engineAccounts;
+    void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+  }, [engineAccounts, queryClient]);
   useEffect(() => {
     let previous: string | null = null;
     return gatewayRuntime()?.client.watchLink((view) => {
@@ -126,7 +134,7 @@ export function useOrdersStatus() {
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
 }
 export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
-export const switchOrders = (input: OrdersSwitchInput) => gatewayOrders()?.switchOrders(input) ?? putJson<OrdersStatus>(ORDERS, input);
+export const switchOrders = (input: OrdersSwitchInput) => putJson<OrdersStatus>(ORDERS, input);
 
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });

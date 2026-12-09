@@ -14,18 +14,17 @@ use tokio::sync::watch;
 use crate::calendar::Calendar;
 use crate::history::backfill_plan::{
     STAGE_FLOW_FINAL_DAYS, STAGE_MEDIUM_DAYS, STAGE_MINUTE_FINAL_DAYS, STAGE_SHALLOW_DAYS, index_feeds, is_series_covered, merge_fill,
-    stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
+    sector_daily_feeds, stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
 };
 pub use crate::history::backfill_plan::{ScreenerImportOutcome, compute_backfill_status, import_screener_copy, load_turnover_order};
-use crate::history::client::FetchError;
 use crate::history::fetch::{
-    FetchStop, MAX_LANE_LOST_RESTARTS, MinuteFetchPlan, RunnerStop, STATUS_HEARTBEAT_SECS, check_can_continue, fetch_minute_pages, fetch_paged,
+    FetchStop, MinuteFetchPlan, PagedFetch, PagedStatus, RunnerStop, STATUS_HEARTBEAT_SECS, fetch_minute_pages, fetch_paged, fetch_paged_async,
     start_concurrent,
 };
 use crate::history::run::{FetchContext, UniverseStock};
 use crate::history::schedule::{is_observation_day, observation_days_back};
 use crate::history::status::BackfillStatus;
-use crate::history::wire::{HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind};
+use crate::history::wire::{HistoryFetchResponse, HistoryPayload, HistoryRequestKind};
 
 #[derive(Clone, Copy)]
 pub struct BackfillScope<'a> {
@@ -110,6 +109,11 @@ fn filter_dated_rows<T>(
     ParsedPage { rows: filtered, empty_response, page_oldest, filtered_oldest }
 }
 
+struct PagedRowsState {
+    current: Option<FillBound>,
+    oldest_seen: Option<KstDate>,
+}
+
 impl BackfillEnv<'_> {
     async fn backfill_paged_rows<Row, Parse, Write, WriteFut>(
         self,
@@ -124,62 +128,90 @@ impl BackfillEnv<'_> {
         Write: FnMut(Vec<Row>, FillBound) -> WriteFut,
         WriteFut: Future<Output = Result<(), HistoryError>>,
     {
-        let mut current = spec.existing;
-        let result: Result<(), FetchStop> = async {
-            'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-                let mut cursor: Option<HistoryCursor> = None;
-                let mut oldest_seen: Option<KstDate> = None;
-                loop {
-                    check_can_continue(Some(self.calendar), self.ctx.clock, &shutdown, aborted)?;
-                    let req = HistoryFetchRequest { kind: spec.kind.clone(), cursor };
-                    match self.ctx.fetch(&req, &mut shutdown).await {
-                        Ok(response) => {
-                            let next = response.next.clone();
-                            let parsed = parse_page(response)?;
-                            if let Some(oldest) = parsed.page_oldest {
-                                oldest_seen = Some(oldest_seen.map_or(oldest, |prev| prev.min(oldest)));
+        let writer = self.writer;
+        let series = spec.series;
+        let target_day = spec.target_day;
+        let existing = spec.existing;
+        let fallback_day = spec.fallback_day;
+        let initial = PagedRowsState { current: existing, oldest_seen: None };
+        let (mut state, status) = fetch_paged_async(
+            PagedFetch {
+                ctx: self.ctx,
+                calendar: Some(self.calendar),
+                kind: spec.kind,
+                aborted,
+            },
+            &mut shutdown,
+            initial,
+            |state| state.oldest_seen = None,
+            |mut state, response| {
+                let has_next = response.next.is_some();
+                let write_action = match parse_page(response) {
+                    Err(err) => Err(err),
+                    Ok(parsed) => {
+                        if let Some(oldest) = parsed.page_oldest {
+                            state.oldest_seen = Some(state.oldest_seen.map_or(oldest, |prev| prev.min(oldest)));
+                        }
+                        let reached_end = parsed.empty_response || !has_next;
+                        let reached_target = target_day.is_some_and(|t| parsed.page_oldest.is_some_and(|o| o <= t));
+                        if reached_end || reached_target {
+                            let bound = if reached_end {
+                                earliest_fill_bound(state.oldest_seen, existing, fallback_day)
+                            } else {
+                                let target = target_day.unwrap();
+                                FillBound { filled_from: state.oldest_seen.map_or(target, |o| o.min(target)), earliest: None }
+                            };
+                            if parsed.rows.is_empty() {
+                                Ok(Some((None, bound, true)))
+                            } else {
+                                Ok(Some((Some(write_rows(parsed.rows, bound)), bound, true)))
                             }
-                            let reached_end = parsed.empty_response || next.is_none();
-                            let reached_target = spec.target_day.is_some_and(|t| parsed.page_oldest.is_some_and(|o| o <= t));
-                            if reached_end || reached_target {
-                                let bound = if reached_end {
-                                    earliest_fill_bound(oldest_seen, spec.existing, spec.fallback_day)
-                                } else {
-                                    let target = spec.target_day.unwrap();
-                                    FillBound { filled_from: oldest_seen.map_or(target, |o| o.min(target)), earliest: None }
-                                };
-                                if parsed.rows.is_empty() {
-                                    self.writer.extend_fill(spec.series, bound).await.map_err(store_err)?;
-                                } else {
-                                    write_rows(parsed.rows, bound).await.map_err(store_err)?;
+                        } else if let Some(min_day) = parsed.filtered_oldest {
+                            let bound = FillBound { filled_from: min_day, earliest: None };
+                            Ok(Some((Some(write_rows(parsed.rows, bound)), bound, false)))
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                };
+                async move {
+                    match write_action {
+                        Err(err) => (state, Err(err)),
+                        Ok(None) => (state, Ok(false)),
+                        Ok(Some((write_fut, bound, done))) => {
+                            let res = match write_fut {
+                                Some(fut) => fut.await,
+                                None => writer.extend_fill(series, bound).await,
+                            };
+                            match res {
+                                Ok(()) => {
+                                    state.current = Some(merge_fill(state.current, bound));
+                                    (state, Ok(done))
                                 }
-                                current = Some(merge_fill(current, bound));
-                                return Ok(());
+                                Err(err) => (state, Err(store_err(err))),
                             }
-                            if let Some(min_day) = parsed.filtered_oldest {
-                                let bound = FillBound { filled_from: min_day, earliest: None };
-                                write_rows(parsed.rows, bound).await.map_err(store_err)?;
-                                current = Some(merge_fill(current, bound));
-                            }
-                            cursor = next;
                         }
-                        Err(FetchError::UnknownSymbol) => {
-                            let earliest_day = spec.existing.map_or(spec.fallback_day, |b| b.filled_from);
-                            let bound = FillBound { filled_from: earliest_day, earliest: Some(earliest_day) };
-                            self.writer.extend_fill(spec.series, bound).await.map_err(store_err)?;
-                            current = Some(merge_fill(current, bound));
-                            return Ok(());
-                        }
-                        Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                        Err(FetchError::DailyLimit(msg)) => return Err(FetchStop::DailyLimit(msg)),
-                        Err(err) => return Err(FetchStop::Failed(err.to_string())),
                     }
                 }
-            }
-            Err(FetchStop::Failed("백필 연속조회 재시도 한도를 넘었습니다".to_owned()))
-        }
+            },
+        )
         .await;
-        (current, result)
+        let result = match status {
+            Ok(PagedStatus::Completed) => Ok(()),
+            Ok(PagedStatus::UnknownSymbol) => {
+                let earliest_day = existing.map_or(fallback_day, |b| b.filled_from);
+                let bound = FillBound { filled_from: earliest_day, earliest: Some(earliest_day) };
+                match writer.extend_fill(series, bound).await {
+                    Ok(()) => {
+                        state.current = Some(merge_fill(state.current, bound));
+                        Ok(())
+                    }
+                    Err(err) => Err(store_err(err)),
+                }
+            }
+            Err(err) => Err(err),
+        };
+        (state.current, result)
     }
 }
 
@@ -476,6 +508,7 @@ struct BackfillRunner<'a, F> {
     on_status: F,
     failed_count: usize,
     last_error: Option<String>,
+    program_failed: bool,
 }
 
 impl<'a, F: FnMut(&BackfillStatus)> BackfillRunner<'a, F> {
@@ -551,6 +584,9 @@ impl<'a, F: FnMut(&BackfillStatus)> BackfillRunner<'a, F> {
         target_day: KstDate,
         shutdown: &watch::Receiver<bool>,
     ) -> Result<Option<BackfillOutcome>, String> {
+        if self.program_failed {
+            return Ok(None);
+        }
         self.emit_status(Some(stage), false);
         let expected = stock_flow_series_ordered(&self.ordered);
         if expected.is_empty() {
@@ -615,6 +651,7 @@ impl<'a, F: FnMut(&BackfillStatus)> BackfillRunner<'a, F> {
                         return Ok(Some(runner_stop_into_outcome(stop, status)));
                     }
                     if day_failed {
+                        self.program_failed = true;
                         break;
                     }
 
@@ -679,6 +716,7 @@ where
     let env = BackfillEnv { writer, ctx, calendar, latest_closed_day };
     let minute_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Minute(f), f)).collect() };
     let daily_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Daily(f), f)).collect() };
+    let sector_feeds = sector_daily_feeds();
     let investor_items = || -> Vec<(Series, (StockCode, Venue))> { flow_series.iter().map(|&sv| (Series::Investor(sv.0, sv.1), sv)).collect() };
     let foreign_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::ForeignHolding(s.code), s.code)).collect() };
     let credit_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::Credit(s.code), s.code)).collect() };
@@ -691,10 +729,12 @@ where
         on_status,
         failed_count: 0,
         last_error: None,
+        program_failed: false,
     };
 
     if let Some(out) = runner.run_stage("stage1_20d_minute", true, minute_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage1_20d_daily", true, daily_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage1_sector_daily", true, daily_items(&sector_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_minute", true, minute_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_daily", true, daily_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_investor", true, investor_items(), Some(d120), shutdown, |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d120, ex, rx, &ab).await }).await? { return Ok(out); }

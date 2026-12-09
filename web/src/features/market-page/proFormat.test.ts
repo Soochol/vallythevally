@@ -15,7 +15,7 @@ import {
   rrgArrowPolygon,
   rrgQuadrantCaption,
   rrgQuadrantLabel,
-  rrgTrailPath,
+  rrgTrailSegments,
   SESSION_FUTURES_SUBJECTS,
   sessionBarPercent,
   sessionFuturesMaxAbsEok,
@@ -65,10 +65,31 @@ describe("proFormat", () => {
     expect(leading.x).toBeGreaterThan(center.x);
     expect(leading.y).toBeLessThan(center.y);
 
-    expect(rrgTrailPath([center])).toBe("");
-    expect(rrgTrailPath([center, leading])).toMatch(/^M.+L.+$/);
+    expect(rrgTrailSegments([center])).toEqual([]);
+    expect(rrgTrailSegments([center, { x: center.x + 0.3, y: center.y }])).toEqual([]);
+    const trailPoints = [
+      { x: 100, y: 200 },
+      { x: 120, y: 180 },
+      { x: 120.2, y: 180.1 },
+      { x: 150, y: 160 },
+      { x: 190, y: 150 },
+    ];
+    const segments = rrgTrailSegments(trailPoints);
+    expect(segments).toHaveLength(3);
+    expect(segments.map((segment) => segment.age)).toEqual([1 / 3, 2 / 3, 1]);
+
     expect(rrgArrowPolygon([center])).toBe("");
-    expect(rrgArrowPolygon([center, leading]).split(" ")).toHaveLength(3);
+    const horizontalArrow = rrgArrowPolygon(
+      [
+        { x: 100, y: 100 },
+        { x: 140, y: 100 },
+      ],
+      12,
+      5.5,
+    );
+    const arrowCorners = horizontalArrow.split(" ");
+    expect(arrowCorners).toHaveLength(3);
+    expect(arrowCorners[0]).toBe("145.4,100.0");
 
     expect(rrgQuadrantLabel("leading")).toBe("주도");
     expect(rrgQuadrantCaption("improving")).toBe("개선 (Improving)");
@@ -94,7 +115,7 @@ describe("proFormat", () => {
     ];
     expect(sessionFuturesMaxAbsEok(withFutures)).toBe(840);
     expect(sessionFuturesWindowNote("nxtPre")).toBe("선물 08:45–");
-    expect(sessionFuturesWindowNote("krxClose")).toBe("선물 ~15:45");
+    expect(sessionFuturesWindowNote("krxClose")).toBe("선물 ~16:10");
     expect(sessionFuturesWindowNote("krxOpen")).toBe("");
     expect(sessionFuturesWindowNote("nxtMain")).toBe("");
   });

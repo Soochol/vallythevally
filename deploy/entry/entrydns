@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
+IP_SOURCES = ("https://api.ipify.org", "https://checkip.amazonaws.com")
+TOKEN_NAME = "CLOUDFLARE_DNS_API_TOKEN"
+DEFAULT_ZONE = "tikk.trading"
+DEFAULT_NAMES = "tikk.trading,rt.tikk.trading,vault.tikk.trading"
+ADDRESS_TYPES = ("A", "AAAA", "CNAME")
+TUNNEL_SUFFIX = ".cfargotunnel.com"
+TUNNEL_TARGET = re.compile(r"[0-9a-f-]{36}\.cfargotunnel\.com")
+DIRECT_TTL = 60
+PROXIED_TTL = 1
+TIMEOUT = 10
+ALERT_TIMEOUT = 20
+USER_AGENT = "entry-dns/1"
+USAGE = "사용법: entrydns ddns | status[:이름] | on[:이름] | off[:이름]"
+
+
+class Failure(Exception):
+    pass
+
+
+def fetch(url, headers=None, body=None):
+    request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"user-agent": USER_AGENT, **(headers or {})})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        return response.read(1 << 20)
+
+
+def error_text(payload):
+    errors = payload.get("errors") if isinstance(payload, dict) else None
+    return ", ".join(f"{error.get('code')} {error.get('message')}" for error in errors or []) or "사유 없음"
+
+
+class Zone:
+    def __init__(self, api, token, name):
+        self.api = api
+        self.headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
+        found = [zone for zone in self.call("/zones?" + urllib.parse.urlencode({"name": name}))["result"] if zone["name"] == name]
+        if len(found) != 1:
+            raise Failure(f"영역 {name}을 찾지 못했습니다(토큰 권한 확인)")
+        self.path = f"/zones/{found[0]['id']}/dns_records"
+
+    def call(self, path, body=None):
+        try:
+            payload = json.loads(fetch(self.api + path, self.headers, body))
+        except urllib.error.HTTPError as error:
+            with error:
+                try:
+                    detail = error_text(json.loads(error.read()))
+                except ValueError:
+                    detail = "본문 없음"
+            raise Failure(f"Cloudflare HTTP {error.code}: {detail}") from None
+        except (OSError, ValueError) as error:
+            raise Failure(f"Cloudflare 호출 실패: {type(error).__name__}") from None
+        if not payload.get("success"):
+            raise Failure(f"Cloudflare 거절: {error_text(payload)}")
+        return payload
+
+    def addresses(self, name):
+        payload = self.call(self.path + "?" + urllib.parse.urlencode({"name.exact": name, "per_page": 100}))
+        if (payload.get("result_info") or {}).get("total_pages", 1) > 1:
+            raise Failure(f"{name}의 레코드 목록이 한 쪽을 넘어 손대지 않습니다")
+        return [record for record in payload["result"] if record["name"].lower() == name and record["type"] in ADDRESS_TYPES]
+
+    def change(self, deletes=(), patches=(), posts=()):
+        body = {key: list(value) for key, value in (("deletes", deletes), ("patches", patches), ("posts", posts)) if value}
+        if body:
+            self.call(self.path + "/batch", body)
+
+
+def public_address(sources):
+    answers = []
+    for source in sources:
+        try:
+            address = ipaddress.ip_address(fetch(source).decode("ascii").strip())
+        except (OSError, ValueError) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            raise Failure(f"공인 IP를 얻지 못했습니다({urllib.parse.urlsplit(source).hostname}: {type(error).__name__})") from None
+        if address.version != 4 or not address.is_global:
+            raise Failure(f"{urllib.parse.urlsplit(source).hostname}가 공인 IPv4가 아닌 값을 답했습니다")
+        answers.append(str(address))
+    if len(set(answers)) != 1:
+        raise Failure("두 곳이 답한 공인 IP가 달라 아무것도 쓰지 않습니다")
+    return answers[0]
+
+
+def state_of(records):
+    if not records:
+        return "missing"
+    if any(record["proxied"] for record in records):
+        tunnel = len(records) == 1 and records[0]["type"] == "CNAME" and records[0]["content"].endswith(TUNNEL_SUFFIX)
+        return "shield" if tunnel else "proxied"
+    return "direct" if len(records) == 1 and records[0]["type"] == "A" else "other"
+
+
+def describe(name, records):
+    state = state_of(records)
+    if state == "shield":
+        return f"{name}: 방패(터널 CNAME {records[0]['content']})"
+    if state == "direct":
+        return f"{name}: 직접(A, 프록시 끔, TTL {records[0]['ttl']})"
+    kinds = ", ".join(f"{record['type']} 프록시 {'켬' if record['proxied'] else '끔'}" for record in records)
+    return f"{name}: " + {"missing": "주소 레코드 없음", "proxied": f"프록시 켬({kinds})", "other": f"예상 밖({kinds})"}[state]
+
+
+def announce(command, message, say):
+    if not command:
+        return
+    try:
+        sent = subprocess.run([command, message], timeout=ALERT_TIMEOUT, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        sent = False
+    if not sent:
+        say("알림을 보내지 못했습니다. 알림 명령과 텔레그램 설정을 확인하세요")
+
+
+def ddns(zone, names, sources, alert_command, say):
+    current = {name: zone.addresses(name) for name in names}
+    broken = [name for name, records in current.items() if state_of(records) in ("missing", "other")]
+    direct = {name: records[0] for name, records in current.items() if state_of(records) == "direct"}
+    if direct:
+        address = public_address(sources)
+        stale = {name: record for name, record in direct.items() if record["content"] != address or record["ttl"] != DIRECT_TTL}
+        zone.change(patches=[{"id": record["id"], "content": address, "ttl": DIRECT_TTL} for record in stale.values()])
+        if stale:
+            say(f"공인 IP에 맞춰 고쳤습니다: {', '.join(stale)}")
+        moved = [name for name, record in stale.items() if record["content"] != address]
+        if moved:
+            announce(alert_command, f"[P2 주의] vally-entry-ddns 공인 IP 변경 | {', '.join(moved)}의 A 레코드를 새 IP로 고쳤습니다 | 조치: 바깥에서 접속 확인, journalctl --user -u vally-entry-ddns -n 20", say)
+    if broken:
+        raise Failure("; ".join(describe(name, current[name]) for name in broken))
+
+
+def switch(zone, names, wanted, matches, say):
+    current = {name: zone.addresses(name) for name in names}
+    changing = [name for name, records in current.items() if not (len(records) == 1 and matches(records[0]))]
+    zone.change(
+        deletes=[{"id": record["id"]} for name in changing for record in current[name]],
+        posts=[{"name": name, **wanted} for name in changing],
+    )
+    for name in names:
+        records = zone.addresses(name)
+        if not (len(records) == 1 and matches(records[0])):
+            raise Failure(f"바꾼 뒤 확인이 맞지 않습니다. {describe(name, records)}")
+        say(describe(name, records) + ("" if name in changing else " (그대로)"))
+
+
+def shield_on(zone, names, target, say):
+    wanted = {"type": "CNAME", "content": target, "proxied": True, "ttl": PROXIED_TTL}
+    switch(zone, names, wanted, lambda record: record["type"] == "CNAME" and record["proxied"] and record["content"] == target, say)
+
+
+def shield_off(zone, names, target, sources, say):
+    for name in names:
+        records = zone.addresses(name)
+        if state_of(records) == "shield" and records[0]["content"] != target:
+            raise Failure(f"{name}의 지금 터널 대상이 TIKK_ENTRY_TUNNEL_TARGET과 달라, 되돌아올 길이 틀어지지 않게 아무것도 바꾸지 않습니다")
+    address = public_address(sources)
+    wanted = {"type": "A", "content": address, "proxied": False, "ttl": DIRECT_TTL}
+    switch(zone, names, wanted, lambda record: all(record[key] == value for key, value in wanted.items()), say)
+
+
+def configured_names(environ, zone_name, only):
+    names = [name.strip().lower() for name in environ.get("TIKK_ENTRY_DNS_NAMES", DEFAULT_NAMES).split(",") if name.strip()]
+    outside = [name for name in names if name != zone_name and not name.endswith("." + zone_name)]
+    if not names or outside:
+        raise Failure(f"TIKK_ENTRY_DNS_NAMES는 영역 {zone_name} 안의 이름이어야 합니다: {', '.join(outside) or '비어 있음'}")
+    if only is None:
+        return names
+    if only not in names:
+        raise Failure(f"{only}는 TIKK_ENTRY_DNS_NAMES에 없습니다")
+    return [only]
+
+
+def run(action, only, environ, api, sources, say):
+    token = environ.get(TOKEN_NAME, "").strip()
+    if not token:
+        raise Failure(f"{TOKEN_NAME}이 없습니다")
+    zone_name = environ.get("TIKK_ENTRY_ZONE", DEFAULT_ZONE).strip().lower()
+    names = configured_names(environ, zone_name, only)
+    target = environ.get("TIKK_ENTRY_TUNNEL_TARGET", "").strip()
+    if action in ("on", "off") and not TUNNEL_TARGET.fullmatch(target):
+        raise Failure("TIKK_ENTRY_TUNNEL_TARGET에 <터널 ID>.cfargotunnel.com을 넣으세요(status가 지금 값을 보여 줍니다)")
+    zone = Zone(api, token, zone_name)
+    if action == "ddns":
+        ddns(zone, names, sources, environ.get("TIKK_ENTRY_ALERT_COMMAND", "").strip(), say)
+    elif action == "on":
+        shield_on(zone, names, target, say)
+    elif action == "off":
+        shield_off(zone, names, target, sources, say)
+    else:
+        for name in names:
+            say(describe(name, zone.addresses(name)))
+
+
+def main(argv=None, environ=os.environ, api=CLOUDFLARE_API, sources=IP_SOURCES, output=sys.stdout, errors=sys.stderr):
+    arguments = sys.argv[1:] if argv is None else argv
+    action, _, only = arguments[0].partition(":") if len(arguments) == 1 else ("", "", "")
+    if action not in ("ddns", "status", "on", "off") or (action == "ddns" and only):
+        print(USAGE, file=errors)
+        return 2
+    try:
+        run(action, only.lower() or None, environ, api, sources, lambda line: print(line, file=output, flush=True))
+    except Failure as failure:
+        print(f"entrydns: {failure}", file=errors)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

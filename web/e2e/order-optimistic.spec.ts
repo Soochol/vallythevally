@@ -12,6 +12,7 @@ async function ready(page: Page, scenario: Scenario, open: ReturnType<typeof ope
   ordersOn(scenario);
   const api = tradingApi(scenario, open);
   await openOrderWindow(page, scenario);
+  if (open.length > 0) await expect(chipAt(page, "buy", open[0]!.price)).toBeVisible();
   return api;
 }
 
@@ -140,11 +141,11 @@ test("일괄 취소에서 일부가 거절되면 그 주문만 칩에 남는다"
     commandOf("cancel", { targetOrderNo: "0000001" }),
     commandOf("cancel", { targetOrderNo: "0000002", state: "rejected", reason: "order_not_found", orderNo: null }),
   ] } });
+  await refetch.received;
+  refetch.reply(openOrdersBody([openOrder("0000002", "buy", BASE, 7)]));
   await expect(chipAt(page, "buy", BASE)).toHaveText("7");
   await notPending(chipAt(page, "buy", BASE));
   await expect(status(page)).toContainText("거절");
-  refetch.reply(openOrdersBody([openOrder("0000002", "buy", BASE, 7)]));
-  await expect(chipAt(page, "buy", BASE)).toHaveText("7");
 });
 
 test("취소가 거절되면 칩이 원래대로 돌아온다", async ({ page, scenario }) => {
@@ -190,7 +191,7 @@ test("보내는 중 칩은 끌거나 우클릭으로 취소할 수 없다", asyn
   await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
   await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "전체 모두 취소" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "전체 모두 취소" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(chip).toHaveAttribute("data-pending", "sending");
   expect(writesTo(api, "cancel-batch")).toHaveLength(0);

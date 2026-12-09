@@ -78,7 +78,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   await expect(panel).toHaveCount(0);
 });
 
-test("끝 2자리를 모르는 옛 켜짐 기록이면 계좌 줄이 키움 —를 보이고 가리기를 꺼도 조회하지 않는다", async ({ page, scenario }) => {
+test("끝 2자리를 모르는 옛 켜짐 기록이면 계좌 줄이 계좌 —를 보이고 가리기를 꺼도 조회하지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   scenario.live.orders = { ...scenario.live.orders, accountTail: null };
   tradingApi(scenario);
@@ -86,11 +86,23 @@ test("끝 2자리를 모르는 옛 켜짐 기록이면 계좌 줄이 키움 —�
   scenario.on((url) => url.pathname === "/api/trading/account-number", () => { lookups += 1; return { body: { accountNumber: "1234567810" } }; });
   await openOrderWindow(page, scenario);
   const label = page.getByTestId("account-label");
-  await expect(label).toHaveText("키움 —");
+  await expect(label).toHaveText("계좌 —");
+  await expect(label).not.toContainText(/키움|한투/);
   await page.getByTestId("order-settings-button").click();
   await page.getByRole("checkbox", { name: "계좌번호 가리기" }).uncheck();
-  await expect(label).toHaveText("키움 —");
+  await expect(label).toHaveText("계좌 —");
+  await expect(label).not.toContainText(/키움|한투/);
   expect(lookups).toBe(0);
+});
+
+test("가리기를 끄면 계좌 줄이 키움 계좌번호를 증권사 이름 없이 4-4로 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  scenario.on((url) => url.pathname === "/api/trading/account-number", () => ({ body: { accountNumber: "1234560110" } }));
+  await openOrderWindow(page, scenario);
+  await page.getByTestId("order-settings-button").click();
+  await page.getByRole("checkbox", { name: "계좌번호 가리기" }).uncheck();
+  await expect(page.getByTestId("account-label")).toHaveText("1234-5601");
 });
 
 test("계좌번호 조회가 실패하면 가린 모양과 실패 title을 보인다", async ({ page, scenario }) => {
@@ -102,7 +114,7 @@ test("계좌번호 조회가 실패하면 가린 모양과 실패 title을 보�
   await page.getByRole("checkbox", { name: "계좌번호 가리기" }).uncheck();
   const label = page.getByTestId("account-label");
   await expect(label).toHaveAttribute("title", "계좌번호를 읽지 못했습니다");
-  await expect(label).toHaveText("키움 ****-**01");
+  await expect(label).toHaveText("****-**01");
 });
 
 test("보유가 없는 종목의 매입수량 칸에는 툴팁이 없다", async ({ page, scenario }) => {
@@ -464,7 +476,7 @@ test("등락률을 켠 체결 상자 가격은 창 폭을 480px에서 줄여 갈
   await openNarrowest(page, scenario, { rate: true });
   const frame = page.locator('[data-canvas-window="order"]');
   const shown: boolean[] = [];
-  for (let width = 480; width >= 280; width -= 2) {
+  for (const width of [480, 460, 440, 431, 430, 429, 411, 410, 409, 380, 361, 360, 359, 340, 321, 320, 319, 301, 300, 299, 280]) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
     shown.push(await win(page).locator(".mw-trade-price").first().isVisible());
@@ -543,7 +555,7 @@ test("등락률을 끈 10호가 창을 최소 폭 220px로 줄여도 잔량·총
   expect(await cutTexts(book)).toEqual([]);
 });
 
-test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×394까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×388까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
   api.holdings = [HOLDING];
@@ -574,13 +586,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -635,13 +647,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
@@ -1238,7 +1250,7 @@ test("단일가 호가에서 칩을 끄는 도중 단 가격이 바뀌어도 놓
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
   await expect(chipAt(page, "buy", 69_500)).toBeVisible();
   await dragChip(page, chipAt(page, "buy", 69_500), await center(cellAt(page, "buy", 69_400)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("→ 69,400원");
+  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 69,400");
   await emitSingleBook(scenario, SINGLE_PRICE_ASKS.map((l) => ({ ...l, price: l.price + 100 })), [{ price: 69_600, qty: 11 }, { price: 69_500, qty: 777 }, { price: 69_400, qty: 22 }]);
   await expect(ladderRows(page).nth(10).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("777");
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
@@ -1704,11 +1716,11 @@ test("계좌가 하나면 계좌 글자는 단추가 아니고 지금과 같다"
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   const label = page.getByTestId("account-label");
-  await expect(label).toHaveText("키움 ****-**01");
+  await expect(label).toHaveText("****-**01");
   await expect(accountButton(page)).toHaveCount(0);
   await label.click();
   await expect(accountMenu(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /키움 \*\*\*\*-\*\*01/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /\*\*\*\*-\*\*01/ })).toHaveCount(0);
 });
 
 test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체결·보유·주문가능 조회와 주문이 B 참조로 나가고 다른 호가주문창도 B를 보인다; 새로 고쳐도 B다", async ({ page, scenario }) => {
@@ -1716,15 +1728,15 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   const api = tradingApi(scenario, [openOrder("A-0001", "buy", 70_000, 5)]);
   api.accounts[SECOND_ACCOUNT] = bAccount();
   await openOrderWindow(page, scenario);
-  await expect(accountButton(page)).toHaveText("키 1 · 키움 ****-**01");
+  await expect(accountButton(page)).toHaveText("키 1 · ****-**01");
   await expect(page.getByTestId("account-tab-open")).toContainText("1");
 
   await accountButton(page).click();
-  await expect(accountOptions(page)).toHaveText(["키 1 · 키움 ****-**01시세", "위탁 2 · 키움 ****-**05"]);
+  await expect(accountOptions(page)).toHaveText(["키 1 · ****-**01시세", "위탁 2 · ****-**05"]);
   await expect(accountOptions(page).first()).toHaveAttribute("aria-checked", "true");
   await accountOptions(page).nth(1).click();
   await expect(accountMenu(page)).toHaveCount(0);
-  await expect(accountButton(page)).toHaveText("위탁 2 · 키움 ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
   await expect(page.getByTestId("summary-quantity")).toContainText("777");
   await expect(page.getByTestId("account-tab-open")).toContainText("1");
   await expect(page.getByTestId("account-tab-fills")).toContainText("1");
@@ -1744,7 +1756,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   for (const name of ["호가주문 2", "호가주문 1"]) {
     await activateWindow(page, name);
     const frame = page.locator(`[data-canvas-window="${name === "호가주문 2" ? "order-2" : "order"}"]`);
-    await expect(frame.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · 키움 ****-**05");
+    await expect(frame.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · ****-**05");
     await expect(frame.getByTestId("summary-quantity")).toHaveText(/777/);
   }
 });
@@ -1759,7 +1771,7 @@ test("주문 꺼진 계좌는 목록에서 고를 수 없고 시스템 설정에
   await expect(off).toHaveAttribute("aria-disabled", "true");
   await off.click({ force: true });
   await expect(accountMenu(page)).toBeVisible();
-  await expect(accountButton(page)).toHaveText("키 1 · 키움 ****-**01");
+  await expect(accountButton(page)).toHaveText("키 1 · ****-**01");
   expect(savedAccount(scenario)).toBeNull();
   expect(api.seen.every((request) => request.account === ACCOUNT)).toBe(true);
 
@@ -1774,17 +1786,17 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
   ordersOn(scenario, [otherAccount()]);
   const api = tradingApi(scenario);
   api.accounts[SECOND_ACCOUNT] = bAccount();
-  const first = { keyId: "k1", alias: "키 1", broker: "kiwoom" as const, source: "file" as const, appKeyTail: "1234", market: true, link: CONNECTED_KIWOOM, kisAccount: null };
+  const first = { keyId: "k1", alias: "키 1", broker: "kiwoom" as const, source: "file" as const, appKeyTail: "1234", market: true, disabled: false, blocked: null, reconnectAt: null, link: CONNECTED_KIWOOM, kisAccount: null };
   const second = { ...first, keyId: "k2", alias: "위탁 2", market: false };
-  scenario.live.kiwoomKeys = { limit: 5, keys: [first, second], keyFileProblem: null };
+  scenario.live.kiwoomKeys = { limit: 5, keys: [first, second], ipHalt: null, keyFileProblem: null };
   scenario.on((url, request) => url.pathname === "/api/system/kiwoom/keys/k2" && request.method() === "DELETE", () => {
     ordersOn(scenario);
-    scenario.live.kiwoomKeys = { limit: 5, keys: [first], keyFileProblem: null };
+    scenario.live.kiwoomKeys = { limit: 5, keys: [first], ipHalt: null, keyFileProblem: null };
     return { body: scenario.live.kiwoomKeys };
   });
   await openOrderWindow(page, scenario);
   await pickAccount(page, "위탁 2");
-  await expect(accountButton(page)).toHaveText("위탁 2 · 키움 ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
   await pollSaved(() => savedAccount(scenario)).toBe(SECOND_ACCOUNT);
 
   await openSystemSettings(page);
@@ -1793,7 +1805,7 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
   await dialog.getByRole("button", { name: "지우기" }).click();
   await page.getByRole("dialog", { name: /‘위탁 2’ 키를 지웁니다/ }).getByRole("button", { name: "키 지우기" }).click();
 
-  await expect(page.getByTestId("account-label")).toHaveText("키움 ****-**01");
+  await expect(page.getByTestId("account-label")).toHaveText("****-**01");
   await expect(accountButton(page)).toHaveCount(0);
   await expect(status(page)).toHaveText("고른 계좌가 꺼져 시세 키 계좌로 돌아갑니다");
   await expect(page.getByTestId("summary-quantity")).not.toContainText("777");
@@ -1811,22 +1823,22 @@ test("계좌를 바꾸면 보내는 중 칩이 사라진다", async ({ page, sce
   await place.received;
   await expect(chipAt(page, "buy", BASE)).toHaveAttribute("data-pending", "sending");
   await pickAccount(page, "위탁 2");
-  await expect(accountButton(page)).toHaveText("위탁 2 · 키움 ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
   await expect(chipAt(page, "buy", BASE)).toHaveCount(0);
   place.reply({ body: commandOf("buy") });
 });
 
-test("키움·한투 계좌가 있으면 계좌 목록에 키움 ****-**12와 한투 ****-**34가 함께 보이고, 한투를 고르면 조회와 주문이 한투 참조로 나간다", async ({ page, scenario }) => {
+test("키움·한투 계좌가 있으면 계좌 목록에 증권사 1 ****-**12와 증권사 2 ****-**34가 함께 보이고, 한투를 고르면 조회와 주문이 한투 참조로 나간다", async ({ page, scenario }) => {
   ordersOn(scenario, [kisAccount()], "12");
   const api = tradingApi(scenario, [openOrder("A-0001", "buy", 70_000, 5)]);
   api.accounts[KIS_ACCOUNT] = bAccount();
   await openOrderWindow(page, scenario);
-  await expect(accountButton(page)).toHaveText("키 1 · 키움 ****-**12");
+  await expect(accountButton(page)).toHaveText("키 1 · 증권사 1 ****-**12");
 
   await accountButton(page).click();
-  await expect(accountOptions(page)).toHaveText(["키 1 · 키움 ****-**12시세", "한투 1 · 한투 ****-**34"]);
+  await expect(accountOptions(page)).toHaveText(["키 1 · 증권사 1 ****-**12시세", "한투 1 · 증권사 2 ****-**34"]);
   await accountOptions(page).nth(1).click();
-  await expect(accountButton(page)).toHaveText("한투 1 · 한투 ****-**34");
+  await expect(accountButton(page)).toHaveText("한투 1 · 증권사 2 ****-**34");
   await expect(page.getByTestId("summary-quantity")).toContainText("777");
   const forKis = (path: string) => api.seen.filter((request) => request.path === path && request.account === KIS_ACCOUNT);
   await pollSaved(() => ["/api/trading/open-orders", "/api/trading/balance", "/api/trading/executions", "/api/trading/orderable"].map((path) => forKis(path).length > 0)).toEqual([true, true, true, true]);
@@ -1844,7 +1856,7 @@ test("한투 계좌를 고르면 주문 경로 고르기에 KRX·NXT·SOR가 모
   nxtTraded(scenario, true);
   await openOrderWindow(page, scenario);
   await pickAccount(page, "한투 1");
-  await expect(accountButton(page)).toHaveText("한투 1 · 한투 ****-**34");
+  await expect(accountButton(page)).toHaveText("한투 1 · 증권사 2 ****-**34");
   await page.getByTestId("order-settings-button").click();
   const routes = page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" });
   for (const route of ["KRX", "NXT", "SOR"]) await expect(routes.getByRole("button", { name: route })).toBeEnabled();

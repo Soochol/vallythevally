@@ -284,8 +284,16 @@ fn the_internal_token_setting_needs_32_plain_characters() {
 async fn the_health_route_needs_no_session_and_reports_only_the_wiring() {
     let harness = Harness::start().await;
     let mut stranger = harness.browser();
-    let health: serde_json::Value = stranger.get(&format!("{}/internal/v1/health", harness.base)).await.json().await.unwrap();
+    let mut health: serde_json::Value = stranger.get(&format!("{}/internal/v1/health", harness.base)).await.json().await.unwrap();
+    let storage = health.as_object_mut().unwrap().remove("storage").unwrap();
     assert_eq!(health, serde_json::json!({ "gatewayScheduler": false, "cells": 2 }));
+    if harness.database.sqlite_path().is_none() {
+        assert_eq!(storage, serde_json::Value::Null);
+        return;
+    }
+    let mut fields: Vec<&str> = storage.as_object().unwrap().keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["batchJobs", "batches", "busyMicros", "commitMicros", "failedBatches", "instanceId", "jobs", "longestBatchMicros", "occupancyLastMinute", "syncedBatches", "uptimeMicros", "writeWaitMicros"]);
 }
 
 #[tokio::test]

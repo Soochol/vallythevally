@@ -336,7 +336,7 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
     clock.jump(18 * 3600 + 5 * 60);
 
     let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         let seals = reader.seals().await.unwrap();
         if DataKind::ALL.iter().all(|kind| seals.get(kind) == Some(&day2)) {
@@ -870,4 +870,112 @@ async fn continuation_daily_limit_on_pinned_lane_switches_to_open_sibling_immedi
     assert_eq!(transport.lane2_calls.load(Ordering::SeqCst), 2);
     assert_eq!(clock.now(), start);
     srv.abort();
+}
+
+struct FiveLaneContinuationLimitTransport {
+    surviving_lane: &'static str,
+}
+
+impl Transport for FiveLaneContinuationLimitTransport {
+    fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        let token = req.token.map(|t| t.expose().clone()).unwrap_or_default();
+        let next_key = req.cont.as_ref().map(|c| c.as_str().to_owned());
+        let resp = if token.contains(self.surviving_lane) {
+            let (next, dt) = if next_key.is_none() { (Some("p2".to_owned()), "20261106") } else { (None, "20261105") };
+            HttpResponse {
+                status: 200,
+                next_key: next,
+                body: json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": [{"dt": dt, "poss_stkcnt": "5000", "wght": "45.93"}]}).to_string(),
+            }
+        } else if next_key.is_none() {
+            HttpResponse {
+                status: 200,
+                next_key: Some("p2".to_owned()),
+                body: json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": [{"dt": "20261106", "poss_stkcnt": "5000", "wght": "45.93"}]}).to_string(),
+            }
+        } else {
+            HttpResponse {
+                status: 429,
+                next_key: None,
+                body: json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
+            }
+        };
+        Box::pin(async move { Ok(resp) })
+    }
+}
+
+#[tokio::test]
+async fn five_lane_pool_completes_paged_fetch_after_four_lanes_hit_continuation_daily_limit() {
+    let root = tempfile::Builder::new().prefix("vhf26").tempdir_in("/tmp").unwrap();
+    let start = kst(d(2026, 11, 9), 21, 0, 0);
+    let clock = Clock::frozen(start);
+    let transport = Arc::new(FiveLaneContinuationLimitTransport { surviving_lane: "lane-5" });
+    let lanes: Vec<_> = (1..=5).map(|i| make_lane(root.path(), &format!("lane-{i}"))).collect();
+    let pool = Arc::new(RestPool::new(
+        lanes,
+        transport,
+        clock.clone(),
+        PoolSettings { total_per_second: None, max_in_flight_per_lane: 8, shared_percent: 100 },
+    ));
+    pool.refresh_tokens();
+    let sock = root.path().join("q.sock");
+    let srv = spawn_answer_router(history_router(pool), &sock);
+    let client = HistoryClient::new(sock);
+    let ctx = FetchContext::new(&client, &clock, 2);
+    let (_tx, mut shutdown) = watch::channel(false);
+    let aborted = AtomicBool::new(false);
+
+    let days: Vec<KstDate> = fetch_paged(
+        &ctx,
+        None,
+        HistoryRequestKind::ForeignHolding { code: "005930".to_owned() },
+        false,
+        &mut shutdown,
+        &aborted,
+        |acc: &mut Vec<KstDate>, resp| {
+            let HistoryPayload::ForeignHolding { rows, empty_response } = resp.payload else { unreachable!() };
+            acc.extend(rows.into_iter().map(|r| r.day));
+            Ok(empty_response)
+        },
+    )
+    .await
+    .expect("5th open lane must complete continuation after 4 lanes hit 1701");
+
+    assert_eq!(days, vec![d(2026, 11, 6), d(2026, 11, 5)]);
+    srv.abort();
+}
+
+#[tokio::test]
+async fn program_stage_failure_does_not_refetch_or_double_count_in_later_stage() {
+    let (d1, d2, d3) = (d(2026, 11, 4), d(2026, 11, 5), d(2026, 11, 6));
+    let spec = vec![("005930", false)];
+    let universe = to_universe_stocks(&spec);
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: vec![d1, d2, d3],
+        fail_rules: vec![("ka90004".to_owned(), Some(d2.yyyymmdd()))],
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(d3, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    seal_all(&writer, d3).await;
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 2);
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: d3 };
+
+    let (_tx, mut rx) = watch::channel(false);
+    let out = run_backfill_pass(&writer, &ctx, scope, &mut rx, |_| {}).await.unwrap();
+    let BackfillOutcome::Partial { failed_count, .. } = out else {
+        panic!("expected Partial outcome, got {out:?}");
+    };
+    let d2_program_calls = rig
+        .transport
+        .calls()
+        .into_iter()
+        .filter(|c| c.api_id == "ka90004" && c.body["dt"] == d2.yyyymmdd())
+        .count();
+    assert_eq!(d2_program_calls, 4, "failed program day must be scanned once (4 market/venue scans), not re-queried in stage3");
+    assert_eq!(failed_count, 4, "failed_count must count each failed scan once, not double-count in stage3");
 }

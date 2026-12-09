@@ -21,7 +21,7 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
 
 async function readCardBoxes(page: Page) {
   return page.evaluate(() => {
-    const ids = ["indices", "breadth", "movers", "sectors"] as const;
+    const ids = ["indices", "flow", "movers", "sectors"] as const;
     return ids.map((id) => {
       const el = document.querySelector(`[data-home-card='${id}']`)!;
       const rect = el.getBoundingClientRect();
@@ -93,9 +93,10 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
       sectors: {
         status: "ok",
         value: [
-          { code: "013", name: "전기전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000 },
-          { code: "021", name: "금융업", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000 },
-          { code: "009", name: "의약품", level: 500.3, changeRate: 0.4, tradeValueEok: 6_000 },
+          { code: "013", name: "전기전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
+          { code: "021", name: "금융업", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
+          { code: "024", name: "증권", level: 510.0, changeRate: 1.5, tradeValueEok: 8_000, partOf: "021" },
+          { code: "009", name: "의약품", level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
         ],
       },
       flows: { status: "ok", value: [] },
@@ -104,6 +105,12 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
 
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
+  await expect(home.locator("[data-home-card='flow']")).toBeVisible();
+  await expect(home.locator("[data-home-card='breadth']")).toHaveCount(0);
+  await expect(home.locator(".ph-breadth-bar")).toHaveCount(0);
+  await expect(home).not.toContainText("시장 폭");
+  await expect(home).not.toContainText("상한");
+  await expect(home).not.toContainText("보합");
   await expect(home.getByTestId("data-age")).toBeVisible();
   await expect(home.locator("canvas.phone-minimap-canvas")).toHaveAttribute("data-tile-count", "3");
 
@@ -124,7 +131,7 @@ test("코스피와 코스닥 지수 카드를 누르면 해당 지수의 종목 
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=IDX%3A001|code=IDX:001/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
   await expect(home.locator("[data-index-id='kosdaq']")).toContainText("850.50");
   await home.locator("[data-index-id='kosdaq']").click();
   await expect(page).toHaveURL(/screen=stock/);
@@ -183,11 +190,13 @@ test("관심종목 5개에서 다축 교차 신호 상위 3종목만 뽑고, 종
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=000660/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
+  await expect(home).toBeVisible();
   await home.getByRole("button", { name: "전체", exact: true }).click();
   await expect(page).toHaveURL(/tab=watch/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
+  await expect(home).toBeVisible();
   await home.getByRole("button", { name: "히트맵", exact: true }).click();
   await expect(page).toHaveURL(/\/heatmap/);
 });

@@ -107,11 +107,14 @@ test("열기만 하면 v1 차트 설정을 서버에 쓰지 않고, 기본 거�
 for (const wasmDelay of [0, 80]) {
   const name = wasmDelay === 0 ? "첫 화면에서 거래량 막대는 봉보다 많아야 한 프레임 늦게 그려진다" : "WASM 응답이 늦어도 첫 화면의 기본 거래량은 봉보다 많아야 한 프레임 늦게 준비된다";
   test(name, async ({ page, scenario }) => {
-    await seedLayout(scenario, "D", [{ id: "v", spec: { kind: "volume", maPeriod: null }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } }], [{ id: "p", stretch: 0.25 }]);
+    const seededIndicators = wasmDelay > 0
+      ? [{ id: "v", spec: { kind: "volume", maPeriod: null }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } }, ma("m1", 20)]
+      : [{ id: "v", spec: { kind: "volume", maPeriod: null }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } }];
+    await seedLayout(scenario, "D", seededIndicators, [{ id: "p", stretch: 0.25 }]);
     let wasmRequests = 0;
-    if (wasmDelay > 0) await page.context().route("**/*.wasm", async route => {
+    await page.context().route("**/*.wasm", async route => {
       wasmRequests++;
-      await new Promise(resolve => setTimeout(resolve, wasmDelay));
+      if (wasmDelay > 0) await new Promise(resolve => setTimeout(resolve, wasmDelay));
       await route.continue();
     });
     await page.addInitScript(installFrameProbe);
@@ -135,6 +138,7 @@ for (const wasmDelay of [0, 80]) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => page.evaluate(() => window.volumeFrames.some(f => f.volume > 0))).toBe(true);
     if (wasmDelay > 0) await pollSaved(() => wasmRequests).toBeGreaterThan(0);
+    else expect(wasmRequests).toBe(0);
     const frames = await page.evaluate(() => window.volumeFrames);
     const symbols = scenario.requests.filter(r => new URL(r.url()).pathname === "/api/bars").map(r => new URL(r.url()).searchParams.get("symbol"));
     await test.info().attach("volume-frames", { body: JSON.stringify({ wasmDelay, frames, symbols }), contentType: "application/json" });
@@ -674,6 +678,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   await closeAdd(page);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
   const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
+  await page.locator("[data-indicator-row]", { hasText: "일목균형표" }).hover();
   await toggleBtn.click();
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
   const afterHide = await settledViewport();
@@ -754,7 +759,8 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
       const fg = valueSpan ? getComputedStyle(valueSpan).color : "";
       const bg = getComputedStyle(document.documentElement).getPropertyValue("--chart-bg").trim();
       const parseRgb = (text: string): [number, number, number] | null => {
-        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text);
+        const full = /^#[0-9a-f]{3}$/i.test(text) ? text.replace(/[0-9a-f]/gi, "$&$&") : text;
+        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(full);
         if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)];
         const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text);
         return fn ? [Number(fn[1]), Number(fn[2]), Number(fn[3])] : null;

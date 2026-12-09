@@ -326,3 +326,37 @@ fn quotes_backfill_fills_missing_closed_days_and_rebuilds_explicit_date() {
     assert_eq!(exit_text(collector::quotes::run(&["unknown".to_owned()])), exit_text(ExitCode::from(2)));
     assert_eq!(exit_text(collector::quotes::run(&["backfill".to_owned(), "--threads".to_owned(), "0".to_owned()])), exit_text(ExitCode::from(2)));
 }
+
+#[test]
+fn quotes_rebuild_ignores_unused_raw_files_and_verify_buckets_in_complete_json() {
+    let place = place();
+    prepared_day(&place.data, DATE);
+    assert_eq!(finalize_with(&place, DATE, &[]), success());
+
+    let complete_path = store_dir(&place.data, DATE).join("complete.json");
+    let mut complete: serde_json::Value = serde_json::from_slice(&fs::read(&complete_path).unwrap()).unwrap();
+    complete["raw_files"] = json!(["changed-shape"]);
+    complete["verify"]["buckets"] = json!("changed-shape");
+    if let Some(stocks) = complete["stocks"].as_array_mut() {
+        for stock in stocks {
+            stock["received"] = json!("changed-shape");
+        }
+    }
+    fs::write(&complete_path, complete.to_string()).unwrap();
+
+    let rebuild: Vec<String> = [
+        "backfill",
+        "--data",
+        &place.data.to_string_lossy(),
+        "--shared",
+        &place.shared.to_string_lossy(),
+        "--date",
+        &DATE.to_string(),
+        "--threads",
+        "2",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(exit_text(collector::quotes::run(&rebuild)), success());
+    assert_eq!(read(&place, DATE, BUSY).unwrap().minutes, folded(&busy_quotes()));
+}

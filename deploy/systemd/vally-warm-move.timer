@@ -1,0 +1,9 @@
+[Unit]
+Description=Vally 봉인일 보관 뿌리 이동을 장외에 하루 한 번
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Seoul
+Persistent=false
+
+[Install]
+WantedBy=timers.target

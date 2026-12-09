@@ -1,11 +1,9 @@
 import { LINK_FAILED_TEXT } from "./linkText";
-import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Connection } from "../../api/socket";
 import { formatKstClock } from "../../chart/time";
 import { describeMarketDay } from "../../lib/marketSession";
-import { BROKERS } from "../system-settings/brokers";
 import { linkDotTone } from "../system-settings/linkDot";
 import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
 
@@ -79,11 +77,10 @@ function failureText(link: KiwoomLinkStatus): string {
   }
 }
 
-function beforeConnectText(link: KiwoomLinkStatus, now: UnixSeconds, broker: Broker): string | null {
-  const name = BROKERS[broker].shortName;
+function beforeConnectText(link: KiwoomLinkStatus, now: UnixSeconds): string | null {
   switch (link.state) {
     case "noKey":
-      return `${name} 키가 없습니다: 시스템 설정에서 넣으세요`;
+      return "시세 키가 없습니다: 시스템 설정에서 넣으세요";
     case "disconnected":
       return disconnectedText(link);
     case "connecting":
@@ -100,18 +97,17 @@ function beforeConnectText(link: KiwoomLinkStatus, now: UnixSeconds, broker: Bro
 }
 
 /** 상태 줄의 점과 문장(frontend.md §2.2). */
-export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null = null, broker: Broker = "kiwoom", context: ConnectionContext = CALM): ConnectionView {
-  const view = connectionBase(c, now, link, broker, context);
+export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null = null, context: ConnectionContext = CALM): ConnectionView {
+  const view = connectionBase(c, now, link, context);
   return { ...view, pulse: null, recovered: false };
 }
 
 type ViewBase = Pick<ConnectionView, "tone" | "text" | "action">;
 
-function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null, broker: Broker, context: ConnectionContext): ViewBase {
-  const name = BROKERS[broker].shortName;
+function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null, context: ConnectionContext): ViewBase {
   if (context.offline) return { tone: "red", action: null, text: OFFLINE_TEXT };
   if (c.socket !== "open") return { tone: context.serverDownSeconds >= SERVER_DOWN_RED_AFTER_SECONDS ? "red" : "amber", action: null, text: "서버에 다시 연결하는 중" };
-  const linkText = link && beforeConnectText(link, now, broker);
+  const linkText = link && beforeConnectText(link, now);
   if (link && linkText) {
     const action = linkAction(link);
     return { tone: linkDotTone(link), text: linkText, action: action && actionView(action, now) };
@@ -128,9 +124,9 @@ function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus 
       if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중" };
       const day = describeMarketDay(now, c.status.marketClosedToday ?? context.marketClosedToday);
       if (day.openNow) {
-        return { tone: "mint", action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` };
+        return { tone: "mint", action: null, text: "실시간 연결됨" };
       }
-      return { tone: "mint", action: null, text: broker === "kiwoom" ? `${day.sessionLabel}: 체결 없음` : `${name} ${day.sessionLabel}: 체결 없음` };
+      return { tone: "mint", action: null, text: `${day.sessionLabel}: 체결 없음` };
     }
     default: {
       const _exhaustive: never = realtime;

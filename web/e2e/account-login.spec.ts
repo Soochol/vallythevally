@@ -2,13 +2,12 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
-import { cell, expect, fixedWait, test, type Scenario } from "./harness";
+import { cell, expect, test, type Scenario } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
-  await fixedWait(page, ms, "요청이 나가지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
 };
 
 const SCREENS = path.resolve("../target/ux-screens");
@@ -150,7 +149,12 @@ test.describe("1440×900", () => {
     await held.received;
     scenario.live.setAccount(SIGNED_OUT);
     await expect(landing(page)).toBeVisible();
+    const layoutRead = page.waitForResponse(
+      (res) => new URL(res.url()).pathname.startsWith("/api/layouts/") && res.request().method() === "GET",
+    );
     held.reply({ body: scenario.documents.uiState() });
+    await (await layoutRead).finished();
+    await page.evaluate(() => Promise.resolve());
     await passTime(page, 1500);
     expect(scenario.requests.filter((r) => r.method() === "PUT")).toHaveLength(0);
     await expect(cell(page)).toHaveCount(0);

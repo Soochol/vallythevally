@@ -97,6 +97,18 @@ pub struct KeyStatus {
     pub rest: RestProgress,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<KeyUsage>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hub_connected: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hub_sent: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hub_dropped: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hub_dropped_idle: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

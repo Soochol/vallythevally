@@ -1,0 +1,178 @@
+import type { Page } from "@playwright/test";
+import type { FeedClientMessage } from "../src/api/generated/contract/FeedClientMessage";
+import type { FeedRejectReason } from "../src/api/generated/contract/FeedRejectReason";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { StreamRef } from "../src/feed/protocol";
+import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
+import type { PublicSession } from "./fixtures/public-mode-data";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base } from "./harness";
+
+const CODE = "005930";
+const OTHER = "000660";
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: CODE };
+const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: CODE };
+const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
+const at = (clock: string): number => Date.parse(`2026-11-09T${clock}+09:00`);
+
+const test = base.extend<{ hub: FakeFeedHub; rejects: Map<string, FeedRejectReason> }>({
+  rejects: async ({}, use) => {
+    await use(new Map());
+  },
+  hub: async ({ context, rejects }, use) => {
+    const hub = await FakeFeedHub.start();
+    await showFeedHubMeta(context, hub.url);
+    await hub.routeApi(context);
+    const accept = hub["onMessage"].bind(hub);
+    hub["onMessage"] = (connection, message: FeedClientMessage) => {
+      const reason = message.type === "subscribe" ? rejects.get(message.symbol) : undefined;
+      if (reason === undefined) return accept(connection, message);
+      connection.received.push(message);
+      connection.sendText({ type: "rejected", channel: message.channel, venue: message.venue, symbol: message.symbol, reason });
+    };
+    await use(hub);
+    await hub.close();
+  },
+});
+
+function marketWindows(scenario: Scenario) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    ...layout.windows.filter((w) => w.kind !== "chart" && w.kind !== "trades" && w.kind !== "book"),
+    { id: "trades", link: null, kind: "trades", symbol: CODE },
+    { id: "book", link: null, kind: "book", symbol: CODE },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, () => ({ body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } }));
+  const fundamentals = { marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null };
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...fundamentals } });
+  const levels = (from: number, step: number, quantity: number) => Array.from({ length: 10 }, (_, i) => ({ price: from + step * i, quantity }));
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: { symbol: CODE, asks: levels(71_500, 100, 10), bids: levels(71_400, -100, 20), totalAskQuantity: 1_000, totalBidQuantity: 3_000, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
+}
+
+function polledQuotes(scenario: Scenario) {
+  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+    const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
+    return { body: requested.map((symbol) => ({ symbol, price: 70_000, change: 500, changeRate: 0.72, volume: 1_000_000, t: at("09:59:50") / 1000, source: "polled", venue: "combined" })) };
+  });
+}
+
+async function showTab(page: Page, name: RegExp, testId: string) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, name);
+  await expect(page.getByTestId(testId)).toBeVisible();
+}
+
+const subscribes = (hub: FakeFeedHub, stream: StreamRef) => hub.messages().filter((m) => m.type === "subscribe" && m.channel === stream.channel && m.symbol === stream.symbol);
+const chip = (page: Page) => page.getByTestId("relay-limit-chip");
+
+test.describe("키 없는 사용자의 실시간 한도 화면", () => {
+  test.use({ clockStart: "20261109100000" });
+
+  test("상태 줄 칩이 한도를 알리고 누르면 설명과 키 등록 단추를 연다", async ({ page, scenario, hub }) => {
+    expect(hub.url).toContain("/v1/feed");
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(chip(page)).toHaveText("실시간 · 상위 종목 100까지 · 0.1초 묶음");
+
+    await chip(page).click();
+    const explanation = page.getByRole("dialog", { name: "실시간 안내" });
+    await expect(explanation).toContainText("거래대금 상위 약 760종목");
+    await expect(explanation).toContainText("100종목까지");
+    await expect(explanation).toContainText("0.1초씩 묶어");
+    await expect(explanation).toContainText("호가는 10단계까지");
+    await expect(explanation).toContainText("현재가를 5초마다 조회");
+    await expect(explanation).toContainText("증권사 키를 등록하면 모든 종목을 실시간으로 볼 수 있습니다");
+    await explanation.getByRole("button", { name: "키 등록" }).click();
+    await expect(explanation).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
+  });
+
+  test("로컬 모드에서는 칩이 보이지 않는다", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator(".status-bar")).toBeVisible();
+    await expect(chip(page)).toHaveCount(0);
+  });
+
+  test("수집 종목이 아니면 체결·호가 창 머리와 관심종목 칸에 실시간 아님을 보인다", async ({ page, scenario, hub, rejects }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    rejects.set(CODE, "not_collected");
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE, OTHER] }] });
+    polledQuotes(scenario);
+    marketWindows(scenario);
+    await showTab(page, /^체결/, "trades-window");
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+
+    const line = "실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 현재가는 5초마다 조회합니다";
+    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText(line);
+    const watch = page.getByRole("complementary", { name: "관심종목" });
+    const limitedRow = watch.locator(`li[data-code="${CODE}"]`);
+    await expect(limitedRow.getByTestId("not-realtime-badge")).toContainText("실시간 아님");
+    await expect(limitedRow.getByTestId("not-realtime-queried-at")).toHaveText("09:59:50");
+    await expect(watch.locator(`li[data-code="${OTHER}"]`).getByTestId("not-realtime-badge")).toHaveCount(0);
+
+    await activateWindow(page, /^10호가/);
+    await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText(line);
+  });
+
+  test("100종목 몫을 넘은 종목은 몫 초과 문구를 보이고 거절이 풀리면 사라진다", async ({ page, scenario, hub, rejects }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    rejects.set(CODE, "subscription_limit");
+    marketWindows(scenario);
+    await showTab(page, /^체결/, "trades-window");
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 100종목까지입니다 · 현재가는 5초마다 조회합니다");
+
+    rejects.delete(CODE);
+    await page.reload();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await activateWindow(page, /^체결/);
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(2);
+    await expect(page.getByTestId("trades-window")).toBeVisible();
+    await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
+  });
+
+  test("거래소별 호가를 고르면 통합 호가만 실시간이라고 알린다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    marketWindows(scenario);
+    await showTab(page, /^10호가/, "book-window");
+    await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
+    await expect(page.getByTestId("relay-limit-notice")).toHaveCount(0);
+
+    await pickDesktopVenue(page, "KRX");
+    await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText("통합 호가만 실시간입니다");
+  });
+
+  test("허브가 4029로 연결을 닫으면 상한 안내를 그대로 보인다", async ({ page, context, scenario, hub }) => {
+    await disableSharedWorker(context);
+    hub.rejectConnectionLimit = true;
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    marketWindows(scenario);
+    await showTab(page, /^체결/, "trades-window");
+    await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toContainText("동시 연결 상한 초과");
+  });
+  test.describe("장외 시간", () => {
+    test.use({ clockStart: "20261109154500" });
+
+    test("시간외 잔량 칸은 키 없는 사용자에게 보이지 않는다", async ({ page, scenario, hub }) => {
+      scenario.publicMode.enable(PUBLIC_SESSION);
+      const state = scenario.documents.uiState();
+      scenario.documents.saveUiState({ ...state, venue: "krx", revision: state.revision + 1 });
+      marketWindows(scenario);
+      await page.clock.setFixedTime(new Date(scenario.now));
+      await showTab(page, /^10호가/, "book-window");
+      await expect.poll(() => subscribes(hub, { ...BOOK, venue: "krx" }).length).toBe(1);
+
+      hub.push({ channel: "after_hours", venue: "combined", symbol: CODE }, { channel: "after_hours", data: { atMs: at("15:45:00"), totalAsk: 12_340, totalBid: 56_780 } });
+      await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText("통합 호가만 실시간입니다");
+      await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "regular");
+      await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
+    });
+  });
+});

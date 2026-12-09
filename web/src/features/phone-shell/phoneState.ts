@@ -73,15 +73,6 @@ function readPersistedState(): PersistedPhoneState {
   return { symbol, period, lastMinute, density };
 }
 
-function writePersistedState(state: PersistedPhoneState): void {
-  patchPhoneStateRecord({
-    symbol: state.symbol,
-    period: state.period,
-    lastMinute: state.lastMinute,
-    density: state.density,
-  });
-}
-
 export interface PhoneShellState extends PersistedPhoneState {
   readonly unreadAlerts: number;
   readonly stockContext: PhoneStockContext | null;
@@ -109,25 +100,25 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   setSymbol: (symbol) => {
     if (!symbol.trim() || get().symbol === symbol) return;
     set({ symbol });
-    const next = get();
-    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
+    patchPhoneStateRecord({ symbol });
   },
   setPeriod: (period) => {
-    const lastMinute = isMinutePeriod(period) ? period : get().lastMinute;
-    set({ period, lastMinute });
-    const next = get();
-    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
+    if (isMinutePeriod(period)) {
+      set({ period, lastMinute: period });
+      patchPhoneStateRecord({ period, lastMinute: period });
+      return;
+    }
+    set({ period });
+    patchPhoneStateRecord({ period });
   },
   setLastMinute: (period) => {
     if (!isMinutePeriod(period)) return;
     set({ lastMinute: period });
-    const next = get();
-    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
+    patchPhoneStateRecord({ lastMinute: period });
   },
   setDensity: (density) => {
     set({ density });
-    const next = get();
-    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
+    patchPhoneStateRecord({ density });
   },
   setUnreadAlerts: (count) => set({ unreadAlerts: Math.max(0, Math.floor(count)) }),
   setStockContext: (stockContext) => set({ stockContext }),

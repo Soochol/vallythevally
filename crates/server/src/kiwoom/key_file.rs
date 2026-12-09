@@ -72,15 +72,20 @@ pub struct StoredKey {
     pub broker: Broker,
     pub credentials: KiwoomCredentials,
     pub account: KisAccountSettings,
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct KeyList {
     pub keys: Vec<StoredKey>,
-    pub market: Option<KeyId>,
+    pub disabled_env: Vec<KeyId>,
 }
 
 impl KeyList {
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.disabled_env.is_empty()
+    }
+
     pub fn count(&self, broker: Broker) -> usize {
         self.keys.iter().filter(|key| key.broker == broker).count()
     }
@@ -109,8 +114,11 @@ pub fn checked_alias(alias: &str) -> Result<String, &'static str> {
 #[serde(rename_all = "camelCase")]
 struct StoredList {
     version: u32,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     market_key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    disabled_env_keys: Vec<String>,
     keys: Vec<StoredEntry>,
 }
 
@@ -127,6 +135,8 @@ struct StoredEntry {
     account_no: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hts_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    disabled: bool,
 }
 
 fn kiwoom() -> Broker {
@@ -196,10 +206,10 @@ impl KeyFile {
                 Broker::Kiwoom => KisAccountSettings::default(),
                 Broker::Kis => KisAccountSettings::read(entry.account_no.as_deref(), entry.hts_id.as_deref()).map_err(|reason| self.list.error(format_args!("{reason}, 쓰지 않습니다")))?,
             };
-            keys.push(StoredKey { id, alias, broker: entry.broker, credentials: KiwoomCredentials { app_key: Secret::new(entry.app_key), app_secret: Secret::new(entry.app_secret) }, account });
+            keys.push(StoredKey { id, alias, broker: entry.broker, credentials: KiwoomCredentials { app_key: Secret::new(entry.app_key), app_secret: Secret::new(entry.app_secret) }, account, disabled: entry.disabled });
         }
-        let market = stored.market_key_id.and_then(|id| KeyId::parse(&id)).filter(|id| id.is_env() || keys.iter().any(|key| key.id == *id));
-        Ok(KeyList { keys, market })
+        let disabled_env = stored.disabled_env_keys.iter().filter_map(|id| KeyId::parse(id)).filter(KeyId::is_env).collect();
+        Ok(KeyList { keys, disabled_env })
     }
 
     fn migrate_legacy(&self) -> Result<KeyList, FileError> {
@@ -209,8 +219,8 @@ impl KeyFile {
             return Err(self.legacy.error("앱키나 시크릿이 비어 있어 쓰지 않습니다"));
         }
         let id = KeyId::numbered(1);
-        let key = StoredKey { id: id.clone(), alias: MIGRATED_KEY_ALIAS.to_owned(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(stored.app_key), app_secret: Secret::new(stored.app_secret) }, account: KisAccountSettings::default() };
-        let list = KeyList { keys: vec![key], market: Some(id) };
+        let key = StoredKey { id: id.clone(), alias: MIGRATED_KEY_ALIAS.to_owned(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(stored.app_key), app_secret: Secret::new(stored.app_secret) }, account: KisAccountSettings::default(), disabled: false };
+        let list = KeyList { keys: vec![key], disabled_env: Vec::new() };
         self.save(&list)?;
         match self.legacy.remove() {
             Ok(()) => tracing::info!("옛 키 파일의 키를 키 목록으로 옮기고 옛 파일을 지웠습니다"),
@@ -226,7 +236,8 @@ impl KeyFile {
     pub fn save(&self, list: &KeyList) -> Result<(), FileError> {
         let stored = StoredList {
             version: LIST_VERSION,
-            market_key_id: list.market.as_ref().map(|id| id.as_str().to_owned()),
+            market_key_id: None,
+            disabled_env_keys: list.disabled_env.iter().map(|id| id.as_str().to_owned()).collect(),
             keys: list
                 .keys
                 .iter()
@@ -238,6 +249,7 @@ impl KeyFile {
                     app_secret: key.credentials.app_secret.expose().clone(),
                     account_no: key.account.number.as_ref().map(|number| number.stored()),
                     hts_id: key.account.hts_id.as_ref().map(|id| id.expose().to_owned()),
+                    disabled: key.disabled,
                 })
                 .collect(),
         };
@@ -302,17 +314,20 @@ pub struct StartupKey {
     pub credentials: KiwoomCredentials,
     pub paths: KeyPaths,
     pub account: KisAccountSettings,
+    pub disabled: bool,
 }
 
 pub struct StartupKeys {
     pub keys: Vec<StartupKey>,
-    pub market: Option<KeyId>,
     pub file_problem: Option<FileError>,
 }
 
-pub fn market_lane_key<'a>(keys: &'a [StartupKey], market: Option<&KeyId>) -> Option<&'a StartupKey> {
-    let is_kiwoom = |key: &&StartupKey| key.broker == Broker::Kiwoom;
-    keys.iter().filter(is_kiwoom).find(|key| Some(&key.id) == market).or_else(|| keys.iter().find(is_kiwoom))
+pub fn kiwoom_lane_key(keys: &[StartupKey]) -> Option<&StartupKey> {
+    keys.iter().find(|key| key.broker == Broker::Kiwoom && !key.disabled)
+}
+
+pub fn market_lane_key(keys: &[StartupKey]) -> Option<&StartupKey> {
+    kiwoom_lane_key(keys).or_else(|| keys.iter().find(|key| key.broker == Broker::Kis && !key.disabled))
 }
 
 pub struct KisStartup {
@@ -342,19 +357,19 @@ pub fn startup_keys(env: Option<KiwoomCredentials>, file: &KeyFile, environment:
 pub fn startup_keys_with_kis(env: Option<KiwoomCredentials>, kis: KisStartup, file: &KeyFile, environment: KiwoomEnvironment, bases: &FileBases) -> StartupKeys {
     let mut keys: Vec<StartupKey> = Vec::new();
     let file_list = if environment == KiwoomEnvironment::Mock { Ok(KeyList::default()) } else { file.load() };
+    let disabled_env: Vec<KeyId> = file_list.as_ref().map(|list| list.disabled_env.clone()).unwrap_or_default();
     let listed: Vec<KiwoomCredentials> = env.iter().cloned().chain(file_list.iter().flat_map(|list| list.keys.iter().filter(|key| key.broker == Broker::Kiwoom).map(|key| key.credentials.clone()))).collect();
     if let Some(credentials) = env.clone() {
         let paths = paths_for_key(bases, environment, &credentials, false, &listed);
-        keys.push(StartupKey { id: KeyId::env(), alias: ENV_KEY_ALIAS.to_owned(), origin: KeyOrigin::Env, broker: Broker::Kiwoom, credentials, paths, account: KisAccountSettings::default() });
+        keys.push(StartupKey { id: KeyId::env(), alias: ENV_KEY_ALIAS.to_owned(), origin: KeyOrigin::Env, broker: Broker::Kiwoom, credentials, paths, account: KisAccountSettings::default(), disabled: disabled_env.contains(&KeyId::env()) });
     }
     if let Some(env_kis) = kis.env {
         let credentials = KiwoomCredentials { app_key: env_kis.app_key, app_secret: env_kis.app_secret };
         let paths = kis_paths(bases, kis.token_base.clone(), &credentials);
-        keys.push(StartupKey { id: KeyId::env_kis(), alias: ENV_KIS_KEY_ALIAS.to_owned(), origin: KeyOrigin::Env, broker: Broker::Kis, credentials, paths, account: kis.env_account.clone() });
+        keys.push(StartupKey { id: KeyId::env_kis(), alias: ENV_KIS_KEY_ALIAS.to_owned(), origin: KeyOrigin::Env, broker: Broker::Kis, credentials, paths, account: kis.env_account.clone(), disabled: disabled_env.contains(&KeyId::env_kis()) });
     }
     if environment == KiwoomEnvironment::Mock {
-        let market = keys.first().map(|key| key.id.clone());
-        return StartupKeys { keys, market, file_problem: None };
+        return StartupKeys { keys, file_problem: None };
     }
     let (list, file_problem) = match file_list {
         Ok(list) => (list, None),
@@ -372,10 +387,9 @@ pub fn startup_keys_with_kis(env: Option<KiwoomCredentials>, kis: KisStartup, fi
             Broker::Kiwoom => paths_for_key(bases, environment, &stored.credentials, keys.iter().any(|key| key.broker == Broker::Kiwoom && key.paths.token == bases.token), &listed),
             Broker::Kis => kis_paths(bases, kis_token_path(&kis.token_base, &stored.credentials), &stored.credentials),
         };
-        keys.push(StartupKey { id: stored.id, alias: stored.alias, origin: KeyOrigin::File, broker: stored.broker, credentials: stored.credentials, paths, account: stored.account });
+        keys.push(StartupKey { id: stored.id, alias: stored.alias, origin: KeyOrigin::File, broker: stored.broker, credentials: stored.credentials, paths, account: stored.account, disabled: stored.disabled });
     }
-    let market = list.market.filter(|id| keys.iter().any(|key| key.id == *id)).or_else(|| keys.first().map(|key| key.id.clone()));
-    StartupKeys { keys, market, file_problem }
+    StartupKeys { keys, file_problem }
 }
 
 #[cfg(test)]
@@ -402,7 +416,7 @@ mod tests {
     }
 
     fn stored(number: u32, alias: &str, key: &str) -> StoredKey {
-        StoredKey { id: KeyId::numbered(number), alias: alias.into(), broker: Broker::Kiwoom, credentials: credentials(key, &format!("FAKE-SECRET-{key}")), account: KisAccountSettings::default() }
+        StoredKey { id: KeyId::numbered(number), alias: alias.into(), broker: Broker::Kiwoom, credentials: credentials(key, &format!("FAKE-SECRET-{key}")), account: KisAccountSettings::default(), disabled: false }
     }
 
     fn mode(p: &Path) -> u32 {
@@ -420,12 +434,13 @@ mod tests {
     fn round_trip_with_private_permissions_and_no_leftovers() {
         let (_dir, _lock, file) = temp_key_file();
         assert!(file.load().unwrap().keys.is_empty());
-        let list = KeyList { keys: vec![stored(1, "주식", "FAKE-APPKEY-list-1"), stored(2, "선물", "FAKE-APPKEY-list-2")], market: Some(KeyId::numbered(2)) };
-        file.save(&KeyList { keys: vec![stored(1, "x", "FAKE-APPKEY-old")], market: None }).unwrap();
+        let list = KeyList { keys: vec![stored(1, "주식", "FAKE-APPKEY-list-1"), StoredKey { disabled: true, ..stored(2, "선물", "FAKE-APPKEY-list-2") }], disabled_env: vec![KeyId::env()] };
+        file.save(&KeyList { keys: vec![stored(1, "x", "FAKE-APPKEY-old")], disabled_env: Vec::new() }).unwrap();
         file.save(&list).unwrap();
         let loaded = file.load().unwrap();
         assert_eq!(loaded.keys.iter().map(|k| (k.id.as_str(), k.alias.as_str(), k.credentials.app_key.expose().as_str())).collect::<Vec<_>>(), [("k1", "주식", "FAKE-APPKEY-list-1"), ("k2", "선물", "FAKE-APPKEY-list-2")]);
-        assert_eq!(loaded.market, Some(KeyId::numbered(2)));
+        assert_eq!(loaded.keys.iter().map(|k| k.disabled).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(loaded.disabled_env, [KeyId::env()]);
         assert_eq!(mode(file.path()), 0o600);
         assert_eq!(mode(file.path().parent().unwrap()), 0o700);
         let leftovers: Vec<_> = std::fs::read_dir(file.path().parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
@@ -435,7 +450,7 @@ mod tests {
     #[test]
     fn a_file_or_directory_others_can_read_is_not_read() {
         let (_dir, _lock, file) = temp_key_file();
-        file.save(&KeyList { keys: vec![stored(1, "a", "FAKE-APPKEY-keyfile-3")], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![stored(1, "a", "FAKE-APPKEY-keyfile-3")], disabled_env: Vec::new() }).unwrap();
         std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
         let err = file.load().expect_err("644 파일은 읽지 않는다").to_string();
         assert!(err.contains("chmod 600") && !err.contains("FAKE-"), "{err}");
@@ -448,7 +463,7 @@ mod tests {
     #[test]
     fn a_broken_or_invalid_list_is_an_error_without_its_contents() {
         let (_dir, _lock, file) = temp_key_file();
-        file.save(&KeyList { keys: vec![stored(1, "a", "x")], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![stored(1, "a", "x")], disabled_env: Vec::new() }).unwrap();
         let rejected = |text: &str| {
             std::fs::write(file.path(), text).unwrap();
             file.load().expect_err(text).to_string()
@@ -471,7 +486,7 @@ mod tests {
         let list = file.load().unwrap();
         assert_eq!(list.keys.len(), 1);
         assert_eq!((list.keys[0].id.as_str(), list.keys[0].alias.as_str(), list.keys[0].credentials.app_key.expose().as_str()), ("k1", "키 1", "FAKE-APPKEY-legacy"));
-        assert_eq!(list.market, Some(KeyId::numbered(1)));
+        assert!(!list.keys[0].disabled);
         assert!(!file.legacy.path().exists(), "옮긴 뒤 옛 파일은 지운다");
         assert_eq!(mode(file.path()), 0o600);
         let again = file.load().unwrap();
@@ -491,12 +506,10 @@ mod tests {
     #[test]
     fn the_environment_key_leads_the_list_and_the_file_keys_follow() {
         let (dir, _lock, file) = temp_key_file();
-        file.save(&KeyList { keys: vec![stored(1, "파일", "FAKE-APPKEY-file")], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![stored(1, "파일", "FAKE-APPKEY-file")], disabled_env: Vec::new() }).unwrap();
         let startup = startup_keys(Some(credentials("FAKE-APPKEY-env", "FAKE-SECRET-env")), &file, KiwoomEnvironment::Real, &bases(&dir));
         assert_eq!(startup.keys.iter().map(|k| (k.id.as_str(), k.origin)).collect::<Vec<_>>(), [("env", KeyOrigin::Env), ("k1", KeyOrigin::File)]);
-        assert_eq!(startup.market, Some(KeyId::env()));
-        file.save(&KeyList { keys: vec![stored(1, "파일", "FAKE-APPKEY-file")], market: Some(KeyId::numbered(1)) }).unwrap();
-        assert_eq!(startup_keys(Some(credentials("FAKE-APPKEY-env", "s")), &file, KiwoomEnvironment::Real, &bases(&dir)).market, Some(KeyId::numbered(1)));
+        assert_eq!(market_lane_key(&startup.keys).map(|key| key.id.as_str()), Some("env"));
         let duplicate = startup_keys(Some(credentials("FAKE-APPKEY-file", "s")), &file, KiwoomEnvironment::Real, &bases(&dir));
         assert_eq!(duplicate.keys.len(), 1, "같은 앱키는 한 번만 쓴다");
     }
@@ -504,13 +517,13 @@ mod tests {
     #[test]
     fn a_bad_file_leaves_only_the_environment_key_and_reports_the_problem() {
         let (dir, _lock, file) = temp_key_file();
-        file.save(&KeyList { keys: vec![stored(1, "파일", "FAKE-APPKEY-file")], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![stored(1, "파일", "FAKE-APPKEY-file")], disabled_env: Vec::new() }).unwrap();
         std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
         let startup = startup_keys(Some(credentials("FAKE-APPKEY-env", "s")), &file, KiwoomEnvironment::Real, &bases(&dir));
         assert_eq!(startup.keys.len(), 1);
         assert!(startup.file_problem.is_some());
         let keyless = startup_keys(None, &file, KiwoomEnvironment::Real, &bases(&dir));
-        assert!(keyless.keys.is_empty() && keyless.market.is_none() && keyless.file_problem.is_some());
+        assert!(keyless.keys.is_empty() && market_lane_key(&keyless.keys).is_none() && keyless.file_problem.is_some());
         let mock = startup_keys(None, &file, KiwoomEnvironment::Mock, &bases(&dir));
         assert!(mock.keys.is_empty() && mock.file_problem.is_none(), "모의 서버는 키 파일을 읽지 않으므로 문제도 모른다");
         std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -574,7 +587,7 @@ mod tests {
         assert_eq!(old.keys[0].account, KisAccountSettings::default(), "계좌번호 칸이 없는 옛 한투 항목은 그대로 읽힌다");
 
         let account = KisAccountSettings::read(Some("50012356-01"), Some("fakehts01")).unwrap();
-        file.save(&KeyList { keys: vec![StoredKey { account: account.clone(), ..kis_stored(1, "FAKE-KIS-APPKEY-acct-1") }], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![StoredKey { account: account.clone(), ..kis_stored(1, "FAKE-KIS-APPKEY-acct-1") }], disabled_env: Vec::new() }).unwrap();
         let text = std::fs::read_to_string(file.path()).unwrap();
         assert!(text.contains(r#""accountNo":"50012356-01""#) && text.contains(r#""htsId":"fakehts01""#), "{text}");
         assert_eq!(mode(file.path()), 0o600);
@@ -607,40 +620,75 @@ mod tests {
     fn the_kis_environment_key_follows_the_kiwoom_one_and_kis_file_keys_get_distinct_token_files() {
         let (dir, _lock, file) = temp_key_file();
         let bases = bases(&dir);
-        file.save(&KeyList { keys: vec![stored(1, "키움", "FAKE-APPKEY-start-1"), kis_stored(2, "FAKE-KIS-APPKEY-start-2"), kis_stored(3, "FAKE-KIS-APPKEY-start-3")], market: None }).unwrap();
+        file.save(&KeyList { keys: vec![stored(1, "키움", "FAKE-APPKEY-start-1"), kis_stored(2, "FAKE-KIS-APPKEY-start-2"), kis_stored(3, "FAKE-KIS-APPKEY-start-3")], disabled_env: Vec::new() }).unwrap();
         let kis_base = dir.path().join("state/vallythevally/kis-token.json");
         let kis = KisStartup { env: Some(KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-env".into()), app_secret: Secret::new("FAKE-KIS-SECRET-env".into()) }), env_account: KisAccountSettings::default(), token_base: kis_base.clone() };
         let startup = startup_keys_with_kis(Some(credentials("FAKE-APPKEY-env", "FAKE-SECRET-env")), kis, &file, KiwoomEnvironment::Real, &bases);
         assert_eq!(startup.keys.iter().map(|key| (key.id.as_str(), key.broker, key.origin)).collect::<Vec<_>>(), [("env", Broker::Kiwoom, KeyOrigin::Env), ("env-kis", Broker::Kis, KeyOrigin::Env), ("k1", Broker::Kiwoom, KeyOrigin::File), ("k2", Broker::Kis, KeyOrigin::File), ("k3", Broker::Kis, KeyOrigin::File)]);
-        assert_eq!(startup.market, Some(KeyId::env()), "환경 키가 둘 다 있고 고른 적이 없으면 키움 환경 키");
+        assert_eq!(market_lane_key(&startup.keys).map(|key| key.id.as_str()), Some("env"), "키움 키가 하나라도 쓸 수 있으면 한투 키는 시세 키가 아니다");
         let tokens: Vec<&PathBuf> = startup.keys.iter().filter(|key| key.broker == Broker::Kis).map(|key| &key.paths.token).collect();
         assert_eq!(tokens[0], &kis_base);
         assert!(tokens[1].file_name().unwrap().to_string_lossy().starts_with("kis-token.") && tokens[1] != tokens[2] && *tokens[1] != kis_base);
     }
 
     #[test]
-    fn a_kis_environment_key_alone_is_the_market_source_and_a_chosen_file_key_wins() {
+    fn a_kis_key_is_the_market_source_only_while_no_kiwoom_key_is_usable() {
         let (dir, _lock, file) = temp_key_file();
         let bases = bases(&dir);
         let kis = || KisStartup { env: Some(KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-env".into()), app_secret: Secret::new("FAKE-KIS-SECRET-env".into()) }), env_account: KisAccountSettings::default(), token_base: dir.path().join("kis-token.json") };
         let startup = startup_keys_with_kis(None, kis(), &file, KiwoomEnvironment::Real, &bases);
-        assert_eq!(startup.market, Some(KeyId::env_kis()));
-        file.save(&KeyList { keys: vec![stored(1, "키움", "FAKE-APPKEY-start-1")], market: Some(KeyId::numbered(1)) }).unwrap();
-        assert_eq!(startup_keys_with_kis(None, kis(), &file, KiwoomEnvironment::Real, &bases).market, Some(KeyId::numbered(1)));
-        file.save(&KeyList { keys: vec![kis_stored(1, "FAKE-KIS-APPKEY-env")], market: None }).unwrap();
+        assert_eq!(market_lane_key(&startup.keys).map(|key| key.id.as_str()), Some("env-kis"));
+        file.save(&KeyList { keys: vec![stored(1, "키움", "FAKE-APPKEY-start-1")], disabled_env: Vec::new() }).unwrap();
+        assert_eq!(market_lane_key(&startup_keys_with_kis(None, kis(), &file, KiwoomEnvironment::Real, &bases).keys).map(|key| key.id.as_str()), Some("k1"));
+        file.save(&KeyList { keys: vec![StoredKey { disabled: true, ..stored(1, "키움", "FAKE-APPKEY-start-1") }], disabled_env: Vec::new() }).unwrap();
+        assert_eq!(market_lane_key(&startup_keys_with_kis(None, kis(), &file, KiwoomEnvironment::Real, &bases).keys).map(|key| key.id.as_str()), Some("env-kis"), "쓰지 않기로 한 키움 키는 고르지 않는다");
+        file.save(&KeyList { keys: vec![kis_stored(1, "FAKE-KIS-APPKEY-env")], disabled_env: Vec::new() }).unwrap();
         let deduped = startup_keys_with_kis(None, kis(), &file, KiwoomEnvironment::Real, &bases);
         assert_eq!(deduped.keys.len(), 1, "환경 한투 키와 같은 앱키의 파일 한투 키는 한 번만 쓴다");
     }
 
     #[test]
+    fn an_old_list_with_a_pinned_market_key_still_opens_and_the_pin_is_dropped_on_save() {
+        let (_dir, _lock, file) = temp_key_file();
+        write_list(&file, &format!(r#"{{"version":1,"marketKeyId":"k2","keys":[{},{}]}}"#, entry_json("k1", None, "FAKE-APPKEY-old-1"), entry_json("k2", None, "FAKE-APPKEY-old-2")));
+        let loaded = file.load().unwrap();
+        assert_eq!(loaded.keys.len(), 2);
+        assert!(loaded.keys.iter().all(|key| !key.disabled));
+        file.save(&loaded).unwrap();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        assert!(!text.contains("marketKeyId") && !text.contains("disabled"), "{text}");
+    }
+
+    #[test]
+    fn disabled_keys_are_skipped_when_the_lane_key_is_chosen_and_the_first_usable_kiwoom_key_wins() {
+        let (dir, _lock, file) = temp_key_file();
+        let bases = bases(&dir);
+        file.save(&KeyList { keys: vec![StoredKey { disabled: true, ..stored(1, "꺼짐", "FAKE-APPKEY-off-1") }, kis_stored(2, "FAKE-KIS-APPKEY-on-2"), stored(3, "켜짐", "FAKE-APPKEY-on-3")], disabled_env: Vec::new() }).unwrap();
+        let startup = startup_keys(None, &file, KiwoomEnvironment::Real, &bases);
+        assert_eq!(startup.keys.iter().map(|key| key.disabled).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(market_lane_key(&startup.keys).map(|key| key.id.as_str()), Some("k3"), "키움 키가 쓸 수 있으면 앞선 한투 키가 있어도 키움 키다");
+        assert_eq!(kiwoom_lane_key(&startup.keys).map(|key| key.id.as_str()), Some("k3"));
+    }
+
+    #[test]
+    fn a_disabled_environment_key_is_remembered_in_the_list_and_applied_at_startup() {
+        let (dir, _lock, file) = temp_key_file();
+        file.save(&KeyList { keys: Vec::new(), disabled_env: vec![KeyId::env()] }).unwrap();
+        assert!(file.path().exists());
+        let startup = startup_keys(Some(credentials("FAKE-APPKEY-env", "FAKE-SECRET-env")), &file, KiwoomEnvironment::Real, &bases(&dir));
+        assert!(startup.keys[0].disabled);
+        assert!(market_lane_key(&startup.keys).is_none());
+    }
+
+    #[test]
     fn a_huge_key_number_does_not_overflow_the_next_id() {
-        let list = KeyList { keys: vec![stored(u32::MAX, "a", "a")], market: None };
+        let list = KeyList { keys: vec![stored(u32::MAX, "a", "a")], disabled_env: Vec::new() };
         assert_eq!(list.next_id(), KeyId::numbered(1));
     }
 
     #[test]
     fn ids_grow_and_aliases_are_checked() {
-        let list = KeyList { keys: vec![stored(1, "a", "a"), stored(3, "b", "b")], market: None };
+        let list = KeyList { keys: vec![stored(1, "a", "a"), stored(3, "b", "b")], disabled_env: Vec::new() };
         assert_eq!(list.next_id(), KeyId::numbered(4));
         assert_eq!(checked_alias("  별칭  ").unwrap(), "별칭");
         assert!(checked_alias("   ").is_err() && checked_alias(&"가".repeat(21)).is_err());

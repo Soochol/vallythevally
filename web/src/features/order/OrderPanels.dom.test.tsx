@@ -207,8 +207,8 @@ test("호가주문창 하나를 닫아도 다른 호가주문창의 낙관적 �
   let setShowSecond: ((open: boolean) => void) | null = null;
   let setAccount: ((account: CurrentAccount) => void) | null = null;
 
-  const accountA: CurrentAccount = { keyId: "k1", broker: "kiwoom", state: "on", ref: ACCOUNT, tail: "12", message: "" };
-  const accountB: CurrentAccount = { keyId: "k2", broker: "kiwoom", state: "on", ref: "ref-k2", tail: "34", message: "" };
+  const accountA: CurrentAccount = { keyId: "k1", broker: "kiwoom", brokerTag: null, state: "on", ref: ACCOUNT, tail: "12", message: "" };
+  const accountB: CurrentAccount = { keyId: "k2", broker: "kiwoom", brokerTag: null, state: "on", ref: "ref-k2", tail: "34", message: "" };
 
   function SecondWindow({ account }: { account: CurrentAccount }) {
     useOrderWrites(account, "000660", "krx", "order-second");

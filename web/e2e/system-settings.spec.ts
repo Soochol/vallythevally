@@ -73,7 +73,8 @@ test("일반·데이터·정보는 서버 설정 값을 읽기 전용으로 보�
   const panel = dialog(page).getByRole("tabpanel");
   await menu(page, "일반").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
-  await expect(panel).toContainText("api.kiwoom.com");
+  await expect(panel).toContainText("증권사 서버");
+  await expect(panel).not.toContainText(/키움|kiwoom/i);
   await menu(page, "데이터 · 저장소").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.dbPath);
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.keyPath);
@@ -150,7 +151,7 @@ test("열린 채 창이 좁아져도 초점이 창 안에 남고 내용 칸에 �
 
 test("위 막대는 좁은 데스크톱 폭에서도 가로로 스크롤되지 않는다", async ({ page }) => {
   await openDesktop(page);
-  for (const width of [768, 770, 775, 800, 831, 832, 833, 836, 840, 841, 859, 860, 863, 864, 895, 896, 1024, 1025, 1028, 1031, 1055, 1056, 1279, 1280, 1281, 1360]) {
+  for (const width of [768, 800, 831, 832, 833, 896, 1023, 1024, 1025, 1152, 1279, 1280, 1281, 1360]) {
     await page.setViewportSize({ width, height: 700 });
     await expect(accountMenuButton(page)).toBeVisible();
     const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });

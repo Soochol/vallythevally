@@ -1,12 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
+import { densityStep, type Density } from "../src/persist/density";
 import { chartPoint, mirror } from "./drawing-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
-import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -68,14 +67,6 @@ async function openDesktop(page: Page) {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
-}
-
-async function openPhoneWithMicro(page: Page, path: string) {
-  await page.addInitScript((key) => {
-    localStorage.setItem(key, "micro");
-  }, DENSITY_STORAGE_KEY);
-  await page.goto(path);
-  await expect(page.locator("html")).toHaveAttribute("data-density", "micro");
 }
 
 async function applyDensityAttr(page: Page, density: Density) {
@@ -227,10 +218,10 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
     const pop = await boxMetrics(menu);
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
-  expect(byDensity.micro).toEqual({ height: 28, fontSize: 11, pad: 5 });
-  expect(byDensity.ultra).toEqual({ height: 32, fontSize: 12, pad: 6 });
+  expect(byDensity.micro).toEqual({ height: 36, fontSize: 11, pad: 5 });
+  expect(byDensity.ultra).toEqual({ height: 36, fontSize: 12, pad: 6 });
   expect(byDensity.compact).toEqual({ height: 36, fontSize: 13, pad: 8 });
-  expect(byDensity.normal).toEqual({ height: 40, fontSize: 14, pad: 12 });
+  expect(byDensity.normal).toEqual({ height: 36, fontSize: 14, pad: 12 });
   for (const capped of CAPPED_TIERS) {
     expect(byDensity[capped], capped).toEqual(byDensity.normal);
   }
@@ -251,10 +242,10 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
     const m = await boxMetrics(navTab);
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
-  expect(tabByDensity.micro).toEqual({ height: 28, fontSize: 12 });
-  expect(tabByDensity.ultra).toEqual({ height: 32, fontSize: 13 });
+  expect(tabByDensity.micro).toEqual({ height: 36, fontSize: 12 });
+  expect(tabByDensity.ultra).toEqual({ height: 36, fontSize: 13 });
   expect(tabByDensity.compact).toEqual({ height: 36, fontSize: 14 });
-  expect(tabByDensity.normal).toEqual({ height: 40, fontSize: 14 });
+  expect(tabByDensity.normal).toEqual({ height: 36, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(tabByDensity[capped], capped).toEqual(tabByDensity.normal);
   }
@@ -299,7 +290,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
   }
   expect(menuByDensity.micro).toEqual({ height: 24, fontSize: 11 });
   expect(menuByDensity.ultra).toEqual({ height: 28, fontSize: 12 });
-  expect(menuByDensity.compact).toEqual({ height: 32, fontSize: 13 });
+  expect(menuByDensity.compact).toEqual({ height: 28, fontSize: 13 });
   expect(menuByDensity.normal).toEqual({ height: 38, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(menuByDensity[capped], capped).toEqual(menuByDensity.normal);
@@ -337,7 +328,7 @@ test("호가 설정 팝오버의 세그먼트·폭·글자가 4묶음 밀도와 
   }
 });
 
-test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
+test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -352,9 +343,9 @@ test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도�
     await applyDensityAttr(page, density);
     detailByDensity[density] = (await boxMetrics(detailHead)).height;
   }
-  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([28, 32, 36, 40]);
+  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([36, 36, 36, 36]);
   for (const capped of CAPPED_TIERS) {
-    expect(detailByDensity[capped], capped).toBe(40);
+    expect(detailByDensity[capped], capped).toBe(36);
   }
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
@@ -370,16 +361,13 @@ test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도�
     expect(csByDensity[capped], capped).toBe(38);
   }
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
   const segItem = rightPanel(page).locator(".ui-seg .ui-seg-item").first();
   await applyDensityAttr(page, "micro");
-  const bentoMicro = await boxMetrics(segItem);
+  const segMicro = await boxMetrics(segItem);
   await applyDensityAttr(page, "normal");
-  const bentoNormal = await boxMetrics(segItem);
-  expect(bentoNormal.fontSize).toBeGreaterThan(bentoMicro.fontSize);
-  expect(bentoNormal.paddingLeft).toBeGreaterThan(bentoMicro.paddingLeft);
+  const segNormal = await boxMetrics(segItem);
+  expect(segNormal.fontSize).toBeGreaterThan(segMicro.fontSize);
+  expect(segNormal.paddingLeft).toBeGreaterThan(segMicro.paddingLeft);
 });
 
 test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ scenario, page }) => {
@@ -486,7 +474,7 @@ test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(
   await checkMicroFloors(details);
 });
 
-test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", async ({ scenario, page }) => {
+test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -499,7 +487,7 @@ test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", 
     await applyDensityAttr(page, density);
     tplHeights[density] = (await boxMetrics(tplPop.locator(".draw-tpl-actions .draw-tpl-apply").first())).height;
   }
-  expect(tplHeights).toEqual({ micro: 26, compact: 30, normal: 34 });
+  expect(tplHeights).toEqual({ micro: 28, compact: 28, normal: 28 });
 });
 
 for (const density of ["normal", "max"] as const) {
@@ -569,7 +557,7 @@ test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤�
   await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
 });
 
-test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
+test("boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -577,27 +565,11 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   const boxedSeg = rightPanel(page).locator('.ui-seg[data-variant="boxed"]').first();
   await expect(boxedSeg).toBeVisible();
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
-  const bentoSeg = await boxedSeg.evaluate((seg) => {
-    const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
-    return {
-      segRadius: getComputedStyle(seg).borderTopLeftRadius,
-      itemRadius: getComputedStyle(activeItem).borderTopLeftRadius,
-      itemBorderBottom: getComputedStyle(activeItem).borderBottomWidth,
-    };
-  });
-  expect(bentoSeg).toEqual({ segRadius: "999px", itemRadius: "999px", itemBorderBottom: "0px" });
-
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "editorial";
-  });
-  const editorialSeg = await boxedSeg.evaluate((seg) => {
+  const segShape = await boxedSeg.evaluate((seg) => {
     const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
     return { itemRadius: getComputedStyle(activeItem).borderTopLeftRadius };
   });
-  expect(editorialSeg.itemRadius).toBe("2px");
+  expect(segShape.itemRadius).toBe("4px");
 
   const details = await openFibDetails(page);
   const drawTabs = details.locator(".draw-tabs");
@@ -621,46 +593,14 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
       };
     });
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
   await applyDensityAttr(page, "compact");
-  expect(await readDrawTabs()).toEqual({
-    tabsBorderBottom: "0px",
-    tabsPadTop: 8,
-    tabsPadBottom: 8,
-    tabHeight: 30,
-    tabRadius: "999px",
-    tabPadTop: 0,
-    tabPadBottom: 0,
-    tabPadLeft: 12,
-    tabPadRight: 12,
-  });
-
-  await applyDensityAttr(page, "normal");
-  expect(await readDrawTabs()).toEqual({
-    tabsBorderBottom: "0px",
-    tabsPadTop: 12,
-    tabsPadBottom: 12,
-    tabHeight: 34,
-    tabRadius: "999px",
-    tabPadTop: 0,
-    tabPadBottom: 0,
-    tabPadLeft: 16,
-    tabPadRight: 16,
-  });
-
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "editorial";
-  });
-  await applyDensityAttr(page, "compact");
-  const editorialCompact = await readDrawTabs();
-  expect(editorialCompact).toEqual({
+  const tabsCompact = await readDrawTabs();
+  expect(tabsCompact).toEqual({
     tabsBorderBottom: "1px",
     tabsPadTop: 0,
     tabsPadBottom: 0,
     tabHeight: 36,
-    tabRadius: "2px",
+    tabRadius: "4px",
     tabPadTop: 0,
     tabPadBottom: 4,
     tabPadLeft: 6,
@@ -668,47 +608,113 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   });
 
   await applyDensityAttr(page, "normal");
-  const editorialNormal = await readDrawTabs();
-  expect(editorialNormal).toEqual({
+  const tabsNormal = await readDrawTabs();
+  expect(tabsNormal).toEqual({
     tabsBorderBottom: "1px",
     tabsPadTop: 0,
     tabsPadBottom: 0,
-    tabHeight: 40,
-    tabRadius: "2px",
+    tabHeight: 36,
+    tabRadius: "4px",
     tabPadTop: 0,
     tabPadBottom: 6,
     tabPadLeft: 6,
     tabPadRight: 6,
   });
+});
 
-  const baseEditorialTabs = await details.evaluate((host) => {
-    const probe = document.createElement("div");
-    probe.className = "ui-tabs";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("aria-selected", "true");
-    btn.textContent = "표본";
-    probe.appendChild(btn);
-    host.appendChild(probe);
-    const tabsStyle = getComputedStyle(probe);
-    const btnStyle = getComputedStyle(btn);
-    const result = {
-      tabsPadTop: parseFloat(tabsStyle.paddingTop),
-      tabsPadBottom: parseFloat(tabsStyle.paddingBottom),
-      btnPadLeft: parseFloat(btnStyle.paddingLeft),
-      btnPadRight: parseFloat(btnStyle.paddingRight),
-      btnHeight: Math.round(btn.getBoundingClientRect().height),
-    };
-    probe.remove();
-    return result;
+test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 수량 바가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+  seedWorkspace(scenario);
+  await openOrderWindow(page, scenario);
+  await page.evaluate(() => {
+    document.documentElement.dataset.density = "normal";
   });
-  expect(baseEditorialTabs).toEqual({
-    tabsPadTop: 0,
-    tabsPadBottom: 0,
-    btnPadLeft: 6,
-    btnPadRight: 6,
-    btnHeight: 40,
+
+  const orderHost = orderWin(page).locator("xpath=ancestor::*[@data-window-kind='order']").first();
+  await expect(orderHost).toBeVisible();
+  await orderHost.evaluate((el) => {
+    (el as HTMLElement).style.width = "362px";
   });
+  const qtyOverflow = await orderWin(page).locator(".od-qty").evaluate((bar) => ({
+    scrollWidth: bar.scrollWidth,
+    clientWidth: bar.clientWidth,
+  }));
+  expect(qtyOverflow.scrollWidth).toBeLessThanOrEqual(qtyOverflow.clientWidth);
+
+  await page.goto("/market");
+  const mkTabs = page.locator(".mk-tabs");
+  await expect(mkTabs).toBeVisible();
+  const mkPad = await mkTabs.evaluate((el) => ({
+    padLeft: parseFloat(getComputedStyle(el).paddingLeft),
+    padTop: parseFloat(getComputedStyle(el).paddingTop),
+  }));
+  expect(mkPad).toEqual({ padLeft: 0, padTop: 0 });
+});
+
+test("데스크톱 micro에서 좁은 체결창 톱니·조건식 토큰이 24px 하한을 지키고 시스템 설정 IP 칩이 버튼 높이와 맞는다", async ({ scenario, page }) => {
+  seedWorkspace(scenario);
+  screenerScenario(scenario, { status: readyStatus(), result: highResult() });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "micro-token", name: "기본 식", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  scenario.reply((url) => url.pathname === "/api/system/kiwoom/ip-check", { body: { ip: "203.0.113.9", checkedAt: Math.floor(scenario.now / 1000) } });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const baseChart = layout.windows.find((w) => w.kind === "chart")!;
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [
+      baseChart,
+      { id: "trades-0", link: null, kind: "trades" },
+      { id: "screener-0", link: null, kind: "screener" },
+    ],
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.5,
+          first: { kind: "group", id: "g1", tabs: [baseChart.id], active: baseChart.id },
+          second: {
+            kind: "split",
+            dir: "row",
+            ratio: 0.45,
+            first: { kind: "group", id: "g2", tabs: ["trades-0"], active: "trades-0" },
+            second: { kind: "group", id: "g3", tabs: ["screener-0"], active: "screener-0" },
+          },
+        },
+        floats: [],
+      },
+      canvas: null,
+    },
+    revision: layout.revision + 1,
+  });
+
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await applyDensityAttr(page, "micro");
+
+  const tradesGear = page.getByTestId("trades-window").locator(".tr-gear");
+  await expect(tradesGear).toBeVisible();
+  const gearBox = await tradesGear.boundingBox();
+  expect(Math.round(gearBox!.width)).toBeGreaterThanOrEqual(24);
+  expect(Math.round(gearBox!.height)).toBeGreaterThanOrEqual(24);
+
+  const screener = page.locator("aside[aria-label='스크리너']");
+  await screener.getByRole("button", { name: "편집", exact: true }).click();
+  const token = screener.locator(".sentence-token").first();
+  await expect(token).toBeVisible();
+  const tokenBox = await token.boundingBox();
+  expect(Math.round(tokenBox!.width)).toBeGreaterThanOrEqual(24);
+  expect(Math.round(tokenBox!.height)).toBeGreaterThanOrEqual(24);
+
+  await openSystemSettings(page);
+  await settingsDialog(page).getByRole("button", { name: /공인 IP 확인/ }).click();
+  await settingsDialog(page).getByRole("button", { name: "내 공인 IP 확인", exact: true }).click();
+  const ipChip = settingsDialog(page).getByText("203.0.113.9", { exact: true });
+  await expect(ipChip).toBeVisible();
+  const copyBtn = settingsDialog(page).getByRole("button", { name: "복사", exact: true });
+  expect(Math.round((await ipChip.boundingBox())!.height)).toBe(Math.round((await copyBtn.boundingBox())!.height));
 });
 
 test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
@@ -763,126 +769,4 @@ test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 �
   });
   expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
   expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
-});
-
-test.describe("390×844 폰 셸", () => {
-  test.use(PHONE);
-
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 계좌(8050 확인 체크박스 포함)·일반 탭 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    scenario.live.kiwoomLink = {
-      ...scenario.live.kiwoomLink,
-      state: "failed",
-      problem: "authBlocked8050",
-      message: "지정단말기 인증 거절(8050)",
-      retryAt: null,
-      needsAcknowledgement: true,
-      registeredIp: { ip: "203.0.113.7", at: 1 },
-    };
-    await openPhoneWithMicro(page, "/?tab=me");
-    await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
-
-    await openPhoneMoreItem(page, "증권사 · 계좌");
-    await expect(settingsDialog(page)).toBeVisible();
-    const confirmCheckbox = settingsDialog(page).getByRole("checkbox", { name: /공인 IP를 등록했습니다/ });
-    await expect(confirmCheckbox).toBeVisible();
-    const confirmOverflow = await settingsDialog(page).locator(".sys-confirm-row").first().evaluate((row) => {
-      const card = row.closest("section")!;
-      return Math.round(row.getBoundingClientRect().left - card.getBoundingClientRect().left);
-    });
-    expect(confirmOverflow).toBeGreaterThanOrEqual(0);
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-
-    await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
-    await settingsDialog(page).getByRole("tab", { name: /^일반/ }).click();
-    const resetBtn = settingsDialog(page).getByRole("button", { name: "기본값", exact: true });
-    await expect(resetBtn).toBeEnabled();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-  });
-
-  test("micro 밀도가 저장되어 있어도 폰 지표 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?screen=stock&code=005930");
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-    await cell(page).getByRole("button", { name: /^지표 / }).click();
-    await cell(page).getByRole("button", { name: "이동평균 단순 5 설정 열기", exact: true }).click();
-    const indDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
-    await expect(indDialog).toBeVisible();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-  });
-
-  test("micro 밀도가 저장되어 있어도 폰 관심종목·스크리너 열 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    screenerScenario(scenario, { status: readyStatus(), result: highResult() });
-    scenario.documents.saveScreens({
-      revision: 1,
-      screens: [{ id: "phone-col", name: "기본 식", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
-    });
-    await openPhoneWithMicro(page, "/?tab=watch");
-
-    await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-
-    await openPhoneMoreItem(page, "스크리너");
-    const screener = page.locator("aside[aria-label='스크리너']");
-    await expect(screener).toBeVisible();
-    await screener.getByRole("button", { name: /실행/ }).click();
-    const screenerColBtn = screener.getByRole("button", { name: "스크리너 열 설정", exact: true });
-    await expect(screenerColBtn).toBeVisible();
-    await screenerColBtn.click();
-    const screenerPop = page.getByRole("dialog", { name: "스크리너 열 설정", exact: true });
-    await expect(screenerPop).toBeVisible();
-    await screenerPop.getByRole("checkbox").first().click();
-    await expect(screenerPop.getByRole("button", { name: "기본으로", exact: true })).toBeVisible();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-  });
-
-  test("bento와 editorial 모두에서 390×844 폰 /market 탭 버튼이 44px 터치 하한을 지킨다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/market");
-    const mkTabs = page.locator(".mk-tabs button");
-    await expect(mkTabs.first()).toBeVisible();
-
-    for (const style of ["bento", "editorial"] as const) {
-      await page.evaluate((value) => {
-        document.documentElement.dataset.style = value;
-      }, style);
-      const heights = await mkTabs.evaluateAll((buttons) =>
-        buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
-      );
-      expect(heights.length, style).toBeGreaterThanOrEqual(4);
-      for (const height of heights) {
-        expect(height, style).toBeGreaterThanOrEqual(44);
-      }
-    }
-  });
-});
-
-test.describe("844×390 가로 폰 셸", () => {
-  test.use(PHONE_LANDSCAPE);
-
-  test("가로 폰 단축키 탭에서 .sys-sticky-head가 가로로 넘치지 않는다", async ({ scenario, page }) => {
-    seedWorkspace(scenario);
-    await openPhoneWithMicro(page, "/?tab=me");
-    await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
-
-    await openPhoneMoreItem(page, "증권사 · 계좌");
-    await expect(settingsDialog(page)).toBeVisible();
-    await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
-    await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-    await expect(settingsDialog(page).locator(".sys-sticky-head")).toBeVisible();
-
-    const scrollCheck = await settingsDialog(page).locator(".sys-body").evaluate((el) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }));
-    expect(scrollCheck.scrollWidth).toBeLessThanOrEqual(scrollCheck.clientWidth);
-    await expectNoHorizontalScroll(page);
-  });
 });

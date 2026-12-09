@@ -5,8 +5,6 @@ import { cell, expect, test, pollSaved } from "./harness";
 import { expandDock } from "./drawing-probe";
 
 test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지막 분봉 복원을 지원한다", async ({ scenario, page }) => {
-  await page.goto("/?symbol=005930");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

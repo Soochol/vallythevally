@@ -238,7 +238,7 @@ test("수동 필요 상태(대량 감지 및 한투 단독)에서는 경고와 �
   expect(buttons.length).toBeGreaterThanOrEqual(2);
   for (const btn of buttons) {
     expect(btn.hasAttribute("disabled")).toBe(true);
-    expect(btn.getAttribute("title")).toBe("키움 키가 있어야 갱신합니다");
+    expect(btn.getAttribute("title")).toBe("다른 증권사 키가 있어야 갱신합니다");
   }
   client.clear();
 });

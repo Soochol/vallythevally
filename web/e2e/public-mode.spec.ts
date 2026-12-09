@@ -48,7 +48,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
-  await expect(page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "모으기", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "모으기", exact: true })).toHaveCount(0);
   listenerOnlyForbidden(scenario);
 });
 
@@ -152,33 +152,7 @@ test("관심종목 현재가는 /api/ws 없이 /api/quotes를 되풀이해 읽�
   listenerOnlyForbidden(scenario);
 });
 
-test("모으기 규칙은 기기 키로 서명해 accumulate_rules 문서에 두고, 임대 상태와 새 실행 기록을 보여 준다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(SESSION);
-  let runs: unknown[] = [];
-  scenario.on((url) => url.pathname === "/v1/accumulate/lease", () => ({ body: { expiresAtMs: Date.parse("2026-12-09T00:00:00+09:00"), deviceKey: "AAAA", grantedAtMs: Date.parse("2026-11-09T09:00:00+09:00") } }));
-  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ body: runs }));
-  await page.goto("/accumulate");
-  const main = page.getByTestId("public-accumulate");
-  await expect(main.getByTestId("public-accumulate-lease")).toContainText("까지 켜짐");
-  const form = main.getByRole("form", { name: "모으기 규칙 추가" });
-  await form.getByLabel("종목 코드").fill("005930");
-  await form.getByLabel("계좌 번호").fill("1234567890");
-  await form.getByLabel("상한가").fill("80000");
-  await form.getByRole("button", { name: "서명해서 추가" }).click();
-  await expect(main.getByRole("region", { name: "모으기 규칙" }).locator("li[data-rule-id]")).toHaveCount(1);
-  const puts = () => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/accumulate_rules/"));
-  await pollSaved(() => puts().length).toBe(1);
-  const body = puts()[0]!.postDataJSON() as { body: { rule: { symbol: string; priceCapWon: number; basis: { kind: string; won: number } }; deviceKey: string; signature: string } };
-  expect(body.body.rule).toMatchObject({ symbol: "005930", priceCapWon: 80000, basis: { kind: "amount", won: 100000 } });
-  expect(body.body.signature.length).toBeGreaterThan(80);
-
-  runs = [{ ruleId: "rule-abcdefgh", runDate: "20261109", atMs: Date.parse("2026-11-09T09:30:00+09:00"), reply: { type: "accepted", orderNo: "0000777", duplicate: false } }];
-  await page.reload();
-  await expect(main.getByRole("region", { name: "모으기 실행 기록" })).toContainText("주문 접수 0000777");
-  listenerOnlyForbidden(scenario);
-});
-
-test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결·주문까지 이어진다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   const gateway = await SyntheticGateway.install(context, appOrigin);
@@ -208,25 +182,21 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await expect(dlg).toContainText("203.0.113.24");
   await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
 
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await expect(dlg).toContainText(`${VAULT_ORIGIN} (금고 iframe)`);
+  await expect(dlg).toContainText("키 전용 보안 칸");
+  await expect(dlg).not.toContainText("금고 iframe");
+  await expect(dlg.getByText(VAULT_ORIGIN)).toBeHidden();
   const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
   await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
   await frame.getByRole("button", { name: "키 저장" }).click();
-  await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
-  await dlg.getByRole("button", { name: "다음" }).click();
-
-  await expect(dlg.getByRole("button", { name: /이 브라우저에만 보관/ })).toHaveAttribute("aria-pressed", "true");
-  await dlg.getByRole("button", { name: /기기 간 암호화 동기화/ }).click();
-  await expect(dlg).toContainText("비밀번호를 잊으면 서버에서도 복구할 수 없으며");
-  await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
-  await dlg.getByRole("button", { name: /이 브라우저에만 보관/ }).click();
   await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
   await dlg.getByRole("button", { name: "다음" }).click();
 
@@ -238,7 +208,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결 테스트까지 마칠 수 있다", async ({ page, context, scenario }) => {
+test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결·주문까지 마칠 수 있다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   marketWindowsLayout(scenario);
@@ -261,8 +231,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/journal");
-  const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
-  await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+  const journalNotice = page.getByTestId("journal-page").getByTestId("journal-no-keys");
+  await expect(journalNotice).toContainText("증권사 키를 등록하면 매매 복기를 볼 수 있습니다");
   await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
   await page.goto("/");
@@ -275,6 +245,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 
@@ -282,7 +254,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
   await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");
   await frame.getByRole("button", { name: "키 저장" }).click();
-  await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
 
   await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
@@ -295,7 +266,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
 test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매매 복기는 준비 중 안내를 보이며 no_keys에서만 키 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
   const gateway = await FakeGateway.start();
-  gateway.orderSwitch = false;
   try {
     scenario.publicMode.enable(SESSION);
     await showGatewayMeta(context, gateway.url);
@@ -314,7 +284,7 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
     await expect(orderWindow).toBeVisible();
     await expect(page.getByTestId("key-gate")).toHaveCount(0);
     await expect.poll(() => gateway.calls("accounts").length).toBeGreaterThan(0);
-    await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
+    await expect(orderWindow.getByTestId("order-gate")).toHaveCount(0);
     listenerOnlyForbidden(scenario);
 
     await page.evaluate(() => {
@@ -345,8 +315,8 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
     expect(probe).toEqual({ sameNode: true, sawKeyGate: false, unmounted: false });
 
     await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "매매 복기", exact: true }).click();
-    const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
-    await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+    await expect(page.getByTestId("journal-page")).toBeVisible();
+    await expect(page.getByTestId("journal-page").getByTestId("journal-no-keys")).toHaveCount(0);
     await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
     await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();
@@ -361,14 +331,14 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
   }
 });
 
-test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
+test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 열고 시스템 설정 일반 탭에서 색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
   scenario.documents.deleteLayout(DEFAULT_LAYOUT_ID);
   scenario.publicMode.enable(SESSION);
   serveRankings(scenario, { rows: () => rankingRows(10), pageSize: 10 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
-  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(5);
+  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(6);
   for (const winId of ["cell-0", "watchlist", "screener"]) {
     await expect(windowHeaderById(page, winId).locator(".link-dot")).toHaveAccessibleName("연동 색: A");
   }
@@ -378,30 +348,27 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("tab", { name: /^일반/ })).toHaveAttribute("aria-selected", "true");
 
-  const themeSection = dlg.getByRole("region", { name: "화면 스타일과 색상" });
-  await themeSection.getByRole("radio", { name: "소프트 카드" }).click();
+  const themeSection = dlg.getByRole("region", { name: "화면 색상" });
   await themeSection.getByRole("radio", { name: "화이트" }).click();
   const densitySection = dlg.getByRole("region", { name: "목록 밀도" });
   await densitySection.getByRole("slider", { name: "목록 밀도" }).fill("1");
 
   await expect.poll(() =>
     page.evaluate(() => ({
-      style: document.documentElement.dataset.style,
       theme: document.documentElement.dataset.theme,
       density: document.documentElement.dataset.density,
     })),
-  ).toEqual({ style: "bento", theme: "light", density: "micro" });
+  ).toEqual({ theme: "light", density: "micro" });
 
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() =>
     page.evaluate(() => ({
-      style: document.documentElement.dataset.style,
       theme: document.documentElement.dataset.theme,
       density: document.documentElement.dataset.density,
     })),
-  ).toEqual({ style: "bento", theme: "light", density: "micro" });
+  ).toEqual({ theme: "light", density: "micro" });
   listenerOnlyForbidden(scenario);
 });
 

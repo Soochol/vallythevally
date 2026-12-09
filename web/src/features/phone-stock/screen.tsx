@@ -256,9 +256,9 @@ export default function PhoneStockScreen({
       {isLandscape ? (
         <div className="phone-stock-landscape-head" data-testid="phone-stock-landscape-head">
           <div className="phone-stock-landscape-symbol">
-            <b className="truncate text-m font-[700]">{displayName}</b>
+            <b className="truncate text-m font-[600]">{displayName}</b>
             {currentPrice !== null && (
-              <strong className={`num text-m font-[600] ${DIR_CLASS[priceDir]}`}>
+              <strong className="num text-m font-[600] text-text">
                 {formatPrice(currentPrice, isIndex)}
               </strong>
             )}

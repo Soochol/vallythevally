@@ -57,6 +57,20 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 
 가짜 transport는 대본에 없는 요청을 받으면 패닉하지 않고 `unscripted`에 기록한 뒤 전송 실패로 답한다. `Server`의 `wait_for_state`·`wait_until`·`connect`·`addr`와 `Hold::arrived`는 그 기록을 보면 바로 그 메시지로 실패하고, `Server::stop`도 기록이 있으면 실패한다. 서버를 띄운 시험마다 실제 시간 300초 상한이 걸린다(`spawn_with`의 `VALLY_TEST_TIME_LIMIT_SECS`로 바꾼다). 넘으면 기다리던 도우미, 보낸 요청, 연결 상태, 서버 로그 끝을 표준 오류에 내고 서버를 멈춰 시험을 실패시킨다. 멈춘 뒤 15초 안에 시험이 끝나지 않으면 프로세스를 끝낸다. 가짜 시계는 이 상한에 영향을 주지 않는다.
 
+## 번들 SQLite 빌드 설정
+
+[`.cargo/config.toml`](../.cargo/config.toml)의 `[env]`가 `LIBSQLITE3_FLAGS=-DHAVE_FDATASYNC=1`을 넣어 개발·시험·배포의 모든 Cargo 빌드에서 번들 SQLite가 `fdatasync`를 부른다([api 저장소](api-store.md)). 저장소 안에서 Cargo를 실행해야 이 설정을 읽는다. 셸에 같은 이름의 환경변수가 있으면 그 값이 이긴다. 값이 바뀌면 Cargo가 `libsqlite3-sys`를 다시 컴파일하고, 개발 실행 파일 캐시 키에도 `.cargo/`와 `LIBSQLITE3_*`가 들어 있어 옛 실행 파일을 복원하지 않는다.
+
+## 시험 feature 통합
+
+`server`를 빌드하는 병합 검사 시험 단계들이 같은 `server` 산출물을 쓰도록, 단계마다 달라지는 feature를 [`crates/test-features`](../crates/test-features/Cargo.toml)에 모으고 해당 크레이트의 `[dev-dependencies]`에만 넣는다. 배포 빌드의 feature 해석에는 들어가지 않는다. 의존성을 바꾼 뒤에는 아래 검사를 돌린다. 컴파일 없이 단계별 해석만 비교하고, 어긋난 패키지와 feature를 알려 준다. 병합 검사는 `clippy` 단계에서 함께 돈다. 같은 검사가 Cargo를 부르는 단계마다 `paths`가 의존하는 저장소 크레이트를 모두 담는지도 확인하고, 빠진 경로를 알려 준다. `include_str!`이나 시험이 읽는 파일처럼 의존 그래프에 없는 입력은 확인하지 않으므로 손으로 적는다.
+
+```sh
+python3 -I scripts/check-test-features.py
+```
+
+시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. 병합 검사의 `deploy-shape-check` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 이 단계도 함께 바꾼다.
+
 ## 스크리너 성능 시험
 
 `screener_run`의 전 종목 규모(4,000종목) 시간 예산 시험은 `#[ignore]`라서 `cargo test -p server`에 들지 않는다. 같은 판정 흐름의 결과 확인은 요약 쪽 크기(100종목)의 3.5배인 350종목으로 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.
@@ -95,7 +109,7 @@ DuckDB는 release 바이너리에 포함되므로 개발 캐시나 별도 `libdu
 
 설치는 유닛을 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 `systemctl --user enable --now vally-server.service`다. 로그는 `journalctl --user -u vally-server.service`로 본다.
 
-새 버전은 orch의 `deploy run --repo vallythevally`로 올린다. chute가 머지한 커밋을 받아 release 빌드, 화면 빌드, 백업, 재시작, `http://127.0.0.1:8080/api/system/market-source` 확인을 차례로 한다. 단계 스크립트는 저장소의 `deploy/`(`server-build`, `web-build`, `backup`, `restart`)에 있고, 어느 단계를 어떤 명령으로 부를지는 orch PC의 `~/.claude/orch/deploy.json`이 정한다. 환경 변수와 설정 예는 [서버 PC 실서버 운영](server-operations.md)의 "배포(orch deploy)"에 있다. 이 PC에서는 전환 전까지 `~/.local/bin/vally-deploy-*` 래퍼가 쓰인다. 개발 폴더에서 실계좌 `.env`로 서버를 따로 띄우거나 `vally-server` 프로세스를 이름으로 끄지 않는다. 상대 경로 기본값 때문에 개발 폴더의 `data/`에 빈 DB가 생기고, 서비스의 서버도 함께 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
+새 버전은 orch의 `deploy run --repo vallythevally`로 올린다. chute가 머지한 커밋을 받아 release 빌드, 화면 빌드, 백업, 재시작, `http://127.0.0.1:8080/api/system/market-source` 확인을 차례로 한다. 단계 스크립트는 저장소의 `deploy/`(`server-build`, `web-build`, `backup`, `restart`, 수집기용 `collector-build`·`collector-install`·`collector-restart`)에 있고, 어느 단계를 어떤 명령으로 부를지는 orch PC의 `~/.claude/orch/deploy.json`이 정한다. `deploy/collector-install`은 전제 조건이 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛰며, `vally-financials.service`·`vally-screener.service`는 이미 설치된 경우만 갱신하고, `vally-server.service`는 `deploy/server-install`이 맡아 건드리지 않는다), 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛을 `systemctl --user enable`한다(수집 시간 안에는 `.next`에 두었다가 마감 뒤 `collector-restart`가 승격·활성화한다). 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 함께 기동한다. 환경 변수와 설정 예는 [서버 PC 실서버 운영](server-operations.md)의 "배포(orch deploy)"에 있다. 이 PC에서는 전환 전까지 `~/.local/bin/vally-deploy-*` 래퍼가 쓰인다. 개발 폴더에서 실계좌 `.env`로 서버를 따로 띄우거나 `vally-server` 프로세스를 이름으로 끄지 않는다. 상대 경로 기본값 때문에 개발 폴더의 `data/`에 빈 DB가 생기고, 서비스의 서버도 함께 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
 
 실서버를 Tailscale 망의 서버 PC에서 돌리는 구성의 준비·이전·배포·되돌리기는 [서버 PC 실서버 운영](server-operations.md)에 있다.
 

@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { HighValueRequest } from "./HighValueConfirm";
+import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommands } from "./orderCommand";
 import { pendingWrites } from "./pendingWrites";
 import type { OrderWrites } from "./useOrderWrites";
 
 export interface BoundOrderCommands extends OrderCommands {
-  readonly confirm: HighValueRequest | null;
+  readonly confirm: OrderConfirmRequest | null;
   readonly clearConfirm: () => void;
 }
 
@@ -16,7 +16,7 @@ export function useOrderCommands(
   onClearBuyRatio: () => void,
   onDisableBookReplay: () => void,
 ): BoundOrderCommands {
-  const [confirm, setConfirm] = useState<HighValueRequest | null>(null);
+  const [confirm, setConfirm] = useState<OrderConfirmRequest | null>(null);
   const contextRef = useRef(context);
   contextRef.current = context;
   const writesRef = useRef(writes);
@@ -33,8 +33,9 @@ export function useOrderCommands(
       createOrderCommands(() => contextRef.current, {
         place: (request) => writesRef.current.place(request),
         modifyAll: (orders, price) => writesRef.current.modifyAll(orders, price),
+        amendAll: (batch) => writesRef.current.amendAll(batch),
         cancelOne: (orderNo) => writesRef.current.cancelOne(orderNo),
-        cancelAtPrice: (side, price) => writesRef.current.cancelAtPrice(side, price),
+        cancelPrices: (targets) => writesRef.current.cancelPrices(targets),
         say: (status) => writesRef.current.say(status),
         setConfirm: (request) => setConfirm(request),
         rememberEntry: (quantity, usedAt) => rememberRef.current(quantity, usedAt),

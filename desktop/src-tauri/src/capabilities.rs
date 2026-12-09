@@ -27,14 +27,39 @@ mod tests {
 
     #[test]
     fn no_capability_file_or_window_config_in_the_source_tree_names_the_measurement() {
-        for config in ["tauri.conf.json", "tauri.bundle.conf.json"] {
-            assert!(!fs::read_to_string(source(config)).unwrap().contains("bench"), "{config}");
-        }
+        assert!(!fs::read_to_string(source("tauri.conf.json")).unwrap().contains("bench"), "tauri.conf.json");
         if let Ok(folder) = fs::read_dir(source("capabilities")) {
             for file in folder.flatten() {
                 assert!(!fs::read_to_string(file.path()).unwrap().contains("bench"), "{}", file.path().display());
             }
         }
+    }
+
+    #[test]
+    fn built_in_capabilities_separate_local_commands_from_the_remote_app_origin() {
+        let capabilities: serde_json::Value = serde_json::from_str(&fs::read_to_string(GENERATED_CAPABILITIES).unwrap()).unwrap();
+        let entries = capabilities.as_object().expect("capabilities.json은 객체입니다");
+        assert_eq!(entries.len(), 2, "권한 파일은 local과 remote 둘뿐이어야 합니다: {:?}", entries.keys().collect::<Vec<_>>());
+
+        let local = &entries["local"];
+        assert!(local.get("remote").is_none() || local["remote"].is_null(), "local capability에 원격 출처가 있습니다");
+        assert_eq!(local["windows"], serde_json::json!(["main", "update"]));
+        assert_eq!(
+            local["permissions"],
+            serde_json::json!([
+                "allow-connection-status",
+                "allow-retry-connection",
+                "allow-update-status",
+                "allow-install-update",
+                "allow-dismiss-update-notice"
+            ])
+        );
+
+        let remote = &entries["remote"];
+        assert_eq!(remote["local"], serde_json::json!(false));
+        assert_eq!(remote["windows"], serde_json::json!(["main", "window-*"]));
+        assert_eq!(remote["remote"]["urls"], serde_json::json!(["https://tikk.trading/*"]));
+        assert_eq!(remote["permissions"], serde_json::json!(["allow-begin-login", "allow-shell-info"]));
     }
 
     #[test]

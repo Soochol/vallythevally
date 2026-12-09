@@ -1,0 +1,23 @@
+[Unit]
+Description=Vally ETF 원자료 수집 (collector etf run)
+PartOf=vally-collector.service
+After=vally-collector.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=RUST_LOG=info
+CPUWeight=20
+IOWeight=20
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/collector etf run --pdf-dir %h/vally-data/server/etf-pdf --shares-dir %h/vally-data/server/etf-shares --data %h/vally-data/hoga --krx-key %h/.config/vally/krx-api-key
+ExecStopPost=/bin/sh -c 'test "$SERVICE_RESULT" = success || exec %h/.local/bin/vally-collector-alert-telegram "[P1 장애] vally-etf 비정상 종료 | ETF 원자료 수집이 중단됐습니다 | 조치: journalctl --user -u vally-etf -n 50"'
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

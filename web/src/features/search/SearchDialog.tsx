@@ -1,23 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import type { LinkColor } from "../../api/generated/LinkColor";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
-import type { WindowId } from "../../layout/kinds";
 import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
   chartWindows,
-  isFollowsWindow,
   isWindowLocked,
   useLayoutStore,
   windowName,
-  type EditableLayout,
-  type WindowState,
 } from "../../stores/layout";
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
@@ -45,28 +40,6 @@ import { useSearchQuotes } from "./useSearchQuotes";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
-type SearchTarget =
-  | { kind: "link"; link: LinkColor }
-  | { kind: "window"; windowId: WindowId }
-  | { kind: "chart"; link: LinkColor | null };
-
-function resolveInitialSearchTarget(
-  layout: EditableLayout,
-  activeWin: WindowState | undefined,
-  lastUsedLink: LinkColor | null,
-): SearchTarget {
-  if (activeWin && isFollowsWindow(activeWin)) {
-    return activeWin.link !== null ? { kind: "link", link: activeWin.link } : { kind: "window", windowId: activeWin.id };
-  }
-  if (
-    activeWin
-    && activeWin.link !== null
-    && layout.windows.some((w) => w.link === activeWin.link && isFollowsWindow(w))
-  ) {
-    return { kind: "link", link: activeWin.link };
-  }
-  return { kind: "chart", link: lastUsedLink };
-}
 
 const COMMAND_ROW_LABEL: Record<CommandRowGroup, string> = { frequent: "자주 쓰는 명령", ...COMMAND_GROUP_LABEL };
 
@@ -107,10 +80,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const [active, setActive] = useState(0);
   const layout = useLayoutStore((s) => s.layout);
   const layoutWindows = layout.windows;
-  const lastUsedLink = useLayoutStore((s) => s.lastUsedLink);
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
-  const searchTarget = resolveInitialSearchTarget(layout, activeWin, lastUsedLink);
   const [unlockOnApply, setUnlockOnApply] = useState(false);
   const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -190,24 +161,12 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       if (purpose === "page") {
         sendToLinkedChart(info);
       } else {
-        const store = useLayoutStore.getState();
-        let notice: string | null = null;
-        if (searchTarget.kind === "window") {
-          notice = store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply }).notice;
-        } else if (searchTarget.kind === "chart") {
-          notice = store.sendSymbolToChart(searchTarget.link, cellId, info).notice;
-        } else {
-          const targetFollowers = store.layout.windows.filter((w) => w.link === searchTarget.link && isFollowsWindow(w));
-          const hasUnlockedFollower = targetFollowers.some((w) => !isWindowLocked(w, store.lockedWindows));
-          const lockedActiveInTarget = activeWin !== undefined
-            && activeWin.link === searchTarget.link
-            && isWindowLocked(activeWin, store.lockedWindows);
-          if (lockedActiveInTarget && (unlockOnApply || !hasUnlockedFollower)) {
-            notice = store.setWindowSymbol(activeWin.id, info, { unlock: unlockOnApply }).notice;
-          } else {
-            notice = store.sendSymbolToLink(searchTarget.link, cellId, info).notice;
-          }
-        }
+        const { notice } = useLayoutStore.getState().openSymbolFromSearch(
+          activeWin?.id ?? null,
+          cellId,
+          info,
+          { unlock: unlockOnApply },
+        );
         if (notice) selection.showToast(notice);
       }
     }
@@ -263,8 +222,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
       {purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
-        <div role="status" className="flex flex-none items-center justify-between gap-2 border-b border-line bg-[color-mix(in_srgb,var(--warning)_12%,transparent)] px-4 py-1.5 text-xs text-warning" data-testid="search-lock-warning">
-          <span className="inline-flex items-center gap-1.5"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
+        <div role="status" className="flex flex-none items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning" data-testid="search-lock-warning">
+          <span className="inline-flex items-center gap-1"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
           <button
             type="button"
             className="btn text-xs"
@@ -302,7 +261,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
               data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
-              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-70 phone:min-h-[44px]`}>
+              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)] phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
                 <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={watchlist.name} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span className="flex min-w-0 items-baseline gap-2">
@@ -310,12 +269,12 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
                   {purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
                 </span>
-                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s border border-line bg-surface px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
+                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />
               </> : <>
                 <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
                 <span className="min-w-0 truncate"><Marked text={row.command.label} query={query} /></span>
-                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index}>{part}</Kbd>)}</span>}
+                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index} variant="box">{part}</Kbd>)}</span>}
               </>}
             </li>
           </Fragment>)}
@@ -341,7 +300,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
 
 function Hint({ keys, joiner = "", children }: { keys: readonly string[]; joiner?: string; children: string }) {
   return <span className="flex items-center gap-1 whitespace-nowrap">
-    <span className="flex items-center gap-0.5">{keys.map((key, index) => <Fragment key={key}>{index > 0 && joiner && <span>{joiner}</span>}<Kbd>{key}</Kbd></Fragment>)}</span>
+    <span className="flex items-center gap-0.5">{keys.map((key, index) => <Fragment key={key}>{index > 0 && joiner && <span>{joiner}</span>}<Kbd variant="box">{key}</Kbd></Fragment>)}</span>
     {children}
   </span>;
 }

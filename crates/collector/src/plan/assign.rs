@@ -112,7 +112,7 @@ pub fn build_plan(input: &PlanInput) -> Result<PlanFile, PlanError> {
             shares[index].market_types.extend_from_slice(&SECTOR_TYPES);
         }
     }
-    shares[hours_holder].market_types.push(RealType::MarketHours);
+    shares[hours_holder].market_types.extend([RealType::MarketHours, RealType::VolatilityInterruption]);
 
     for share in &mut shares {
         share.stocks.sort_unstable();

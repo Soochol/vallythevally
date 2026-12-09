@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
@@ -11,7 +12,7 @@ import {
   useMarketStreaks,
 } from "../../api/marketOverview";
 import { fetchWatchMicro } from "../../api/microSeries";
-import { useSymbolInfos } from "../../api/queries";
+import { useSymbolInfosQuery } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
 import { displayOrder } from "../../lib/watchlist";
@@ -26,11 +27,11 @@ import type { MiniMapTile } from "../phone-ui/types";
 import { useOverviewOn } from "../status/marketFeed";
 import { readHomeSnapshot, writeHomeSnapshot } from "./cache";
 import {
-  buildBreadthModel,
   buildIndexCards,
   buildSectorTiles,
   buildSubjectFlowRows,
   resolveConnectionBadge,
+  resolveMarketContext,
 } from "./model";
 import { rankHomeMovers } from "./movers";
 import {
@@ -39,7 +40,6 @@ import {
   HOME_INDEX_SYMBOLS,
   HOME_MAX_LIVE_SUBSCRIPTIONS,
   HOME_MOVER_LIMIT,
-  type HomeBreadthModel,
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeMoverCardModel,
@@ -49,13 +49,13 @@ import {
 
 const HOME_SNAPSHOT_STALE_MS = 60_000;
 const LIVE_QUOTE_THROTTLE_MS = 250;
-const EMPTY_SYMBOLS: readonly SymbolCode[] = [];
 const EMPTY_MOVERS: readonly HomeMoverCardModel[] = [];
 
 export interface HomeDataResult {
   readonly connectionBadge: HomeConnectionBadge;
   readonly indices: readonly HomeIndexCardModel[];
-  readonly breadth: HomeBreadthModel;
+  readonly receivedAt: number | null;
+  readonly phase: MarketOverviewPhase | null;
   readonly subjects: readonly HomeSubjectFlowRow[];
   readonly movers: readonly HomeMoverCardModel[];
   readonly sectorTiles: readonly MiniMapTile[];
@@ -113,24 +113,14 @@ export function useHomeData({
   }, [watchlist]);
 
   const candidatesKey = candidates.join(",");
-  const symbolInfos = useSymbolInfos(liveGate ? candidates : EMPTY_SYMBOLS);
-  const knownNamesRef = useRef<Map<SymbolCode, string> | null>(null);
-  if (knownNamesRef.current === null) {
-    const seed = new Map<SymbolCode, string>();
-    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
-      if (item.name && item.name !== item.symbol) seed.set(item.symbol, item.name);
-    }
-    knownNamesRef.current = seed;
-  }
-  for (const info of symbolInfos) {
-    knownNamesRef.current.set(info.code, info.name);
-  }
-  const lastRankedMoversRef = useRef<readonly HomeMoverCardModel[] | null>(null);
+  const symbolInfosQuery = useSymbolInfosQuery(candidates, { enabled: liveGate });
+  const symbolInfos = symbolInfosQuery.data;
 
   const quotesQuery = useQuery({
     queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
     queryFn: ({ signal }) => fetchQuotes(candidates, venue, signal),
     enabled: liveGate && candidates.length > 0,
+    placeholderData: keepPreviousData,
     staleTime: HOME_SNAPSHOT_STALE_MS,
     refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
@@ -145,20 +135,20 @@ export function useHomeData({
     retry: false,
   });
 
-  const rankedMovers = useMemo(() => {
-    if (!liveGate && lastRankedMoversRef.current !== null) {
-      return lastRankedMoversRef.current;
-    }
+  const quotesSettled = quotesQuery.data !== undefined && !quotesQuery.isPlaceholderData;
 
+  const rankedMovers = useMemo(() => {
     if (candidates.length === 0) {
       if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
         return cachedSnapshot.movers;
       }
-      lastRankedMoversRef.current = [];
       return [];
     }
 
-    const symbolNames = new Map<SymbolCode, string>(knownNamesRef.current ?? undefined);
+    const symbolNames = new Map<SymbolCode, string>();
+    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
+      if (item.name && item.name !== item.symbol) symbolNames.set(item.symbol, item.name);
+    }
     for (const info of symbolInfos) symbolNames.set(info.code, info.name);
 
     const quoteMap = new Map<SymbolCode, Quote>();
@@ -179,15 +169,28 @@ export function useHomeData({
       },
     ];
 
-    const quotesSettled = quotesQuery.data !== undefined;
-
     if (!quotesSettled && cachedSnapshot && cachedSnapshot.movers.length > 0) {
-      const candidateSet = new Set(candidates);
-      const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
-      if (cachedMatching.length > 0) return cachedMatching;
+      const placeholderCoversAll =
+        quotesQuery.data !== undefined && candidates.every((code) => quoteMap.has(code));
+      if (!placeholderCoversAll) {
+        const candidateSet = new Set(candidates);
+        const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
+        if (cachedMatching.length > 0) {
+          return cachedMatching.map((item) => {
+            const prevQuote = quoteMap.get(item.symbol);
+            if (prevQuote === undefined) return item;
+            return {
+              ...item,
+              price: prevQuote.price,
+              changeRate: prevQuote.changeRate,
+              direction: toneOf(prevQuote.changeRate),
+            };
+          });
+        }
+      }
     }
 
-    const computed = rankHomeMovers({
+    return rankHomeMovers({
       symbols: candidates,
       symbolNames,
       quotes: quoteMap,
@@ -197,14 +200,12 @@ export function useHomeData({
       streakBoards,
       limit: HOME_MOVER_LIMIT,
     });
-    lastRankedMoversRef.current = computed;
-    return computed;
   }, [
-    liveGate,
     candidates,
     watchlistLoaded,
     cachedSnapshot,
     symbolInfos,
+    quotesSettled,
     quotesQuery.data,
     microQuery.data,
     proQuery.data,
@@ -310,9 +311,16 @@ export function useHomeData({
     [kospiIndexQuery.data, kosdaqIndexQuery.data, intraday.series, cachedSnapshot],
   );
 
-  const breadth = useMemo(
-    () => buildBreadthModel(kospiIndexQuery.data, cachedSnapshot?.breadth),
-    [kospiIndexQuery.data, cachedSnapshot],
+  const marketContext = useMemo(
+    () =>
+      resolveMarketContext(
+        kospiIndexQuery.data,
+        flowQuery.data,
+        cachedSnapshot !== null
+          ? { receivedAt: cachedSnapshot.receivedAt, phase: cachedSnapshot.phase }
+          : undefined,
+      ),
+    [kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
   );
 
   const subjects = useMemo(
@@ -330,9 +338,9 @@ export function useHomeData({
       resolveConnectionBadge({
         connection,
         link,
-        phase: breadth.phase,
+        phase: marketContext.phase,
       }),
-    [connection, link, breadth.phase],
+    [connection, link, marketContext.phase],
   );
 
   const hasLiveIndex =
@@ -349,21 +357,25 @@ export function useHomeData({
   const cachedMovers = cachedSnapshot?.movers ?? EMPTY_MOVERS;
   const moversReadyForSnapshot =
     candidates.length === 0
-    || quotesQuery.data !== undefined
-    || cachedMovers.length === 0;
+      ? watchlistLoaded
+      : quotesSettled && !symbolInfosQuery.isPending;
 
   useEffect(() => {
     if (!liveGate || !hasLiveData) return;
+    const persistedMovers = moversReadyForSnapshot
+      ? movers
+      : (readHomeSnapshot()?.movers ?? cachedMovers);
     writeHomeSnapshot({
       version: 1,
       savedAt: Date.now(),
       indices,
-      breadth,
+      receivedAt: marketContext.receivedAt,
+      phase: marketContext.phase,
       subjects,
-      movers: moversReadyForSnapshot ? movers : cachedMovers,
+      movers: persistedMovers,
       sectorTiles,
     });
-  }, [liveGate, hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
+  }, [liveGate, hasLiveData, indices, marketContext, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
 
   const lastResumeRef = useRef(resumeCount);
   const refetchAll = () => {
@@ -404,7 +416,8 @@ export function useHomeData({
   return {
     connectionBadge,
     indices,
-    breadth,
+    receivedAt: marketContext.receivedAt,
+    phase: marketContext.phase,
     subjects,
     movers,
     sectorTiles,

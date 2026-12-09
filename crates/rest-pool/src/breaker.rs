@@ -66,12 +66,13 @@ impl Outcome {
         let Err(error) = result else { return Outcome::Answered };
         match error {
             KiwoomError::NotConnected | KiwoomError::Interrupted { .. } | KiwoomError::TokenFile(_) => Outcome::TokenLost,
+            KiwoomError::Gated { cause: GateCause::EndpointDown(_), .. } => Outcome::PathStopped,
             KiwoomError::Gated { cause: GateCause::Failure(failure), .. } if failure.policy().stop.closes_path_gate() => Outcome::PathStopped,
             KiwoomError::Gated { until, cause: GateCause::Failure(failure) } if is_daily_limit(failure) => Outcome::DailyLimited { until: Some(*until) },
             KiwoomError::Gated { until, cause } => Outcome::Gated {
                 until: *until,
                 cause: match cause {
-                    GateCause::Failure(failure) => CoolingCause::of_category(failure.category()),
+                    GateCause::Failure(failure) | GateCause::EndpointDown(failure) => CoolingCause::of_category(failure.category()),
                     GateCause::IssueInterval => CoolingCause::Failing,
                 },
             },
@@ -97,45 +98,85 @@ impl Outcome {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BreakerState {
+    Open,
+    Cooling {
+        until: KstTime,
+        cause: CoolingCause,
+        daily_limited_on: Option<KstDate>,
+    },
+    Probing,
+    NoToken,
+    Halted,
+}
+
 #[derive(Debug)]
 pub(crate) struct Breaker {
-    health: Health,
-    cooling_cause: CoolingCause,
-    daily_limited_on: Option<KstDate>,
+    state: BreakerState,
     transient_streak: u32,
     rate_limited: VecDeque<KstTime>,
 }
 
 impl Breaker {
     pub(crate) fn new() -> Breaker {
-        Breaker { health: Health::NoToken, cooling_cause: CoolingCause::Failing, daily_limited_on: None, transient_streak: 0, rate_limited: VecDeque::new() }
+        Breaker {
+            state: BreakerState::NoToken,
+            transient_streak: 0,
+            rate_limited: VecDeque::new(),
+        }
+    }
+
+    fn state_at(&self, now: KstTime) -> BreakerState {
+        match self.state {
+            BreakerState::Cooling { until, .. } if now >= until => BreakerState::Probing,
+            state => state,
+        }
     }
 
     pub(crate) fn cooling_cause_at(&self, now: KstTime) -> Option<CoolingCause> {
-        matches!(self.health_at(now), Health::Cooling { .. }).then_some(self.cooling_cause)
+        match self.state_at(now) {
+            BreakerState::Cooling { cause, .. } => Some(cause),
+            _ => None,
+        }
     }
 
     pub(crate) fn daily_limited_at(&self, now: KstTime) -> bool {
-        matches!(self.health_at(now), Health::Cooling { .. }) && self.daily_limited_on == Some(now.kst_date())
+        matches!(
+            self.state_at(now),
+            BreakerState::Cooling { daily_limited_on: Some(day), .. } if day == now.kst_date()
+        )
     }
 
-    fn cool(&mut self, until: KstTime, cause: CoolingCause, now: KstTime) {
-        if let Health::Cooling { until: existing_until } = self.health
-            && self.daily_limited_on == Some(now.kst_date())
-        {
-            self.health = Health::Cooling { until: existing_until.max(until) };
-            self.cooling_cause = CoolingCause::RateLimited;
-            return;
-        }
-        self.health = Health::Cooling { until };
-        self.cooling_cause = cause;
-        self.daily_limited_on = None;
+    fn cool(&mut self, until: KstTime, cause: CoolingCause, daily_limited: bool, now: KstTime) {
+        let today = now.kst_date();
+        let existing_same_day_until = match self.state {
+            BreakerState::Cooling { until: existing_until, daily_limited_on: Some(day), .. } if day == today => {
+                Some(existing_until)
+            }
+            _ => None,
+        };
+        self.state = match existing_same_day_until {
+            Some(existing_until) => BreakerState::Cooling {
+                until: existing_until.max(until),
+                cause: CoolingCause::RateLimited,
+                daily_limited_on: Some(today),
+            },
+            None => BreakerState::Cooling {
+                until,
+                cause: if daily_limited { CoolingCause::RateLimited } else { cause },
+                daily_limited_on: daily_limited.then_some(today),
+            },
+        };
     }
 
     pub(crate) fn health_at(&self, now: KstTime) -> Health {
-        match self.health {
-            Health::Cooling { until } if now >= until => Health::Probing,
-            health => health,
+        match self.state_at(now) {
+            BreakerState::Open => Health::Open,
+            BreakerState::Cooling { until, .. } => Health::Cooling { until },
+            BreakerState::Probing => Health::Probing,
+            BreakerState::NoToken => Health::NoToken,
+            BreakerState::Halted => Health::Halted,
         }
     }
 
@@ -151,40 +192,36 @@ impl Breaker {
     }
 
     pub(crate) fn token_present(&mut self, present: bool) {
-        self.health = match (self.health, present) {
-            (Health::Halted, _) => Health::Halted,
-            (Health::NoToken, true) => Health::Open,
-            (_, false) => {
-                self.daily_limited_on = None;
-                Health::NoToken
-            }
-            (health, true) => health,
+        self.state = match (self.state, present) {
+            (BreakerState::Halted, _) => BreakerState::Halted,
+            (BreakerState::NoToken, true) => BreakerState::Open,
+            (_, false) => BreakerState::NoToken,
+            (state, true) => state,
         };
     }
 
     pub(crate) fn record(&mut self, outcome: Outcome, now: KstTime) {
-        self.health = self.health_at(now);
-        match (self.health, outcome) {
-            (Health::Halted, _) => return,
-            (Health::NoToken, outcome) if outcome != Outcome::Halted => return,
+        self.state = self.state_at(now);
+        match (self.state, outcome) {
+            (BreakerState::Halted, _) => return,
+            (BreakerState::NoToken, outcome) if outcome != Outcome::Halted => return,
             _ => {}
         }
         let cooled_until = now.plus_secs(COOL_DOWN_SECS);
         match outcome {
             Outcome::Answered | Outcome::RequestFault => {
                 self.transient_streak = 0;
-                if self.health == Health::Probing {
-                    self.health = Health::Open;
-                    self.daily_limited_on = None;
+                if self.state == BreakerState::Probing {
+                    self.state = BreakerState::Open;
                 }
             }
             Outcome::PathStopped => {}
             Outcome::Transient | Outcome::UpstreamDown => {
                 self.transient_streak += 1;
-                if self.health == Health::Probing || self.transient_streak >= TRANSIENT_STREAK_LIMIT {
+                if self.state == BreakerState::Probing || self.transient_streak >= TRANSIENT_STREAK_LIMIT {
                     self.transient_streak = 0;
                     let cause = if outcome == Outcome::UpstreamDown { CoolingCause::UpstreamDown } else { CoolingCause::Failing };
-                    self.cool(cooled_until, cause, now);
+                    self.cool(cooled_until, cause, false, now);
                 }
             }
             Outcome::RateLimited => {
@@ -192,30 +229,18 @@ impl Breaker {
                 while self.rate_limited.front().is_some_and(|at| now.unix() - at.unix() >= 60) {
                     self.rate_limited.pop_front();
                 }
-                if self.health == Health::Probing || self.rate_limited.len() > RATE_LIMITED_PER_MINUTE_LIMIT {
+                if self.state == BreakerState::Probing || self.rate_limited.len() > RATE_LIMITED_PER_MINUTE_LIMIT {
                     self.rate_limited.clear();
-                    self.cool(cooled_until, CoolingCause::RateLimited, now);
+                    self.cool(cooled_until, CoolingCause::RateLimited, false, now);
                 }
             }
             Outcome::DailyLimited { until } => {
                 let until = until.map(|u| u.max(now.plus_secs(1))).unwrap_or(cooled_until);
-                let until = match self.health {
-                    Health::Cooling { until: existing_until } if self.daily_limited_on == Some(now.kst_date()) => existing_until.max(until),
-                    _ => until,
-                };
-                self.health = Health::Cooling { until };
-                self.cooling_cause = CoolingCause::RateLimited;
-                self.daily_limited_on = Some(now.kst_date());
+                self.cool(until, CoolingCause::RateLimited, true, now);
             }
-            Outcome::Gated { until, cause } => self.cool(until.max(now.plus_secs(1)), cause, now),
-            Outcome::TokenLost => {
-                self.health = Health::NoToken;
-                self.daily_limited_on = None;
-            }
-            Outcome::Halted => {
-                self.health = Health::Halted;
-                self.daily_limited_on = None;
-            }
+            Outcome::Gated { until, cause } => self.cool(until.max(now.plus_secs(1)), cause, false, now),
+            Outcome::TokenLost => self.state = BreakerState::NoToken,
+            Outcome::Halted => self.state = BreakerState::Halted,
         }
     }
 }
@@ -312,6 +337,8 @@ mod tests {
     fn a_gate_tells_its_cause_and_a_maintenance_page_is_an_upstream_failure_not_a_plain_transient_one() {
         let page = server::kiwoom::error::judge(server::kiwoom::api::ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
         assert_eq!(Outcome::of(Err(&KiwoomError::Failed(page.clone()))), Outcome::UpstreamDown);
+        let one_endpoint = KiwoomError::Gated { until: at(30), cause: GateCause::EndpointDown(page.clone()) };
+        assert_eq!(Outcome::of(Err(&one_endpoint)), Outcome::PathStopped);
         let gated = KiwoomError::Gated { until: at(30), cause: GateCause::Failure(page) };
         assert_eq!(Outcome::of(Err(&gated)), Outcome::Gated { until: at(30), cause: CoolingCause::UpstreamDown });
         let interval = KiwoomError::Gated { until: at(30), cause: GateCause::IssueInterval };

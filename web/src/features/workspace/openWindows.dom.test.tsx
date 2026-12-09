@@ -94,23 +94,13 @@ test("핀 단추는 항상 위를 바꾸고 마지막 차트의 닫기는 막힌
   expect(closeChart.disabled).toBe(true);
 });
 
-test("가지런히 놓기는 겹침 수를 보이고 누르면 팝오버를 닫는다", async () => {
-  renderWithProviders(<OpenWindowsMenu />);
-  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
-  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
-  const tidy = within(dialog).getByRole("button", { name: /^가지런히 놓기/ });
-  expect(tidy.textContent).toContain("겹침 1");
-  await act(async () => { fireEvent.click(tidy); });
-  expect(screen.queryByRole("dialog", { name: "열린 창" })).toBeNull();
-});
-
-test("도킹에서는 가지런히 놓기가 비활성이고 핀 단추가 없다", async () => {
+test("도킹에서는 핀 단추가 없다", async () => {
   useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "dock" } }));
   useLayoutStore.getState().setCanvasArea(null);
   renderWithProviders(<OpenWindowsMenu />);
   fireEvent.click(screen.getByRole("button", { name: /^열린 창 \d/ }));
   const dialog = await screen.findByRole("dialog", { name: "열린 창" });
-  expect((within(dialog).getByRole("button", { name: /^가지런히 놓기/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dialog).queryByRole("button", { name: /^가지런히/ })).toBeNull();
   expect(within(dialog).queryByRole("button", { name: /항상 위/ })).toBeNull();
 });
 

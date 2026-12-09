@@ -23,16 +23,14 @@ describe("차트 칸 연결 안내", () => {
     expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))).toMatchObject({ action: null, canOpenSettings: true });
     expect(beforeConnect(link({ state: "failed", problem: "keyNeedsCheck" }))).toMatchObject({ action: null, canOpenSettings: true });
   });
-  it("키 없음은 세 걸음과 키 등록 시작 단추를 주고, 공급원 미선택 시 중립 문구를 쓴다", () => {
-    const neutral = beforeConnect(link({ state: "noKey" }), null)!;
-    expect(neutral.title).toBe("증권사 키를 넣으면 시세가 보입니다");
-    expect(neutral.detail).toBe("세 걸음이면 증권사에 연결합니다.");
+  it("키 없음은 세 걸음과 키 등록 시작 단추를 주고, 증권사 이름 없이 말한다", () => {
+    const neutral = beforeConnect(link({ state: "noKey" }))!;
+    expect(neutral.title).toBe("시세 키를 넣으면 시세가 보입니다");
+    expect(neutral.detail).toBe("세 걸음이면 시세에 연결합니다.");
     expect(neutral.steps[0]?.body).toBe("증권사 포털에서 앱키와 시크릿을 발급받습니다.");
     expect(neutral.steps.map((step) => step.title)).toEqual(["포털에서 앱키 받기", "공인 IP 등록", "키 붙여넣기"]);
     expect(neutral).toMatchObject({ settingsLabel: "키 등록 시작", canOpenSettings: true });
-    expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }), null)!.next).toBe("증권사 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.");
-    expect(beforeConnect(link({ state: "noKey" }), "kiwoom")!.title).toBe("키움 키를 넣으면 시세가 보입니다");
-    expect(beforeConnect(link({ state: "noKey" }), "kis")!.title).toBe("한투 키를 넣으면 시세가 보입니다");
+    expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))!.next).toBe("증권사 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.");
   });
   it("실패 제목은 원인별로 나뉘고 다음 행동을 말한다", () => {
     expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))).toMatchObject({ title: "이 PC의 IP가 거절되었습니다", settingsLabel: "시스템 설정 열기" });

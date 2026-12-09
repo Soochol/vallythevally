@@ -27,6 +27,7 @@ import {
 import { useJournalStore } from "./journalStore";
 import type { JournalPeriod, JournalSummary, JournalTrade } from "./journalTypes";
 import { PeriodPnlSection } from "./PeriodPnlSection";
+import { TableHead } from "../ui/ColHead";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -734,7 +735,7 @@ export function JournalAnalyticsView({
                 ) : (
                   <div className="jrn-tbl">
                     <table>
-                      <thead>
+                      <TableHead data-surface="page">
                         <tr>
                           <th>종목</th>
                           <th>거래</th>
@@ -746,7 +747,7 @@ export function JournalAnalyticsView({
                           <th>수익률</th>
                           <th />
                         </tr>
-                      </thead>
+                      </TableHead>
                       <tbody>
                         {symbolRows.map((row) => {
                           const pTone = toneClass(row.summary.net);

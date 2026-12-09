@@ -44,6 +44,10 @@ async function openWizardKeysStep(page: Page) {
   await page.getByTestId("public-wizard-callout").getByRole("button").click();
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(wizard).toBeVisible();
+  if ((await wizard.getByRole("group", { name: "증권사 고르기" }).count()) > 0) {
+    await wizard.getByRole("button", { name: /^키움증권/ }).click();
+    await wizard.getByRole("button", { name: "다음" }).click();
+  }
   if ((await wizard.getByLabel("포털에 이 IP를 등록했습니다").count()) > 0) {
     await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
     await wizard.getByRole("button", { name: "다음" }).click();
@@ -66,7 +70,13 @@ async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SEC
   await wizard.getByRole("button", { name: "나중에 하기" }).click();
   await expect(wizard).toHaveCount(0);
   await openKeyConnect(page);
+  await expect(connectStatus(page)).toHaveText(/^저장된 키 \d+개/);
+  await expect.poll(async () => (await iframeMetrics(page)).height).toBeGreaterThanOrEqual(150);
   await expect(vault(page).getByText(`키움 · ${label}`)).toBeVisible();
+  const vaultFrame = page.frames().find((f) => f.url().includes("mode=manage"));
+  if (vaultFrame) {
+    await vaultFrame.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  }
 }
 
 async function iframeMetrics(page: Page) {
@@ -127,6 +137,7 @@ test("앱 화면의 스크립트는 금고의 입력 값과 저장소를 읽지 
   await frame.getByLabel("시크릿").fill(SECRET);
   await frame.getByRole("button", { name: "키 저장" }).click();
   await expect(frame.getByText("키움 · 보조")).toBeVisible();
+  await frame.getByRole("button", { name: "키 하나 더 추가" }).click();
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-typed-only");
 
   const reach = await page.evaluate(() => {
@@ -190,33 +201,14 @@ test("앱 화면이 다른 계정의 입장권을 넘기면 금고는 키를 보
   expect(gateway.bodies).toEqual([]);
 });
 
-test("모으기 임대를 켜면 금고가 키와 주문 허용을 임대 키 봉투로 봉해 api에 맡기고, 끄면 지운다", async ({ page, gateway, sentBodies }) => {
+test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 금고 프레임을 접는다", async ({ page, gateway }) => {
   await startKeyConnect(page);
   await saveKey(page, "주계좌");
-  const lease = page.getByTestId("accumulate-lease");
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
-  await lease.getByLabel("임대 기간").selectOption("7");
-  await lease.getByRole("button", { name: "임대 켜기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
-  expect(gateway.leases).toHaveLength(1);
-  expect(gateway.leases[0]!.bundle).toEqual({ keys: [{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }], orderAllowed: true });
-  expect(gateway.received).toHaveLength(0);
-  for (const body of sentBodies) for (const secret of [SECRET, APP_KEY]) expect(body.toString("latin1")).not.toContain(secret);
-  await lease.getByRole("button", { name: "임대 끄기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
-});
-
-test("금고에서 키를 지우면 앱이 모으기 임대를 끄고 빈 금고 프레임을 접는다", async ({ page, gateway }) => {
-  await startKeyConnect(page);
-  await saveKey(page, "주계좌");
-  const lease = page.getByTestId("accumulate-lease");
-  await lease.getByRole("button", { name: "임대 켜기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
   await vault(page).getByRole("button", { name: "삭제" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
   await expect.poll(async () => (await iframeMetrics(page)).height).toBeLessThanOrEqual(4);
   await expect(page.getByTestId("public-wizard-callout").getByRole("button", { name: "이어서 하기" })).toBeVisible();
-  expect(gateway.leases).toHaveLength(1);
+  expect(gateway.leases).toHaveLength(0);
 });
 
 test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }) => {
@@ -322,6 +314,8 @@ test("마법사의 금고 view 명령과 형식 경고·이름표 떼기·기본
   await frame.getByRole("button", { name: "키 저장" }).click();
   await expect(frame.getByRole("button", { name: "삭제" })).toBeVisible();
 
+  await expect(frame.getByRole("textbox", { name: "앱키" })).toBeHidden();
+  await frame.getByRole("button", { name: "키 교체" }).click();
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-KEY-REPLACED-2");
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-REPLACED-2");
   await frame.getByRole("button", { name: "키 저장" }).click();
@@ -336,6 +330,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await saveKey(page, "주계좌");
   const sync = page.getByTestId("vault-sync");
   await sync.getByRole("button", { name: "서버에 저장" }).click();
+  await waitPromptReady(page);
   const frame = vault(page);
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
@@ -343,6 +338,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
 
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await waitPromptReady(page);
   await frame.getByRole("button", { name: /서버 저장 초기화/ }).click();
   const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
   await expect(resetDialog).toBeVisible();
@@ -373,6 +369,119 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   });
 
   await page.getByRole("button", { name: "주문 서버에 연결" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("8050");
+  await expect(page.getByRole("alert").first()).toContainText("증권사가 이 IP를 거절했습니다");
   expect(gateway.received).toHaveLength(0);
+});
+
+test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 금고 헤더(/app/vault.html)는 합성 다리에 닿는다", async ({ page, context, gateway, scenario }) => {
+  gateway.direct = true;
+  scenario.on((url) => url.pathname === "/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
+  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ status: 200, body: [] }));
+  scenario.on((url) => url.pathname === "/v1/documents/accumulate_rules", () => ({ status: 200, body: [] }));
+  const bridgePort = 43210;
+  const hits: Array<{ method: string; path: string; origin: string | undefined; ticket: string | undefined }> = [];
+  await context.route(`http://127.0.0.1:${bridgePort}/**`, async (route) => {
+    const req = route.request();
+    const cors = {
+      "access-control-allow-origin": VAULT_ORIGIN,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type, x-tikk-bridge-ticket",
+      "access-control-allow-private-network": "true",
+      vary: "Origin",
+    };
+    if (req.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    hits.push({
+      method: req.method(),
+      path: new URL(req.url()).pathname,
+      origin: req.headers().origin,
+      ticket: req.headers()["x-tikk-bridge-ticket"],
+    });
+    await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true }) });
+  });
+
+  await startKeyConnect(page);
+  await expect.poll(() => iframeMetrics(page)).toMatchObject({ src: `${VAULT_ORIGIN}/vault.html?mode=manage` });
+  const webVaultFrame = page.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/vault.html`))!;
+  const webResult = await webVaultFrame.evaluate(async (port: number) => {
+    const violation = new Promise<string>((resolve) => {
+      document.addEventListener(
+        "securitypolicyviolation",
+        (event) => resolve(event.effectiveDirective || event.violatedDirective),
+        { once: true },
+      );
+    });
+    let ok = false;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/kis/real/rest/oauth2/tokenP`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tikk-bridge-ticket": "SYNTH-TICKET" },
+        body: "{}",
+      });
+      ok = res.ok;
+    } catch {
+      ok = false;
+    }
+    return { ok, directive: await violation };
+  }, bridgePort);
+  expect(webResult).toEqual({ ok: false, directive: "connect-src" });
+  expect(hits).toEqual([]);
+
+  const appPage = await context.newPage();
+  await appPage.addInitScript(() => {
+    (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }).__TAURI_INTERNALS__ = {};
+    const addDirect = () => {
+      if (!document.head) return false;
+      if (document.querySelector('meta[name="tikk-direct"]')) return true;
+      const meta = document.createElement("meta");
+      meta.name = "tikk-direct";
+      meta.content = "on";
+      document.head.append(meta);
+      return true;
+    };
+    if (!addDirect()) {
+      const observer = new MutationObserver(() => {
+        if (addDirect()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  });
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await appPage.goto("/");
+  await expect(cell(appPage)).toHaveAttribute("aria-busy", "false");
+  await openSystemSettings(appPage);
+  const settingsTab = dialog(appPage).getByRole("tab", { name: /^증권사 · 계좌/ });
+  const connectAccount = dialog(appPage).getByRole("button", { name: "계좌 연결" });
+  await expect(settingsTab.or(connectAccount).first()).toBeVisible();
+  if ((await connectAccount.count()) === 0) await settingsTab.click();
+  await connectAccount.click();
+  await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html` });
+  const appVaultFrame = appPage.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/app/vault.html`))!;
+  const appResult = await appVaultFrame.evaluate(async (port: number) => {
+    const violations: string[] = [];
+    const onViolation = (event: SecurityPolicyViolationEvent) => violations.push(event.violatedDirective);
+    document.addEventListener("securitypolicyviolation", onViolation);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/kis/real/rest/oauth2/tokenP`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tikk-bridge-ticket": "SYNTH-TICKET" },
+        body: "{}",
+      });
+      return { ok: res.ok, status: res.status, violations };
+    } finally {
+      document.removeEventListener("securitypolicyviolation", onViolation);
+    }
+  }, bridgePort);
+  expect(appResult).toEqual({ ok: true, status: 200, violations: [] });
+  expect(hits).toEqual([
+    {
+      method: "POST",
+      path: "/kis/real/rest/oauth2/tokenP",
+      origin: VAULT_ORIGIN,
+      ticket: "SYNTH-TICKET",
+    },
+  ]);
+  await appPage.close();
 });

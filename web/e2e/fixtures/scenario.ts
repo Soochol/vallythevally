@@ -141,7 +141,7 @@ export class MarketFixtures {
     const info = fixtureSymbol(symbol) ?? { code: symbol, name: symbol, kind: "common", market: "kospi", nxtEnabled: false, close: 10000, volume: 100000, years: 5 } satisfies Parameters<typeof barsPage>[0];
     const resolved = resolveVenue(info, venue ?? null);
     if ("error" in resolved) throw new Error(resolved.error);
-    return clone(barsPage(info, resolved.venue, period, before === null ? Math.max(1, limit - 1) : limit, before, this.now));
+    return barsPage(info, resolved.venue, period, before === null ? Math.max(1, limit - 1) : limit, before, this.now);
   }
   jumpPage({ symbol, period = "1m", venue, date, limit = 500, before = null }: { symbol: string; period?: Period; venue?: Venue | null; date: string; limit?: number; before?: number | null }): JumpBarsPage {
     const dayEnd = Date.parse(`${date}T00:00:00+09:00`) / 1000 + 86400;
@@ -175,9 +175,9 @@ export const KEY_LIMIT = 5;
 export const NO_KIS_ACCOUNT: KisAccountListing = { accountTail: null, accountMasked: null, htsIdSet: false, source: "file" };
 
 export const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, patch: Partial<KiwoomKey> = {}): KiwoomKey =>
-  ({ keyId, alias, broker: "kiwoom", source: link.keySource === "env" ? "env" : "file", appKeyTail: link.appKeyTail, market: false, link, kisAccount: patch.broker === "kis" ? NO_KIS_ACCOUNT : null, ...patch });
+  ({ keyId, alias, broker: "kiwoom", source: link.keySource === "env" ? "env" : "file", appKeyTail: link.appKeyTail, market: false, disabled: false, blocked: null, reconnectAt: null, link, kisAccount: patch.broker === "kis" ? NO_KIS_ACCOUNT : null, ...patch });
 
-export const keyListOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ limit: KEY_LIMIT, keys, keyFileProblem: null });
+export const keyListOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ limit: KEY_LIMIT, keys, ipHalt: null, keyFileProblem: null });
 
 const keyListFromLink = (link: KiwoomLinkStatus): KiwoomKeyList =>
   keyListOf(...(link.keySource === "none" ? [] : [keyEntry(link.keySource === "env" ? "env" : "k1", link.keySource === "env" ? "환경 설정 키" : "키 1", link, { market: true })]));
@@ -264,6 +264,7 @@ export class Scenario {
   readonly requests: Request[] = [];
   readonly publicMode = new PublicMode(this.documents, () => this.now);
   kiwoomCatalog: KiwoomCatalog = EMPTY_KIWOOM_CATALOG;
+  bootDelayMs = 0;
   private handlers: Array<{ match: Matcher; handler: Handler }> = [];
   private failures: string[] = [];
   private contexts = new Set<BrowserContext>();
@@ -284,24 +285,30 @@ export class Scenario {
   async install(context: BrowserContext): Promise<void> {
     if (this.contexts.has(context)) return;
     this.contexts.add(context);
+    const baseUrl = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
+    const base = new URL(baseUrl);
+    const escapedOrigin = base.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const scenarioApiPattern = new RegExp(`^${escapedOrigin}/(?:api|v1)/`);
+    const externalUrlPattern = new RegExp(`^(?!${escapedOrigin}(?:/|$)|blob:${escapedOrigin}/)`);
     context.on("request", request => { if (isScenarioPath(new URL(request.url()).pathname)) this.requests.push(request); });
-    await context.route("**/*", async route => {
+    await context.route(externalUrlPattern, async route => {
       const url = new URL(route.request().url());
-      if (url.origin !== (process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`)) {
-        this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
-        return route.abort("blockedbyclient");
-      }
-      if (isScenarioPath(url.pathname)) return this.fulfill(route);
-      await route.continue();
+      this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
+      return route.abort("blockedbyclient");
     });
+    await context.route(scenarioApiPattern, route => this.fulfill(route));
     await context.routeWebSocket("**/*", socket => {
       const url = new URL(socket.url());
-      if (url.pathname === "/api/ws" && url.host === new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).host) this.live.connect(socket);
+      if (url.pathname === "/api/ws" && url.host === base.host) this.live.connect(socket);
       else { this.failures.push(`Unexpected WebSocket: ${url.origin}${url.pathname}`); socket.close({ code: 1008, reason: "Unexpected test network" }); }
     });
   }
   async fulfill(route: Route): Promise<void> {
-    const reply = await this.respond(route.request());
+    const request = route.request();
+    if (this.bootDelayMs > 0 && request.method() === "GET" && new URL(request.url()).pathname === "/api/ui-state") {
+      await new Promise(resolve => setTimeout(resolve, this.bootDelayMs));
+    }
+    const reply = await this.respond(request);
     if (reply.status === 204) { await route.fulfill({ status: 204 }); return; }
     if (reply.body instanceof Uint8Array) {
       await route.fulfill({

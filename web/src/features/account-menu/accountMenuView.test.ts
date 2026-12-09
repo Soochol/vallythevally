@@ -59,6 +59,15 @@ describe("accountMenuView", () => {
     expect(view(signedIn, link("connected"))!.key.action).toBeNull();
   });
 
+  it("연결 카드의 둘째 줄은 연결된 상태와 제목을 되풀이하는 상태에서 없고 설명이 따로 있을 때만 있다", () => {
+    expect(view(signedIn, link("connected"))!.key.detail).toBeNull();
+    expect(view(signedIn, link("noKey"))!.key.detail).toBeNull();
+    const direct = accountMenuView({ status: signedIn, link: null, publicLink: { state: "connected", tone: "mint", detail: "내 키로 시세를 직접 받습니다" }, publicMode: true, displayName: null })!;
+    expect(direct.key.detail).toBeNull();
+    const off = accountMenuView({ status: signedIn, link: null, publicLink: { state: "disconnected", tone: "gray", detail: "이 화면은 내 키로 시세를 직접 받지 않습니다" }, publicMode: true, displayName: null })!;
+    expect(off.key.detail).toBe("이 화면은 내 키로 시세를 직접 받지 않습니다");
+  });
+
   it("닉네임이 없으면 공급자 이름과 계정 번호를 보인다", () => {
     const head = view(signedIn, null)!.head;
     expect(head.title).toBe("Google 계정");
@@ -82,5 +91,25 @@ describe("accountMenuView", () => {
     const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: " \u200B\u0000 " })!;
     expect(controlOnly.head.title).toBe("Google 계정");
     expect(controlOnly.trigger.mark).toMatchObject({ kind: "seed" });
+
+    const zwjEmoji = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "👨‍👩‍👧 가족" })!;
+    expect(zwjEmoji.head.title).toBe("👨‍👩‍👧 가족");
+    expect(zwjEmoji.trigger.mark).toMatchObject({ kind: "initials", text: "👨‍👩‍👧" });
+
+    const orphanZwj = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200D별빛" })!;
+    expect(orphanZwj.head.title).toBe("별빛");
+    expect(orphanZwj.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
+
+    const orphanTag = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u{E0067}\u{E007F}별빛" })!;
+    expect(orphanTag.head.title).toBe("별빛");
+    expect(orphanTag.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
+
+    const orphanLatin = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200DAlice" })!;
+    expect(orphanLatin.head.title).toBe("Alice");
+    expect(orphanLatin.trigger.mark).toMatchObject({ kind: "initials", text: "AL" });
+
+    const invisibleVs = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "\u200D\uFE0F" })!;
+    expect(invisibleVs.head.title).toBe("Google 계정");
+    expect(invisibleVs.trigger.mark).toMatchObject({ kind: "seed" });
   });
 });

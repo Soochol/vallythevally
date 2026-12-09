@@ -279,7 +279,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<KiwoomKeyAlias>(),
         generated::<KiwoomKeyInput>(),
         generated::<KiwoomKeyList>(),
-        generated::<KiwoomMarketKeyInput>(),
+        generated::<KiwoomKeyBlock>(),
+        generated::<KiwoomKeyDisabledInput>(),
         generated::<PublicIpCheck>(),
         generated::<RegisteredIp>(),
         generated::<RegisteredIpInput>(),
@@ -634,12 +635,13 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<InvestorViewUnit>(),
         generated::<TapeMatrixCols>(),
         generated::<TapeMatrixDepth>(),
+        generated::<TapeMatrixSettings>(),
         generated::<TapeMatrixShow>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()
         .map(|l| l.trim_start_matches(&format!("{DIR}/")).to_owned())
-        .filter(|name| name != "contract" && name != "brokerProfiles.ts")
+        .filter(|name| name != "contract" && name != "brokerProfiles.ts" && name != "orderNoLimit.ts" && name != "orderAnswerLimit.ts")
         .collect();
     committed.sort();
     let mut names: Vec<String> = ours.iter().map(|(f, _)| f.clone()).collect();

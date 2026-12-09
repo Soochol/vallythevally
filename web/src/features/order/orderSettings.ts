@@ -30,6 +30,7 @@ export const LADDER_DENSITY_LABEL = "호가 간격";
 export const ladderRowHeightPx = (density: Density): number => LADDER_ROW_HEIGHT_BY_DENSITY[density];
 export const KEEP_LAST_ENTRY_LABEL = "마지막 주문 수량 유지";
 export const ORDER_SOUND_LABEL = "주문 소리";
+export const CONFIRM_ORDERS_LABEL = "주문 확인";
 
 export interface OrderSettings {
   readonly version: typeof ORDER_SETTINGS_VERSION;
@@ -43,17 +44,18 @@ export interface OrderSettings {
   readonly maskAccount: boolean;
   readonly keepLastEntry: boolean;
   readonly sound: boolean;
+  readonly confirmOrders: boolean;
   readonly venue: Venue;
   readonly account: string | null;
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { version: ORDER_SETTINGS_VERSION, amountPresets: [100, 500, 1_000, 5_000], presetMode: "amount", ladderDensity: "auto", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, venue: "combined", account: null };
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { version: ORDER_SETTINGS_VERSION, amountPresets: [100, 500, 1_000, 5_000], presetMode: "amount", ladderDensity: "auto", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, confirmOrders: false, venue: "combined", account: null };
 
 const isPreset = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= MAX_PRESET_AMOUNT_MAN;
 
 export function parseOrderSettings(raw: unknown): OrderSettings {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_ORDER_SETTINGS;
-  const { version, amountPresets, presetMode, ladderDensity, averageDot, divider, rate, skipSpreadGap, maskAccount, keepLastEntry, sound, venue, account } = raw as Record<string, unknown>;
+  const { version, amountPresets, presetMode, ladderDensity, averageDot, divider, rate, skipSpreadGap, maskAccount, keepLastEntry, sound, confirmOrders, venue, account } = raw as Record<string, unknown>;
   const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
   return {
     version: ORDER_SETTINGS_VERSION,
@@ -67,6 +69,7 @@ export function parseOrderSettings(raw: unknown): OrderSettings {
     maskAccount: flag(maskAccount, DEFAULT_ORDER_SETTINGS.maskAccount),
     keepLastEntry: flag(keepLastEntry, DEFAULT_ORDER_SETTINGS.keepLastEntry),
     sound: flag(sound, DEFAULT_ORDER_SETTINGS.sound),
+    confirmOrders: flag(confirmOrders, DEFAULT_ORDER_SETTINGS.confirmOrders),
     venue: typeof venue === "string" && isVenue(venue) ? venue : DEFAULT_ORDER_SETTINGS.venue,
     account: typeof account === "string" && account !== "" ? account : null,
   };

@@ -76,35 +76,59 @@ export function projectRrgPoint(
   };
 }
 
-export function rrgTrailPath(points: readonly Point2D[]): string {
-  if (points.length < 2) return "";
-  return points
-    .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`)
-    .join(" ");
+export interface RrgTrailSegment {
+  from: Point2D;
+  to: Point2D;
+  age: number;
 }
 
-export function rrgArrowPolygon(points: readonly Point2D[], length = 7, halfWidth = 3.5): string {
+export function rrgTrailSegments(points: readonly Point2D[]): RrgTrailSegment[] {
+  if (points.length < 2) return [];
+  const pairs: { from: Point2D; to: Point2D }[] = [];
+  for (let idx = 0; idx < points.length - 1; idx += 1) {
+    const from = points[idx]!;
+    const to = points[idx + 1]!;
+    if (Math.hypot(to.x - from.x, to.y - from.y) > 0.5) {
+      pairs.push({ from, to });
+    }
+  }
+  const count = pairs.length;
+  return pairs.map((pair, idx) => ({
+    from: pair.from,
+    to: pair.to,
+    age: (idx + 1) / count,
+  }));
+}
+
+export function rrgArrowPolygon(
+  points: readonly Point2D[],
+  length = 12,
+  halfWidth = 5.5,
+  advanceRatio = 0.45,
+): string {
   if (points.length < 2) return "";
-  const tip = points.at(-1)!;
+  const head = points.at(-1)!;
   let anchor = points.at(-2)!;
   for (let idx = points.length - 2; idx >= 0; idx -= 1) {
     const candidate = points[idx]!;
-    if (Math.hypot(tip.x - candidate.x, tip.y - candidate.y) > 0.5) {
+    if (Math.hypot(head.x - candidate.x, head.y - candidate.y) > 0.5) {
       anchor = candidate;
       break;
     }
   }
-  const dx = tip.x - anchor.x;
-  const dy = tip.y - anchor.y;
+  const dx = head.x - anchor.x;
+  const dy = head.y - anchor.y;
   const dist = Math.hypot(dx, dy);
   if (dist <= 0.5) return "";
   const ux = dx / dist;
   const uy = dy / dist;
-  const baseX = tip.x - ux * length;
-  const baseY = tip.y - uy * length;
+  const tipX = head.x + ux * length * advanceRatio;
+  const tipY = head.y + uy * length * advanceRatio;
+  const baseX = tipX - ux * length;
+  const baseY = tipY - uy * length;
   const px = -uy * halfWidth;
   const py = ux * halfWidth;
-  return `${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${(baseX + px).toFixed(1)},${(baseY + py).toFixed(1)} ${(baseX - px).toFixed(1)},${(baseY - py).toFixed(1)}`;
+  return `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + px).toFixed(1)},${(baseY + py).toFixed(1)} ${(baseX - px).toFixed(1)},${(baseY - py).toFixed(1)}`;
 }
 
 export const SESSION_SUBJECTS = [
@@ -154,7 +178,7 @@ export function sessionFuturesMaxAbsEok(windows: readonly MarketOverviewSessionW
 
 export function sessionFuturesWindowNote(id: MarketOverviewSessionWindowId): string {
   if (id === "nxtPre") return "선물 08:45–";
-  if (id === "krxClose") return "선물 ~15:45";
+  if (id === "krxClose") return "선물 ~16:10";
   return "";
 }
 

@@ -13,7 +13,6 @@ import {
 } from "../phone-ui";
 import {
   formatLevel,
-  formatOptionalCount,
   SECTOR_RATE_RANGE,
   signedEok,
   signedRate,
@@ -49,7 +48,7 @@ function IndexCardBody({ card }: { readonly card: HomeIndexCardModel }) {
   return (
     <>
       <span className="ph-idx-name">{card.name}</span>
-      <strong className="ph-idx-level num" data-direction={card.direction}>
+      <strong className="ph-idx-level num">
         {card.level === null ? "—" : formatLevel(card.level)}
       </strong>
       <div className="ph-idx-foot">
@@ -146,99 +145,50 @@ export default function PhoneHomeScreen({
           })}
         </section>
 
-        <section className="ph-card" aria-label="시장 폭" data-home-card="breadth">
+        <section className="ph-card" aria-label="주체별 순매수" data-home-card="flow">
           <div className="ph-card-head">
             <div className="ph-card-head-main">
-              <h2 className="ph-card-title">시장 폭</h2>
+              <h2 className="ph-card-title">주체별 순매수</h2>
               <span className="ph-card-sub">코스피</span>
             </div>
             <div className="ph-card-head-meta">
               <DataAgeNote
-                recordedAt={data.breadth.receivedAt}
+                recordedAt={data.receivedAt}
                 cadence="marketOverview"
-                live={data.breadth.phase !== "closed"}
+                live={data.phase !== "closed"}
               />
             </div>
           </div>
 
-          <div className="ph-breadth-body">
-            <div
-              className="ph-breadth-bar"
-              role="img"
-              aria-label={`상승 ${formatOptionalCount(data.breadth.rising)} 보합 ${formatOptionalCount(data.breadth.flat)} 하락 ${formatOptionalCount(data.breadth.falling)}`}
-            >
-              {data.breadth.shares !== null && (
-                <>
+          <ul className="ph-flow-list" aria-label="주체별 순매수">
+            {data.subjects.map((row) => (
+              <li
+                key={row.subject}
+                className="ph-flow-row"
+                data-subject-row={row.subject}
+              >
+                <span className="ph-flow-who">
                   <span
-                    className="ph-breadth-seg"
-                    data-side="up"
-                    style={{ width: `${data.breadth.shares.up}%` }}
+                    className="ph-swatch"
+                    data-subject={row.subject}
+                    aria-hidden="true"
                   />
-                  <span
-                    className="ph-breadth-seg"
-                    data-side="flat"
-                    style={{ width: `${data.breadth.shares.flat}%` }}
+                  <span>{row.label}</span>
+                </span>
+                <span className="ph-flow-track">
+                  <DirectionBar
+                    value={row.valueEok ?? 0}
+                    maxAbs={maxAbsFlow}
+                    width="100%"
+                    label={`${row.label} ${row.valueEok === null ? "자료 없음" : signedEok(row.valueEok)}`}
                   />
-                  <span
-                    className="ph-breadth-seg"
-                    data-side="down"
-                    style={{ width: `${data.breadth.shares.down}%` }}
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="ph-breadth-counts">
-              <div className="ph-breadth-stat">
-                <span className="ph-breadth-val num" data-direction="up">
-                  ▲ {formatOptionalCount(data.breadth.rising)}
                 </span>
-                <span className="ph-breadth-lbl">상승</span>
-              </div>
-              <div className="ph-breadth-stat">
-                <span className="ph-breadth-val num" data-direction="flat">
-                  {formatOptionalCount(data.breadth.flat)}
+                <span className="ph-flow-val num" data-direction={row.direction}>
+                  {row.valueEok === null ? "—" : signedEok(row.valueEok)}
                 </span>
-                <span className="ph-breadth-lbl">보합</span>
-              </div>
-              <div className="ph-breadth-stat">
-                <span className="ph-breadth-val num" data-direction="down">
-                  ▼ {formatOptionalCount(data.breadth.falling)}
-                </span>
-                <span className="ph-breadth-lbl">하락</span>
-              </div>
-            </div>
-
-            <ul className="ph-flow-list" aria-label="주체별 순매수">
-              {data.subjects.map((row) => (
-                <li
-                  key={row.subject}
-                  className="ph-flow-row"
-                  data-subject-row={row.subject}
-                >
-                  <span className="ph-flow-who">
-                    <span
-                      className="ph-swatch"
-                      data-subject={row.subject}
-                      aria-hidden="true"
-                    />
-                    <span>{row.label}</span>
-                  </span>
-                  <span className="ph-flow-track">
-                    <DirectionBar
-                      value={row.valueEok ?? 0}
-                      maxAbs={maxAbsFlow}
-                      width="100%"
-                      label={`${row.label} ${row.valueEok === null ? "자료 없음" : signedEok(row.valueEok)}`}
-                    />
-                  </span>
-                  <span className="ph-flow-val num" data-direction={row.direction}>
-                    {row.valueEok === null ? "—" : signedEok(row.valueEok)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section

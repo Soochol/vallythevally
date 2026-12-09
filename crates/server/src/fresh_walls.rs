@@ -12,7 +12,7 @@ use domain::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, FreshWall
 use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
-use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, bucket_file_name, file_exists, read_stamp};
+use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, all_files_exist, bucket_file_name, file_exists, read_stamp};
 use crate::collected_host::CollectedHost;
 use crate::hoga_archive::{ArchiveDayLookup, SNAPSHOTS_FILE, query::{StoredDayStream, read_stored_books_and_trades}};
 use crate::http::{ApiFailure, AppState};
@@ -128,18 +128,21 @@ pub fn store_day_spans(
     let bucket_file = bucket_file_name(&symbol, buckets);
     let book_path = day_dir.join("0D").join(&bucket_file);
     let trade_path = day_dir.join("0B").join(&bucket_file);
-    if !file_exists(&book_path)? {
+    let [has_books, has_trades] = all_files_exist([&book_path, &trade_path])?;
+    if !has_books {
         return Ok(Vec::new());
     }
-    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
-    let books = query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
-    let trades = if file_exists(&trade_path)? {
-        query_trades(&conn, &trade_path, &symbol, day_start_ms, day_end_ms)?
-    } else {
-        Vec::new()
-    };
+    let (books, trades) = store.read(|conn| {
+        let books = query_books(conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
+        let trades = if has_trades {
+            query_trades(conn, &trade_path, &symbol, day_start_ms, day_end_ms)?
+        } else {
+            Vec::new()
+        };
+        Ok::<_, String>((books, trades))
+    })?;
     Ok(replay(&books, &trades, gaps_ms, config))
 }
 
@@ -452,7 +455,7 @@ impl FreshWallService {
         let Some(coverage) = index.stocks.get(stock_str) else {
             return Ok(None);
         };
-        let day_dir = dir.join("store").join(date_str);
+        let day_dir = crate::collected_store::warm::day_dir(dir, date_str);
         let config = FreshWallConfig::default().with_window_ms(window_ms);
         let spans = Arc::new(store_day_spans(&self.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
         self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));
@@ -523,6 +526,7 @@ async fn symbol_fresh_walls<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collected_store::remote::tests::Cache;
 
     fn wall(id: u32, qty: u64) -> FreshWall {
         FreshWall {
@@ -545,6 +549,16 @@ mod tests {
             let index = FRESH_WALL_FIDS.iter().position(|&candidate| candidate == fid)?;
             row.values.get(index).cloned().flatten()
         })
+    }
+
+    #[test]
+    fn a_cached_day_asks_for_its_book_and_trade_files_together() {
+        let cache = Cache::answering_only_a_book_and_trade_pair();
+        let date = KstDate::parse_yyyymmdd("20261116").unwrap();
+
+        let _ = store_day_spans(&CollectedStore::new(), &cache.day(), date, "005930", 64, &[], FreshWallConfig::default());
+
+        cache.assert_book_and_trade_were_fetched();
     }
 
     #[test]

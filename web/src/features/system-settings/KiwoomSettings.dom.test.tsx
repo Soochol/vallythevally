@@ -65,11 +65,14 @@ const DISCONNECTED: KiwoomLinkStatus = {
 const failed = (problem: NonNullable<KiwoomLinkStatus["problem"]>, retryAt: number | null, message: string, patch: Partial<KiwoomLinkStatus> = {}): KiwoomLinkStatus =>
   ({ ...DISCONNECTED, state: "failed", problem, retryAt, message, ...patch });
 
-const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, opts: { market?: boolean; broker?: Broker; source?: "file" | "env"; kisAccountTail?: string | null; kisHtsIdSet?: boolean } = {}): KiwoomKey => ({
+const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, opts: { market?: boolean; disabled?: boolean; blocked?: KiwoomKey["blocked"]; reconnectAt?: number | null; broker?: Broker; source?: "file" | "env"; kisAccountTail?: string | null; kisHtsIdSet?: boolean } = {}): KiwoomKey => ({
   keyId,
   broker: opts.broker ?? "kiwoom",
   alias,
   market: opts.market ?? false,
+  disabled: opts.disabled ?? false,
+  blocked: opts.blocked ?? null,
+  reconnectAt: opts.reconnectAt ?? null,
   source: opts.source ?? (link.keySource === "env" ? "env" : "file"),
   appKeyTail: link.appKeyTail,
   link,
@@ -83,7 +86,7 @@ const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, opts: { 
     : null,
 });
 
-const listOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ keys, limit: 5, keyFileProblem: null });
+const listOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ keys, limit: 5, ipHalt: null, keyFileProblem: null });
 
 const twoKeys = () => listOf(
   keyEntry("k1", "주계좌", CONNECTED, { market: true }),
@@ -347,6 +350,7 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 
   const renameCalls: unknown[] = [];
   const orderCalls: unknown[] = [];
   const deleteCalls: string[] = [];
+  const disableCalls: unknown[] = [];
 
   const env = setupApi({
     keys: twoKeys(),
@@ -359,8 +363,9 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 
         env.setKeys(next);
         return { body: next };
       },
-      "PUT /api/system/kiwoom/market-key": () => {
-        const next = listOf(keyEntry("k1", "주계좌", CONNECTED, { market: false }), keyEntry("k2", "보조", { ...CONNECTED, appKeyTail: "5678" }, { market: true }));
+      "PUT /api/system/kiwoom/keys/k2/disabled": (req) => {
+        disableCalls.push(req.json());
+        const next = listOf(keyEntry("k1", "주계좌", CONNECTED, { market: true }), keyEntry("k2", "이름바꿈", { ...CONNECTED, appKeyTail: "5678" }, { disabled: true }));
         env.setKeys(next);
         return { body: next };
       },
@@ -418,13 +423,66 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 
   fireEvent.click(enableBtn);
   await waitFor(() => expect(orderCalls).toEqual([{ enabled: true, confirmAccountTail: "47", keyId: "k2" }]));
 
-  const picker = screen.getByRole("combobox", { name: "시세 키" });
-  fireEvent.click(picker);
-  const listbox = await screen.findByRole("menu", { name: "시세 키" });
-  fireEvent.click(within(listbox).getByRole("menuitemradio", { name: /이름바꿈|보조/ }));
-  const confirmMarket = await screen.findByRole("dialog", { name: /시세를 .* 받습니다/ });
-  fireEvent.click(within(confirmMarket).getByRole("button", { name: "취소" }));
-  expect(env.api.callsTo("PUT", "/api/system/kiwoom/market-key")).toHaveLength(0);
+  expect(screen.queryByRole("combobox", { name: "시세 키" })).toBeNull();
+  expect(screen.getByTestId("market-key-line").textContent).toContain("주계좌");
+  expect(within(accounts).getByTestId("account-count").textContent).toBe("계좌 2개");
+  expect(within(accounts).getByText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요")).toBeTruthy();
+
+  fireEvent.click(within(accounts).getByRole("button", { name: "이 키 쓰지 않기" }));
+  const confirmDisable = await screen.findByRole("dialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" });
+  fireEvent.click(within(confirmDisable).getByRole("button", { name: "취소" }));
+  expect(disableCalls).toHaveLength(0);
+  fireEvent.click(within(accounts).getByRole("button", { name: "이 키 쓰지 않기" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "‘이름바꿈’ 키를 이 PC에서 쓰지 않습니다" })).getByRole("button", { name: "쓰지 않기" }));
+  await waitFor(() => expect(disableCalls).toEqual([{ disabled: true }]));
+  expect(await within(accounts).findByRole("button", { name: "이 키 다시 쓰기" })).toBeTruthy();
+  expect(within(accounts).getAllByText("쓰지 않음").length).toBeGreaterThanOrEqual(1);
+  client.clear();
+});
+
+test("이 PC의 8050 정지는 모든 키에 걸리고 IP 확인과 다시 연결 한 번으로 이어 붙인다", async () => {
+  const connectCalls: unknown[] = [];
+  const halted = failed("authBlocked8050", null, "8050", { needsAcknowledgement: true });
+  const env = setupApi({
+    link: halted,
+    keys: { ...listOf(keyEntry("k1", "주계좌", halted, { market: true, blocked: "ipNotRegistered" }), keyEntry("k2", "보조", { ...halted, appKeyTail: "5678" }, { blocked: "ipNotRegistered" })), ipHalt: 1_790_000_000 },
+    handlers: {
+      "POST /api/system/kiwoom/keys/k1/connect": (req) => {
+        connectCalls.push(req.json());
+        const next = listOf(keyEntry("k1", "주계좌", CONNECTED, { market: true }), keyEntry("k2", "보조", { ...CONNECTED, appKeyTail: "5678" }));
+        env.setKeys(next);
+        return { body: next };
+      },
+    },
+  });
+  const { client } = renderSettings("kiwoom");
+  const accounts = await screen.findByRole("region", { name: "계좌 목록" });
+  const notice = await within(accounts).findByTestId("ip-halt");
+  expect(notice.textContent).toContain("이 PC에서는 직접 연결할 수 없습니다. 이 PC의 IP를 등록하면 모든 키에 적용됩니다");
+  expect(within(notice).getByRole("button", { name: "IP 확인" })).toBeTruthy();
+  expect(within(accounts).getAllByText("이 PC의 IP 등록 필요").length).toBe(2);
+  fireEvent.click(within(notice).getByRole("button", { name: "다시 연결" }));
+  await waitFor(() => expect(connectCalls).toEqual([{ acknowledged: true }]));
+  await waitFor(() => expect(within(accounts).queryByTestId("ip-halt")).toBeNull());
+  client.clear();
+});
+
+test("8005로 멈춘 키는 다시 연결 필요로 보이고 쓰지 않는 키는 연결 단추 없이 다시 쓰기만 있다", async () => {
+  const rejected = failed("authUncertain", null, "토큰이 거절됐습니다", { needsAcknowledgement: true });
+  setupApi({
+    link: CONNECTED,
+    keys: listOf(keyEntry("k1", "주계좌", CONNECTED, { market: true }), keyEntry("k2", "보조", rejected, { blocked: "tokenRejected" }), keyEntry("k3", "예비", DISCONNECTED, { disabled: true })),
+  });
+  const { client } = renderSettings("kiwoom");
+  const accounts = await screen.findByRole("region", { name: "계좌 목록" });
+  await within(accounts).findByText("다시 연결 필요");
+  fireEvent.click(within(accounts).getByRole("button", { name: /보조/ }));
+  expect(within(accounts).getByTestId("reconnect-notice").textContent).toBe("이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.");
+  expect(within(accounts).queryByText("토큰이 거절됐습니다")).toBeNull();
+  fireEvent.click(within(accounts).getByRole("button", { name: /예비/ }));
+  expect(within(accounts).getByText("이 PC에서 쓰지 않음")).toBeTruthy();
+  expect(within(accounts).getByRole("button", { name: "이 키 다시 쓰기" })).toBeTruthy();
+  expect(within(accounts).queryByRole("button", { name: /연결$/ })).toBeNull();
   client.clear();
 });
 
@@ -461,7 +519,8 @@ test("KIS 계좌 제약 안내, HTS ID 없음 경고, OPSP8996 다른 프로그�
 
   const { client } = renderSettings("kiwoom");
   expect(await screen.findByTestId("feed-line")).toBeTruthy();
-  expect(screen.getByTestId("feed-line").textContent).toContain("키움");
+  expect(screen.getByTestId("feed-line").textContent).toContain("증권사 1");
+  expect(screen.getByTestId("feed-line").textContent).not.toMatch(/키움|한투/);
 
   const accounts = screen.getByRole("region", { name: "계좌 목록" });
   fireEvent.click(await within(accounts).findByRole("button", { name: "＋ 계좌 연결 더하기" }));
@@ -634,5 +693,29 @@ test("키움 연결 상태 변경 푸시와 연결 끊기 시 주문 상태 캐�
   fireEvent.click(screen.getByRole("button", { name: "연결 끊기" }));
   await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders").length).toBeGreaterThan(callsBeforeDisconnect));
   await waitFor(() => expect(within(rowOrders).queryByRole("button", { name: "주문 끄기" })).toBeNull());
+  client.clear();
+});
+
+test("한투 키를 더한 뒤 닿지 못하면 결과 문구는 한투를 말한다", async () => {
+  const env = setupApi({
+    link: NO_KEY,
+    handlers: {
+      "POST /api/system/kiwoom/keys": () => {
+        const next = listOf(keyEntry("k-kis", "한투 1", failed("network", null, "연결 실패"), { broker: "kis" }));
+        env.setKeys(next);
+        return { body: next };
+      },
+    },
+  });
+
+  const { client } = renderSettings("kiwoom");
+  fireEvent.click(await screen.findByRole("button", { name: /^한국투자증권/ }));
+  await screen.findByLabelText("별칭");
+  fireEvent.change(screen.getByLabelText("앱키"), { target: { value: FAKE_KEY } });
+  fireEvent.change(screen.getByLabelText("시크릿"), { target: { value: FAKE_SECRET } });
+  fireEvent.change(screen.getByLabelText("계좌번호"), { target: { value: "12345678-01" } });
+  fireEvent.submit(screen.getByRole("form", { name: "키 더하기" }));
+
+  expect((await screen.findByTestId("add-result")).textContent).toContain("대기 · 증권사에 닿지 못함");
   client.clear();
 });

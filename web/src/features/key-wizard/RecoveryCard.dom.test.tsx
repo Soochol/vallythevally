@@ -10,7 +10,7 @@ test("8050 IP 미등록 카드는 확인 두 칸을 모두 체크해야 다시 �
   const onRetry = vi.fn();
   render(<RecoveryCard mode="public" refusal="ip_not_registered" ips={["203.0.113.24"]} onRetry={onRetry} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeTruthy();
   expect(screen.getByText("203.0.113.24")).toBeTruthy();
   const retry = screen.getByRole("button", { name: "다시 연결" }) as HTMLButtonElement;
   expect(retry.disabled).toBe(true);
@@ -79,19 +79,20 @@ test("다른 곳 사용 중·진행 중·셀 가득 참·로그인 불일치 카
   expect(onRelogin).toHaveBeenCalledTimes(1);
 });
 
-test("주문 서버 연결 실패 카드는 증권사 탓을 하지 않고 주문 서버 오류와 상세 이유를 보인다", () => {
+test("연결 불가 복구 카드는 증권사 탓을 하지 않고 상세 이유를 보이며 게이트웨이 단어가 없다", () => {
   const onRetry = vi.fn();
   render(
     <RecoveryCard
       mode="public"
       refusal="gateway_unavailable"
-      detail="주문 서버 키를 확인하지 못해 키를 보내지 않았습니다."
+      detail="연결 서버를 확인하지 못해 키를 보내지 않았습니다."
       onRetry={onRetry}
     />,
   );
-  expect(screen.getByRole("heading", { name: "주문 서버에 연결하지 못했습니다" })).toBeTruthy();
-  expect(screen.getByText("주문 서버 키를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
-  expect(screen.queryByText(/증권사가 지금 응답하지 않습니다/)).toBeNull();
+  expect(screen.getByRole("heading", { name: "지금 연결할 수 없습니다" })).toBeTruthy();
+  expect(screen.getByText("연결 서버를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("게이트웨이");
+  expect(screen.queryByText(/키움이 지금 응답하지 않습니다/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
   expect(onRetry).toHaveBeenCalledWith(false);
 });
@@ -103,4 +104,26 @@ test("로컬 8050 카드에 IP가 없으면 내 공인 IP 확인 버튼을 제�
   expect(screen.getByRole("link", { name: "포털 열기" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
   expect(onCheckLocalIp).toHaveBeenCalledTimes(1);
+});
+
+test("직결 증권사의 8050 카드는 게이트웨이 출구 대신 이 PC IP와 확인 단추를 준다", () => {
+  const onCheck = vi.fn();
+  render(<RecoveryCard mode="public" direct refusal="ip_not_registered" ips={["203.0.113.7"]} onCheckLocalIp={onCheck} onRetry={() => {}} />);
+  expect(screen.getByText("203.0.113.7")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("tikk 게이트웨이");
+  expect(document.body.textContent).toContain("이 PC의 공인 IP가 등록되지 않았습니다");
+  fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
+  expect(onCheck).toHaveBeenCalledTimes(1);
+});
+
+test("직결 모드의 다른 곳 사용 중 카드에는 게이트웨이 시절의 유예 시간 문구가 없다", () => {
+  render(<RecoveryCard mode="public" direct refusal="key_in_use" onRetry={() => {}} />);
+  expect(document.body.textContent).not.toContain("유예");
+  expect(document.body.textContent).toContain("다른 탭이나 기기에서 같은 키로 연결돼 있습니다");
+  expect(screen.getByRole("button", { name: "이 기기로 가져오기" })).toBeTruthy();
+});
+
+test("게이트웨이 모드의 다른 곳 사용 중 카드는 지금처럼 유예 시간을 안내한다", () => {
+  render(<RecoveryCard mode="public" refusal="key_in_use" onRetry={() => {}} />);
+  expect(document.body.textContent).toContain("유예 2분");
 });

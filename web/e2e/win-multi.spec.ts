@@ -130,11 +130,11 @@ test("닫기 단추 접근성 이름은 번호가 붙고 하나를 닫으면 남
   await expect(titles(page).filter({ hasText: /^체결/ })).toHaveCount(1);
 });
 
-test("지표는 메뉴에서 열려 있음이고 다시 골라도 하나다", async ({ page, scenario }) => {
+test("지표는 메뉴에 열림 표시가 없고 다시 골라도 하나다", async ({ page, scenario }) => {
   await open(page);
   await addWindow(page, "지표");
   await addButton(page).click();
-  await expect(kindItem(page, "지표")).toContainText("열려 있음");
+  await expect(kindItem(page, "지표")).not.toContainText("열려 있음");
   await kindItem(page, "지표").click();
   await expect(titles(page).filter({ hasText: /^지표/ })).toHaveCount(1);
   await pollSaved(() => savedWindows(scenario, "indicators")).toHaveLength(1);
@@ -160,7 +160,7 @@ test("같은 종류 호가주문 창 둘의 수량 칸은 label 없이 이름이
 test("관심종목 창 둘을 열 수 있고 저장한 뒤 새로 고쳐도 둘이다", async ({ page, scenario }) => {
   await open(page);
   await addButton(page).click();
-  await expect(kindItem(page, "관심종목")).toContainText("1개 열림");
+  await expect(kindItem(page, "관심종목")).not.toContainText("열림");
   await kindItem(page, "관심종목").click();
   await expect(titles(page).filter({ hasText: /^관심종목 \d$/ })).toHaveText(["관심종목 1", "관심종목 2"]);
   await pollSaved(() => savedWindows(scenario, "watchlist").map((w) => w.id)).toEqual(["watchlist", "watchlist-2"]);
@@ -182,7 +182,7 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
   await addButton(page).click();
-  await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
+  await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.filter((kind) => kind !== "portfolio").length);
   for (const item of await menu(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
   await expect(menu(page)).toContainText(WINDOW_LIMIT);
   await expect(kindItem(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);

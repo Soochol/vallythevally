@@ -1,0 +1,144 @@
+import type { FeedBody } from "../../api/generated/contract/FeedBody";
+import type { FrameKind } from "../../api/generated/contract/FrameKind";
+import type { EngineMarketData } from "../../vault/engine/types";
+import type { HubFeed } from "../client";
+import { nextFeedCache } from "../hub";
+import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId } from "../protocol";
+import type { PastBars } from "./pastBars";
+import { TradeMinutes } from "./tradeMinutes";
+
+export type EngineFeedChannel = "trades" | "book" | "program" | "brokers" | "bars";
+
+const CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "program", "brokers", "bars"]);
+
+export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean => ref.venue === "combined" && CHANNELS.has(ref.channel);
+
+export interface EngineFeedDeps {
+  readonly past: PastBars;
+  readonly now: () => number;
+}
+
+interface Stream {
+  readonly ref: StreamRef;
+  readonly handlers: Set<(event: HubEvent) => void>;
+  up: boolean;
+  fresh: boolean;
+  sequence: number;
+  cache: FeedBody | null;
+  producer: TradeMinutes | null;
+}
+
+export class EngineFeed implements Pick<HubFeed, "subscribe"> {
+  private readonly streams = new Map<StreamId, Stream>();
+  private seated: ReadonlySet<string> = new Set();
+  private live = false;
+
+  constructor(private readonly deps: EngineFeedDeps) {}
+
+  subscribe(ref: StreamRef, handler: (event: HubEvent) => void): () => void {
+    if (!engineCarries(ref)) {
+      let active = true;
+      queueMicrotask(() => {
+        if (active) handler({ type: "rejected", stream: ref, reason: "unsupported_stream" });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    const id = streamId(ref);
+    const stream = this.streams.get(id) ?? this.open(id, ref);
+    stream.handlers.add(handler);
+    queueMicrotask(() => {
+      if (!stream.handlers.has(handler)) return;
+      if (stream.up) this.catchUp(stream, handler);
+      else this.refresh(stream);
+    });
+    return () => {
+      if (!stream.handlers.delete(handler) || stream.handlers.size > 0) return;
+      stream.producer?.close();
+      this.streams.delete(id);
+    };
+  }
+
+  setSeats(seated: ReadonlySet<string>, live: boolean): void {
+    this.seated = seated;
+    this.live = live;
+    for (const stream of [...this.streams.values()]) this.refresh(stream);
+  }
+
+  receiveMarket(data: readonly EngineMarketData[]): void {
+    for (const item of data) {
+      switch (item.type) {
+        case "trades": {
+          if (item.prints.length === 0) break;
+          this.streams.get(streamId({ channel: "bars", venue: "combined", symbol: item.symbol }))?.producer?.push(item.prints);
+          this.deliver(item.symbol, "trades", { channel: "trades", data: [...item.prints] });
+          break;
+        }
+        case "book":
+          this.deliver(item.symbol, "book", { channel: "book", data: item.state });
+          break;
+        case "program":
+          this.deliver(item.symbol, "program", { channel: "program", data: [...item.rows] });
+          break;
+        case "brokers":
+          this.deliver(item.symbol, "brokers", { channel: "brokers", data: item.state });
+          break;
+      }
+    }
+  }
+
+  private open(id: StreamId, ref: StreamRef): Stream {
+    const stream: Stream = { ref, handlers: new Set(), up: false, fresh: true, sequence: 0, cache: null, producer: null };
+    this.streams.set(id, stream);
+    return stream;
+  }
+
+  private refresh(stream: Stream): void {
+    const should = this.live && this.seated.has(stream.ref.symbol);
+    if (should && !stream.up) this.bringUp(stream);
+    else if (!should && stream.up) this.bringDown(stream);
+  }
+
+  private bringUp(stream: Stream): void {
+    stream.up = true;
+    stream.fresh = true;
+    stream.cache = null;
+    this.broadcast(stream, { type: "subscribed", stream: stream.ref });
+    const { channel } = stream.ref;
+    if (channel === "trades") this.frame(stream, "snapshot", { channel: "trades", data: [] });
+    else if (channel === "program") this.frame(stream, "snapshot", { channel: "program", data: [] });
+    else if (channel === "bars") stream.producer = new TradeMinutes(stream.ref.symbol, { past: this.deps.past, now: this.deps.now, emit: (kind, data) => this.frame(stream, kind, { channel: "bars", data }) });
+  }
+
+  private bringDown(stream: Stream): void {
+    stream.up = false;
+    stream.cache = null;
+    stream.producer?.close();
+    stream.producer = null;
+    this.broadcast(stream, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now() });
+  }
+
+  private catchUp(stream: Stream, handler: (event: HubEvent) => void): void {
+    handler({ type: "subscribed", stream: stream.ref });
+    if (stream.cache !== null) handler({ type: "frame", stream: stream.ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: stream.sequence, body: stream.cache } });
+  }
+
+  private deliver(symbol: string, channel: EngineFeedChannel, body: FeedBody): void {
+    const stream = this.streams.get(streamId({ channel, venue: "combined", symbol }));
+    if (!stream?.up) return;
+    this.frame(stream, stream.fresh ? "snapshot" : "delta", body);
+  }
+
+  private frame(stream: Stream, kind: FrameKind, body: FeedBody): void {
+    stream.fresh = false;
+    stream.sequence += 1;
+    const frame: HubFrame = { kind, venue: "combined", symbol: 0, sequence: stream.sequence, body };
+    stream.cache = nextFeedCache(stream.cache, frame);
+    this.broadcast(stream, { type: "frame", stream: stream.ref, frame });
+  }
+
+  private broadcast(stream: Stream, event: HubEvent): void {
+    for (const handler of [...stream.handlers]) handler(event);
+  }
+}

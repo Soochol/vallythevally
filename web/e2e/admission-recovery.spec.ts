@@ -2,7 +2,7 @@ import { selectOption } from "./select-option";
 import type { Page } from "@playwright/test";
 import { parseJournalRecord, STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { parseDrawingBody } from "../src/chart/drawings/outbox";
-import { test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
+import { test, expect, cell, chartOf, type Scenario, pollSaved, openChart, reloadChart } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 const mirror = (page: Page) => chartOf(cell(page)).locator(".drawing-mirror");
@@ -20,7 +20,7 @@ async function drawings(scenario: Scenario) {
 }
 
 async function open(page: Page) {
-  await page.goto("/");
+  await openChart(page);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 }
 
@@ -117,7 +117,7 @@ for (const edits of ["put", "delete", "put-put", "put-delete"] as const) {
       const saved = await drawings(scenario);
 
       expect(await drawings(scenario)).toEqual(saved);
-      await recovered.reload();
+      await reloadChart(recovered);
       await expect(chartOf(cell(recovered))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       await expect(mirror(recovered)).toHaveAttribute("data-drawings", deleted ? "[]" : new RegExp(original.id));
     } finally {

@@ -8,7 +8,7 @@ import type { BookReplayProgramDay } from "../../api/generated/BookReplayProgram
 import type { BookReplayTradesDay } from "../../api/generated/BookReplayTradesDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useBookReplayStore } from "../../stores/bookReplay";
@@ -178,6 +178,34 @@ test("useProgramReplay refetches today after TODAY_REFETCH_MS when hovered bar i
   await waitFor(() => expect(fetchCount).toBe(2));
   await waitFor(() => expect(screen.getByTestId("program-probe").getAttribute("data-kind")).toBe("past"));
   expect(screen.getByTestId("program-probe").getAttribute("data-latest")).toBe("09:12:00");
+  view.client.clear();
+});
+
+test("F13: useProgramReplay promotes day_not_collected to no_symbol_data for archive-only symbols", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === `/api/symbols/${CODE}/book-replay/days`) {
+      return { body: { symbol: CODE, days: ["20261102"], archiveDays: ["20261102"] } };
+    }
+    if (pathname === `/api/symbols/${CODE}/book-replay/program`) {
+      const body: BookReplayProgramDay = {
+        symbol: CODE,
+        date: "20261104",
+        coverage: "day_not_collected",
+        previousClose: null,
+        gaps: [],
+        rows: [],
+      };
+      return { body };
+    }
+    return { body: {} };
+  });
+
+  const cursor = pointedCursor("2026-11-04", "20261104", 9, 0, false);
+  const view = renderWithProviders(<ProgramProbe cursor={cursor} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("program-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.symbolNotCollected);
+  });
   view.client.clear();
 });
 
@@ -351,7 +379,7 @@ test("TradesWindow keeps previous tape rows visible while loading a new day and 
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("trades"), link: "a", kind: "trades" },
       ],
     },
@@ -448,7 +476,7 @@ test("BookWindow renders ErrorState instead of stale pre-replay OrderBook when r
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book"), link: "a", kind: "book" },
       ],
     },
@@ -609,7 +637,7 @@ function setupOhlReplayEnv() {
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book"), link: "a", kind: "book" },
         { id: windowId("order"), link: "a", kind: "order", venue: "krx" },
       ],
@@ -716,7 +744,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book"), link: "a", kind: "book" },
         { id: windowId("order"), link: "a", kind: "order", venue: "krx" },
         { id: windowId("trades"), link: "a", kind: "trades" },
@@ -821,8 +849,8 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-a"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
-        { id: windowId("cell-b"), link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-a"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SAVED_CHART_BASE_SETTINGS },
+        { id: windowId("cell-b"), link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book-a"), link: "a", kind: "book" },
         { id: windowId("book-b"), link: "b", kind: "book" },
       ],

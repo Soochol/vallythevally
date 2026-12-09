@@ -111,6 +111,12 @@ pub(super) struct Verified {
     at: i64,
 }
 
+impl Verified {
+    pub(super) fn number(&self) -> &Secret<String> {
+        &self.number
+    }
+}
+
 #[derive(Default)]
 struct State {
     mismatch: bool,
@@ -186,22 +192,30 @@ pub(super) struct Shared {
     pub(super) recovered: Arc<tokio::sync::OnceCell<Result<(), String>>>,
     pub(super) changes: broadcast::Sender<AccountChanged>,
     pub(super) quote_rest: KiwoomRest,
+    pub(super) order_audit: crate::order_audit::OrderAuditSlot,
+    pub(super) audit_outbox: Arc<super::order_audit::AuditOutbox>,
 }
 
 impl Shared {
     pub(super) fn new(clock: Clock, db: crate::db::AppDb, symbols: Arc<SymbolDirectory>, quote_rest: KiwoomRest) -> Shared {
         let history = ExecutionHistoryStore::new(db.clone());
-        Shared { clock, journal: Journal::new(db), history, symbols, bands: Arc::default(), recovered: Arc::default(), changes: broadcast::channel(16).0, quote_rest }
+        Shared { clock, journal: Journal::new(db), history, symbols, bands: Arc::default(), recovered: Arc::default(), changes: broadcast::channel(16).0, quote_rest, order_audit: crate::order_audit::OrderAuditSlot::default(), audit_outbox: Arc::default() }
     }
 
     pub(super) fn clone_parts(&self) -> Shared {
-        Shared { clock: self.clock.clone(), journal: self.journal.clone(), history: self.history.clone(), symbols: self.symbols.clone(), bands: self.bands.clone(), recovered: self.recovered.clone(), changes: self.changes.clone(), quote_rest: self.quote_rest.clone() }
+        Shared { clock: self.clock.clone(), journal: self.journal.clone(), history: self.history.clone(), symbols: self.symbols.clone(), bands: self.bands.clone(), recovered: self.recovered.clone(), changes: self.changes.clone(), quote_rest: self.quote_rest.clone(), order_audit: self.order_audit.clone(), audit_outbox: self.audit_outbox.clone() }
+    }
+
+    pub(super) async fn ready(&self) -> Result<(), TradingError> {
+        self.recovered.get_or_init(|| async { self.journal.recover(self.clock.now().unix()).await.map_err(|e| e.to_string()) }).await.clone().map_err(TradingError::Journal)
     }
 }
 
 pub struct Trading {
     lanes: Lanes,
     pub(super) quote_rest: KiwoomRest,
+    pub(super) order_audit: crate::order_audit::OrderAuditSlot,
+    pub(super) audit_outbox: Arc<super::order_audit::AuditOutbox>,
     pub(super) clock: Clock,
     store: Arc<SwitchStore>,
     pub(super) key: KeyId,
@@ -286,10 +300,12 @@ impl Trading {
         shared: Shared,
         initial: Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError>,
     ) -> Arc<Trading> {
-        let Shared { clock, journal, history, symbols, bands, recovered, changes, quote_rest } = shared;
+        let Shared { clock, journal, history, symbols, bands, recovered, changes, quote_rest, order_audit, audit_outbox } = shared;
         let trading = Arc::new(Trading {
             lanes,
             quote_rest,
+            order_audit,
+            audit_outbox,
             clock,
             store,
             key,

@@ -12,7 +12,7 @@ use server::api::{Excludes, Ranking, RankingMarket, Venue};
 use server::clock::Clock;
 use server::market_source::rankings::condition_key;
 use server::shared_data::{
-    Broker, ConditionEntry, ConditionState, DataKind, Header, ListedRow, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, OverviewBody, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, data_path, part_path, write_micro_live, write_snapshot_at,
+    Broker, ClosedQuotes, ConditionEntry, ConditionState, DataKind, Header, Ladder, LevelQty, ListedRow, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, OverviewBody, QuoteMinute, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, VenueQuote, closed_day_dir, data_path, part_path, write_closed_quotes, write_micro_live, write_snapshot_at,
 };
 use contract::ticket::AccountId;
 use shared_reads::{AccountDocuments, DocumentFuture, EtfFolders, ReadAccount, Reads, ReadsConfig};
@@ -1306,6 +1306,124 @@ async fn keyless_users_read_the_hoga_store_and_the_hoga_archive() {
     assert_eq!(h.get("/api/book-replay/access").await.1["available"], true);
 }
 
+fn write_archive_snapshots(archive: &Path, date: &str, code: &str, ask_qty: i64) {
+    let dir = archive.join(date).join(code).join("hogaplay");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut columns = vec!["90010000::BIGINT AS ts_ms".to_owned(), "1::INTEGER AS seq".to_owned()];
+    for level in 1..=10_i64 {
+        let (price, qty) = if level <= 4 { (76_000 + level * 100, ask_qty) } else { (0, 0) };
+        columns.push(format!("{price}::BIGINT AS ask_p{level}, {qty}::BIGINT AS ask_q{level}"));
+        let (price, qty) = if level <= 4 { (76_100 - level * 100, 200) } else { (0, 0) };
+        columns.push(format!("{price}::BIGINT AS bid_p{level}, {qty}::BIGINT AS bid_q{level}"));
+    }
+    columns.push(format!("{}::BIGINT AS tot_ask, 800::BIGINT AS tot_bid", ask_qty * 4));
+    let sql = format!("SELECT {}", columns.join(", "));
+    duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY ({sql}) TO '{}' (FORMAT parquet)", dir.join("snapshots.parquet").display())).unwrap();
+}
+
+fn write_shared_quote_minute(shared: &Path, date: &str, code: &str, ask_qty: i64) {
+    let ladder = Ladder { asks: vec![LevelQty(76_100, ask_qty)], bids: vec![LevelQty(76_000, 200)] };
+    let venue = VenueQuote { close: ladder.clone(), peak: ladder.clone(), price_max: ladder };
+    let minute = QuoteMinute { minute: 540, close_sec: 32_410, single_price: false, combined: venue.clone(), krx: venue, nxt: VenueQuote::default() };
+    write_closed_quotes(&closed_day_dir(shared, date), date, code, &ClosedQuotes { minutes: vec![minute], gaps: Vec::new() }).unwrap();
+}
+
+#[tokio::test]
+async fn quote_minutes_fill_only_the_days_the_shared_folder_lacks_from_the_hoga_archive() {
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    write_archive_snapshots(&archive, "20261103", "000660", 100);
+    write_archive_snapshots(&archive, "20261104", "005930", 100);
+    write_archive_snapshots(&archive, "20261105", "005930", 110);
+    write_archive_snapshots(&archive, "20261106", "005930", 120);
+    write_shared_quote_minute(h.shared(), "20261105", "000660", 7);
+    write_shared_quote_minute(h.shared(), "20261106", "005930", 9);
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let range = "period=1m&from=2026-11-02&to=2026-11-06";
+    let (status, totals) = h.get(&format!("/api/symbols/005930/quote-totals?{range}")).await;
+    assert_eq!(status, 200, "{totals}");
+    let states: Vec<_> = totals["days"].as_array().unwrap().iter().map(|day| day["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["none", "notCollected", "closed", "closed", "closed"], "{totals}");
+    let first_ask = |date: &str| totals["points"].as_array().unwrap().iter().find(|point| point["t"].as_i64() == Some(at(date, 9, 0).unix())).map(|point| point["ask"].clone());
+    assert_eq!([first_ask("20261104"), first_ask("20261105"), first_ask("20261106")], [Some(json!(400)), Some(json!(440)), Some(json!(9))], "{totals}");
+
+    let (status, depth) = h.get("/api/symbols/005930/quote-depth?period=1m&from=2026-11-04&to=2026-11-04&source=close").await;
+    assert_eq!(status, 200, "{depth}");
+    assert_eq!(depth["points"][0]["asks"], json!([[76_100, 100], [76_200, 100], [76_300, 100], [76_400, 100]]), "{depth}");
+    assert_eq!(depth["points"][0]["bids"][0], json!([76_000, 200]), "{depth}");
+}
+
+#[tokio::test]
+async fn a_broken_archive_day_leaves_the_other_quote_minute_days_visible() {
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    for date in ["20261104", "20261105", "20261106"] {
+        write_archive_snapshots(&archive, date, "005930", 100);
+    }
+    std::fs::write(archive.join("20261105/005930/hogaplay/snapshots.parquet"), b"not a parquet file").unwrap();
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let range = "period=1m&from=2026-11-04&to=2026-11-06";
+    let states = |page: &Value| page["days"].as_array().unwrap().iter().map(|day| day["state"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    for path in ["quote-totals", "quote-depth"] {
+        let (status, page) = h.get(&format!("/api/symbols/005930/{path}?{range}")).await;
+        assert_eq!(status, 200, "{page}");
+        assert_eq!(states(&page), ["closed", "notCollected", "closed"], "{page}");
+        for date in ["20261104", "20261106"] {
+            assert!(page["points"].as_array().unwrap().iter().any(|point| point["t"].as_i64() == Some(at(date, 9, 0).unix())), "{page}");
+        }
+    }
+
+    write_archive_snapshots(&archive, "20261105", "005930", 100);
+    let (status, repaired) = h.get(&format!("/api/symbols/005930/quote-totals?{range}")).await;
+    assert_eq!(status, 200, "{repaired}");
+    assert_eq!(states(&repaired), ["closed", "closed", "closed"], "{repaired}");
+}
+
+#[tokio::test]
+async fn an_archive_day_that_cannot_be_opened_for_now_is_not_answered_as_not_collected() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    for date in ["20261104", "20261105"] {
+        write_archive_snapshots(&archive, date, "005930", 100);
+    }
+    let blocked = archive.join("20261105/005930/hogaplay/snapshots.parquet");
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let range = "period=1m&from=2026-11-04&to=2026-11-05";
+    for path in ["quote-totals", "quote-depth"] {
+        let (status, failed) = h.get(&format!("/api/symbols/005930/{path}?{range}")).await;
+        assert_eq!(status, 500, "{failed}");
+    }
+
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let (status, page) = h.get(&format!("/api/symbols/005930/quote-totals?{range}")).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!([&page["days"][0]["state"], &page["days"][1]["state"]], ["closed", "closed"], "{page}");
+}
+
+#[tokio::test]
+async fn quote_minutes_read_the_same_archive_index_as_the_other_collected_reads() {
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    write_archive_snapshots(&archive, "20261104", "005930", 100);
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, days) = h.get("/api/symbols/005930/brokers/days").await;
+    assert_eq!((status, days["archiveDays"].clone()), (200, json!(["20261104"])), "{days}");
+
+    write_archive_snapshots(&archive, "20261105", "005930", 100);
+    let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-04&to=2026-11-05").await;
+    assert_eq!(status, 200, "{totals}");
+    assert_eq!([&totals["days"][0]["state"], &totals["days"][1]["state"]], ["closed", "none"], "{totals}");
+}
+
 #[tokio::test]
 async fn keyless_users_get_watchlist_quotes_from_the_shared_snapshot_only() {
     let h = Harness::start();
@@ -1878,4 +1996,133 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     assert_eq!((status, themes["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes}");
     let (status, vi) = ask(open_app, "/api/market-overview/vi?scope=all").await;
     assert_eq!((status, vi["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi}");
+}
+
+#[tokio::test]
+async fn shared_reads_premarket_index_clears_investors_for_today_dated_board_without_nxt_and_when_index_failed() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let premarket_now = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 10, 0).unwrap());
+    let mon_as_of = premarket_now.unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(premarket_now)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "0001",
+                        "name": "코스피",
+                        "level": 2705.38,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {
+            "index": {
+                "context": {"market": "kosdaq", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "failed",
+                    "error": {"code": "kiwoom_unavailable", "message": "지연", "reason": null, "retryAt": null, "manualActionRequired": false, "linkClosure": "not_closed"}
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -100, "foreignEok": 60, "institutionEok": 40}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        }
+    }))
+    .unwrap();
+    let board_header = Header::new(
+        DataKind::MarketOverview,
+        monday,
+        mon_as_of,
+        mon_as_of,
+        vec![SourceKey { key_name: "kis-01".into(), broker: Broker::Kis }],
+    );
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), board_header, body).unwrap();
+    h.refresh().await;
+
+    let (status, kospi) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    assert_eq!(kospi["context"]["phase"], "preMarket");
+    assert_eq!(kospi["investors"], json!({"status": "ok", "value": null}), "{kospi}");
+
+    let (status, kosdaq) = h.get("/api/market-overview/index?market=kosdaq").await;
+    assert_eq!(status, 200, "{kosdaq}");
+    assert_eq!(kosdaq["context"]["phase"], "preMarket");
+    assert_eq!(kosdaq["index"]["status"], "failed");
+    assert_eq!(kosdaq["investors"], json!({"status": "ok", "value": null}), "{kosdaq}");
+}
+
+#[tokio::test]
+async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regular_board_arrives() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let regular_open = KstTime::from_kst_civil(monday, TimeOfDay::hms(9, 0, 2).unwrap());
+    let pre_as_of = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 59, 30).unwrap()).unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(regular_open)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    write_symbols(h.shared());
+    let pre_header = |kind| Header::new(kind, monday, pre_as_of, pre_as_of, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    let pre_row = |code: &str, current: u64, base: u64, traded_million: u64| server::shared_data::SnapshotRow {
+        code: code.into(),
+        day: DAY.into(),
+        current_won: current,
+        base_won: base,
+        open_won: base,
+        high_won: current.max(base),
+        low_won: current.min(base),
+        volume: 100,
+        traded_million_won: traded_million,
+        traded_at: Some(pre_as_of),
+    };
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"),
+        pre_header(DataKind::SnapshotCombined),
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            stocks: vec![pre_row("005930", 72_000, 70_000, 400)],
+            indices: vec![server::shared_data::IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+        },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"),
+        pre_header(DataKind::SnapshotKrx),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 70_000, 70_000, 0)], indices: Vec::new() },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotNxt, DAY, "json"),
+        pre_header(DataKind::SnapshotNxt),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 72_000, 70_000, 400)], indices: Vec::new() },
+    )
+    .unwrap();
+    h.refresh().await;
+
+    let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["phase"], "regular");
+    assert_eq!(body["venueShare"]["status"], "failed", "{body}");
+    assert_eq!(body["attribution"]["status"], "failed", "{body}");
+    assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }

@@ -1,11 +1,14 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, Venue};
 use futures::FutureExt;
 use futures::future::BoxFuture;
+pub use journal_core::entry_intraday::{
+    DayValues, Minute, ProgramPoint, SESSION_OPEN_MINUTE, entry_minute, index_change_pct, program_at, up_to_entry, volume_before,
+};
 
 use crate::clock::kst;
 use crate::collected::Collected;
@@ -13,28 +16,9 @@ use crate::collected_store::{CollectedStore, DayIndexState, StockCoverage};
 use crate::market_source::{MarketSource, MergeScope, Priority};
 use crate::shared_data::{CollectorPaths, DataKind, MinuteBar, MinuteInstrument, MinuteVenue};
 
-pub const SESSION_OPEN_MINUTE: u16 = 540;
-const LAST_WINDOW_SECS: u32 = 600;
-const PREVIOUS_WINDOW_SECS: u32 = 1800;
 const BROKER_PAGES_PER_SERIES: usize = 4;
 const MILLION: f64 = 1_000_000.0;
 const COMBINED_VENUE: &str = "\"venue\":\"combined\"";
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Minute {
-    pub minute: u16,
-    pub high: f64,
-    pub low: f64,
-    pub close: f64,
-    pub volume: f64,
-    pub value: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ProgramPoint {
-    pub secs: u32,
-    pub net_won: f64,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Series {
@@ -52,61 +36,6 @@ pub struct CollectedDay {
 pub enum MinuteRead {
     SeriesOnly,
     WithValues,
-}
-
-#[derive(Debug, Default)]
-pub struct DayValues {
-    cumulative: HashMap<StockCode, Vec<(u16, f64)>>,
-    ranked: Mutex<HashMap<u16, Arc<Vec<f64>>>>,
-}
-
-pub struct ValueRank {
-    pub rank: u32,
-    pub ranked: u32,
-}
-
-impl DayValues {
-    pub fn from_minutes(minutes: HashMap<StockCode, BTreeMap<u16, f64>>) -> DayValues {
-        let cumulative = minutes
-            .into_iter()
-            .map(|(code, by_minute)| {
-                let mut total = 0.0;
-                let points = by_minute.into_iter().filter(|(m, _)| *m >= SESSION_OPEN_MINUTE).map(|(m, v)| {
-                    total += v;
-                    (m, total)
-                });
-                (code, points.collect())
-            })
-            .collect();
-        DayValues { cumulative, ranked: Mutex::default() }
-    }
-
-    fn before(points: &[(u16, f64)], minute: u16) -> f64 {
-        points.partition_point(|(m, _)| *m < minute).checked_sub(1).map_or(0.0, |k| points[k].1)
-    }
-
-    pub fn has(&self, code: StockCode) -> bool {
-        self.cumulative.contains_key(&code)
-    }
-
-    pub fn rank(&self, code: StockCode, minute: u16) -> Option<ValueRank> {
-        let own = Self::before(self.cumulative.get(&code)?, minute);
-        if own <= 0.0 {
-            return None;
-        }
-        let sorted = self
-            .ranked
-            .lock()
-            .expect("거래대금 순위 잠금")
-            .entry(minute)
-            .or_insert_with(|| {
-                let mut values: Vec<f64> = self.cumulative.values().map(|points| Self::before(points, minute)).filter(|v| *v > 0.0).collect();
-                values.sort_by(|a, b| b.total_cmp(a));
-                Arc::new(values)
-            })
-            .clone();
-        Some(ValueRank { rank: sorted.partition_point(|v| *v > own) as u32 + 1, ranked: sorted.len() as u32 })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,69 +62,6 @@ pub trait IntradayFeed: Send + Sync {
     fn broker_minutes(&self, series: Series, day: KstDate, from: KstDate) -> BoxFuture<'_, Result<BTreeMap<KstDate, Vec<Minute>>, String>>;
     fn program(&self, code: StockCode, day: KstDate) -> BoxFuture<'_, Result<Option<Vec<ProgramPoint>>, String>>;
     fn books<'a>(&'a self, day: KstDate, wanted: &'a [(StockCode, i64)]) -> BoxFuture<'a, Result<Vec<BookRead>, String>>;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ToEntry {
-    pub high: f64,
-    pub low: f64,
-    pub vwap: Option<f64>,
-    pub value: f64,
-    pub volume: f64,
-}
-
-pub fn entry_minute(secs: u32) -> u16 {
-    (secs / 60) as u16
-}
-
-fn session_before(minutes: &[Minute], entry_minute: u16) -> impl Iterator<Item = &Minute> {
-    minutes.iter().filter(move |m| m.minute >= SESSION_OPEN_MINUTE && m.minute < entry_minute)
-}
-
-pub fn up_to_entry(minutes: &[Minute], entry_minute: u16, price: f64) -> ToEntry {
-    let mut out = ToEntry { high: price, low: price, vwap: None, value: 0.0, volume: 0.0 };
-    for m in session_before(minutes, entry_minute) {
-        out.high = out.high.max(m.high);
-        out.low = out.low.min(m.low);
-        out.value += m.value;
-        out.volume += m.volume;
-    }
-    out.vwap = (out.volume > 0.0).then(|| out.value / out.volume);
-    out
-}
-
-pub fn volume_before(minutes: &[Minute], entry_minute: u16) -> f64 {
-    session_before(minutes, entry_minute).map(|m| m.volume).sum()
-}
-
-pub fn index_change_pct(minutes: &[Minute], entry_minute: u16, prev_close: f64) -> Option<f64> {
-    let last = session_before(minutes, entry_minute).last()?;
-    (prev_close > 0.0).then(|| (last.close / prev_close - 1.0) * 100.0)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ProgramAtEntry {
-    pub to_entry: f64,
-    pub last_window: f64,
-    pub previous_window: f64,
-    pub day: Option<f64>,
-}
-
-fn cumulative_at(points: &[ProgramPoint], secs: u32) -> f64 {
-    let at = points.partition_point(|p| p.secs < secs);
-    at.checked_sub(1).map_or(0.0, |k| points[k].net_won)
-}
-
-pub fn program_at(points: &[ProgramPoint], entry_secs: u32) -> ProgramAtEntry {
-    let to_entry = cumulative_at(points, entry_secs);
-    let window_start = entry_secs.saturating_sub(LAST_WINDOW_SECS);
-    let before_window = cumulative_at(points, window_start);
-    ProgramAtEntry {
-        to_entry,
-        last_window: to_entry - before_window,
-        previous_window: before_window - cumulative_at(points, window_start.saturating_sub(PREVIOUS_WINDOW_SECS)),
-        day: points.last().map(|p| p.net_won),
-    }
 }
 
 fn series_of(bar: &MinuteBar) -> Option<Series> {
@@ -385,19 +251,9 @@ impl BookPlan {
         if !self.needs_query() {
             return self.reads;
         }
-        let conn = match store.connect() {
-            Ok(conn) => conn,
-            Err(reason) => {
-                tracing::warn!(%reason, day = %self.day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
-                for ask in self.by_file.values().flatten() {
-                    self.reads[ask.slot] = BookRead::Unreadable;
-                }
-                return self.reads;
-            }
-        };
         for (path, group) in std::mem::take(&mut self.by_file) {
             let wanted: Vec<(usize, String, i64)> = group.iter().map(|ask| (ask.slot, ask.symbol.clone(), ask.before_ms)).collect();
-            match read_bucket_books(&conn, &path, self.day_start_ms, &wanted) {
+            match store.read(|conn| read_bucket_books(conn, &path, self.day_start_ms, &wanted)) {
                 Ok(mut found) => {
                     for ask in &group {
                         self.reads[ask.slot] = match found.remove(&ask.slot) {
@@ -438,15 +294,23 @@ pub fn plan_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(
             return plan;
         }
     };
-    let book_dir = hoga.join("store").join(&date).join("0D");
-    let mut files: HashMap<String, Result<bool, String>> = HashMap::new();
-    for (slot, &(code, before_ms)) in wanted.iter().enumerate() {
-        let Some(coverage) = index.stocks.get(code.as_str()) else { continue };
-        let symbol = format!("{}_AL", code.as_str());
-        let file = crate::collected_store::bucket_file_name(&symbol, index.buckets);
-        let ask = BookAsk { slot, symbol, before_ms, coverage: coverage.clone() };
-        match files.entry(file.clone()).or_insert_with(|| crate::collected_store::file_exists(&book_dir.join(&file))) {
-            Ok(true) => plan.by_file.entry(book_dir.join(file)).or_default().push(ask),
+    let book_dir = crate::collected_store::warm::day_dir(hoga, &date).join("0D");
+    let asks: Vec<(PathBuf, BookAsk)> = wanted
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &(code, before_ms))| {
+            let coverage = index.stocks.get(code.as_str())?;
+            let symbol = format!("{}_AL", code.as_str());
+            let path = book_dir.join(crate::collected_store::bucket_file_name(&symbol, index.buckets));
+            Some((path, BookAsk { slot, symbol, before_ms, coverage: coverage.clone() }))
+        })
+        .collect();
+    let paths: Vec<&Path> = asks.iter().map(|(path, _)| path.as_path()).collect::<BTreeSet<_>>().into_iter().collect();
+    let files: HashMap<PathBuf, Result<bool, String>> = paths.iter().map(|path| path.to_path_buf()).zip(crate::collected_store::files_exist(&paths)).collect();
+    for (path, ask) in asks {
+        let slot = ask.slot;
+        match &files[&path] {
+            Ok(true) => plan.by_file.entry(path).or_default().push(ask),
             Ok(false) => plan.reads[slot] = plan.unseen(&ask),
             Err(reason) => {
                 tracing::warn!(%reason, %day, "진입 호가 파일을 확인하지 못했습니다");

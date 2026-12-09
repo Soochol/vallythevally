@@ -21,7 +21,7 @@ const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
 export const CONDITIONS_NOTE = "최근 기간은 마지막 봉을 포함한 실제 봉 개수입니다. 봉이 없는 기간은 세지 않습니다.";
 
 export function SentenceFields({ draft, locked, onChange }: Props) {
-  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:opacity-60">
+  return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
     <div className="space-y-1">
       <div className={TARGET_ROW} role="group" aria-label="대상 시장">
         <span className="mr-1">대상</span>
@@ -57,9 +57,9 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
   const minuteMode = draftMinuteBars(draft);
   const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
   return <div className="space-y-2">
-    <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-2">
+    <div className="flex flex-wrap items-center gap-2 text-xs text-text-2">
       <span>기본 주기</span>
-      <Select label="기본 주기" value={effectiveDefaultPeriod} options={PERIOD_SELECT_OPTIONS} onChange={(next) => setCustomPeriod(next)} className="ui-field px-1.5" />
+      <Select label="기본 주기" value={effectiveDefaultPeriod} options={PERIOD_SELECT_OPTIONS} onChange={(next) => setCustomPeriod(next)} className="ui-field px-2" />
       {hasMinute && (
         <div role="group" aria-label="분봉 기준" className="ml-auto flex flex-wrap items-center gap-1">
           <button type="button" aria-pressed={minuteMode === "confirmed"} onClick={() => onChange((d) => setMinuteBars(d, "confirmed"))} className="ui-chip">확정 봉</button>
@@ -68,7 +68,7 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
       )}
     </div>
     {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <ol aria-label="조건" className="sentence-lines space-y-1">
-      {draft.conditions.map((line, index) => <li key={line.key} className="flex gap-1.5 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
+      {draft.conditions.map((line, index) => <li key={line.key} className="flex gap-1 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
         <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} title="끌어서 순서 바꾸기. 행 메뉴에서도 옮길 수 있습니다." className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
         <SentenceCondition ids={ids} line={line} index={index} onChange={(next) => onChange((d) => editCondition(d, next))} onKind={(kind) => onChange((d) => changeKind(d, line.key, kind))} />
         <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
@@ -112,7 +112,7 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
       <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} title="눌러서 종류 바꾸기" className="sentence-kind" onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
       {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} onQuery={setKindQuery} onPick={(kind) => { setKindQuery(null); onKind(kind); }} onClose={() => setKindQuery(null)} />}
       {isBar && <>
-        <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-1.5" />
+        <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-2" />
         <span>최근</span>
         <Word><NumberBox ui={ui} field="recentBars" value={line.recentBars} onChange={(recentBars) => onChange({ ...line, recentBars })} />{minutePeriod ? `봉(${MINUTE_STEP[minutePeriod]}분)` : UNIT[line.period]}</Word>
         <span>이내에</span>
@@ -120,7 +120,7 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
       <KindFields ui={ui} line={line} onChange={onChange} />
       {isBar && <span>봉이 있다</span>}
       {retention && needed !== null && (
-        <span data-minute-retention className={`ml-1 rounded-s px-1.5 py-0.5 text-xs tabular-nums ${overRetention ? "border border-danger text-danger" : "text-text-3"}`}>
+        <span data-minute-retention className={`ml-1 rounded-s px-2 py-0.5 text-xs tabular-nums ${overRetention ? "bg-[var(--danger-soft)] text-danger" : "text-text-3"}`}>
           필요 {needed.toLocaleString("ko-KR")} / 보관 {retention.bars.toLocaleString("ko-KR")}봉
         </span>
       )}
@@ -143,7 +143,7 @@ function AddCondition({ disabled, onAdd }: { disabled: boolean; onAdd(kind: Kind
   const anchor = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   return <>
-    <button ref={anchor} type="button" data-add-condition disabled={disabled} aria-keyshortcuts="N" aria-expanded={query !== null} aria-haspopup="dialog" className="btn btn-sm w-full border-dashed text-text-2" onClick={() => setQuery("")}><PlusIcon size={14} />조건 추가</button>
+    <button ref={anchor} type="button" data-add-condition disabled={disabled} aria-keyshortcuts="N" aria-expanded={query !== null} aria-haspopup="dialog" className="btn btn-sm w-full text-text-2" onClick={() => setQuery("")}><PlusIcon size={14} />조건 추가</button>
     {query !== null && <KindSearch label="조건 추가" anchor={anchor} query={query} onQuery={setQuery} onPick={(kind) => { setQuery(null); onAdd(kind); }} onClose={() => setQuery(null)} />}
   </>;
 }
@@ -175,7 +175,7 @@ function KindSearch({ label, anchor, query, current, onQuery, onPick, onClose }:
       if (next !== null) { e.preventDefault(); e.stopPropagation(); buttons[(next + buttons.length) % buttons.length]?.focus(); }
     }}>
       {groups.map((group) => <div key={group.label} role="group" aria-label={group.label}>
-        <p aria-hidden="true" className="px-2 pb-0.5 pt-1.5 text-xs font-[600] text-text-2">{group.label}</p>
+        <p aria-hidden="true" className="px-2 pb-0.5 pt-2 text-xs font-[600] text-text-2">{group.label}</p>
         {group.choices.map((choice) => <button key={choice.kind} type="button" aria-current={choice.kind === current || undefined} className="tb-btn flex h-8 w-full justify-start px-2 text-s outline-none focus-visible:bg-[var(--hover)] aria-[current=true]:text-accent" onClick={() => onPick(choice.kind)}><span>{choice.label}</span></button>)}
       </div>)}
       {choices.length === 0 && <p className="p-2 text-s text-text-2">맞는 조건이 없습니다</p>}

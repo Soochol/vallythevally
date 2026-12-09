@@ -140,6 +140,10 @@ test("F37/F42: 필터 결과가 0건이어도 토글 버튼이 남아 필터를 
     expect(screen.getByText("70,100")).toBeTruthy();
   });
 
+  const head = screen.getByText("체결가").parentElement!;
+  expect(head.classList.contains("ui-colhead")).toBe(true);
+  expect(head.getAttribute("data-surface")).toBe("phone");
+
   const toggle = screen.getByRole("button", { name: "3,000만 이상만" });
   fireEvent.click(toggle);
 
@@ -676,4 +680,106 @@ test("F5: highlightOnly ON에서 /trades/older 백필 실패 시 오류·다시 
     expect(screen.getByText("71,500")).toBeTruthy();
   });
   expect(olderAttempts).toBe(2);
+});
+
+test("F19: highlightOnly 해제(minWon=0) 첫 /trades/older가 빈 배열과 non-null nextUntilSec를 반환해도 다음 페이지까지 백필해 일반 체결을 복원한다", async () => {
+  useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
+  const zeroCalls: string[] = [];
+
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/trades`) {
+      const minAmount = Number(call.url.searchParams.get("min_amount") ?? "0");
+      if (minAmount > 0) {
+        return {
+          body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 },
+        };
+      }
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [{ time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" }],
+          skippedRows: 0,
+        },
+      };
+    }
+    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+      const minWon = call.url.searchParams.get("minWon") ?? "";
+      const untilSec = call.url.searchParams.get("untilSec") ?? "";
+      if (minWon === "0") {
+        zeroCalls.push(untilSec);
+        if (zeroCalls.length === 1) {
+          return {
+            body: {
+              symbol: CODE,
+              venue: "combined",
+              trades: [],
+              coverage: "collected",
+              nextUntilSec: 37_500,
+              gaps: [],
+            },
+          };
+        }
+        return {
+          body: {
+            symbol: CODE,
+            venue: "combined",
+            trades: [{ time: "10:20:00", price: 70_800, quantity: 15, exchange: "krx" }],
+            coverage: "collected",
+            nextUntilSec: null,
+            gaps: [],
+          },
+        };
+      }
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [],
+          coverage: "collected",
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    }
+    return undefined;
+  });
+
+  function LiveToggleHarness() {
+    const [liveActive, setLiveActive] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setLiveActive((prev) => !prev)}>
+          활성 전환
+        </button>
+        <StockTradesSection cellId={CELL} code={CODE} liveActive={liveActive} previousClose={70_000} />
+      </>
+    );
+  }
+
+  renderWithProviders(<LiveToggleHarness />);
+
+  await waitFor(() => {
+    expect(screen.getByText("70,100")).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+  await waitFor(() => {
+    expect(screen.getByText(/이상 체결이 없습니다/)).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+  fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+
+  await waitFor(() => {
+    expect(screen.getByText(/이상 체결이 없습니다/)).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+
+  await waitFor(() => {
+    expect(screen.getByText("70,800")).toBeTruthy();
+  });
+  expect(zeroCalls).toHaveLength(2);
+  expect(zeroCalls[1]).toBe("37500");
 });

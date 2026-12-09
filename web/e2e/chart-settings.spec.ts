@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, fixedWait } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { selectMinute } from "./select-option";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
@@ -440,7 +440,7 @@ const extremesSwitch = (page: Page) => popover(page).getByRole("switch", { name:
 const basisGroup = (page: Page) => popover(page).getByRole("group", { name: "최고·최저 등락률" });
 
 function openWith(scenario: Scenario, settings: Partial<ChartSettings>, bars: Bar[] = zigzagBars) {
-  openWithRaw(scenario, { ...DEFAULT_CHART_SETTINGS, ...settings }, bars);
+  openWithRaw(scenario, { ...SAVED_CHART_BASE_SETTINGS, ...settings }, bars);
 }
 
 function openWithRaw(scenario: Scenario, chartSettings: object, bars: Bar[] = zigzagBars) {
@@ -461,7 +461,7 @@ const ohlcCells = (bar: Bar, prev: Bar | null) =>
   ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`);
 
 const PRICE_MA: IndicatorConfig = { id: "ma-price", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
-const VOLUME_ID = DEFAULT_CHART_SETTINGS.indicators[0]!.id;
+const VOLUME_ID = SAVED_CHART_BASE_SETTINGS.indicators[0]!.id;
 const legendSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^범례/ });
 const fallbackBadge = (page: Page) => cell(page).getByText("통합", { exact: true });
 
@@ -496,7 +496,7 @@ async function expectLegendOff(page: Page) {
 
 test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남기고, 다른 주기 프로필과 독립 보관하며 새로고침해도 꺼진 채다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
-  openWith(scenario, { indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
+  openWith(scenario, { indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
   await open(page);
   const rows = legendRows(page);
   for (const row of [...Object.values(rows), ohlc(page)]) await expect(row).toBeVisible();
@@ -560,7 +560,7 @@ test("범례를 끈 채 거래소 조회가 실패해도 위 막대에서 다른
 });
 
 test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보인다", async ({ page, scenario }) => {
-  const { showLegend: _legend, ...current } = DEFAULT_CHART_SETTINGS;
+  const { showLegend: _legend, ...current } = SAVED_CHART_BASE_SETTINGS;
   openWithRaw(scenario, { ...current, indicators: [...current.indicators, PRICE_MA], showOhlc: false });
   await open(page);
   for (const row of [legendRows(page).name, legendRows(page).priceRow, legendRows(page).maRow, ohlc(page)]) await expect(row).toBeVisible();
@@ -628,14 +628,13 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
   await page.setViewportSize({ width: 793, height: 800 });
   await expect.poll(async () => (await cell(page).locator(".chart-legend").boundingBox())!.width).toBeLessThan(wide);
   await page.clock.runFor(1000);
-  await fixedWait(page, 1000, "봉 값 줄을 다시 만들지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
   expect(await page.evaluate(() => (window as unknown as { rebuiltOhlc: unknown[] }).rebuiltOhlc)).toEqual([]);
 });
 
 test("범례를 끈 지수는 통합 표시 자리 없이 봉 값이 범례 왼쪽 끝에서 시작한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "IDX:001", venue: null, period: "D",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, showLegend: false } }) });
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, showLegend: false } }) });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
@@ -645,7 +644,7 @@ test("범례를 끈 지수는 통합 표시 자리 없이 봉 값이 범례 왼�
 });
 
 test("가격 패널에 겹친 거래량의 범례 줄도 범례를 끄면 숨는다", async ({ page, scenario }) => {
-  const volume = DEFAULT_CHART_SETTINGS.indicators[0]!;
+  const volume = SAVED_CHART_BASE_SETTINGS.indicators[0]!;
   openWith(scenario, { indicators: [{ ...volume, panel: "price" }], panels: [] });
   await open(page);
   const volumeRow = cell(page).locator(`[data-indicator-row="${volume.id}"]`);
@@ -671,9 +670,9 @@ test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 �
       );
     },
     {
-      ...DEFAULT_CHART_SETTINGS,
+      ...SAVED_CHART_BASE_SETTINGS,
       showLegend: false,
-      indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA],
+      indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, PRICE_MA],
       compare: ["000660"],
     },
   );
@@ -708,10 +707,13 @@ test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가
 
   await closeSettings(page);
   const hovered = last - 20;
-  const x = await page.evaluate((i) => window.chartProbe.chart.timeScale().timeToCoordinate(window.chartProbe.main.dataByIndex(i)!.time), hovered);
-  const box = (await chartOf(cell(page)).boundingBox())!;
-  await page.mouse.move(box.x + x!, box.y + box.height / 3);
-  await expect.poll(texts).toEqual(ohlcCells(zigzagBars[hovered]!, zigzagBars[hovered - 1]!));
+  let attempt = 0;
+  await expect(async () => {
+    const x = await page.evaluate((i) => window.chartProbe.chart.timeScale().timeToCoordinate(window.chartProbe.main.dataByIndex(i)!.time), hovered);
+    const box = (await chartOf(cell(page)).boundingBox())!;
+    await page.mouse.move(box.x + x!, box.y + box.height / 3 + (attempt++ % 5));
+    expect(await texts()).toEqual(ohlcCells(zigzagBars[hovered]!, zigzagBars[hovered - 1]!));
+  }).toPass();
 });
 
 test("화면 내 최고·최저 점은 지름 4px이고 극값 봉의 고가·저가 자리에 가운데가 놓인다", async ({ page, scenario }) => {
@@ -872,7 +874,7 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
     },
   );
 
-  const volPanelId = DEFAULT_CHART_SETTINGS.panels[0]!.id;
+  const volPanelId = SAVED_CHART_BASE_SETTINGS.panels[0]!.id;
   const quoteTotalsInd: IndicatorConfig = {
     id: "qt-left-axis",
     spec: { kind: "quoteTotals", unit: "density" },
@@ -889,10 +891,10 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
       venue: "combined",
       period: "5m",
       chartSettings: {
-        ...DEFAULT_CHART_SETTINGS,
+        ...SAVED_CHART_BASE_SETTINGS,
         visibleBars: 60,
         showExtremes: true,
-        indicators: [...DEFAULT_CHART_SETTINGS.indicators, quoteTotalsInd],
+        indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, quoteTotalsInd],
       },
     }),
   });
@@ -956,14 +958,16 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
   await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(reg.length));
   await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
-  const regular = await measure();
-  expect(regular.leftAxisWidth).toBeGreaterThan(0);
-  for (const side of [regular.high, regular.low]) {
-    expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
-    expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
-    expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
-    expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
-  }
+  await expect(async () => {
+    const regular = await measure();
+    expect(regular.leftAxisWidth).toBeGreaterThan(0);
+    for (const side of [regular.high, regular.low]) {
+      expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
+      expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
+      expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
+      expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
+    }
+  }).toPass();
 });
 
 test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지 않고 차트 캔버스를 클릭하면 닫힌다", async ({ page }) => {

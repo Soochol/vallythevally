@@ -59,7 +59,7 @@ export class AutoGuardLayer implements ChartExtension {
   constructor(host: ChartHost) {
     this.host = host;
     this.root = document.createElement("div");
-    this.root.className = "pointer-events-none absolute inset-0 z-[14] overflow-hidden select-none";
+    this.root.className = "pointer-events-none absolute inset-0 z-[var(--z-chart-guard)] overflow-hidden select-none";
     this.root.dataset.testid = "auto-guard-layer";
     host.el.appendChild(this.root);
 

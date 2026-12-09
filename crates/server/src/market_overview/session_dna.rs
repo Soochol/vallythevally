@@ -3,7 +3,7 @@ use domain::{KstDate, KstTime, StockCode, TimeOfDay};
 use super::derived::StockCatalog;
 use super::dto::{MarketOverviewScope, MarketOverviewSessionDna, MarketOverviewSessionFutures, MarketOverviewSessionWindow, MarketOverviewSessionWindowId};
 use super::samples::{Sample, SampleValue};
-use super::session::observation_day;
+use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, observation_day};
 use crate::api::{self, Market};
 use crate::market_source::IndexFutures;
 use crate::shared_data::{Loaded, SnapshotBody};
@@ -41,10 +41,10 @@ struct FuturesWindowSpec {
 }
 
 const FUTURES_WINDOWS: [Option<FuturesWindowSpec>; 6] = [
-    Some(FuturesWindowSpec { start: hm(8, 45), end: hm(9, 0), end_inclusive: false }),
+    Some(FuturesWindowSpec { start: FUTURES_OPENS, end: hm(9, 0), end_inclusive: false }),
     Some(FuturesWindowSpec { start: hm(9, 0), end: hm(9, 30), end_inclusive: false }),
     Some(FuturesWindowSpec { start: hm(9, 30), end: hm(14, 30), end_inclusive: false }),
-    Some(FuturesWindowSpec { start: hm(14, 30), end: hm(15, 45), end_inclusive: true }),
+    Some(FuturesWindowSpec { start: hm(14, 30), end: FUTURES_TALLY_CLOSES, end_inclusive: true }),
     None,
     None,
 ];

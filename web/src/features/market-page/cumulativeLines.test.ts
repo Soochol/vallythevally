@@ -10,6 +10,8 @@ import {
   linePath,
   nearestTime,
   spreadLabels,
+  SUBJECTS,
+  type LineKey,
   valuesAt,
   yFraction,
   zeroY,
@@ -54,40 +56,42 @@ describe("cumulativeLines", () => {
     expect(linePath(lines, "individual", frame)).toBe("M0.0 60.0 L60.0 52.0 L120.0 40.0 L180.0 0.0");
     expect(zeroY(lines, frame)).toBeCloseTo(60, 5);
   });
-  it("겹치기를 끄면 현물이 모두 null인 선물 전용 시각을 건너뛰어 x축을 유지한다", () => {
-    const withFutures = [
-      point(525 * 60, null, null, null, null, 80),
-      point(540 * 60, 10, 50, -60, 20, 120),
-      point(930 * 60, 30, 180, -210, 90, 400),
-      point(945 * 60, null, null, null, null, 460),
-    ];
-    const spotOnly = cumulativeLines(withFutures)!;
+  const WITH_FUTURES = [
+    point(525 * 60, null, null, null, null, 80),
+    point(540 * 60, 10, 50, -60, 20, 120),
+    point(930 * 60, 30, 180, -210, 90, 400),
+    point(970 * 60, null, null, null, null, 460),
+  ];
+  const SPOT_KEYS = new Set<LineKey>(SUBJECTS);
+
+  it("선물 선을 끄면 선물 전용 시각을 건너뛰어 현물 x축과 범위만 쓴다", () => {
+    const spotOnly = cumulativeLines(WITH_FUTURES, SPOT_KEYS)!;
     expect([spotOnly.from, spotOnly.to]).toEqual([540 * 60, 930 * 60]);
     expect(spotOnly.futuresForeign).toEqual([]);
     expect(spotOnly.max).toBe(180);
 
-    const onlyFutures = [point(525 * 60, null, null, null, null, 80)];
-    expect(cumulativeLines(onlyFutures)).toBeNull();
+    expect(cumulativeLines([point(525 * 60, null, null, null, null, 80)], SPOT_KEYS)).toBeNull();
   });
-  it("겹치기를 켜면 08:45~15:45로 축을 넓히고 연장 띠와 선물 경로를 계산한다", () => {
-    const withFutures = [
-      point(525 * 60, null, null, null, null, 80),
-      point(540 * 60, 10, 50, -60, 20, 120),
-      point(930 * 60, 30, 180, -210, 90, 400),
-      point(945 * 60, null, null, null, null, 460),
-    ];
-    const overlay = cumulativeLines(withFutures, { includeFutures: true })!;
-    expect([overlay.from, overlay.to]).toEqual([525 * 60, 945 * 60]);
+  it("기본은 선물까지 켜져 08:45~16:10으로 축을 넓히고 연장 띠와 선물 경로를 계산한다", () => {
+    const overlay = cumulativeLines(WITH_FUTURES)!;
+    expect([overlay.from, overlay.to]).toEqual([525 * 60, 970 * 60]);
     expect(overlay.max).toBe(460);
     expect(lastFuturesValue(overlay)).toBe(460);
     expect(futuresValueAt(overlay, 525 * 60)).toBe(80);
-    expect(nearestTime(overlay, 944 * 60)).toBe(945 * 60);
-    expect(futuresLinePath(overlay, { width: 420, height: 100 })).toMatch(/^M0\.0 .+ L420\.0 0\.0$/);
-    const bands = extendedBands(overlay, { width: 420, height: 100 });
+    expect(nearestTime(overlay, 969 * 60)).toBe(970 * 60);
+    expect(futuresLinePath(overlay, { width: 445, height: 100 })).toMatch(/^M0\.0 .+ L445\.0 0\.0$/);
+    const bands = extendedBands(overlay, { width: 445, height: 100 });
     expect(bands).toEqual([
       { x: 0, width: 15 },
-      { x: 405, width: 15 },
+      { x: 405, width: 40 },
     ]);
+  });
+  it("끈 선은 값 범위와 마지막 값에서 빠진다", () => {
+    const lines = cumulativeLines(WITH_FUTURES, new Set<LineKey>(["individual", "program"]))!;
+    expect([lines.min, lines.max]).toEqual([0, 90]);
+    expect(lines.series.foreign).toEqual([]);
+    expect(lastValues(lines)).toEqual({ individual: 30, foreign: null, institution: null, program: 90 });
+    expect(lastFuturesValue(lines)).toBeNull();
   });
 });
 

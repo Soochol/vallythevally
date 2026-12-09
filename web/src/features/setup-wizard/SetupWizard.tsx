@@ -1,11 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Broker } from "../../api/generated/Broker";
 import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
 import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../api/system";
 import { formatKstMinute } from "../../chart/time";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { PROVIDER_NAME } from "../account/provider";
+import { maskedTail } from "../direct-feed/accountNumber";
 import { IpRegisterCard } from "../key-wizard/IpRegisterCard";
 import { RecoveryCard } from "../key-wizard/RecoveryCard";
 import { WizardShell } from "../key-wizard/WizardShell";
@@ -17,8 +20,8 @@ import {
   readWizardProgress,
   refusalFromLocalProblem,
   resumeStep,
-  STEP_TITLE,
   stepsFor,
+  stepTitle,
   type WizardStepId,
   writeWizardProgress,
 } from "../key-wizard/flow";
@@ -29,6 +32,9 @@ import { Kbd } from "../ui/Kbd";
 import { SetupStepPanel, SyncNote } from "./SetupStepPanel";
 import { localConnectStageIndex, localIpToRegister, localWizardFacts } from "./localDriver";
 import { needsChoice, useWizardStore } from "./wizardOpen";
+
+const WIZARD_BROKER: Broker = "kiwoom";
+const WIZARD_BROKER_NAME = BROKER_GUIDE[WIZARD_BROKER].shortName;
 
 const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
   { title: "종목 찾기", body: <><Kbd>/</Kbd> 키로 종목을 검색해 차트에 엽니다</> },
@@ -50,7 +56,7 @@ export function SetupWizard() {
   if (link === null) {
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
-        <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-10">
+        <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-8">
           <h1 id="setup-wizard-title" className="sr-only">처음 설정</h1>
           <p className="text-m text-text-2">연결 상태를 불러오는 중입니다</p>
         </div>
@@ -121,7 +127,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
   const showLater = step !== "setup";
   const canGoPrev = step !== "prepare" && !(step === "setup" && choosing);
 
-  const title = step === "connect" && connected ? "키움에 연결했습니다" : STEP_TITLE[step];
+  const title = step === "connect" && connected ? `${WIZARD_BROKER_NAME}에 연결했습니다` : stepTitle(step, WIZARD_BROKER);
 
   let footerActions: ReactNode = null;
   if (step === "prepare") {
@@ -159,7 +165,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
     <WizardShell
       kicker="처음 설정"
       title={title}
-      subtitle={`${PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. 키움 연결과 셋업을 차례로 맞춥니다.`}
+      subtitle={`${PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. ${WIZARD_BROKER_NAME} 연결과 셋업을 차례로 맞춥니다.`}
       steps={steps}
       current={step}
       facts={facts}
@@ -186,7 +192,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
       {step === "keys" && (
         <>
           <p className="text-m text-text-2">
-            키움 Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장되고 계정 서버에는 올라가지 않습니다.
+            {WIZARD_BROKER_NAME} Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장되고 계정 서버에는 올라가지 않습니다.
           </p>
           <KiwoomKeyForm
             status={status}
@@ -207,7 +213,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           <LocalConnectStages status={status} />
 
           {status.state === "connecting" && (
-            <div className="flex flex-col gap-2 rounded-m border border-line bg-raised p-4">
+            <div className="flex flex-col gap-2 rounded-m bg-raised p-4">
               <h3 className="text-m font-semibold">
                 {status.step === "issueInterval" ? "발급 간격 대기" : "연결 중"}
               </h3>
@@ -221,17 +227,17 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           )}
 
           {status.state === "disconnected" && (
-            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
+            <div className="flex flex-col items-start gap-3 rounded-m bg-raised p-4">
               {panel.view.startNote && <p className="text-m text-text">{panel.view.startNote}</p>}
               <button type="button" className="btn-primary" disabled={panel.command.busy} onClick={() => panel.connect(false)}>
-                키움에 연결
+                {`${WIZARD_BROKER_NAME}에 연결`}
               </button>
             </div>
           )}
 
           {status.state === "noKey" && (
-            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
-              <p className="text-m text-text-2">아직 저장된 키움 키가 없습니다. 이전 단계에서 키를 저장하세요.</p>
+            <div className="flex flex-col items-start gap-3 rounded-m bg-raised p-4">
+              <p className="text-m text-text-2">아직 저장된 {WIZARD_BROKER_NAME} 키가 없습니다. 이전 단계에서 키를 저장하세요.</p>
               <button type="button" className="btn-primary" onClick={() => setStep("keys")}>
                 키 입력으로
               </button>
@@ -250,7 +256,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
             ) : (
               <RecoveryCard
                 mode="local"
-                refusal={refusalFromLocalProblem(status.problem, status.message, "kiwoom", status.needsAcknowledgement)}
+                refusal={refusalFromLocalProblem(status.problem, status.message, WIZARD_BROKER, status.needsAcknowledgement)}
                 ips={uniqueLocalIps}
                 detail={status.message}
                 remainingSeconds={panel.view.countdown?.remainingSeconds ?? 0}
@@ -267,15 +273,15 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           {status.state === "connected" && (
             <>
               <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
-                <strong className="text-m font-semibold text-text">키움에 연결했습니다</strong>
+                <strong className="text-m font-semibold text-text">{`${WIZARD_BROKER_NAME}에 연결했습니다`}</strong>
                 <p className="text-s text-text-2">다음부터는 서버를 켜면 자동으로 연결합니다</p>
               </div>
               {orders.data && orders.data.accounts.length > 0 && (
                 <ul aria-label="연결된 계좌" className="flex flex-col gap-2">
                   {orders.data.accounts.map((item) => (
-                    <li key={item.keyId} className="flex items-center justify-between rounded-m border border-line bg-raised px-3 py-2 text-m">
+                    <li key={item.keyId} className="flex items-center justify-between rounded-m bg-raised px-3 py-2 text-m">
                       <span className="font-semibold">{item.alias}</span>
-                      <span className="font-mono text-text-2">{item.accountTail ? `****-**${item.accountTail}` : "계좌 확인 중"}</span>
+                      <span className="font-mono text-text-2">{item.accountTail ? maskedTail(item.accountTail) : "계좌 확인 중"}</span>
                     </li>
                   ))}
                 </ul>
@@ -283,7 +289,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
               <SyncNote sync={account.sync} chosen={chosen} />
               <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
                 {NEXT_THINGS.map((thing) => (
-                  <li key={thing.title} className="flex flex-col gap-1 rounded-m border border-line bg-raised p-3">
+                  <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
                     <span className="text-m font-semibold">{thing.title}</span>
                     <span className="text-s text-text-2">{thing.body}</span>
                   </li>
@@ -309,7 +315,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
           {!choosing && (
             <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
               {NEXT_THINGS.map((thing) => (
-                <li key={thing.title} className="flex flex-col gap-1 rounded-m border border-line bg-raised p-3">
+                <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
                   <span className="text-m font-semibold">{thing.title}</span>
                   <span className="text-s text-text-2">{thing.body}</span>
                 </li>

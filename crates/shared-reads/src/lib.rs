@@ -87,6 +87,7 @@ pub struct Reads {
     financials: Option<Arc<Financials>>,
     catalog: CatalogStore,
     screener: Option<Arc<Screener>>,
+    screener_db: Option<PathBuf>,
     pattern: Arc<server::pattern_run::PatternService>,
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
@@ -194,9 +195,10 @@ impl Reads {
         let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
         let collected = Arc::new(CollectedReads::new(paths.clone(), market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
+        let quote_minutes = collected.new_quote_cache();
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes, clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -250,6 +252,10 @@ impl Reads {
         server::calendar::is_trading_day_async(self.collector_paths.clone(), day).await
     }
 
+    pub async fn calendar_snapshot_async(&self, day: domain::KstDate) -> server::calendar::CalendarSnapshot {
+        server::calendar::CalendarSnapshot::load_async(self.collector_paths.clone(), day).await
+    }
+
     async fn trading_days_for(&self, now: domain::KstTime) -> (bool, bool) {
         let today = now.kst_date();
         let obs = server::market_overview::observation_day(now);
@@ -284,11 +290,23 @@ impl Reads {
         &self.shared
     }
 
-    fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
-        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
+    pub fn screener_copy(&self) -> Option<(&Screener, &std::path::Path)> {
+        self.screener.as_deref().zip(self.screener_db.as_deref())
     }
 
-    fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
+    pub fn backtest_service(&self) -> &BacktestService {
+        &self.backtest
+    }
+
+    pub fn source_phase(&self) -> Option<(server::market_source::health::HealthPhase, i64)> {
+        self.query.as_ref()?.source_phase()
+    }
+
+    fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
+        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: self.collector_paths.archive_dir(), clock: &self.clock }
+    }
+
+    pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
 

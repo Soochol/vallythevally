@@ -9,6 +9,13 @@ import { expect, pollSaved, test, type Scenario } from "./harness";
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
+const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
+async function valueGroup(page: Page, name: string) {
+  const button = VALUE_BUTTON[name]!;
+  const dialog = page.getByRole("dialog", { name: button, exact: true });
+  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
+  return dialog.getByRole("group", { name });
+}
 const atlas = (page: Page) => main(page).getByRole("region", { name: "통합 지도" });
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
@@ -76,16 +83,17 @@ test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마
   await page.goto("/heatmap?view=board");
 
   await expect(atlas(page)).toBeVisible();
-  const mapGroup = main(page).getByRole("group", { name: "배치" });
-  await expect(mapGroup.getByRole("button", { name: "통합" })).toHaveAttribute("aria-pressed", "true");
-  await expect(main(page).getByRole("group", { name: "테마 순서" }).getByRole("button", { name: "내 순서" })).toBeDisabled();
+  await expect((await valueGroup(page, "배치")).getByRole("button", { name: "통합" })).toHaveAttribute("aria-pressed", "true");
+  await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   const chipsHead = atlas(page).locator('[data-atlas-theme="chips"] .hm-atlas-head');
   await expect(chipsHead).toBeVisible();
   await chipsHead.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
-  await expect(mapGroup.getByRole("button", { name: "테마별" })).toBeDisabled();
+  await expect((await valueGroup(page, "배치")).getByRole("button", { name: "테마별" })).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]zoom=/);
@@ -95,7 +103,9 @@ test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마
   await expect(tinyAgg).toBeVisible();
   await tinyAgg.click();
   await expect(page).toHaveURL(/[?&]zoom=tiny(&|$)/);
+  await expect(main(page).getByRole("region", { name: "소형 확대" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/[?&]zoom=/);
   await expect(tinyAgg).toBeFocused();
 
   const emptyNote = atlas(page).locator(".hm-atlas-empty-list");
@@ -105,12 +115,14 @@ test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마
   await expect(main(page).getByText("이 테마에 종목이 없습니다").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await mapGroup.getByRole("button", { name: "테마별" }).click();
+  await (await valueGroup(page, "배치")).getByRole("button", { name: "테마별" }).click();
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/[?&]map=themes(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 지도" })).toBeVisible();
-  await expect(main(page).getByRole("group", { name: "테마 순서" }).getByRole("button", { name: "내 순서" })).toBeEnabled();
+  await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toBeEnabled();
 
-  await mapGroup.getByRole("button", { name: "통합" }).click();
+  await (await valueGroup(page, "배치")).getByRole("button", { name: "통합" }).click();
+  await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]map=/);
   await expect(atlas(page)).toBeVisible();
 });

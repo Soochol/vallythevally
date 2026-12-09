@@ -1,5 +1,6 @@
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use contract::session::ApiErrorBody;
 use std::borrow::Cow;
@@ -9,11 +10,31 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: Cow<'static, str>,
+    retry_after_secs: Option<i64>,
+    retry_at_secs: Option<i64>,
+}
+
+#[derive(serde::Serialize)]
+struct TimedErrorBody {
+    #[serde(flatten)]
+    body: ApiErrorBody,
+    #[serde(rename = "retryAt")]
+    retry_at: i64,
 }
 
 impl ApiError {
     const fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self { status, code, message: Cow::Borrowed(message) }
+        Self { status, code, message: Cow::Borrowed(message), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub fn retry_later(status: StatusCode, code: &'static str, message: impl Into<Cow<'static, str>>, now_ms: i64, retry_at_ms: i64) -> Self {
+        let retry_at = (retry_at_ms + 999).div_euclid(1000);
+        let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
+        Self { status, code, message: message.into(), retry_after_secs: Some(wait), retry_at_secs: Some(retry_at) }
+    }
+
+    pub const fn not_prepared(message: &'static str) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_prepared", message)
     }
 
     pub const fn status(&self) -> StatusCode {
@@ -24,12 +45,16 @@ impl ApiError {
         self.code
     }
 
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     pub const fn invalid_request(message: &'static str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
     }
 
     pub fn invalid_request_message(message: impl Into<Cow<'static, str>>) -> Self {
-        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into() }
+        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into(), retry_after_secs: None, retry_at_secs: None }
     }
 
     pub const fn provider_not_found() -> Self {
@@ -88,8 +113,64 @@ impl ApiError {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable", "게이트웨이에 닿지 못했습니다. 다시 시도해 주세요")
     }
 
+    pub const fn idempotency_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "idempotency_conflict", "같은 주문 키로 다른 주문이 이미 기록되어 있습니다")
+    }
+
+    pub const fn unknown_pending() -> Self {
+        Self::new(StatusCode::CONFLICT, "unknown_pending", "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다")
+    }
+
+    pub const fn order_intent_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "order_intent_not_found", "기록된 주문 의도가 없습니다")
+    }
+
+    pub const fn order_intent_closed() -> Self {
+        Self::new(StatusCode::CONFLICT, "order_intent_closed", "이미 닫혔거나 만료된 주문이라 보내지 않습니다")
+    }
+
+    pub const fn result_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "result_conflict", "이 주문에는 다른 결과가 이미 기록되어 있습니다")
+    }
+
+    pub const fn connector_unavailable() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "connector_unavailable", "지금은 앱 로그인을 확인할 수 없습니다")
+    }
+
+    pub const fn account_limit() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "account_limit", "가입 인원이 가득 찼습니다. 자리가 나면 다시 열립니다.")
+    }
+
+    pub const fn signup_paused() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "signup_paused", "지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다.")
+    }
+
+    pub const fn account_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "account_not_found", "계정이 없습니다")
+    }
+
+    pub const fn legal_not_ready() -> Self {
+        Self::new(StatusCode::CONFLICT, "legal_not_ready", "운영 주체 정보가 채워지기 전에는 가입 상한을 100 이상으로 올릴 수 없습니다")
+    }
+
+    pub const fn too_many_requests() -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.")
+    }
+
+    pub fn too_many_requests_after(wait_ms: i64) -> Self {
+        Self { retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)), ..Self::too_many_requests() }
+    }
+
+    pub const fn gateway_off() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_off", "지금은 이 연결을 열 수 없습니다")
+    }
+
+    pub const fn accumulate_off() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "accumulate_off", "지금은 모으기를 쓸 수 없습니다")
+    }
+
     pub const fn vault_reads_exhausted() -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "vault_reads_exhausted", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }
 
     pub const fn cells_full() -> Self {
@@ -118,6 +199,9 @@ impl ApiError {
 
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
+        if matches!(&error, sqlx::Error::Database(database) if database.message().contains("account_closing")) {
+            return Self::account_not_found();
+        }
         tracing::error!(%error, "저장소 오류");
         Self::internal()
     }
@@ -126,6 +210,15 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.into_owned() };
-        (self.status, Json(body)).into_response()
+        let mut response = match self.retry_at_secs {
+            Some(retry_at) => (self.status, Json(TimedErrorBody { body, retry_at })).into_response(),
+            None => (self.status, Json(body)).into_response(),
+        };
+        if let Some(seconds) = self.retry_after_secs
+            && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
+        {
+            response.headers_mut().insert(RETRY_AFTER, value);
+        }
+        response
     }
 }

@@ -15,7 +15,7 @@ pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 pub const REGISTER_BATCH_SIZE: usize = 50;
 pub const STOCK_ITEM_SUFFIX: &str = "_AL";
 
-const KEY_NAME_MAX_LEN: usize = 64;
+const KEY_NAME_MAX_LEN: usize = hub_tap::MAX_KEY_NAME_LEN;
 const COMMAND_NAME_MAX_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +133,7 @@ impl RealType {
 
     pub fn scope(self) -> Scope {
         match self {
-            RealType::SectorIndex | RealType::SectorBreadth | RealType::MarketHours => Scope::Market,
+            RealType::SectorIndex | RealType::SectorBreadth | RealType::MarketHours | RealType::VolatilityInterruption => Scope::Market,
             _ => Scope::Stock,
         }
     }
@@ -393,6 +393,14 @@ pub struct Rejection {
     pub detail: Option<u16>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubTapLine {
+    pub connected: bool,
+    pub sent: u64,
+    pub dropped: u64,
+    pub dropped_idle: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Batch {
     pub id: String,
@@ -455,6 +463,7 @@ pub enum Event {
         lanes: Vec<LaneLine>,
     },
     Source(SourceLine),
+    HubTap(HubTapLine),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -672,6 +681,7 @@ mod tests {
             },
             Event::Source(SourceLine { phase: SourcePhase::Outage, since: 1_800_000_000, lanes_down: 2, next_probe: Some(1_800_000_030) }),
             Event::Source(SourceLine { phase: SourcePhase::Up, since: 1_800_000_000, lanes_down: 0, next_probe: None }),
+            Event::HubTap(HubTapLine { connected: true, sent: 12, dropped: 3, dropped_idle: 400 }),
         ];
         for event in events {
             assert_eq!(parse_event(&encode_line(&event)).unwrap(), event);
@@ -679,6 +689,28 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(&encode_line(&Event::Registered { batch: Batch { id: "r1".into(), part: 0, parts: 1, items: 2 }, ok: true, replay: false, rejection: None })).unwrap(),
             json!({"v": PROTOCOL_VERSION, "event": "registered", "id": "r1", "part": 0, "parts": 1, "items": 2, "ok": true, "replay": false})
+        );
+    }
+
+    #[test]
+    fn the_hub_tap_event_carries_the_four_cumulative_counters() {
+        let line = encode_line(&Event::HubTap(HubTapLine { connected: false, sent: 1, dropped: 2, dropped_idle: 3 }));
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap(),
+            json!({"v": PROTOCOL_VERSION, "event": "hub_tap", "connected": false, "sent": 1, "dropped": 2, "dropped_idle": 3})
+        );
+    }
+
+    #[test]
+    fn volatility_interruption_is_a_market_scope_type() {
+        assert_eq!(RealType::VolatilityInterruption.scope(), Scope::Market);
+        assert_eq!(
+            Registration::new("m", vec![String::new()], vec![RealType::VolatilityInterruption]).unwrap().wire_items(),
+            [""]
+        );
+        assert_eq!(
+            Registration::new("r", vec!["005930".into()], vec![RealType::Trade, RealType::VolatilityInterruption]),
+            Err(RegistrationError::MixedScopes)
         );
     }
 

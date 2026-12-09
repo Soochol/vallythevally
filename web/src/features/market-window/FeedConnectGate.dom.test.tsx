@@ -2,7 +2,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
@@ -39,7 +39,7 @@ beforeEach(() => {
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("pm-1"), link: "a", kind: "premarket" },
       ],
     },

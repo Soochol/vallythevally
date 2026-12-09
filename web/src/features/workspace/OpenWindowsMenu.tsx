@@ -1,9 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { MAX_WINDOWS } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
-import { layoutCommands } from "../layouts/controller";
-import { useOverlapCount } from "../layouts/useOverlapCount";
-import { CloseIcon, Icon, PinIcon, TidyIcon } from "../icons";
+import { CloseIcon, Icon, PinIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
@@ -35,7 +33,6 @@ export function OpenWindowsMenu() {
   const [query, setQuery] = useState("");
   const view = useOpenWindows();
   const details = useOpenWindowDetails(view.rows, open);
-  const overlaps = useOverlapCount();
   const lastChart = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
   const warned = view.warnedCount > 0;
   const searchable = view.rows.length >= SEARCH_THRESHOLD;
@@ -202,20 +199,6 @@ export function OpenWindowsMenu() {
             {rows.length === 0 && <li className="ow-empty">&ldquo;{query.trim()}&rdquo;에 맞는 창이 없습니다</li>}
           </ul>
           <div className="ow-foot">
-            <button
-              type="button"
-              className={`ow-tidy${overlaps > 0 ? " ow-tidy-warn" : ""}`}
-              disabled={view.mode === "dock"}
-              title={view.mode === "dock" ? "도킹에는 겹침이 없습니다" : "가지런히 놓기"}
-              onClick={() => {
-                layoutCommands.resetPlacement();
-                close();
-              }}
-            >
-              <TidyIcon size={13} />
-              <span>가지런히 놓기</span>
-              {overlaps > 0 && <span className="ow-tidy-hint">겹침 {overlaps}</span>}
-            </button>
             <span className="ow-hint">
               <Kbd variant="box">Shift</Kbd>
               <span>누른 채 고르면 열어 둠</span>

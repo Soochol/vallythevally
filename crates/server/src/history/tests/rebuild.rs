@@ -598,3 +598,60 @@ async fn f15_cloned_writers_serialize_concurrent_rebuilds_and_concurrent_puts() 
         "concurrently committed put_minute_days row must not be silently dropped"
     );
 }
+
+#[tokio::test]
+async fn rebuild_with_scale_minutes_before_preserves_unreplaced_post_cutoff_minutes() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+    let stock = code("005930");
+    let feed = Feed::Stock(stock, Venue::Krx);
+    let pre_day = d(2026, 5, 1);
+    let adj_day = d(2026, 5, 4);
+    let mid_post_day = d(2026, 5, 5);
+    let fresh_day = d(2026, 5, 6);
+
+    writer
+        .put_minute_days_and_extend(
+            feed,
+            &[
+                sample_minute_day(pre_day, 70_000),
+                sample_minute_day(mid_post_day, 35_000),
+                sample_minute_day(fresh_day, 36_000),
+            ],
+            FillBound { filled_from: pre_day, earliest: Some(pre_day) },
+        )
+        .await
+        .unwrap();
+    writer.advance_seal(DataKind::Minute, fresh_day).await.unwrap();
+    writer
+        .record_adjustment(stock, adj_day, AdjustmentRatio::new(1, 2).unwrap(), fresh_day)
+        .await
+        .unwrap();
+
+    let refreshed = sample_minute_day(fresh_day, 36_500);
+    writer
+        .rebuild_series(RebuildPlan {
+            code: stock,
+            adjustment_day: adj_day,
+            rebuilt_on: fresh_day,
+            scale_minutes_before: Some(adj_day),
+            venues: vec![VenueRebuild {
+                venue: Venue::Krx,
+                minute_days: vec![refreshed.clone()],
+                minute_fill: Some(FillBound { filled_from: pre_day, earliest: Some(pre_day) }),
+                daily_bars: vec![],
+                daily_fill: None,
+            }],
+        })
+        .await
+        .unwrap();
+
+    let SeriesRead::History { rows, .. } = reader.minute_days_newest_first(feed, fresh_day, 10).await.unwrap() else {
+        panic!("expected History after rebuild");
+    };
+    let days: Vec<_> = rows.iter().map(MinuteDay::day).collect();
+    assert_eq!(days, vec![fresh_day, mid_post_day, pre_day]);
+    assert_eq!(rows[0], refreshed);
+    assert_eq!(rows[1].bars()[0].ohlcv().open().centi(), 35_000);
+    assert_eq!(rows[2].bars()[0].ohlcv().open().centi(), 35_000);
+}

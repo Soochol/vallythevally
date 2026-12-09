@@ -155,7 +155,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   const other = version !== null ? (download.data ?? null) : null;
   const actionable = account !== null && !busy;
   return (
-    <section className="sys-card rounded-m border border-line" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
+    <section className="sys-card sys-flat" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
       <h3 className="text-m font-semibold">키 암호화 서버 저장</h3>
       <p className="text-s text-text-2">
         다른 기기에서도 증권사 키를 다시 입력하지 않고 불러올 수 있습니다.
@@ -164,7 +164,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         설정한 비밀번호로 내 브라우저에서 암호화해 저장하므로 서버는 키를 볼 수 없으며, 비밀번호를 잊으면 복구할 수 없어 초기화 후 다시 등록해야 합니다.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary" disabled={!actionable || !ready} onClick={() => account !== null && void upload(account)}>
+        <button type="button" className="btn" disabled={!actionable || !ready} onClick={() => account !== null && void upload(account)}>
           {version === null ? "서버에 저장" : "다시 저장"}
         </button>
         <button type="button" className="btn" disabled={!actionable || !ready} onClick={() => account !== null && void restore(account)}>

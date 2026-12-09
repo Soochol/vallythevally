@@ -1,43 +1,34 @@
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
 import type { WindowId, WindowKind } from "../../layout/kinds";
-import { BookWindow } from "../book/BookWindow";
-import { BrokersWindow } from "../brokers/BrokersWindow";
-import { OrderWindow } from "../order/OrderWindow";
-import { IndicatorAddWindow } from "../indicator-command/IndicatorAddWindow";
-import { IndexIntradayWindow } from "../index-intraday/IndexIntradayWindow";
-import { InvestorsWindow } from "../investors/InvestorsWindow";
-import { PreMarketWindow } from "../premarket/PreMarketWindow";
-import { ProgramWindow } from "../program/ProgramWindow";
-import { RankingWindow } from "../ranking/RankingWindow";
-import { ScannerWindow } from "../scanner/ScannerWindow";
 import { ScreenerPanel } from "../screener/ScreenerPanel";
-import { SimilarWindow } from "../similar/SimilarWindow";
-import { TapeMatrixWindow } from "../tape-matrix/TapeMatrixWindow";
-import { ThemesWindow } from "../themes/ThemesWindow";
-import { TradesWindow } from "../trades/TradesWindow";
 import { WatchPanel } from "../watch/Watchlist";
-import { WhaleWindow } from "../whale/WhaleWindow";
 import { ChartWindow } from "./ChartWindow";
 
-export type WindowContent = { readonly Content: ComponentType<{ id: WindowId }>; readonly overflow: "auto" | "hidden" };
+type WindowBody = ComponentType<{ id: WindowId }>;
+export type WindowContent = { readonly Content: WindowBody; readonly overflow: "auto" | "hidden" };
+
+function lazyWindow<K extends string>(load: () => Promise<Record<K, WindowBody>>, key: K): WindowContent {
+  return { Content: lazy<WindowBody>(() => load().then((module) => ({ default: module[key] }))), overflow: "hidden" };
+}
 
 export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   chart: { Content: ChartWindow, overflow: "hidden" },
   watchlist: { Content: WatchPanel, overflow: "hidden" },
   screener: { Content: ScreenerPanel, overflow: "hidden" },
-  indicators: { Content: IndicatorAddWindow, overflow: "hidden" },
-  trades: { Content: TradesWindow, overflow: "hidden" },
-  book: { Content: BookWindow, overflow: "hidden" },
-  program: { Content: ProgramWindow, overflow: "hidden" },
-  brokers: { Content: BrokersWindow, overflow: "hidden" },
-  order: { Content: OrderWindow, overflow: "hidden" },
-  ranking: { Content: RankingWindow, overflow: "hidden" },
-  premarket: { Content: PreMarketWindow, overflow: "hidden" },
-  scanner: { Content: ScannerWindow, overflow: "hidden" },
-  themes: { Content: ThemesWindow, overflow: "hidden" },
-  tape_matrix: { Content: TapeMatrixWindow, overflow: "hidden" },
-  whale: { Content: WhaleWindow, overflow: "hidden" },
-  similar: { Content: SimilarWindow, overflow: "hidden" },
-  index_intraday: { Content: IndexIntradayWindow, overflow: "hidden" },
-  investors: { Content: InvestorsWindow, overflow: "hidden" },
+  indicators: lazyWindow(() => import("../indicator-command/IndicatorAddWindow"), "IndicatorAddWindow"),
+  trades: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"),
+  book: lazyWindow(() => import("../book/BookWindow"), "BookWindow"),
+  program: lazyWindow(() => import("../program/ProgramWindow"), "ProgramWindow"),
+  brokers: lazyWindow(() => import("../brokers/BrokersWindow"), "BrokersWindow"),
+  order: lazyWindow(() => import("../order/OrderWindow"), "OrderWindow"),
+  ranking: lazyWindow(() => import("../ranking/RankingWindow"), "RankingWindow"),
+  premarket: lazyWindow(() => import("../premarket/PreMarketWindow"), "PreMarketWindow"),
+  scanner: lazyWindow(() => import("../scanner/ScannerWindow"), "ScannerWindow"),
+  themes: lazyWindow(() => import("../themes/ThemesWindow"), "ThemesWindow"),
+  tape_matrix: lazyWindow(() => import("../tape-matrix/TapeMatrixWindow"), "TapeMatrixWindow"),
+  whale: lazyWindow(() => import("../whale/WhaleWindow"), "WhaleWindow"),
+  similar: lazyWindow(() => import("../similar/SimilarWindow"), "SimilarWindow"),
+  index_intraday: lazyWindow(() => import("../index-intraday/IndexIntradayWindow"), "IndexIntradayWindow"),
+  investors: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow"),
+  portfolio: lazyWindow(() => import("../portfolio/PortfolioWindow"), "PortfolioWindow"),
 };

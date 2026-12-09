@@ -123,15 +123,20 @@ fn set_up() -> Setup {
     Setup { folder, keys_file, state, data }
 }
 
-fn spawn_daemon(setup: &Setup, kiwoom: &Kiwoom) -> Child {
+fn spawn_daemon(setup: &Setup, kiwoom: &Kiwoom, hub_tap: Option<&Path>) -> Child {
     let log = std::fs::File::create(setup.folder.path().join("daemon.log")).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_collector"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_collector"));
+    command
         .args(["supervise", "--date", &DATE.to_string(), "--keys"])
         .arg(&setup.keys_file)
         .arg("--state")
         .arg(&setup.state)
         .arg("--data")
-        .arg(&setup.data)
+        .arg(&setup.data);
+    if let Some(hub_tap) = hub_tap {
+        command.arg("--hub-tap").arg(hub_tap);
+    }
+    command
         .env_clear()
         .env("VALLY_COLLECTOR_WS_URL", &kiwoom.url)
         .env("VALLY_COLLECTOR_REST_URL", "http://127.0.0.1:1")
@@ -176,7 +181,11 @@ async fn until_all_gone(pids: &[u32]) {
 }
 
 async fn daemon_with_two_children_online(setup: &Setup, kiwoom: &Kiwoom) -> (Child, Vec<u32>) {
-    let daemon = spawn_daemon(setup, kiwoom);
+    daemon_with_two_children_online_with(setup, kiwoom, None).await
+}
+
+async fn daemon_with_two_children_online_with(setup: &Setup, kiwoom: &Kiwoom, hub_tap: Option<&Path>) -> (Child, Vec<u32>) {
+    let daemon = spawn_daemon(setup, kiwoom, hub_tap);
     let daemon_pid = daemon.id().unwrap();
     kiwoom.until("LOGIN", 2).await;
     kiwoom.until("REG", 4).await;
@@ -221,6 +230,27 @@ async fn supervise_process_two_real_children_go_live_and_end_with_the_daemon() {
     assert!(!journal.contains("FAKE-SEEDED-TOKEN"));
     assert_eq!(journal.lines().filter(|line| line.contains("\"child_started\"")).count(), 2);
     assert_eq!(journal.lines().filter(|line| line.contains("\"child_exited\"")).count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supervise_process_the_hub_tap_option_reaches_every_collect_child() {
+    let (setup, kiwoom) = (set_up(), Kiwoom::start().await);
+    let hub_dir = tempfile::Builder::new().prefix("hub").tempdir_in("/tmp").unwrap();
+    let (mut daemon, children) = daemon_with_two_children_online_with(&setup, &kiwoom, Some(hub_dir.path())).await;
+    for (name, _) in KEYS {
+        let path = collector::shared::hub::socket::socket_path(hub_dir.path(), &KeyName::parse(name).unwrap());
+        assert!(path.exists(), "{name}의 허브 소켓이 없다: {}", std::fs::read_to_string(setup.folder.path().join("daemon.log")).unwrap());
+        tokio::net::UnixStream::connect(&path).await.unwrap();
+    }
+
+    unsafe_free_sigterm(&daemon);
+    let status = timeout(WAIT, daemon.wait()).await.expect("데몬이 끝나지 않았다").unwrap();
+    assert_eq!(status.code(), Some(0), "{}", std::fs::read_to_string(setup.folder.path().join("daemon.log")).unwrap());
+    until_all_gone(&children).await;
+    for (name, _) in KEYS {
+        let path = collector::shared::hub::socket::socket_path(hub_dir.path(), &KeyName::parse(name).unwrap());
+        assert!(!path.exists(), "{name}의 허브 소켓이 끝난 뒤에도 남았다");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

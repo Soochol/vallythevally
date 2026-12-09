@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
-use server::app::{ApplicationInputs, application};
+use server::app::{ApplicationInputs, application_with_system};
 use server::clock::Clock;
 use server::config::Secret;
 use server::db::AppDb;
@@ -10,9 +10,11 @@ use server::http::{AppState, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::stream::KiwoomStream;
-use server::market_source::stream::StreamEvent;
+use server::market_source::stream::{DesiredFeeds, StreamEvent};
 use server::screener::store::Store;
 use server::symbols::SymbolDirectory;
+use server::system_routes::{SystemStartup, SystemState};
+use server::ws::testing::{WsStartupSeams, pause_writes_after};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -21,11 +23,16 @@ use crate::support;
 struct WsFixture {
     state: Arc<AppState>,
     listener: TcpListener,
+    desired: tokio::sync::watch::Receiver<DesiredFeeds>,
     _events: tokio::sync::mpsc::Sender<StreamEvent>,
     _dir: tempfile::TempDir,
 }
 
 async fn setup_ws_fixture() -> WsFixture {
+    setup_ws_fixture_with(SystemStartup::from(SystemState::unconfigured())).await
+}
+
+async fn setup_ws_fixture_with(startup: SystemStartup) -> WsFixture {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("vally.db");
     let screener_path = dir.path().join("screener.duckdb");
@@ -41,20 +48,23 @@ async fn setup_ws_fixture() -> WsFixture {
         clock.clone(),
     );
     let symbols = Arc::new(SymbolDirectory::default());
-    let (stream, _desired) = KiwoomStream::detached();
+    let (stream, desired) = KiwoomStream::detached();
     let (events, receiver) = tokio::sync::mpsc::channel(16);
-    let state = application(ApplicationInputs {
-        rest,
-        clock,
-        symbols,
-        db,
-        screener_store,
-        stream: (stream, receiver),
-        static_dir: dir.path().to_path_buf(),
-        screener_update_on_connect: false,
-    });
+    let state = application_with_system(
+        ApplicationInputs {
+            rest,
+            clock,
+            symbols,
+            db,
+            screener_store,
+            stream: (stream, receiver),
+            static_dir: dir.path().to_path_buf(),
+            screener_update_on_connect: false,
+        },
+        startup,
+    );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    WsFixture { state, listener, _events: events, _dir: dir }
+    WsFixture { state, listener, desired, _events: events, _dir: dir }
 }
 
 #[tokio::test]
@@ -123,7 +133,12 @@ async fn websocket_connecting_after_shutdown_started_closes_immediately() {
 
 #[tokio::test]
 async fn shutdown_waits_for_active_websocket_drain_before_returning() {
-    let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<(std::net::SocketAddr, Arc<AppState>)>(1);
+    const QUEUED_AFTER_FIRST: usize = 19;
+    let (write_hook, write_pause) = pause_writes_after(|msg| {
+        matches!(msg, server::api::ServerMessage::SubError { sub, .. } if sub == "bad-0")
+    });
+    let (ready_tx, ready_rx) =
+        std::sync::mpsc::sync_channel::<(std::net::SocketAddr, Arc<AppState>, tokio::sync::watch::Receiver<DesiredFeeds>)>(1);
     let (axum_done_tx, axum_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let server_thread = std::thread::Builder::new()
@@ -135,18 +150,21 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
                 .build()
                 .unwrap();
             let result = runtime.block_on(async move {
-                let WsFixture { state, listener, _events, _dir } = setup_ws_fixture().await;
+                let startup = SystemStartup::from(SystemState::unconfigured())
+                    .with_ws_peer_close_timeout(Duration::from_secs(5))
+                    .with_ws_write_hook(write_hook);
+                let WsFixture { state, listener, desired, _events, _dir } = setup_ws_fixture_with(startup).await;
                 let addr = listener.local_addr().unwrap();
                 let app = router(state.clone());
                 let mut stopped = state.subscribe_shutdown();
-                ready_tx.send((addr, state.clone())).unwrap();
+                ready_tx.send((addr, state.clone(), desired)).unwrap();
                 let result = axum::serve(listener, app)
                     .with_graceful_shutdown(async move {
                         let _ = stopped.wait_for(|stop| *stop).await;
                     })
                     .await;
                 let _ = axum_done_tx.send(());
-                state.wait_for_ws_drain(Duration::from_secs(3)).await;
+                state.wait_for_ws_drain(Duration::from_secs(10)).await;
                 let _ = drain_done_tx.send(());
                 drop((state, _events, _dir));
                 result
@@ -156,7 +174,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
         })
         .unwrap();
 
-    let (addr, state) = tokio::task::spawn_blocking(move || ready_rx.recv().unwrap())
+    let (addr, state, mut desired) = tokio::task::spawn_blocking(move || ready_rx.recv().unwrap())
         .await
         .unwrap();
 
@@ -181,62 +199,72 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
 
     let drain_state = state.clone();
     let drain_probe = tokio::spawn(async move {
-        drain_state.wait_for_ws_drain(Duration::from_secs(3)).await;
+        drain_state.wait_for_ws_drain(Duration::from_secs(10)).await;
     });
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert!(!drain_probe.is_finished(), "wait_for_ws_drain must block while /api/ws is open");
 
-    for idx in 0..200u32 {
-        let payload = serde_json::to_string(&server::api::ClientMessage::Subscribe {
+    let invalid_subscribe = |idx: usize| {
+        serde_json::to_string(&server::api::ClientMessage::Subscribe {
             sub: format!("bad-{idx}"),
             symbol: server::api::SymbolCode("INVALID".into()),
             venue: None,
             period: server::api::Period::Day,
         })
-        .unwrap();
-        socket.send(Message::Text(payload.into())).await.unwrap();
-    }
+        .unwrap()
+    };
 
-    let mut pre_shutdown_sub_errors = 0usize;
+    socket.send(Message::Text(invalid_subscribe(0).into())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), write_pause.arrived())
+        .await
+        .expect("writer must pause after sending bad-0");
     let saw_first_sub_error = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(item) = socket.next().await {
             if let Ok(Message::Text(text)) = item
                 && matches!(
                     serde_json::from_str::<server::api::ServerMessage>(text.as_str()),
-                    Ok(server::api::ServerMessage::SubError { .. })
+                    Ok(server::api::ServerMessage::SubError { sub, .. }) if sub == "bad-0"
                 )
             {
-                pre_shutdown_sub_errors += 1;
                 return true;
             }
         }
         false
     })
     .await
-    .expect("client must receive at least one SubError frame before shutdown");
-    assert!(saw_first_sub_error, "expected SubError frame before shutdown");
-    assert_eq!(pre_shutdown_sub_errors, 1);
+    .expect("client must receive bad-0 SubError before shutdown");
+    assert!(saw_first_sub_error, "expected bad-0 SubError before shutdown");
 
-    let started = std::time::Instant::now();
+    for idx in 1..=QUEUED_AFTER_FIRST {
+        socket.send(Message::Text(invalid_subscribe(idx).into())).await.unwrap();
+    }
+    let barrier = serde_json::to_string(&server::api::ClientMessage::Subscribe {
+        sub: "barrier".into(),
+        symbol: server::api::SymbolCode("005930".into()),
+        venue: None,
+        period: server::api::Period::Day,
+    })
+    .unwrap();
+    socket.send(Message::Text(barrier.into())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), desired.wait_for(|feeds| !feeds.is_empty()))
+        .await
+        .expect("server must queue remaining SubErrors into outbox before shutdown")
+        .unwrap();
+
     state.begin_shutdown();
     drop(state);
 
-    tokio::task::spawn_blocking(move || axum_done_rx.recv_timeout(Duration::from_secs(2)))
+    tokio::task::spawn_blocking(move || axum_done_rx.recv_timeout(Duration::from_secs(1)))
         .await
         .unwrap()
         .expect("axum::serve must finish promptly after shutdown");
-
-    let (drain_before_close, drain_done_rx) = tokio::task::spawn_blocking(move || {
-        let status = drain_done_rx.recv_timeout(Duration::from_millis(80));
-        (status, drain_done_rx)
-    })
-    .await
-    .unwrap();
     assert_eq!(
-        drain_before_close,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
-        "wait_for_ws_drain must block server teardown after axum::serve until client closes"
+        drain_done_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty),
+        "wait_for_ws_drain must block while writer has not finished flushing outbox"
     );
+
+    write_pause.release();
 
     let mut post_shutdown_sub_errors = 0usize;
     let closed = tokio::time::timeout(Duration::from_secs(3), async {
@@ -244,10 +272,10 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
             match item {
                 Ok(Message::Close(_)) => return Ok(true),
                 Ok(Message::Text(text)) => {
-                    if matches!(
-                        serde_json::from_str::<server::api::ServerMessage>(text.as_str()),
-                        Ok(server::api::ServerMessage::SubError { .. })
-                    ) {
+                    if let Ok(server::api::ServerMessage::SubError { sub, .. }) =
+                        serde_json::from_str::<server::api::ServerMessage>(text.as_str())
+                        && sub.starts_with("bad-")
+                    {
                         post_shutdown_sub_errors += 1;
                     }
                 }
@@ -261,12 +289,25 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     .expect("client must finish reading before timeout")
     .expect("client must receive Close without connection reset");
     assert!(closed, "expected websocket Close frame after draining queued responses");
-    assert!(
-        post_shutdown_sub_errors >= 1,
-        "expected queued SubError frames after shutdown started, got {post_shutdown_sub_errors}"
+    assert_eq!(
+        post_shutdown_sub_errors, QUEUED_AFTER_FIRST,
+        "expected all outbox SubError frames flushed after shutdown started",
     );
 
-    let _ = socket.send(Message::Close(None)).await;
+    let (drain_before_close, drain_done_rx) = tokio::task::spawn_blocking(move || {
+        let status = drain_done_rx.recv_timeout(Duration::from_millis(80));
+        (status, drain_done_rx)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        drain_before_close,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+        "wait_for_ws_drain must block server teardown after writer closes until client closes"
+    );
+
+    let close_sent = std::time::Instant::now();
+    SinkExt::close(&mut socket).await.unwrap();
 
     tokio::task::spawn_blocking(move || drain_done_rx.recv_timeout(Duration::from_secs(2)))
         .await
@@ -282,13 +323,13 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     .unwrap()
     .unwrap();
     server_result.unwrap();
-    let elapsed = started.elapsed();
+    let elapsed = close_sent.elapsed();
 
     tokio::time::timeout(Duration::from_secs(1), drain_probe)
         .await
         .expect("wait_for_ws_drain must finish after websocket closes")
         .unwrap();
-    assert!(elapsed < Duration::from_secs(3), "drain took too long: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(2), "drain after client close took too long: {elapsed:?}");
 }
 
 #[tokio::test]

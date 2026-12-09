@@ -88,7 +88,7 @@ async fn signed_in(harness: &Harness, device: &Device) -> Browser {
 }
 
 fn scheduler(harness: &Harness, price: Option<u64>, gateway: Arc<Gateway>) -> AccumulateScheduler {
-    AccumulateScheduler { store: harness.store.clone(), market: Arc::new(Market { price }), gateway, clock: harness.clock.clone(), cells: harness.config.cells }
+    AccumulateScheduler::new(harness.store.clone(), Arc::new(Market { price }), gateway, harness.clock.clone(), harness.config.cells)
 }
 
 #[tokio::test]
@@ -307,7 +307,7 @@ async fn one_accounts_rules_due_in_the_same_minute_run_one_after_another() {
     }
     let gateway = Arc::new(SlowGateway::default());
     harness.clock.advance_ms(MONDAY_TEN_MS);
-    let runner = AccumulateScheduler { store: harness.store.clone(), market: Arc::new(Market { price: Some(71_000) }), gateway: gateway.clone(), clock: harness.clock.clone(), cells: harness.config.cells };
+    let runner = AccumulateScheduler::new(harness.store.clone(), Arc::new(Market { price: Some(71_000) }), gateway.clone(), harness.clock.clone(), harness.config.cells);
     assert_eq!(runner.run_due().await.unwrap().len(), 3);
     assert_eq!(gateway.runs.load(Ordering::SeqCst), 3);
     assert_eq!(gateway.overlapped.load(Ordering::SeqCst), 0, "같은 계정의 실행이 겹치면 게이트웨이 셀이 Busy로 거절한다");
@@ -330,4 +330,80 @@ async fn a_rule_edited_after_its_plan_was_claimed_gets_a_fresh_plan_instead_of_a
     let seen = gateway.seen.lock().unwrap().clone();
     assert_eq!(seen.iter().map(|request| request.plan.quantity).collect::<Vec<_>>(), vec![2, 1]);
     assert!(seen[1].rule.rule.order_for(&seen[1].plan).is_ok());
+}
+
+#[tokio::test]
+async fn a_closing_account_is_skipped_by_the_scheduler_without_failing_other_accounts() {
+    let harness = Harness::start().await;
+    let Some(path) = harness.database.sqlite_path() else { return };
+    let alice_device = Device::new();
+    let mut alice = leased(&harness, &alice_device).await;
+    let session: serde_json::Value = alice.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+    let alice_id = contract::ticket::AccountId::from_base64url(session["account"].as_str().unwrap()).unwrap();
+
+    let bob_device = Device::new();
+    let mut bob = harness.login("naver", "bob").await;
+    assert_eq!(bob.post("/v1/device-key", &bob_device.binding(harness.now_ms())).await.status(), 200);
+    let expires_secs = harness.now_ms() / 1000 + 30 * 86_400;
+    let body = contract::accumulate::AccumulateLeaseGrant { envelope: lease_envelope(expires_secs), expires_at_ms: expires_secs * 1000 };
+    assert_eq!(bob.send(reqwest::Method::PUT, "/v1/accumulate/lease", &serde_json::to_string(&body).unwrap()).await.status(), 200);
+    sign_rule(&mut bob, &bob_device, &rule(harness.now_ms()), harness.now_ms(), 0).await;
+
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(true)).await.unwrap();
+    sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1)").bind(alice_id.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM accumulate_leases WHERE account_id = $1").bind(alice_id.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let gateway = Arc::new(Gateway::default());
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    let recorded = scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_ne!(recorded[0].0, alice_id);
+}
+
+const SCHEDULER_TICK_MS: i64 = 20_000;
+
+async fn three_leased_daily_rules(harness: &Harness) {
+    let device = Device::new();
+    let mut browser = leased(harness, &device).await;
+    for id in ["rule-0002", "rule-0003"] {
+        let extra = AccumulateRule { id: AccumulateRuleId::parse(id).unwrap(), ..rule(harness.now_ms()) };
+        sign_rule(&mut browser, &device, &extra, harness.now_ms(), 0).await;
+    }
+}
+
+#[tokio::test]
+async fn a_rule_known_to_be_recorded_today_is_not_asked_about_again_on_later_ticks() {
+    let harness = Harness::start().await;
+    three_leased_daily_rules(&harness).await;
+    let gateway = Arc::new(Gateway::default());
+    let runner = scheduler(&harness, Some(71_000), gateway.clone());
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    assert_eq!(runner.run_due().await.unwrap().len(), 3);
+    let lookups_after_first_tick = runner.recorded_lookups();
+    for _ in 0..180 {
+        harness.clock.advance_ms(SCHEDULER_TICK_MS);
+        assert!(runner.run_due().await.unwrap().is_empty());
+    }
+    assert_eq!(runner.recorded_lookups(), lookups_after_first_tick, "기록됨이 확인된 규칙은 그날 다시 조회하지 않는다");
+    assert_eq!(gateway.seen.lock().unwrap().len(), 3, "같은 날 같은 규칙은 한 번만 게이트웨이로 간다");
+}
+
+#[tokio::test]
+async fn the_recorded_set_is_dropped_when_the_date_changes_so_rules_run_again_the_next_day() {
+    let harness = Harness::start().await;
+    three_leased_daily_rules(&harness).await;
+    let gateway = Arc::new(Gateway::default());
+    let runner = scheduler(&harness, Some(71_000), gateway.clone());
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    assert_eq!(runner.run_due().await.unwrap().len(), 3);
+    assert!(runner.run_due().await.unwrap().is_empty());
+    harness.clock.advance_ms(24 * 3600 * 1000);
+    let next_day = runner.run_due().await.unwrap();
+    assert_eq!(next_day.len(), 3);
+    assert!(next_day.iter().all(|(_, run)| run.run_date == "20270119"));
+    assert!(runner.run_due().await.unwrap().is_empty());
+    let seen = gateway.seen.lock().unwrap().clone();
+    assert_eq!(seen.iter().filter(|request| request.run_date == "20270118").count(), 3);
+    assert_eq!(seen.iter().filter(|request| request.run_date == "20270119").count(), 3);
 }

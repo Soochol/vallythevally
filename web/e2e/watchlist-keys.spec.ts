@@ -173,7 +173,7 @@ test("스크리너 결과가 있어도 관심종목을 누른 뒤 방향키는 �
   await showsSymbol(page, "삼성전자우");
 });
 
-test("방향키로 고른 줄은 초점 테두리 없이 바탕만 있고 Alt 방향키가 그 줄의 순서를 바꾼다", async ({ scenario, page }) => {
+test("방향키로 고른 줄은 초점 테두리 없이 바탕과 왼쪽 선만 있고 Alt 방향키가 그 줄의 순서를 바꾼다", async ({ scenario, page }) => {
   seed(scenario, FOUR);
   await open(page);
   await main(page, "005930").click();
@@ -191,32 +191,20 @@ test("방향키로 고른 줄은 초점 테두리 없이 바탕만 있고 Alt �
   expect(activeStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(activeStyle.beforeContent).toBe("none");
   expect(activeStyle.borderLeftWidth).toBe("0px");
+  await expect(panel(page).locator('li[data-code="086520"]')).toHaveCSS("box-shadow", /2px 0px 0px 0px inset/);
   await page.keyboard.press("Alt+ArrowDown");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935", "086520", "000660"]);
 });
 
-test("종목과 종목 사이에만 옅은 1px 선이 있고 줄 높이는 그대로다", async ({ scenario, page }) => {
+test("고르지 않은 종목 줄에는 구분선이 없고 줄 높이는 그대로다", async ({ scenario, page }) => {
   seed(scenario, FOUR, [{ id: "g1", name: "첫째", symbols: ["005930", "086520"] }]);
   await open(page);
-  const lineShadow = await page.evaluate(() => {
-    const el = document.createElement("i");
-    el.style.boxShadow = "inset 0 1px 0 var(--line-subtle)";
-    document.body.append(el);
-    const computed = getComputedStyle(el).boxShadow;
-    el.remove();
-    return computed;
-  });
-  const lines = await panel(page).locator("li[data-code]").evaluateAll((items, line) => items.map((el) => ({
-    code: el.getAttribute("data-code"),
-    line: getComputedStyle(el).boxShadow.includes(line),
+  const lines = await panel(page).locator("li[data-code]:not([data-active])").evaluateAll((items) => items.map((el) => ({
+    shadow: getComputedStyle(el).boxShadow,
     height: (el as HTMLElement).offsetHeight,
-  })), lineShadow);
-  expect(lines).toEqual([
-    { code: "005930", line: false, height: 32 },
-    { code: "086520", line: true, height: 32 },
-    { code: "005935", line: false, height: 32 },
-    { code: "000660", line: true, height: 32 },
-  ]);
+  })));
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  for (const line of lines) expect(line).toEqual({ shadow: "none", height: 32 });
 });
 
 test("미연결 관심종목에서는 방향키가 차트 종목을 바꾸지 않고 선택 줄과 초점을 위아래로 옮긴다", async ({ scenario, page }) => {

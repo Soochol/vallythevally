@@ -9,6 +9,7 @@ import { buildDefaultLadder, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
+import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
@@ -22,6 +23,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ColHead } from "../ui/ColHead";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
@@ -96,6 +98,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       ) : (
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
+      <RelayLimitNotice code={code} venue={market.venue} />
       {view !== null && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : expectedPanel.latch.phase === "ended_hold" ? (
@@ -161,7 +164,7 @@ function BookColumnHead({
   readonly onToggleEnded: () => void;
 }) {
   return (
-    <div className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
+    <ColHead className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
       <span role="columnheader">매도잔량</span>
       {endedChip !== null ? (
         <div className="mw-lhead-center" role="columnheader">
@@ -172,7 +175,7 @@ function BookColumnHead({
         <span role="columnheader">호가</span>
       )}
       <span role="columnheader">매수잔량</span>
-    </div>
+    </ColHead>
   );
 }
 

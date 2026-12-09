@@ -13,6 +13,7 @@ import {
   resumeStepNumber,
   stepMark,
   stepsFor,
+  stepTitle,
   type WizardFacts,
   writeWizardProgress,
 } from "./flow";
@@ -20,7 +21,6 @@ import {
 const baseFacts = (patch: Partial<WizardFacts> = {}): WizardFacts => ({
   ipConfirmed: false,
   keysStored: false,
-  storageChosen: null,
   connected: false,
   lastFailure: null,
   ...patch,
@@ -37,7 +37,8 @@ function memoryStorage() {
 
 describe("마법사 단계 구성", () => {
   test("공개는 4단계, 로컬은 3단계이며 셋업 고르기가 필요할 때만 로컬 끝에 끼운다", () => {
-    expect(stepsFor("public").map((s) => s.id)).toEqual(["prepare", "keys", "storage", "connect"]);
+    expect(stepsFor("public").map((s) => s.id)).toEqual(["broker", "prepare", "keys", "connect"]);
+    expect(stepsFor("public").map((s) => s.label)).toEqual(["증권사", "준비", "키 입력", "연결"]);
     expect(stepsFor("local").map((s) => s.id)).toEqual(["prepare", "keys", "connect"]);
     expect(stepsFor("local").map((s) => s.label)).toEqual(["준비·IP 등록", "키 입력", "연결 테스트"]);
     expect(stepsFor("local", true).map((s) => s.id)).toEqual(["prepare", "keys", "connect", "setup"]);
@@ -45,8 +46,10 @@ describe("마법사 단계 구성", () => {
 
   test("앞뒤 이동이 단계 경계를 지킨다", () => {
     const pub = stepsFor("public");
-    expect(prevWizardStep(pub, "prepare")).toBe("prepare");
-    expect(prevWizardStep(pub, "storage")).toBe("keys");
+    expect(prevWizardStep(pub, "broker")).toBe("broker");
+    expect(prevWizardStep(pub, "prepare")).toBe("broker");
+    expect(prevWizardStep(pub, "connect")).toBe("keys");
+    expect(nextWizardStep(pub, "broker")).toBe("prepare");
     expect(nextWizardStep(pub, "prepare")).toBe("keys");
     expect(nextWizardStep(pub, "connect")).toBe("connect");
   });
@@ -54,13 +57,14 @@ describe("마법사 단계 구성", () => {
 
 describe("이탈 복구와 단계 표시", () => {
   test("공개 모드 재개 단계를 사실에서 계산한다", () => {
-    expect(resumeStep("public", baseFacts())).toBe("prepare");
-    expect(resumeStep("public", baseFacts({ ipConfirmed: true }))).toBe("keys");
-    expect(resumeStep("public", baseFacts({ ipConfirmed: true, keysStored: true }))).toBe("storage");
-    expect(resumeStep("public", baseFacts({ ipConfirmed: true, keysStored: true, storageChosen: "local" }))).toBe("connect");
+    expect(resumeStep("public", baseFacts())).toBe("broker");
+    expect(resumeStep("public", baseFacts({ brokerChosen: true }))).toBe("prepare");
+    expect(resumeStep("public", baseFacts({ brokerChosen: true, ipConfirmed: true }))).toBe("keys");
+    expect(resumeStep("public", baseFacts({ brokerChosen: true, ipConfirmed: true, keysStored: true }))).toBe("connect");
     expect(resumeStep("public", baseFacts({ keysStored: true, lastFailure: "ip_not_registered" }))).toBe("connect");
     expect(resumeStep("public", baseFacts({ connected: true }))).toBe("connect");
-    expect(resumeStepNumber("public", baseFacts({ ipConfirmed: true, keysStored: true }))).toBe(3);
+    expect(resumeStepNumber("public", baseFacts({ ipConfirmed: true, keysStored: true }))).toBe(4);
+    expect(resumeStepNumber("public", baseFacts({ brokerChosen: true, ipConfirmed: true }))).toBe(3);
   });
 
   test("로컬 모드 재개 단계를 사실에서 계산한다", () => {
@@ -77,13 +81,11 @@ describe("이탈 복구와 단계 표시", () => {
     const skipped = baseFacts();
     expect(stepMark(pub, "prepare", "connect", skipped)).toBe("later");
     expect(stepMark(pub, "keys", "connect", skipped)).toBe("later");
-    expect(stepMark(pub, "storage", "connect", skipped)).toBe("later");
     expect(stepMark(pub, "connect", "connect", skipped)).toBe("current");
-    expect(stepMark(pub, "storage", "keys", skipped)).toBe("upcoming");
-    const done = baseFacts({ ipConfirmed: true, keysStored: true, storageChosen: "local" });
+    expect(stepMark(pub, "connect", "keys", skipped)).toBe("upcoming");
+    const done = baseFacts({ ipConfirmed: true, keysStored: true });
     expect(stepMark(pub, "prepare", "connect", done)).toBe("done");
     expect(stepMark(pub, "keys", "connect", done)).toBe("done");
-    expect(stepMark(pub, "storage", "connect", done)).toBe("done");
   });
 
   test("각 단계의 다음 버튼 활성 조건을 판정한다", () => {
@@ -91,8 +93,6 @@ describe("이탈 복구와 단계 표시", () => {
     expect(canAdvanceStep("prepare", baseFacts({ ipConfirmed: true }))).toBe(true);
     expect(canAdvanceStep("keys", baseFacts())).toBe(false);
     expect(canAdvanceStep("keys", baseFacts({ keysStored: true }))).toBe(true);
-    expect(canAdvanceStep("storage", baseFacts())).toBe(false);
-    expect(canAdvanceStep("storage", baseFacts({ storageChosen: "local" }))).toBe(true);
     expect(canAdvanceStep("connect", baseFacts())).toBe(false);
     expect(canAdvanceStep("connect", baseFacts({ connected: true }))).toBe(true);
   });
@@ -138,23 +138,41 @@ describe("거절 사유와 진행 저장 검증", () => {
 
   test("진행 저장은 accountId별로 분리되고 clearWizardProgress로 지워진다", () => {
     const storage = memoryStorage();
-    writeWizardProgress("acct-a", { ipConfirmedAt: 1700000000, storageChosen: "sync" }, storage);
-    expect(readWizardProgress("acct-a", storage)).toEqual({ ipConfirmedAt: 1700000000, storageChosen: "sync" });
-    expect(readWizardProgress("acct-b", storage)).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    writeWizardProgress("acct-a", { broker: "kis", ipConfirmedAt: 1700000000 }, storage);
+    expect(readWizardProgress("acct-a", storage)).toEqual({ broker: "kis", ipConfirmedAt: 1700000000 });
+    expect(readWizardProgress("acct-b", storage)).toEqual({ broker: null, ipConfirmedAt: null });
     clearWizardProgress("acct-a", storage);
-    expect(readWizardProgress("acct-a", storage)).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    expect(readWizardProgress("acct-a", storage)).toEqual({ broker: null, ipConfirmedAt: null });
   });
 
-  test("진행 저장 파서는 IP 확인 시각과 보관 선택만 읽고 깨진 값은 비운다", () => {
-    expect(parseWizardProgress(JSON.stringify({ ipConfirmedAt: 1700000000, storageChosen: "sync", secret: "ignored" }))).toEqual({
+  test("진행 저장 파서는 증권사, IP 확인 시각만 읽고 깨진 값은 비운다", () => {
+    expect(parseWizardProgress(JSON.stringify({ broker: "kiwoom", ipConfirmedAt: 1700000000, secret: "ignored" }))).toEqual({
+      broker: "kiwoom",
       ipConfirmedAt: 1700000000,
-      storageChosen: "sync",
     });
-    expect(parseWizardProgress(JSON.stringify({ ipConfirmedAt: "bad", storageChosen: "other" }))).toEqual({
+    expect(parseWizardProgress(JSON.stringify({ broker: "unknown", ipConfirmedAt: "bad" }))).toEqual({
+      broker: null,
       ipConfirmedAt: null,
-      storageChosen: null,
     });
-    expect(parseWizardProgress("{invalid")).toEqual({ ipConfirmedAt: null, storageChosen: null });
-    expect(parseWizardProgress(null)).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    expect(parseWizardProgress("{invalid")).toEqual({ broker: null, ipConfirmedAt: null });
+    expect(parseWizardProgress(null)).toEqual({ broker: null, ipConfirmedAt: null });
+  });
+});
+
+describe("증권사별 단계 제목과 고르기 단계", () => {
+  test("증권사를 고르기 전에는 이름 없는 제목이고 고른 뒤에는 그 증권사 이름을 쓴다", () => {
+    expect(stepTitle("prepare", null)).toBe("증권사 포털에서 키를 받고 IP를 등록합니다");
+    expect(stepTitle("connect", null)).toBe("증권사에 연결해 계좌를 확인합니다");
+    expect(stepTitle("prepare", "kiwoom")).toBe("키움 포털에서 키를 받고 IP를 등록합니다");
+    expect(stepTitle("prepare", "kis")).toBe("한국투자 포털에서 키를 받고 IP를 확인합니다");
+    expect(stepTitle("connect", "kis")).toBe("한국투자에 연결해 계좌를 확인합니다");
+    expect(stepTitle("keys", "kis")).toBe("앱키와 시크릿을 붙여넣습니다");
+  });
+
+  test("고르기 단계는 증권사를 골랐거나 키가 이미 있으면 끝난 것이다", () => {
+    expect(canAdvanceStep("broker", baseFacts())).toBe(false);
+    expect(canAdvanceStep("broker", baseFacts({ brokerChosen: true }))).toBe(true);
+    expect(canAdvanceStep("broker", baseFacts({ keysStored: true }))).toBe(true);
+    expect(canAdvanceStep("broker", baseFacts({ connected: true }))).toBe(true);
   });
 });

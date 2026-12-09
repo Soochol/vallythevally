@@ -41,10 +41,9 @@ export function Topbar() {
       <div className="topbar-zone" data-zone="app">
         <BrandLink />
         <MockBadge />
-        <VenuePicker variant="desktop" />
       </div>
-      <span className="tb-sep" />
       <div className="topbar-zone" data-zone="cell">
+        <VenuePicker variant="desktop" />
         <div role="group" aria-label="봉 주기" className="ui-seg">
           <MinuteMenu value={periodCell.period} onChange={(period) => setPeriod(periodCellId, period)} />
           {PERIODS.filter((p) => !p.endsWith("m")).map((p) => (
@@ -79,7 +78,6 @@ export function Topbar() {
           <OpenWindowsMenu />
           <AddWindowMenu />
         </div>
-        <span className="tb-sep" />
         <AccountMenuButton />
       </div>
     </header>

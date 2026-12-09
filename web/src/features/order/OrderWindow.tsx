@@ -1,12 +1,10 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
-import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
@@ -25,7 +23,6 @@ import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
-import { HighValueConfirm } from "./HighValueConfirm";
 import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../icons";
 import { HoldingSummary } from "./HoldingSummary";
@@ -36,13 +33,19 @@ import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } f
 import { ladderRowHeightPx, type PresetMode } from "./orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
+import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";
 import { OrderTotalCell } from "./OrderTotals";
 import { fullRangePrices, hasFullRangeBounds } from "./priceRange";
 import { QuantityRow } from "./QuantityRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
+import { bestQuotes } from "./bestQuotes";
+import { canAmend, supportedRoutes } from "./orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
+import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
+import { OrderConfirm } from "./OrderConfirm";
+import { OrderLockBand } from "./OrderLockBand";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
@@ -110,6 +113,7 @@ function OrderBody({
   code,
   infoPager,
   choice,
+  route,
   access,
   balance,
   writes,
@@ -122,6 +126,7 @@ function OrderBody({
   code: SymbolCode;
   infoPager: InfoPager;
   choice: OrderAccountChoice;
+  route: OrderRoute;
   access: OrderAccess;
   balance: AccountBalanceState;
   writes: OrderWrites;
@@ -131,9 +136,8 @@ function OrderBody({
   onSummaryOpenChange: (open: boolean) => void;
 }) {
   const windowVisible = useWindowVisible();
-  const mock = useMockEnvironment();
   const settings = useOrderSettings();
-  const orderVenue: Venue = mock ? "krx" : settings.venue;
+  const { mock, venue: orderVenue } = route;
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
@@ -174,12 +178,18 @@ function OrderBody({
     const { prefs } = useUiStore.getState();
     setSettings({ ...prefs.orderSettings, account: null });
   }, [fellBack]);
+  const routeNotice = route.notice;
+  useEffect(() => {
+    if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });
+  }, [routeNotice]);
   useEffect(() => {
     if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
   }, [replayLocked, writes.status?.text, writes.dismiss]);
 
   const holding = useMemo(() => atLivePrice(holdingOf(data.balance?.holdings ?? [], code), feed.lastPrice), [data.balance, code, feed.lastPrice]);
-  const writable = access.open && !data.blocked && writes.status?.unknown !== true;
+  const engineChecks = useEngineRoute(accountRef);
+  const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
+  const engineHold = useEngineHold(accountRef);
   const canOrder = writable && !replayLocked;
   const quantity = typedQuantity(input);
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
@@ -191,6 +201,7 @@ function OrderBody({
       symbolInfo,
       currentAccount: choice.current,
       orderVenue,
+      capabilities: route.capabilities,
       mock,
       nxtNotTraded,
       replayLocked,
@@ -200,6 +211,8 @@ function OrderBody({
       capacity: data.capacity,
       groups: data.groups,
       openOrdersListedAt: data.openOrdersListedAt,
+      openOrders: data.openOrders,
+      confirmOrders: settings.confirmOrders,
     },
     writes,
     (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
@@ -207,7 +220,8 @@ function OrderBody({
     exitActiveReplay,
   );
 
-  const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome));
+  const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
+  const best = bestQuotes(replay.kind === "live" ? liveQuotes : null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const heldLadder = useHeldWhile(liveLadder, dragging, sameLadderPrices);
 
@@ -263,10 +277,10 @@ function OrderBody({
     () => (
       <>
         <SummaryToggle summaryId={summaryId} open={summaryOpen} onToggle={onSummaryOpenChange} />
-        <OrderSettingsPopover settings={settings} venue={orderVenue} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
+        <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
       </>
     ),
-    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
+    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
   );
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
@@ -283,6 +297,7 @@ function OrderBody({
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind} data-summary-open={summaryOpen ? "" : undefined}>
+      <OrderLockBand broker={choice.current?.broker ?? null} />
       {access.reason && (
         <div className="od-gate" role="status" data-testid="order-gate">
           <span>{access.reason}</span>
@@ -335,6 +350,7 @@ function OrderBody({
         ) : (
           <EmptyState kind="waiting" title="호가를 기다리는 중입니다" />
         )}
+        <UnresolvedOrders accountRef={accountRef} />
       </div>
       <OrderFooter
         ask={totals.ask}
@@ -348,18 +364,16 @@ function OrderBody({
         actions={totalsActions}
         drag={drag}
       />
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={data.blocked} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
-      <DragGhost drag={drag} />
-      {commands.confirm && <HighValueConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
+      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
+      {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
-  const mock = useMockEnvironment();
-  const settings = useOrderSettings();
-  const orderVenue: Venue = mock ? "krx" : settings.venue;
   const choice = useOrderAccount();
+  const route = useOrderRoute(choice);
   const access = useOrderAccess(choice);
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
   const symbolName = useSymbolInfo(code).data?.name ?? null;
@@ -367,7 +381,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
   const writes = useOrderWrites(
     choice.current,
     code,
-    orderVenue,
+    route.venue,
     id,
     {
       blocked: replayLocked,
@@ -384,6 +398,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       code={code}
       infoPager={infoPager}
       choice={choice}
+      route={route}
       access={access}
       balance={balance}
       writes={writes}

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import type { HighValueRequest } from "./HighValueConfirm";
+import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
+import { BROKERS } from "../system-settings/brokers";
+import { AMEND_UNSUPPORTED_TEXT } from "./orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 
 function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommandContext {
@@ -10,6 +12,7 @@ function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommand
     symbolInfo: { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", nxtEnabled: true } as never,
     currentAccount: { keyId: "k1", broker: "kiwoom", alias: "기본", ref: "acc1", tail: "12", state: "on", message: null } as never,
     orderVenue: "combined",
+    capabilities: BROKERS.kiwoom.trading,
     mock: false,
     nxtNotTraded: false,
     replayLocked: false,
@@ -26,12 +29,13 @@ function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommand
 }
 
 function makeSink() {
-  const confirms: HighValueRequest[] = [];
+  const confirms: OrderConfirmRequest[] = [];
   const sink: OrderCommandSink = {
     place: vi.fn(),
     modifyAll: vi.fn(),
+    amendAll: vi.fn(),
     cancelOne: vi.fn(),
-    cancelAtPrice: vi.fn(),
+    cancelPrices: vi.fn(),
     say: vi.fn(),
     setConfirm: vi.fn((req) => confirms.push(req)),
     rememberEntry: vi.fn(),
@@ -76,7 +80,7 @@ describe("createOrderCommands", () => {
     expect(sink.place).not.toHaveBeenCalled();
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.cancelOne).not.toHaveBeenCalled();
-    expect(sink.cancelAtPrice).not.toHaveBeenCalled();
+    expect(sink.cancelPrices).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledTimes(8);
     for (const [status] of vi.mocked(sink.say).mock.calls) {
       expect(status.tone).toBe("error");
@@ -111,6 +115,24 @@ describe("createOrderCommands", () => {
     expect(status?.action).toBeDefined();
     status?.action?.run();
     expect(tightSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 5 }));
+  });
+
+  it("정정을 지원하지 않는 계좌에서는 정정 드롭을 보내지 않고 취소 뒤 새 주문을 안내하며 취소는 막지 않는다", () => {
+    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "none" } });
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => ctx, sink);
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
+    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+  });
+
+  it("가격만 정정하는 계좌에서는 정정 드롭이 그대로 나간다", () => {
+    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "price_only" } });
+    const { sink } = makeSink();
+    createOrderCommands(() => ctx, sink).drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
+    expect(sink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
   });
 
   it("requires high-value confirmation and re-checks replay lock when confirmed", () => {
@@ -201,5 +223,84 @@ describe("createOrderCommands", () => {
     expect(subShareSink.sink.place).not.toHaveBeenCalled();
     expect(subShareSink.sink.clearBuyRatio).not.toHaveBeenCalled();
     expect(subShareSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "25% 계산 결과가 1주 미만입니다" });
+  });
+});
+
+const groupOf = (...orders: TradingOpenOrder[]) => ({ side: orders[0]!.side, price: orders[0]!.price, quantity: orders.reduce((sum, order) => sum + order.openQuantity, 0), orders });
+const SECOND_ORDER: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "ORD-2", price: 69_900, openQuantity: 3, quantity: 3 };
+const RESTING = new Map([["buy:70000", groupOf(SAMPLE_ORDER)], ["buy:69900", groupOf(SECOND_ORDER)]]);
+
+describe("합계 칸 전체 정정", () => {
+  it("같은 쪽의 다른 가격 주문만 묶음 한 건으로 보낸다", () => {
+    const { sink } = makeSink();
+    const sell: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "ORD-9", side: "sell", price: 70_200 };
+    const groups = new Map([...RESTING, ["sell:70200", groupOf(sell)]]);
+    createOrderCommands(() => makeContext({ groups }), sink).drop({ kind: "total", side: "buy", groups: [] }, { kind: "modify", price: 69_900 });
+    expect(vi.mocked(sink.amendAll).mock.calls[0]?.[0]).toMatchObject({ side: "buy", price: 69_900, orders: [SAMPLE_ORDER] });
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.setConfirm).not.toHaveBeenCalled();
+  });
+
+  it("취소 중이거나 정정 중인 주문은 빼고, 남는 것이 없으면 알리고 보내지 않는다", () => {
+    const { sink } = makeSink();
+    const busy = { ...sink, readPending: () => [{ kind: "modifying" as const, key: "m", code: "005930", orderNo: "ORD-1", since: 0 }, { kind: "canceling-price" as const, key: "c", code: "005930", side: "buy" as const, price: 69_900, since: 0 }] };
+    createOrderCommands(() => makeContext({ groups: RESTING }), busy).amendSide("buy", 69_800);
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith(expect.objectContaining({ text: "정정할 주문이 없습니다" }));
+  });
+
+  it("매수를 올려 늘어나는 금액의 합이 주문가능 금액을 넘으면 보내지 않는다", () => {
+    const { sink } = makeSink();
+    const capacity = { sellableQuantity: 0, buying: { policy: "cash_only" as const, cashAmount: 1_000, amount: 1_000 } };
+    createOrderCommands(() => makeContext({ groups: RESTING, capacity }), sink).amendSide("buy", 70_100);
+    expect(sink.amendAll).not.toHaveBeenCalled();
+    expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("정정으로 늘어난 1,600원");
+  });
+});
+
+describe("주문 확인 설정", () => {
+  const confirming = () => makeContext({ confirmOrders: true, groups: RESTING });
+
+  it("켜져 있으면 신규·정정·전체 정정·취소를 확인 전에는 보내지 않고 확인하면 보낸다", () => {
+    const { sink, confirms } = makeSink();
+    const commands = createOrderCommands(confirming, sink);
+    commands.place("buy", 70_000);
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 69_800);
+    commands.amendSide("buy", 69_800);
+    commands.cancelOne("ORD-1");
+    commands.cancelGroups([{ side: "buy", price: 70_000 }]);
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
+
+    expect(confirms.map((request) => [request.verb, request.count, request.highValue])).toEqual([["주문", 1, false], ["정정", 1, false], ["정정", 2, false], ["취소", 1, false], ["취소", 1, false], ["취소", 1, false]]);
+    for (const send of [sink.place, sink.modifyAll, sink.amendAll, sink.cancelOne, sink.cancelPrices]) expect(send).not.toHaveBeenCalled();
+
+    for (const request of confirms) request.run();
+    expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ confirmHighValue: false }));
+    expect(sink.modifyAll).toHaveBeenCalledTimes(1);
+    expect(sink.amendAll).toHaveBeenCalledTimes(1);
+    expect(sink.cancelOne).toHaveBeenCalledTimes(2);
+    expect(sink.cancelPrices).toHaveBeenCalledWith([expect.objectContaining({ side: "buy", price: 70_000 })]);
+  });
+
+  it("확인하는 사이 계좌가 바뀌면 보내지 않는다", () => {
+    const { sink, confirms } = makeSink();
+    let context = confirming();
+    createOrderCommands(() => context, sink).cancelOne("ORD-1");
+    context = { ...context, currentAccount: { ...context.currentAccount!, ref: "acc2" } };
+    confirms[0]!.run();
+    expect(sink.cancelOne).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: "계좌나 종목이 바뀌어 보내지 않았습니다" });
+  });
+
+  it("꺼져 있으면 묻지 않고 보낸다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ groups: RESTING }), sink);
+    commands.place("buy", 70_000);
+    commands.cancelOne("ORD-1");
+    commands.cancelGroups([{ side: "buy", price: 70_000 }]);
+    expect(sink.setConfirm).not.toHaveBeenCalled();
+    expect(sink.place).toHaveBeenCalledTimes(1);
+    expect(sink.cancelOne).toHaveBeenCalledTimes(1);
+    expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,6 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
+import { isDesktopApp } from "../../shell";
+
+export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate" | "ops";
 
 export interface PageEntry {
   id: PageId;
@@ -14,13 +16,38 @@ export const RAIL_PAGES = [
   { id: "journal", path: "/journal", label: "매매 복기" },
   { id: "backtest", path: "/backtest", label: "백테스트" },
   { id: "accumulate", path: "/accumulate", label: "모으기" },
+  { id: "ops", path: "/ops", label: "운영" },
 ] as const satisfies readonly PageEntry[];
 
 export const HOME_PAGE = { id: "home", path: "/home", label: "랜딩" } as const satisfies PageEntry;
 
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
-export const SHORTCUT_PAGES = RAIL_PAGES.filter((page) => page.id !== "workspace");
+type RailPage = (typeof RAIL_PAGES)[number];
+type ShortcutPage = Exclude<RailPage, { id: "workspace" | "ops" }>;
+
+const isShortcutPage = (page: RailPage): page is ShortcutPage => page.id !== "workspace" && page.id !== "ops";
+
+export interface PageVisibility {
+  operator?: boolean;
+  desktopApp?: boolean;
+}
+
+export const SHORTCUT_PAGES: readonly ShortcutPage[] = RAIL_PAGES.filter(isShortcutPage);
+
+export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVisibility = {}): boolean => {
+  const operator = visibility.operator ?? false;
+  const desktopApp = visibility.desktopApp ?? isDesktopApp();
+  if (id === "ops") return publicMode && operator;
+  if (id === "accumulate") return !publicMode || desktopApp;
+  return true;
+};
+
+export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailPage[] =>
+  RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
+
+export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
+  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 
@@ -32,7 +59,7 @@ export function pageOfPath(pathname: string): PageId | null {
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
+export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate" | "ops";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>
-  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "backtest" || id === "accumulate";
+  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "backtest" || id === "accumulate" || id === "ops";

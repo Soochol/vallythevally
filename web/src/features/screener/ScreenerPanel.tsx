@@ -341,7 +341,7 @@ export function ScreenerPanel({
   }, [screenEditing]);
   return (
     <aside aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
-      {offline && status?.lastDay && <p className="flex-none border-b border-line px-3 py-1.5 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
+      {offline && status?.lastDay && <p className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
@@ -351,8 +351,8 @@ export function ScreenerPanel({
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={activeFilteredRows} livePhase={live.phase} alertControl={alertMenuControl} onRun={toggleLive} />
           ) : (
-            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line bg-[var(--strip-bg,var(--surface))] pl-3 pr-1.5 phone:h-[52px]">
-              <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[700]"}>스크리너</h2>
+            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line-subtle bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
+              <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[600]"}>스크리너</h2>
               <span className="flex-1" />
               <PanelMenu screen={null} rows={activeFilteredRows} status={status} />
             </header>
@@ -466,18 +466,18 @@ function runHint(block: RunBlock | null, status: ScreenerStatus | undefined): Re
 function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, livePhase, alertControl, onRun }: HeaderProps) {
   const { screen } = chosen;
   return (
-    <header className="flex-none border-b border-line px-3 pb-3 pt-2">
+    <header className="flex-none border-b border-line-subtle px-3 pb-3 pt-2">
       <div className="flex items-center gap-1">
         <ScreenPicker windowId={windowId} screenEditing={screenEditing} entries={entries} chosen={chosen} />
         {chosen.dirty && <ChangedBadge />}
         <span className="flex-1" />
-        <button type="button" className="tb-btn h-7 gap-1 px-2 text-s text-text-2 phone:h-11 phone:min-w-11" title="조건식 편집" onClick={() => openDialog(windowId)}>
+        <button type="button" className="tb-btn h-[var(--ctl-m)] gap-1 px-2 text-s text-text-2 phone:h-11 phone:min-w-11" title="조건식 편집" onClick={() => openDialog(windowId)}>
           <PenIcon size={14} />
           편집
         </button>
         <PanelMenu screen={screen} rows={rows} status={status} alertControl={alertControl} />
       </div>
-      <div className="mt-2.5 flex items-center gap-2.5">
+      <div className="mt-2 flex items-center gap-2">
         <LiveControl
           phase={livePhase}
           disabled={!status || block !== null || chosen.saving || !chosen.runnable.ok}
@@ -500,7 +500,7 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
     { kind: "action", label: "새 조건식…", onSelect: () => createInDialog(screenEditing, windowId) },
   ];
   return (
-    <div ref={menu.root} className="relative -ml-1.5 min-w-0">
+    <div ref={menu.root} className="relative -ml-2 min-w-0">
       <button
         ref={menu.button}
         type="button"
@@ -509,7 +509,7 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={menu.toggle}
-        className="flex min-w-0 max-w-full items-center gap-1.5 rounded-m px-1.5 py-1 hover:bg-raised phone:min-h-11"
+        className="flex min-w-0 max-w-full items-center gap-1 rounded-m px-2 py-1 hover:bg-raised phone:min-h-11"
       >
         <span className="truncate text-l font-[600]">{name}</span>
         <ChevronIcon />

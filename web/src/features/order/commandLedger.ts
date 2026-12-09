@@ -18,6 +18,7 @@ export const newWindowResends = (): WindowResends => ({ queues: new Map() });
 export interface CommandLedger {
   issue(action: string): Issued;
   settle(action: string, settlement: Settlement): void;
+  awaitsAnswer(action: string): boolean;
   issueEach(windowId: string, action: string): string;
   settleEach(windowId: string, action: string, id: string, settlement: Settlement): void;
   takeWindowResends(windowId: string): WindowResends;
@@ -68,6 +69,7 @@ export function createLedger(newId: (action: string) => string): CommandLedger {
       entries.set(action, { id, phase: "inflight" });
       return { id, send: true };
     },
+    awaitsAnswer: (action) => entries.get(action)?.phase === "retry",
     settle(action, settlement) {
       const entry = entries.get(action);
       if (!entry) return;
@@ -90,6 +92,12 @@ registerWindowReclaim<WindowResends>({
 export const placeAction = (code: string, side: string, price: number, quantity: number, venue: string): string => `place|${code}|${side}|${price}|${quantity}|${venue}`;
 export const modifyAction = (orderNo: string, price: number): string => `modify|${orderNo}|${price}`;
 export const cancelAction = (orderNo: string): string => `cancel|${orderNo}`;
+export const amendBatchAction = (code: string, side: string, price: number, orderNos: readonly string[]): string => `batch|amend|${code}|${side}|${price}|${[...orderNos].sort().join(",")}`;
 export const cancelBatchAction = (code: string, side: string, price: number): string => `batch|${code}|${side}|${price}`;
+export function cancelPricesAction(code: string, prices: readonly { readonly side: string; readonly price: number }[]): string {
+  const [only, ...rest] = prices;
+  if (only !== undefined && rest.length === 0) return cancelBatchAction(code, only.side, only.price);
+  return `batch|${code}|${prices.map((at) => `${at.side}:${at.price}`).sort().join(",")}`;
+}
 
 export const actionInAccount = (action: string, accountRef: string | null): string => `${action}|${accountRef ?? ""}`;

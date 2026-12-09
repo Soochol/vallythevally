@@ -390,3 +390,109 @@ async fn f16_validate_schema_rejects_corrupt_store_meta_columns_and_table_impost
     assert!(matches!(HistoryReader::open(&view_impostor).await, Err(HistoryError::Corrupt(_))));
     assert!(matches!(HistoryWriter::open(&view_impostor).await, Err(HistoryError::Corrupt(_))));
 }
+
+#[tokio::test]
+async fn v1_database_migrates_to_v2_and_unsealed_floors_prune_atomically_on_seal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v1-history.db");
+
+    let w = HistoryWriter::open(&path).await.unwrap();
+    sqlx::query("DROP TABLE unsealed_floors").execute(&w.write).await.unwrap();
+    sqlx::query("UPDATE store_meta SET schema_version = 1").execute(&w.write).await.unwrap();
+    drop(w);
+
+    let reader_v1 = HistoryReader::open(&path).await.unwrap().unwrap();
+    assert!(reader_v1.unsealed_floors().await.unwrap().is_empty());
+    drop(reader_v1);
+
+    let migrated = HistoryWriter::open(&path).await.unwrap();
+    let version: i64 = sqlx::query_scalar("SELECT schema_version FROM store_meta")
+        .fetch_one(&migrated.write)
+        .await
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+
+    let d1 = d(2026, 11, 5);
+    let d2 = d(2026, 11, 6);
+    migrated
+        .record_unsealed_floors(&[(DataKind::Credit, d2), (DataKind::Daily, d1)])
+        .await
+        .unwrap();
+    migrated
+        .record_unsealed_floors(&[(DataKind::Credit, d1)])
+        .await
+        .unwrap();
+    assert_eq!(
+        migrated.reader().unsealed_floors().await.unwrap(),
+        std::collections::BTreeMap::from([(DataKind::Daily, d1), (DataKind::Credit, d1)])
+    );
+
+    migrated.advance_seal(DataKind::Daily, d1).await.unwrap();
+    assert_eq!(
+        migrated.reader().unsealed_floors().await.unwrap(),
+        std::collections::BTreeMap::from([(DataKind::Credit, d1)])
+    );
+
+    migrated
+        .record_unsealed_floors(&[(DataKind::Daily, d1)])
+        .await
+        .unwrap();
+    assert_eq!(
+        migrated.reader().unsealed_floors().await.unwrap(),
+        std::collections::BTreeMap::from([(DataKind::Credit, d1)])
+    );
+    drop(migrated);
+
+    let reopened = HistoryReader::open(&path).await.unwrap().unwrap();
+    assert_eq!(
+        reopened.unsealed_floors().await.unwrap(),
+        std::collections::BTreeMap::from([(DataKind::Credit, d1)])
+    );
+}
+
+#[tokio::test]
+async fn a_newer_schema_is_unsupported_even_when_its_tables_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("newer.db");
+    let w = HistoryWriter::open(&path).await.unwrap();
+    for statement in [
+        "ALTER TABLE daily_bars ADD COLUMN extra INTEGER",
+        "ALTER TABLE store_meta ADD COLUMN extra INTEGER",
+        "DROP TABLE credit_days",
+        "UPDATE store_meta SET schema_version = 3",
+    ] {
+        sqlx::query(statement).execute(&w.write).await.unwrap();
+    }
+    drop(w);
+    let expected = |result: Result<(), HistoryError>| {
+        assert!(matches!(result, Err(HistoryError::UnsupportedSchemaVersion { found: 3, expected: SCHEMA_VERSION })), "{result:?}");
+    };
+    expected(HistoryReader::open(&path).await.map(drop));
+    expected(HistoryWriter::open(&path).await.map(drop));
+}
+
+#[tokio::test]
+async fn a_schema_version_that_is_not_an_integer_is_corrupt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("text-version.db");
+    let w = HistoryWriter::open(&path).await.unwrap();
+    sqlx::query("UPDATE store_meta SET schema_version = 'two'").execute(&w.write).await.unwrap();
+    drop(w);
+    let reader = HistoryReader::open(&path).await.map(drop);
+    assert!(matches!(reader, Err(HistoryError::Corrupt(_))), "{reader:?}");
+    let writer = HistoryWriter::open(&path).await.map(drop);
+    assert!(matches!(writer, Err(HistoryError::Corrupt(_))), "{writer:?}");
+}
+
+#[tokio::test]
+async fn a_reader_reports_a_directory_it_cannot_search_as_not_writable() {
+    let dir = tempfile::tempdir().unwrap();
+    let closed = dir.path().join("closed");
+    std::fs::create_dir(&closed).unwrap();
+    let path = closed.join("history.db");
+    drop(HistoryWriter::open(&path).await.unwrap());
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let reader = HistoryReader::open(&path).await.map(drop);
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(&reader, Err(HistoryError::DirectoryNotWritable(found)) if found == &closed), "{reader:?}");
+}

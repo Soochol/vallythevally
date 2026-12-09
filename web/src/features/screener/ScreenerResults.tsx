@@ -175,7 +175,7 @@ export function Results({
     if (!failure) return null;
     if (reason === "minute_unavailable") {
       return (
-        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block font-[600] text-warning">분봉 조건을 실행할 수 없습니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
@@ -185,7 +185,7 @@ export function Results({
     }
     if (reason === "stale_data" && hasMinuteConditions(screen)) {
       return (
-        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block font-[600] text-warning">분봉 수집이 지연되고 있습니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
@@ -196,7 +196,7 @@ export function Results({
     }
     if (reason === "refetch_started") {
       return (
-        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-accent-soft px-3 py-2">
+        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
           <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
             <span className="block font-[600] text-accent">수정 이력 업데이트를 자동으로 시작했습니다</span>
@@ -207,7 +207,7 @@ export function Results({
     }
     if (reason === "refetch_in_progress") {
       return (
-        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-accent-soft px-3 py-2">
+        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-accent-soft px-3 py-2">
           <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
           <span className="min-w-0 flex-1 text-s">
             <span className="block font-[600] text-accent">수정 이력 업데이트가 진행 중입니다</span>
@@ -219,7 +219,7 @@ export function Results({
     }
     if (reason === "refetch_required") {
       return (
-        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block font-[600] text-warning">확정 이력 확인이 필요합니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
@@ -227,7 +227,7 @@ export function Results({
           {!copyMode && (
             <button
               type="button"
-              className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+              className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
               disabled={cannotManualUpdate || failure.error.manualActionRequired}
               title={manualUpdateTitle}
               onClick={startManualUpdate}
@@ -239,7 +239,7 @@ export function Results({
       );
     }
     return (
-      <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line px-3 py-2">
+      <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line-subtle px-3 py-2">
         <span className="min-w-0 flex-1 text-s">
           <span className="block text-danger">실행하지 못했습니다: {message}</span>
           <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
@@ -278,7 +278,7 @@ export function Results({
     </>
   );
   const topLiveStatus = livePhase.kind !== "idle" && livePhase.kind !== "polling" ? (
-    <div className="flex flex-none items-center border-b border-line px-3 py-1">
+    <div className="flex flex-none items-center border-b border-line-subtle px-3 py-1">
       <LiveStatusLine phase={livePhase} />
     </div>
   ) : null;
@@ -332,7 +332,7 @@ export function Results({
               copyMode ? undefined : (
                 <button
                   type="button"
-                  className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+                  className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
                   disabled={cannotManualUpdate || failure.error.manualActionRequired}
                   title={manualUpdateTitle}
                   onClick={startManualUpdate}
@@ -370,8 +370,8 @@ function FirstRun({ universe }: { universe: number | null }) {
   const label = universe ? `찾는 중 · 대상 ${count(universe)}종목` : "찾는 중";
   return (
     <section aria-label="결과" aria-busy="true" className="flex flex-col">
-      <p role="status" className="flex h-7 flex-none items-center gap-1.5 px-3 text-s text-text-2"><SpinnerIcon size={12} />{label}</p>
-      <div aria-hidden="true" className="border-t border-line">
+      <p role="status" className="flex h-[var(--ctl-m)] flex-none items-center gap-2 px-3 text-s text-text-2"><SpinnerIcon size={12} />{label}</p>
+      <div aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="flex h-[var(--row-h)] items-center gap-2 px-3">
             <span className="h-3 flex-1 rounded-s bg-raised" style={{ maxWidth: `${60 - (index % 3) * 12}%` }} />
@@ -408,7 +408,7 @@ function ResultInfo({ screen, result, refetch }: { screen: Screen; result: Scree
   const mixedShortCircuit = result.minuteBasis !== undefined && hasCalendarConditions(screen) && result.excluded.historyShort > 0;
   return (
     <>
-      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-xs)] w-[var(--ctl-xs)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
+      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
         <InfoIcon size={14} />
       </button>
       <div ref={pop} id={id} popover="auto" role="tooltip" aria-label="결과 자료" className="ui-popover ui-tooltip" onToggle={(event) => setOpen((event.nativeEvent as ToggleEvent).newState === "open")}>
@@ -532,12 +532,12 @@ function ResultList({
       </div>
       {minuteBasis && (
         <div data-minute-basis className="flex flex-none flex-wrap items-center gap-1 border-t border-line-subtle px-3 py-1 text-xs">
-          <span className="rounded-s bg-raised px-1.5 py-0.5 font-[500] text-text-2">{MINUTE_SESSION_LABEL[minuteBasis.session]}</span>
+          <span className="rounded-s bg-raised px-2 py-0.5 font-[500] text-text-2">{MINUTE_SESSION_LABEL[minuteBasis.session]}</span>
           {hasCalendar && (
             <span className="text-text-3">일봉 {result.asOf.slice(5).replace("-", "/")} 현재 봉</span>
           )}
           {minuteBasis.periods.map((item) => (
-            <span key={item.period} className="rounded-s bg-accent-soft px-1.5 py-0.5 font-[500] text-accent">
+            <span key={item.period} className="rounded-s bg-accent-soft px-2 py-0.5 font-[500] text-accent">
               {minutePeriodBadge(item, minuteBasis.session, result.asOf)}
             </span>
           ))}
@@ -550,8 +550,8 @@ function ResultList({
             <span className="text-text-3">분봉 미수집 {count(minuteUncovered)}종목</span>
           )}
           <div role="group" aria-label="결과 분봉 기준" className="ml-auto flex items-center gap-1">
-            <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip">확정 봉</button>
-            <button type="button" aria-pressed={draftMinuteMode === "current"} onClick={() => onMinuteModeChange("current")} className="ui-chip">현재 봉 포함</button>
+            <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip phone:h-auto phone:min-h-11 phone:min-w-11">확정 봉</button>
+            <button type="button" aria-pressed={draftMinuteMode === "current"} onClick={() => onMinuteModeChange("current")} className="ui-chip phone:h-auto phone:min-h-11 phone:min-w-11">현재 봉 포함</button>
           </div>
         </div>
       )}
@@ -559,7 +559,7 @@ function ResultList({
         <div
           role="status"
           data-refetch-mismatch
-          className="flex flex-none items-start gap-2 border-t border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-xs"
+          className="flex flex-none items-start gap-2 border-t border-line-subtle bg-[var(--warning-soft)] px-3 py-2 text-xs"
         >
           <span className="conn-dot mt-1 flex-none" data-tone="amber" />
           <div className="min-w-0 flex-1">
@@ -582,16 +582,16 @@ function ResultList({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="flex min-h-[calc(var(--ctrl-xs)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1.5">
+        <div className="flex min-h-[calc(var(--ctl-s)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1">
           <label className="relative flex min-w-0 flex-1 items-center">
-            <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
+            <span className="pointer-events-none absolute left-2 text-text-3"><SearchIcon size={12} /></span>
             <input
               type="search"
               aria-label="결과 내 검색"
               placeholder="종목명·코드"
               value={filter.query}
               onChange={(e) => filter.onQuery(e.target.value)}
-              className="h-[var(--ctrl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
+              className="h-[var(--ctl-s)] w-full min-w-0 rounded-s border border-line bg-bg pl-6 pr-6 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-[var(--touch-min)] phone:text-l"
             />
             {filter.query && (
               <button
@@ -608,10 +608,10 @@ function ResultList({
             type="button"
             aria-pressed={filter.onlyRising}
             onClick={filter.onToggleRising}
-            className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+            className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
               filter.onlyRising
-                ? "bg-up-soft text-up shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--up)_35%,transparent)]"
-                : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
+                ? "bg-up-soft text-up"
+                : "bg-raised text-text-2 hover:bg-overlay hover:text-text"
             }`}
           >
             상승
@@ -621,10 +621,10 @@ function ResultList({
               type="button"
               aria-pressed={filter.onlyBothBuy}
               onClick={filter.onToggleBothBuy}
-              className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+              className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
                 filter.onlyBothBuy
-                  ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
-                  : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
+                  ? "bg-accent-soft text-accent shadow-[var(--ring-strong)]"
+                  : "bg-raised text-text-2 hover:bg-overlay hover:text-text"
               }`}
             >
               양매수
@@ -633,7 +633,7 @@ function ResultList({
         </div>
       )}
       {rerun && (
-        <p className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-s bg-accent-soft px-2 py-1.5 text-xs text-accent">
+        <p className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-s bg-accent-soft px-2 py-1 text-xs text-accent">
           {rerun.kind === "new_day"
             ? `${dayLabel(rerun.day, result.asOf)} 자료가 들어왔습니다`
             : rerun.kind === "minute_confirmed"

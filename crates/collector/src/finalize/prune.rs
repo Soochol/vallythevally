@@ -5,8 +5,9 @@ use std::num::NonZeroU32;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
+use server::collected_store::warm;
 
-use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, read_complete_record};
+use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, read_complete_json};
 use super::raw_files::RawFiles;
 use super::{VERIFY_FILE_NAME, store_dir};
 use crate::args::Arguments;
@@ -132,6 +133,21 @@ struct LogLine<'a> {
 }
 
 #[derive(Deserialize)]
+struct CompleteMarker {
+    #[serde(default)]
+    format_version: Option<u32>,
+    #[serde(default)]
+    verify: Option<CompleteVerify>,
+    #[serde(default)]
+    raw_files: Option<RawFiles>,
+}
+
+#[derive(Deserialize)]
+struct CompleteVerify {
+    passed: bool,
+}
+
+#[derive(Deserialize)]
 struct VerifyLines {
     passed: Option<bool>,
     lines: Option<LinesField>,
@@ -226,7 +242,8 @@ pub fn first_complete_day(data_dir: &Path) -> io::Result<Option<u32>> {
 
 pub fn raw_days_without_complete(data_dir: &Path, before: u32) -> io::Result<Vec<u32>> {
     let raw_days = date_folders(&data_dir.join(RAW_FOLDER))?;
-    Ok(raw_days.into_iter().filter(|date| *date < before && !store_dir(data_dir, *date).join(COMPLETE_FILE_NAME).is_file()).collect())
+    let sealed = |date: u32| warm::day_dir(data_dir, &date.to_string()).join(COMPLETE_FILE_NAME).is_file();
+    Ok(raw_days.into_iter().filter(|date| *date < before && !sealed(*date)).collect())
 }
 
 fn raw_state(data_dir: &Path, date: u32, recorded: Option<RawFiles>) -> RawState {
@@ -253,7 +270,7 @@ fn raw_state(data_dir: &Path, date: u32, recorded: Option<RawFiles>) -> RawState
 
 pub fn read_day_facts(data_dir: &Path, date: u32) -> DayFacts {
     let folder = store_dir(data_dir, date);
-    let (complete, recorded_raw) = match read_complete_record(&folder) {
+    let (complete, recorded_raw) = match read_complete_json::<CompleteMarker>(&folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => (CompleteState::Missing, None),
         Err(_) => (CompleteState::Unreadable, None),
         Ok(record) if record.format_version.is_some_and(|version| version != COMPLETE_FORMAT_VERSION) => (CompleteState::Unreadable, None),

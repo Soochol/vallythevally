@@ -10,7 +10,11 @@ use crate::{Broker, DecodeError, SymbolCode};
 
 pub const IDEMPOTENCY_KEY_BYTES: std::ops::RangeInclusive<usize> = 16..=64;
 pub const BROKER_ACCOUNT_MAX_BYTES: usize = 20;
-pub const ORDER_NO_MAX_BYTES: usize = 32;
+pub const ORDER_NO_MAX_BYTES: usize = 10;
+
+pub fn order_no_limit_module() -> String {
+    format!("export const ORDER_NO_MAX_LENGTH = {ORDER_NO_MAX_BYTES};\n")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(transparent)]
@@ -64,6 +68,10 @@ checked_text!(OrderNo, "orderNo", 1..=ORDER_NO_MAX_BYTES, |b: u8| b.is_ascii_alp
 pub struct BrokerAccountRef {
     pub broker: Broker,
     pub broker_account: BrokerAccountNo,
+}
+
+pub fn same_account_digits(left: &str, right: &str) -> bool {
+    left.trim().bytes().filter(|&byte| byte != b'-').eq(right.trim().bytes().filter(|&byte| byte != b'-'))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -406,6 +414,14 @@ pub struct OpenOrder {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum UnservedPast {
+    RefusedDay { day: String },
+    ServedFrom { day: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub enum GatewayReply {
@@ -418,7 +434,12 @@ pub enum GatewayReply {
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
-    FillsRange { days: Vec<FillDay> },
+    FillsRange {
+        days: Vec<FillDay>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        unserved: Option<UnservedPast>,
+    },
     Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }
@@ -446,6 +467,7 @@ pub enum GatewayErrorCode {
     InvalidKeys,
     CellFull,
     OverCashLimit,
+    NotSent,
     Unknown,
 }
 
@@ -487,8 +509,61 @@ pub enum AccountUpdate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional, type = "number")]
         filled_quantity: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        order: Option<AccountUpdateOrder>,
     },
-    BalanceChanged,
+    BalanceChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        holding: Option<AccountUpdateHolding>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum AccountUpdateOrderState {
+    Accepted,
+    Filled,
+    ChangeRequested,
+    Cancelled,
+    Amended,
+    Rejected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccountUpdateOrder {
+    pub order_no: OrderNo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub original_order_no: Option<OrderNo>,
+    pub symbol: SymbolCode,
+    pub side: OrderSide,
+    pub price: OrderPrice,
+    pub quantity: u32,
+    pub remaining_quantity: u32,
+    pub state: AccountUpdateOrderState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill_price: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill_no: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccountUpdateHolding {
+    pub symbol: SymbolCode,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    #[ts(type = "number")]
+    pub sellable_quantity: u64,
+    pub average_price: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

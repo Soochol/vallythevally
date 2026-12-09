@@ -50,6 +50,15 @@ describe("assist availability", () => {
     expect(copyFor({ kind: "signedOut" }).note).toBe("로그인하면 AI 보조를 쓸 수 있습니다");
   });
 
+  it("maps blocked status and ai_blocked refusals with optional retry time", () => {
+    const waiting = copyFor(availabilityFromStatus(status({ availability: "blocked", retryAt: "2026-12-02T09:00:00+09:00" })));
+    expect(waiting.chip).toBe("AI 보조 꺼짐");
+    expect(waiting.note).toContain("부터 AI 보조를 쓸 수 있습니다");
+    const blocked = copyFor(availabilityFromStatus(status({ availability: "blocked", usage: null, retryAt: null })));
+    expect(blocked.note).toBe("이 계정은 AI 보조를 쓸 수 없습니다");
+    expect(availabilityFromRefusal(refusal({ code: "ai_blocked", scope: null, retryAt: null }))).toEqual({ kind: "blocked", retryAt: null });
+  });
+
   it("turns refusals into availability only when they change what the panel offers", () => {
     expect(availabilityFromRefusal(refusal({}))).toMatchObject({ kind: "quota", scope: "dayCalls" });
     expect(availabilityFromRefusal(refusal({ code: "ai_budget_exhausted", scope: null }))).toMatchObject({ kind: "budget" });

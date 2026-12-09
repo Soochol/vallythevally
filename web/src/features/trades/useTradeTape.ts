@@ -8,6 +8,7 @@ import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
+import { recordFeedGap } from "../../feed/lossGate";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -97,7 +98,10 @@ export function useTradeTape(
       setLinkLive(true);
       setDownReason(null);
     }
-    const nowSeconds = () => Date.now() / 1000;
+    const gaps = {
+      open: (at: number) => dispatch({ type: "link", live: false, at }),
+      close: (at: number) => dispatch({ type: "link", live: true, at }),
+    };
     const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
       if (event.type === "feed_trades") {
@@ -105,13 +109,13 @@ export function useTradeTape(
         setDownReason(null);
         dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
       } else if (event.type === "feed_link") {
-        setLinkLive(event.live);
-        setDownReason(event.live ? null : (event.reason ?? null));
-        dispatch({ type: "link", live: event.live, at: event.at });
+        setLinkLive(event.link !== "lost");
+        setDownReason(event.link === "lost" ? (event.reason ?? null) : null);
+        recordFeedGap(event, gaps);
       } else if (event.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        dispatch({ type: "resync", at: nowSeconds() });
+        recordFeedGap(event, gaps);
       } else if (event.type === "feed_subscribed") {
         setLinkLive(true);
         setDownReason(null);
@@ -176,7 +180,7 @@ export function useTradeTape(
     return () => controller.abort();
   }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
 
-  const connected = linkLive && socketOpen;
+  const connected = socketOpen && linkLive;
   const downSince = useFeedDownSince(connected);
   return { state, dispatch, history, historyDone, rejected, connected, downSince, downReason: linkLive ? null : downReason, retry };
 }

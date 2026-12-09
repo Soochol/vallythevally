@@ -30,10 +30,15 @@ fn server_sources() -> Vec<Source> {
     let mut files = Vec::new();
     rust_files(&src, &mut files);
     assert!(files.len() > 3, "소스 파일을 찾지 못했습니다: {}", src.display());
-    files
+    let mut sources: Vec<Source> = files
         .into_iter()
         .map(|file| Source { relative: file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"), text: std::fs::read_to_string(&file).unwrap() })
-        .collect()
+        .collect();
+    let ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiwoom-core/src/api_id.rs");
+    sources.push(Source { relative: "trading/kiwoom_core_api_id.rs".into(), text: std::fs::read_to_string(&ids).unwrap().split("pub enum ApiId").next().unwrap().to_owned() });
+    let kis_ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kis-core/src/api_id.rs");
+    sources.push(Source { relative: "trading/kis_core_api_id.rs".into(), text: std::fs::read_to_string(&kis_ids).unwrap().split("#[cfg(test)]").next().unwrap().to_owned() });
+    sources
 }
 
 /// `kt1` 다음에 숫자가 오는 api-id(주문·계좌 TR) 자리를 찾는다.

@@ -1,11 +1,15 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use contract::SymbolCode;
 pub use contract::feed::is_supported_stream;
 use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, SourceState, StreamKey, SymbolId};
 use contract::ingest::{DemandKey, IngestEvent};
+use contract::ticket::AccountId;
 
 use crate::outbox::{Outbound, Outbox};
+use crate::quota::{AccountQuota, DEFAULT_ACCOUNT_SYMBOLS, counts_toward_quota};
+use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
@@ -16,6 +20,7 @@ pub struct ConnId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HubConfig {
     pub max_subscriptions: usize,
+    pub account_symbols: usize,
     pub ring_frames: usize,
     pub recent_prints: usize,
     pub outbox_bytes: usize,
@@ -27,7 +32,7 @@ pub struct HubConfig {
 
 impl Default for HubConfig {
     fn default() -> Self {
-        HubConfig { max_subscriptions: 200, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
+        HubConfig { max_subscriptions: 200, account_symbols: DEFAULT_ACCOUNT_SYMBOLS, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
     }
 }
 
@@ -58,6 +63,7 @@ impl Registry {
 }
 
 struct Conn {
+    account: AccountId,
     outbox: Outbox,
     cursors: HashMap<StreamKey, Option<Sequence>>,
     lagging: u32,
@@ -67,11 +73,14 @@ pub struct Hub {
     config: HubConfig,
     registry: Registry,
     streams: HashMap<StreamKey, Stream>,
-    whale_sources: HashMap<StreamKey, SourceState>,
+    sources: HashMap<StreamKey, SourceState>,
     conns: HashMap<ConnId, Conn>,
     demand: BTreeSet<DemandKey>,
     demand_changed: bool,
     streams_made: u64,
+    quota: AccountQuota,
+    collected: Option<Arc<HashSet<SymbolCode>>>,
+    stats: Arc<HubStats>,
 }
 
 fn text(message: &FeedServerMessage) -> Outbound {
@@ -80,22 +89,66 @@ fn text(message: &FeedServerMessage) -> Outbound {
 
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
-        Hub { config, registry: Registry::default(), streams: HashMap::new(), whale_sources: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false, streams_made: 0 }
+        Hub {
+            config,
+            registry: Registry::default(),
+            streams: HashMap::new(),
+            sources: HashMap::new(),
+            conns: HashMap::new(),
+            demand: BTreeSet::new(),
+            demand_changed: false,
+            streams_made: 0,
+            quota: AccountQuota::new(config.account_symbols),
+            collected: None,
+            stats: Arc::new(HubStats::new(config.whales_enabled)),
+        }
+    }
+
+    pub fn stats(&self) -> Arc<HubStats> {
+        self.stats.clone()
     }
 
     pub fn connections(&self) -> usize {
         self.conns.len()
     }
 
-    pub fn connect(&mut self, id: ConnId, outbox: Outbox) {
-        self.conns.insert(id, Conn { outbox, cursors: HashMap::new(), lagging: 0 });
+    pub fn connect(&mut self, id: ConnId, account: AccountId, outbox: Outbox) {
+        self.conns.insert(id, Conn { account, outbox, cursors: HashMap::new(), lagging: 0 });
+        self.stats.set_connections(self.conns.len());
+    }
+
+    pub fn account_symbols(&self, account: AccountId) -> usize {
+        self.quota.symbols(account)
+    }
+
+    pub fn set_collected(&mut self, collected: Arc<HashSet<SymbolCode>>) {
+        let registry = &self.registry;
+        let outside = |key: &StreamKey| counts_toward_quota(key.channel) && !collected.contains(registry.code(key.symbol));
+        for conn in self.conns.values_mut() {
+            let dropped: Vec<StreamKey> = conn.cursors.keys().filter(|key| outside(key)).copied().collect();
+            for key in dropped {
+                conn.cursors.remove(&key);
+                if let Some(stream) = self.streams.get_mut(&key) {
+                    stream.unwatch();
+                }
+                self.quota.release(conn.account, key.symbol);
+                conn.outbox.push(text(&FeedServerMessage::Rejected { channel: key.channel, venue: key.venue, symbol: registry.code(key.symbol).clone(), reason: FeedRejectReason::NotCollected }));
+                self.demand_changed = true;
+            }
+        }
+        self.stats.set_collected_symbols(collected.len());
+        self.collected = Some(collected);
     }
 
     pub fn disconnect(&mut self, id: ConnId) {
         let Some(conn) = self.conns.remove(&id) else { return };
+        self.stats.set_connections(self.conns.len());
         for key in conn.cursors.keys() {
             if let Some(stream) = self.streams.get_mut(key) {
                 stream.unwatch();
+            }
+            if counts_toward_quota(key.channel) {
+                self.quota.release(conn.account, key.symbol);
             }
         }
         if !conn.cursors.is_empty() {
@@ -124,9 +177,16 @@ impl Hub {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
                     return;
                 }
-                let known = self.registry.find(&symbol).map(|symbol| StreamKey { channel, venue, symbol });
+                let counted = counts_toward_quota(channel);
+                if counted && self.collected.as_ref().is_some_and(|collected| !collected.contains(&symbol)) {
+                    conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::NotCollected }));
+                    return;
+                }
+                let known_symbol = self.registry.find(&symbol);
+                let known = known_symbol.map(|symbol| StreamKey { channel, venue, symbol });
                 let already = known.is_some_and(|key| conn.cursors.contains_key(&key));
-                if !already && conn.cursors.len() >= self.config.max_subscriptions {
+                let over_quota = counted && !already && self.quota.refuses(conn.account, known_symbol);
+                if over_quota || (!already && conn.cursors.len() >= self.config.max_subscriptions) {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit }));
                     return;
                 }
@@ -135,13 +195,16 @@ impl Hub {
                 let (epoch, seq) = (stream.epoch(), stream.seq());
                 let cursor = resume_after.filter(|after| resume_epoch == Some(epoch) && *after <= seq);
                 let Some(conn) = self.conns.get_mut(&id) else { return };
-                if conn.cursors.insert(key, cursor).is_none()
-                    && let Some(stream) = self.streams.get_mut(&key)
-                {
-                    stream.watch();
+                if conn.cursors.insert(key, cursor).is_none() {
+                    if let Some(stream) = self.streams.get_mut(&key) {
+                        stream.watch();
+                    }
+                    if counted {
+                        self.quota.acquire(conn.account, key.symbol);
+                    }
                 }
                 conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
-                if let Some(state) = self.whale_sources.get(&key) {
+                if let Some(state) = self.sources.get(&key) {
                     conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
                 }
                 self.demand_changed = true;
@@ -154,6 +217,9 @@ impl Hub {
                 {
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.unwatch();
+                    }
+                    if counts_toward_quota(channel) {
+                        self.quota.release(conn.account, key.symbol);
                     }
                     self.demand_changed = true;
                 }
@@ -170,9 +236,12 @@ impl Hub {
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
-                if key.channel == FeedChannel::Whales {
-                    self.whale_sources.insert(key, state);
+                if key.channel == FeedChannel::Whales || state == SourceState::Interrupted {
+                    self.sources.insert(key, state);
+                } else {
+                    self.sources.remove(&key);
                 }
+                self.stats.set_interrupted_streams(self.sources.values().filter(|state| **state == SourceState::Interrupted).count());
                 let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {
                     conn.outbox.push(message.clone());
@@ -188,6 +257,7 @@ impl Hub {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
         let mut slow = Vec::new();
+        let (mut sent, mut dropped) = (0u64, 0u64);
         for (id, conn) in &mut self.conns {
             if conn.outbox.bytes() >= config.outbox_bytes {
                 conn.lagging += 1;
@@ -203,16 +273,25 @@ impl Hub {
                 let seq = stream.seq();
                 let frames = match (*cursor, stream.delivery()) {
                     (Some(at), _) if at == seq => continue,
-                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| stream.snapshot(*key)),
-                    (Some(_), Delivery::Latest) => stream.latest().into_iter().collect(),
+                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| {
+                        dropped += seq.0 - at.0;
+                        stream.snapshot(*key)
+                    }),
+                    (Some(at), Delivery::Latest) => {
+                        dropped += seq.0 - at.0 - 1;
+                        stream.latest().into_iter().collect()
+                    }
                     (None, _) => stream.snapshot(*key),
                 };
+                sent += frames.len() as u64;
                 for frame in frames {
                     conn.outbox.push(Outbound::Binary(frame));
                 }
                 *cursor = Some(seq);
             }
         }
+        self.stats.count_batch(sent);
+        self.stats.count_dropped(dropped);
         for id in &slow {
             self.disconnect(*id);
         }

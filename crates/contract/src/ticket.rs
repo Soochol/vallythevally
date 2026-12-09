@@ -1,18 +1,22 @@
 use std::fmt;
 
+#[cfg(feature = "sign")]
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::device::{DeviceKeyFingerprint, DeviceSignature};
 use crate::secret::SecretText;
-use crate::wire::{DecodeError, Reader, Writer, base64url_bytes, decode_base64url, encode_base64url};
+use crate::wire::{DecodeError, Reader, Writer, base64url_bytes};
+#[cfg(feature = "sign")]
+use crate::wire::{decode_base64url, encode_base64url};
 
 pub const TICKET_VERSION: u8 = 1;
 pub const TICKET_LIFETIME_SECS: i64 = 60;
 pub const TICKET_MAX_SKEW_SECS: i64 = 5;
 pub const TICKET_CLAIMS_BYTES: usize = 85;
 pub const TICKET_TEXT_MAX_BYTES: usize = 256;
+#[cfg(feature = "sign")]
 const TICKET_SIGNING_CONTEXT: &[u8] = b"tikk-ticket-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -239,12 +243,15 @@ impl TicketClaims {
     }
 }
 
+#[cfg(feature = "sign")]
 fn signing_input(claims: &[u8]) -> Vec<u8> {
     [TICKET_SIGNING_CONTEXT, claims].concat()
 }
 
+#[cfg(feature = "sign")]
 pub struct TicketSigner(Ed25519KeyPair);
 
+#[cfg(feature = "sign")]
 impl TicketSigner {
     pub fn from_seed(seed: &[u8; 32]) -> Result<Self, ring::error::KeyRejected> {
         Ed25519KeyPair::from_seed_unchecked(seed).map(TicketSigner)
@@ -269,6 +276,7 @@ pub struct TicketPublicKey([u8; 32]);
 base64url_bytes!(TicketPublicKey, 32, "ticketPublicKey");
 
 impl TicketPublicKey {
+    #[cfg(feature = "sign")]
     pub fn verify(&self, text: &str, target: TicketTarget, now: i64) -> Result<TicketClaims, TicketError> {
         if text.len() > TICKET_TEXT_MAX_BYTES {
             return Err(DecodeError::BadText { field: "ticket" }.into());

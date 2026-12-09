@@ -35,6 +35,44 @@ pub const COL_PROGRAM_SELL_MILLION_WON: &str = "program_sell_million_won";
 pub const COL_FOREIGN_EST_NET_QTY: &str = "foreign_est_net_qty";
 pub const COL_TOP5_FOREIGN_NET_QTY: &str = "top5_foreign_net_qty";
 
+const FOREIGN_BROKER_KEYWORDS: &[&str] = &[
+    "모건",
+    "모간",
+    "JP모간",
+    "제이피모간",
+    "골드만",
+    "메릴",
+    "UBS",
+    "유비에스",
+    "씨티",
+    "CLSA",
+    "HSBC",
+    "노무라",
+    "맥쿼리",
+    "다이와",
+    "도이치",
+    "BNP",
+    "SG",
+    "소시에테",
+    "제프리스",
+    "바클레이",
+    "크레디트",
+    "CS",
+    "홍콩상하이",
+    "미즈호",
+    "스탠다드",
+    "CIMB",
+];
+
+pub fn is_foreign_broker_name(name: &str) -> bool {
+    let normalized: String = name
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '.')
+        .collect::<String>()
+        .to_uppercase();
+    FOREIGN_BROKER_KEYWORDS.iter().any(|kw| normalized.contains(kw))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TickTier {
     Retail,

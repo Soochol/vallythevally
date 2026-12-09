@@ -203,36 +203,6 @@ async fn until<T, F: std::future::Future<Output = Option<T>>>(what: &str, mut ch
 }
 
 #[tokio::test]
-async fn with_a_kis_source_a_connected_kiwoom_key_still_serves_rankings_overview_and_investors() {
-    let mut extra = vec![START];
-    extra.extend(KIS_ENV);
-    let rig = Rig::start(FRIDAY_EVENING, &extra).await;
-    rig.until_key_state("env", "connected").await;
-    rig.until_key_state("env-kis", "connected").await;
-    let (status, body) = rig.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "env-kis"}))).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(rig.key("env-kis").await["market"], true);
-    let kis_before = rig.kis.data_requests();
-
-    let (status, ranking) = rig.trade_amount().await;
-    assert_eq!((status, &ranking["source"]), (200, &json!("kiwoom")), "{ranking}");
-    assert_eq!(ranking["rows"][0]["name"], "키움 보통주");
-    let (status, index) = rig.get("/api/market-overview/index?market=kospi").await;
-    assert_eq!((status, &index["context"]["source"], &index["index"]["status"]), (200, &json!("kiwoom"), &json!("ok")), "{index}");
-    let (status, holdings) = rig.holdings().await;
-    assert_eq!((status, &holdings["source"]), (200, &json!("kiwoom")), "{holdings}");
-
-    assert_eq!(rig.kiwoom_calls("ka10032"), 1);
-    assert_eq!(rig.kiwoom_calls("ka20003"), 1);
-    assert_eq!(rig.kiwoom_calls("ka10008"), 1);
-    assert_eq!(rig.kis.data_requests(), kis_before, "한투 transport에는 순위·시장 개요·투자자 요청이 없다");
-    for api in [KisApiId::VolumeRank, KisApiId::IndexPrice, KisApiId::CurrentPrice] {
-        assert_eq!(rig.kis.sent_to(api), 0, "{api:?}");
-    }
-    rig.server.stop().await;
-}
-
-#[tokio::test]
 async fn without_a_kiwoom_key_the_same_requests_go_to_kis_and_what_kis_lacks_is_refused_without_a_request() {
     let mut extra = vec![NO_KIWOOM_KEY, START];
     extra.extend(KIS_ENV);

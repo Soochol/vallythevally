@@ -10,9 +10,10 @@ import * as ticketModule from "../feed/ticket";
 import type { LinkView } from "../gateway/client";
 import * as gatewayStart from "../gateway/start";
 import { useAccountStore } from "../stores/account";
+import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
-import { isKeyGated, KeyGate, keyGateActionState, nextGatewayUnlocked, useIsKeyGated } from "./KeyGate";
+import { hasOrderableAccount, isKeyGated, KeyGate, keyGateActionState, nextGatewayUnlocked, useIsKeyGated } from "./KeyGate";
 import { useServerModeStore } from "./serverMode";
 
 const ACCOUNT_ID = "user-gate-1";
@@ -84,10 +85,9 @@ afterEach(() => {
 resetDomAfterEach();
 
 test("keyGateActionState와 isKeyGated는 진행·원격 금고·모드에 따라 상태를 결정한다", () => {
-  expect(keyGateActionState({ ipConfirmedAt: null, storageChosen: null }, false)).toBe("connect");
-  expect(keyGateActionState({ ipConfirmedAt: 100, storageChosen: null }, false)).toBe("resume");
-  expect(keyGateActionState({ ipConfirmedAt: null, storageChosen: "local" }, false)).toBe("resume");
-  expect(keyGateActionState({ ipConfirmedAt: 100, storageChosen: "local" }, true)).toBe("restore");
+  expect(keyGateActionState({ ipConfirmedAt: null }, false)).toBe("connect");
+  expect(keyGateActionState({ ipConfirmedAt: 100 }, false)).toBe("resume");
+  expect(keyGateActionState({ ipConfirmedAt: 100 }, true)).toBe("restore");
   expect(isKeyGated("order", true)).toBe(true);
   expect(isKeyGated("order", true, true)).toBe(false);
   expect(isKeyGated("order", false)).toBe(false);
@@ -163,7 +163,7 @@ test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 
 
 test("멈춘 단계가 저장돼 있으면 이어서 하기 단추를 보인다", () => {
   stubGatewayLink("closed");
-  writeWizardProgress(ACCOUNT_ID, { ipConfirmedAt: 1_762_650_000, storageChosen: null });
+  writeWizardProgress(ACCOUNT_ID, { ipConfirmedAt: 1_762_650_000 });
   const { client } = renderWithProviders(<KeyGate />);
   expect(screen.getByRole("button", { name: "이어서 하기" })).toBeTruthy();
   client.clear();
@@ -280,5 +280,56 @@ test("게이트웨이가 일시 재연결하는 동안 KeyGate는 자식 주문 
     client.clear();
   } finally {
     cleanupMeta();
+  }
+});
+
+test("직결 모드에서는 게이트웨이가 없어도 엔진 계좌가 있으면 useIsKeyGated와 KeyGate가 함께 열리고, 엔진 계좌가 없으면 함께 잠근다", () => {
+  expect(hasOrderableAccount(true, true, false)).toBe(true);
+  expect(hasOrderableAccount(true, false, true)).toBe(false);
+  expect(hasOrderableAccount(false, true, false)).toBe(false);
+  expect(hasOrderableAccount(false, false, true)).toBe(true);
+
+  const directMeta = document.createElement("meta");
+  directMeta.name = "tikk-direct";
+  directMeta.content = "on";
+  document.head.append(directMeta);
+  const keyId = "A".repeat(43);
+  useKeyPresenceStore.getState().setEngine("off");
+  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  try {
+    function Probe() {
+      const gated = useIsKeyGated("order");
+      return (
+        <>
+          <span data-testid="hook-state">{gated ? "locked" : "open"}</span>
+          <KeyGate>
+            <div data-testid="direct-order-body">주문 본체</div>
+          </KeyGate>
+        </>
+      );
+    }
+    const { client } = renderWithProviders(<Probe />);
+    expect(screen.getByTestId("hook-state").textContent).toBe("locked");
+    expect(screen.getByTestId("key-gate")).toBeTruthy();
+    expect(screen.queryByTestId("direct-order-body")).toBeNull();
+
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
+      useKeyPresenceStore.getState().receiveEvent({ type: "key_account", key: keyId, account: "5000000100" });
+    });
+    expect(screen.getByTestId("hook-state").textContent).toBe("open");
+    expect(screen.queryByTestId("key-gate")).toBeNull();
+    expect(screen.getByTestId("direct-order-body")).toBeTruthy();
+
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("off");
+    });
+    expect(screen.getByTestId("hook-state").textContent).toBe("locked");
+    expect(screen.getByTestId("key-gate")).toBeTruthy();
+    client.clear();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    directMeta.remove();
   }
 });

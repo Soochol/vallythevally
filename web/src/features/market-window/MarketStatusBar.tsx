@@ -5,6 +5,8 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
+import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
+import { RELAY_DOWN_TEXT } from "../relay-limits/copy";
 import { feedDownText, feedRejectionText, type FeedSubject } from "./feedStatus";
 
 export type MarketStatusTone = "info" | "ok" | "error" | "warn" | "replay";
@@ -58,11 +60,12 @@ export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, re
 }
 
 export function FeedStatusLine({ feed, subject = "호가" }: { readonly feed: LadderFeedStatus; readonly subject?: FeedSubject }) {
+  const keyless = useKeylessRelay();
   if (feed.rejected !== null) {
     return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(feed.rejected, subject)} />;
   }
   if (!feed.connected) {
-    return <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(feed.downSince, feed.downReason)} />;
+    return <MarketStatusLine testId="feed-down" tone="warn" text={keyless && feed.downReason !== "connection_limit" ? RELAY_DOWN_TEXT : feedDownText(feed.downSince, feed.downReason)} />;
   }
   return null;
 }

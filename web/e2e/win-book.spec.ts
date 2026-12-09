@@ -525,10 +525,10 @@ const tokenColor = (page: Page, token: string) => page.evaluate((name) => {
   return color;
 }, token);
 const tradeRow = (page: Page, price: number) => page.locator(`[data-testid=ladder-trade][data-price="${price}"]`);
-const ladderPrice = (page: Page, price: number) => ladderRows(page).filter({ has: page.locator(".mw-px-num", { hasText: new RegExp(`^${price.toLocaleString("en-US")}$`) }) }).locator(".mw-px");
 
 test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격으로 있고 왼쪽 테두리와 대량 글자·막대가 없으며 새 체결이 맨 위에 온다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
+  await expect(ladderRows(page)).toHaveCount(20);
   const before = await tops(ladderRows(page));
   await emitTrade(scenario, 1, 70000, 3);
   await emitTrade(scenario, 2, 70100, 1_200_000);
@@ -561,7 +561,7 @@ test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격
   await expect(page.getByTestId("ladder-trade").nth(1)).toHaveAttribute("data-price", "70100");
 });
 
-test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본색이고 가격은 같은 가격의 사다리 가격 칸과 같은 색이다", async ({ page, scenario }) => {
+test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본색이고 가격은 방향과 무관하게 중립색이다", async ({ page, scenario }) => {
   await open(page, scenario, 70000, 0);
   await emitTrades(scenario, 1, [[70100, -4], [69900, 5], [70000, 6], [70200, 0]]);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(4);
@@ -572,16 +572,10 @@ test("체결 수량은 매수 상승색·매도 하락색·방향 없음 기본�
   expect(await colorOf(tradeRow(page, 70000).locator(".mw-trade-qty"))).toBe(up);
   const noSide = await colorOf(tradeRow(page, 70200).locator(".mw-trade-qty"));
   expect([up, down]).not.toContain(noSide);
-  const priceColors = new Map<number, string>();
-  for (const price of [70100, 69900, 70000]) {
+  for (const price of [70100, 69900, 70000, 70200]) {
     const traded = await colorOf(tradeRow(page, price).locator(".mw-trade-price"));
-    expect(traded).toBe(await colorOf(ladderPrice(page, price)));
-    priceColors.set(price, traded);
+    expect([up, down]).not.toContain(traded);
   }
-  expect(priceColors.get(70100)).toBe(up);
-  expect(priceColors.get(69900)).toBe(down);
-  expect(priceColors.get(70000)).not.toBe(up);
-  expect(priceColors.get(70000)).not.toBe(down);
   expect(text).toBeTruthy();
 });
 
@@ -592,7 +586,7 @@ test("체결이 8건보다 많으면 상자 안에서 스크롤되고 스크롤�
   const box = page.getByTestId("ladder-trades");
   const metrics = await box.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, overflowY: getComputedStyle(element).overflowY, barWidth: getComputedStyle(element, "::-webkit-scrollbar").width, barHidden: getComputedStyle(element).scrollbarWidth === "none" }));
   expect(metrics.scroll).toBeGreaterThan(metrics.client);
-  expect(metrics).toMatchObject({ overflowY: "auto", barWidth: "5px", barHidden: false });
+  expect(metrics).toMatchObject({ overflowY: "auto", barWidth: "4px", barHidden: false });
   const strengthTop = await tops(page.getByTestId("ladder-strength"));
   const rowTops = await tops(ladderRows(page));
   await box.evaluate((element) => { element.scrollTop = 72; });
@@ -760,6 +754,17 @@ test("끊기면 사다리를 흐리게 하고 끊김을 보인다", async ({ pag
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: "../target/ux-screens/win-book-disconnected.png" });
 });
 
+test("끊김 뒤에 호가가 다시 오면 끊김 표시와 흐림이 풀린다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+  await expect(page.getByTestId("feed-down")).toContainText("실시간 끊김");
+  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+  await expect(page.getByTestId("feed-down")).toHaveCount(0);
+  await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+});
+
 test("위 막대 거래소를 KRX로 바꾸면 호가·체결을 krx로 다시 구독하고 order-book?venue=krx의 KRX 사다리를 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   venueScene(scenario, { krx: 60000 }, 1000);
@@ -921,6 +926,22 @@ test("구독 직후 끊김이 오면 호가가 오기 전에도 끊김을 보이
   scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
   await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
   await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+});
+
+test.describe("장 마감 뒤", () => {
+  test.use({ clockStart: "20261109213000" });
+
+  test("원천이 쉬는 끊김 알림에는 끊김 표시도 흐림도 없다", async ({ page, scenario }) => {
+    await open(page, scenario, 70000);
+    const bookSub = await subOf(scenario, "book");
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+    scenario.live.emit({ type: "feed_book", sub: await subOf(scenario, "book"), book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 2 });
+    await expect(page.getByTestId("book-total-ask")).toContainText("50");
+    await expect(book(page)).toHaveAttribute("data-connected", "");
+    await expect(page.getByTestId("feed-down")).toHaveCount(0);
+    await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+  });
 });
 
 test("자리 부족 안내는 같은 구독의 구독 복구에서만 사라지고 다른 구독의 응답은 지우지 않는다", async ({ page, scenario }) => {
@@ -1421,7 +1442,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(cardHeight).toBe(160);
   });
 
-  test("초촘촘 10호가 창은 자유 배치에서 220×234까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+  test("초촘촘 10호가 창은 자유 배치에서 220×228까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1443,7 +1464,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => {
       const box = (await bookFrame.boundingBox())!;
       return { w: Math.round(box.width), h: Math.round(box.height) };
-    }).toEqual({ w: 220, h: 234 });
+    }).toEqual({ w: 220, h: 228 });
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
     const fit = await ladderFit(page);
     expect(fit.total).toBeGreaterThanOrEqual(4);

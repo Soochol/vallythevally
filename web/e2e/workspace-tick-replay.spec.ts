@@ -812,7 +812,7 @@ test("호갑플레이 아카이브 날짜에서 틱 복기를 시작하면 KRX �
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "1");
   await expect(chartHost(page)).toHaveAttribute("data-last-close", "70200");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(1);
-  await expect(cell(page).getByText("분봉은 최근 1년까지 볼 수 있습니다")).toHaveCount(0);
+  await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
 });
 
 test("실시간 복귀 버튼, Esc 키, 연동 그룹 종목 변경으로 틱 복기가 즉시 종료되고 실시간으로 돌아온다", async ({ page, scenario }) => {
@@ -1026,7 +1026,7 @@ test("틱 복기 재생 중에 과거로 스크롤해도 1년 이내 과거 분�
 
   await expect.poll(() => olderRequests).toBeGreaterThanOrEqual(1);
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "85");
-  await expect(cell(page).getByText("분봉은 최근 1년까지 볼 수 있습니다")).toHaveCount(0);
+  await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
 });
 
 test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 않고 체결·분봉 경계마다 증분 갱신된다", async ({ page, scenario }) => {
@@ -1121,9 +1121,14 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
       barVenues.push(url.searchParams.get("venue"));
     }
   });
+  const brokersLoaded = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === `/api/symbols/${CODE}/brokers`,
+  );
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await brokersLoaded;
+  await expect(page.getByText("거래원 불러오는 중")).toHaveCount(0);
 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
   await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
@@ -1199,12 +1204,12 @@ test("통합 복기 탐색 중 차트 힌트 없이 상단 고정폭 툴바의 �
   await expect(replayToolbar(page)).not.toContainText("1분 스냅샷");
   await expect(replayToolbar(page).getByTestId("explore-replay-guide")).toHaveText("차트 시점 가리키기");
   await expect(playBtn).toBeDisabled();
-  await expect.poll(() => replayToolbar(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(30);
-  await expect.poll(() => playBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(22);
+  await expect.poll(() => replayToolbar(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(28);
+  await expect.poll(() => playBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(24);
   await expect.poll(() => replayToolbar(page).getByTestId("explore-replay-exit").evaluate((el) => {
     const r = el.getBoundingClientRect();
     return `${Math.round(r.width)}x${Math.round(r.height)}`;
-  })).toBe("22x22");
+  })).toBe("24x24");
   await expect.poll(() => playBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));

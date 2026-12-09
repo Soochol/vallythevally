@@ -2,10 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
+import { viForExpected } from "../../stores/expectedHistory";
 import { quoteBook } from "../../stores/realtime";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
@@ -179,11 +182,18 @@ export const TapeCard = memo(function TapeCard({
   const feed = useBookFeed(code, venue, null, active, { summary: false });
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
-
-  const activeVi = venue === "nxt" ? nxtVi : venue === "krx" ? krxVi : krxVi?.active ? krxVi : nxtVi?.active ? nxtVi : null;
-  const viActive = activeVi?.active === true;
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
+  useEffect(() => {
+    if (!active || venue !== "combined" || !nxtVi?.active) return;
+    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), 1_000);
+    return () => clearInterval(timer);
+  }, [active, venue, nxtVi?.active, serverTimeOrigin]);
 
   const view = feed.book.phase === "empty" ? null : feed.book.view;
+  const activeVi = viForExpected(venue, krxVi, nxtVi, nowSeconds, view?.t ?? null);
+  const viActive = activeVi?.active === true;
   const rawAsks = view?.asks ?? [];
   const rawBids = view?.bids ?? [];
   const hasLevels = rawAsks.length > 0 || rawBids.length > 0;

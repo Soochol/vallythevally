@@ -175,7 +175,10 @@ export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): A
     const account = typeof body.account === "string" ? body.account : url.searchParams.get("account");
     const ref = account ?? ACCOUNT;
     api.writes.push({ path, body, header: request.headers()["x-vally-order"], account });
-    if (path.endsWith("/place")) return { body: commandOf(body.side === "sell" ? "sell" : "buy", { accountRef: ref, quantity: Number(body.quantity), price: Number(body.price), ...api.placeReply }) };
+    if (path.endsWith("/place")) {
+      if (api.placeReply.state === "unknown") api.blocked = true;
+      return { body: commandOf(body.side === "sell" ? "sell" : "buy", { accountRef: ref, quantity: Number(body.quantity), price: Number(body.price), ...api.placeReply }) };
+    }
     if (path.endsWith("/modify")) return { body: commandOf("modify", { accountRef: ref, price: Number(body.price), targetOrderNo: String(body.orderNo) }) };
     if (path.endsWith("/cancel")) return { body: commandOf("cancel", { accountRef: ref, targetOrderNo: String(body.orderNo) }) };
     if (path.endsWith("/reconcile")) { api.blocked = false; return { body: { accountRef: ref, cleared: 1, openOrders: api.open, executions: [] } }; }
@@ -216,7 +219,7 @@ function ordersBelowCharts(windows: readonly LayoutWindow[]): DockTree {
   return right.length ? { kind: "split", dir: "row", ratio: 0.72, first: column, second: { kind: "group", id: `g${left.length + 1}`, tabs: right, active: right[0]! } } : column;
 }
 
-export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows): Promise<void> {
+export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -235,6 +238,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if (!waitForWindow) return;
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   if (!bookFails) await expect(win(page).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);

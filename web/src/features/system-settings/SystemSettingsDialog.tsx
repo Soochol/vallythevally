@@ -8,7 +8,6 @@ import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink"
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../dialog/DialogParts";
 import { AccountMenuContent } from "../account/AccountMenuContent";
-import { cancelNicknameEdit } from "../account/nicknameEditing";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { BellIcon, ChartIcon, ChevronIcon, CloseIcon, CogIcon, DatabaseIcon, InfoIcon, KeyboardIcon, UserIcon, WalletIcon } from "../icons";
 import { GeneralMenuContent } from "./GeneralMenuContent";
@@ -72,7 +71,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
   };
 
   return (
-    <DialogFrame solid panelClassName="dialog-raised" labelledBy={`${ids}-title`} width="h-[min(680px,calc(100dvh-48px))] w-[min(940px,calc(100vw-48px))] phone:h-[85dvh]" onClose={(reason) => { if (reason !== "outside" && (cancelHotkeyRecording() || cancelNicknameEdit())) return; close(); }}>
+    <DialogFrame solid panelClassName="dialog-raised" labelledBy={`${ids}-title`} width="h-[min(680px,calc(100dvh-48px))] w-[min(940px,calc(100vw-48px))] phone:h-[85dvh]" onClose={(reason) => { if (reason !== "outside" && cancelHotkeyRecording()) return; close(); }}>
       <div className="sys-dialog flex min-h-0 flex-1 phone:flex-col">
         <h2 id={`${ids}-title`} className="sr-only">시스템 설정</h2>
         {showList && (
@@ -96,7 +95,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
                       aria-controls={showContent ? `${ids}-panel` : undefined}
                       tabIndex={m.id === current.id ? 0 : -1}
                       onClick={() => dispatch({ type: "choose", menu: m.id })}
-                      className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--sel-edge)] phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
+                      className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text"
                     >
                       <span aria-hidden="true" className="flex-none">{MENU_ICON[m.id]}</span>
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>

@@ -1,3 +1,4 @@
+import { SortHead } from "../ui/ColHead";
 import type { SortState } from "./tableSort";
 
 interface SortHeaderProps {
@@ -20,7 +21,6 @@ export function SortHeader({
   className = "",
 }: SortHeaderProps) {
   const active = sort !== null && sort.key === columnKey;
-  const ariaSort = active ? (sort.descending ? "descending" : "ascending") : "none";
   const classes = [
     numeric ? "etf-num" : "",
     hide === "m" ? "etf-hide-m" : hide === "s" ? "etf-hide-s" : "",
@@ -30,13 +30,14 @@ export function SortHeader({
     .join(" ");
 
   return (
-    <th scope="col" className={classes || undefined} aria-sort={ariaSort}>
-      <button type="button" className="etf-sort-btn" data-active={active ? "true" : undefined} onClick={() => onSort(columnKey)}>
-        <span>{label}</span>
-        <span className="etf-sort-arrow" aria-hidden="true">
-          {active ? (sort.descending ? "↓" : "↑") : "↕"}
-        </span>
-      </button>
-    </th>
+    <SortHead
+      className={classes || undefined}
+      align={numeric ? "end" : "start"}
+      direction={active ? (sort.descending ? "descending" : "ascending") : null}
+      onSort={() => onSort(columnKey)}
+      buttonProps={{ className: "etf-sort-btn" }}
+    >
+      {label}
+    </SortHead>
   );
 }

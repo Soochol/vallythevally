@@ -1,0 +1,116 @@
+import type { Page } from "@playwright/test";
+import { ACK_OK, NXT_UNORDERABLE, OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
+import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
+import { activateWindow, cell, expect } from "./harness";
+import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
+
+const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
+
+async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWindow>[1], kiwoom: { accounts: Record<string, string> }) {
+  kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
+  await storeVaultKey(page, KEY_ONE);
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, "호가주문");
+  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+}
+
+test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이로 가는 요청이 0건이다", async ({ page, context, scenario, kiwoom, gateway, orderGateway, owners }) => {
+  void owners;
+  await showDirectMeta(context, gateway);
+  await openWithKey(page, scenario, kiwoom);
+  await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00018")).toBe(true);
+  await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
+  await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00011")).toBe(true);
+  expect(orderGateway.seen).toEqual([]);
+  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
+});
+
+type Kiwoom = Parameters<typeof sendTo>[0];
+type Answer = Kiwoom["apiAnswer"];
+
+const answering = (kiwoom: Kiwoom, answer: Answer): void => {
+  kiwoom.apiAnswer = (request) => answer(request) ?? (request.apiId === "kt00011" ? { body: BIG_POWER } : undefined);
+};
+
+test.beforeEach(({ kiwoom }) => answering(kiwoom, () => undefined));
+
+const placedOrders = (kiwoom: { apiRequests: { apiId: string }[] }) => kiwoom.apiRequests.filter((request) => request.apiId === "kt10000");
+
+async function readyWith(page: Page, scenario: Parameters<typeof openOrderWindow>[1], context: Parameters<typeof showDirectMeta>[0], kiwoom: Kiwoom) {
+  await showDirectMeta(context);
+  await openWithKey(page, scenario, kiwoom);
+}
+
+test("키를 넣으면 아무것도 켜지 않아도 주문이 나가며, 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
+  let intentsWhenOrdered = -1;
+  let marksWhenOrdered = -1;
+  answering(kiwoom, (request) => {
+    if (request.apiId !== "kt10000") return undefined;
+    intentsWhenOrdered = audits.of("intent").length;
+    marksWhenOrdered = audits.of("send-started").length;
+    return { body: ACK_OK("0000999") };
+  });
+  await readyWith(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
+  expect(placedOrders(kiwoom)).toHaveLength(1);
+  expect(intentsWhenOrdered).toBe(1);
+  expect(marksWhenOrdered).toBe(1);
+  await expect.poll(() => audits.of("result").length).toBe(1);
+  await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
+  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["intent", "send-started", "result"]);
+  expect(audits.of("send-started")[0]?.body).toEqual({ idempotencyKey: (audits.of("intent")[0]?.body as { order: { idempotencyKey: string } }).order.idempotencyKey });
+  expect(orderGateway.seen).toEqual([]);
+  expect(orderGateway.issued).toEqual([]);
+});
+
+test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않고 거절로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
+  void orderGateway;
+  answering(kiwoom, () => undefined);
+  audits.overrides.intent = { status: 409, body: { code: "unknown_pending", message: "결과를 모르는 주문이 있습니다" } };
+  await readyWith(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("거절");
+  expect(placedOrders(kiwoom)).toHaveLength(0);
+  expect(audits.of("intent")).toHaveLength(1);
+});
+
+test("증권사가 주문 불가 종목으로 거절하면 중립 문구만 보이고 원문과 번호는 화면에 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+  void orderGateway;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? { body: NXT_UNORDERABLE } : undefined));
+  await readyWith(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("이 종목은 선택한 시장에서 주문할 수 없습니다");
+  await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
+  const screen = (await page.locator("body").innerText()) + (await status(page).innerText());
+  expect(screen).not.toContain("1904");
+  expect(screen).not.toContain("NXT 주문 불가 종목입니다");
+  expect(screen).not.toContain("종목코드=");
+});
+
+test("주문 응답이 끊겨 결과를 모르면 확인하지 못했다고 보이고, 미체결 조회에 그 주문이 나타나면 확인된다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+  void orderGateway;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? "reset" : undefined));
+  await readyWith(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다");
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: OPEN_PAGE([OPEN_ROW("0000555", 10, 10)]) } : undefined));
+  await expect(page.getByTestId("order-chip")).toHaveCount(1, { timeout: 30_000 });
+});
+
+test("계좌 소켓의 체결 통지가 오면 주문창이 기다리지 않고 잔고와 미체결을 다시 읽는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+  void orderGateway;
+  await readyWith(page, scenario, context, kiwoom);
+  await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
+  const reads = () => kiwoom.apiRequests.filter((request) => request.apiId === "ka10075").length;
+  await expect.poll(reads).toBeGreaterThan(0);
+  const before = reads();
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: OPEN_PAGE([OPEN_ROW("0000777", 5, 5)]) } : undefined));
+  sendTo(kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "00", item: "", values: { "9201": ACCOUNT, "9203": "0000777", "913": "접수", "915": "+0" } }] }));
+  await expect.poll(reads, { timeout: 3_000 }).toBeGreaterThan(before);
+  await expect(page.getByTestId("order-chip")).toHaveCount(1);
+});

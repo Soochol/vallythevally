@@ -6,6 +6,7 @@ import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import { ClockIcon } from "../icons";
+import { ColHead } from "../ui/ColHead";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
@@ -19,6 +20,7 @@ import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABE
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { useFilledGhosts } from "./useFilledGhosts";
+import { departureOf, dropQuantityAt, dropText } from "./dragView";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 
@@ -203,7 +205,7 @@ const LadderHead = memo(function LadderHead({
   readonly onToggleEnded: () => void;
 }) {
   return (
-    <div className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
+    <ColHead className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
       <span role="columnheader" data-short="매도"><i>매도주문</i></span>
       <span role="columnheader" data-short="잔량"><i>매도잔량</i></span>
       {endedChip !== null ? (
@@ -216,7 +218,7 @@ const LadderHead = memo(function LadderHead({
       )}
       <span role="columnheader" data-short="잔량"><i>매수잔량</i></span>
       <span role="columnheader" data-short="매수"><i>매수주문</i></span>
-    </div>
+    </ColHead>
   );
 });
 
@@ -307,13 +309,9 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   const settled = useSettled(group?.pending, group !== undefined);
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
-  const targeted = useStoreValue(api.drag.views, (view) =>
-    view?.target.kind === "cell"
-    && view.target.side === side
-    && view.target.price === price
-    && (view.target.rowKey === undefined || view.target.rowKey === rowKey),
-  );
-  const chipDragging = useStoreValue(api.drag.views, (view) => group !== undefined && view?.source.kind === "chip" && view.source.group === group);
+  const dropping = useStoreValue(api.drag.views, (view) => dropQuantityAt(view, side, price, rowKey));
+  const dropLabel = dropping === null ? null : dropText(api.drag.views.get()!.source, group?.quantity ?? null, dropping);
+  const departure = useStoreValue(api.drag.views, (view) => (group === undefined ? null : departureOf(view?.source, side, price, group.quantity)));
   const cellQuantity = orderQuantityForPrice(side, price, previewQuantity, buying, buyRatio);
   const buyRatioZero = side === "buy" && buyRatio !== null && buying !== null && cellQuantity === 0;
   const showsPreview = hovered && canEdit && group === undefined && (cellQuantity > 0 || buyRatioZero);
@@ -328,7 +326,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
       data-price={price}
       data-row-key={rowKey}
       data-disabled={canEdit ? undefined : ""}
-      data-target={targeted ? "" : undefined}
+      data-target={dropping === null ? undefined : ""}
       title={replayLocked ? REPLAY_LOCKED_TEXT : undefined}
       onPointerEnter={() => {
         api.hover.set({ side, price, rowKey });
@@ -345,7 +343,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
       }}
     >
       {group
-        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-disabled={canEdit ? undefined : ""} data-dragging={chipDragging ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
+        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
             title={replayLocked ? REPLAY_LOCKED_TEXT : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {
@@ -369,9 +367,10 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
               openChipMenuAt(e.currentTarget, group, api.openMenu);
             }}
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
-            {group.quantity.toLocaleString("ko-KR")}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
+            {group.quantity.toLocaleString("ko-KR")}{typeof departure === "number" && ` → ${departure.toLocaleString("ko-KR")}`}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
           </button>
         : showsPreview && <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>}
+      {dropLabel !== null && <span className="od-drop" data-testid="order-drop" aria-hidden="true">{dropLabel}</span>}
     </div>
   );
 });
@@ -421,6 +420,8 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     measureRange();
   }, [exploring, rowHeightPx]);
 
+  useLayoutEffect(() => { drag.remeasure(); }, [drag, exploring, range.start, range.end, rowHeightPx]);
+
   const hasCurrent = !exploring && rows.some((row) => row.current);
   const hasPricedRows = !exploring && rows.some((row) => row.price !== null);
   const placed = useRef<number | null>(null);
@@ -468,7 +469,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   };
   const slots = { left: cell("left"), right: cell("right") };
 
-  const all = [...groups.values()].filter((group) => !group.pending);
+  const all = [...groups.values()].filter((group) => !group.pending || group.pending === "sending");
   const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
   const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
   const items = (state: MenuState): OrderListItem[] => {
@@ -478,7 +479,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
       const orders = groups.get(groupKey(group.side, group.price))?.orders ?? [];
       return [
         { kind: "heading", label: `${formatPrice(group.price, false)}원 ${SIDE_LABEL[group.side]} 주문` },
-        ...orders.map((order): OrderListItem => ({ kind: "order", label: `${order.openQuantity.toLocaleString("ko-KR")} 취소`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
+        ...orders.map((order): OrderListItem => ({ kind: "order", label: order.openQuantity.toLocaleString("ko-KR"), order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
         { kind: "separator" },
         { kind: "action", label: "이 가격 모두 취소", danger: true, disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
       ];

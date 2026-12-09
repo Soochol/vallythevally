@@ -111,6 +111,7 @@ export function SectorCard({
   const [hovered, setHovered] = useState<string | null>(null);
 
   const sectorsList = query.data?.sectors.status === "ok" ? query.data.sectors.value : null;
+  const themeCount = themesQuery.data?.themes.status === "ok" ? themesQuery.data.themes.value.length : null;
   const selected = sectorsList?.find((sector) => sector.code === selectedSector) ?? null;
   const hoveredSector = sectorsList?.find((sector) => sector.code === hovered) ?? null;
 
@@ -178,6 +179,7 @@ export function SectorCard({
           onModeChange={setPanelMode}
           sectorsOn={on}
           themesOn={themesOn}
+          themeCount={themeCount}
           sectors={sectorsList}
           flowsPart={query.data?.flows ?? null}
           phase={query.data?.context.phase}

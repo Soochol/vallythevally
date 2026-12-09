@@ -42,6 +42,8 @@ interface Live {
 
 const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
 
+const heard = (state: Live): Live => (state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null });
+
 const sameTarget = (state: Live, code: SymbolCode, venue: Venue) => state.code === code && state.venue === venue;
 
 function alignSession(state: Live, code: SymbolCode, venue: Venue, epoch: number): Live {
@@ -88,14 +90,16 @@ export function useBookFeed(
     const stopWatch = marketSocket.watch((connection) => update((state) => (state.socketOpen === (connection.socket === "open") ? state : { ...state, socketOpen: connection.socket === "open" })));
     const stopBook = marketSocket.subscribeFeed({ symbol: code, kind: "book", venue }, (m) => {
       if (m.type === "feed_book") update((state) => {
-        const book = acceptLive(state.book, m.book);
-        return book === state.book ? state : { ...state, book };
+        const linked = heard(state);
+        const book = acceptLive(linked.book, m.book);
+        return book === linked.book ? linked : { ...linked, book };
       });
-      else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
+      else if (m.type === "feed_after_hours") update((state) => ({ ...heard(state), afterHours: acceptAfterHoursLive(m.totals) }));
       else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
       else if (m.type === "feed_link") update((state) => {
-        const downReason = m.live ? null : (m.reason ?? null);
-        return state.linkLive === m.live && state.downReason === downReason ? state : { ...state, linkLive: m.live, downReason };
+        const linkLive = m.link !== "lost";
+        const downReason = linkLive ? null : (m.reason ?? null);
+        return state.linkLive === linkLive && state.downReason === downReason ? state : { ...state, linkLive, downReason };
       });
       else if (m.type === "sub_error") update((state) => (state.rejected === m.code && state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null, rejected: m.code }));
       else if (m.type === "resync") update((state) => (state.downReason === null && state.rejected === null ? state : { ...state, downReason: null, rejected: null }));
@@ -146,8 +150,9 @@ export function useBookFeed(
   const matched = sameTarget(live, code, venue);
   const book = matched ? live.book : EMPTY_BOOK;
   const afterHours = matched ? live.afterHours : null;
-  const connected = matched ? live.socketOpen && live.linkLive : live.socketOpen;
-  const downReason = matched && !live.linkLive ? live.downReason : null;
+  const linkLive = !matched || live.linkLive;
+  const connected = live.socketOpen && linkLive;
+  const downReason = linkLive ? null : live.downReason;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;

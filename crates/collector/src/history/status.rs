@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use domain::KstTime;
 use serde::{Deserialize, Serialize};
 use server::clock::Clock;
-use server::history::DataKind;
 
 use crate::args::Arguments;
 use crate::collect::config::process_variables;
@@ -74,6 +73,15 @@ pub struct BackfillStatus {
     pub estimated_remaining_requests: u64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectorDailyStatus {
+    pub target_day: Option<String>,
+    pub done: usize,
+    pub failed: usize,
+    pub total: usize,
+    pub filled_series: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryStatus {
     pub version: u32,
@@ -83,6 +91,8 @@ pub struct HistoryStatus {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unsealed_floors: BTreeMap<String, String>,
     pub nightly: NightlyStatus,
+    #[serde(default)]
+    pub sector_daily: SectorDailyStatus,
     pub backfill: BackfillStatus,
     pub pending_adjustments: usize,
     pub dropped_rows: u64,
@@ -98,18 +108,6 @@ struct StatusJsonView<'a> {
     stale: bool,
     age_secs: Option<i64>,
     status: Option<&'a HistoryStatus>,
-}
-
-pub fn parse_kind_name(name: &str) -> Option<DataKind> {
-    match name {
-        "minute" => Some(DataKind::Minute),
-        "daily" => Some(DataKind::Daily),
-        "investor" => Some(DataKind::Investor),
-        "program" => Some(DataKind::Program),
-        "foreign_holding" => Some(DataKind::ForeignHolding),
-        "credit" => Some(DataKind::Credit),
-        _ => None,
-    }
 }
 
 pub fn write_status(state_dir: &Path, status: &HistoryStatus) -> io::Result<()> {
@@ -163,6 +161,21 @@ pub fn render_status_text(status: Option<&HistoryStatus>, now: KstTime) -> Strin
             progress.done, progress.total, progress.failed, progress.missing_day
         );
     }
+    let sector_day = status.sector_daily.target_day.as_deref().unwrap_or("-");
+    let sector_total = if status.sector_daily.total == 0 {
+        crate::history::sector_index_codes().len()
+    } else {
+        status.sector_daily.total
+    };
+    let _ = writeln!(
+        out,
+        "업종 일봉: 대상={sector_day}, 당일={}/{} 완료 (실패 {}), 창고채움={}/{}",
+        status.sector_daily.done,
+        sector_total,
+        status.sector_daily.failed,
+        status.sector_daily.filled_series,
+        sector_total
+    );
     let stage = status.backfill.stage.as_deref().unwrap_or("-");
     let _ = writeln!(
         out,
@@ -261,6 +274,13 @@ mod tests {
             seals,
             unsealed_floors: BTreeMap::new(),
             nightly: NightlyStatus { target_day: Some("20261106".to_owned()), kinds },
+            sector_daily: SectorDailyStatus {
+                target_day: Some("20261106".to_owned()),
+                done: 44,
+                failed: 0,
+                total: 44,
+                filled_series: 44,
+            },
             backfill: BackfillStatus {
                 stage: Some("daily".to_owned()),
                 completed_series: 50,
@@ -299,6 +319,7 @@ mod tests {
         assert!(!fresh_text.contains("5분 넘게 낡았습니다"), "{fresh_text}");
         assert!(fresh_text.contains("daily=20261106"), "{fresh_text}");
         assert!(fresh_text.contains("100/101"), "{fresh_text}");
+        assert!(fresh_text.contains("업종 일봉: 대상=20261106, 당일=44/44 완료 (실패 0), 창고채움=44/44"), "{fresh_text}");
 
         let stale = sample_status(now.unix() - STALE_AFTER_SECS - 1);
         let stale_text = render_status_text(Some(&stale), now);

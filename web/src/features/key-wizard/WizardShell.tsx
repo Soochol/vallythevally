@@ -49,7 +49,7 @@ export function WizardShell({
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
-      <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-10">
+      <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-8">
         <header className="flex w-full max-w-140 items-center justify-between">
           <span className="flex items-center gap-2 text-l">
             <span className="text-accent"><BrandIcon size={24} /></span>
@@ -61,7 +61,7 @@ export function WizardShell({
             </button>
           )}
         </header>
-        <section className="flex w-full max-w-140 flex-col gap-4 rounded-l border border-line bg-surface p-5 md:p-6">
+        <section className="flex w-full max-w-140 flex-col gap-4 rounded-l bg-surface p-4 md:p-6">
           <StepRail steps={steps} current={current} facts={facts} />
           <div className="flex flex-col gap-1">
             <h1 id={titleId} className="text-s font-semibold text-text-2">{kicker}</h1>

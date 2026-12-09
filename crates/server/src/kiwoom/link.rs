@@ -40,7 +40,7 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
 fn failure_retrying_at(error: &KiwoomError, retry_at: Option<KstTime>) -> LinkFailure {
     let problem = match error {
         KiwoomError::Gated { cause: GateCause::IssueInterval, .. } => Problem::IssueIntervalWait,
-        KiwoomError::Gated { cause: GateCause::Failure(f), .. } => match f.category() {
+        KiwoomError::Gated { cause: GateCause::Failure(f) | GateCause::EndpointDown(f), .. } => match f.category() {
             Category::AuthIndeterminate => Problem::AuthUncertain,
             Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::Network,
@@ -78,7 +78,7 @@ struct Inner {
     market_duty: AtomicBool,
     clock: Clock,
     engine: LinkEngine<bool>,
-    released_8050: Mutex<Option<(Halt, Option<TokenGen>)>>,
+    released_halt: Mutex<Option<(Halt, Option<TokenGen>)>>,
 }
 
 #[derive(Clone)]
@@ -101,7 +101,7 @@ impl Link {
             market_duty: AtomicBool::new(true),
             clock,
             engine: LinkEngine::new(LinkState::Disconnected),
-            released_8050: Mutex::new(None),
+            released_halt: Mutex::new(None),
         }));
         link.0.engine.set(link.resting_state());
         link.watch_halts();
@@ -181,7 +181,7 @@ impl Link {
     }
 
     pub fn needs_acknowledgement(&self) -> bool {
-        self.0.rest.auth().halted().is_some_and(|halt| halt.is_8050())
+        self.0.rest.auth().halted().is_some_and(|halt| halt.needs_acknowledgement())
     }
 
     fn resting_state(&self) -> LinkState {
@@ -197,7 +197,7 @@ impl Link {
 
     fn abandon_connect(&self, then: impl FnOnce()) {
         self.0.engine.abandon(|| {
-            self.restore_unsent_8050();
+            self.restore_unsent_halt();
             then();
         });
     }
@@ -206,13 +206,13 @@ impl Link {
         self.0.engine.set(state);
     }
 
-    fn restore_unsent_8050(&self) -> bool {
-        let released = self.0.released_8050.lock().expect("8050 잠금").take();
+    fn restore_unsent_halt(&self) -> bool {
+        let released = self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
         let auth = self.0.rest.auth();
         match released {
             Some((halt, generation_at_release)) if auth.issued_generation() == generation_at_release => {
                 auth.restore_halt(halt);
-                auth.halted().is_some_and(|halt| halt.is_8050())
+                auth.halted().is_some_and(|halt| halt.needs_acknowledgement())
             }
             _ => false,
         }
@@ -261,9 +261,9 @@ impl Link {
         let (outcome, should_clear_records) = self.0.engine.with_epoch_lock(epoch, |same_epoch| {
             if same_epoch {
                 if matches!(outcome, Ok(LinkState::Connected)) {
-                    self.0.released_8050.lock().expect("8050 잠금").take();
+                    self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
                     return (outcome, true);
-                } else if self.restore_unsent_8050() {
+                } else if self.restore_unsent_halt() {
                     self.0.rest.set_access(Access::Closed);
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
@@ -346,14 +346,15 @@ impl Link {
             return self.0.engine.finish(epoch, LinkState::NoKey).map(Decision::Done);
         }
         match auth.halted() {
-            Some(halt) if halt.is_8050() && acknowledged => {
+            Some(halt) if halt.needs_acknowledgement() && acknowledged => {
                 let now = self.0.clock.now();
-                if let Some(until) = auth.issue_blocked_until(now) {
+                let token_survives = !halt.is_token_rejected() && auth.issued_generation().is_some();
+                if !token_survives && let Some(until) = auth.issue_blocked_until(now) {
                     return self.0.engine.finish(epoch, LinkState::Failed(failure_of(&KiwoomError::Gated { until, cause: GateCause::IssueInterval }))).map(Decision::Done);
                 }
                 self.0.engine.publish(epoch, || {
-                    auth.release_8050();
-                    *self.0.released_8050.lock().expect("8050 잠금") = Some((halt, auth.issued_generation()));
+                    auth.release_acknowledged();
+                    *self.0.released_halt.lock().expect("멈춤 해제 잠금") = Some((halt, auth.issued_generation()));
                 })?;
             }
             Some(halt) => return self.0.engine.finish(epoch, LinkState::Failed(failure_of(&halt.into()))).map(Decision::Done),
@@ -569,6 +570,15 @@ impl Link {
             self.set(self.resting_state());
         });
         pending.expect("abandon_connect이 한 번 실행한다")
+    }
+
+    pub(crate) fn release_key(&self) {
+        self.abandon_connect(|| {
+            self.0.rest.set_access(Access::Closed);
+            self.0.rest.reset_stopped_paths_for_new_key();
+            drop(self.0.rest.auth().take_clear_credentials());
+            self.set(self.resting_state());
+        });
     }
 
     pub(crate) fn finish_clear_key(&self, pending: super::auth::PendingClearCredentials) {

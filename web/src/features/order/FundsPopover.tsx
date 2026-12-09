@@ -7,7 +7,7 @@ import { Popover } from "../overlay/Popover";
 import { type FundsCard, fundsView, MARGIN_CONFIRM_TEXT, MARGIN_LOCKED_TEXT, marginLocked } from "./funds";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import { putMarginPolicy } from "./orderApi";
-import { ORDERABLE_QUERY_KEY } from "./useOrderData";
+import { ORDERABLE_QUERY_KEY } from "./orderQueryKeys";
 
 interface Props {
   readonly account: string | null;

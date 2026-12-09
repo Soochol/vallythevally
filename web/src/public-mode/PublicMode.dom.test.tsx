@@ -42,11 +42,13 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 지운다", () => {
+test("로그인 실패 reason은 안내 문구를 만들고 URL 질의를 지운다", () => {
   const cases = [
     ["cancelled", "로그인을 취소했습니다"],
     ["idp_failed", "Google 또는 네이버가 로그인을 마치지 못했습니다"],
-    ["account_limit", "새 계정을 더 받지 않습니다"],
+    ["account_limit", "가입 인원이 가득 찼습니다. 자리가 나면 다시 열립니다."],
+    ["signup_paused", "지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다."],
+    ["rate_limited", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요."],
     ["blocked", "이 계정은 쓸 수 없습니다"],
   ] as const;
   for (const [reason, expected] of cases) {
@@ -59,7 +61,7 @@ test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 �
 test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
-    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, keyFileProblem: null } satisfies KiwoomKeyList };
+    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, ipHalt: null, keyFileProblem: null } satisfies KiwoomKeyList };
     return { body: {} };
   });
 
@@ -75,7 +77,7 @@ test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일�
   expect(screen.getByRole("tab", { name: "일반" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("false");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();
-  expect(screen.getByRole("region", { name: "화면 스타일과 색상" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "화면 색상" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "목록 밀도" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "화면 배율" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -83,7 +85,7 @@ test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일�
   client.clear();
 });
 
-test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 밀도를 변경할 수 있다", () => {
+test("공개 시스템 설정 일반 탭에서 색상 모드·목록 밀도를 변경할 수 있다", () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     return { body: {} };
@@ -91,13 +93,10 @@ test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 
 
   const { client } = renderWithProviders(<PublicSystemSettings menu={null} />);
 
-  const themeSection = screen.getByRole("region", { name: "화면 스타일과 색상" });
-  fireEvent.click(within(themeSection).getByRole("radio", { name: "소프트 카드" }));
-  expect(document.documentElement.dataset.style).toBe("bento");
+  const themeSection = screen.getByRole("region", { name: "화면 색상" });
   expect(document.documentElement.dataset.theme).toBe("dark");
 
   fireEvent.click(within(themeSection).getByRole("radio", { name: "화이트" }));
-  expect(document.documentElement.dataset.style).toBe("bento");
   expect(document.documentElement.dataset.theme).toBe("light");
 
   const densitySection = screen.getByRole("region", { name: "목록 밀도" });
@@ -121,6 +120,8 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
 
   const { client } = renderWithProviders(<PublicSystemSettings menu="account" />);
   expect(screen.getByText("Google")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "이용약관" }).getAttribute("href")).toBe("/terms.html");
+  expect(screen.getByRole("link", { name: "개인정보처리방침" }).getAttribute("href")).toBe("/privacy.html");
 
   fireEvent.click(screen.getByRole("button", { name: "계정 삭제" }));
   const confirm = screen.getByRole("region", { name: "계정 삭제" });
@@ -198,6 +199,9 @@ test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금�
 
     const rendered = renderWithProviders(<PublicSetupWizard />);
     expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("203.0.113.24")).toBeTruthy();
     expect(screen.getByText("203.0.113.25")).toBeTruthy();
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);

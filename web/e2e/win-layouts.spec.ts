@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
@@ -17,12 +18,6 @@ async function choose(page: Page, name: string) {
 async function action(page: Page, name: string) {
   await trigger(page).click();
   await menu(page).getByRole("menuitem", { name, exact: true }).click();
-}
-async function arrangeAction(page: Page, name: RegExp | string) {
-  await trigger(page).click();
-  const group = menu(page).getByRole("group", { name: "배치", exact: true });
-  await group.getByRole("menuitem", { name: typeof name === "string" ? new RegExp(`^${name}`) : name }).click();
-  if (await menu(page).isVisible()) await page.keyboard.press("Escape");
 }
 async function expectLayoutOrder(page: Page, names: readonly string[]) {
   await expect(layoutRadios(page)).toHaveCount(names.length);
@@ -198,7 +193,7 @@ for (const unavailable of [false, true]) {
   });
 }
 
-test("닫은 창과 가지런히 배치는 메뉴의 배치 되돌리기로 되살린다", async ({ page, scenario }) => {
+test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기로 되살린다", async ({ page, scenario }) => {
   const base = scenario.documents.layout();
   const placement = { v: 1, dock: { root: { kind: "split", dir: "row", ratio: 0.3, first: { kind: "group", id: "side", tabs: ["watchlist", "screener"], active: "watchlist" }, second: { kind: "group", id: "chart", tabs: ["cell-0"], active: "cell-0" } }, floats: [] }, canvas: null };
   scenario.documents.saveLayout({ ...base, placement, revision: 1 });
@@ -207,13 +202,13 @@ test("닫은 창과 가지런히 배치는 메뉴의 배치 되돌리기로 되�
   const before = await canvasWindow(page, "cell-0").boundingBox();
   await activateWindow(page, "스크리너");
   await page.getByRole("button", { name: "스크리너 닫기", exact: true }).click();
-  await arrangeAction(page, "배치 되돌리기");
+  await runCommand(page, "배치 되돌리기");
   await expect(canvasWindow(page, "screener")).toBeVisible();
-  await arrangeAction(page, "가지런히");
+  await runCommand(page, "가지런히 놓기");
   const chart = await canvasWindow(page, "cell-0").boundingBox();
   const side = await canvasWindow(page, "watchlist").boundingBox();
   expect(chart!.x).toBeLessThan(side!.x);
-  await arrangeAction(page, "배치 되돌리기");
+  await runCommand(page, "배치 되돌리기");
   const restored = await canvasWindow(page, "cell-0").boundingBox();
   expect(restored!.x).toBeCloseTo(before!.x, 0);
 });
@@ -228,11 +223,10 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
@@ -291,8 +285,6 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
     await page.keyboard.press("ArrowDown");
     await expect(item(name)).toBeFocused();
@@ -301,8 +293,6 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
     await page.keyboard.press("ArrowUp");
     await expect(item(name)).toBeFocused();
   }
-  await page.keyboard.press("ArrowUp");
-  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
@@ -392,9 +382,12 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
     }
     await rejected.getByRole("textbox", { name: "레이아웃 이름" }).fill("거절된 이름");
+    const putCountBefore = scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/layouts/")).length;
     scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", { status: 409, body: { error: { code: "conflict", message: "서버에서 거절했습니다" } } });
     for (let attempt = 0; attempt < 2; attempt++) {
       await page.keyboard.press("Enter");
+      await expect.poll(() => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/layouts/")).length).toBe(putCountBefore + attempt + 1);
+      await expect(rejected.getByRole("button", { name: "저장", exact: true })).toBeEnabled();
       await expect(rejected).toContainText("서버에서 거절했습니다");
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toHaveValue("거절된 이름");
@@ -541,9 +534,6 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.evaluate(() => {
-    document.documentElement.setAttribute("data-style", "bento");
-  });
   const pillOverflow = await page.locator(".ws-cluster .ws-pill").evaluate((el) => getComputedStyle(el).overflow);
   expect(pillOverflow).toBe("visible");
 
@@ -568,15 +558,15 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
     const s = getComputedStyle(el);
     return { radius: s.borderRadius, outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth };
   });
-  expect(chipStyle.radius).toBe("0px");
+  expect(chipStyle.radius).toBe("4px");
   expect(chipStyle.outlineStyle).toBe("solid");
   expect(chipStyle.outlineWidth).toBe("2px");
 
   await trigger(page).click();
   await expect(menu(page)).toBeVisible();
 
-  const kbdBorderWidth = await menu(page).locator("kbd.ws-idx").first().evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(kbdBorderWidth).toBe("1px");
+  const kbdFill = await menu(page).locator("kbd.ws-idx").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(kbdFill).not.toBe("rgba(0, 0, 0, 0)");
 
   const wideBg = await menu(page).locator(".ws-mm-box[data-wide]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(wideBg).not.toContain("/");
@@ -634,21 +624,53 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
     await expect(menu(page)).toContainText("1~20자");
     const layoutMetrics = await menu(page).evaluate((el) => {
       const popRect = el.getBoundingClientRect();
-      const footRect = el.querySelector<HTMLElement>(".ws-foot")!.getBoundingClientRect();
+      const bodyRect = el.querySelector<HTMLElement>(".ws-body")!.getBoundingClientRect();
       return {
         top: popRect.top,
         bottom: popRect.bottom,
         scrollHeight: el.scrollHeight,
         clientHeight: el.clientHeight,
-        footBottom: footRect.bottom,
+        bodyBottom: bodyRect.bottom,
       };
     });
     expect(layoutMetrics.top, `${density} expanded below topbar`).toBeGreaterThanOrEqual(barBox.y + barBox.height - 0.5);
     expect(layoutMetrics.bottom, `${density} expanded inside viewport`).toBeLessThanOrEqual(640);
     expect(layoutMetrics.scrollHeight, `${density} no outer scroll`).toBeLessThanOrEqual(layoutMetrics.clientHeight + 1);
-    expect(layoutMetrics.footBottom, `${density} foot not clipped`).toBeLessThanOrEqual(layoutMetrics.bottom + 0.5);
+    expect(layoutMetrics.bodyBottom, `${density} body not clipped`).toBeLessThanOrEqual(layoutMetrics.bottom + 0.5);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(menu(page)).toBeHidden();
   }
+
+  await page.setViewportSize({ width: 1024, height: 410 });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-density", "max");
+  });
+  await trigger(page).click();
+  await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true }).click();
+  await menu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill(" ");
+  await menu(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(menu(page)).toContainText("1~20자");
+
+  const shortMetrics = await menu(page).evaluate((el) => {
+    const popRect = el.getBoundingClientRect();
+    const listRect = el.querySelector<HTMLElement>(".ws-list")!.getBoundingClientRect();
+    const col = el.querySelector<HTMLElement>(".ws-col")!;
+    const newGroup = el.querySelector<HTMLElement>(".ws-new-group")!;
+    const bodyRect = el.querySelector<HTMLElement>(".ws-body")!.getBoundingClientRect();
+    col.scrollTop = col.scrollHeight;
+    const newGroupAfterScroll = newGroup.getBoundingClientRect();
+    const colRect = col.getBoundingClientRect();
+    return {
+      listHeight: Math.round(listRect.height),
+      newGroupBottomAfterScroll: Math.round(newGroupAfterScroll.bottom),
+      colBottom: Math.round(colRect.bottom),
+      bodyBottom: Math.round(bodyRect.bottom),
+      popBottom: Math.round(popRect.bottom),
+    };
+  });
+  expect(shortMetrics.listHeight).toBeGreaterThanOrEqual(30);
+  expect(shortMetrics.newGroupBottomAfterScroll).toBeLessThanOrEqual(shortMetrics.colBottom + 1);
+  expect(shortMetrics.bodyBottom).toBeLessThanOrEqual(shortMetrics.popBottom + 1);
 });

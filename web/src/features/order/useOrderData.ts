@@ -7,22 +7,23 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
+import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import type { OrderAccountChoice } from "./orderAccount";
+import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
 import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import { detailOf, noticesOf } from "./orderLive";
+import { accountQueryKey, balanceQueryKey, commandsQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
+import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
-import { ORDER_QUERY_KEY } from "./useOrderWrites";
 import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
 
 const POLL_MS = 5000;
-const NO_ACCOUNT = "none";
-
-export const ORDERABLE_QUERY_KEY = [...ORDER_QUERY_KEY, "orderable"] as const;
 
 export interface OrderAccess {
   readonly open: boolean;
@@ -35,9 +36,12 @@ export function orderAccessOf(
   choice: OrderAccountChoice,
   marketLink: KiwoomLinkStatus | null,
   keys: readonly KiwoomKey[] | undefined,
+  needsReconnect = false,
 ): OrderAccess {
   if (!choice.current) return { open: false, reason: "주문 사용 상태를 확인하는 중입니다" };
   const current = choice.current;
+  if (webOrderLocked(current.broker)) return { open: false, reason: null };
+  if (needsReconnect) return { open: false, reason: DISCONNECTED_REASON };
   const account = current.keyId === null ? undefined : choice.accounts.find((item) => item.keyId === current.keyId);
   const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
   if (key !== undefined) {
@@ -53,6 +57,7 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
   const queryClient = useQueryClient();
   const link = useKiwoomOnlyLink();
   const keys = useKiwoomKeys(POLL_MS).data?.keys;
+  const needsReconnect = useKeyPresenceStore((state) => accountNeedsReconnect(state, choice.current?.ref ?? null));
   const lastLinkState = useRef(link?.state);
   useEffect(() => {
     if (lastLinkState.current === link?.state) return;
@@ -60,10 +65,11 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
     void queryClient.invalidateQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [link?.state, queryClient]);
-  return orderAccessOf(choice, link, keys);
+  return orderAccessOf(choice, link, keys, needsReconnect);
 }
 
 export interface OrderDataProblem {
+  readonly kind: "failed" | "refreshing";
   readonly label: string;
   readonly staleSince: number | null;
   readonly ordersStale: boolean;
@@ -99,21 +105,26 @@ export function useOrderData(
   balanceState: AccountBalanceState,
 ): OrderBoardData {
   const client = useQueryClient();
-  const scope = account ?? NO_ACCOUNT;
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useGatewayAccountUpdates(open ? account : null, () => {
-    void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, scope] });
+  useGatewayAccountUpdates(open ? account : null, (notice?: AccountUpdate) => {
+    const detail = detailOf(notice);
+    if (detail === null || account === null) {
+      refreshOrderQueries(client, accountQueryKey(account));
+      return;
+    }
+    noticesOf(client).hear(account, detail, { open: openOrdersQueryKey(account), balance: balanceQueryKey(account) });
+    refreshAfterQuiet(client, account);
   });
   const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
     run().catch((error: unknown) => {
       invalidateOrdersOnStaleError(client, error);
       throw error;
     });
-  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => fetchOpenOrders(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, retry: false });
-  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, retry: false });
+  const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
+  const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({
-    queryKey: [...ORDER_QUERY_KEY, scope, "executions"],
+    queryKey: executionsQueryKey(account),
     queryFn: ({ signal }) =>
       guardOrders(async () => {
         const data = await fetchExecutions(account, signal);
@@ -123,10 +134,10 @@ export function useOrderData(
     enabled: open,
     refetchInterval: slowPollMs,
     staleTime: POLL_MS,
-    retry: false,
+    ...ORDER_READ_RETRY,
   });
   const orderableEnabled = open && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, retry: false });
+  const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);
@@ -137,19 +148,24 @@ export function useOrderData(
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;
-    const failed: { readonly label: string; readonly updatedAt: number; readonly refetch: () => void }[] = [];
-    if (openOrders.isError) failed.push({ label: "미체결 조회 실패", updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } });
-    if (commands.isError) failed.push({ label: "주문 상태 조회 실패", updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } });
-    if (balanceState.isError) failed.push({ label: "잔고 조회 실패", updatedAt: balanceState.updatedAt, refetch: balanceState.refetch });
-    if (executions.isError) failed.push({ label: "체결 내역 조회 실패", updatedAt: executions.dataUpdatedAt, refetch: () => { void executions.refetch(); } });
-    if (failed.length === 0) return null;
-    const timestamps = failed.map((item) => item.updatedAt).filter((ts) => ts > 0);
+    const reads = [
+      { name: "미체결", isError: openOrders.isError, refreshing: isRetryingRateLimit(openOrders), updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } },
+      { name: "주문 상태", isError: commands.isError, refreshing: isRetryingRateLimit(commands), updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } },
+      { name: "잔고", isError: balanceState.isError, refreshing: balanceState.isRefreshing, updatedAt: balanceState.updatedAt, refetch: balanceState.refetch },
+      { name: "체결 내역", isError: executions.isError, refreshing: isRetryingRateLimit(executions), updatedAt: executions.dataUpdatedAt, refetch: () => { void executions.refetch(); } },
+    ];
+    const failed = reads.filter((read) => read.isError && !read.refreshing);
+    const shown = failed.length > 0 ? failed : reads.filter((read) => read.refreshing);
+    if (shown.length === 0) return null;
+    const kind = failed.length > 0 ? "failed" : "refreshing";
+    const timestamps = shown.map((read) => read.updatedAt).filter((ts) => ts > 0);
     return {
-      label: failed[0]!.label,
+      kind,
+      label: `${shown[0]!.name} ${kind === "failed" ? "조회 실패" : "갱신 중"}`,
       staleSince: timestamps.length > 0 ? Math.min(...timestamps) : null,
-      ordersStale: openOrders.isError || commands.isError,
+      ordersStale: kind === "failed" && (openOrders.isError || commands.isError),
       retry: () => {
-        for (const item of failed) item.refetch();
+        for (const read of shown) read.refetch();
       },
     };
   })();

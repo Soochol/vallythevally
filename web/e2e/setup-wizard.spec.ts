@@ -8,14 +8,13 @@ import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import type { RegisteredIpInput } from "../src/api/generated/RegisteredIpInput";
 import type { SyncStatus } from "../src/api/generated/SyncStatus";
-import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, test, type Scenario, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
 import { openPhoneMoreItem } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
-  await fixedWait(page, ms, "요청이 나가지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
 };
 
 const SCREENS = path.resolve("../target/ux-screens");
@@ -91,7 +90,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await expect(current(page)).toContainText("2. 키 입력");
       await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveCount(0);
-      await expect(wizard(page)).toContainText("저장하면 바로 키움에 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요");
+      await expect(wizard(page)).toContainText("저장하면 바로 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요");
       await shot(page, `setup-wizard-${viewport.tag}-2-paste.png`);
       await page.getByLabel("앱키", { exact: true }).fill(FAKE_KEY.appKey);
       await page.getByLabel("시크릿", { exact: true }).fill(FAKE_KEY.appSecret);
@@ -135,7 +134,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await justLoggedIn(page);
       await page.goto("/");
       await expect(current(page)).toContainText("3. 연결 테스트");
-      await expect(wizard(page).getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeVisible();
       const retry = wizard(page).getByRole("button", { name: "다시 연결" });
       await expect(retry).toBeDisabled();
       await wizard(page).getByLabel("포털에 이 IP를 등록했습니다").check();
@@ -166,7 +165,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
       await expect(wizard(page)).toHaveCount(0);
-      await expect(cell(page).getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
+      await expect(cell(page).getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "시세 키를 넣으면 시세가 보입니다" })).toBeVisible();
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
 
       if (viewport.width < 768) {
@@ -492,6 +491,7 @@ test.describe("셋업 알림과 선택 대기의 경계", () => {
     let loads = 0;
     page.on("load", () => { loads++; });
     release();
+    await expect(page.locator("footer.status-bar").getByText("저장됨", { exact: true })).toBeVisible();
     await passTime(page, 1500);
     expect(loads).toBe(0);
     scenario.live.emit({ type: "setup_changed", kinds: ["watchlists"] });

@@ -4,6 +4,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { Period } from "../src/api/generated/Period";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
+import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/features/order/orderSettings";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
@@ -93,7 +94,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const book = frame(page, "book").getByTestId("book-window");
   await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
-  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 234 });
+  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 228 });
   await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
@@ -122,10 +123,10 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await shot(page, info, "book", "book-W0");
 
   const ladderRows = book.locator(".mw-lr");
-  await resize(page, "book", { h: 397 });
+  await resize(page, "book", { h: 391 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(361);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
-  await resize(page, "book", { h: 386 });
+  await resize(page, "book", { h: 380 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toBeVisible();
@@ -142,7 +143,7 @@ for (const density of ["max", "micro"] as const) {
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
     await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(220);
     expect(await clippedTexts(book)).toEqual([]);
-    expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("1px");
+    expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("2px");
     await shot(page, info, "book", `book-220-${density}`);
   });
 }
@@ -166,22 +167,57 @@ for (const density of ["normal", "spacious", "relaxed", "max"] as const) {
   });
 }
 
-test("체결은 W0에서 시각을 MM:SS로 줄이고 전체 시각은 풍선말에 두며 프로그램 체결은 W1에서 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
+const timeCells = (trades: Locator) => trades.getByTestId("trade-row").evaluateAll((rows) => rows.map((row) => {
+  const textBox = (selector: string) => {
+    const range = document.createRange();
+    range.selectNodeContents(row.querySelector(selector)!);
+    return range.getBoundingClientRect();
+  };
+  const cellBox = row.querySelector(".tr-time")!.getBoundingClientRect();
+  const time = textBox(".tr-time");
+  return {
+    shown: row.querySelector<HTMLElement>(".tr-time")!.innerText,
+    fitsColumn: time.right <= cellBox.right + 0.5,
+    clearOfPrice: time.right <= textBox(".tr-price").left,
+  };
+}));
+
+const FULL_TIMES = TRADES.map((trade) => ({ shown: trade.time, fitsColumn: true, clearOfPrice: true }));
+
+for (const density of ["micro", "normal", "max"] as const) {
+  test(`${density} 목록 밀도의 최소 폭 체결은 시각을 HH:MM:SS 전체로 보이고 가격·수량이 잘리지 않는다`, async ({ page, scenario }, info) => {
+    await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [DENSITY_STORAGE_KEY, density] as const);
+    seed(scenario, { ...SPREAD, trades: { x: 0.57, y: 0, w: 0.01, h: 0.45 } });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("html")).toHaveAttribute("data-density", density);
+    const trades = frame(page, "trades").getByTestId("trades-window");
+    await expect(trades.getByTestId("trade-row")).toHaveCount(TRADES.length);
+    await expect.poll(async () => Math.round((await frame(page, "trades").boundingBox())!.width)).toBe(220);
+    expect(await timeCells(trades)).toEqual(FULL_TIMES);
+    expect(await clippedTexts(trades)).toEqual([]);
+    await shot(page, info, "trades", `trades-220-${density}`);
+  });
+}
+
+test("체결은 좁은 폭 경계 앞뒤에서 시각을 HH:MM:SS 전체로 보인다", async ({ page, scenario }) => {
   seed(scenario, SPREAD);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const trades = frame(page, "trades").getByTestId("trades-window");
-  const firstTime = trades.getByTestId("trade-row").first().locator(".tr-time");
-  await expect(firstTime).toHaveText("10:00:03");
-  await resize(page, "trades", { w: 290 });
-  await expect.poll(() => firstTime.innerText()).toBe("00:03");
-  await expect(firstTime).toHaveAttribute("title", "10:00:03");
-  expect(await clippedTexts(trades)).toEqual([]);
-  await shot(page, info, "trades", "trades-W0");
-  await resize(page, "trades", { w: 230 });
-  expect(await clippedTexts(trades)).toEqual([]);
-  await shot(page, info, "trades", "trades-min");
+  await expect(trades.getByTestId("trade-row")).toHaveCount(TRADES.length);
+  for (const w of [320, 290, 230]) {
+    await resize(page, "trades", { w });
+    await expect.poll(() => hostSize(page, "trades").then((size) => size.w)).toBe(w - 2);
+    expect(await timeCells(trades)).toEqual(FULL_TIMES);
+    expect(await clippedTexts(trades)).toEqual([]);
+  }
+});
 
+test("프로그램 체결은 W1에서 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
+  seed(scenario, SPREAD);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const program = frame(page, "program").getByTestId("program-window");
   const row = program.getByTestId("program-row").first();
   await expect(row).toBeVisible();
@@ -221,7 +257,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect.poll(async () => {
     const box = (await frame(page, "program").boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
-  }).toEqual({ w: 200, h: 274 });
+  }).toEqual({ w: 200, h: 268 });
   await expect.poll(() => hostSize(page, "program")).toEqual({ w: 198, h: 238 });
 
   await expect(program.getByTestId("market-symbol-name")).toBeVisible();

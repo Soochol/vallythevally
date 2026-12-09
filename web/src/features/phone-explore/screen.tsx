@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useScreens } from "../../api/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { getPhoneSurface } from "../surface/surfacePort";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import {
   EtfIcon,
   FunnelIcon,
@@ -82,7 +82,7 @@ export default function PhoneExploreScreen({
   );
 
   const openScreener = useCallback(() => {
-    getPhoneSurface()?.openScreener();
+    getWorkspaceSurface().openScreener();
   }, []);
 
   const openPage = useCallback(

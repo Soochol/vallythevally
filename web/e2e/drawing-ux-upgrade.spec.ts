@@ -1,5 +1,11 @@
 import { cell, chartOf, expect, pollSaved, test } from "./harness";
+import type { Locator, Page } from "@playwright/test";
 import { chartPoint, drawingDock, drawings, expandDock, mirror, open, settledMirror } from "./drawing-probe";
+
+async function chooseMore(page: Page, rail: Locator, name: string) {
+  await rail.getByRole("button", { name: "드로잉 도구 더 보기", exact: true }).click();
+  await page.getByRole("menu", { name: "드로잉 도구 더 보기", exact: true }).getByRole("menuitemcheckbox", { name, exact: true }).click();
+}
 
 test("빠른 측정 모드는 드로잉을 저장하지 않고 측정 뒤 해제된다", async ({ page, scenario }) => {
   await open(page);
@@ -75,7 +81,7 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   await pollSaved(async () => scenario.documents.uiPrefs().drawing.styleTemplates.length).toBe(1);
   await page.keyboard.press("Escape");
 
-  await rail.getByRole("button", { name: "개체 트리", exact: true }).click();
+  await chooseMore(page, rail, "개체 트리");
   const tree = page.getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
   await expect(tree).toBeVisible();
   await expect(tree.getByRole("listitem")).toHaveCount(1);
@@ -85,12 +91,12 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   await tree.getByRole("button", { name: "보이기", exact: true }).click();
   await expect.poll(async () => (await mirror(page)).length).toBe(1);
 
-  await rail.getByRole("button", { name: "모든 드로잉 숨기기", exact: true }).click();
+  await chooseMore(page, rail, "모든 드로잉 숨기기");
   await expect(tree.getByRole("listitem").first()).toHaveAttribute("data-hidden", "true");
-  await rail.getByRole("button", { name: "모든 드로잉 숨기기", exact: true }).click();
+  await chooseMore(page, rail, "모든 드로잉 숨기기");
 
-  await rail.getByRole("button", { name: "모든 드로잉 잠그기", exact: true }).click();
-  await expect(drawingDock(page).getByRole("button", { name: "모든 드로잉 잠그기", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await chooseMore(page, rail, "모든 드로잉 잠그기");
+  await expect(drawingDock(page).getByRole("button", { name: "드로잉 도구 더 보기", exact: true })).toHaveAttribute("data-tone", "warn");
   await cell(page).focus();
 });
 
@@ -129,17 +135,17 @@ test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 �
   await pollSaved(async () => (await drawings(scenario)).every((d) => (d.style as { line?: { color?: string; width?: number } }).line?.color === "$up" && (d.style as { line?: { width?: number } }).line?.width === 3)).toBe(true);
 
   const rail = await expandDock(page);
-  await rail.getByRole("button", { name: "개체 트리", exact: true }).click();
+  await chooseMore(page, rail, "개체 트리");
   const tree = page.getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
   const rows = tree.getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  await rows.first().click();
+  await rows.first().locator(".draw-tree-name").click();
   await expect(bar).not.toContainText("2개 선택");
   await page.keyboard.down("Control");
-  await rows.nth(1).click();
+  await rows.nth(1).locator(".draw-tree-name").click();
   await page.keyboard.up("Control");
   await expect(bar).toContainText("2개 선택");
-  await rail.getByRole("button", { name: "개체 트리", exact: true }).click();
+  await chooseMore(page, rail, "개체 트리");
 
   const items = await settledMirror(page);
   const trend = items.find((item) => item.tool === "trendline")!;

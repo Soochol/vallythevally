@@ -2,10 +2,10 @@ import { describe, expect, test } from "vitest";
 import fixture from "./hpke.fixture.json";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { certificateSigningInput } from "./certificate";
-import { connectKeys, type Keyring, mapGatewayRejection, parseConfig, sealLease, type VaultConfig } from "./connect";
+import { connectKeys, type GatewayVaultConfig, type Keyring, mapGatewayRejection, parseConfig, sealLease } from "./connect";
 import { decodeEnvelope, envelopeAad, encodeEnvelope, envelopeFromBase64url, HPKE_INFO, LEASE_MAX_LIFETIME_SECS, ticketParty } from "./envelope";
 import { open, seal } from "./hpke";
-import { parseCommand, VAULT_COMMANDS } from "./protocol";
+import { DIRECT_VAULT_COMMANDS, parseCommand, VAULT_COMMANDS } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
 
 const NOW = 1_795_000_000;
@@ -21,7 +21,7 @@ async function setup(keys: StoredKey[] = [KEY], tokens: StoredToken[] = []) {
   const returnKey = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
   const saved: StoredToken[][] = [];
   const keyring: Keyring = { keys: async () => keys, tokens: async () => tokens, saveTokens: async (next) => void saved.push([...next]), returnKey, returnPublic: new Uint8Array(await crypto.subtle.exportKey("raw", returnKey.publicKey)) };
-  const config: VaultConfig = { appOrigin: "https://app.example", gatewayUrl: GW, rootPublicKey: toBase64url(rootPublic) };
+  const config: GatewayVaultConfig = { direct: false, appOrigin: "https://app.example", gatewayUrl: GW, rootPublicKey: toBase64url(rootPublic) };
   const seen: { bundle: { keys: StoredKey[]; tokens: StoredToken[]; tokenReturnKey: string }; body: Uint8Array; headers: Record<string, string> }[] = [];
   let status = 200;
   let sessionAccount: string | null = toBase64url(new Uint8Array(16).fill(1));
@@ -112,14 +112,18 @@ describe("금고 연결", () => {
     expect(mapGatewayRejection(401, { code: "bad_signature" })).toBe("bad_ticket");
     expect(mapGatewayRejection(429, { code: "rate_limited" })).toBe("busy");
     expect(mapGatewayRejection(503, { code: "cell_full" })).toBe("cell_full");
+    expect(mapGatewayRejection(503, { code: "gateway_off" })).toBe("gateway_unreachable");
+    expect(mapGatewayRejection(503, null)).toBe("gateway_unreachable");
     expect(mapGatewayRejection(409, { code: "key_in_use" })).toBe("key_in_use");
     expect(mapGatewayRejection(500, null)).toBe("rejected");
   });
 
-  test("금고 설정은 https 게이트웨이와 정확한 앱 출처만 받는다", () => {
+  test("금고 설정은 모드에 따라 직결은 앱 출처만, 게이트웨이 모드는 https 게이트웨이와 루트 키까지 받는다", () => {
     const root = toBase64url(new Uint8Array(65).fill(4));
-    expect(parseConfig({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading/", rootPublicKey: root })).toEqual({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: root });
-    for (const bad of [{ appOrigin: "https://tikk.trading/", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: root }, { appOrigin: "https://tikk.trading", gatewayUrl: "http://gw.tikk.trading", rootPublicKey: root }, { appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: "AA" }, null]) expect(parseConfig(bad)).toBeNull();
+    expect(parseConfig({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading/", rootPublicKey: root })).toEqual({ direct: false, appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: root });
+    expect(parseConfig({ direct: true, appOrigin: "https://tikk.trading" })).toEqual({ direct: true, appOrigin: "https://tikk.trading" });
+    expect(parseConfig({ direct: "on", appOrigin: "https://tikk.trading" })).toBeNull();
+    for (const bad of [{ appOrigin: "https://tikk.trading/", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: root }, { appOrigin: "https://tikk.trading", gatewayUrl: "http://gw.tikk.trading", rootPublicKey: root }, { appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: "AA" }, { direct: true, appOrigin: "https://tikk.trading/" }, null]) expect(parseConfig(bad)).toBeNull();
   });
 });
 
@@ -147,8 +151,8 @@ describe("모으기 임대 봉투", () => {
 });
 
 describe("금고 메시지", () => {
-  test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status", "sync_open", "sync_seal", "view"]);
+  test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기, 엔진 포트(인사·허용 목록 명령·서명된 주문과 감사 응답)이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "engine_hello", "lease", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
     expect(parseCommand({ type: "view", id: 10, view: "keys" })).toEqual({ type: "view", id: 10, view: "keys" });
     expect(parseCommand({ type: "view", id: 11, view: "sync" })).toEqual({ type: "view", id: 11, view: "sync" });
     expect(parseCommand({ type: "view", id: 12, view: "list" })).toEqual({ type: "view", id: 12, view: "list" });
@@ -158,6 +162,10 @@ describe("금고 메시지", () => {
     expect(parseCommand({ type: "sync_seal", id: 8, version: 1, password: "x" })).toEqual({ type: "sync_seal", id: 8, version: 1 });
     expect(parseCommand({ type: "sync_open", id: 9, blob: { format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600000 }, salt: "s", iv: "i", ciphertext: "c".repeat(12 * 1024 + 1) } })).toEqual({ type: "unknown", id: 9 });
     expect(parseCommand({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true })).toEqual({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true });
+    expect([...DIRECT_VAULT_COMMANDS].sort()).toEqual(["disconnect", "engine_hello", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
+    expect(parseCommand({ type: "connect", id: 20, ticket: "t" }, "direct")).toEqual({ type: "unknown", id: 20 });
+    expect(parseCommand({ type: "lease", id: 21, ticket: "t", expiresAt: 5, orderAllowed: true }, "direct")).toEqual({ type: "unknown", id: 21 });
+    expect(parseCommand({ type: "status", id: 22 }, "direct")).toEqual({ type: "status", id: 22 });
     expect(parseCommand({ type: "lease", id: 5, ticket: "t", expiresAt: 1.5, orderAllowed: true })).toEqual({ type: "unknown", id: 5 });
     for (const type of ["export", "keys", "tokens", "get", "read", "dump"]) expect(parseCommand({ type, id: 1 })).toEqual({ type: "unknown", id: 1 });
     expect(parseCommand({ type: "connect", id: 2, ticket: "t" })).toEqual({ type: "connect", id: 2, ticket: "t" });

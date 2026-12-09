@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Layout } from "../api/generated/Layout";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
@@ -26,7 +26,7 @@ const cell = (over: Partial<ChartWindow>): ChartWindow => ({
   symbol: "005930",
   venue: "combined",
   period: "D",
-  chartSettings: DEFAULT_CHART_SETTINGS,
+  chartSettings: SAVED_CHART_BASE_SETTINGS,
   ...over,
 });
 const SIDE_WINDOWS: LayoutWindow[] = [
@@ -55,7 +55,7 @@ function sources(
 
 test("저장된 값을 그대로 열면 아무것도 저장하지 않는다", async () => {
   const r = await restore(sources({ layouts: [layout("L1", cell({}))] }));
-  expect(chartWindows(r.layout)[0]).toMatchObject({ symbol: "005930", chartSettings: DEFAULT_CHART_SETTINGS });
+  expect(chartWindows(r.layout)[0]).toMatchObject({ symbol: "005930", chartSettings: SAVED_CHART_BASE_SETTINGS });
   expect(r.layoutDirty).toBe(false);
   expect(r.uiDirty).toBe(false);
   expect(r.ui.prefs.theme).toBe("dark");
@@ -90,7 +90,7 @@ test("R2: 지난 페이지가 남긴 미저장 본문이 서버 것보다 새로
 });
 
 test("칸 배치 모양(arrangement·cells)으로 남은 미저장 본문은 버리고 서버 레이아웃을 연다", async () => {
-  const old = { id: "L1", name: "L1", arrangement: "1", sync: SYNC, cells: [{ slot: 0, symbol: "005930", venue: "combined", period: "M", symbolLink: false, chartSettings: DEFAULT_CHART_SETTINGS }] };
+  const old = { id: "L1", name: "L1", arrangement: "1", sync: SYNC, cells: [{ slot: 0, symbol: "005930", venue: "combined", period: "M", symbolLink: false, chartSettings: SAVED_CHART_BASE_SETTINGS }] };
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, old) } }));
   expect(chartWindows(r.layout).map((w) => w.period)).toEqual(["D"]);
   expect(r.layout).not.toHaveProperty("cells");
@@ -328,7 +328,7 @@ test("종목 정보를 받지 않고 연다", async () => {
 test("chartSettings 모양이 틀리면 기본 설정으로 연다", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const r = await restore(sources({ layouts: [layout("L1", cell({ chartSettings: { style: "nope" } }))] }));
-  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual(DEFAULT_CHART_SETTINGS);
+  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual(defaultChartSettings("D"));
 });
 
 test.each([
@@ -354,8 +354,8 @@ test("사용자 자료를 읽지 못하면 던진다", async () => {
 });
 
 test("byPeriod가 담긴 차트 설정을 복원하고 toWireWindow로 손실 없이 직렬화한다", async () => {
-  const minuteSlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, showDaySeparators: true, regularHoursOnly: true });
-  const dailySettings = { ...DEFAULT_CHART_SETTINGS, style: "line" as const, compare: ["000660"] };
+  const minuteSlot = extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, showDaySeparators: true, regularHoursOnly: true });
+  const dailySettings = { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const, compare: ["000660"] };
   const storedCell = cell({ period: "D", chartSettings: { ...dailySettings, byPeriod: { minute: minuteSlot } } });
   const r = await restore(sources({ layouts: [layout("L1", storedCell)] }));
   const restored = chartWindows(r.layout)[0]!;
@@ -604,4 +604,19 @@ test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는
   expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
+});
+
+test("계좌 모아보기 창은 restore·toWireWindow 왕복에서 설정 없이 유지되고 초안에서도 받아들인다", async () => {
+  const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "pf1", link: "b", kind: "portfolio" }] };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([{ id: "pf1", link: "b", kind: "portfolio" }]);
+  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }])).not.toBeNull();
+  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }, { id: "pf2", link: null, kind: "portfolio" }])).toBeNull();
+});
+
+test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그것으로 차트를 연다", async () => {
+  const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
+  const base = sources({ layouts: [] });
+  const r = await restore({ ...base, uiState: async () => ({ revision: 1, chartPeriodTemplates: { D: daily } }) });
+  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
 });

@@ -10,6 +10,7 @@ import { Badge } from "../ui/Badge";
 import { Field } from "../ui/Field";
 import { Notice } from "../ui/Notice";
 import { DELETE_PHRASE, deleteFailureText, formatSignedInAt, lastSyncText, syncBand } from "./accountMenu";
+import { LegalLinksSection, NAVER_UNLINK_NOTE } from "./LegalLinksSection";
 import { MyInfoSection } from "./MyInfoSection";
 import { shortAccountId } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";
@@ -55,8 +56,9 @@ export function AccountMenuContent() {
         {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}
       </div>
       {deleting && (
-        <section aria-label="계정 삭제" className="sys-card rounded-m border border-line bg-surface">
+        <section aria-label="계정 삭제" className="sys-card sys-flat">
           <p className="text-m">계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다. 이 PC의 셋업은 남습니다.</p>
+          {status.provider === "naver" && <p className="text-s text-text-2">{NAVER_UNLINK_NOTE}</p>}
           <Field label={`확인하려면 “${DELETE_PHRASE}”을 입력하세요`} autoFocus value={phrase} autoComplete="off" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn" disabled={command.busy} onClick={() => { setDeleting(false); setPhrase(""); setDeleteError(null); }}>취소</button>
@@ -66,6 +68,7 @@ export function AccountMenuContent() {
         </section>
       )}
       {command.error && !deleting && <p role="alert" className="text-m text-danger">{command.error}</p>}
+      <LegalLinksSection />
     </div>
   );
 }
@@ -73,7 +76,7 @@ export function AccountMenuContent() {
 function SyncCard({ sync, busy, onSync }: { sync: Extract<SyncStatus, { state: "running" }>; busy: boolean; onSync(): void }) {
   const band = syncBand(sync);
   return (
-    <section aria-label="동기화" className="sys-card rounded-m border border-line bg-surface">
+    <section aria-label="동기화" className="sys-card sys-flat">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-m font-semibold">동기화</h3>
         {band.kind === "synced" && <Badge tone="success">동기화됨</Badge>}

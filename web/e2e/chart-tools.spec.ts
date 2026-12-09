@@ -51,8 +51,8 @@ test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 �
     expect(itemBox.x).toBeGreaterThanOrEqual(groupBox.x - 1);
     expect(itemBox.x + itemBox.width).toBeLessThanOrEqual(groupBox.x + groupBox.width + 1);
     expect(Math.abs(itemBox.y - groupBox.y)).toBeLessThanOrEqual(1);
-    await expect(selected).toHaveCSS("border-bottom-width", "2px");
-    await expect(selected).toHaveCSS("border-bottom-color", "rgb(243, 241, 236)");
+    await expect(selected).toHaveCSS("font-weight", "600");
+    expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await group.evaluate((el) => getComputedStyle(el).backgroundColor));
   };
   await expectSegmentInside("봉 모양");
   await settingsPopover(page).getByRole("tab", { name: "축 · 눈금", exact: true }).click();

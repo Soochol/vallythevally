@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
+import { type ChartSettings, extractPeriodSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { addTyped, closeAdd } from "./indicator-ui";
@@ -39,7 +39,7 @@ function seedChart(scenario: Scenario, chartSettings: Partial<ChartSettings>, ba
       symbol: "005930",
       venue: "combined",
       period: "D",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, ...chartSettings },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, ...chartSettings },
     }),
   });
 }
@@ -200,7 +200,16 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
     return o !== null && o.loaded === 2 && r0 !== null && r0.to > 55_000 && r1 !== null && r1.to > r1.from;
   }).toBe(true);
 
-  const rsiBefore = (await visiblePriceRange(page, 1))!;
+  let prevRsi: { from: number; to: number } | null = null;
+  let rsiBefore!: { from: number; to: number };
+  await expect(async () => {
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const current = (await visiblePriceRange(page, 1))!;
+    const same = prevRsi !== null && Math.abs(current.from - prevRsi.from) < 0.01 && Math.abs(current.to - prevRsi.to) < 0.01;
+    prevRsi = current;
+    expect(same).toBe(true);
+    rsiBefore = current;
+  }).toPass();
 
   await openChartSettings(page, "축 · 눈금");
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
@@ -214,9 +223,10 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
     return r0 !== null && r0.to < 53_000 && r0.from > 47_000;
   }).toBe(true);
 
-  const rsiAfter = (await visiblePriceRange(page, 1))!;
-  expect(Math.abs(rsiAfter.from - rsiBefore.from)).toBeLessThan(1);
-  expect(Math.abs(rsiAfter.to - rsiBefore.to)).toBeLessThan(1);
+  await expect.poll(async () => {
+    const rsiAfter = await visiblePriceRange(page, 1);
+    return rsiAfter !== null && Math.abs(rsiAfter.from - rsiBefore.from) < 1 && Math.abs(rsiAfter.to - rsiBefore.to) < 1;
+  }).toBe(true);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -296,6 +306,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
   };
 
   seedChart(scenario, { indicators: [sma200], panels: [] }, makeStepBars(200, 130));
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
   await openChart(page);
 
   await expect.poll(async () => {

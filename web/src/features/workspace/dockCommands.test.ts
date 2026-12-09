@@ -16,7 +16,7 @@ const space: DockSpace = { area: { w: 1256, h: 500 }, gap: 6, windows: refs };
 test("나눈 결과의 최소 크기와 빈 묶음 정리를 미리 보기에 반영한다", () => {
   const plan = evaluateDock(dock, { kind: "group-edge", window: screener, group: "g1", edge: "bottom" }, space);
   if (plan.kind !== "change") throw new Error("나눌 수 있는 자리를 거절했습니다");
-  expect(plan.rect.h).toBe(274);
+  expect(plan.rect.h).toBe(268);
   expect(plan.rect).toEqual(layoutDock(plan.dock.root, space.area, space.gap).groups.find(({ group }) => group.tabs.includes(screener))?.rect);
   const merged = evaluateDock(plan.dock, { kind: "tab", window: screener, group: "g2" }, space);
   if (merged.kind !== "change") throw new Error("다른 묶음으로 옮기지 못했습니다");

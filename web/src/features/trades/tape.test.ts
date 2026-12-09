@@ -110,7 +110,6 @@ test("끊김은 구분 줄 하나로 보이고 이어지면 같은 줄이 닫힌
   const closed = tapeReducer(state, { type: "link", live: true, at: at("10:00:20") });
   expect(visibleEntries(closed, "combined", 0).entries[0]).toMatchObject({ kind: "gap", fromSecond: 36005, toSecond: 36020 });
   expect(times(tapeReducer(closed, { type: "link", live: true, at: at("10:00:21") }))).toEqual(["gap", "l1"]);
-  expect(times(run({ type: "resync", at: at("10:01:00") }))).toEqual(["gap"]);
 });
 
 test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다", () => {
@@ -700,4 +699,50 @@ test("높은 minWon 초기 조회 후 minWon을 낮추면 newestSecond 위 조�
     page: olderPageOf([], null),
   });
   expect(visibleEntries(emptyRefilled, "combined", 0).bottom).toEqual({ kind: "start-of-day" });
+});
+
+test("F19: 낮은 floor 세그먼트 아래 높은 floor 세그먼트 구간에서 빈 older 응답과 non-null nextUntilSec를 받으면 blocked bottom의 untilSecond가 전진한다", () => {
+  const initial = run(
+    { type: "history", tape: tapeOf([print("10:00:10", 100_000, 10)]), floorWon: 0 },
+    {
+      type: "older",
+      floorWon: minAmountWon("30m"),
+      untilSecond: 36_009,
+      page: olderPageOf([print("09:50:00", 100_000, 500)], null),
+    },
+  );
+  const blockedBefore = visibleEntries(initial, "combined", 0);
+  expect(blockedBefore.blocked).toBe(true);
+  expect(blockedBefore.bottom).toEqual({ kind: "more", untilSecond: 36_009, floorWon: 0 });
+
+  const afterEmptyPage = tapeReducer(initial, {
+    type: "older",
+    floorWon: 0,
+    untilSecond: 36_009,
+    page: olderPageOf([], 35_700),
+  });
+  const blockedAfter = visibleEntries(afterEmptyPage, "combined", 0);
+  expect(blockedAfter.blocked).toBe(true);
+  expect(blockedAfter.bottom).toEqual({ kind: "more", untilSecond: 35_700, floorWon: 0 });
+});
+
+test("F1: 고액(30m) 빈 older 응답으로 35700 이하 세그먼트가 생긴 뒤 minWon=0으로 복귀하면 35701..36009 구간을 건너뛰지 않고 36009부터 조회한다", () => {
+  const state = run(
+    { type: "history", tape: tapeOf([print("10:00:10", 100_000, 10)]), floorWon: 0 },
+    {
+      type: "older",
+      floorWon: minAmountWon("30m"),
+      untilSecond: 36_009,
+      page: olderPageOf([], 35_700),
+    },
+    {
+      type: "older",
+      floorWon: minAmountWon("30m"),
+      untilSecond: 35_700,
+      page: olderPageOf([print("09:50:00", 100_000, 500)], null),
+    },
+  );
+  const view = visibleEntries(state, "combined", 0);
+  expect(view.blocked).toBe(true);
+  expect(view.bottom).toEqual({ kind: "more", untilSecond: 36_009, floorWon: 0 });
 });

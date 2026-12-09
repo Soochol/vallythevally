@@ -7,9 +7,10 @@ use collector::collect::config::Variables;
 use collector::keys::{KeyIdentity, KeyList, KeyRole, KeysError};
 use collector::kst::KstTime;
 use collector::plan::{
-    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, write_plan,
+    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, replace_plan, write_plan,
 };
-use collector::protocol::KeyName;
+use collector::protocol::{KeyName, RealType, Scope};
+use collector::supervise::{STOCK_TYPES, effective_plan, registrations_of};
 use collector::universe::{Diff, Entry, MarketName, StockKind, UniverseFile};
 use serde_json::json;
 use server::kiwoom::token_file::credential_id;
@@ -239,6 +240,64 @@ fn the_check_rejects_work_on_the_spare_and_a_market_type_on_two_keys() {
 }
 
 #[test]
+fn volatility_interruption_is_a_market_type_held_by_exactly_one_key() {
+    let vi = RealType::VolatilityInterruption;
+    assert!(MARKET_TYPES.contains(&vi));
+    let built = plan(&identities(4), &universe_of(30), &BTreeMap::new());
+    let holders: Vec<&KeyShare> = built.keys.iter().filter(|key| key.market_types.contains(&vi)).collect();
+    assert_eq!(holders.len(), 1);
+    assert_eq!(holders[0].role, KeyRole::Collecting);
+    assert_eq!(check_plan(&built), Ok(()));
+
+    let mut doubled = built.clone();
+    let other = doubled.keys.iter_mut().find(|key| key.market_types.is_empty() && key.role == KeyRole::Collecting).unwrap();
+    other.market_types.push(vi);
+    assert!(matches!(check_plan(&doubled), Err(Violation::MarketTypeCount { market_type: "1h", keys: 2 })));
+
+    let mut missing = built.clone();
+    for key in &mut missing.keys {
+        key.market_types.retain(|market_type| *market_type != vi);
+    }
+    assert!(matches!(check_plan(&missing), Err(Violation::MarketTypeCount { market_type: "1h", keys: 0 })));
+}
+
+#[test]
+fn volatility_interruption_stays_on_one_key_after_a_handoff_and_registers_as_a_market_item() {
+    let vi = RealType::VolatilityInterruption;
+    let built = plan(&identities(3), &universe_of(30), &BTreeMap::new());
+    let holder = built.keys.iter().find(|key| key.market_types.contains(&vi)).unwrap().name.clone();
+    let spare = built.keys.iter().find(|key| key.role == KeyRole::Spare).unwrap().name.clone();
+
+    let moved = effective_plan(&built, Some((&holder, &spare)));
+    assert_eq!(check_plan(&moved), Ok(()));
+    let holders: Vec<&KeyName> = moved.keys.iter().filter(|key| key.market_types.contains(&vi)).map(|key| &key.name).collect();
+    assert_eq!(holders, [&spare]);
+
+    let share = moved.keys.iter().find(|key| key.name == spare).unwrap();
+    let registrations = registrations_of(share, "handoff-collect-01").unwrap();
+    let market = registrations.iter().find(|registration| registration.id().ends_with("-market-1h")).unwrap();
+    assert_eq!(market.wire_items(), [""]);
+    assert_eq!(market.types(), [vi]);
+    assert_eq!(market.scope(), Scope::Market);
+    let stocks = registrations.iter().find(|registration| registration.id().ends_with("-stocks"));
+    assert!(stocks.is_none_or(|registration| !registration.types().contains(&vi)));
+    assert!(STOCK_TYPES.iter().all(|stock_type| stock_type.scope() == Scope::Stock));
+}
+
+#[test]
+fn a_plan_file_written_before_volatility_interruption_became_a_market_type_still_reads() {
+    let data = tempfile::tempdir().unwrap();
+    let mut old = plan(&identities(2), &universe_of(10), &BTreeMap::new());
+    for key in &mut old.keys {
+        key.market_types.retain(|market_type| *market_type != RealType::VolatilityInterruption);
+    }
+    let path = plan_path(data.path(), old.date);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+    assert_eq!(read_plan(data.path(), old.date).unwrap(), old);
+}
+
+#[test]
 fn an_existing_plan_file_is_never_overwritten() {
     let data = tempfile::tempdir().unwrap();
     let first = plan(&identities(2), &universe_of(10), &BTreeMap::new());
@@ -250,6 +309,11 @@ fn an_existing_plan_file_is_never_overwritten() {
     assert_eq!(fs::read(plan_path(data.path(), DATE)).unwrap(), bytes);
     let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(names, [format!("{DATE}.json")], "임시 파일이 남지 않는다");
+
+    replace_plan(data.path(), &second).unwrap();
+    assert_eq!(read_plan(data.path(), DATE).unwrap(), second);
+    let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(names, [format!("{DATE}.json")], "원자 교체 뒤에도 임시 파일이 남지 않는다");
 }
 
 struct KeyFiles {

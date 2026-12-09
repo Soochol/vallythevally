@@ -870,6 +870,7 @@ fn materialize_rows(rows: &[CachedSnapshotRow], directory: Option<&Directory>) -
 }
 
 fn list_parquet_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    crate::collected_store::remote::fetch_folder(dir)?;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -920,28 +921,10 @@ fn normalize_al_stock_code(raw: &str) -> Option<String> {
 }
 
 fn read_store_day_stamps(hoga_dir: &Path) -> Result<Vec<(String, Option<FileStamp>)>, String> {
-    let store_dir = hoga_dir.join("store");
-    let entries = match std::fs::read_dir(&store_dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}를 읽을 수 없습니다: {e}", store_dir.display())),
-    };
-    let mut dates = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("{} 항목을 읽을 수 없습니다: {e}", store_dir.display()))?;
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        if KstDate::parse_yyyymmdd(&name).is_none() {
-            continue;
-        }
-        if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
-            dates.push(name);
-        }
-    }
-    dates.sort_unstable_by(|a, b| b.cmp(a));
-    dates.truncate(MAX_STORE_DAY_FOLDERS);
-    dates.reverse();
-    let mut stamps = Vec::with_capacity(dates.len());
-    for date in dates {
+    let days = crate::collected_store::warm::day_names(hoga_dir).map_err(|e| format!("{}의 저장소를 읽을 수 없습니다: {e}", hoga_dir.display()))?;
+    let older = days.len().saturating_sub(MAX_STORE_DAY_FOLDERS);
+    let mut stamps = Vec::new();
+    for date in days.into_iter().skip(older) {
         let stamp = read_stamp(hoga_dir, &date)?;
         stamps.push((date, stamp));
     }
@@ -1086,17 +1069,26 @@ fn scan_closed_day_snapshot(
     let DayIndexState::Ready(index) = state else {
         return Ok(None);
     };
-    let day_dir = hoga_dir.join("store").join(date_str);
+    let day_dir = crate::collected_store::warm::day_dir(hoga_dir, date_str);
     let expected_files = list_parquet_files(&day_dir.join("0H"))?;
     if expected_files.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let conn = store.connect()?;
+    store.read(|conn| query_closed_day_snapshot(conn, &index.stocks, &day_dir, date, &expected_files))
+}
+
+fn query_closed_day_snapshot(
+    conn: &duckdb::Connection,
+    stocks: &HashMap<String, crate::collected_store::StockCoverage>,
+    day_dir: &Path,
+    date: KstDate,
+    expected_files: &[PathBuf],
+) -> Result<Option<Vec<CachedSnapshotRow>>, String> {
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
 
-    let expected_list = sql_parquet_list(&expected_files)?;
-    let expected_cols = parquet_columns(&conn, &expected_list)?;
+    let expected_list = sql_parquet_list(expected_files)?;
+    let expected_cols = parquet_columns(conn, &expected_list)?;
     if !expected_cols.contains("symbol") || !expected_cols.contains("recv_ms") || !expected_cols.contains("f20") || !expected_cols.contains("f10") {
         return Ok(Some(Vec::new()));
     }
@@ -1120,7 +1112,7 @@ fn scan_closed_day_snapshot(
         while let Some(row) = rows.next().map_err(|e| format!("장전 0H 스냅샷 행 읽기 실패: {e}"))? {
             let raw_symbol: String = row.get(0).map_err(|e| format!("symbol 읽기 실패: {e}"))?;
             let Some(code) = normalize_al_stock_code(&raw_symbol) else { continue };
-            if !index.stocks.contains_key(&code) {
+            if !stocks.contains_key(&code) {
                 continue;
             }
             let recv_ms: i64 = row.get(1).map_err(|e| format!("recv_ms 읽기 실패: {e}"))?;
@@ -1155,7 +1147,7 @@ fn scan_closed_day_snapshot(
     let ext_files = list_parquet_files(&day_dir.join("0g"))?;
     if !ext_files.is_empty() {
         let ext_list = sql_parquet_list(&ext_files)?;
-        let ext_cols = parquet_columns(&conn, &ext_list)?;
+        let ext_cols = parquet_columns(conn, &ext_list)?;
         if ext_cols.contains("symbol") && ext_cols.contains("recv_ms") && ext_cols.contains("f592") {
             let ext_sql = format!(
                 "SELECT DISTINCT symbol, CAST(f592 AS VARCHAR) FROM read_parquet({ext_list}, union_by_name = true) WHERE recv_ms >= $1 AND recv_ms < $2 AND f592 IS NOT NULL"
@@ -1178,7 +1170,7 @@ fn scan_closed_day_snapshot(
     let tick_files = list_parquet_files(&day_dir.join("0B"))?;
     if !tick_files.is_empty() {
         let tick_list = sql_parquet_list(&tick_files)?;
-        let tick_cols = parquet_columns(&conn, &tick_list)?;
+        let tick_cols = parquet_columns(conn, &tick_list)?;
         if tick_cols.contains("symbol")
             && tick_cols.contains("recv_ms")
             && tick_cols.contains("f20")

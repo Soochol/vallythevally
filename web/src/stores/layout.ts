@@ -16,7 +16,8 @@ import {
   applyPeriodSettings,
   type ChartSettings,
   type ChartStyle,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  defaultChartSettings,
+  defaultPeriodSettings,
   type ExtremeBasis,
   extractPeriodSettings,
   type IndicatorAxis,
@@ -27,7 +28,6 @@ import {
   type PeriodChartSettings,
   type PeriodProfile,
   periodProfileOf,
-  type PeriodSettingsMap,
   type PriceScale,
 } from "../chart/settings";
 import { bringToFront, fitCanvas } from "../layout/canvas/arrange";
@@ -41,7 +41,6 @@ import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, typ
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
-import { normalizeIndexIntradayView, normalizeIndexSeries, sameIndexIntradayView, sameIndexSeries } from "../features/index-intraday/series";
 import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../features/tape-matrix/tapeMatrixConfig";
 import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
@@ -49,100 +48,64 @@ import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { onWindowTouch } from "./activeWindow";
 import {
-  alignLinks,
-  chartNumber,
   chartWindow,
   chartWindows,
   chartWithSymbol,
-  DEFAULT_LINK_COLOR,
   groupSymbolForLink,
-  hasChartInLink,
-  hasUnlockedChartInLink,
   isChartWindow,
   isFollowsWindow,
   isPinnableWindow,
   isWindowLocked,
-  linkedWindowCount,
   linkedWindowSymbol,
-  linkLabel,
   LOCKED_WINDOW_NOTICE,
   pruneGroupSymbols,
   resolveChartTarget,
   resolveLastUsedLink,
   resolveNewWindowLink,
+  resolveSearchSymbolTarget,
   seedGroupSymbols,
   seedSymbolForWindow,
-  watchedSymbol,
-  type ChartSendTarget,
 } from "./layoutLinks";
 import {
   ARRANGEMENT_STEPS,
   blankWindow,
-  cloneOtherSlots,
-  DEFAULT_INVESTOR_VIEW,
   DEFAULT_LAYOUT,
-  DEFAULT_LAYOUT_ID,
-  DEFAULT_ORDER_VENUE,
-  DEFAULT_WATCH_VIEW,
-  isDefaultInvestorView,
-  isDefaultWatchView,
-  isInvestorView,
-  isWatchView,
-  normalizeInvestorView,
-  normalizeWatchView,
+  freeChartId,
+  freeWindowId,
   switchCellPeriod,
   windowName,
+  withOptional,
   withSettingsByPeriod,
   type Arrangement,
   type ArrangementStep,
-  type BrokersWindowState,
   type ChartWindowState,
   type DockRoom,
   type EditableLayout,
-  type IndexIntradayWindowState,
-  type InvestorPeriod,
-  type InvestorPreset,
-  type InvestorsWindowState,
-  type InvestorViewUnit,
   type NewWindowOptions,
-  type OrderWindowState,
   type OtherWindowKind,
-  type OtherWindowState,
   type PeriodApplyAllResult,
   type PeriodApplyAllSnapshot,
-  type PinnableKind,
-  type PinnableWindowState,
-  type RankingWindowState,
-  type ScreenerWindowState,
-  type SimilarWindowState,
   type SymbolChange,
   type SymbolTarget,
-  type TapeMatrixWindowState,
-  type WatchArrange,
-  type WatchColumnCount,
-  type WatchlistWindowState,
   type WindowState,
 } from "./layoutModel";
+import {
+  applyPeriodSettingsToWindow,
+  patchIndexIntradayWindow,
+  patchInvestorsWindow,
+  patchSimilarWindow,
+  patchWatchViewWindow,
+  restorePeriodSettingsOnWindow,
+  returnToArrangementStep,
+} from "./layoutMutations";
 import { usePersistStore } from "./persist";
 import { ladderDensity, useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
 
-export {
-  alignLinks, ARRANGEMENT_STEPS, blankWindow, chartNumber, chartWindow, chartWindows,
-  DEFAULT_INVESTOR_VIEW, DEFAULT_LAYOUT, DEFAULT_LAYOUT_ID, DEFAULT_LINK_COLOR, DEFAULT_ORDER_VENUE, DEFAULT_WATCH_VIEW,
-  groupSymbolForLink, hasChartInLink, hasUnlockedChartInLink, isChartWindow, isDefaultInvestorView, isDefaultWatchView,
-  isFollowsWindow, isInvestorView, isPinnableWindow, isWatchView, isWindowLocked, linkedWindowCount, linkedWindowSymbol,
-  linkLabel, LOCKED_WINDOW_NOTICE, normalizeInvestorView, normalizeWatchView, resolveChartTarget, resolveLastUsedLink,
-  seedSymbolForWindow, watchedSymbol, windowName,
-};
-export type {
-  Arrangement, ArrangementStep, BrokerBoardScope, BrokerCards, BrokersWindowState, BrokerView, ChartSendTarget,
-  ChartWindowState, DockRoom, EditableLayout, GroupSymbols, IndexIntradayWindowState, InvestorPeriod, InvestorPreset,
-  InvestorsWindowState, InvestorView, InvestorViewUnit, NewWindowOptions, OrderWindowState, OtherWindowKind,
-  OtherWindowState, PeriodApplyAllResult, PeriodApplyAllSnapshot, PinnableKind, PinnableWindowState, RankingWindowState,
-  ReclaimedWindow, ScreenerWindowState, SimilarWindowState, SymbolChange, SymbolTarget, TapeMatrixWindowState,
-  WatchArrange, WatchColumnCount, WatchlistWindowState, WatchView, WindowState,
-};
+export * from "./layoutLinks";
+export * from "./layoutModel";
+export type { GroupSymbols } from "../persist/groupSymbols";
+export type { ReclaimedWindow } from "./windowReclaim";
 
 export const useWindowName = (window: WindowIdentity): string => useLayoutStore((s) => windowName(s.layout.windows, window));
 
@@ -153,27 +116,6 @@ export function windowRefs(windows: readonly WindowState[], density: Density = l
 }
 
 export const fittedDock = (layout: EditableLayout): DockPlacement => fitDock(layout.placement.dock, windowRefs(layout.windows));
-
-function freeWindowId(windows: readonly WindowState[], kind: OtherWindowKind): WindowId {
-  const used = new Set<string>(windows.map((w) => w.id));
-  let n = 1;
-  while (used.has(n === 1 ? kind : `${kind}-${n}`)) n += 1;
-  return windowId(n === 1 ? kind : `${kind}-${n}`);
-}
-
-function freeChartId(windows: readonly WindowState[]): WindowId {
-  const used = new Set<string>(windows.map((w) => w.id));
-  for (;;) {
-    const id = `chart-${Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-    if (!used.has(id)) return windowId(id);
-  }
-}
-
-function withOptional<W, K extends string>(w: W, key: K, value: string | null): W {
-  if ((w as Record<string, unknown>)[key] === (value ?? undefined)) return w;
-  const { [key]: _old, ...rest } = w as Record<string, unknown>;
-  return (value === null ? rest : { ...rest, [key]: value }) as W;
-}
 
 let lastStepId = 0;
 
@@ -214,6 +156,7 @@ interface LayoutState {
   sendSymbol(sender: WindowId | null, cellId: WindowId, target: SymbolTarget): SymbolChange;
   sendSymbolToLink(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget): SymbolChange;
   sendSymbolToChart(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget): SymbolChange;
+  openSymbolFromSearch(activeWinId: WindowId | null, activeCell: WindowId, target: SymbolTarget, options?: { unlock?: boolean }): SymbolChange;
   dropSymbolOnWindow(windowId: WindowId, target: SymbolTarget): SymbolChange;
   commitInlineSymbol(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
@@ -262,35 +205,6 @@ interface LayoutState {
   setPanelStretches(cellId: WindowId, stretches: readonly Panel["stretch"][]): void;
   addCompare(cellId: WindowId, code: SymbolCode): void;
   removeCompare(cellId: WindowId, code: SymbolCode): void;
-}
-
-function returnTo(s: Pick<LayoutState, "layout" | "revision" | "groupSymbols" | "lastUsedLink">, step: ArrangementStep) {
-  const current = new Map(s.layout.windows.map((w) => [w.id, w]));
-  const leaders = new Map<LinkColor, ChartWindowState>();
-  for (const chart of chartWindows(s.layout)) if (chart.link !== null && !leaders.has(chart.link)) leaders.set(chart.link, chart);
-  const restore = (w: WindowState): WindowState => {
-    const leader = isChartWindow(w) && w.link !== null ? leaders.get(w.link) : undefined;
-    return leader && isChartWindow(w) ? chartWithSymbol(w, leader.symbol) : w;
-  };
-  const survivingChartLinks = new Set<LinkColor>();
-  const restoredLinks = new Set<LinkColor>();
-  const windows = step.before.windows.map((w) => {
-    const existing = current.get(w.id);
-    if (existing) {
-      if (isChartWindow(existing) && existing.link !== null) survivingChartLinks.add(existing.link);
-      return existing;
-    }
-    const restored = restore(w);
-    if (restored.link !== null && isFollowsWindow(restored)) restoredLinks.add(restored.link);
-    return restored;
-  });
-  const groupSymbols: GroupSymbols = { ...s.groupSymbols };
-  for (const link of restoredLinks) {
-    if (groupSymbols[link] === undefined && !survivingChartLinks.has(link) && step.groupSymbols[link] !== undefined) {
-      groupSymbols[link] = step.groupSymbols[link];
-    }
-  }
-  return { dockOrigins: step.dockOrigins, groupSymbols: pruneGroupSymbols(windows, groupSymbols), lastUsedLink: resolveLastUsedLink(windows, s.lastUsedLink), layout: { ...s.layout, windows, placement: step.before.placement }, revision: s.revision + 1 };
 }
 
 const withReclaimed = (step: ArrangementStep, reclaimed: ReclaimedWindow | undefined): ArrangementStep => (reclaimed ? { ...step, reclaimed } : step);
@@ -432,7 +346,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const current = step.reclaimed && swapReclaimedWindow(step.reclaimed);
       set((s) => {
         const redo = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
-        return { ...returnTo(s, step), steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
+        return { ...returnToArrangementStep(s, step), steps: s.steps.slice(0, -1), redos: [...s.redos, redo].slice(-ARRANGEMENT_STEPS) };
       });
     },
     redoArrangement: () => {
@@ -441,7 +355,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const current = redo.reclaimed && swapReclaimedWindow(redo.reclaimed);
       set((s) => {
         const step = withReclaimed({ id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } }, current);
-        return { ...returnTo(s, redo), steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
+        return { ...returnToArrangementStep(s, redo), steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: s.redos.slice(0, -1) };
       });
     },
     setDock: (dock) => arrangeDock(get().layout.windows, dock),
@@ -518,23 +432,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (dock && targetGroup && !findGroup(dock.root, targetGroup)) return null;
       const source = chartWindow(layout, from);
       const templates = useUiStore.getState().prefs.chartPeriodTemplates;
-      const sourceProfile = periodProfileOf(source.period);
-      const templateForSource = templates[sourceProfile];
-      const nextChartSettings = templateForSource
-        ? applyPeriodSettings(source.chartSettings, templateForSource)
-        : source.chartSettings;
-      const nextSettingsByPeriod = cloneOtherSlots(source.settingsByPeriod, sourceProfile, templates);
-      const { settingsByPeriod: _sourceByPeriod, ...sourceBase } = source;
       const link = resolveNewWindowLink(layout, "chart", lastUsedLink, groupSymbols, options?.activeWindow ?? source.id, options?.link);
       const targetGroupSymbol = link === null ? null : groupSymbolForLink(layout, link, groupSymbols);
       const id = freeChartId(layout.windows);
-      const baseAdded: ChartWindowState = {
-        ...sourceBase,
-        id,
-        link,
-        chartSettings: nextChartSettings,
-        ...(nextSettingsByPeriod ? { settingsByPeriod: nextSettingsByPeriod } : {}),
-      };
+      const baseAdded: ChartWindowState = { id, link, kind: "chart", symbol: source.symbol, period: source.period, chartSettings: defaultChartSettings(source.period, templates) };
       const added = targetGroupSymbol !== null ? chartWithSymbol(baseAdded, targetGroupSymbol) : baseAdded;
       const windows = [...layout.windows, added];
       if (useCanvas) {
@@ -647,6 +548,26 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (resolved.kind === "chart") return get().setSymbol(resolved.chartId, target);
       return get().sendSymbolToLink(resolved.link, activeCell, target);
     },
+    openSymbolFromSearch: (activeWinId, activeCell, target, options) => {
+      const { layout, lastUsedLink, lockedWindows } = get();
+      const activeWin = activeWinId !== null ? layout.windows.find((w) => w.id === activeWinId) : undefined;
+      const resolved = resolveSearchSymbolTarget(layout, activeWin, lastUsedLink);
+      if (resolved.kind === "window") {
+        return get().setWindowSymbol(resolved.windowId, target, options);
+      }
+      if (resolved.kind === "chart") {
+        return get().sendSymbolToChart(resolved.link, activeCell, target);
+      }
+      if (
+        options?.unlock
+        && activeWin !== undefined
+        && activeWin.link === resolved.link
+        && isWindowLocked(activeWin, lockedWindows)
+      ) {
+        return get().setWindowSymbol(activeWin.id, target, { unlock: true });
+      }
+      return get().sendSymbolToLink(resolved.link, activeCell, target);
+    },
     dropSymbolOnWindow: (id, target) => {
       const { layout, lockedWindows } = get();
       const win = layout.windows.find((w) => w.id === id);
@@ -735,80 +656,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       });
     },
     setWindowList: (id, list) => patchWindows((w) => (w.id === id && w.kind === "watchlist" ? withOptional(w, "list", list) : w)),
-    setWindowWatchView: (id, view) =>
-      patchWindows((w) => {
-        if (w.id !== id || w.kind !== "watchlist") return w;
-        const nextView = normalizeWatchView(view);
-        const same =
-          w.view === nextView ||
-          (w.view !== undefined &&
-            nextView !== undefined &&
-            w.view.arrange === nextView.arrange &&
-            w.view.columns === nextView.columns);
-        if (same) return w;
-        const { view: _old, ...rest } = w;
-        return nextView === undefined ? rest : { ...rest, view: nextView };
-      }),
+    setWindowWatchView: (id, view) => patchWindows((w) => (w.id === id ? patchWatchViewWindow(w, view) : w)),
     setWindowScreen: (id, screen) => patchWindows((w) => (w.id === id && w.kind === "screener" ? withOptional(w, "screen", screen) : w)),
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),
-    setWindowSimilar: (id, patch) =>
-      patchWindows((w) => {
-        if (w.id !== id || w.kind !== "similar") return w;
-        const nextLastRef = patch.lastRef === null ? undefined : patch.lastRef !== undefined ? patch.lastRef : w.lastRef;
-        const nextFilters = patch.filters === null ? undefined : patch.filters !== undefined ? patch.filters : w.filters;
-        const sameRef =
-          w.lastRef === nextLastRef ||
-          (w.lastRef !== undefined &&
-            nextLastRef !== undefined &&
-            w.lastRef.code === nextLastRef.code &&
-            w.lastRef.start === nextLastRef.start &&
-            w.lastRef.end === nextLastRef.end);
-        const sameFilters =
-          w.filters === nextFilters ||
-          (w.filters !== undefined &&
-            nextFilters !== undefined &&
-            w.filters.align === nextFilters.align &&
-            w.filters.pos === nextFilters.pos &&
-            w.filters.dtw === nextFilters.dtw &&
-            w.filters.vol === nextFilters.vol &&
-            w.filters.slope === nextFilters.slope &&
-            w.filters.slope60 === nextFilters.slope60 &&
-            w.filters.barPosition === nextFilters.barPosition &&
-            w.filters.dir === nextFilters.dir &&
-            w.filters.period === nextFilters.period &&
-            w.filters.scope === nextFilters.scope);
-        if (sameRef && sameFilters) return w;
-        const next: SimilarWindowState = { id: w.id, link: w.link, kind: "similar" };
-        if (nextLastRef !== undefined) next.lastRef = nextLastRef;
-        if (nextFilters !== undefined) next.filters = nextFilters;
-        return next;
-      }),
-    setWindowIndexIntraday: (id, patch) =>
-      patchWindows((w) => {
-        if (w.id !== id || w.kind !== "index_intraday") return w;
-        const nextSeries = patch.series === null ? undefined : patch.series !== undefined ? normalizeIndexSeries(patch.series) : w.series;
-        const nextView = patch.view === null ? undefined : patch.view !== undefined ? normalizeIndexIntradayView(patch.view) : w.view;
-        if (sameIndexSeries(w.series, nextSeries) && sameIndexIntradayView(w.view, nextView)) return w;
-        const next: IndexIntradayWindowState = { id: w.id, link: w.link, kind: "index_intraday" };
-        if (nextSeries !== undefined) next.series = nextSeries;
-        if (nextView !== undefined) next.view = nextView;
-        return next;
-      }),
-    setInvestorsView: (id, view) =>
-      patchWindows((w) => {
-        if (w.id !== id || w.kind !== "investors") return w;
-        const nextView = normalizeInvestorView(view);
-        const same =
-          w.view === nextView ||
-          (w.view !== undefined &&
-            nextView !== undefined &&
-            w.view.unit === nextView.unit &&
-            w.view.preset === nextView.preset &&
-            w.view.period === nextView.period);
-        if (same) return w;
-        const { view: _old, ...rest } = w;
-        return nextView === undefined ? rest : { ...rest, view: nextView };
-      }),
+    setWindowSimilar: (id, patch) => patchWindows((w) => (w.id === id ? patchSimilarWindow(w, patch) : w)),
+    setWindowIndexIntraday: (id, patch) => patchWindows((w) => (w.id === id ? patchIndexIntradayWindow(w, patch) : w)),
+    setInvestorsView: (id, view) => patchWindows((w) => (w.id === id ? patchInvestorsWindow(w, view) : w)),
     setWindowTapeMatrix: (id, patch) =>
       patchWindows((w) => {
         if (w.id !== id || w.kind !== "tape_matrix") return w;
@@ -861,7 +714,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           return next === current ? c : { ...c, chartSettings: applyPeriodSettings(c.chartSettings, next) };
         }
         const templates = useUiStore.getState().prefs.chartPeriodTemplates;
-        const current = c.settingsByPeriod?.[profile] ?? templates[profile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+        const current = c.settingsByPeriod?.[profile] ?? defaultPeriodSettings(profile, templates);
         const next = update(current);
         if (next === current) return c;
         return withSettingsByPeriod(c, { ...c.settingsByPeriod, [profile]: next });
@@ -873,7 +726,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!source) return null;
       const profile = periodProfileOf(source.period);
       const applied = extractPeriodSettings(source.chartSettings);
-      const currentTemplate = useUiStore.getState().prefs.chartPeriodTemplates[profile];
+      const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+      const currentTemplate = templates[profile];
       const previousTemplate = currentTemplate ? structuredClone(currentTemplate) : undefined;
       const cells = new Map<WindowId, PeriodChartSettings | undefined>();
       for (const chart of charts) {
@@ -882,23 +736,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           : chart.settingsByPeriod?.[profile];
         cells.set(chart.id, previous ? structuredClone(previous) : undefined);
       }
-      const baseTemplate = currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
-      const nextTemplate = mergePeriodSettings(baseTemplate, applied, scope);
+      const nextTemplate = mergePeriodSettings(defaultPeriodSettings(profile, templates), applied, scope);
       useUiStore.getState().setChartPeriodTemplate(profile, nextTemplate);
-      patchWindows((w) => {
-        if (!isChartWindow(w)) return w;
-        if (periodProfileOf(w.period) === profile) {
-          const merged = mergePeriodSettings(extractPeriodSettings(w.chartSettings), applied, scope);
-          const nextSettings = applyPeriodSettings(w.chartSettings, merged);
-          const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
-          delete nextMap[profile];
-          return withSettingsByPeriod({ ...w, chartSettings: nextSettings }, nextMap);
-        }
-        const base = w.settingsByPeriod?.[profile] ?? currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
-        const merged = mergePeriodSettings(base, applied, scope);
-        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod, [profile]: merged };
-        return withSettingsByPeriod(w, nextMap);
-      });
+      patchWindows((w) => applyPeriodSettingsToWindow(w, profile, applied, templates, scope));
       return {
         profile,
         scope,
@@ -916,20 +756,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const state = get();
       if (state.layout.id !== snapshot.layoutId || state.session !== snapshot.session) return;
       useUiStore.getState().setChartPeriodTemplate(snapshot.profile, snapshot.previousTemplate);
-      patchWindows((w) => {
-        if (!isChartWindow(w) || !snapshot.cells.has(w.id)) return w;
-        const previousForProfile = snapshot.cells.get(w.id);
-        if (periodProfileOf(w.period) === snapshot.profile) {
-          const target = previousForProfile ?? snapshot.previousTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
-          const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
-          delete nextMap[snapshot.profile];
-          return withSettingsByPeriod({ ...w, chartSettings: applyPeriodSettings(w.chartSettings, target) }, nextMap);
-        }
-        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
-        if (previousForProfile !== undefined) nextMap[snapshot.profile] = structuredClone(previousForProfile);
-        else delete nextMap[snapshot.profile];
-        return withSettingsByPeriod(w, nextMap);
-      });
+      patchWindows((w) => restorePeriodSettingsOnWindow(w, snapshot));
     },
     addIndicator: (cellId, spec, style, placement) => {
       let added: string | null = null;

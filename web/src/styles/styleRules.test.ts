@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+
+import DESIGN_SYSTEM from "../../../docs/design-system.md?raw";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -86,6 +88,12 @@ describe("정의되지 않은 토큰 규칙", () => {
       "/src/features/b/b.css --far",
       "/src/features/b/c.css --far",
     ]);
+  });
+
+  it("삭제한 별칭은 tokens.css에 없어 다시 쓰면 실패한다", () => {
+    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur"];
+    const text = `.a { ${removed.map((name) => `width: var(${name});`).join(" ")} }`;
+    expect(findUndefinedTokens([{ path: "/src/features/a/a.css", text }], TOKENS_PATH, rawSources[TOKENS_PATH]!).map((violation) => violation.detail)).toEqual(removed);
   });
 
   it("지금 저장소에서 정의되지 않은 토큰 사용이 0건이다", () => {
@@ -235,40 +243,165 @@ describe("밀도 표 정합", () => {
   it("조작 밀도 4묶음 토큰이 허용 글자 크기·24px 하한·0.8 비율·상한 일치 규칙을 어기면 잡는다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     expect(findControlDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
-    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px;", "[data-density=\"micro\"] { --ctrl-xs: 20px;");
-    expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
-    const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
+    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px;", "[data-density=\"micro\"] { --ctl-s: 20px; --ctrl-row: 24px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
+    const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 10px");
-    const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
+    const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
     expect(findControlDensityViolations(TOKENS_PATH, brokenRatio, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenFixedHeight = `${tokensText}\n[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctl-m: 34px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenFixedHeight, DENSITY_SCALE).map((violation) => violation.detail)).toContain("compact→normal --ctl-m: 고정 높이 28px !== 34px");
     const brokenCap = `${tokensText}\n[data-density="max"] { --ctrl-row: 44px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
-    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-xs: 24px;", ":root, [data-density] { --ctrl-xs: 22px;");
-    expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
+    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-row: 32px;", ":root, [data-density] { --ctl-s: 22px; --ctrl-row: 32px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctl-s: 22px < 24px");
     const brokenMediaDensityFont = `${tokensText}\n@media (width < 60rem) { [data-density=micro] { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaDensityFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenMediaSiblingRoot = `${tokensText}\n@media (width < 60rem) { :root { --fs-xs: 9px; } [data-density="micro"] { --ctrl-fs-sub: var(--fs-xs); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSiblingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) --ctrl-fs-sub: 허용 밖 9px");
     const brokenSecondRoot = `${tokensText}\n:root { --fs-xs: 9px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenSecondRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 9px");
-    const brokenRootCompound = `${tokensText}\n:root[data-density="micro"] { --ctrl-xs: 20px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenRootCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenRootCompound = `${tokensText}\n:root[data-density="micro"] { --ctl-s: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenRootCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
     const brokenHtmlCompound = `${tokensText}\nhtml[data-density="micro"] { --ctrl-fs-b: var(--fs-h); }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenHtmlCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenStyleCompound = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenStyleCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenMediaCustomPanel = `${tokensText}\n@media (width < 60rem) { .panel { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCustomPanel, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+
+    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 12px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n    --win-chip-h: 16px;\n  }\n}`;
+    expect(parseControlDensityTable(mediaWithMultilineRoot, DENSITY_SCALE).get("micro")?.["--ctrl-fs-sub"]).toBe(11);
+    expect(findDensityScaleViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
+    expect(findWindowDensityViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
+
+    const brokenMediaWindowChipViaFont = `${tokensText}\n@media (width < 40rem) { :root { --fs-xs: 12px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowChipViaFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 40rem) micro --win-chip-h: 12px > 14px * 0.8");
+
+    const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctl-s: 20px; }`;
+    const notNormalDetails = findControlDensityViolations(TOKENS_PATH, brokenNotNormal, DENSITY_SCALE).map((violation) => violation.detail);
+    expect(notNormalDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(notNormalDetails).not.toContain("normal --ctl-s: 20px < 24px");
+
+    const brokenSpecificityEarlierHtml = `${tokensText}\nhtml[data-density="micro"] { --ctl-s: 20px; }\n:root { --ctl-s: 24px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSpecificityEarlierHtml, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
+
+    const brokenTrailingRoot = `${tokensText}\n:root { --ctl-s: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTrailingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
+
+    const brokenMediaSpecificity = `${tokensText}\n@media (width < 60rem) { html[data-density="micro"] { --ctl-s: 20px; } :root { --ctl-s: 24px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSpecificity, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctl-s: 20px < 24px");
+
+    const brokenMediaCap = `${tokensText}\n@media (width < 60rem) { [data-density="max"] { --ctrl-row: 40px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) max --ctrl-row: 40px !== normal 38px");
+
+    const brokenMediaMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --ctl-m: 26px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctl-m: 고정 높이 28px !== 26px");
+
+    const brokenSizeRef = `${tokensText.replace("--ctl-s: 24px;", "--ctl-s: var(--size-24);")}\n.panel { --size-24: 18px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 18px < 24px");
+  });
+
+  it("단일 CSS 파서가 html[data-density=…]·후행 :root·@media·:is()/:where()·:not()·scoped 캐스케이드를 일관되게 처리한다", () => {
+    const tokensText = rawSources[TOKENS_PATH]!;
+
+    const htmlUnquotedCtrl = `${tokensText}\nhtml[data-density=micro] { --ctl-s: 20px; }`;
+    expect(parseControlDensityTable(htmlUnquotedCtrl, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
+
+    const trailingRootCtrl = `${tokensText}\n:root { --ctl-s: 20px; }`;
+    expect(parseControlDensityTable(trailingRootCtrl, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
+
+    const earlierHtmlBeatsTrailingRoot = `${tokensText}\nhtml[data-density=micro] { --ctl-s: 20px; }\n:root { --ctl-s: 24px; }`;
+    expect(parseControlDensityTable(earlierHtmlBeatsTrailingRoot, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
+
+    const htmlUnquotedWindow = `${tokensText}\nhtml[data-density=micro] { --win-colhead-h: 18px; }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, htmlUnquotedWindow, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --win-colhead-h: CSS 18px !== density.ts 20px");
+
+    const trailingRootWindow = `${tokensText}\n:root { --win-colhead-h: 26px; }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, trailingRootWindow, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --win-colhead-h: CSS 26px !== density.ts 20px");
+
+    const brokenMediaWindowRatio = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --win-colhead-h: 12px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowRatio, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --win-colhead-h: 11px > 12px * 0.8");
+
+    const brokenMediaWindowMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --win-colhead-h: 20px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowMono, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) compact→normal --win-colhead-h: 22px > 20px");
+
+    const htmlUnquotedScale = `${tokensText}\nhtml[data-density=micro] { --row-h: 22px; }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, htmlUnquotedScale, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --row-h: 22 !== 20px");
+
+    const trailingRootScale = `${tokensText}\n:root { --row-h: 44px; }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, trailingRootScale, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --row-h: 44 !== 20px");
+
+    const brokenMediaScaleFont = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --fs-row: 10px; } }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleFont, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --fs-row: 허용 밖 10px");
+
+    const brokenMediaScaleRow = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --row-h: 12px; } }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleRow, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --row-h: 11px > 12px * 0.8");
+
+    const isMultiDensity = `${tokensText}\n:is([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`;
+    const isMultiDetails = findControlDensityViolations(TOKENS_PATH, isMultiDensity, DENSITY_SCALE).map((v) => v.detail);
+    expect(isMultiDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(isMultiDetails).toContain("ultra --ctl-s: 20px < 24px");
+    expect(isMultiDetails).not.toContain("compact --ctl-s: 20px < 24px");
+
+    const whereLowerSpecificity = `${tokensText}\n:where([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, whereLowerSpecificity, DENSITY_SCALE)).toEqual([]);
+
+    const whereActive = tokensText
+      .replace(`--ctl-s: 24px; `, "")
+      .concat(`\n:where([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`);
+    const whereActiveDetails = findControlDensityViolations(TOKENS_PATH, whereActive, DENSITY_SCALE).map((v) => v.detail);
+    expect(whereActiveDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(whereActiveDetails).toContain("ultra --ctl-s: 20px < 24px");
+
+    const upperNotNormal = `${tokensText}\n:NOT([data-density="normal"]) { --ctl-s: 20px; }`;
+    const upperNotDetails = findControlDensityViolations(TOKENS_PATH, upperNotNormal, DENSITY_SCALE).map((v) => v.detail);
+    expect(upperNotDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(upperNotDetails).not.toContain("normal --ctl-s: 20px < 24px");
+
+    const notAnyDensity = `${tokensText}\n:not([data-density]) { --ctl-s: 20px; }`;
+    const notAnyDetails = findControlDensityViolations(TOKENS_PATH, notAnyDensity, DENSITY_SCALE).map((v) => v.detail);
+    expect(notAnyDetails).toContain(":root --ctl-s: 20 !== compact 24px");
+    expect(notAnyDetails).not.toContain("micro --ctl-s: 20px < 24px");
+
+    const compoundNot = `${tokensText}\n:not([data-density="normal"][data-style="bento"]) { --ctl-s: 20px; }`;
+    const compoundNotDetails = findControlDensityViolations(TOKENS_PATH, compoundNot, DENSITY_SCALE).map((v) => v.detail);
+    expect(compoundNotDetails).toContain("normal --ctl-s: 20px < 24px");
+    expect(compoundNotDetails).toContain("micro --ctl-s: 20px < 24px");
+
+    const notNormalCap = `${tokensText}\n:not([data-density="normal"]) { --ctrl-row: 40px; }`;
+    const notNormalCapDetails = findControlDensityViolations(TOKENS_PATH, notNormalCap, DENSITY_SCALE).map((v) => v.detail);
+    expect(notNormalCapDetails).toContain("max --ctrl-row: 40px !== normal 38px");
+    expect(notNormalCapDetails).toContain("compact→normal --ctrl-row: 40px >= 38px");
+
+    const scopedCap = `${tokensText}\n[data-style="bento"][data-density="max"] { --ctrl-row: 44px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedCap, DENSITY_SCALE).map((v) => v.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
+
+    const scopedMono = `${tokensText}\n[data-style="bento"][data-density="normal"] { --ctl-m: 26px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctl-m: 고정 높이 28px !== 26px");
+
+    const scopedTrailingOverride = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctl-s: 20px; }\n[data-density="micro"][data-style="bento"] { --ctl-s: 24px; }\n.panel { --ctl-s: 20px; }\n.panel { --ctl-s: 24px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedTrailingOverride, DENSITY_SCALE)).toEqual([]);
+
+    const topScopedPlusMedia = `${tokensText}\n[data-density="normal"][data-style="bento"], [data-density="spacious"][data-style="bento"], [data-density="relaxed"][data-style="bento"], [data-density="max"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }\n@media (width < 60rem) { :root, [data-density] { --ctrl-row: 24px; } }`;
+    const topScopedPlusMediaDetails = findControlDensityViolations(TOKENS_PATH, topScopedPlusMedia, DENSITY_SCALE).map((v) => v.detail);
+    expect(topScopedPlusMediaDetails).toContain("@media (width < 60rem) normal --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    expect(topScopedPlusMediaDetails.some((detail) => !detail.startsWith("@media "))).toBe(false);
+
+    const topDescendantPlusMedia = `${tokensText}\n[data-density="normal"] .panel, [data-density="spacious"] .panel, [data-density="relaxed"] .panel, [data-density="max"] .panel { --ctrl-fs-b: var(--fs-h); }\n@media (width < 60rem) { :root, [data-density] { --ctrl-row: 24px; } }`;
+    const topDescendantPlusMediaDetails = findControlDensityViolations(TOKENS_PATH, topDescendantPlusMedia, DENSITY_SCALE).map((v) => v.detail);
+    expect(topDescendantPlusMediaDetails).toContain("@media (width < 60rem) normal --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    expect(topDescendantPlusMediaDetails.some((detail) => !detail.startsWith("@media "))).toBe(false);
   });
 
   it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     expect(findWindowDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
-    const brokenCompact = tokensText.replace("[data-density=\"compact\"] { --win-colhead-h: 24px;", "[data-density=\"compact\"] { --win-colhead-h: 26px;");
-    expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 24 !== compact 26px");
-    const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 22px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
+    const brokenCompact = tokensText.replace("[data-density=\"compact\"] { --win-colhead-h: 22px;", "[data-density=\"compact\"] { --win-colhead-h: 26px;");
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 22 !== compact 26px");
+    const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 21px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
     expect(findWindowDensityViolations(TOKENS_PATH, brokenMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro→ultra --win-colhead-h: 20px >= 20px");
-    expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s4\)[^}]*--win-pad-xs:\s*var\(--s3\)[^}]*--win-gap:\s*var\(--s2\)[^}]*--win-chip-h:\s*16px/);
+    expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s3\)[^}]*--win-pad-xs:\s*var\(--s2\)[^}]*--win-gap:\s*var\(--s1\)[^}]*--win-chip-h:\s*16px/);
   });
 
   it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {
@@ -400,5 +533,120 @@ describe("모션 값 직접 쓰기 규칙", () => {
 
   it("지금 저장소의 엄격 목록 파일은 규칙을 지킨다", () => {
     expect(findMotionLiteralViolations(sources)).toEqual([]);
+  });
+});
+
+describe("열 머리 공용 모양 규칙", () => {
+  const css = (text: string, path = "/src/features/x/a.css"): SourceFile[] => [{ path, text }];
+
+  it("th·thead·*colhead*·*-th 선택자가 글자·색·바탕·높이를 직접 정하면 잡는다", () => {
+    const text = ".x-table th { font-size: var(--fs-s); } thead { background: var(--bg); } .x-colhead { height: 24px; } .inv-th, .x-name { font-weight: 600; } @media (width < 48rem) { .x th:first-child { color: var(--text); } }";
+    expect(findColumnHeadViolations(css(text)).map((violation) => violation.detail)).toEqual([
+      ".x-table th: font-size",
+      "thead: background",
+      ".x-colhead: height",
+      ".inv-th: font-weight",
+      ".x th:first-child: color",
+    ]);
+  });
+
+  it("--colhead-* 토큰, 배치 속성, 머리 안쪽 요소, 본문 칸은 통과한다", () => {
+    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s2); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
+    expect(findColumnHeadViolations(css(text))).toEqual([]);
+  });
+
+  it("-head·-lhead 클래스, columnheader 역할, thead tr, min-height·line-height를 잡는다", () => {
+    const text = ".x-tbl-head { font-size: var(--fs-s); } .x-lhead { color: var(--text); } .x [role=\"columnheader\"] { font-weight: 600; } .x thead tr { background: var(--bg); } .x th { min-height: 24px; line-height: 1; }";
+    expect(findColumnHeadViolations(css(text)).map((violation) => violation.detail)).toEqual([
+      ".x-tbl-head: font-size",
+      ".x-lhead: color",
+      ".x [role=\"columnheader\"]: font-weight",
+      ".x thead tr: background",
+      ".x th: min-height",
+      ".x th: line-height",
+    ]);
+  });
+
+  it("ColHead·TableHead에 붙인 클래스는 이름과 상관없이 열 머리로 본다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead\n  data-surface="phone"\n  className="x-tr x-labels"\n  role="row"\n/>' },
+      { path: "/src/features/x/a.css", text: ".x-tr { height: 24px; } .x-labels { color: var(--text); } .x-tr:hover { background: var(--hover); } .x-row { color: var(--text); }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-tr: height", ".x-labels: color", ".x-tr:hover: background"]);
+  });
+
+  it("열 머리 th에 붙인 칸 클래스도 열 머리로 보고, td로 좁힌 규칙은 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<th scope="col" className="x-rank">#</th><th className="x-num">값</th><th scope="row" className="x-name">이름</th>' },
+      { path: "/src/features/x/a.css", text: ".x-rank { color: var(--text-2); } .x-num { font-weight: 600; } .x-name { color: var(--text); } .x-rank:where(td) { color: var(--text-2); } .x-table td.x-num { color: var(--text); }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-rank: color", ".x-num: font-weight"]);
+  });
+
+  it("행 클래스가 :not으로 열 머리를 빼면 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead className="x-tr x-th" />' },
+      { path: "/src/features/x/a.css", text: ".x-tr:where(:not(.x-th)) { height: 24px; font-size: var(--fs-s); } .x-tr:not(.x-th):hover { background: var(--hover); } .x-tr { display: grid; }" },
+    ];
+    expect(findColumnHeadViolations(files)).toEqual([]);
+  });
+
+  it("행 클래스가 열 머리가 아닌 것만 빼면 여전히 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead className="x-tr x-th" />' },
+      { path: "/src/features/x/a.css", text: ".x-tr:not(.x-estimated) { height: 24px; }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-tr:not(.x-estimated): height"]);
+  });
+
+  it("제목 줄과 문서에 적은 예외 클래스는 통과한다", () => {
+    const text = [...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES].map((name) => `.${name} { color: var(--text); }`).join(" ");
+    expect(findColumnHeadViolations(css(text))).toEqual([]);
+  });
+
+  it("예외 목록의 클래스는 실제 features 시트에 남아 있다", () => {
+    const sheets = sources.filter((file) => file.path.startsWith("/src/features/") && file.path.endsWith(".css")).map((file) => file.text).join("\n");
+    const stale = [...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES].filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(sheets));
+    expect(stale).toEqual([]);
+  });
+
+  it("열 머리 모양 예외는 디자인 문서에 적혀 있다", () => {
+    const documented = [...COLUMN_HEAD_EXCEPTION_CLASSES, "br-tbl-side-sell", "br-tbl-side-buy", "br-tbl-split"];
+    expect(documented.filter((name) => !DESIGN_SYSTEM.includes(`\`.${name}\``))).toEqual([]);
+  });
+
+  it("행과 함께 쓰는 프로그램 표 클래스는 열 머리 모양을 바꾸지 않는다", () => {
+    const rowRules = sources
+      .find((file) => file.path === "/src/styles/market-window.css")!
+      .text.split("\n")
+      .filter((line) => /^\s*\.pg-t[rh](?![\w-])/.test(line))
+      .join("\n");
+    const window = sources.find((file) => file.path === "/src/features/program/ProgramWindow.tsx")!;
+    expect(findColumnHeadViolations([window, { path: "/src/features/program/rows.css", text: rowRules }])).toEqual([]);
+    expect(rowRules).not.toContain("--colhead-");
+  });
+
+  it("투자자·순위 표는 --colhead-* 값을 다시 적어 행 규칙을 덮지 않는다", () => {
+    const sheet = (path: string) => sources.find((file) => file.path === path)!.text;
+    expect(sheet("/src/features/investors/investors.css")).not.toContain("var(--colhead-");
+    expect(sheet("/src/features/ranking/ranking.css")).not.toContain("var(--colhead-");
+  });
+
+  it("호가 사다리 머리는 ColHead가 모양을 정하고 배치 클래스는 다시 적지 않는다", () => {
+    const sheet = (path: string) => sources.find((file) => file.path === path)!.text;
+    const layout = sheet("/src/styles/market-window.css").split("\n").find((line) => line.startsWith(".mw-lhead, .od-colhead {"))!;
+    expect(layout).not.toMatch(/(?<![\w-])(?:color|background|font-size|font-weight|white-space):|--colhead-/);
+    expect(sheet("/src/styles/market-window.css")).not.toContain("--mw-colhead-h:var(--win-colhead-h)");
+    expect(sheet("/src/styles/tokens.css")).not.toMatch(/\.(?:mw-lhead|od-colhead)/);
+    const handmade = sources.flatMap((file) => [...file.text.matchAll(/<div\s[^<>]*className="((?:mw-lhead|od-colhead)(?![\w-])[^"]*)"/g)].map((match) => match[1]));
+    expect(handmade).toEqual(["od-colhead od-replay-banner"]);
+  });
+
+  it("features 밖 시트는 건너뛴다", () => {
+    expect(findColumnHeadViolations(css(".x th { color: var(--text); }", "/src/styles/a.css"))).toEqual([]);
+  });
+
+  it("지금 저장소의 features 시트는 규칙을 지킨다", () => {
+    expect(findColumnHeadViolations(sources)).toEqual([]);
   });
 });

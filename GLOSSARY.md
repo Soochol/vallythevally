@@ -89,24 +89,36 @@ _Avoid_: 지수 비교창, 지수 미니차트, 인트라데이 위젯
 한 종목의 날짜별 개인·외국인·기관계와 기관 상세 10종(금융투자·투신·연기금등·사모펀드·보험·은행·기타금융·국가·기타법인·내외국인) 순매수를 표로 보여 주는 창(`investors`). 연동 색(끔이면 활성 칸)의 종목을 따르며 고정 종목은 저장하지 않고, 창마다 단위(억·백만·주)·프리셋(자동·요약·주요·전체)·누적 기간(5·20·60일)을 저장한다.
 _Avoid_: 투자자 창, 수급 창, 투자자별 매매동향 창
 
+**계좌 모아보기 창**:
+키 사용자가 가진 모든 계좌(직결 계좌와 앱 전용 계좌 포함)의 총평가·손익·예수금·연결 상태·자료 나이를 줄로 모으고 같은 종목은 한 줄로 합쳐 보여 주는 창(`portfolio`). 주문하지 않으며 종목 줄을 누르면 가진 계좌 가운데 고른 계좌로 호가주문창을 연다. 처음 열 때 한 번 받고 그 뒤에는 계좌 사건이 온 계좌만 다시 받는다. 한 개만 두고 설정은 저장하지 않는다.
+_Avoid_: 포트폴리오 창, 자산 창, 계좌 통합 주문
+
 **장중 시장 표본**:
-증권사가 연결돼 있는 동안 서버(또는 수집기)가 매 분 시장마다 받아 그 관측일 동안만 두는 당일 누적 순매수 표본. 현물은 정규장(09:00–15:30)에 코스피·코스닥의 투자자(개인·외국인·기관)와 프로그램을 쌓고, 한투 보조 공급원이 연결돼 있으면 08:45–15:46에 코스피200 **지수선물 수급** 표본(`kind:"futures"`)을 같은 일별 파일에 함께 쌓는다([ADR 0034](docs/adr/0034-intraday-market-samples-are-stored-for-the-day.md)). 시장 종합 페이지의 오늘 누적선과 장중 세션 DNA가 이 값에서 나오고, 다음 관측일 07:45에 지운다. 페이지를 열었는지와 상관없이 쌓인다.
+증권사가 연결돼 있는 동안 서버(또는 수집기)가 매 분 시장마다 받아 그 관측일 동안만 두는 당일 누적 순매수 표본. 현물은 정규장(09:00–15:30)에 코스피·코스닥의 투자자(개인·외국인·기관)와 프로그램을 쌓고, 한투 보조 공급원이 연결돼 있으면 08:45–16:10(정규 선물 거래는 15:45에 끝나고 16:10은 선물 투자자 집계 마감이다)에 코스피200 **지수선물 수급** 표본(`kind:"futures"`)을 같은 일별 파일에 함께 쌓는다([ADR 0034](docs/adr/0034-intraday-market-samples-are-stored-for-the-day.md)). 시장 종합 페이지의 오늘 누적선과 장중 세션 DNA가 이 값에서 나오고, 다음 관측일 07:45에 지운다. 페이지를 열었는지와 상관없이 쌓인다.
 _Avoid_: 수급 이력, 수집 데이터
 
 **지수선물 수급**:
-한국투자증권(한투) 보조 공급원(`FHPTJ04030000`, `K2I`/`F001`)으로 받는 코스피200 지수선물의 개인·외국인·기관 당일 누적 순매수(억원·계약). 현물 시세 공급원 선택과 무관하게 한투 연결이 있으면 동작하며, 미연결 시 시장 종합 수급 카드와 장중 세션 DNA에서 오류 없이 조용히 접는다. 기간 합계는 **지수선물 일별 원장**의 확정 일만 포함하고, 장중 동조·괴리 판정은 최근 30분 외국인 선물 증감과 현물 프로그램 증감의 방향·크기를 비교한다.
+한국투자증권(한투) 보조 공급원(`FHPTJ04030000`, `K2I`/`F001`)으로 받는 코스피200 지수선물의 개인·외국인·기관 당일 누적 순매수(억원·계약). 현물 시세 공급원 선택과 무관하게 한투 연결이 있는 서버나 수집기가 받으며, 읽을 자료가 없으면 시장 종합 수급 카드와 장중 세션 DNA에서 오류 없이 접는다. 기간 합계는 **지수선물 일별 원장**의 확정 일만 포함하고, 장중 동조·괴리 판정은 최근 30분 외국인 선물 증감과 현물 프로그램 증감의 방향·크기를 비교한다.
 _Avoid_: 선물 투자자, 파생 수급
 
 **지수선물 일별 원장**:
-매일 15:46 첫 분에 그날 마지막 코스피200 지수선물 장중 표본을 확정치 한 줄(날짜·지수·주체별 백만원·계약)로 기록해 120거래일 보관하는 JSONL 원장(`market-futures-days/days.jsonl`, [ADR 0073](docs/adr/0073-index-futures-day-ledger.md)). 한투 공식 일별 TR에 선물 허용값이 없어 도입일 이후부터 멱등하게 쌓으며, 원장이 선택 기간보다 짧으면 확보 일수(`원장 a/b일`)를 함께 보인다.
+매일 선물 투자자 집계 마감(16:10)에 그날 마지막 코스피200 지수선물 장중 표본을 확정치 한 줄(날짜·지수·주체별 백만원·계약)로 기록해 120거래일 보관하는 JSONL 원장(`market-futures-days/days.jsonl`, [ADR 0073](docs/adr/0073-index-futures-day-ledger.md)). 한투 공식 일별 TR에 선물 허용값이 없어 도입일 이후부터 멱등하게 쌓으며, 원장이 선택 기간보다 짧으면 확보 일수(`지수선물 원장 a/b일`)를 함께 보인다.
 _Avoid_: 선물 히스토리 DB, 선물 일봉 캐시
 
 **시장 종합 칸**:
 시장 종합 페이지의 한 덩어리(지수·폭, 누가 사고 파나, 업종 지도, 거래대금 추이, 연속 매매)와 그것을 내주는 서버 경로 하나. 칸 안의 구역마다 따로 성공하거나 실패한다.
 _Avoid_: 카드, 위젯
 
+**업종**:
+한국 거래소 업종 분류 코드(`sector_taxonomy`)로 추린 실제 산업 분류(코스피 21개와 금융 하위 증권·보험 2개, 코스닥 21개). 시장 종합의 업종 지도·수급·로테이션 RRG가 이 목록만 다룬다. 종목별 판정에 쓰는 **섹터**와 다른 분류다.
+_Avoid_: 섹터(종목 판정용 묶음이다)
+
+**묶음 지수**:
+여러 **업종**을 합쳤거나 시가총액·소속부·배당 전략으로 묶은 지수(대형주·중형주·소형주·제조·코스피고배당50·KOSDAQ 100·우량·벤처 등). 업종 지도·수급·로테이션 RRG에서 종목이 중복 계산되지 않도록 코드 표로 제외한다.
+_Avoid_: 종합지수(001·101과 다르다), 복합 업종
+
 **호가주문창**:
-한 종목의 10호가 가격 사다리 좌우에 매도 주문 칸과 매수 주문 칸을 둔 창. 가격 칸 왼쪽에서 매도, 오른쪽에서 매수 지정가 주문을 낸다. 사다리·잔량·현재가·사다리 안 체결·거래량은 앱 전체 거래소를 따르고 주문이 나가는 곳은 **주문 경로**가 따로 정한다. 실제 주문이 나가고 주문 사용이 켜져 있어야 한다. 동시호가·VI 때는 **단일가 호가**로 그린다. 그 종목을 보유했으면 보유 요약의 평가손익·수익률은 잔고 값에 실시간 체결가와 잔고 현재가의 차이 × 보유수량을 더해 맞춘 값이다. 잔고를 보이는 화면이 열려 있는 동안 현금 보유종목은 관심종목·히트맵보다 앞자리로 실시간 구독되고, 계좌 띠 보유종목 줄마다 평가손익을 같은 식으로 맞춘다(호가주문창 종목은 보유 요약과 같은 값, 실시간 자리를 못 받았거나 연결·실시간이 끊겼다가 새 시세가 오기 전이거나 예상체결가일 때는 잔고 값). 잔고 현재가가 따라오면 잔고 값 그대로 보인다.
+한 종목의 10호가 가격 사다리 좌우에 매도 주문 칸과 매수 주문 칸을 둔 창. 가격 칸 왼쪽에서 매도, 오른쪽에서 매수 지정가 주문을 낸다. 사다리·잔량·현재가·사다리 안 체결·거래량은 앱 전체 거래소를 따르고 주문이 나가는 곳은 **주문 경로**가 따로 정한다. 실제 주문이 나간다. 동시호가·VI 때는 **단일가 호가**로 그린다. 그 종목을 보유했으면 보유 요약의 평가손익·수익률은 잔고 값에 실시간 체결가와 잔고 현재가의 차이 × 보유수량을 더해 맞춘 값이다. 잔고를 보이는 화면이 열려 있는 동안 현금 보유종목은 관심종목·히트맵보다 앞자리로 실시간 구독되고, 계좌 띠 보유종목 줄마다 평가손익을 같은 식으로 맞춘다(호가주문창 종목은 보유 요약과 같은 값, 실시간 자리를 못 받았거나 연결·실시간이 끊겼다가 새 시세가 오기 전이거나 예상체결가일 때는 잔고 값). 잔고 현재가가 따라오면 잔고 값 그대로 보인다.
 _Avoid_: 주문창, 호가창
 
 **주문 경로**:
@@ -118,19 +130,26 @@ _Avoid_: 베뉴
 _Avoid_: 증권사 설정, 브로커 정보
 
 **기능 집합(주문)**:
-계좌가 받을 수 있는 주문 기능의 닫힌 집합(`TradingCapabilities`). 가격 종류, 거래소, 정정 규칙, 부분 취소, 신용, 체결 통보 방식이다. 게이트웨이가 계좌마다 알리고, 화면은 증권사 이름이 아니라 이 집합으로 주문 유형·거래소·정정 칸을 그린다. 집합 밖 명령은 증권사에 보내기 전에 `unsupported`로 거절한다. 시세 쪽 `MarketFeature` 집합과 같은 생각이고 축이 다르다.
+계좌가 받을 수 있는 주문 기능의 닫힌 집합(`TradingCapabilities`). 가격 종류, 거래소, 정정 규칙, 부분 취소, 신용, 체결 통보 방식이다. 직결 엔진이 계좌마다 알리고, 화면은 증권사 이름이 아니라 이 집합으로 주문 유형·거래소·정정 칸을 그린다. 집합 밖 명령은 증권사에 보내기 전에 `unsupported`로 거절한다. 시세 쪽 `MarketFeature` 집합과 같은 생각이고 축이 다르다.
 _Avoid_: 지원 목록, 권한
 
 **불확정 대조**:
-결과를 모르는 주문(`unknown`)을 다시 보내지 않고, 게이트웨이가 미체결·당일 체결 조회나 체결 통보로 접수 여부를 맞추는 일. 확정되면 감사 로그에 `resolved`(근거는 조회·체결 통보·사용자)가 남는다. 확정되기 전까지 같은 계좌의 새 주문은 `unknown_pending`으로 거절하고 취소는 허용한다. 후보가 둘 이상이거나 조회가 계속 실패하면 사람이 맞추고(`ResolveOrder`), 셀이 다시 뜨면 `api` 감사 기록의 결과 없는 의도(24시간)를 되살려 이어서 맞춘다.
+결과를 모르는 주문(`unknown`)을 다시 보내지 않고, 직결 엔진이 미체결·당일 체결 조회나 체결 통보로 접수 여부를 맞추는 일. 확정되면 감사 로그에 `resolved`(근거는 조회·체결 통보·사용자)가 남는다. 확정되기 전까지 같은 계좌의 새 주문은 `unknown_pending`으로 거절하고 취소는 허용한다. 후보가 둘 이상이거나 조회가 계속 실패하면 사람이 맞추고(`ResolveOrder`), 엔진이 다시 뜨면 서버 주문 장부의 보냄 시작 표시가 있는 열린 주문을 되살려 이어서 맞춘다([ADR 0083](docs/adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)).
 _Avoid_: 재전송, 주문 복구
 
-**주문 사용**:
-서버가 한 키의 주문·계좌 TR을 보내도 되는지 정하는 스위치. 키마다 따로 있고 기본 꺼짐이며 시스템 설정 증권사 · 계좌의 그 키 줄에서 켠다. 켤 때 확인된 계좌번호(사용자가 아는 8자리)의 끝 2자리를 보고 사용자가 맞다고 확인해야 한다. 같은 계좌를 가리키는 두 키가 함께 켜질 수는 없다.
-_Avoid_: 주문 모드, 실거래 모드
+**주문 장부**:
+`api`가 계정마다 쥔 주문 의도 표(`order_intents`). 행의 결과가 비어 있으면 그 주문은 열려 있고, 미해결 주문이 열려 있는지는 이 표만 말한다. 같은 계좌의 새 주문을 막는 울타리도, 미해결 목록도 이 표에서 나온다. 탭·금고 워커·엔진은 판정하지 않고 **장부 스냅샷**을 캐시로 쥔다([ADR 0083](docs/adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)).
+_Avoid_: 주문 저널, 미해결 목록
+
+**장부 버전**:
+**주문 장부**의 계정별 단조 증가 번호(`order_version`). 행이 열리거나 닫히거나 결과가 바뀔 때만 1 오른다. 키 주인 박동 응답에도 실려 다른 기기의 변화를 알린다.
+
+**장부 스냅샷**:
+한 **장부 버전**과 그때 열린 `Place` 목록, 대조에 쓰는 하루 치 주문번호(`{version, open, claimed}`). 주문 의도·결과 응답과 장부 읽기가 싣는다. 받는 쪽은 쥔 버전 이상일 때만 통째로 갈아 끼우고 합치지 않는다.
+_Avoid_: 미해결 목록 동기화
 
 **주문 계좌**:
-호가주문창이 주문을 내는 계좌. (증권사, 계좌번호)로 가리키며 키움 계좌와 한투 계좌가 함께 있을 수 있다. 시세 공급원과는 다른 축이다. 주문 사용이 켜진 키의 계좌 가운데 하나를 호가주문 설정에서 고르며, 모든 호가주문창이 같은 계좌를 쓴다. 고르지 않았거나 고른 계좌가 없어졌거나 주문 사용이 꺼졌으면 **시세 키**의 계좌다. 미체결·보유·체결·주문가능 조회와 주문이 모두 주문 계좌로 간다. 시세는 주문 계좌와 상관없이 시세 키로 받는다.
+호가주문창이 주문을 내는 계좌. (증권사, 계좌번호)로 가리키며 키움 계좌와 한투 계좌가 함께 있을 수 있다. 시세 공급원과는 다른 축이다. 연결된 계좌 가운데 하나를 호가주문 설정에서 고르며, 모든 호가주문창이 같은 계좌를 쓴다. 등록해 연결한 계좌는 따로 켜는 것 없이 주문할 수 있다([ADR 0088](docs/adr/0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md)). 고르지 않았거나 고른 계좌가 없어졌으면 **시세 키**의 계좌다. 미체결·보유·체결·주문가능 조회와 주문이 모두 주문 계좌로 간다. 시세는 주문 계좌와 상관없이 시세 키로 받는다.
 _Avoid_: 활성 계좌, 선택 계좌
 
 **미수**:
@@ -149,7 +168,7 @@ _Avoid_: 활성 계좌, 선택 계좌
 잔고 응답에서 현금 보유(`holdings`)와 따로 오는 신용·융자 보유 행 목록. 주문 가능수량 계산과 보유종목 목록에는 넣지 않는다. 잔고 응답의 총평가손익(`totalProfit`)은 증권사 잔고 요약의 전체 합계 값 그대로 온다.
 
 **투자구분**:
-실전과 모의. 서버 프로세스 하나가 붙는 키움 환경이고 `VALLY_KIWOOM_ENV`로 정한다. 프로세스를 띄운 뒤에는 바뀌지 않는다. 키 목록·토큰·주문 사용 스위치·사용자 자료 DB가 투자구분마다 따로다. 실전은 증권사마다 키를 최대 5개 두고, 모의는 환경의 키움 키 하나만 쓴다.
+실전과 모의. 서버 프로세스 하나가 붙는 키움 환경이고 `VALLY_KIWOOM_ENV`로 정한다. 프로세스를 띄운 뒤에는 바뀌지 않는다. 키 목록·토큰·주문 설정 파일·사용자 자료 DB가 투자구분마다 따로다. 실전은 증권사마다 키를 최대 5개 두고, 모의는 환경의 키움 키 하나만 쓴다.
 _Avoid_: 모의 모드, 페이퍼
 
 **증권사**:
@@ -157,11 +176,11 @@ _Avoid_: 모의 모드, 페이퍼
 _Avoid_: 브로커, 거래소(거래소는 통합·KRX·NXT)
 
 **시세 공급원**:
-앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)).
+앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)). [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 시세 공급원 키를 자동으로 정하게 했다.
 _Avoid_: 시세 원천, 데이터 소스
 
 **시세 공급원 키**:
-저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 바꾸고, 고른 적이 없거나 고른 키가 없어질 때의 규칙은 [ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이 정한다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다.
+저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 고르지 않고 앱이 정한다. 이 PC에서 쓸 수 있는 첫 키움 키, 없으면 쓸 수 있는 첫 한투 키다. 키마다 「이 PC에서 쓰지 않기」를 켜면 후보에서 빠지고, 시세 키가 막히거나 지워지면 다음 키로 저절로 옮겨 간다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다. [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 정했다.
 _Avoid_: 메인 키, 기본 키
 
 **시세 공급원 경계**:
@@ -250,8 +269,20 @@ _Avoid_: 서비스 모드, 호스팅 모드
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
-운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다.
+운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다. 운영자도 정문만 쓰기로 결정해 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 퇴역 예정이다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 내부 서버, 관리자 서버
+
+**운영 라우트**:
+공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 읽기 전용(`GET`) 경로(`/v1/ops/*`). 서비스 상태와 수집 현황판을 보여 주며, 비운영자 요청에는 `404`로 답한다. 서버 상태를 바꾸는 쓰기 경로는 두지 않는다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 관리자 API, 어드민 엔드포인트
+
+**운영자 역할**:
+공용 정문(`tikk-api`)의 닫힌 역할 열거형(`Role { Operator, CatalogEditor }`) 가운데 운영 화면과 카탈로그 게시 권한을 함께 갖는 역할. 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록)로 받아 메모리 집합으로 판정한다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 관리자 등급, 어드민 권한
+
+**관리 채널**:
+수집기 재시작, 스크리너 강제 갱신, 수집 키 교체, 계정 차단 목록 갱신, 테마 CLI SSH 포워드처럼 서버 상태를 바꾸는 운영 조작을 수행하는 Tailscale SSH 경로. 인터넷에 열린 정문과 분리해 쓰기 표면을 늘리지 않는다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 백도어, 운영자 뒷문, 관리자 포털
 
 **공용 자료**:
 운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)). 서버가 읽는 길이 켜지기 전에는(`VALLY_SHARED_DATA_DIR`이 없으면) 지금처럼 서버가 운영자 시세 키로 받는다([ADR 0038](docs/adr/0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)).
@@ -284,11 +315,23 @@ _Avoid_: 프레시 월, 허매도 벽
 _Avoid_: 토큰, 로그인 쿠키
 
 **데스크톱 앱**:
-화면(`web/`)과 **개인 엔진**을 한 껍데기(Tauri 2)에 담아 사용자에게 배포하는 최종 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면은 엔진의 루프백 HTTP/WS만 부른다([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)).
+**껍데기**(Tauri 2)가 `https://tikk.trading`을 원격 창으로 열어 웹과 같은 화면과 금고 출처 WASM **엔진 워커**를 쓰는 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면 파일·네이티브 엔진·키는 설치본에 넣지 않으며 로그인은 필수다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 클라이언트 앱, 설치형 웹
 
+**껍데기**:
+**데스크톱 앱**의 Tauri 2 창 프로그램(`desktop/`). 화면 파일, 엔진, 키·토큰·주문을 갖지 않고 창과 이동 가드, **앱 로그인 넘겨주기**, **한투 다리**, 껍데기 업데이트만 맡는다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+_Avoid_: 앱 서버, 래퍼, 런처
+
+**한투 다리**:
+**껍데기**가 `127.0.0.1`에만 열어 금고 출처의 **엔진 워커**가 한국투자증권 REST·WebSocket으로 가는 길만 잇는 루프백 통로. 가는 곳은 빌드 상수 넷뿐이고 금고 출처 `Origin`과 실행마다 바뀌는 입장권을 요구하며, 지나가는 헤더와 본문을 기록하지 않는다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+_Avoid_: 프록시, 한투 게이트웨이, 한투 서버
+
+**앱 로그인 넘겨주기**:
+**데스크톱 앱**이 웹뷰 안에서 OAuth를 하지 않고 기본 브라우저와 루프백 PKCE(RFC 8252)로 로그인한 뒤, `api`의 60초 일회용 코드로 웹 **세션** 쿠키를 앱 창에 넘기는 흐름([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+_Avoid_: 커넥터 로그인, 웹뷰 로그인
+
 **개인 엔진**:
-**데스크톱 앱** 안에서 도는 Rust 엔진. 사용자 키로 증권사에 직접 연결해 시세 캐시, 실시간, 계좌, 주문을 맡고, 키는 사용자 PC 밖으로 나가지 않는다. 지금의 **커넥터**(`vally-server`)가 이 모양이다.
+(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 **데스크톱 앱** 계획([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md))에서 앱 안 자식 프로세스(`vally-server`)로 돌리려던 네이티브 Rust 엔진. 새 앱은 금고 출처의 WASM **엔진 워커**를 그대로 쓴다.
 _Avoid_: 로컬 서버, 에이전트
 
 **공용 서버**:
@@ -296,7 +339,7 @@ _Avoid_: 로컬 서버, 에이전트
 _Avoid_: 백엔드, 중계 서버
 
 **엔진 입장권**:
-**데스크톱 앱** 껍데기가 실행마다 만들어 **개인 엔진**의 표준 입력으로 넘기는 한 번 쓰는 난수. 앱 창이 이것을 엔진 쿠키로 바꾸고, 엔진의 `/api/*`와 `/api/ws`는 그 쿠키가 있어야 받는다([ADR 0048](docs/adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)). `api`가 서명하는 **입장권**과 다르다.
+(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 계획([ADR 0048](docs/adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md))에서 **개인 엔진**의 루프백 API 보호를 위해 표준 입력으로 넘기려던 일회용 난수. `api`가 서명하는 **입장권**과 다르다.
 _Avoid_: 입장권, API 키, 세션
 
 **자료 키**:
@@ -318,6 +361,18 @@ _Avoid_: 에이전트, 클라이언트, 로컬 서버, 연결
 공개 주소에서 받는 `vally-account`. 로그인과 커넥터 토큰, **계정**별 **셋업** 저장만 맡고 시세는 거치거나 저장하지 않는다. **공개 모드**에서는 라이브러리로 **공개 리스너** 안에 붙어 브라우저 로그인과 **세션**도 맡는다.
 _Avoid_: 백엔드, 인증 서버, 클라우드
 
+**서빙 프로세스**:
+**공용 서버**의 요청을 받는 실행 파일 하나(`tikk-server`). 계정·읽기·시세·**edge** 모듈이 안에 들고, 수집기·입구의 Caddy는 밖에 남는다. 평면은 프로세스가 아니라 모듈 경계로 나뉜다([ADR 0089](docs/adr/0089-serving-is-one-process-and-the-planes-stay-as-module-boundaries.md)).
+_Avoid_: 통합 서버, 모놀리스
+
+**모듈 포트**:
+**서빙 프로세스** 안에서 모듈끼리 말하는 길. 계약 크레이트의 채널 손잡이 둘뿐이다. `FeedStats`는 시세 모듈이 연결·구독·묶음 지연을 계정 모듈에 알리고, `AccountGate`는 계정 모듈이 로그아웃·탈퇴·차단과 전역 동시 접속 상한을 시세 모듈에 알린다. 모듈이 서로의 내부 타입을 쥐지 못한다.
+_Avoid_: 내부 API, 훅
+
+**edge**:
+**서빙 프로세스**의 입구 모듈. 호스트 가르기(닫힌 목록), 경로 가드, 정적 파일, 응답 헤더·CSP를 맡는다. TLS·클라이언트 IP 헤더·압축·HSTS는 앞단의 Caddy가 맡고 edge는 평문 HTTP와 `Host`만 본다.
+_Avoid_: 프록시, 게이트웨이
+
 **셋업**:
 한 **계정**의 관심종목(그룹 포함), 조건식, 화면 상태, 레이아웃, 드로잉 문서 모음. 키움 키·토큰, 스크리너 저장소, 재무자료, 시세는 들지 않는다.
 _Avoid_: 설정, 환경설정, 프리셋, 프로필
@@ -327,23 +382,51 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 _Avoid_: 백업, 업로드, 복제
 
 **공용 시세 평면**:
-운영자 키 풀로 키움·한투 실시간을 한 번 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 보는 종목의 합집합과 상시 목록을 따른다. 계좌·주문 평면, 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)).
+수집기가 받은 실시간을 **수집 탭**으로 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 수집 키 수를 따른다. 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 운영자 키 풀로 허브가 직접 받던 방식에서 바뀌었다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다.
+**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
-**게이트웨이 셀**:
-**테넌트 Actor**를 정한 수(첫 값 250)까지 돌리는 `broker-gw` 프로세스 하나. 사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문)은 여기서만 한다. 쓸 수 있는 디스크와 DB 자격증명이 없고, 셀마다 다른 OS 사용자로 돈다. 셀 크기가 1이면 계정당 프로세스와 같다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)).
-_Avoid_: 샤드, 워커, 엔진
+**직결 엔진**:
+사용자 PC에서 증권사에 직접 붙는 엔진. 웹과 **데스크톱 앱** 모두 금고 출처의 WASM **엔진 워커**로 돌고 같은 Rust 코어(`broker-core`·`kiwoom-core`·`kis-core`·`direct-engine`)를 쓴다. 서버는 사용자 키를 받지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+_Avoid_: 로컬 서버, 게이트웨이
 
-**테넌트 Actor**:
-**게이트웨이 셀** 안에서 한 **계정**의 증권사 토큰, 증권사 연결, TR별 한도 창, 주문 스위치, 멱등 키 기록을 메모리에만 쥐는 단위. 검증된 **입장권**에서 만든 `TenantCtx`로만 찾는다. **키 봉투**로 생기고, 계좌 WSS가 끊긴 뒤 유예가 지나거나 로그아웃·키 삭제·세션 폐기 때 비밀값을 0으로 덮고 사라진다.
-_Avoid_: 세션, 사용자 엔진, 개인 엔진
+**엔진 워커**:
+`vault.` 출처의 SharedWorker에서 도는 WASM **직결 엔진**. 키와 토큰은 이 안에만 있고 앱 화면에는 포트로 이벤트만 간다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 금고 워커, 커넥터
+
+**직결 자리**:
+키(=계좌) 하나에 198인 직결 실시간 등록 자리. 계좌를 늘리면 늘어난다. 키를 더하는 것은 계좌를 더하는 일이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 슬롯, 구독 한도
+
+**수집 탭**:
+수집 자식이 받은 원문 프레임을 같은 PC의 Unix 소켓으로 **시세 허브** 쪽에 넘기는 갈래. 수집기는 해석하지 않고, 허브가 없거나 막히면 버린다. 원문 쓰기가 먼저다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 파일 꼬리 읽기
+
+**수집 종목**:
+그날 수집기 배정 파일에 든 주식. 거래대금 상위 보통주·우선주이고 키당 190 × 수집 키 수만큼이며 매일 바뀐다. ETF·ETN은 없다. 그날 아침 받은 전체 목록인 **수집 종목 목록**의 부분집합이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 허브 종목
+
+**허브 몫**:
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. 지수·VI·고래는 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 구독 한도, 쿼터
+
+**키 주인**:
+한 증권사 키를 지금 쓰는 기기와 자리(`place`: web·app·gateway, 이 중 `gateway`는 퇴역 전 기록 호환용). `api`의 키 주인 표에 키 지문으로 claim하고 30초마다 beat하며 90초 지나면 낡음, release로 놓는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 키 점유, 로그인 기기
+
+**앱 전용 계좌**:
+웹에서 주문할 수 없는 계좌(`placement.web`이 `None`인 증권사의 계좌). 웹에서도 시세·조회는 보이고 주문 단추만 막힌다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 읽기 전용 계좌
+
+**이 키 쓰지 않기**:
+기기마다 두는 키 제외 설정. 이 기기에서는 그 키로 토큰을 받지 않으므로 다른 기기가 **키 주인**이 될 수 있다. 기기 사이에 동기화하지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 키 끄기, 시세 키 고르기
 
 **입장권**:
-`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt` 또는 `gw`), **계정** ID, **기기 서명 키** 지문, 셀 배정을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**와 **게이트웨이 셀**은 `api`의 공개키로만 검증한다. 테넌트는 이것에서만 나온다. **엔진 입장권**과 다르다.
+`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt`), **계정** ID, **기기 서명 키** 지문을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**는 `api`의 공개키로만 검증한다. **엔진 입장권**과 다르다.
 _Avoid_: 세션, 접근토큰, API 키, 엔진 입장권
 
 **기기 서명 키**:
@@ -351,24 +434,12 @@ _Avoid_: 세션, 접근토큰, API 키, 엔진 입장권
 _Avoid_: 기기 키, 인증서, 패스키
 
 **금고 출처**:
-증권사 키를 입력·보관하고 **키 봉투**를 만드는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`로 연결, 해제, 잠금, 상태 조회만 주고받고, 키나 토큰을 돌려주는 명령은 없다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)).
+증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 _Avoid_: 키 보관소, 지갑, 키체인
-
-**키 봉투**:
-**금고 출처**가 증권사 키(또는 되받은 토큰)를 게이트웨이 공개키로 HPKE 암호화해 `gw.tikk.trading`에 직접 보내는 한 번 쓰는 암호문. AAD는 **계정** ID, **기기 서명 키** 지문, 만료 시각, 일회용 값이고, 같은 봉투의 재전송, 만료된 봉투, 다른 계정의 봉투는 거절한다.
-_Avoid_: 키 업로드, 키 전송, 금고 동기화
-
-**키 임대**:
-한 증권사 키 지문에 **테넌트 Actor**를 하나만 두는 규칙. 같은 키 지문의 둘째 연결은 `409 key_in_use`를 받는다. 임대 표는 **게이트웨이 셀** 사이에 공유하고 값은 키 지문 해시와 셀 번호뿐이다. 유예가 지나면 풀린다.
-_Avoid_: 잠금, 키 예약, 세션 점유
 
 **키 등록 마법사**:
 공개 모드와 로컬 모드가 공용 껍데기(`features/key-wizard/`)에 모드 드라이버를 꽂아 쓰는 단계별 증권사 키 등록 화면. 공개는 4단계(준비·IP 등록 → 키 입력 → 보관·동기화 → 연결 테스트), 로컬은 3단계(준비·IP 등록 → 키 입력 → 연결 테스트, 필요하면 셋업 고르기)이며 현재 사실에서 재개 단계를 계산한다.
 _Avoid_: 온보딩, 초기 위자드
-
-**출구 IP**:
-공개 모드에서 **게이트웨이 셀**이 키움 등 증권사에 접속할 때 나가는 고정 공인 IP 주소(`GET {gw}/v1/gateway-egress`). 사용자는 자기 PC IP가 아니라 이 출구 IP를 키움 포털 지정단말기에 등록한다.
-_Avoid_: 서버 IP, 프록시 IP
 
 **동기화 금고 초기화**:
 동기화 비밀번호를 잊었을 때 서버의 암호화 금고 묶음(`DELETE /v1/vault-blob`)을 지우고 키를 다시 입력해 재등록하는 절차. 서버는 비밀번호나 평문 키를 복구할 수 없으므로 이 기기 금고의 키와 관심종목·레이아웃은 남기고 서버 동기화 묶음만 지운다.
@@ -510,11 +581,11 @@ API 하나만 멈춘 상태. 토큰 발급(au10001)이 멈추면 발급 경로�
 _Avoid_: 부분 정지, 경로 차단
 
 **관문**:
-키움 조회 전체가 함께 지나는 대기(공유 관문)와, 알 수 없는 실패나 응답 형식 오류를 받은 API 하나만 따로 막는 대기(경로 관문)다. 닫힌 동안에는 대상 조회가 나가지 않고, 정한 시각이 지나면 확인 요청 하나만 나간다. 상류 장애로 닫은 공유 관문은 **Outage 관문**이라 부르고, 응답 형식 오류로 닫은 경로 관문은 **긴 경로 관문**이라 부른다.
+키움 조회 전체가 함께 지나는 대기(공유 관문)와, 알 수 없는 실패나 응답 형식 오류를 받았거나 혼자서 상류 장애로 답하는 API 하나만 따로 막는 대기(경로 관문)다. 닫힌 동안에는 대상 조회가 나가지 않고, 정한 시각이 지나면 확인 요청 하나만 나간다. 상류 장애로 닫은 공유 관문은 **Outage 관문**이라 부르고, 응답 형식 오류로 닫은 경로 관문은 **긴 경로 관문**이라 부른다.
 _Avoid_: 게이트, 서킷 브레이커, 쿨다운
 
 **상류 장애**:
-키움이 봉투 단계에서 응답하지 못하는 상태. 점검 HTML, 빈 본문, JSON이 아닌 글, HTTP 502·503·504가 이것이다. 경로를 멈추지 않고 Outage 관문을 닫아 스스로 복구한다. 브라우저 사유는 `upstream_maintenance`다.
+키움이 봉투 단계에서 응답하지 못하는 상태. 점검 HTML, 빈 본문, JSON이 아닌 글, HTTP 502·503·504가 이것이다. 답 하나로는 멈추지 않고 되풀이되면 Outage 관문(한 API만 그러면 그 경로 관문)을 닫아 스스로 복구한다. 경로를 멈추지는 않는다. 브라우저 사유는 `upstream_maintenance`다.
 _Avoid_: 점검 모드, 다운, 장애 정지
 
 **증권사 상태**:
@@ -541,7 +612,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 화면에 이 문구로 보인다.
+실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**을 넘은 종목도 이렇게 보이고, 현재가를 주기적으로 조회한다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **지표 종류**:
@@ -619,7 +690,7 @@ _Avoid_: 대상 패널, 패인
 차트 설정을 나누어 보관하는 봉 주기 단위 여섯 가지. 분봉(1·3·5·10·15·30·60분 통합), 일봉, 주봉, 월봉, 분기봉, 연봉이다. 드로잉이 봉 주기 하나씩 따로 보이는 것과 다르다.
 
 **차트 설정**:
-차트 하나에 적용된 지표·패널·기간·축 선택, 봉 모양, 보이는 봉 수, 범례 표시, 봉 값 줄의 등락률 표시, 화면 내 최고·최저 표시와 그 등락률 기준, 날짜 구분선, 정규장만 보기, 격자선 표시의 묶음. 차트 **칸**마다 **주기 프로필**별로 따로 보관하며, 아직 편집하지 않은 주기로 처음 전환하면 해당 주기의 기본 템플릿(없으면 기본 차트 설정)으로 시작한다. **비교 종목**과 **봉 값 줄의 등락률 표시**는 주기 프로필로 나누지 않고 칸 단위로 모든 봉 주기에 유지한다. 시간 탭의 "주기를 바꿔도 보던 날짜 유지"는 차트 설정 묶음에 들지 않는 앱 전역 설정(기본 꺼짐)이며 기본값 복원과 **같은 주기에 모두 적용**의 대상이 아니다([ADR 0064](docs/adr/0064-period-change-anchors-the-right-edge-bar-interval.md)).
+차트 하나에 적용된 지표·패널·기간·축 선택, 봉 모양, 보이는 봉 수, 범례 표시, 봉 값 줄의 등락률 표시, 화면 내 최고·최저 표시와 그 등락률 기준, 날짜 구분선, 정규장만 보기, 격자선 표시의 묶음. 차트 **칸**마다 **주기 프로필**별로 따로 보관하며, 새로 더하는 차트 창, 틀에서 만든 레이아웃, 저장본이 없는 첫 실행의 차트는 다른 칸의 설정을 물려받지 않고 그 주기의 기본 템플릿(없으면 기본 차트 설정)으로 시작한다. 아직 편집하지 않은 주기로 처음 전환할 때도 같다. 저장된 설정의 모양이 틀리면 기본 템플릿을 보지 않고 기본 차트 설정으로 연다. 기본 차트 설정은 **주기 프로필**마다 정해져 있고, 지금은 분봉이 한 가지, 일·주·월·분기·연봉이 다른 한 가지를 함께 쓴다. **비교 종목**과 **봉 값 줄의 등락률 표시**는 주기 프로필로 나누지 않고 칸 단위로 모든 봉 주기에 유지한다. 시간 탭의 "주기를 바꿔도 보던 날짜 유지"는 차트 설정 묶음에 들지 않는 앱 전역 설정(기본 꺼짐)이며 기본값 복원과 **같은 주기에 모두 적용**의 대상이 아니다([ADR 0064](docs/adr/0064-period-change-anchors-the-right-edge-bar-interval.md)).
 _Avoid_: 차트 옵션, 프리셋
 
 **같은 주기에 모두 적용**:
@@ -1074,7 +1145,7 @@ _Avoid_: 크롤링 자료, 캐시
 ## 주식 모으기
 
 **주식 모으기**:
-국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). 서버가 규칙을 보관하고 실행하므로 브라우저를 닫아도 동작하며, **공개 모드**에서는 열지 않는다([ADR 0052](docs/adr/0052-stock-accumulation-runs-in-the-server-scheduler.md)).
+국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). 로컬 서버에서는 서버 스케줄러가 실행하고([ADR 0052](docs/adr/0052-stock-accumulation-runs-in-the-server-scheduler.md)), **데스크톱 앱**에서는 앱이 켜져 있는 동안 **엔진 워커**가 서버 문서 규칙으로 실행한다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 웹 브라우저에서는 열지 않는다.
 _Avoid_: DCA, 적립식, 자동매수, 정기매수
 
 **모으기 규칙**:

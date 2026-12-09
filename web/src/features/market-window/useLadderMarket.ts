@@ -16,6 +16,7 @@ import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../
 import type { LastTrade, TradeRow } from "../trades/tape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { useFeedDownSince } from "./feedStatus";
 import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
@@ -97,12 +98,13 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const nxtVi = useSymbolVi(code, "nxt");
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
   const downSince = useFeedDownSince(feed.connected);
+  const relayHidesExtras = useKeylessRelay();
 
   const resolved = useMemo(
     () =>
       resolveLadderMarket({
         book: feed.book,
-        afterHours: feed.afterHours,
+        afterHours: relayHidesExtras ? null : feed.afterHours,
         lastPrice: feed.lastPrice,
         previousClose: feed.previousClose,
         fundamentals,
@@ -116,7 +118,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         nowSeconds,
         skipSpreadGap,
       }),
-    [feed.book, feed.afterHours, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
+    [feed.book, feed.afterHours, relayHidesExtras, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
   );
 
   const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
@@ -128,6 +130,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
 
   return {
     ...resolved,
+    expected: relayHidesExtras ? null : resolved.expected,
     venue,
     trades,
     feed,

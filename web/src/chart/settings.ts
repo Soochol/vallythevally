@@ -188,36 +188,38 @@ export function clampVisibleBars(n: number): number | null {
 }
 
 export const DEFAULT_PANEL_STRETCH = 0.25;
+export const DEFAULT_MINUTE_VOLUME_STRETCH = 0.5514765246463142;
+export const DEFAULT_SHOW_OHLC_CHANGE = false;
 export const MAX_COMPARE = 3;
 
 const DEFAULT_VOLUME_ID = "01900000-0000-7000-8000-00000000a001";
 const DEFAULT_VOLUME_PANEL = "01900000-0000-7000-8000-00000000b001";
-const DEFAULT_MA_LINES = [
-  ["01900000-0000-7000-8000-00000000a002", 5, "ind-1"],
-  ["01900000-0000-7000-8000-00000000a003", 20, "ind-2"],
-  ["01900000-0000-7000-8000-00000000a004", 60, "ind-3"],
-  ["01900000-0000-7000-8000-00000000a005", 120, "ind-4"],
-] as const satisfies readonly (readonly [string, number, IndicatorColor])[];
+const DEFAULT_MA_ID = {
+  5: "01900000-0000-7000-8000-00000000a002",
+  10: "01900000-0000-7000-8000-00000000a006",
+  20: "01900000-0000-7000-8000-00000000a003",
+  60: "01900000-0000-7000-8000-00000000a004",
+  120: "01900000-0000-7000-8000-00000000a005",
+} as const;
 
-export const DEFAULT_CHART_SETTINGS: ChartSettings = {
+function defaultMaLine(period: keyof typeof DEFAULT_MA_ID, color: IndicatorColor, width: LineWidth = 1): IndicatorConfig {
+  return { id: DEFAULT_MA_ID[period], spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: [color], width } };
+}
+
+function defaultVolume(maPeriod: number | null, style: Omit<IndicatorConfig["style"], "colors" | "width"> = {}): IndicatorConfig {
+  return { id: DEFAULT_VOLUME_ID, spec: { kind: "volume", maPeriod }, panel: DEFAULT_VOLUME_PANEL, visible: true, style: { colors: ["ind-1"], width: 1, ...style } };
+}
+
+export const SAVED_CHART_BASE_SETTINGS: ChartSettings = {
   v: 2,
   style: "candle",
   scale: "normal",
   indicators: [
-    {
-      id: DEFAULT_VOLUME_ID,
-      spec: { kind: "volume", maPeriod: 20 },
-      panel: DEFAULT_VOLUME_PANEL,
-      visible: true,
-      style: { colors: ["ind-1"], width: 1 },
-    },
-    ...DEFAULT_MA_LINES.map(([id, period, color]): IndicatorConfig => ({
-      id,
-      spec: { kind: "ma", method: "sma", period },
-      panel: "price",
-      visible: true,
-      style: { colors: [color], width: 1 },
-    })),
+    defaultVolume(20),
+    defaultMaLine(5, "ind-1"),
+    defaultMaLine(20, "ind-2"),
+    defaultMaLine(60, "ind-3"),
+    defaultMaLine(120, "ind-4"),
   ],
   compare: [],
   panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
@@ -243,7 +245,63 @@ export function extractPeriodSettings(settings: ChartSettings): PeriodChartSetti
   return periodSettings;
 }
 
-export const DEFAULT_PERIOD_CHART_SETTINGS: PeriodChartSettings = extractPeriodSettings(DEFAULT_CHART_SETTINGS);
+const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = {
+  style: "candle",
+  scale: "normal",
+  visibleBars: null,
+  showExtremes: true,
+  showLegend: true,
+  extremeBasis: "extreme",
+  showDaySeparators: true,
+  showHorzGrid: true,
+  showVertGrid: true,
+  regularHoursOnly: false,
+  candlesOnTop: false,
+  scalePriceOnly: true,
+};
+
+const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {
+  ...DEFAULT_PERIOD_VIEW,
+  indicators: [
+    defaultVolume(null, { barOpacity: 0.85 }),
+    defaultMaLine(5, "ind-5"),
+    defaultMaLine(20, "ind-4"),
+    defaultMaLine(60, "ind-11"),
+    defaultMaLine(120, "ind-8", 3),
+  ],
+  panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_MINUTE_VOLUME_STRETCH }],
+};
+
+const DEFAULT_DAILY_SETTINGS: PeriodChartSettings = {
+  ...DEFAULT_PERIOD_VIEW,
+  indicators: [
+    defaultVolume(null, { barOpacity: 0.7, overlayHeight: 0.2 }),
+    defaultMaLine(5, "ind-10"),
+    defaultMaLine(10, "ind-12"),
+    defaultMaLine(20, "ind-4"),
+    defaultMaLine(60, "ind-11"),
+    defaultMaLine(120, "ind-8", 3),
+  ],
+  panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
+};
+
+export const CODE_DEFAULT_PERIOD_SETTINGS: Readonly<Record<PeriodProfile, PeriodChartSettings>> = {
+  minute: DEFAULT_MINUTE_SETTINGS,
+  D: DEFAULT_DAILY_SETTINGS,
+  W: DEFAULT_DAILY_SETTINGS,
+  M: DEFAULT_DAILY_SETTINGS,
+  Q: DEFAULT_DAILY_SETTINGS,
+  Y: DEFAULT_DAILY_SETTINGS,
+};
+
+export function defaultPeriodSettings(profile: PeriodProfile, templates: PeriodSettingsMap = {}): PeriodChartSettings {
+  return templates[profile] ?? CODE_DEFAULT_PERIOD_SETTINGS[profile];
+}
+
+export function defaultChartSettings(period: Period, templates: PeriodSettingsMap = {}): ChartSettings {
+  const newChart = { ...SAVED_CHART_BASE_SETTINGS, showOhlcChange: DEFAULT_SHOW_OHLC_CHANGE };
+  return applyPeriodSettings(newChart, defaultPeriodSettings(periodProfileOf(period), templates));
+}
 
 export function mergePeriodSettings(
   target: PeriodChartSettings,
@@ -341,16 +399,16 @@ type PeriodScalarSettings = Omit<PeriodChartSettings, "indicators" | "panels">;
 function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSettings | null {
   const {
     style, scale,
-    visibleBars = DEFAULT_CHART_SETTINGS.visibleBars,
-    showExtremes = DEFAULT_CHART_SETTINGS.showExtremes,
-    showLegend = DEFAULT_CHART_SETTINGS.showLegend,
-    extremeBasis = DEFAULT_CHART_SETTINGS.extremeBasis,
-    showDaySeparators = DEFAULT_CHART_SETTINGS.showDaySeparators,
-    showHorzGrid = DEFAULT_CHART_SETTINGS.showHorzGrid,
-    showVertGrid = DEFAULT_CHART_SETTINGS.showVertGrid,
-    regularHoursOnly = DEFAULT_CHART_SETTINGS.regularHoursOnly,
-    candlesOnTop = DEFAULT_CHART_SETTINGS.candlesOnTop,
-    scalePriceOnly = DEFAULT_CHART_SETTINGS.scalePriceOnly,
+    visibleBars = SAVED_CHART_BASE_SETTINGS.visibleBars,
+    showExtremes = SAVED_CHART_BASE_SETTINGS.showExtremes,
+    showLegend = SAVED_CHART_BASE_SETTINGS.showLegend,
+    extremeBasis = SAVED_CHART_BASE_SETTINGS.extremeBasis,
+    showDaySeparators = SAVED_CHART_BASE_SETTINGS.showDaySeparators,
+    showHorzGrid = SAVED_CHART_BASE_SETTINGS.showHorzGrid,
+    showVertGrid = SAVED_CHART_BASE_SETTINGS.showVertGrid,
+    regularHoursOnly = SAVED_CHART_BASE_SETTINGS.regularHoursOnly,
+    candlesOnTop = SAVED_CHART_BASE_SETTINGS.candlesOnTop,
+    scalePriceOnly = SAVED_CHART_BASE_SETTINGS.scalePriceOnly,
   } = raw;
   if (!isOneOf(CHART_STYLES, style) || !isOneOf(PRICE_SCALES, scale)) return null;
   if (!(visibleBars === null || isVisibleBars(visibleBars)) || typeof showExtremes !== "boolean") return null;
@@ -409,24 +467,21 @@ export function parseChartPeriodTemplates(raw: unknown): { templates: PeriodSett
   return { templates, clean };
 }
 
-export function parseChartSettings(raw: unknown): ChartSettings {
-  const parsed = readChartSettings(raw);
-  if (parsed) return parsed;
-  console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
-  return DEFAULT_CHART_SETTINGS;
+export function parseChartSettings(raw: unknown, period: Period = "D"): ChartSettings {
+  return parseChartSettingsBundle(raw, period).chartSettings;
 }
 
 export function sanitizeChartSettings(raw: unknown): ChartSettings {
   const exact = readChartSettings(raw);
   if (exact) return exact;
-  if (!isRecord(raw)) return DEFAULT_CHART_SETTINGS;
-  const style = isOneOf(CHART_STYLES, raw.style) ? raw.style : DEFAULT_CHART_SETTINGS.style;
-  const scale = isOneOf(PRICE_SCALES, raw.scale) ? raw.scale : DEFAULT_CHART_SETTINGS.scale;
+  if (!isRecord(raw)) return SAVED_CHART_BASE_SETTINGS;
+  const style = isOneOf(CHART_STYLES, raw.style) ? raw.style : SAVED_CHART_BASE_SETTINGS.style;
+  const scale = isOneOf(PRICE_SCALES, raw.scale) ? raw.scale : SAVED_CHART_BASE_SETTINGS.scale;
   const visibleBars = raw.visibleBars === null || isVisibleBars(raw.visibleBars)
     ? raw.visibleBars
-    : DEFAULT_CHART_SETTINGS.visibleBars;
-  const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : DEFAULT_CHART_SETTINGS.showLegend;
-  const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : DEFAULT_CHART_SETTINGS.showOhlcChange;
+    : SAVED_CHART_BASE_SETTINGS.visibleBars;
+  const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : SAVED_CHART_BASE_SETTINGS.showLegend;
+  const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : SAVED_CHART_BASE_SETTINGS.showOhlcChange;
   const compare = isCompareList(raw.compare) ? raw.compare : [];
   const rawPanels = Array.isArray(raw.panels) ? raw.panels : [];
   const validPanels: Panel[] = [];
@@ -440,7 +495,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
   if (rawIndicators === null) {
-    return { ...DEFAULT_CHART_SETTINGS, style, scale, visibleBars, showLegend, showOhlcChange, compare };
+    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, showLegend, showOhlcChange, compare };
   }
   const validIndicators: IndicatorConfig[] = [];
   const indicatorIds = new Set<string>();
@@ -453,7 +508,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const panels = prunePanels(validPanels, validIndicators);
   return {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     style,
     scale,
     visibleBars,
@@ -469,7 +524,7 @@ export function parseChartSettingsBundle(raw: unknown, period: Period): { chartS
   const chartSettings = readChartSettings(raw);
   if (!chartSettings) {
     console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
-    return { chartSettings: DEFAULT_CHART_SETTINGS };
+    return { chartSettings: defaultChartSettings(period) };
   }
   if (!isRecord(raw) || raw.byPeriod === undefined) return { chartSettings };
   if (!isRecord(raw.byPeriod)) {
@@ -517,7 +572,7 @@ function readChartSettings(raw: unknown): ChartSettings | null {
   if (!isRecord(raw)) return null;
   const scalars = readPeriodScalarSettings(raw);
   if (!scalars) return null;
-  const { showOhlcChange = DEFAULT_CHART_SETTINGS.showOhlcChange } = raw;
+  const { showOhlcChange = SAVED_CHART_BASE_SETTINGS.showOhlcChange } = raw;
   if (typeof showOhlcChange !== "boolean") return null;
   if (!isCompareList(raw.compare)) return null;
   if (raw.v === 1) return migrateV1({ ...scalars, showOhlcChange, compare: raw.compare, indicators: raw.indicators, panels: raw.panels });
@@ -531,7 +586,7 @@ type V1Kept = PeriodScalarSettings & Pick<ChartSettings, "compare" | "showOhlcCh
 
 function migrateV1({ indicators, panels, ...kept }: V1Kept & { indicators: unknown; panels: unknown }): ChartSettings | null {
   if (!isEmptyArray(indicators) || !isEmptyArray(panels)) return null;
-  return { ...DEFAULT_CHART_SETTINGS, ...kept };
+  return { ...SAVED_CHART_BASE_SETTINGS, ...kept };
 }
 
 function readPanel(raw: unknown): Panel | null {

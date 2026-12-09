@@ -125,12 +125,14 @@ impl PgStore {
 
     pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
         let day = day_of(now_ms);
-        let mut connection = self.pool.acquire().await?;
-        let month = month_spent(&mut connection, &key, day).await?;
+        let mut snapshot = self.read_snapshot().await?;
+        let month = month_spent(&mut snapshot, &key, day).await?;
         let sql = format!("SELECT calls::bigint AS calls, {TOKENS}::bigint AS tokens, cost_micros FROM ai_usage_days WHERE quota_key = $1 AND day = ({EPOCH} + $2::int)");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *connection).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *snapshot).await?;
+        let limits = limit_override(&mut snapshot, &key).await?;
+        snapshot.commit().await?;
         let today = row.map_or_else(AiSpent::default, |row| AiSpent { calls: row.get("calls"), tokens: row.get("tokens"), cost_micros: row.get("cost_micros") });
-        Ok(AiUsage { day: today, month })
+        Ok(AiUsage { day: today, month, limits })
     }
 
     pub async fn ai_reserve(&self, request: AiReserveRequest) -> Result<AiAdmission, sqlx::Error> {
@@ -138,7 +140,8 @@ impl PgStore {
         let (held_tokens, held_micros) = (signed(hold.tokens), signed(hold.micros));
         let day = day_of(now_ms);
         let mut transaction = self.pool.begin().await?;
-        let Some(limits) = effective_limits(defaults, limit_override(&mut transaction, &key).await?) else {
+        let override_row = limit_override(&mut transaction, &key).await?;
+        let Some(limits) = effective_limits(defaults, override_row) else {
             return Ok(AiAdmission::Refused(Refusal::Blocked));
         };
         if let Some(refusal) = first_row_refusal(&limits, hold, budget_micros, now_ms) {
@@ -196,7 +199,7 @@ impl PgStore {
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        Ok(AiAdmission::Held { reservation, usage: AiUsage { day: today, month } })
+        Ok(AiAdmission::Held { reservation, usage: AiUsage { day: today, month, limits: override_row } })
     }
 
     pub async fn ai_settle(&self, reservation: i64, spend: Spend, now_ms: i64) -> Result<bool, sqlx::Error> {
@@ -207,11 +210,23 @@ impl PgStore {
     }
 
     pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT cost_micros, held_micros, calls::bigint AS calls FROM ai_budget_days WHERE day = {EPOCH} + $1::int")))
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT cost_micros, held_micros, calls::bigint AS calls, alerted_at_ms IS NOT NULL AS alerted FROM ai_budget_days WHERE day = {EPOCH} + $1::int")))
             .bind(day_number(day_of(now_ms)))
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls") }))
+        Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls"), alerted: row.get("alerted") }))
+    }
+
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        let day = day_of(now_ms);
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT COALESCE(SUM(calls), 0)::bigint AS calls, COALESCE(SUM(cost_micros), 0)::bigint AS cost_micros, COALESCE(SUM(held_micros), 0)::bigint AS held_micros FROM ai_budget_days WHERE day BETWEEN {EPOCH} + $1::int AND {EPOCH} + $2::int"
+        )))
+        .bind(day_number(day.first_of_month()))
+        .bind(day_number(day))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(contract::ops::OpsAssistUsage { calls: row.get("calls"), cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros") })
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {

@@ -1504,6 +1504,14 @@ pub enum Broker {
     Kis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KiwoomKeyBlock {
+    TokenRejected,
+    IpNotRegistered,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1514,6 +1522,9 @@ pub struct KiwoomKey {
     pub source: KeySource,
     pub app_key_tail: Option<String>,
     pub market: bool,
+    pub disabled: bool,
+    pub blocked: Option<KiwoomKeyBlock>,
+    pub reconnect_at: Option<UnixSeconds>,
     pub link: KiwoomLinkStatus,
     pub kis_account: Option<KisAccountListing>,
 }
@@ -1550,6 +1561,7 @@ impl std::fmt::Debug for KisAccountInput {
 pub struct KiwoomKeyList {
     pub limit: u32,
     pub keys: Vec<KiwoomKey>,
+    pub ip_halt: Option<UnixSeconds>,
     pub key_file_problem: Option<String>,
 }
 
@@ -1587,8 +1599,8 @@ pub struct KiwoomKeyAlias {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KiwoomMarketKeyInput {
-    pub key_id: String,
+pub struct KiwoomKeyDisabledInput {
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -1776,6 +1788,9 @@ pub struct SymbolInfo {
     pub market: Market,
     /// NXT를 고를 수 있는가. 지수는 false.
     pub nxt_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trading_halted: Option<bool>,
 }
 
 impl From<&domain::SymbolInfo> for SymbolInfo {
@@ -1786,6 +1801,7 @@ impl From<&domain::SymbolInfo> for SymbolInfo {
             kind: s.kind.into(),
             market: s.market.into(),
             nxt_enabled: s.nxt_enabled,
+            trading_halted: None,
         }
     }
 }
@@ -3020,24 +3036,29 @@ impl Default for TapeMatrixShow {
     }
 }
 
-pub(crate) fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool {
+fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool {
     show.is_none_or(TapeMatrixShow::is_default)
 }
 
-pub(crate) fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
+fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
     Ok(Option::<TapeMatrixShow>::deserialize(deserializer)?.and_then(TapeMatrixShow::normalized))
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct TapeMatrixSettings {
+#[ts(export)]
+pub struct TapeMatrixSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub symbols: Option<Vec<SymbolCode>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cols: Option<TapeMatrixCols>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub depth: Option<TapeMatrixDepth>,
     #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
+    #[ts(optional)]
     pub show: Option<TapeMatrixShow>,
 }
 
@@ -3126,21 +3147,9 @@ pub enum WindowContent {
     Scanner,
     Themes,
     #[serde(rename = "tape_matrix")]
-    TapeMatrix {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        symbols: Option<Vec<SymbolCode>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        cols: Option<TapeMatrixCols>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        depth: Option<TapeMatrixDepth>,
-        #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
-        #[ts(optional)]
-        show: Option<TapeMatrixShow>,
-    },
+    TapeMatrix(TapeMatrixSettings),
     Whale,
+    Portfolio,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -3906,6 +3915,7 @@ pub enum ApiErrorCode {
     CollectorUnavailable,
     SignedOut,
     NotPrepared,
+    RateLimited,
     Internal,
 }
 
@@ -4913,7 +4923,7 @@ mod tests {
             serde_json::to_value(&err).unwrap(),
             json!({"error": {"code": "kiwoom_unavailable", "message": "m", "reason": "rate_limited", "retryAt": 1_794_182_430, "manualActionRequired": false}})
         );
-        let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false };
+        let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false, trading_halted: None };
         assert_eq!(
             serde_json::to_value(&info).unwrap(),
             json!({"code": "005935", "name": "삼성전자우", "kind": "preferred", "market": "kospi", "nxtEnabled": false})

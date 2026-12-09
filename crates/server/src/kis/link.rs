@@ -54,14 +54,15 @@ fn failure_of_halt(halt: &Halt) -> LinkFailure {
 }
 
 fn failure_of(error: &KisError) -> LinkFailure {
+    let of_category = |category| match category {
+        Category::AuthBlocked => Problem::KeyNeedsCheck,
+        Category::TokenInvalid | Category::IssueLimited => Problem::AuthUncertain,
+        Category::RateLimited | Category::BusinessRejected | Category::Transient | Category::Unknown | Category::SeatsExceeded | Category::InUseElsewhere => Problem::Network,
+    };
     let (problem, retry_at) = match error {
         KisError::Gated { until } => (Problem::IssueIntervalWait, Some(*until)),
-        KisError::Stopped(failure) | KisError::Failed(failure) => match failure.category() {
-            Category::AuthBlocked => (Problem::KeyNeedsCheck, None),
-            Category::TokenInvalid | Category::IssueLimited => (Problem::AuthUncertain, None),
-            Category::RateLimited | Category::SeatsExceeded | Category::InUseElsewhere => (Problem::Network, None),
-            Category::BusinessRejected | Category::Unknown => (Problem::PathStopped, None),
-        },
+        KisError::Stopped(failure) | KisError::Failed(failure) => (of_category(failure.category()), None),
+        KisError::PathClosed { failure, until } => (of_category(failure.category()), Some(*until)),
         KisError::TokenFile(_) => (Problem::TokenFileUnusable, None),
         KisError::TokenNotSupplied | KisError::BadTokenResponse => (Problem::AuthUncertain, None),
         KisError::Transport(_) | KisError::QueueGone | KisError::NotAdmitted => (Problem::Network, None),
@@ -428,5 +429,13 @@ mod tests {
 
         let reopened = KisAuth::new(credentials, token_path, transport, clock);
         assert!(reopened.kept_disconnected());
+    }
+
+    #[test]
+    fn a_failure_the_path_recovers_from_never_asks_for_a_server_restart() {
+        for (status, body) in [(502, ""), (200, "not json"), (404, ""), (200, r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#)] {
+            let failure = crate::kis::error::judge_market(status, body).unwrap();
+            assert_eq!(failure_of(&KisError::Failed(failure)).problem, Problem::Network, "{status} {body}");
+        }
     }
 }

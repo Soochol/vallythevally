@@ -1,4 +1,5 @@
 import type { BookReplayBook } from "../../api/generated/BookReplayBook";
+import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -213,6 +214,22 @@ export function filterProgramDays(
   return archive.size === 0 ? days : days.filter((day) => !archive.has(day));
 }
 
+export function programAbsenceOf(
+  absence: Exclude<BookReplayCoverage, "collected">,
+  days: readonly string[] | undefined,
+  programDays: readonly string[] | undefined,
+): Exclude<BookReplayCoverage, "collected"> {
+  if (absence === "symbol_not_collected") return absence;
+  if (days !== undefined && days.length > 0 && programDays !== undefined && programDays.length === 0) {
+    return "symbol_not_collected";
+  }
+  return absence;
+}
+
+export function remainingRefreshDelayMs(updatedAtMs: number, nowMs: number, intervalMs: number): number {
+  return Math.max(0, intervalMs - Math.max(0, nowMs - updatedAtMs));
+}
+
 export function todayRefreshDelayMs(
   day: BookReplayDay,
   bar: BarInterval,
@@ -223,15 +240,14 @@ export function todayRefreshDelayMs(
 ): number | null {
   if (now < bar.end) return null;
   if (kstDateOf(bar.end - 1) !== kstDateOf(now)) return null;
+  const afterLastCovered =
+    day.covered.length > 0 && kstMinuteOf(bar.end - 1) > day.covered[day.covered.length - 1]![1];
   const uncollected =
     day.coverage === "day_not_collected" ||
     day.coverage === "symbol_not_collected" ||
-    (() => {
-      const view = replayView(day, bar, now);
-      return view.kind === "none" && view.reason === REPLAY_REASON.afterLastCovered;
-    })();
+    afterLastCovered;
   if (!uncollected) return null;
-  return Math.max(0, intervalMs - Math.max(0, nowMs - updatedAtMs));
+  return remainingRefreshDelayMs(updatedAtMs, nowMs, intervalMs);
 }
 
 export function replayView(

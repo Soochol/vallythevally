@@ -1,9 +1,13 @@
+import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KiwoomLinkProblem } from "../../api/generated/KiwoomLinkProblem";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { isBroker } from "../../vault/brokerKeys";
 import type { VaultFailure } from "../../vault/protocol";
 
 export type WizardMode = "public" | "local";
 
-export type WizardStepId = "prepare" | "keys" | "storage" | "connect" | "setup";
+export type WizardStepId = "broker" | "prepare" | "keys" | "connect" | "setup";
 
 export interface WizardStep {
   readonly id: WizardStepId;
@@ -23,12 +27,10 @@ export type WizardRefusal =
   | "signed_out"
   | "unknown";
 
-export type StorageChoice = "local" | "sync";
-
 export interface WizardFacts {
+  readonly brokerChosen?: boolean;
   readonly ipConfirmed: boolean;
   readonly keysStored: boolean;
-  readonly storageChosen: StorageChoice | null;
   readonly connected: boolean;
   readonly lastFailure: WizardRefusal | null;
   readonly needsSetupChoice?: boolean;
@@ -39,13 +41,13 @@ export type IpToRegister =
   | { readonly kind: "gateway_unavailable" }
   | { readonly kind: "local"; readonly ip: string | null; readonly checkedAt: number | null; readonly registeredIp: string | null; readonly differs: boolean };
 
+const STEP_BROKER: WizardStep = { id: "broker", label: "증권사" };
 const STEP_PREPARE: WizardStep = { id: "prepare", label: "준비·IP 등록" };
 const STEP_KEYS: WizardStep = { id: "keys", label: "키 입력" };
-const STEP_STORAGE: WizardStep = { id: "storage", label: "보관·동기화" };
 const STEP_CONNECT: WizardStep = { id: "connect", label: "연결 테스트" };
 const STEP_SETUP: WizardStep = { id: "setup", label: "셋업 고르기" };
 
-const PUBLIC_STEPS: readonly WizardStep[] = [STEP_PREPARE, STEP_KEYS, STEP_STORAGE, STEP_CONNECT];
+const PUBLIC_STEPS: readonly WizardStep[] = [STEP_BROKER, { id: "prepare", label: "준비" }, STEP_KEYS, { id: "connect", label: "연결" }];
 const LOCAL_STEPS: readonly WizardStep[] = [STEP_PREPARE, STEP_KEYS, STEP_CONNECT];
 const LOCAL_CHOICE_STEPS: readonly WizardStep[] = [STEP_PREPARE, STEP_KEYS, STEP_CONNECT, STEP_SETUP];
 
@@ -57,12 +59,34 @@ export const MARK_TEXT: Record<WizardStepMark, string> = {
 };
 
 export const STEP_TITLE: Record<WizardStepId, string> = {
+  broker: "증권사를 고릅니다",
   prepare: "키움 포털에서 키를 받고 IP를 등록합니다",
   keys: "앱키와 시크릿을 붙여넣습니다",
-  storage: "키를 어디에 보관할지 고릅니다",
   connect: "키움에 연결해 계좌를 확인합니다",
   setup: "셋업을 고릅니다",
 };
+
+const PREPARE_TASK = {
+  must_register: "키를 받고 IP를 등록합니다",
+  unconfirmed: "키를 받고 IP를 확인합니다",
+  not_required: "키를 받습니다",
+} as const;
+
+export function brokerNeedsIpRegistration(broker: Broker): boolean {
+  return BROKER_PROFILE[broker].egress === "must_register";
+}
+
+export function stepTitle(step: WizardStepId, broker: Broker | null): string {
+  if (broker === null) {
+    if (step === "prepare") return "증권사 포털에서 키를 받고 IP를 등록합니다";
+    if (step === "connect") return "증권사에 연결해 계좌를 확인합니다";
+    return STEP_TITLE[step];
+  }
+  const { shortName } = BROKER_GUIDE[broker];
+  if (step === "prepare") return `${shortName} 포털에서 ${PREPARE_TASK[BROKER_PROFILE[broker].egress]}`;
+  if (step === "connect") return `${shortName}에 연결해 계좌를 확인합니다`;
+  return STEP_TITLE[step];
+}
 
 export function stepsFor(mode: WizardMode, withSetupChoice = false): readonly WizardStep[] {
   if (mode === "public") return PUBLIC_STEPS;
@@ -71,12 +95,12 @@ export function stepsFor(mode: WizardMode, withSetupChoice = false): readonly Wi
 
 export function isStepDone(id: WizardStepId, facts: WizardFacts): boolean {
   switch (id) {
+    case "broker":
+      return facts.brokerChosen === true || facts.keysStored || facts.connected;
     case "prepare":
       return facts.ipConfirmed || facts.connected;
     case "keys":
       return facts.keysStored || facts.connected;
-    case "storage":
-      return facts.storageChosen !== null;
     case "connect":
       return facts.connected;
     case "setup":
@@ -94,12 +118,12 @@ export function stepMark(steps: readonly WizardStep[], id: WizardStepId, current
 
 export function canAdvanceStep(id: WizardStepId, facts: WizardFacts): boolean {
   switch (id) {
+    case "broker":
+      return isStepDone("broker", facts);
     case "prepare":
       return isStepDone("prepare", facts);
     case "keys":
       return isStepDone("keys", facts);
-    case "storage":
-      return isStepDone("storage", facts);
     case "connect":
       return facts.connected;
     case "setup":
@@ -123,10 +147,8 @@ export function resumeStep(mode: WizardMode, facts: WizardFacts): WizardStepId {
   if (mode === "local" && facts.needsSetupChoice && facts.connected) return "setup";
   if (facts.connected) return "connect";
   if (facts.lastFailure !== null && facts.keysStored) return "connect";
-  if (facts.keysStored) {
-    if (mode === "public" && facts.storageChosen === null) return "storage";
-    return "connect";
-  }
+  if (facts.keysStored) return "connect";
+  if (mode === "public" && facts.brokerChosen !== true) return "broker";
   if (facts.ipConfirmed) return "keys";
   return "prepare";
 }
@@ -141,7 +163,7 @@ export function resumeStepNumber(mode: WizardMode, facts: WizardFacts, withSetup
 export function refusalFromLocalProblem(
   problem: KiwoomLinkProblem | null,
   message = "",
-  broker: "kiwoom" | "kis" = "kiwoom",
+  broker: Broker = "kiwoom",
   needsAcknowledgement = false,
 ): WizardRefusal {
   if (broker === "kis" && problem === "network" && message.includes("OPSP8996")) return "key_in_use";
@@ -202,6 +224,7 @@ export function refusalFromVaultFailure(code: VaultFailure | "ticket"): WizardRe
     case "bad_lease":
     case "no_keys":
     case "rejected":
+    case "ip_check_failed":
     case "unsupported":
     case "unknown_command":
       return "unknown";
@@ -232,6 +255,7 @@ export function publicConnectFailureStage(code: VaultFailure | "ticket"): number
     case "key_rejected":
     case "broker_unavailable":
     case "rejected":
+    case "ip_check_failed":
     case "cancelled":
     case "reset_requested":
     case "wrong_password":
@@ -252,11 +276,11 @@ export const WIZARD_PROGRESS_STORAGE_KEY = "tikk.key-wizard.v1";
 export const wizardProgressKey = (accountId: string): string => `${WIZARD_PROGRESS_STORAGE_KEY}.${accountId}`;
 
 export interface WizardStoredProgress {
+  readonly broker?: Broker | null;
   readonly ipConfirmedAt: number | null;
-  readonly storageChosen: StorageChoice | null;
 }
 
-const EMPTY_PROGRESS: WizardStoredProgress = { ipConfirmedAt: null, storageChosen: null };
+const EMPTY_PROGRESS: WizardStoredProgress = { broker: null, ipConfirmedAt: null };
 
 export function parseWizardProgress(raw: string | null): WizardStoredProgress {
   if (!raw) return EMPTY_PROGRESS;
@@ -264,8 +288,8 @@ export function parseWizardProgress(raw: string | null): WizardStoredProgress {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (typeof parsed !== "object" || parsed === null) return EMPTY_PROGRESS;
     const ipConfirmedAt = typeof parsed.ipConfirmedAt === "number" && Number.isFinite(parsed.ipConfirmedAt) ? parsed.ipConfirmedAt : null;
-    const storageChosen = parsed.storageChosen === "local" || parsed.storageChosen === "sync" ? parsed.storageChosen : null;
-    return { ipConfirmedAt, storageChosen };
+    const broker = isBroker(parsed.broker) ? parsed.broker : null;
+    return { broker, ipConfirmedAt };
   } catch {
     return EMPTY_PROGRESS;
   }
@@ -291,7 +315,7 @@ export function writeWizardProgress(
   if (!accountId) return;
   try {
     storage?.removeItem(WIZARD_PROGRESS_STORAGE_KEY);
-    storage?.setItem(wizardProgressKey(accountId), JSON.stringify({ ipConfirmedAt: progress.ipConfirmedAt, storageChosen: progress.storageChosen }));
+    storage?.setItem(wizardProgressKey(accountId), JSON.stringify({ broker: progress.broker ?? null, ipConfirmedAt: progress.ipConfirmedAt }));
   } catch {
     return;
   }

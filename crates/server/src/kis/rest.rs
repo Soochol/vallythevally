@@ -1,11 +1,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use domain::KstTime;
 use tokio::sync::{Notify, oneshot};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::api::KisEndpoint;
 use super::auth::{AuthError, Halt, KisAuth, TokenLease};
@@ -20,6 +20,9 @@ const WINDOW_MARGIN: Duration = Duration::from_millis(50);
 const SCREEN_RESERVED_SLOTS: u32 = 2;
 const SCREEN_ACTIVITY_SPAN: Duration = Duration::from_secs(10);
 const MAX_RATE_LIMITED: u8 = 3;
+const TRANSIENT_RESEND_DELAY: Duration = Duration::from_millis(500);
+const TRANSIENT_GATE_STEPS: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
+const UNKNOWN_GATE_STEPS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(5 * 60), Duration::from_secs(30 * 60)];
 const CUSTOMER_TYPE_PERSONAL: &str = "P";
 const MORE_PAGES: [&str; 2] = ["F", "M"];
 
@@ -102,6 +105,7 @@ pub struct KisPage {
 pub enum KisError {
     Failed(Failure),
     Gated { until: KstTime },
+    PathClosed { failure: Failure, until: KstTime },
     Stopped(Failure),
     TokenFile(FileError),
     TokenNotSupplied,
@@ -116,6 +120,7 @@ impl fmt::Display for KisError {
         match self {
             KisError::Failed(failure) | KisError::Stopped(failure) => failure.fmt(f),
             KisError::Gated { .. } => f.write_str("한투 토큰 발급 간격(10분)이 지날 때까지 요청하지 않습니다"),
+            KisError::PathClosed { failure, .. } => write!(f, "한투 요청을 잠시 보내지 않습니다. 마지막 실패: {failure}"),
             KisError::TokenFile(e) => write!(f, "한투 토큰 파일: {e}"),
             KisError::TokenNotSupplied => f.write_str("한투 접근토큰이 아직 전달되지 않았거나 다시 받아야 합니다"),
             KisError::Transport(e) => write!(f, "한투 요청 실패: {e}"),
@@ -252,13 +257,44 @@ impl Scheduler {
     }
 }
 
+struct PathGate {
+    failure: Failure,
+    until: Instant,
+    closes: usize,
+    probing: bool,
+}
+
+impl PathGate {
+    fn closed(&self, now: Instant) -> bool {
+        self.probing || now < self.until
+    }
+
+    fn rejection(&self, now: Instant, wall: KstTime) -> KisError {
+        let wait_secs = self.until.saturating_duration_since(now).as_millis().div_ceil(1000).max(1);
+        KisError::PathClosed { failure: self.failure.clone(), until: wall.plus_secs(wait_secs as i64) }
+    }
+}
+
+struct Probe<'a> {
+    inner: &'a Inner,
+    api: KisEndpoint,
+}
+
+impl Drop for Probe<'_> {
+    fn drop(&mut self) {
+        if let Some(gate) = self.inner.gates().get_mut(&self.api) {
+            gate.probing = false;
+        }
+    }
+}
+
 struct Inner {
     transport: Arc<dyn Transport>,
     auth: KisAuth,
     scheduler: Mutex<Scheduler>,
     changed: Notify,
     merged: Mutex<HashMap<DedupeKey, Vec<oneshot::Sender<JobResult>>>>,
-    stopped: Mutex<HashMap<KisEndpoint, Failure>>,
+    gates: Mutex<HashMap<KisEndpoint, PathGate>>,
 }
 
 #[derive(Clone)]
@@ -288,20 +324,28 @@ impl Drop for Waiting<'_> {
 
 impl KisRest {
     pub fn new(transport: Arc<dyn Transport>, auth: KisAuth) -> Self {
-        KisRest(Arc::new(Inner { transport, auth, scheduler: Mutex::default(), changed: Notify::new(), merged: Mutex::default(), stopped: Mutex::default() }))
+        KisRest(Arc::new(Inner { transport, auth, scheduler: Mutex::default(), changed: Notify::new(), merged: Mutex::default(), gates: Mutex::default() }))
     }
 
     pub fn auth(&self) -> &KisAuth {
         &self.0.auth
     }
 
-    pub fn stopped(&self, api: impl Into<KisEndpoint>) -> Option<Failure> {
-        self.0.stopped.lock().expect("멈춘 경로 잠금").get(&api.into()).cloned()
+    pub fn gated(&self, api: impl Into<KisEndpoint>) -> Option<Failure> {
+        let now = Instant::now();
+        self.0.gates().get(&api.into()).filter(|gate| gate.closed(now)).map(|gate| gate.failure.clone())
+    }
+
+    fn rejected_by_gate(&self, api: KisEndpoint) -> Option<KisError> {
+        let now = Instant::now();
+        self.0.gates().get(&api).filter(|gate| gate.closed(now)).map(|gate| gate.rejection(now, self.0.auth.now()))
     }
 
     pub async fn call(&self, request: KisRequest) -> Result<KisPage, KisError> {
-        if let Some(failure) = self.stopped(request.api) {
-            return Err(KisError::Stopped(failure));
+        if request.once.is_none()
+            && let Some(rejection) = self.rejected_by_gate(request.api)
+        {
+            return Err(rejection);
         }
         let key = DedupeKey::of(&request);
         let (tx, rx) = oneshot::channel();
@@ -330,6 +374,37 @@ impl KisRest {
 }
 
 impl Inner {
+    fn gates(&self) -> MutexGuard<'_, HashMap<KisEndpoint, PathGate>> {
+        self.gates.lock().expect("경로 관문 잠금")
+    }
+
+    fn pass_gate(&self, api: KisEndpoint) -> Result<Option<Probe<'_>>, KisError> {
+        let now = Instant::now();
+        match self.gates().get_mut(&api) {
+            None => Ok(None),
+            Some(gate) if gate.closed(now) => Err(gate.rejection(now, self.auth.now())),
+            Some(gate) => {
+                gate.probing = true;
+                Ok(Some(Probe { inner: self, api }))
+            }
+        }
+    }
+
+    fn close_gate(&self, api: KisEndpoint, failure: Failure, probed: bool, steps: &[Duration]) {
+        let now = Instant::now();
+        let mut gates = self.gates();
+        let closes = match gates.get(&api) {
+            Some(_) if !probed => return,
+            Some(gate) if gate.failure.category() == failure.category() => (gate.closes + 1).min(steps.len() - 1),
+            _ => 0,
+        };
+        gates.insert(api, PathGate { failure, until: now + steps[closes], closes, probing: false });
+    }
+
+    fn open_gate(&self, api: KisEndpoint) {
+        self.gates().remove(&api);
+    }
+
     fn finish(&self, key: &DedupeKey, result: JobResult) {
         let waiters = self.merged.lock().expect("합치기 잠금").remove(key).unwrap_or_default();
         for waiter in waiters {
@@ -390,6 +465,8 @@ impl Inner {
     async fn execute(&self, key: &DedupeKey, request: &KisRequest) -> JobResult {
         let mut rate_limited = 0_u8;
         let mut reissued = false;
+        let mut resent = false;
+        let mut probe = None;
         loop {
             if self.abandoned(key) {
                 return Err(KisError::QueueGone);
@@ -403,11 +480,15 @@ impl Inner {
             if request.once.as_ref().is_some_and(|once| !(once.admit)()) {
                 return Err(KisError::NotAdmitted);
             }
+            if request.once.is_none() && probe.is_none() {
+                probe = self.pass_gate(request.api)?;
+            }
             if let Some(once) = &request.once {
                 once.transmitted.store(true, std::sync::atomic::Ordering::SeqCst);
             }
             let response = self.transport.send(self.build(request, &lease)).await.map_err(KisError::Transport)?;
             let Some(failure) = judge_market(response.status, &response.body) else {
+                self.open_gate(request.api);
                 let more = response.tr_cont.as_deref().is_some_and(|flag| MORE_PAGES.contains(&flag));
                 return Ok(KisPage { body: response.body.into(), more });
             };
@@ -420,7 +501,7 @@ impl Inner {
                     }
                     self.hold_window(oldest_in_window);
                 }
-                Policy::ReissueOnce | Policy::HaltPath if request.once.is_some() => {
+                Policy::ReissueOnce | Policy::ResendThenGatePath | Policy::GatePath if request.once.is_some() => {
                     if failure.policy() == Policy::ReissueOnce {
                         self.auth.invalidate(lease.generation);
                     }
@@ -438,11 +519,23 @@ impl Inner {
                     self.auth.halt(failure.clone());
                     return Err(KisError::Stopped(failure));
                 }
-                Policy::HaltPath => {
-                    self.stopped.lock().expect("멈춘 경로 잠금").insert(request.api, failure.clone());
-                    return Err(KisError::Stopped(failure));
+                Policy::ResendThenGatePath if !resent && probe.is_none() => {
+                    resent = true;
+                    sleep(TRANSIENT_RESEND_DELAY).await;
                 }
-                Policy::WaitIssueInterval | Policy::FailRequest | Policy::FailRegistration | Policy::CloseSession => return Err(KisError::Failed(failure)),
+                Policy::ResendThenGatePath => {
+                    self.close_gate(request.api, failure.clone(), probe.is_some(), &TRANSIENT_GATE_STEPS);
+                    return Err(KisError::Failed(failure));
+                }
+                Policy::GatePath => {
+                    self.close_gate(request.api, failure.clone(), probe.is_some(), &UNKNOWN_GATE_STEPS);
+                    return Err(KisError::Failed(failure));
+                }
+                Policy::FailRequest => {
+                    self.open_gate(request.api);
+                    return Err(KisError::Failed(failure));
+                }
+                Policy::WaitIssueInterval | Policy::FailRegistration | Policy::CloseSession => return Err(KisError::Failed(failure)),
             }
         }
     }

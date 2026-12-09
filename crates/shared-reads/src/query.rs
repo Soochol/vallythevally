@@ -13,6 +13,7 @@ use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
 use server::clock::Clock;
+use server::market_source::health::HealthPhase;
 use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
@@ -60,22 +61,24 @@ pub(crate) struct QueryForward {
     idle: Mutex<Vec<SendRequest<Body>>>,
     clock: Clock,
     saved: Option<SavedBars>,
+    source_phase: Mutex<Option<(HealthPhase, i64)>>,
 }
 
 const BARS_PATH: &str = "/api/bars";
 
-fn neutral_source_health(headers: &mut HeaderMap) {
-    let Some(value) = headers.remove(SOURCE_HEALTH) else { return };
+fn neutral_source_health(headers: &mut HeaderMap) -> Option<HealthPhase> {
+    let value = headers.remove(SOURCE_HEALTH)?;
     let phase = value
         .to_str()
         .ok()
         .and_then(|text| text.split(';').filter_map(|entry| entry.trim().split_once('=')).find(|(name, _)| *name == POOL_PRIMARY_NAME || *name == BROWSER_PRIMARY_NAME))
-        .and_then(|(_, phase)| server::market_source::health::HealthPhase::from_label(phase.trim()));
+        .and_then(|(_, phase)| HealthPhase::from_label(phase.trim()));
     if let Some(phase) = phase
         && let Ok(neutral) = HeaderValue::from_str(&format!("{BROWSER_PRIMARY_NAME}={}", phase.label()))
     {
         headers.insert(SOURCE_HEALTH, neutral);
     }
+    phase
 }
 
 async fn buffered(response: Response) -> (axum::http::response::Parts, axum::body::Bytes) {
@@ -91,7 +94,11 @@ fn connection_options(headers: &HeaderMap) -> Vec<String> {
 
 impl QueryForward {
     pub(crate) fn new(settings: QuerySettings, clock: Clock) -> QueryForward {
-        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock, saved: None }
+        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock, saved: None, source_phase: Mutex::default() }
+    }
+
+    pub(crate) fn source_phase(&self) -> Option<(HealthPhase, i64)> {
+        *self.source_phase.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn answering_saved_bars(mut self, saved: SavedBars) -> QueryForward {
@@ -199,7 +206,9 @@ impl QueryForward {
             parts.headers.remove(hop);
         }
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
-        neutral_source_health(&mut parts.headers);
+        if let Some(phase) = neutral_source_health(&mut parts.headers) {
+            *self.source_phase.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((phase, self.clock.now().unix()));
+        }
         Ok(Response::from_parts(parts, Body::from(bytes)))
     }
 

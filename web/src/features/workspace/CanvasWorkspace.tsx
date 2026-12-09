@@ -8,12 +8,15 @@ import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
 import { WINDOW_CONTENT } from "./contents";
 import { WindowFrame } from "./WindowFrame";
 import { WindowHeader } from "./WindowHeader";
+import { framesWithoutGap } from "./frameEdges";
 
 export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: CanvasPlacement; windows: readonly WindowState[]; refs: readonly WindowRef[]; area: Area }) {
   const interaction = useCanvasInteraction(canvas, windows, refs, area);
   const active = useSelectionStore((s) => s.activeCell);
   const boxes = rectsForArea(interaction.shown, refs, area);
   const layers = windowLayers(interaction.shown, interaction.maximized);
+  const drawn = new Map(windows.map((window) => [window.id, interaction.maximized === window.id ? { x: 0, y: 0, ...area } : boxes[window.id]!]));
+  const edged = framesWithoutGap(drawn, layers);
   return (
     <div className="canvas-workspace">
       <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined}>
@@ -24,7 +27,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               key={window.id}
               id={window.id}
               name={windowName(windows, window)}
-              rect={interaction.maximized === window.id ? { x: 0, y: 0, ...area } : boxes[window.id]!}
+              rect={drawn.get(window.id)!}
               layer={layers.get(window.id) ?? 1}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_CONTENT[window.kind].overflow}
@@ -32,6 +35,7 @@ export function CanvasWorkspace({ canvas, windows, refs, area }: { canvas: Canva
               maximized={interaction.maximized === window.id}
               front={interaction.shown.order.at(-1) === window.id}
               alwaysOnTop={alwaysOnTop}
+              edged={edged.has(window.id)}
               active={window.kind === "chart" && active === window.id}
               activeResizeHandle={interaction.activeResize?.window === window.id ? interaction.activeResize.handle : null}
               header={

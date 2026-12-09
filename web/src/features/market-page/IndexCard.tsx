@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { Market } from "../../api/generated/Market";
-import type { MarketOverviewBreadth } from "../../api/generated/MarketOverviewBreadth";
 import type { MarketOverviewIndex } from "../../api/generated/MarketOverviewIndex";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewInvestorFlow } from "../../api/generated/MarketOverviewInvestorFlow";
@@ -9,30 +8,8 @@ import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScop
 import { useMarketIndex } from "../../api/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
-import { breadthShares, formatOptionalCount } from "./breadth";
 import { diagnoseMarket, type HealthAxis, type MarketDiagnosisTone } from "./marketDiagnosis";
 import { exactSignedEok, formatEok, formatLevel, pointChangeOf, signedEok, signedPoints, signedRate, toneOf } from "./marketFormat";
-
-function BreadthBar({ breadth }: { breadth: MarketOverviewBreadth }) {
-  const shares = breadthShares(breadth);
-  const label = `상승 ${formatOptionalCount(breadth.rising)} 보합 ${formatOptionalCount(breadth.flat)} 하락 ${formatOptionalCount(breadth.falling)}`;
-  return (
-    <div className="mk-breadth" role="img" aria-label={label}>
-      {shares !== null && (
-        <div className="mk-breadth-bar">
-          <i data-side="up" style={{ width: `${shares.up}%` }} />
-          <i data-side="flat" style={{ width: `${shares.flat}%` }} />
-          <i data-side="down" style={{ width: `${shares.down}%` }} />
-        </div>
-      )}
-      <div className="mk-breadth-count">
-        <span data-tone="up">상승 {formatOptionalCount(breadth.rising)}</span>
-        <span>보합 {formatOptionalCount(breadth.flat)}</span>
-        <span data-tone="down">하락 {formatOptionalCount(breadth.falling)}</span>
-      </div>
-    </div>
-  );
-}
 
 const BLANK = "\u00a0";
 
@@ -128,16 +105,6 @@ function MarketTilePlaceholder() {
             <span className="mk-metric-label">{BLANK}</span>
             <span className="mk-blank-mid">{BLANK}</span>
           </div>
-          <div className="mk-metric">
-            <span className="mk-metric-label">{BLANK}</span>
-            <span className="mk-metric-val">{BLANK}</span>
-          </div>
-        </div>
-      </div>
-      <div className="mk-market-breadth">
-        <div className="mk-breadth">
-          <div className="mk-breadth-bar" />
-          <div className="mk-breadth-count"><span>{BLANK}</span></div>
         </div>
       </div>
       <div className="mk-inv-strip">
@@ -334,12 +301,6 @@ function MarketCommandTile({
             <span className="mk-metric-label">{preMarketNxt ? "거래대금 (NXT)" : "거래대금"}</span>
             <span className="mk-mid mk-num">{formatEok(index.tradeValueEok)}</span>
           </div>
-          <div className="mk-metric" data-cell="limit">
-            <span className="mk-metric-label">상한·하한</span>
-            <span className="mk-metric-val mk-num">
-              상한 <em data-tone="up">{formatOptionalCount(index.breadth.upperLimit)}</em> · 하한 <em data-tone="down">{formatOptionalCount(index.breadth.lowerLimit)}</em>
-            </span>
-          </div>
           {market === "kospi" && index.volatility !== null && index.volatility !== undefined && (
             <div className="mk-metric" data-cell="vkospi">
               <span className="mk-metric-label">VKOSPI</span>
@@ -350,9 +311,6 @@ function MarketCommandTile({
             </div>
           )}
         </div>
-      </div>
-      <div className="mk-market-breadth" data-cell="breadth">
-        <BreadthBar breadth={index.breadth} />
       </div>
       <InvestorStrip investors={investors} phase={phase} />
     </button>

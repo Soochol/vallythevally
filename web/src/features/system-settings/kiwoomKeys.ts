@@ -6,12 +6,20 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { ConnectionTone } from "../status/connectionView";
 import type { KiwoomKeyAdd } from "../../api/generated/KiwoomKeyAdd";
 import type { KisAccountInput } from "../../api/generated/KisAccountInput";
-import { BROKERS, brokerOrder, takesAccountNumber } from "./brokers";
+import { BROKERS, brokerOrder, neutralBrokerName, takesAccountNumber, UNREACHABLE_TEXT } from "./brokers";
 import { formatRemaining, inUseElsewhere } from "./kiwoomPanel";
 import { linkDotTone } from "./linkDot";
 import { REMOVE_ORDERS_NOTE } from "./orderUse";
 
 export const KEY_LIST_REFRESH_MS = 5000;
+
+export const RECONNECT_NOTICE = "이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.";
+
+export function reconnectNotice(key: KiwoomKey, now: number): string | null {
+  if (key.blocked !== "tokenRejected") return null;
+  const remaining = key.reconnectAt === null ? 0 : Math.max(0, Math.ceil(key.reconnectAt - now));
+  return remaining > 0 ? `${RECONNECT_NOTICE} ${formatRemaining(remaining)} 뒤에 다시 연결할 수 있어요.` : RECONNECT_NOTICE;
+}
 
 export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker = "kiwoom"): string | null {
   if (link.state === "connecting" && link.step === "issueInterval") return waiting("발급 간격 대기", link, now);
@@ -27,7 +35,7 @@ export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker 
     case "authUncertain":
       return waiting("인증 확인 대기", link, now);
     case "network":
-      return waiting(`${BROKERS[broker].shortName}에 닿지 못함`, link, now);
+      return waiting(UNREACHABLE_TEXT, link, now);
     case "upstreamNotAnswering":
       return waiting("응답 없음", link, now);
     case "tokenFileUnusable":
@@ -52,7 +60,14 @@ function waiting(label: string, link: KiwoomLinkStatus, now: number): string {
 
 export const brokersShown = (list: KiwoomKeyList): Broker[] => brokerOrder().filter((broker) => broker === "kiwoom" || brokerKeys(list, broker).length > 0);
 
-export const hasKeyError = (key: KiwoomKey): boolean => key.link.state === "failed";
+export const hasKeyError = (key: KiwoomKey): boolean => !key.disabled && key.link.state === "failed";
+
+export function keyReason(key: KiwoomKey, now: number): string | null {
+  if (key.disabled) return "이 PC에서 쓰지 않음";
+  if (key.blocked === "tokenRejected") return "다시 연결 필요";
+  if (key.blocked === "ipNotRegistered") return "이 PC의 IP 등록 필요";
+  return shortReason(key.link, now, key.broker);
+}
 
 export function menuDotTone(market: KiwoomLinkStatus | null, keys: readonly KiwoomKey[] | undefined): ConnectionTone {
   const tone = linkDotTone(market);
@@ -63,7 +78,8 @@ export function menuDotTone(market: KiwoomLinkStatus | null, keys: readonly Kiwo
 export const marketKeyOf = (keys: readonly KiwoomKey[]): KiwoomKey | undefined => keys.find((key) => key.market);
 
 export function nextMarketKey(keys: readonly KiwoomKey[], removing: KiwoomKey): KiwoomKey | undefined {
-  return keys.find((key) => key.keyId !== removing.keyId);
+  const usable = keys.filter((key) => key.keyId !== removing.keyId && !key.disabled && key.blocked === null);
+  return usable.find((key) => key.broker === "kiwoom") ?? usable[0];
 }
 
 export interface ConfirmText {
@@ -71,9 +87,11 @@ export interface ConfirmText {
   readonly detail: readonly string[];
 }
 
-export function marketChangeText(alias: string, from: Broker | null = null, to: Broker | null = null): ConfirmText {
-  const note = from !== null && to !== null && from !== to ? BROKERS[to].sourceNote : null;
-  return { title: `시세를 ‘${alias}’에서 받습니다`, detail: ["열린 차트·호가·체결을 새로 받습니다", "주문 계좌는 바뀌지 않습니다", ...(note === null ? [] : [note])] };
+export function disableText(key: KiwoomKey): ConfirmText {
+  return {
+    title: `‘${key.alias}’ 키를 이 PC에서 쓰지 않습니다`,
+    detail: ["이 키로는 시세·주문·쌓기를 하지 않고 연결을 닫습니다", ...(key.market ? ["시세 키입니다. 쓸 수 있는 다음 키로 시세를 옮깁니다"] : []), "이 PC에만 적용되고 설정 동기화에는 들어가지 않습니다"],
+  };
 }
 
 export function removeText(keys: readonly KiwoomKey[], removing: KiwoomKey, ordersInUse = false): ConfirmText {
@@ -88,22 +106,9 @@ function removeConsequences(keys: readonly KiwoomKey[], removing: KiwoomKey): st
   return [`시세 키입니다. 지우면 시세를 ‘${next.alias}’에서 받습니다`, ...(switched ? [switched] : [])];
 }
 
-export interface PickerOption {
-  readonly value: string;
-  readonly label: string;
-  readonly hint: string;
-  readonly group: string;
-}
-
-export function pickerOption(key: KiwoomKey, now: number): PickerOption {
-  const reason = shortReason(key.link, now, key.broker);
-  const tail = key.appKeyTail ? `••••${key.appKeyTail}` : null;
-  return { value: key.keyId, label: key.alias, hint: [tail, reason ?? linkStateText(key.link)].filter((part) => part !== null).join(" · "), group: BROKERS[key.broker].name };
-}
-
 export const reasonTone = (link: KiwoomLinkStatus): "danger" | "warning" => (linkDotTone(link) === "red" ? "danger" : "warning");
 
-export function linkStateText(link: KiwoomLinkStatus): string {
+export function linkStateText(link: Pick<KiwoomLinkStatus, "state">): string {
   switch (link.state) {
     case "noKey":
       return "키 없음";
@@ -122,11 +127,11 @@ export function linkStateText(link: KiwoomLinkStatus): string {
   }
 }
 
-export const systemButtonSentence = (link: KiwoomLinkStatus | null): string => (link === null ? "시세 연결 상태를 불러오는 중입니다" : `시세 연결 ${linkStateText(link)}`);
+export const systemButtonSentence = (link: Pick<KiwoomLinkStatus, "state"> | null): string => (link === null ? "시세 연결 상태를 불러오는 중입니다" : `시세 연결 ${linkStateText(link)}`);
 
-export function addResult(link: KiwoomLinkStatus, now: number): { tone: "ok" | "wait" | "error"; text: string } {
+export function addResult(link: KiwoomLinkStatus, now: number, broker: Broker): { tone: "ok" | "wait" | "error"; text: string } {
   if (link.state === "connected") return { tone: "ok", text: "토큰 받음" };
-  const reason = shortReason(link, now);
+  const reason = shortReason(link, now, broker);
   if (link.state === "failed") return link.problem === "issueIntervalWait" || link.problem === "authUncertain" || link.problem === "network" || link.problem === "upstreamNotAnswering" ? { tone: "wait", text: `대기 · ${reason}` } : { tone: "error", text: `오류 · ${reason}` };
   if (link.state === "connecting") return { tone: "wait", text: reason ? `대기 · ${reason}` : "대기 · 연결하는 중입니다" };
   return { tone: "wait", text: `대기 · ${linkStateText(link)}` };
@@ -212,7 +217,7 @@ export function feedLine(source: MarketSourceStatus | null, keys: readonly Kiwoo
   const feed = source.feedBroker?.broker;
   if (feed === undefined) return "순위·시장 개요·투자자: 받을 연결이 없습니다";
   const alias = keys.find((key) => key.broker === feed && key.link.state === "connected")?.alias;
-  return `순위·시장 개요·투자자: ${BROKERS[feed].shortName}${alias ? ` · ‘${alias}’` : ""}`;
+  return `순위·시장 개요·투자자: ${neutralBrokerName(feed)}${alias ? ` · ‘${alias}’` : ""}`;
 }
 
 export type KeyFieldName = "alias" | "appKey" | "appSecret" | "accountNo";

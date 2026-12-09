@@ -19,6 +19,8 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
+import { reportRelayLimits } from "../features/relay-limits/reporting";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
 import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
 
 export interface FeedRoute {
@@ -77,6 +79,7 @@ function rejectCode(reason: FeedRejectReason): SubErrorCode {
     case "unknown_symbol":
       return "unknown_symbol";
     case "subscription_limit":
+    case "not_collected":
       return "realtime_limit";
     case "unsupported_stream":
       return "bad_request";
@@ -93,6 +96,7 @@ export class LegacyFeedEvents {
   private seen = false;
   private down = false;
   private resynced = false;
+  private lastBookAtMs: number | null = null;
   private lastBrokersAtMs: number | null = null;
 
   constructor(
@@ -121,7 +125,11 @@ export class LegacyFeedEvents {
       case "frame": {
         const { frame } = event;
         const body = frame.body;
-        if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
+        if (body.channel === "book") {
+          if (frame.kind === "cache" && this.lastBookAtMs !== null && body.data.atMs <= this.lastBookAtMs) return;
+          this.lastBookAtMs = body.data.atMs;
+          return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
+        }
         if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
         if (body.channel === "brokers") {
           if (frame.kind === "cache" && this.lastBrokersAtMs !== null && body.data.atMs <= this.lastBrokersAtMs) return;
@@ -160,7 +168,8 @@ function hubStreamVenue(request: FeedRequest & { kind: HubFeedKind }): StreamRef
   return request.venue ?? "combined";
 }
 
-export function hubFeedRoute(feed: HubFeed): FeedRoute {
+export function hubFeedRoute(hubFeed: Pick<HubFeed, "subscribe">): FeedRoute {
+  const feed = reportRelayLimits(hubFeed);
   return {
     handles: isHubKind,
     subscribe: (request, sub, handler) => {
@@ -298,7 +307,7 @@ const DAY_PERIODS: ReadonlySet<Period> = new Set<Period>(["D", "W", "M", "Q", "Y
 
 export const isDayPeriod = (period: Period): period is DayPeriod => DAY_PERIODS.has(period);
 
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 const DAY_MS = 86_400_000;
 
 const kstDayIndex = (atMs: number): number => Math.floor((atMs + KST_OFFSET_MS) / DAY_MS);
@@ -528,7 +537,8 @@ interface SharedMinutes {
   readonly stop: () => void;
 }
 
-export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
+export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
+  const feed = reportRelayLimits(hubFeed);
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
   return {

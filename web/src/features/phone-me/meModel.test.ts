@@ -4,6 +4,18 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { Connection } from "../../api/socket";
 import { DEFAULT_ME_SECTION, formatMeHeaderStatus, parseMeSection } from "./meModel";
 
+describe("공개 모드 헤더", () => {
+  it.each([
+    ["connected", "mint", "연결됨"],
+    ["connecting", "amber", "연결 중"],
+    ["failed", "red", "연결 안 됨"],
+    ["noKey", "gray", "실시간 아님"],
+  ] as const)("직결 상태 %s를 헤더에 보인다", (state, tone, text) => {
+    const publicLink = { state, tone, detail: "" };
+    expect(formatMeHeaderStatus({ connection: { socket: "connecting" }, link: null, publicLink, account: null, publicMode: true })).toEqual({ tone, text });
+  });
+});
+
 const FORBIDDEN_WORDS = ["키움", "한투", "한국투자", "점검", "장애", "kiwoom", "kis"];
 
 function makeLink(state: KiwoomLinkStatus["state"]): KiwoomLinkStatus {

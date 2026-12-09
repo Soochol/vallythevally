@@ -4,6 +4,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame, Errors } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
+import { Chip } from "../ui/Chip";
 import { Kbd } from "../ui/Kbd";
 import { SentenceConditions } from "../screener/SentenceFields";
 import { removeChosen, useScreenEditing } from "../screener/useScreenEditing";
@@ -13,9 +14,7 @@ const EXCLUDE_ROWS: readonly { group: ExcludeGroup; label: string }[] = [
   { group: "kind", label: "종류 제외" },
   { group: "status", label: "상태 제외" },
 ];
-const CHIP =
-  "h-9 rounded-m border border-line px-3 text-s text-text-2 hover:text-text " +
-  "aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-[600] aria-pressed:text-accent";
+const CHIP_TOUCH = "phone:h-auto phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)]";
 const TARGETS_NOTE = "고른 시장의 종목만 남기고, 고른 종류와 상태의 종목은 결과에서 뺍니다. 아무것도 고르지 않으면 전 종목이 대상입니다.";
 export function ScreenDialog() {
   const dialog = useSelectionStore((s) => s.dialog);
@@ -109,7 +108,7 @@ function FieldRow({ label, labelFor, children }: { label: string; labelFor?: str
 
 export function ScreenFields({ ids, draft, nameError, nameRef, locked, onChange }: FieldsProps) {
   return (
-    <div className={`screen-fields flex min-h-0 flex-1 flex-col overflow-auto ${locked ? "opacity-60" : ""}`}>
+    <div className={`screen-fields flex min-h-0 flex-1 flex-col overflow-auto ${locked ? "text-text-3 [&_*]:text-text-3" : ""}`}>
       <fieldset disabled={locked} className="contents">
         <section className="screen-part"><h3>조건식 이름</h3>
           <FieldRow label="이름" labelFor={`${ids}-name`}>
@@ -132,9 +131,9 @@ export function ScreenFields({ ids, draft, nameError, nameRef, locked, onChange 
           <FieldRow label="시장">
             <div role="group" aria-label="시장" className="flex flex-wrap gap-1.5 pt-px">
               {MARKETS.map((m) => (
-                <button key={m} type="button" aria-pressed={draft.markets.includes(m)} onClick={() => onChange((d) => toggleMarket(d, m))} className={CHIP}>
+                <Chip key={m} pressed={draft.markets.includes(m)} onPressedChange={() => onChange((d) => toggleMarket(d, m))} className={CHIP_TOUCH}>
                   {MARKET_LABEL[m]}
-                </button>
+                </Chip>
               ))}
             </div>
           </FieldRow>
@@ -142,9 +141,9 @@ export function ScreenFields({ ids, draft, nameError, nameRef, locked, onChange 
             <FieldRow key={group} label={label}>
               <div role="group" aria-label={label} className="flex flex-wrap gap-1.5 pt-px">
                 {excludesIn(group).map((k) => (
-                  <button key={k} type="button" aria-pressed={draft.exclude.includes(k)} onClick={() => onChange((d) => toggleExclude(d, k))} className={CHIP}>
+                  <Chip key={k} pressed={draft.exclude.includes(k)} onPressedChange={() => onChange((d) => toggleExclude(d, k))} className={CHIP_TOUCH}>
                     {EXCLUDE_LABEL[k]}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             </FieldRow>

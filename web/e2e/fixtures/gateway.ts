@@ -2,17 +2,20 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { BrowserContext, Route } from "@playwright/test";
-import { BROKER_PROFILE } from "../../src/api/generated/brokerProfiles";
+import { BROKERS } from "../../src/features/system-settings/brokers";
+import type { BrokerAccountRef } from "../../src/api/generated/contract/BrokerAccountRef";
 import type { GatewayCall } from "../../src/api/generated/contract/GatewayCall";
+import type { TradingCapabilities } from "../../src/api/generated/contract/profile/TradingCapabilities";
 import type { GatewayEvent } from "../../src/api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOutcome";
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
 import type { BuyingPower } from "../../src/api/generated/contract/BuyingPower";
 import type { Fill } from "../../src/api/generated/contract/Fill";
+import type { FillDay } from "../../src/api/generated/contract/FillDay";
 import type { GatewayBar } from "../../src/api/generated/contract/GatewayBar";
 import type { OpenOrder } from "../../src/api/generated/contract/OpenOrder";
 import type { SignedOrder } from "../../src/api/generated/contract/SignedOrder";
-import { orderSigningInput, switchSigningInput } from "../../src/gateway/signing";
+import { orderSigningInput } from "../../src/gateway/signing";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const GATEWAY_ACCOUNT = "1234567890";
@@ -94,9 +97,12 @@ export class FakeGateway {
   readonly forged: SignedOrder[] = [];
   open: OpenOrder[] = [];
   fills: Fill[] = [];
+  fillDays: readonly FillDay[] = [];
   bars: GatewayBar[] = [];
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
-  orderSwitch = true;
+  accountTarget: BrokerAccountRef = GATEWAY_TARGET;
+  accountLabel = "키움 합성";
+  capabilities: TradingCapabilities = BROKERS.kiwoom.trading;
   rejectNoKeys = false;
   private boundKey: string | null = null;
   private readonly accepted = new Map<string, string>();
@@ -124,7 +130,7 @@ export class FakeGateway {
         connection.send({ code: "not_connected" });
         connection.close(4404);
       } else {
-        connection.send({ brokers: ["kiwoom"], orderSwitch: gateway.orderSwitch, lease: "grace_period" });
+        connection.send({ brokers: ["kiwoom"], orderSwitch: true, lease: "grace_period" });
       }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -135,6 +141,10 @@ export class FakeGateway {
     const address = this.server.address();
     if (!address || typeof address === "string") throw new Error("게이트웨이 주소가 없다");
     return `ws://127.0.0.1:${address.port}/v1/gateway`;
+  }
+
+  get deviceKeyBound(): boolean {
+    return this.boundKey !== null;
   }
 
   live(): GatewayConnection[] {
@@ -186,7 +196,7 @@ export class FakeGateway {
   private answer(call: GatewayCall): GatewayOutcome {
     switch (call.type) {
       case "accounts":
-        return { status: "ok", reply: { type: "accounts", items: [{ target: GATEWAY_TARGET, label: "키움 합성", capabilities: BROKER_PROFILE.kiwoom.trading }], orderSwitch: this.orderSwitch } };
+        return { status: "ok", reply: { type: "accounts", items: [{ target: this.accountTarget, label: this.accountLabel, capabilities: this.capabilities }], orderSwitch: true } };
       case "holdings":
         return { status: "ok", reply: { type: "holdings", items: [] } };
       case "balance":
@@ -195,6 +205,8 @@ export class FakeGateway {
         return { status: "ok", reply: { type: "open_orders", items: this.open } };
       case "fills":
         return { status: "ok", reply: { type: "fills", items: this.fills } };
+      case "fills_range":
+        return { status: "ok", reply: { type: "fills_range", days: this.fillDays.filter((entry) => entry.day >= call.from && entry.day <= call.to) } };
       case "bars": {
         const bars = this.bars.filter((bar) => call.cursor === null || bar.t < Number(call.cursor));
         return { status: "ok", reply: { type: "bars", bars, current: null, next: null, unknownSymbol: false } };
@@ -208,17 +220,10 @@ export class FakeGateway {
           this.forged.push(order);
           return { status: "err", error: { code: "bad_signature", manualActionRequired: false } };
         }
-        if (!this.orderSwitch) return { status: "err", error: { code: "order_switch_off", manualActionRequired: false } };
         const known = this.accepted.get(order.idempotencyKey);
         const orderNo = known ?? String(901 + this.accepted.size).padStart(7, "0");
         this.accepted.set(order.idempotencyKey, orderNo);
         return { status: "ok", reply: { type: "order_accepted", orderNo, duplicate: known !== undefined } };
-      }
-      case "order_switch": {
-        const change = call.switch;
-        if (change.deviceKey !== this.boundKey || !verifySignature(change.deviceKey, switchSigningInput(change.enabled, change.signedAtMs), change.signature)) return { status: "err", error: { code: "bad_signature", manualActionRequired: false } };
-        this.orderSwitch = change.enabled;
-        return { status: "ok", reply: { type: "order_switch", enabled: change.enabled } };
       }
       default:
         return { status: "ok", reply: { type: "done" } };

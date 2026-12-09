@@ -1,0 +1,113 @@
+[
+  {
+    "name": "accepted",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "accepted",
+        "orderNo": "0000101"
+      }
+    }
+  },
+  {
+    "name": "duplicate",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "duplicate"
+      }
+    }
+  },
+  {
+    "name": "refused",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "refused",
+        "code": "broker_unavailable"
+      }
+    }
+  },
+  {
+    "name": "unknown",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "unknown"
+      }
+    }
+  },
+  {
+    "name": "resolved by probe",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "resolved",
+        "orderNo": "0000101",
+        "by": "probe"
+      }
+    }
+  },
+  {
+    "name": "resolved by fill notice",
+    "batchable": true,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "resolved",
+        "by": "fill_notice"
+      }
+    }
+  },
+  {
+    "name": "resolved by user",
+    "batchable": false,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "resolved",
+        "by": "user"
+      }
+    }
+  },
+  {
+    "name": "resolved by user with a signed resolution",
+    "batchable": false,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "resolved",
+        "orderNo": "0000101",
+        "by": "user"
+      },
+      "resolution": {
+        "deviceKey": "BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+        "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signedAtMs": 1,
+        "signature": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQ"
+      }
+    }
+  },
+  {
+    "name": "accepted carrying a signed resolution",
+    "batchable": false,
+    "request": {
+      "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "result": "accepted",
+        "orderNo": "0000101"
+      },
+      "resolution": {
+        "deviceKey": "BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+        "idempotencyKey": "order-fixture-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signedAtMs": 1,
+        "signature": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQ"
+      }
+    }
+  }
+]

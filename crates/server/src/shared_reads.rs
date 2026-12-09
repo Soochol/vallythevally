@@ -5,7 +5,7 @@ use domain::KstTime;
 
 use crate::http::ApiFailure;
 use crate::market_overview::derived::parse_scope;
-use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_nxt_index, apply_premarket_nxt_turnover, phase_at, shared_card, shared_themes, shared_vi};
+use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index, apply_premarket_nxt_turnover, phase_at, shared_card, shared_themes, shared_vi};
 use crate::shared_data::SharedData;
 use crate::symbols::Directory;
 
@@ -15,13 +15,14 @@ pub use crate::rankings::{SharedRanking, find_shared as find_ranking};
 pub fn overview_index(shared: &SharedData, directory: Option<&Directory>, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
     let Json(mut card) = shared_card(shared, params.market, "지수 칸", phase_at(now, is_trading_day), |cards| cards.index.as_ref(), |card| &mut card.context)?;
-    apply_premarket_nxt_index(&mut card, shared, directory, now);
+    apply_premarket_index(&mut card, shared, directory, now);
     Ok(Json(card))
 }
 
 pub fn overview_sectors(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
     shared_card(shared, params.market, "업종 칸", phase_at(now, is_trading_day), |cards| cards.sectors.as_ref(), |card| &mut card.context)
+        .map(|Json(card)| Json(crate::market_overview::filter_sectors_card(card)))
 }
 
 pub fn overview_flow(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
@@ -81,6 +82,8 @@ pub fn invalid(message: impl Into<String>) -> ApiFailure {
 }
 
 pub use crate::screener::store::Store as ScreenerStore;
+pub use crate::collector::wire::{CollectorCoverage, CollectorDisk};
+pub use crate::collector::{AskFailure as CollectorAskFailure, CollectorStatusPage, DaemonJudgment, failure_message as collector_failure_message, read_coverage as read_collector_coverage, read_disk as read_collector_disk, read_status as read_collector_status};
 
 pub async fn search_similar_patterns(pattern: &crate::pattern_run::PatternService, screener: &std::sync::Arc<crate::screener::Screener>, account_key: &str, body: axum::body::Body) -> Result<axum::Json<crate::pattern_run::PatternSimilarResponse>, ApiFailure> {
     let request: crate::pattern_run::PatternSimilarRequest = crate::user_routes::read_json(body, crate::pattern_run::BODY_LIMIT, "유사 패턴 검색 본문").await?;
@@ -572,6 +575,10 @@ impl CollectedReads {
             paths,
             screener,
         }
+    }
+
+    pub fn new_quote_cache(&self) -> crate::quote_minutes::QuoteCache {
+        crate::quote_minutes::QuoteCache::with_store(self.collected.store().clone())
     }
 
     pub fn routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {

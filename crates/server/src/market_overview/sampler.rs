@@ -43,24 +43,32 @@ pub fn start(state: Arc<AppState>, dir: PathBuf) -> tokio::task::JoinHandle<()> 
     })
 }
 
+pub fn next_snapshot_save_at(now: KstTime) -> KstTime {
+    KstTime::from_unix(now.unix().div_euclid(SNAPSHOT_SAVE_INTERVAL_SECS) * SNAPSHOT_SAVE_INTERVAL_SECS + SNAPSHOT_SAVE_INTERVAL_SECS)
+}
+
+pub async fn run_snapshot_saver_step(st: &AppState) -> bool {
+    let now = st.clock.now();
+    let day = observation_day(now);
+    if !crate::calendar::is_trading_day(&st.collector_paths.snapshot(), day) {
+        return false;
+    }
+    let time = now.kst_time_of_day();
+    if time < SNAPSHOT_WINDOW_START || time > SNAPSHOT_WINDOW_END {
+        return false;
+    }
+    let force = is_close_checkpoint(time);
+    capture_derived_snapshots(st, now, force).await;
+    capture_pro_snapshots(st, now, force).await;
+    capture_intraday_flow_snapshots(st, now, force).await;
+    true
+}
+
 async fn run_snapshot_saver(st: Arc<AppState>) {
     loop {
-        let now = st.clock.now();
-        let next = KstTime::from_unix(now.unix().div_euclid(SNAPSHOT_SAVE_INTERVAL_SECS) * SNAPSHOT_SAVE_INTERVAL_SECS + SNAPSHOT_SAVE_INTERVAL_SECS);
+        let next = next_snapshot_save_at(st.clock.now());
         st.clock.sleep_until(next).await;
-        let now = st.clock.now();
-        let day = observation_day(now);
-        if !crate::calendar::is_trading_day(&st.collector_paths.snapshot(), day) {
-            continue;
-        }
-        let time = now.kst_time_of_day();
-        if time < SNAPSHOT_WINDOW_START || time > SNAPSHOT_WINDOW_END {
-            continue;
-        }
-        let force = is_close_checkpoint(time);
-        capture_derived_snapshots(&st, now, force).await;
-        capture_pro_snapshots(&st, now, force).await;
-        capture_intraday_flow_snapshots(&st, now, force).await;
+        run_snapshot_saver_step(&st).await;
     }
 }
 
@@ -182,5 +190,35 @@ pub async fn futures(source: &dyn FuturesFlowSource, index: IndexFutures) -> Opt
             tracing::warn!(?index, reason = %e, "장중 지수선물 투자자 표본을 받지 못했습니다. 이 분의 표본은 비웁니다");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::KstDate;
+
+    use super::*;
+    use crate::clock::{Clock, kst};
+
+    #[tokio::test(start_paused = true)]
+    async fn snapshot_saver_schedule_advances_deterministically_on_paused_fake_clock() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let clock = Clock::fake(kst(day, 8, 30, 0));
+        let first = next_snapshot_save_at(clock.now());
+        assert_eq!(first, kst(day, 8, 35, 0));
+        clock.sleep_until(first).await;
+        assert_eq!(clock.now(), kst(day, 8, 35, 0));
+
+        clock.jump(kst(day, 8, 59, 30).unix() - clock.now().unix());
+        let open_tick = next_snapshot_save_at(clock.now());
+        assert_eq!(open_tick, kst(day, 9, 0, 0));
+        clock.sleep_until(open_tick).await;
+        assert_eq!(clock.now(), kst(day, 9, 0, 0));
+
+        clock.jump(kst(day, 15, 28, 0).unix() - clock.now().unix());
+        let close_tick = next_snapshot_save_at(clock.now());
+        assert_eq!(close_tick, kst(day, 15, 30, 0));
+        clock.sleep_until(close_tick).await;
+        assert_eq!(clock.now(), kst(day, 15, 30, 0));
     }
 }

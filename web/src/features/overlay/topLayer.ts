@@ -63,6 +63,23 @@ export interface LayerOptions {
   blockChartKeys?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
+interface SavedScrollPosition {
+  readonly element: Element;
+  readonly top: number;
+  readonly left: number;
+}
+function collectScrollPositions(root: HTMLElement): SavedScrollPosition[] {
+  const saved: SavedScrollPosition[] = [];
+  if (root.scrollTop !== 0 || root.scrollLeft !== 0) {
+    saved.push({ element: root, top: root.scrollTop, left: root.scrollLeft });
+  }
+  for (const descendant of root.querySelectorAll("*")) {
+    if (descendant.scrollTop !== 0 || descendant.scrollLeft !== 0) {
+      saved.push({ element: descendant, top: descendant.scrollTop, left: descendant.scrollLeft });
+    }
+  }
+  return saved;
+}
 export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
@@ -75,6 +92,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     }
     layers.push(layer);
   }
+  let clampedNaturalHeight: number | null = null;
   const place = () => {
     const anchor = options.anchor?.();
     if (!anchor) return;
@@ -84,31 +102,43 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
       const top = Math.max(position.top, minTop);
       const available = Math.floor(Math.max(0, innerHeight - top - OVERLAY_GAP));
       const maxHeight = top > position.top && box.height > available ? `${available}px` : "";
-      return { left: position.left, top, side: position.side, maxHeight };
+      return { left: position.left, top, side: position.side, available, maxHeight };
     };
     let next: ReturnType<typeof resolve>;
     if (panel.style.maxHeight) {
+      const prevMaxHeight = parseFloat(panel.style.maxHeight);
       const currentRect = panel.getBoundingClientRect();
       const borderY = panel.clientHeight > 0 ? Math.max(0, currentRect.height - panel.clientHeight) : 0;
-      const probeHeight = panel.scrollHeight > 0
+      const baseProbe = panel.scrollHeight > 0
         ? Math.max(currentRect.height, panel.scrollHeight + borderY)
         : currentRect.height;
-      const probed = resolve({ width: currentRect.width, height: probeHeight });
+      const probed = resolve({ width: currentRect.width, height: baseProbe });
+      const atClamp = Number.isFinite(prevMaxHeight) && currentRect.height >= prevMaxHeight - 0.1;
+      const remembered = !probed.maxHeight && atClamp && clampedNaturalHeight !== null
+        ? resolve({ width: currentRect.width, height: Math.max(baseProbe, clampedNaturalHeight) })
+        : null;
       if (probed.maxHeight) {
         next = probed;
+      } else if (remembered && remembered.maxHeight && remembered.available <= prevMaxHeight + 0.5) {
+        next = remembered;
       } else {
-        const scrollTop = panel.scrollTop;
-        const scrollLeft = panel.scrollLeft;
+        const savedScrolls = collectScrollPositions(panel);
         panel.style.maxHeight = "";
-        next = resolve(panel.getBoundingClientRect());
+        const freshRect = panel.getBoundingClientRect();
+        next = resolve(freshRect);
+        clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
         if (next.maxHeight) {
           panel.style.maxHeight = next.maxHeight;
-          if (scrollTop) panel.scrollTop = scrollTop;
-          if (scrollLeft) panel.scrollLeft = scrollLeft;
+          for (const saved of savedScrolls) {
+            if (saved.top) saved.element.scrollTop = saved.top;
+            if (saved.left) saved.element.scrollLeft = saved.left;
+          }
         }
       }
     } else {
-      next = resolve(panel.getBoundingClientRect());
+      const freshRect = panel.getBoundingClientRect();
+      next = resolve(freshRect);
+      clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
     }
     if (panel.style.maxHeight !== next.maxHeight) panel.style.maxHeight = next.maxHeight;
     const leftPx = `${next.left}px`;

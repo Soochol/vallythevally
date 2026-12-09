@@ -1,11 +1,14 @@
+#[cfg(feature = "sign")]
 use std::collections::HashSet;
 use std::fmt;
 
+#[cfg(feature = "sign")]
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
+#[cfg(feature = "sign")]
 use crate::broker_profile::KeyField;
 use crate::device::DeviceKeyFingerprint;
 use crate::secret::SecretText;
@@ -25,6 +28,7 @@ pub const MAX_BROKER_KEYS: usize = 10;
 pub const BROKER_KEY_LABEL_MAX_CHARS: usize = 20;
 pub const HTS_ID_MAX_CHARS: usize = 16;
 const AAD_CONTEXT: &[u8] = b"tikk-envelope-aad-v1\0";
+#[cfg(feature = "sign")]
 const BROKER_KEY_CONTEXT: &[u8] = b"tikk-broker-key-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -120,6 +124,7 @@ impl GatewayKeyCertificate {
         out
     }
 
+    #[cfg(feature = "sign")]
     pub fn verify(&self, root: &RootPublicKey, now: i64) -> bool {
         let signed = GatewayKeyCertificate::signing_input(self.recipient, &self.public_key, self.not_after);
         now < self.not_after && ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, root.as_bytes()).verify(&signed, self.signature.as_bytes()).is_ok()
@@ -250,11 +255,16 @@ pub struct BrokerKeyFingerprint([u8; 32]);
 base64url_bytes!(BrokerKeyFingerprint, 32, "keyFingerprint");
 
 impl BrokerKeyFingerprint {
+    #[cfg(feature = "sign")]
     pub fn of(broker: Broker, app_key: &SecretText) -> BrokerKeyFingerprint {
         let input = [BROKER_KEY_CONTEXT, &[broker.wire()], app_key.expose().as_bytes()].concat();
         let mut out = [0u8; 32];
         out.copy_from_slice(digest(&SHA256, &input).as_ref());
         BrokerKeyFingerprint(out)
+    }
+
+    pub fn owner_hex(&self) -> String {
+        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }
 
@@ -285,6 +295,7 @@ pub struct BrokerKey {
 }
 
 impl BrokerKey {
+    #[cfg(feature = "sign")]
     pub fn fingerprint(&self) -> BrokerKeyFingerprint {
         BrokerKeyFingerprint::of(self.broker, &self.app_key)
     }
@@ -348,6 +359,7 @@ pub struct KeyBundle {
     pub token_return_key: VaultReturnKey,
 }
 
+#[cfg(feature = "sign")]
 impl KeyBundle {
     pub fn validate(&self) -> Result<(), KeyBundleError> {
         let seen = validate_keys(&self.keys)?;
@@ -358,6 +370,7 @@ impl KeyBundle {
     }
 }
 
+#[cfg(feature = "sign")]
 pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>, KeyBundleError> {
     if keys.is_empty() {
         return Err(KeyBundleError::Empty);
@@ -398,4 +411,20 @@ pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>
 #[ts(export, export_to = "contract/")]
 pub struct TokenReturn {
     pub tokens: Vec<BrokerToken>,
+}
+
+#[cfg(test)]
+mod owner_hex_tests {
+    use super::*;
+
+    #[test]
+    fn the_owner_hex_is_the_thirty_two_fingerprint_bytes_in_lowercase_hex() {
+        let mut bytes = [0u8; 32];
+        bytes[0] = 0x0a;
+        bytes[1] = 0xff;
+        bytes[31] = 0xb7;
+        let hex = BrokerKeyFingerprint::from_bytes(bytes).owner_hex();
+        assert_eq!(hex.len(), 64);
+        assert!(hex.starts_with("0aff") && hex.ends_with("b7") && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    }
 }

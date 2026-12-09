@@ -1,7 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { ApiRequestError } from "../../api/http";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import { GatewayNotSent } from "../../gateway/notSent";
 import { isUnanswered, statusOfCanceling, statusOfCommand, PENDING_CHIP_TEXT, RETRY_LABEL, retryLabelOf, statusOfFailure, statusOfModifying, statusOfSending } from "./statusText";
+import { ORDER_UNSENT_TEXT } from "./unresolvedText";
 
 test("서버의 답을 읽지 못한 실패는 답을 못 받은 것으로 본다", () => {
   expect(isUnanswered(new ApiRequestError("network", "서버에 연결하지 못했습니다"))).toBe(true);
@@ -13,6 +15,15 @@ test("서버가 판단을 내린 거절은 답을 받은 것이다", () => {
   const rejected = new ApiRequestError("conflict", "주문 사용이 꺼져 있습니다");
   expect(isUnanswered(rejected)).toBe(false);
   expect(statusOfFailure(rejected).text).toBe("거절 · 주문 사용이 꺼져 있습니다");
+});
+
+test("보내지 않은 실패는 답을 못 받은 것이 아니라 다시 보낼 수 있는 실패다", () => {
+  const retry = vi.fn();
+  expect(isUnanswered(new GatewayNotSent("주문 서버에 보내지 못했다"))).toBe(false);
+  const status = statusOfFailure(new GatewayNotSent("주문 서버에 보내지 못했다"), retry);
+  expect(status).toMatchObject({ tone: "error", text: ORDER_UNSENT_TEXT, action: { label: RETRY_LABEL } });
+  status.action!.run();
+  expect(retry).toHaveBeenCalledTimes(1);
 });
 
 test("접수 문구는 수량과 가격을 단위 없이 가운뎃점으로 잇는다", () => {
@@ -46,4 +57,10 @@ test("답을 못 받은 실패에만 다시 보내기가 붙고 누르면 넘겨
 
 test("진행 중 칩 글자는 보냄·취소·정정이다", () => {
   expect(PENDING_CHIP_TEXT).toEqual({ sending: "보냄…", canceling: "취소…", modifying: "정정…" });
+});
+
+test("엔진이 준 중립 문구가 있으면 거절 사유 글 대신 그 글을 보인다", () => {
+  const command = { kind: "buy", state: "rejected", reason: "kiwoom_rejected", quantity: 1, price: 70_000, orderNo: null, note: "주문할 수 없는 종목입니다" } as OrderCommand & { note: string };
+  expect(statusOfCommand(command)).toEqual({ tone: "error", text: "거절 · 주문할 수 없는 종목입니다" });
+  expect(statusOfCommand({ ...command, note: undefined }).text).toBe("거절 · 주문이 받아들여지지 않았습니다");
 });

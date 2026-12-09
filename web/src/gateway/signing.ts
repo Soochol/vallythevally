@@ -3,7 +3,7 @@ import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
-import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
+import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
@@ -24,17 +24,18 @@ export function orderSigningInput(command: OrderCommand, idempotencyKey: string,
   }
 }
 
-export const switchSigningInput = (enabled: boolean, signedAtMs: number): string => `tikk-order-switch-v1\n${enabled ? "on" : "off"}\n${signedAtMs}`;
-
 export async function signOrder(signer: DeviceSigner, command: OrderCommand, idempotencyKey: string, signedAtMs: number): Promise<SignedOrder> {
   if (!validIdempotencyKey(idempotencyKey)) throw new Error("멱등 키는 영숫자·-·_ 16~64자다");
   const signature = await signer.sign(orderSigningInput(command, idempotencyKey, signedAtMs));
   return { deviceKey: base64url(await signer.publicKey()), command, idempotencyKey, signedAtMs, signature: base64url(signature) };
 }
 
-export async function signSwitch(signer: DeviceSigner, enabled: boolean, signedAtMs: number): Promise<SignedOrderSwitch> {
-  const signature = await signer.sign(switchSigningInput(enabled, signedAtMs));
-  return { deviceKey: base64url(await signer.publicKey()), enabled, signedAtMs, signature: base64url(signature) };
+export const resolutionSigningInput = (idempotencyKey: string, orderNo: string | null, signedAtMs: number): string => `tikk-order-resolve-v1\n${idempotencyKey}\n${orderNo ?? "none"}\n${signedAtMs}`;
+
+export async function signResolution(signer: DeviceSigner, idempotencyKey: string, orderNo: string | null, signedAtMs: number): Promise<SignedOrderResolution> {
+  const signature = await signer.sign(resolutionSigningInput(idempotencyKey, orderNo, signedAtMs));
+  const base = { deviceKey: base64url(await signer.publicKey()), idempotencyKey, signedAtMs, signature: base64url(signature) };
+  return orderNo === null ? base : { ...base, orderNo };
 }
 
 const basisText = (basis: AccumulateRule["basis"]): string => (basis.kind === "amount" ? `amount\n${basis.won}` : `quantity\n${basis.shares}`);

@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { activeWindowId, resetActiveWindow } from "../../stores/activeWindow";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "../../stores/layout";
@@ -23,7 +23,7 @@ beforeEach(() => {
   useLayoutStore.getState().load({
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
-      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: windowId("order"), link: "b", kind: "order", venue: "krx" },
     ],
   });
@@ -55,7 +55,7 @@ test("활성 차트가 지수이면 활성 차트 종목 가져오기 버튼을 
   useLayoutStore.getState().load({
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
-      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "IDX:001", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "IDX:001", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: windowId("order"), link: "b", kind: "order", venue: "krx" },
     ],
   });
