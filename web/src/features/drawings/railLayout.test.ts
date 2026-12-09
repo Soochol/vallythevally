@@ -2,10 +2,10 @@ import { describe, expect, test } from "vitest";
 import { railSlotCount, scrollOverflow } from "./DrawingToolbar";
 
 describe("드로잉 막대 칸 수", () => {
-  test("묶음 6, 모드 2, 고정 도구 0/4/36개에서 18/22/54를 반환한다", () => {
-    expect(railSlotCount({ groups: 6, modes: 2, pinned: 0 })).toBe(18);
-    expect(railSlotCount({ groups: 6, modes: 2, pinned: 4 })).toBe(22);
-    expect(railSlotCount({ groups: 6, modes: 2, pinned: 36 })).toBe(54);
+  test("묶음 6, 모드 2, 고정 도구 0/4/36개에서 14/18/50을 반환한다", () => {
+    expect(railSlotCount({ groups: 6, modes: 2, pinned: 0 })).toBe(14);
+    expect(railSlotCount({ groups: 6, modes: 2, pinned: 4 })).toBe(18);
+    expect(railSlotCount({ groups: 6, modes: 2, pinned: 36 })).toBe(50);
   });
 });
 

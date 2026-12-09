@@ -31,10 +31,8 @@ test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두
   expect(trendPos).toBeGreaterThan(brushPos);
   expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
   expect(html).toContain("빠른 측정");
-  expect(html).toContain("모든 드로잉 잠그기");
-  expect(html).toContain("모든 드로잉 숨기기");
-  expect(html).toContain("개체 트리");
-  expect(html).toContain("드로잉 지우기 메뉴");
+  expect(html).toContain("드로잉 도구 더 보기");
+  expect(html).not.toContain("draw-separator");
 });
 
 test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스타일·템플릿·중앙 복귀를 제공하고 취소·확인 버튼을 두지 않는다", () => {
