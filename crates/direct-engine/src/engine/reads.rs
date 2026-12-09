@@ -1,6 +1,8 @@
 use std::collections::HashSet;
+use std::time::Duration;
 
 use broker_core::account::kst_day_text;
+use broker_core::health::{Admission, Evidence, RetryPermit, Witness};
 use broker_core::judge::judge as judge_placed;
 use broker_core::limit::{HISTORY_SPARE_SLOTS, KIS_WINDOW, Priority};
 use broker_core::reconcile::{ProbeDecision, apply_verdict};
@@ -12,19 +14,20 @@ use contract::secret::SecretText;
 use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_fills, kis_holdings, kis_open_orders};
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
-use kis_core::classify::kis_code;
+use kis_core::classify::{kis_code, kis_fault_evidence, kis_served};
 use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
 use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders};
-use kiwoom_core::api_id::TradingApiId;
-use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
+use kiwoom_core::api_id::{Endpoint, TradingApiId};
+use kiwoom_core::classify::{kiwoom_code, kiwoom_fault_evidence, kiwoom_served, kiwoom_witness};
+use kiwoom_core::error::{Category, judge};
 use serde::de::DeserializeOwned;
 
 use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
+use super::health::{kis_witness, mono_at};
 use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, served_from};
 use super::key::{AccountPhase, Entry, KeyPhase};
 use super::lifecycle::Rejection;
@@ -63,6 +66,13 @@ impl ReadSpec {
             ReadSpec::Kis { .. } => KIS_WINDOW,
         }
     }
+
+    fn witness(&self) -> Witness {
+        match self {
+            ReadSpec::Kiwoom { api, .. } => kiwoom_witness(Endpoint::from(*api)),
+            ReadSpec::Kis { api, .. } => kis_witness(api.tr_id()),
+        }
+    }
 }
 
 pub(super) struct Read {
@@ -70,7 +80,6 @@ pub(super) struct Read {
     pub(super) spec: ReadSpec,
     pub(super) bodies: Vec<String>,
     pub(super) resends: u8,
-    pub(super) confirming: bool,
     pub(super) revoked: bool,
     pub(super) purpose: Purpose,
 }
@@ -102,11 +111,11 @@ impl Read {
     }
 
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
     }
 
     pub(super) fn kis(key: KeyId, api: KisTradingApiId, account: KisAccountParts, kind: KisReadKind, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
     }
 
     pub(super) fn kis_open_orders(key: KeyId, account: KisAccountParts, purpose: Purpose) -> Read {
@@ -200,6 +209,9 @@ impl Engine {
             self.queued_reads.push((at_ms, read));
             return;
         }
+        if let Admission::Hold { .. } = self.health.admit_query(read.key, read.spec.witness(), now_ms) {
+            return self.read_held(now_ms, read, out);
+        }
         self.note_unsettled_changes(&mut read);
         let call_id = self.fresh_id();
         if matches!(read.purpose, Purpose::Account) {
@@ -228,29 +240,36 @@ impl Engine {
 
     pub(super) fn read_reply(&mut self, now_ms: i64, mut read: Read, result: HttpResult, out: &mut Vec<Output>) {
         let (status, body, next_key) = match result {
-            HttpResult::Failed { .. } => return self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, out),
+            HttpResult::Failed { .. } => {
+                let evidence = Evidence::weak_fault(read.spec.witness(), mono_at(now_ms));
+                return match self.health.observe_query(read.key, evidence) {
+                    RetryPermit::Granted { after } => self.read_retry_later(now_ms, after, read),
+                    RetryPermit::Denied => self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, out),
+                };
+            }
             HttpResult::Answered { status, body, next_key } => (status, body, next_key),
         };
         let page_cap = read.page_cap();
+        let witness = read.spec.witness();
         match &mut read.spec {
             ReadSpec::Kiwoom { api, cursor, seen, .. } => {
                 let api = *api;
                 match judge(api, status, &body) {
                     Ok(_) => {
+                        self.health.observe_query(read.key, kiwoom_served(Endpoint::from(api), mono_at(now_ms)));
                         read.bodies.push(body);
                         match next_key {
                             None => self.read_done(now_ms, read, out),
                             Some(next) if read.bodies.len() < page_cap && seen.insert(next.clone()) => {
                                 *cursor = Some(next);
                                 read.resends = 0;
-                                read.confirming = false;
                                 self.send_read(now_ms, read, out);
                             }
                             Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out),
                         }
                     }
-                    Err(failure) => match failure.category() {
-                        Category::RateLimit if read.resends < ORDER_RATE_LIMIT_RESENDS => {
+                    Err(failure) => match (failure.category(), self.query_retry(read.key, kiwoom_fault_evidence(&failure, mono_at(now_ms)))) {
+                        (Category::RateLimit, _) if read.resends < ORDER_RATE_LIMIT_RESENDS => {
                             if let Some(entry) = self.keys.get_mut(&read.key) {
                                 entry.windows.rate_limited(api.as_str(), now_ms);
                                 if let Some(allowance) = failure.rate_allowance() {
@@ -260,11 +279,8 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. }) => {
-                            read.confirming = true;
-                            self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
-                        }
-                        category => match Rejection::kiwoom_call(&failure) {
+                        (_, Some(after)) => self.read_retry_later(now_ms, after, read),
+                        (category, None) => match Rejection::kiwoom_call(&failure) {
                             Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
                             None => {
                                 if let Purpose::History { request, span } = read.purpose
@@ -283,6 +299,7 @@ impl Engine {
                 let paged = !matches!(kind, KisReadKind::BuyingPower { .. });
                 match kis_judge_market(status, &body) {
                     None => {
+                        self.health.observe_query(read.key, kis_served(witness, mono_at(now_ms)));
                         let more = paged && has_more_pages(next_key.as_deref());
                         let next_cursor = more.then(|| page_cursor(&body)).flatten();
                         read.bodies.push(body);
@@ -300,21 +317,47 @@ impl Engine {
                             self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out);
                         }
                     }
-                    Some(failure) => match failure.category() {
-                        KisCategory::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
+                    Some(failure) => match (failure.category(), self.query_retry(read.key, kis_fault_evidence(&failure, witness, mono_at(now_ms)))) {
+                        (KisCategory::RateLimited, _) if read.resends < ORDER_RATE_LIMIT_RESENDS => {
                             if let Some(entry) = self.keys.get_mut(&read.key) {
                                 entry.windows.rate_limited(KIS_WINDOW, now_ms);
                             }
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        category => match Rejection::kis_call(category) {
+                        (_, Some(after)) => self.read_retry_later(now_ms, after, read),
+                        (category, None) => match Rejection::kis_call(category) {
                             Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
                             None => self.read_failed(now_ms, read, kis_code(category), out),
                         },
                     },
                 }
             }
+        }
+    }
+
+    fn query_retry(&mut self, key: KeyId, evidence: Option<Evidence>) -> Option<Duration> {
+        match self.health.observe_query(key, evidence?) {
+            RetryPermit::Granted { after } => Some(after),
+            RetryPermit::Denied => None,
+        }
+    }
+
+    fn read_retry_later(&mut self, now_ms: i64, after: Duration, read: Read) {
+        if matches!(read.purpose, Purpose::Account) {
+            self.set_account_phase(read.key, AccountPhase::Asking { call: None });
+        }
+        let delay_ms = i64::try_from(after.as_millis()).unwrap_or(i64::MAX);
+        self.queued_reads.push((now_ms.saturating_add(delay_ms), read));
+    }
+
+    fn read_held(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
+        match &read.purpose {
+            Purpose::Open { entry } | Purpose::Fills { entry, .. } => {
+                let entry = entry.clone();
+                self.postpone_probe(now_ms, &entry, GatewayErrorCode::NotConnected, out);
+            }
+            _ => self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, out),
         }
     }
 

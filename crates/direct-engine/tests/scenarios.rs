@@ -360,7 +360,7 @@ fn only_wire_frames_carry_a_secret_and_no_event_or_debug_text_shows_one() {
 fn a_key_for_a_broker_the_engine_does_not_place_is_reported_unsupported_and_not_pooled() {
     let mut rig = Rig::new();
     let out = rig.command(Command::AddKey { id: key_id(3), key: broker_key(3, Broker::Kis) });
-    assert_eq!(events(&out), vec![&EngineEvent::Key { key: key_id(3), view: KeyView::Unsupported }]);
+    assert!(events(&out).contains(&&EngineEvent::Key { key: key_id(3), view: KeyView::Unsupported }));
     assert_eq!(rig.engine.pool().usable_keys(), 0);
 }
 

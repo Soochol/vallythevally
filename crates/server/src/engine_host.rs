@@ -285,7 +285,8 @@ impl Actor {
                     | EngineEvent::OrderOutsideEngine { .. }
                     | EngineEvent::AccountQueryResult { .. }
                     | EngineEvent::RestResult { .. }
-                    | EngineEvent::InvalidSymbols { .. } => {}
+                    | EngineEvent::InvalidSymbols { .. }
+                    | EngineEvent::Health { .. } => {}
                 }
                 let _ = self.events.send(event);
             }

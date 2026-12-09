@@ -258,6 +258,7 @@ impl Engine {
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
         };
         self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), kis_approval: None, kis_cipher: None });
+        self.health.add(id, broker, now_ms);
         let plan = self.states.add(id, broker);
         self.apply_optional_plan(now_ms, plan, out);
         if self.usable(id) {
@@ -274,6 +275,7 @@ impl Engine {
         if self.keys.contains_key(&id) {
             self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
             self.keys.remove(&id);
+            self.health.remove(id);
         }
         let plan = self.states.remove(id);
         self.apply_optional_plan(now_ms, plan, out);
@@ -296,6 +298,7 @@ impl Engine {
     }
 
     pub(super) fn retry_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.health.auth(id, false, now_ms);
         let plan = self.states.unblock(id);
         self.apply_optional_plan(now_ms, plan, out);
         self.enter(now_ms, id, PhaseTarget::Issue, out);
@@ -305,12 +308,14 @@ impl Engine {
         let plan = self.states.reconnect();
         self.apply_plan(now_ms, plan, out);
         for id in self.ip_scoped_keys() {
+            self.health.auth(id, false, now_ms);
             self.enter(now_ms, id, PhaseTarget::Issue, out);
         }
     }
 
     pub(super) fn halt(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         for id in self.ip_scoped_keys() {
+            self.health.auth(id, true, now_ms);
             self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::IpRegistrationNeeded), out);
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::AuthBlocked }));
         }
@@ -328,6 +333,7 @@ impl Engine {
         };
         let state = if reason == BlockReason::InUseElsewhere { BrokerSessionState::KeyInUseElsewhere } else { BrokerSessionState::AuthBlocked };
         let plan = self.states.block(id, reason, now_ms);
+        self.health.auth(id, true, now_ms);
         self.enter(now_ms, id, PhaseTarget::Parked(park), out);
         out.push(Output::Event(EngineEvent::Session { key: id, state }));
         self.apply_optional_plan(now_ms, plan, out);

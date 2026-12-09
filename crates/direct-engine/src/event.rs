@@ -3,6 +3,7 @@ use contract::envelope::BrokerKeyFingerprint;
 use contract::ingest::MarketData;
 use contract::audit::OrderResolvedBy;
 use contract::order_diagnostic::OrderDiagnostic;
+use contract::health::HealthSnapshot;
 use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey, OrderNo};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +52,7 @@ pub enum EngineEvent {
     AccountQueryResult { request: u64, outcome: GatewayOutcome },
     RestResult { request: u64, outcome: RestOutcome },
     InvalidSymbols { symbols: Vec<SymbolCode> },
+    Health { snapshot: HealthSnapshot },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
