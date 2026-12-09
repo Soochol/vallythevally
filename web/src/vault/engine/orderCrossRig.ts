@@ -54,6 +54,8 @@ export type CrossStep =
 export interface CrossDeps {
   readonly engine: (nowMs: number) => EngineLike;
   readonly advance: (ms: number) => Promise<void>;
+  readonly workerAudit?: (server: FakeLedgerServer) => OrderAudit;
+  readonly brokerMs?: number;
 }
 
 export interface CrossReport {
@@ -188,6 +190,8 @@ class FakeKiwoom {
   readonly issued = new Set<string>();
   readonly keyOfQuantity = new Map<number, string>();
   readonly changeCalls: string[] = [];
+  readonly writes: { readonly api: string; readonly atMs: number }[] = [];
+  latencyMs: number | null = null;
   tokenCalls = 0;
   lookupCalls = 0;
   changeLimited = false;
@@ -214,7 +218,8 @@ class FakeKiwoom {
   }
 
   fetch: HostDeps["fetch"] = (_url, init) => {
-    const api = init.headers["api-id"];
+    const api = init.headers["api-id"] ?? "";
+    if (api.startsWith("kt1000")) this.writes.push({ api, atMs: Date.now() });
     switch (api) {
       case "au10001":
         this.tokenCalls += 1;
@@ -295,7 +300,7 @@ class FakeKiwoom {
 
   private answer(signal: AbortSignal, ms: number, body: string): Promise<Response> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => resolve({ status: 200, text: () => Promise.resolve(body) }), ms);
+      const timer = setTimeout(() => resolve({ status: 200, text: () => Promise.resolve(body) }), this.latencyMs ?? ms);
       signal.addEventListener("abort", () => {
         clearTimeout(timer);
         reject(new Error("aborted"));
@@ -365,6 +370,7 @@ class Tab {
   readonly transport: EngineTransport;
   readonly watch: LedgerWatch;
   readonly orders: GatewayOrders;
+  private readonly caller: EngineCaller;
   private nextId = 1;
   private readonly requests = new Fifo();
   private ready = false;
@@ -394,6 +400,7 @@ class Tab {
     };
     this.transport = new EngineTransport(channel, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
     const caller = new EngineCaller(this.transport, { rows: () => [{ target: TARGET, label: "주" }] });
+    this.caller = caller;
     this.watch = watchLedger({
       events: (handler) => this.transport.onEvent(handler),
       audit: server,
@@ -467,6 +474,10 @@ class Tab {
       this.ready = false;
       this.watch.engineUp(false);
     }
+  }
+
+  withdraw(idempotencyKey: string): void {
+    this.caller.withdraw(idempotencyKey);
   }
 
   close(): void {
@@ -556,6 +567,7 @@ export class CrossRun {
     this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), (line) => this.note(line), (key) => {
       if (this.server.rows.get(key)?.sendStartedAtMs === undefined) this.fail("kiwoom: (ix) 서버에 보냄 시작 표시가 확정되기 전에 " + key + "를 증권사로 보냈다");
     });
+    this.kiwoom.latencyMs = deps.brokerMs ?? null;
     this.startWorker();
     useUnresolvedStore.getState().reset();
     this.stopStore = useUnresolvedStore.subscribe((state) => {
@@ -585,7 +597,7 @@ export class CrossRun {
     this.gate = gate;
     this.lastSync = null;
     this.ownUnknown.clear();
-    const workerAudit = new GatedAudit(new NetAudit(this.server, this.net, true), gate);
+    const workerAudit = new GatedAudit(this.deps.workerAudit?.(this.server) ?? new NetAudit(this.server, this.net, true), gate);
     const setTimer = (run: () => void, ms: number) => setTimeout(() => {
       if (!gate.dead) run();
     }, ms);

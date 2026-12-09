@@ -12,6 +12,8 @@
 | `POST /v1/orders/intent?ledger=1` | 같은 본문 → `200 {state, ledger: {version, open, claimed}, result?}`. 409 본문은 `{code, message, ledger}` |
 | `POST /v1/orders/result` | `{idempotencyKey, result: OrderAuditResult, resolution?}` → `204` |
 | `POST /v1/orders/result?ledger=1` | 같은 본문 → `200 {result, ledger}`(`result`는 서버가 지킨 결과). `409 result_conflict` 본문은 `{code, message, ledger, result}` |
+| `POST /v1/orders/intents?ledger=1` | `intent` 본문의 배열(1~20건) → `200 {items, ledger}`. 항목은 `{idempotencyKey, state, result?}` 또는 `{idempotencyKey, code}`(아래 「묶음 경로」) |
+| `POST /v1/orders/results?ledger=1` | `result` 본문의 배열(1~20건) → `200 {items, ledger}`. 항목은 `{idempotencyKey, result}` 또는 `{idempotencyKey, code, result?}` |
 | `POST /v1/orders/send-started` | `{idempotencyKey}` → `204`. `409 order_intent_closed`, `404 order_intent_not_found`(아래 「보냄 시작 표시」) |
 | `POST /v1/orders/diagnostic` | `{idempotencyKey, diagnostic}` → `204`. `404 order_intent_not_found`(아래 「결과 모름 진단」) |
 | `POST /v1/orders/switch` | `SignedOrderSwitch` → `204` |
@@ -19,6 +21,13 @@
 | `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs, sendStarted, unknownReported, answerLeftMs}], claimed: [orderNo]}` |
 
 `ledger=1`이 없는 응답은 예전 모양 그대로라 데스크톱 앱이 그대로 쓴다. 웹 주문 데스크는 늘 `ledger=1`로 부른다.
+
+## 묶음 경로
+
+- 같은 순간에 모인 의도·결과를 한 번에 보낸다. 서버는 계정 행 잠금 한 번, 트랜잭션 한 번으로 건마다 한 건 경로와 같은 판정을 하고, `items`는 보낸 순서다. 장부 스냅샷은 하나다.
+- 서명·출처·자리 판정에서 걸린 건은 그 건만 `code`로 답하고 나머지는 기록한다. 기기 키가 없는 세션, 모양이 틀린 본문, 0건이나 20건 초과는 호출 전체를 거절하고 아무것도 기록하지 않는다.
+- 사용자 확정(`Resolved{by: user}` 또는 `resolution`)은 묶음에서 받지 않는다. 그 건은 `invalid_request`다.
+- 쓰기 제한은 호출 1번을 1건으로 센다. 묶음 경로는 늘 장부 스냅샷을 싣는다.
 
 ## 기기 서명
 

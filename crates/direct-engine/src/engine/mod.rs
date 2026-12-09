@@ -187,6 +187,7 @@ impl Engine {
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
+            Command::WithdrawOrder { key } => self.withdraw_order(key, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
             Command::SyncOrders { orders, claimed, announce } => self.sync_orders(now_ms, orders, claimed, announce, out),

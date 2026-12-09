@@ -10,7 +10,7 @@ use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
 use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubStatus, OpsQueryLanes, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
-use contract::orders_user::{order_answer_limit_module, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
+use contract::orders_user::{order_answer_limit_module, OrderAuditResultRequest, OrderIntentBatchItem, OrderIntentBatchReply, OrderResultBatchItem, OrderResultBatchReply, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
@@ -119,6 +119,8 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<GatewayOutcome>(),
         generated::<GatewayResponse>(),
         generated::<AccountUpdate>(),
+        generated::<AccountUpdateOrderState>(),
+        generated::<AccountUpdateOrder>(),        generated::<AccountUpdateHolding>(),
         generated::<BrokerSessionState>(),
         generated::<GatewayEvent>(),
         generated::<GatewayServerMessage>(),
@@ -223,6 +225,10 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OrderIntentLedgerReply>(),
         generated::<OrderResultLedgerReply>(),
         generated::<OrderLedgerRefusal>(),
+        generated::<OrderIntentBatchItem>(),
+        generated::<OrderIntentBatchReply>(),
+        generated::<OrderResultBatchItem>(),
+        generated::<OrderResultBatchReply>(),
         generated::<Role>(),
         generated::<OpsSurface>(),
         generated::<OpsCell<u32>>(),

@@ -145,14 +145,32 @@ async fn settle_in(connection: &mut SqliteConnection, owner: &[u8], key: &Idempo
     Ok(Some(settlement))
 }
 
-async fn record_intent_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<Verdict<OrderIntentOutcome>, sqlx::Error> {
-    let owner = account.as_bytes().as_slice();
+async fn prune_in(connection: &mut SqliteConnection, owner: &[u8], at_ms: i64) -> Result<(), sqlx::Error> {
     lapse_in(connection, owner, at_ms).await?;
     sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND COALESCE(settled_at_ms, at_ms) < $2").bind(owner).bind(window_start(at_ms)).execute(&mut *connection).await?;
+    Ok(())
+}
+
+async fn record_intent_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<Verdict<OrderIntentOutcome>, sqlx::Error> {
+    prune_in(connection, account.as_bytes().as_slice(), at_ms).await?;
+    Ok(Verdict::Commit(judge_intent_in(connection, account, device_key, intent, at_ms).await?))
+}
+
+async fn record_intents_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Verdict<Vec<OrderIntentOutcome>>, sqlx::Error> {
+    prune_in(connection, account.as_bytes().as_slice(), at_ms).await?;
+    let mut outcomes = Vec::with_capacity(intents.len());
+    for intent in intents {
+        outcomes.push(judge_intent_in(connection, account, device_key, intent, at_ms).await?);
+    }
+    Ok(Verdict::Commit(outcomes))
+}
+
+async fn judge_intent_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+    let owner = account.as_bytes().as_slice();
     let command = command_text(&intent.command);
     let existing: Option<String> = sqlx::query_scalar("SELECT command FROM order_intents WHERE account_id = $1 AND idempotency_key = $2").bind(owner).bind(intent.key.as_str()).fetch_optional(&mut *connection).await?;
     if let Some(existing) = existing {
-        return Ok(Verdict::Commit(if existing == command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict }));
+        return Ok(if existing == command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict });
     }
     let target = intent.command.target();
     let broker = i64::from(target.broker.wire());
@@ -165,19 +183,32 @@ async fn record_intent_in(connection: &mut SqliteConnection, account: AccountId,
             .fetch_optional(&mut *connection)
             .await?;
         if blocked.is_some() {
-            return Ok(Verdict::Commit(OrderIntentOutcome::UnknownPending));
+            return Ok(OrderIntentOutcome::UnknownPending);
         }
     }
     sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).execute(&mut *connection).await?;
     sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
     let event = AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command };
     append_audit_in(connection, account, at_ms, device_key, event).await?;
-    Ok(Verdict::Commit(OrderIntentOutcome::Recorded))
+    Ok(OrderIntentOutcome::Recorded)
 }
 
 async fn record_result_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<Verdict<OrderResultOutcome>, sqlx::Error> {
+    lapse_in(connection, account.as_bytes().as_slice(), at_ms).await?;
+    Ok(Verdict::Commit(judge_result_in(connection, account, device_key, key, result, at_ms).await?))
+}
+
+async fn record_results_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Verdict<Vec<OrderResultOutcome>>, sqlx::Error> {
+    lapse_in(connection, account.as_bytes().as_slice(), at_ms).await?;
+    let mut outcomes = Vec::with_capacity(results.len());
+    for (key, result) in results {
+        outcomes.push(judge_result_in(connection, account, device_key, key, result, at_ms).await?);
+    }
+    Ok(Verdict::Commit(outcomes))
+}
+
+async fn judge_result_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
     let owner = account.as_bytes().as_slice();
-    lapse_in(connection, owner, at_ms).await?;
     let outcome = match settle_in(connection, owner, &key, &result, at_ms).await? {
         None => OrderResultOutcome::NotFound,
         Some(Settlement::Same) => OrderResultOutcome::Recorded,
@@ -187,7 +218,7 @@ async fn record_result_in(connection: &mut SqliteConnection, account: AccountId,
             OrderResultOutcome::Recorded
         }
     };
-    Ok(Verdict::Commit(outcome))
+    Ok(outcome)
 }
 
 async fn record_diagnostic_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<Verdict<OrderDiagnosticOutcome>, sqlx::Error> {
@@ -226,6 +257,14 @@ impl SqliteStore {
     pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
         let key = key.clone();
         self.synced(move |connection| Box::pin(record_result_in(connection, account, device_key, key, result, at_ms))).await
+    }
+
+    pub(super) async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
+        self.synced(move |connection| Box::pin(record_intents_in(connection, account, device_key, intents, at_ms))).await
+    }
+
+    pub(super) async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
+        self.synced(move |connection| Box::pin(record_results_in(connection, account, device_key, results, at_ms))).await
     }
 
     pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {

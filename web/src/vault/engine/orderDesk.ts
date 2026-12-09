@@ -52,6 +52,7 @@ interface Flight<TPort extends OrderTarget> {
   readonly alreadyOpen: boolean;
   stage: "claimed" | "sent";
   aborted: boolean;
+  withdrawn: boolean;
   marked: boolean;
   unsent: boolean;
   text?: string;
@@ -199,12 +200,20 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       alreadyOpen: this.openRow(key) !== undefined,
       stage: "claimed",
       aborted: false,
+      withdrawn: false,
       marked: false,
       unsent: false,
       ...(timing === undefined ? {} : { timing }),
     };
     this.flights.set(key, flight);
     return this.claim(flight, order);
+  }
+
+  withdraw(key: string): void {
+    const flight = this.flights.get(key);
+    if (!this.running || flight === undefined) return;
+    if (flight.stage === "sent") this.deps.send({ type: "withdraw_order", key });
+    else flight.withdrawn = true;
   }
 
   onEvent(event: EngineOrderEvent): void {
@@ -259,7 +268,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     switch (verdict.kind) {
       case "recorded":
-        if (this.deps.now() >= flight.deadlineMs) return this.abandon(flight);
+        if (flight.withdrawn) return this.abandon(flight);
+        if (this.deps.now() >= flight.deadlineMs) return this.abandon(flight, ORDER_UNSENT_TEXT);
         this.applyLedger(verdict.ledger);
         flight.stage = "sent";
         this.deps.send({ type: "place_order", key, command: order.command });
@@ -273,13 +283,13 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         if (verdict.ledger !== null) this.applyLedger(verdict.ledger);
         return this.answerWaiters(flight, failure(verdict.code));
       case "unreachable":
-        return this.abandon(flight);
+        return this.abandon(flight, ORDER_UNSENT_TEXT);
     }
   }
 
-  private abandon(flight: Flight<TPort>): void {
+  private abandon(flight: Flight<TPort>, text?: string): void {
     this.flights.delete(flight.key);
-    this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
+    this.answerWaiters(flight, failure("not_sent"), text);
     this.reporter.report(flight.key, flight.accountRef, NOT_SENT);
   }
 
@@ -293,7 +303,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const unsent = flight?.unsent === true && !flight.marked && outcome.status === "err";
     if (flight) {
       this.flights.delete(key);
-      if (unsent) this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
+      if (unsent) this.answerWaiters(flight, failure("not_sent"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, outcome, flight.text);
     }
     const command = flight?.command ?? this.openRow(key)?.command ?? null;
