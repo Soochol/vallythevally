@@ -15,7 +15,7 @@ import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from 
 import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
-import { type AccountNotice, detailOf, noticesOf } from "./orderLive";
+import { type AccountNotice, detailOf, noticesOf, rereadsOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
@@ -117,7 +117,7 @@ export function useOrderData(
       return;
     }
     noticesOf(client).hear(account, detail, { open: [...ORDER_QUERY_KEY, scope, "open"], balance: [...ORDER_QUERY_KEY, scope, "balance"] });
-    refreshAfterQuiet(client, account);
+    refreshAfterQuiet(client, account, rereadsOf(detail));
   });
   const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
     run().catch((error: unknown) => {

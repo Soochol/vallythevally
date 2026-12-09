@@ -39,16 +39,24 @@ function coolDown(client: QueryClient, cooldown: Cooldown): void {
   }, ORDER_REFRESH_SPACING_MS);
 }
 
-const quietTimers = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
+interface QuietWait {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  readonly keys: Map<string, QueryKey>;
+}
+
+const quietWaits = new WeakMap<QueryClient, Map<string, QuietWait>>();
 
 export function refreshWhenQuiet(client: QueryClient, group: string, queryKeys: readonly QueryKey[]): void {
-  const timers = quietTimers.get(client) ?? new Map<string, ReturnType<typeof setTimeout>>();
-  quietTimers.set(client, timers);
-  clearTimeout(timers.get(group));
-  timers.set(group, setTimeout(() => {
-    timers.delete(group);
-    for (const queryKey of queryKeys) invalidate(client, queryKey);
-  }, ORDER_QUIET_MS));
+  const waits = quietWaits.get(client) ?? new Map<string, QuietWait>();
+  quietWaits.set(client, waits);
+  const wait = waits.get(group) ?? { timer: undefined, keys: new Map<string, QueryKey>() };
+  waits.set(group, wait);
+  clearTimeout(wait.timer);
+  for (const queryKey of queryKeys) wait.keys.set(JSON.stringify(queryKey), queryKey);
+  wait.timer = setTimeout(() => {
+    waits.delete(group);
+    for (const queryKey of wait.keys.values()) invalidate(client, queryKey);
+  }, ORDER_QUIET_MS);
 }
 
 export function refreshOrderQueries(client: QueryClient, queryKey: QueryKey): void {

@@ -208,14 +208,15 @@ test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 �
   setupOrderEnv();
   const view = mount("order-quiet");
   noticesOf(view.client).hear(ACCOUNT, { kind: "holding", holding: { symbol: CODE, quantity: 1, sellableQuantity: 1, averagePrice: BASE } }, { open: ["open"], balance: ["balance"] });
-  const account = () => view.spy.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify([...ORDER_QUERY_KEY, ACCOUNT])).length;
+  const asked = () => view.spy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey)).filter((key) => key.startsWith('["order",') && !key.includes("commands"));
+  const rereads = [JSON.stringify([...ORDER_QUERY_KEY, ACCOUNT, "open"]), JSON.stringify([...ORDER_QUERY_KEY, "orderable", ACCOUNT])];
 
   act(() => view.writes().place(sell));
   await waitFor(() => expect(view.writes().status?.tone).toBe("ok"));
   expect(invalidationCounts(view.spy).order).toBe(0);
-  expect(account()).toBe(0);
+  expect(asked().filter((key) => rereads.includes(key))).toEqual([]);
 
-  await waitFor(() => expect(account()).toBe(1), { timeout: ORDER_QUIET_MS + 1_000 });
+  await waitFor(() => expect([...asked()].sort()).toEqual([...rereads].sort()), { timeout: ORDER_QUIET_MS + 1_000 });
   expect(invalidationCounts(view.spy).order).toBe(0);
   view.unmount();
   view.client.clear();

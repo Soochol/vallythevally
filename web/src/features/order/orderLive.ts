@@ -44,6 +44,16 @@ export function detailOf(notice: AccountNotice | undefined): NoticeDetail | null
   return null;
 }
 
+export type Reread = "open" | "executions" | "balance" | "orderable";
+
+export const WRITE_REREADS: readonly Reread[] = ["open", "orderable"];
+
+export function rereadsOf(detail: NoticeDetail): readonly Reread[] {
+  if (detail.kind === "holding") return ["balance"];
+  const filled = detail.order.state === "filled" || (detail.filledQuantity ?? 0) > 0;
+  return filled ? ["open", "executions", "balance", "orderable"] : WRITE_REREADS;
+}
+
 export function fillOf(order: NoticeOrder, filledNow?: number): { readonly report: OrderFillReport; readonly cumulativeQuantity: number } | null {
   const cumulativeQuantity = order.quantity - order.remainingQuantity;
   if (order.state !== "filled" || cumulativeQuantity <= 0) return null;

@@ -1,4 +1,4 @@
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderCommands } from "../../api/generated/OrderCommands";
@@ -14,7 +14,7 @@ import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked
 import { batchesCancels, cancelAccepted, cancelOrder, cancelOrdersAtPrice, cancelOrdersAtPrices, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { cancelHolds, createOrderLanes } from "./orderLanes";
 import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, type SweepOutcome } from "./orderLanesSweep";
-import { noticesOf } from "./orderLive";
+import { noticesOf, type Reread, WRITE_REREADS } from "./orderLive";
 import { refreshOrderQueries, refreshWhenQuiet } from "./orderRefresh";
 import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
@@ -29,9 +29,17 @@ export const ORDER_QUERY_KEY = ["order"] as const;
 
 const accountField = (ref: string | null): { account?: string } => (ref === null ? {} : { account: ref });
 
-export function refreshAfterQuiet(client: QueryClient, account: string): void {
+const rereadKey = (account: string, reread: Reread): QueryKey =>
+  reread === "orderable" ? [...ORDER_QUERY_KEY, "orderable", account] : [...ORDER_QUERY_KEY, account, reread];
+
+export function refreshAfterQuiet(client: QueryClient, account: string, rereads: readonly Reread[]): void {
   void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, account, "commands"] });
-  refreshWhenQuiet(client, account, [[...ORDER_QUERY_KEY, account], [...ORDER_QUERY_KEY, "orderable", account]]);
+  refreshWhenQuiet(client, account, rereads.map((reread) => rereadKey(account, reread)));
+}
+
+export function refreshAfterWrite(client: QueryClient, account: string | null): void {
+  if (account !== null && noticesOf(client).live(account)) refreshAfterQuiet(client, account, WRITE_REREADS);
+  else refreshOrderQueries(client, ORDER_QUERY_KEY);
 }
 
 let placeSequence = 0;
@@ -192,8 +200,7 @@ export function useOrderWrites(
   const flushInvalidation = useCallback(() => {
     if (!needsInvalidateRef.current) return;
     needsInvalidateRef.current = false;
-    if (accountRef !== null && noticesOf(queryClient).live(accountRef)) refreshAfterQuiet(queryClient, accountRef);
-    else refreshOrderQueries(queryClient, ORDER_QUERY_KEY);
+    refreshAfterWrite(queryClient, accountRef);
     void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
   }, [queryClient, accountRef]);
   useEffect(() => () => {
