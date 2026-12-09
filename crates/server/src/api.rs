@@ -3641,6 +3641,7 @@ pub enum Condition {
     NearExtreme { period: ScreenPeriod, recent_bars: RecentBars, extreme: Extreme, n: u32, within_pct: f64 },
     Surge { period: ScreenPeriod, recent_bars: RecentBars, field: SurgeField, n: u32, times: f64 },
     VolumePercent { period: ScreenPeriod, recent_bars: RecentBars, min_pct: f64 },
+    VolumePivotBreakout { period: ScreenPeriod, recent_bars: RecentBars, n: u32 },
     MaPosition { period: ScreenPeriod, recent_bars: RecentBars, field: PriceField, method: indicators::MaMethod, length: u16, side: Side },
     MaAlignment { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, lengths: Vec<u16>, order: MaOrder },
     MaCross { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, fast: Option<u16>, slow: u16, direction: Direction },

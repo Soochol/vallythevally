@@ -79,6 +79,7 @@ const CONDITION_KINDS: readonly string[] = [
   "near_extreme",
   "surge",
   "volume_percent",
+  "volume_pivot_breakout",
   "ma_position",
   "ma_alignment",
   "ma_cross",
@@ -114,6 +115,9 @@ const isCondition = (x: unknown): x is Condition => {
   }
   if (x.kind === "volume_percent") {
     return typeof x.minPct === "number" && Number.isFinite(x.minPct) && x.minPct > 0;
+  }
+  if (x.kind === "volume_pivot_breakout") {
+    return isU32(x.n) && x.n >= 1;
   }
   return !isRecordKind(x.kind) || (typeof x.field === "string" && BAR_FIELDS.includes(x.field) && isU32(x.n));
 };

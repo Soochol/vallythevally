@@ -64,6 +64,7 @@ fn example(kind: &str) -> Value {
         "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
         "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
         "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
+        "volume_pivot_breakout" => json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}),
         "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
         "ma_alignment" => json!({"kind": "ma_alignment", "period": "D", "recentBars": 1, "method": "ema", "lengths": [5, 20, 60, 120], "order": "bullish"}),
         "ma_cross" => json!({"kind": "ma_cross", "period": "D", "recentBars": 5, "method": "sma", "fast": 5, "slow": 20, "direction": "up"}),
@@ -82,8 +83,8 @@ fn with(mut condition: Value, key: &str, value: Value) -> Value {
     condition
 }
 
-const KINDS: [&str; 16] = [
-    "new_high", "new_low", "value_range", "change", "near_extreme", "surge", "volume_percent", "ma_position", "ma_alignment", "ma_cross",
+const KINDS: [&str; 17] = [
+    "new_high", "new_low", "value_range", "change", "near_extreme", "surge", "volume_percent", "volume_pivot_breakout", "ma_position", "ma_alignment", "ma_cross",
     "rsi", "macd", "stochastic", "bollinger", "ichimoku", "market_cap",
 ];
 
@@ -97,6 +98,7 @@ fn every_condition() -> Vec<Value> {
         with(example("stochastic"), "test", json!({"kind": "cross", "direction": "down"})),
         with(example("bollinger"), "test", json!({"kind": "cross", "band": "lower", "direction": "up"})),
         with(example("ichimoku"), "test", json!({"kind": "cross", "direction": "up"})),
+        with(with(with(example("volume_pivot_breakout"), "period", json!("W")), "n", json!(1)), "recentBars", json!(6)),
     ]);
     all
 }
@@ -221,6 +223,9 @@ async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
         ("거래 급증의 가격 값", changed("surge", "field", json!("close")), 400, "bad_request"),
         ("거래량 %의 minPct가 0", changed("volume_percent", "minPct", json!(0.0)), 400, "bad_request"),
         ("거래량 %의 minPct가 음수", changed("volume_percent", "minPct", json!(-5.0)), 400, "bad_request"),
+        ("기준봉 돌파의 n이 0", changed("volume_pivot_breakout", "n", json!(0)), 400, "bad_request"),
+        ("기준봉 돌파의 n이 음수", changed("volume_pivot_breakout", "n", json!(-4)), 400, "bad_request"),
+        ("기준봉 돌파의 모르는 키", changed("volume_pivot_breakout", "field", json!("volume")), 400, "bad_request"),
         ("이평 위치의 거래량 값", changed("ma_position", "field", json!("volume")), 400, "bad_request"),
         ("모르는 이평 방법", changed("ma_position", "method", json!("wma")), 400, "bad_request"),
         ("모르는 위치", changed("ma_position", "side", json!("on")), 400, "bad_request"),

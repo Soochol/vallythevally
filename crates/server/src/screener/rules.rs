@@ -210,6 +210,10 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             let min_pct = Allowed::Positive.decimal("minPct", min_pct)?;
             line(period, recent_bars, Kind::VolumePercent { min_pct })
         }
+        Condition::VolumePivotBreakout { period, recent_bars, n } => {
+            at_least_one("n", n)?;
+            line(period, recent_bars, Kind::VolumePivotBreakout { n })
+        }
         Condition::MaPosition { period, recent_bars, field, method, length, side } => {
             indicator_length("length", length)?;
             indicator(period, recent_bars, Indicator::ma_position(field, method, length, side))
@@ -340,6 +344,7 @@ mod tests {
             "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
             "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
             "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
+            "volume_pivot_breakout" => json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}),
             "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
             "ma_alignment" => json!({"kind": "ma_alignment", "period": "D", "recentBars": 1, "method": "ema", "lengths": [5, 20, 60, 120], "order": "bullish"}),
             "ma_cross" => json!({"kind": "ma_cross", "period": "D", "recentBars": 5, "method": "sma", "fast": 5, "slow": 20, "direction": "up"}),
@@ -388,6 +393,9 @@ mod tests {
             (with("near_extreme", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
             (example("surge"), Ok(())),
             (with("surge", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
+            (example("volume_pivot_breakout"), Ok(())),
+            (with("volume_pivot_breakout", "n", json!(1)), Ok(())),
+            (with("volume_pivot_breakout", "n", json!(0)), refused("n는 1 이상이어야 합니다")),
         ];
         for (condition, expected) in cases {
             assert_eq!(judged(condition.clone()), expected, "{condition}");
