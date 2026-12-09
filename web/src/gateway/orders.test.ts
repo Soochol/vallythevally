@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
@@ -12,7 +12,7 @@ import { createOrderFence, type OrderFence, useUnresolvedStore } from "../featur
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";
-import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
+import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -568,5 +568,114 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     const { orders, calls } = harness(() => ok({ type: "done" }));
     expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(false);
     expect(calls).toEqual([]);
+  });
+});
+
+const resting = (orderNo: string, price = 70_000, side: "buy" | "sell" = "buy") =>
+  ({ orderNo, symbol: "005930", side, price: { kind: "limit" as const, price }, quantity: 1, remainingQuantity: 1, placedAtMs: 0 });
+
+const BATCH = { account: KIWOOM_REF, batchId: "batch-00000000-0000-0000-0000-000000000001", code: "005930", prices: [{ side: "buy", price: 70_000 }, { side: "sell", price: 70_100 }] } as const;
+
+function held(listed: readonly ReturnType<typeof resting>[]) {
+  const calls: GatewayCall[] = [];
+  const answers: ((outcome: GatewayOutcome) => void)[] = [];
+  const open = [...listed];
+  const orders = new GatewayOrders({
+    gateway: {
+      call: (call) => {
+        calls.push(call);
+        if (call.type === "open_orders") return Promise.resolve(ok({ type: "open_orders", items: [...open] }));
+        return new Promise<GatewayOutcome>((resolve) => answers.push(resolve));
+      },
+    },
+    commands: memoryCommands(),
+    signer,
+    now: () => 1_764_460_800_000,
+    nameOf: async (code) => code,
+  });
+  const sent = () => calls.flatMap((call) => (call.type === "order" ? [call.order] : [])) as SignedOrder[];
+  const queries = () => calls.filter((call) => call.type === "open_orders").length;
+  return { orders, answers, open, sent, queries };
+}
+
+const acceptedAs = (orderNo: string) => ok({ type: "order_accepted", orderNo, duplicate: false });
+
+describe("모두 취소 묶음", () => {
+  test("여러 가격을 미체결 조회 한 번으로 모아 답을 기다리지 않고 한꺼번에 보낸다", async () => {
+    const h = held([resting("0000001"), resting("0000002", 70_100, "sell"), resting("0000003", 69_900)]);
+    const seen: [string | null, number, number][] = [];
+    const running = h.orders.cancelBatch(BATCH, { claim: () => true, progress: (command, done, total) => seen.push([command?.targetOrderNo ?? null, done, total]) });
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(2));
+    expect(h.queries()).toBe(1);
+    expect(h.sent().map((order) => order.idempotencyKey).sort()).toEqual([await batchCommandId(BATCH.batchId, "0000001"), await batchCommandId(BATCH.batchId, "0000002")].sort());
+
+    const answerFor = (orderNo: string) => h.answers[h.sent().findIndex((order) => order.command.type === "cancel" && order.command.originalOrderNo === orderNo)]!;
+    answerFor("0000002")(acceptedAs("0000102"));
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    answerFor("0000001")(acceptedAs("0000101"));
+    const result = await running;
+
+    expect(seen).toEqual([[null, 0, 2], ["0000002", 1, 2], ["0000001", 2, 2]]);
+    expect(result.commands.map((command) => [command.targetOrderNo, command.state])).toEqual([["0000001", "accepted"], ["0000002", "accepted"]]);
+    expect(result.alreadyDone).toEqual([]);
+  });
+
+  test("다른 쓰기가 이미 취소 중인 주문은 보내지 않는다", async () => {
+    const h = held([resting("0000001"), resting("0000002")]);
+    const running = h.orders.cancelBatch(BATCH, { claim: (orderNo) => orderNo !== "0000001", progress: () => undefined });
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1));
+    h.answers[0]!(acceptedAs("0000102"));
+    expect((await running).commands.map((command) => command.targetOrderNo)).toEqual(["0000002"]);
+  });
+
+  test("엔진에 한꺼번에 넘기는 취소는 상한까지이고 답이 오는 만큼 이어 보낸다", async () => {
+    const many = Array.from({ length: CANCELS_IN_FLIGHT + 3 }, (_, index) => resting(String(index + 1).padStart(7, "0")));
+    const h = held(many);
+    const running = h.orders.cancelBatch(BATCH);
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(CANCELS_IN_FLIGHT));
+    for (let index = 0; index < many.length; index += 1) {
+      await vi.waitFor(() => expect(h.answers.length).toBeGreaterThan(index));
+      expect(h.sent().length - index).toBeLessThanOrEqual(CANCELS_IN_FLIGHT);
+      h.answers[index]!(acceptedAs("0000900"));
+    }
+    expect((await running).commands).toHaveLength(many.length);
+  });
+
+  test("거절된 주문이 다시 읽은 미체결에 없으면 이미 끝난 주문으로 알린다", async () => {
+    const h = held([resting("0000001"), resting("0000002")]);
+    const running = h.orders.cancelBatch(BATCH);
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(2));
+    h.answers[0]!(err("business_rejected"));
+    h.answers[1]!(err("business_rejected"));
+    h.open.splice(0, h.open.length, resting("0000002"));
+    const result = await running;
+    expect(result.alreadyDone).toEqual(["0000001"]);
+    expect(h.queries()).toBe(2);
+  });
+
+  test("한 건의 답이 끊기면 나머지 답을 다 받은 뒤 답 없음으로 알린다", async () => {
+    const calls: GatewayCall[] = [];
+    let release!: (outcome: GatewayOutcome) => void;
+    const orders = new GatewayOrders({
+      gateway: {
+        call: (call) => {
+          if (call.type === "open_orders") return Promise.resolve(ok({ type: "open_orders", items: [resting("0000001"), resting("0000002")] }));
+          calls.push(call);
+          return calls.length === 1 ? Promise.reject(new GatewayUnanswered(true)) : new Promise<GatewayOutcome>((resolve) => (release = resolve));
+        },
+      },
+      commands: memoryCommands(),
+      signer,
+      now: () => 1_764_460_800_000,
+      nameOf: async (code) => code,
+    });
+    let settled = false;
+    const running = orders.cancelBatch(BATCH).finally(() => (settled = true));
+    const refusal = expect(running).rejects.toMatchObject({ code: "network" });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(settled).toBe(false);
+    release(acceptedAs("0000102"));
+    await refusal;
+    expect((await orders.commands(KIWOOM_REF)).commands.map((command) => command.state).sort()).toEqual(["accepted", "unknown"]);
   });
 });

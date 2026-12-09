@@ -321,24 +321,24 @@ test.describe("호가 복기 주문 추가", () => {
     expect(writesTo(api, "cancel")).toEqual([]);
   });
 
-  test("첫 주문이 처리 중인 동안 줄 선 다음 주문도 호가 복기를 켜면 전송하지 않고 차단한다", async ({ page, scenario }) => {
-    const api = await openReady(page, scenario, { replayOn: false });
-    const firstPlace = scenario.hold((url, request) => url.pathname === "/api/trading/commands/place" && request.method() === "POST");
+  test("첫 주문의 답을 기다리는 동안 다음 주문은 바로 나가고 호가 복기를 켠 뒤의 주문만 차단한다", async ({ page, scenario }) => {
+    await openReady(page, scenario, { replayOn: false });
+    const places = scenario.hold((url, request) => url.pathname === "/api/trading/commands/place" && request.method() === "POST");
+    const placePosts = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/commands/place" && r.method() === "POST").length;
 
     await cellAt(page, "buy", 70_100).dblclick();
-    await firstPlace.received;
+    await places.received;
     await cellAt(page, "buy", 70_200).dblclick();
-    await expect(page.getByTestId("order-queue")).toHaveText("줄 서는 중 · 2건");
+    await expect.poll(placePosts).toBe(2);
 
     await replayToggle(page).click();
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
-    firstPlace.reply({ body: { commandId: "cmd-first", kind: "buy", state: "accepted", orderNo: "0000010", targetOrderNo: null, price: 70_100, quantity: 10, reason: null } });
+    await cellAt(page, "buy", 70_000).dblclick();
+    await expect(status(page)).toContainText(LOCK_TEXT);
+    places.reply({ body: { commandId: "cmd-first", kind: "buy", state: "accepted", orderNo: "0000010", targetOrderNo: null, price: 70_100, quantity: 10, reason: null } });
 
     await expect(page.getByTestId("order-queue")).toHaveCount(0);
-    await expect(status(page)).toContainText(LOCK_TEXT);
-    const placePosts = scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/commands/place" && r.method() === "POST");
-    expect(placePosts).toHaveLength(1);
-    expect(writesTo(api, "place")).toHaveLength(0);
+    expect(placePosts()).toBe(2);
   });
 
   test("새로고침 뒤에도 호가 복기가 켜져 있으면 접근 확인 전부터 차트 미가리킴까지 주문이 잠긴다", async ({ page, scenario }) => {

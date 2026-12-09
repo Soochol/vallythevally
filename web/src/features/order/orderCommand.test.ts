@@ -35,7 +35,7 @@ function makeSink() {
     modifyAll: vi.fn(),
     amendAll: vi.fn(),
     cancelOne: vi.fn(),
-    cancelAtPrice: vi.fn(),
+    cancelPrices: vi.fn(),
     say: vi.fn(),
     setConfirm: vi.fn((req) => confirms.push(req)),
     rememberEntry: vi.fn(),
@@ -80,7 +80,7 @@ describe("createOrderCommands", () => {
     expect(sink.place).not.toHaveBeenCalled();
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.cancelOne).not.toHaveBeenCalled();
-    expect(sink.cancelAtPrice).not.toHaveBeenCalled();
+    expect(sink.cancelPrices).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledTimes(8);
     for (const [status] of vi.mocked(sink.say).mock.calls) {
       expect(status.tone).toBe("error");
@@ -272,14 +272,14 @@ describe("주문 확인 설정", () => {
     commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
 
     expect(confirms.map((request) => [request.verb, request.count, request.highValue])).toEqual([["주문", 1, false], ["정정", 1, false], ["정정", 2, false], ["취소", 1, false], ["취소", 1, false], ["취소", 1, false]]);
-    for (const send of [sink.place, sink.modifyAll, sink.amendAll, sink.cancelOne, sink.cancelAtPrice]) expect(send).not.toHaveBeenCalled();
+    for (const send of [sink.place, sink.modifyAll, sink.amendAll, sink.cancelOne, sink.cancelPrices]) expect(send).not.toHaveBeenCalled();
 
     for (const request of confirms) request.run();
     expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ confirmHighValue: false }));
     expect(sink.modifyAll).toHaveBeenCalledTimes(1);
     expect(sink.amendAll).toHaveBeenCalledTimes(1);
     expect(sink.cancelOne).toHaveBeenCalledTimes(2);
-    expect(sink.cancelAtPrice).toHaveBeenCalledWith("buy", 70_000);
+    expect(sink.cancelPrices).toHaveBeenCalledWith([expect.objectContaining({ side: "buy", price: 70_000 })]);
   });
 
   it("확인하는 사이 계좌가 바뀌면 보내지 않는다", () => {
@@ -301,6 +301,6 @@ describe("주문 확인 설정", () => {
     expect(sink.setConfirm).not.toHaveBeenCalled();
     expect(sink.place).toHaveBeenCalledTimes(1);
     expect(sink.cancelOne).toHaveBeenCalledTimes(1);
-    expect(sink.cancelAtPrice).toHaveBeenCalledTimes(1);
+    expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
   });
 });

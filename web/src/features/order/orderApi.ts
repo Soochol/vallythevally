@@ -16,6 +16,7 @@ import type { OrdersMargin } from "../../api/generated/OrdersMargin";
 import { getJson, putJson, sendJson } from "../../api/http";
 import type { Broker } from "../../api/generated/Broker";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
+import type { CancelBatchResult, CancelBatchWatch, CancelPricesInput } from "../../gateway/orders";
 import { gatewayRuntime } from "../../gateway/start";
 import { capabilitiesOf } from "./orderCapabilities";
 
@@ -33,7 +34,9 @@ export const accountCapabilities = (account: string | null, broker: Broker): Tra
 export const placeOrder = (input: OrderPlaceInput) => gateway()?.place(input) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
 export const modifyOrder = (input: OrderModifyInput) => gateway()?.modify(input) ?? write<OrderCommand>(`${COMMANDS}/modify`, input);
 export const cancelOrder = (input: OrderCancelInput) => gateway()?.cancel(input) ?? write<OrderCommand>(`${COMMANDS}/cancel`, input);
-export const cancelOrdersAtPrice = (input: OrderCancelBatchInput) => gateway()?.cancelBatch(input) ?? write<OrderCommands>(`${COMMANDS}/cancel-batch`, input);
+export const cancelOrdersAtPrice = (input: OrderCancelBatchInput) => write<OrderCommands>(`${COMMANDS}/cancel-batch`, input);
+export const batchesCancels = (): boolean => gateway() !== null;
+export const cancelOrdersAtPrices = (input: CancelPricesInput, watch: CancelBatchWatch): Promise<CancelBatchResult> => gateway()!.cancelBatch(input, watch);
 export const reconcileOrders = (account: string | null) => gateway()?.reconcile(account) ?? write<OrderReconciliation>(`${COMMANDS}/reconcile${accountQuery(account)}`, {});
 
 export const fetchOpenOrders = (account: string | null, signal?: AbortSignal) => gateway()?.openOrders(account) ?? getJson<TradingOpenOrders>(`/api/trading/open-orders${accountQuery(account)}`, signal);

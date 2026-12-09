@@ -61,7 +61,7 @@ export interface OrderCommandSink {
   readonly modifyAll: (orders: readonly TradingOpenOrder[], price: number) => void;
   readonly amendAll: (batch: AmendBatch) => void;
   readonly cancelOne: (orderNo: string) => void;
-  readonly cancelAtPrice: (side: OrderSide, price: number) => void;
+  readonly cancelPrices: (targets: readonly PriceGroup[]) => void;
   readonly say: (status: OrderStatus) => void;
   readonly setConfirm: (request: OrderConfirmRequest) => void;
   readonly rememberEntry: (quantity: number, usedAt: number) => void;
@@ -274,7 +274,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     guardReplayLock(() => {
       const ctx = readContext();
       const plan = planCancel(ctx.groups, sink.readPending(), ctx.code, keys);
-      if (plan.kind === "ready") plan.targets.forEach((group) => sink.cancelAtPrice(group.side, group.price));
+      if (plan.kind === "ready") sink.cancelPrices(plan.targets);
       else sink.say(CANCEL_REFUSAL[plan.kind]);
     });
   };
