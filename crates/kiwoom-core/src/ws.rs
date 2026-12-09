@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use contract::gateway::same_account_digits;
+use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, same_account_digits};
 use serde_json::{Value, json};
 
 use crate::error::WsRejection;
+use crate::realtime::account_detail::{account_holding, account_order};
 use crate::realtime::parse::{WsEnvelope, parse_account_event, parse_ws_envelope};
 use crate::realtime::{MARKET_TYPES, RealItem, VI_ITEM, VI_REAL_TYPE, parse_real_item};
 use crate::secret::{AccountNumber, Secret, SecretString};
@@ -14,6 +15,8 @@ use crate::wire::{AccountFill, AccountKind, WsControl};
 pub struct AccountFrame {
     pub kind: AccountKind,
     pub fill: Option<AccountFill>,
+    pub order: Option<AccountUpdateOrder>,
+    pub holding: Option<AccountUpdateHolding>,
     account: AccountNumber,
 }
 
@@ -46,7 +49,10 @@ pub fn login_message(token: &str) -> SecretString {
 
 fn account_frame(entry: &Value) -> Option<AccountFrame> {
     let event = parse_account_event(entry)?;
-    Some(AccountFrame { kind: event.kind, fill: event.fill, account: event.account })
+    let values = entry.get("values")?;
+    let order = (event.kind == AccountKind::OrderFill).then(|| account_order(values)).flatten();
+    let holding = (event.kind == AccountKind::Balance).then(|| account_holding(values)).flatten();
+    Some(AccountFrame { kind: event.kind, fill: event.fill, order, holding, account: event.account })
 }
 
 fn wanted_market_entry(entry: &Value, subscribed: &HashSet<String>) -> bool {
@@ -85,6 +91,8 @@ pub fn parse_ws_frame(text: &str, subscribed: &HashSet<String>) -> Result<WsFram
 mod tests {
     use super::*;
     use crate::error::Category;
+    use contract::SymbolCode;
+    use contract::gateway::{AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 
     fn none() -> HashSet<String> {
         HashSet::new()
@@ -130,6 +138,86 @@ mod tests {
     fn an_order_row_without_a_fill_has_none() {
         let WsFrame::Real { accounts, .. } = parse_ws_frame(r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"1","913":"접수"}}]}"#, &none()).unwrap() else { panic!() };
         assert_eq!(accounts[0].fill, None);
+    }
+
+    fn account_frame_of(kind: &str, values: Value) -> AccountFrame {
+        let text = json!({"trnm": "REAL", "data": [{"type": kind, "item": "005930", "values": values}]}).to_string();
+        let WsFrame::Real { mut accounts, .. } = parse_ws_frame(&text, &none()).unwrap() else { panic!("{text}") };
+        accounts.remove(0)
+    }
+
+    fn order_values(status: &str, kind: &str, original: &str) -> Value {
+        json!({"9201": "1111111111", "9203": "0000018", "9001": "A005930", "913": status, "900": "10", "901": "60700", "902": "7", "904": original, "905": kind, "906": "보통", "907": "2"})
+    }
+
+    fn contract_order(state: AccountUpdateOrderState, original: Option<&str>) -> AccountUpdateOrder {
+        AccountUpdateOrder {
+            order_no: OrderNo::parse("0000018").unwrap(),
+            original_order_no: original.map(|number| OrderNo::parse(number).unwrap()),
+            symbol: SymbolCode::parse("005930").unwrap(),
+            side: OrderSide::Buy,
+            price: OrderPrice::Limit { price: 60_700 },
+            quantity: 10,
+            remaining_quantity: 7,
+            state,
+        }
+    }
+
+    #[test]
+    fn an_order_notice_carries_absolute_values_and_names_what_happened() {
+        use AccountUpdateOrderState::*;
+        for (status, kind, original, state, named) in [
+            ("접수", "+매수", "0000000", Accepted, None),
+            ("체결", "+매수", "0000000", Filled, None),
+            ("접수", "매수취소", "0000011", ChangeRequested, Some("0000011")),
+            ("접수", "매수정정", "0000011", ChangeRequested, Some("0000011")),
+            ("확인", "매수취소", "0000011", Cancelled, Some("0000011")),
+            ("확인", "매수정정", "0000011", Amended, Some("0000011")),
+            ("취소", "+매수", "0000000", Cancelled, None),
+            ("거부", "+매수", "0000000", Rejected, None),
+        ] {
+            let frame = account_frame_of("00", order_values(status, kind, original));
+            assert_eq!(frame.order, Some(contract_order(state, named)), "{status} {kind}");
+            assert_eq!(frame.holding, None);
+        }
+        let mut market = order_values("접수", "-매도", "0000000");
+        market["901"] = json!("0");
+        market["906"] = json!("시장가");
+        market["907"] = json!("1");
+        let sent = account_frame_of("00", market).order.unwrap();
+        assert_eq!((sent.side, sent.price), (OrderSide::Sell, OrderPrice::Market));
+    }
+
+    #[test]
+    fn an_order_notice_with_a_missing_or_unreadable_field_has_no_detail() {
+        for fid in ["9203", "9001", "913", "900", "901", "902", "907"] {
+            let mut values = order_values("접수", "+매수", "0000000");
+            values[fid] = json!("");
+            assert_eq!(account_frame_of("00", values).order, None, "{fid}");
+        }
+        for (fid, bad) in [("913", "알 수 없음"), ("913", "확인"), ("902", "11"), ("907", "3"), ("904", "x1"), ("9001", "?")] {
+            let mut values = order_values("접수", "+매수", "0000000");
+            values[fid] = json!(bad);
+            assert_eq!(account_frame_of("00", values).order, None, "{fid} {bad}");
+        }
+    }
+
+    #[test]
+    fn a_cash_balance_notice_carries_the_holding_and_a_credit_one_does_not() {
+        let values = json!({"9201": "1111111111", "9001": "005930", "917": "00", "930": "102", "931": "154116", "933": "100"});
+        let frame = account_frame_of("04", values.clone());
+        assert_eq!(frame.holding, Some(AccountUpdateHolding { symbol: SymbolCode::parse("005930").unwrap(), quantity: 102, sellable_quantity: 100, average_price: 154_116 }));
+        assert_eq!(frame.order, None);
+        let mut credit = values.clone();
+        credit["917"] = json!("03");
+        assert_eq!(account_frame_of("04", credit).holding, None);
+        let mut sold_out = values.clone();
+        sold_out["930"] = json!("0");
+        sold_out["933"] = json!("0");
+        assert_eq!(account_frame_of("04", sold_out).holding.map(|held| held.quantity), Some(0));
+        let mut unreadable = values;
+        unreadable["933"] = json!("103");
+        assert_eq!(account_frame_of("04", unreadable).holding, None);
     }
 
     #[test]

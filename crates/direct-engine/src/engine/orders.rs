@@ -4,7 +4,7 @@ use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
 use broker_core::seats::KeyId;
 use contract::Broker;
-use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
+use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice};
 use contract::order_diagnostic::{OrderAnswerStage, OrderBrokerFault, OrderUnknownCause};
 use contract::secret::SecretText;
 use kis_core::account::{KisOrderAck, kis_account_parts};
@@ -50,6 +50,7 @@ pub(super) struct Outbound {
     pub(super) resends: u8,
     pub(super) place: bool,
     pub(super) revoked: bool,
+    pub(super) original: Option<OrderNo>,
 }
 
 enum Plan {
@@ -123,9 +124,24 @@ impl Engine {
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
-            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false }, out),
+            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None }, out),
             Plan::Lookup => self.change_order(now_ms, owner, Change { idempotency: key, command }, out),
         }
+    }
+
+    pub(super) fn withdraw_order(&mut self, key: IdempotencyKey, out: &mut Vec<Output>) {
+        let Some(at) = self.queued.iter().position(|(_, held)| held.idempotency == key && held.resends == 0) else { return };
+        self.queued.remove(at);
+        self.unsent(key, GatewayErrorCode::NotConnected, out);
+    }
+
+    pub(super) fn unanswered_originals(&self, owner: KeyId) -> impl Iterator<Item = &OrderNo> {
+        let sent = self.pending.values().filter_map(|pending| match pending {
+            Pending::Order(sent) => Some(sent),
+            _ => None,
+        });
+        let waiting = self.queued.iter().map(|(_, sent)| sent);
+        sent.chain(waiting).filter(move |sent| sent.key == owner).filter_map(|sent| sent.original.as_ref())
     }
 
     pub(super) fn send_order(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
@@ -272,7 +288,7 @@ impl Engine {
                     OrderCommand::Place { .. } => None,
                 };
                 self.settle(&sent.idempotency, failed(GatewayErrorCode::Unknown), out);
-                out.push(Output::Event(EngineEvent::Account { target, update: AccountUpdate::OrderChanged { order_no, filled_quantity: None } }));
+                out.push(Output::Event(EngineEvent::Account { target, update: AccountUpdate::OrderChanged { order_no, filled_quantity: None, order: None } }));
             }
             None => self.settle(&sent.idempotency, failed(GatewayErrorCode::Unknown), out),
         }

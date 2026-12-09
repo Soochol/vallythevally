@@ -19,6 +19,7 @@ pub enum Command {
     CallRest { request: u64, key: BrokerKeyFingerprint, api_id: String, body: String, continue_key: Option<String> },
     Reconnect,
     PlaceOrder { key: IdempotencyKey, command: OrderCommand },
+    WithdrawOrder { key: IdempotencyKey },
     ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
     ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },
     SyncOrders {
