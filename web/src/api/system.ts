@@ -19,7 +19,6 @@ import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
 import { gatewayRuntime } from "../gateway/start";
-import { installedEngineCaller } from "../gateway/transport";
 import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "./http";
 
@@ -125,13 +124,6 @@ export function useOrdersStatus() {
     lastEngineAccounts.current = engineAccounts;
     void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [engineAccounts, queryClient]);
-  useEffect(
-    () =>
-      installedEngineCaller()?.transport.onEvent((event) => {
-        if (event.type === "order_switch") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
-      }),
-    [engineAccounts, queryClient],
-  );
   useEffect(() => {
     let previous: string | null = null;
     return gatewayRuntime()?.client.watchLink((view) => {
@@ -142,7 +134,7 @@ export function useOrdersStatus() {
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
 }
 export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
-export const switchOrders = (input: OrdersSwitchInput) => gatewayOrders()?.switchOrders(input) ?? putJson<OrdersStatus>(ORDERS, input);
+export const switchOrders = (input: OrdersSwitchInput) => putJson<OrdersStatus>(ORDERS, input);
 
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });

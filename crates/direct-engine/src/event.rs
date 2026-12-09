@@ -41,7 +41,6 @@ pub enum EngineEvent {
     Session { key: BrokerKeyFingerprint, state: BrokerSessionState },
     Market { key: BrokerKeyFingerprint, data: Vec<MarketData> },
     Account { target: BrokerAccountRef, update: AccountUpdate },
-    OrderSwitch { enabled: bool },
     OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },
     OrderUnresolved { key: IdempotencyKey },
     OrderManual { key: IdempotencyKey },

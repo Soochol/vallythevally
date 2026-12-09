@@ -32,9 +32,8 @@ function fakeStore(): WorkerStore {
     keys: async () => [{ broker: "kis", label: "한투 계좌", appKey: "KIS-KEY", appSecret: "KIS-SEC", accountNo: "50112233-01" }],
     engineDisabledKeys: async () => [],
     saveEngineDisabledKeys: async () => undefined,
-    engineOrderSwitch: async () => ({ enabled: true, signedAtMs: 1 }),
-    saveEngineOrderSwitch: async () => undefined,
     dropOrderJournal: async () => undefined,
+    dropOrderSwitch: async () => undefined,
   };
 }
 
@@ -57,7 +56,6 @@ function makeRig(accumulate?: (host: AccumulateHost) => ReturnType<NonNullable<R
       sendStarted: async () => "marked",
       result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KIS-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
       ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
-      switchChanged: async () => true,
       diagnostic: async () => true,
     }),
     accumulate: accumulate ?? null,
@@ -226,31 +224,25 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     expect((await loading).byteLength).toBe(12);
   });
 
-  test("F3: EngineService.load는 비동기 engineOrderSwitch 조회 완료 뒤에 accumulate.onReady를 부르고 claimFirst 선점 대기를 알린다", async () => {
-    let resolveSwitch!: (value: { enabled: boolean; signedAtMs: number }) => void;
+  test("F3: EngineService.load는 비동기 주문 장부 읽기 뒤에 accumulate.onReady를 부르고 claimFirst 선점 대기를 알린다", async () => {
+    let resolveLedger!: (view: { version: number; open: []; claimed: []; results: [] }) => void;
     let readyCalled = false;
-    let switchOnAtReady: boolean | null = null;
     let pendingAtReady: boolean | null = null;
     let hostRef: AccumulateHost | null = null;
-    const store: WorkerStore = {
-      ...fakeStore(),
-      engineOrderSwitch: () =>
-        new Promise((resolve) => {
-          resolveSwitch = resolve;
-        }),
-    };
     const service = new EngineService({
       now: () => 1_000,
       setTimer: () => 1,
       clearTimer: () => undefined,
       ownEngine: async () => true,
-      openStore: async () => store,
+      openStore: async () => fakeStore(),
       createAudit: () => ({
         intent: async () => ({ kind: "recorded", ledger: { version: 2, open: [], claimed: [] } }),
         sendStarted: async () => "marked",
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KIS-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
-        ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
-        switchChanged: async () => true,
+        ledger: () =>
+          new Promise((resolve) => {
+            resolveLedger = resolve;
+          }),
         diagnostic: async () => true,
       }),
       accumulate: (host) => {
@@ -258,7 +250,6 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
         return {
           onReady: () => {
             readyCalled = true;
-            switchOnAtReady = host.orderSwitchOn();
             const firstKey = host.keys()[0]?.id;
             pendingAtReady = firstKey ? host.isKeyOwnershipPending(firstKey) : null;
           },
@@ -282,14 +273,13 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
       appPort,
     );
     const loading = service.receiveControl(control, { type: "module", bytes: new ArrayBuffer(4) });
-    await vi.waitFor(() => expect(resolveSwitch).toBeTypeOf("function"));
+    await vi.waitFor(() => expect(resolveLedger).toBeTypeOf("function"));
 
-    expect(readyCalled).toBe(false);
-    resolveSwitch({ enabled: true, signedAtMs: 500 });
     await loading;
+    expect(readyCalled).toBe(false);
+    resolveLedger({ version: 1, open: [], claimed: [], results: [] });
 
-    expect(readyCalled).toBe(true);
-    expect(switchOnAtReady).toBe(true);
+    await vi.waitFor(() => expect(readyCalled).toBe(true));
     expect(pendingAtReady).toBe(true);
     const keyId = hostRef!.keys()[0]!.id;
     await service.receiveApp(appPort, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
@@ -316,7 +306,6 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
         sendStarted: async () => "marked",
         result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KW-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
-        switchChanged: async () => true,
         diagnostic: async () => true,
       }),
       accumulate: (host) => {

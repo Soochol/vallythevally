@@ -133,7 +133,6 @@ export function directConnectSummary(
 export function publicWizardFacts(
   status: VaultStatus | null,
   progress: WizardStoredProgress,
-  syncedVersion: number | null,
   lastFailure: WizardRefusal | null,
   directConnected = false,
 ): WizardFacts {
@@ -145,7 +144,6 @@ export function publicWizardFacts(
     brokerChosen: broker !== null || keysStored || connected,
     ipConfirmed: progress.ipConfirmedAt !== null || connected || !ipNeeded,
     keysStored,
-    storageChosen: syncedVersion !== null ? "sync" : progress.storageChosen,
     connected,
     lastFailure,
   };

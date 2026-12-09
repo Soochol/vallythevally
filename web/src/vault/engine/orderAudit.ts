@@ -8,10 +8,9 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSendStartRequest";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { parseOrderCommand } from "../protocol";
 import { onThisClock } from "./orderLedger";
-import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS } from "./orderBudget";
 
 export const LEDGER_RESULT_KEYS_MAX = 32;
 
@@ -37,7 +36,6 @@ export interface OrderAudit {
   sendStarted(key: string): Promise<SendStartVerdict>;
   result(request: OrderAuditResultRequest): Promise<ResultVerdict>;
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null>;
-  switchChanged(signed: SignedOrderSwitch): Promise<boolean>;
   diagnostic(request: OrderDiagnosticRequest): Promise<boolean>;
 }
 
@@ -215,11 +213,6 @@ export class HttpOrderAudit implements OrderAudit {
   private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {
     const { status, body } = this.timed(await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS));
     return status === 200 && isLedgerView(body) ? body : null;
-  }
-
-  async switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
-    const { status } = await this.call("POST", "/v1/orders/switch", SWITCH_TIMEOUT_MS, signed);
-    return status === 204 || status === 200;
   }
 
   async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {

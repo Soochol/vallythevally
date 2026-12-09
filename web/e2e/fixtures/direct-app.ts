@@ -183,7 +183,7 @@ export class OrderAuditDesk {
   }
 }
 
-const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "switch", "ledger", "send-started", "diagnostic"]);
+const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "ledger", "send-started", "diagnostic"]);
 
 export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
   if (gateway) gateway.direct = true;

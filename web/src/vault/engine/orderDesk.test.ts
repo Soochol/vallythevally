@@ -11,7 +11,6 @@ import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import { LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { duplicateOutcomeOf, OrderDesk, type OrderTarget } from "./orderDesk";
-import type { OrderSwitchState } from "./orderSwitch";
 import { FakeClock } from "./testkit";
 import type { DeskEvent, EngineOrderWire } from "./types";
 
@@ -19,20 +18,15 @@ const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
 const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70_000 }, quantity: 3 };
 const KEY = "order-key-0000000001";
 const OTHER = "order-key-0000000002";
-const ACCOUNT = "kiwoom:5000000100";
 const signed = (key = KEY, command: OrderCommand = PLACE): SignedOrder => ({ deviceKey: "D".repeat(43), command, idempotencyKey: key, signedAtMs: 1, signature: "S".repeat(86) });
 const accepted = (orderNo: string): GatewayOutcome => ({ status: "ok", reply: { type: "order_accepted", orderNo, duplicate: false } });
-const err = (code: "not_connected" | "unknown" | "order_switch_off" | "unknown_pending" | "idempotency_conflict" | "broker_unavailable", manualActionRequired = false): GatewayOutcome => ({ status: "err", error: { code, manualActionRequired } });
+const err = (code: "not_connected" | "unknown" | "unknown_pending" | "idempotency_conflict" | "broker_unavailable", manualActionRequired = false): GatewayOutcome => ({ status: "err", error: { code, manualActionRequired } });
 
 class Port implements OrderTarget {
   readonly results: { id: number; key: string; outcome: GatewayOutcome; text?: string }[] = [];
-  readonly dones: number[] = [];
   readonly fails: [number, VaultFailure][] = [];
   orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string): void {
     this.results.push(text === undefined ? { id, key, outcome } : { id, key, outcome, text });
-  }
-  done(id: number): void {
-    this.dones.push(id);
   }
   failed(id: number, code: VaultFailure): void {
     this.fails.push([id, code]);
@@ -81,28 +75,23 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function rig(options: { switchOn?: boolean; switchRead?: Promise<void> } = {}) {
+function rig() {
   const clock = new FakeClock();
   const server = new Server();
   const sent: EngineOrderWire[] = [];
   const events: DeskEvent[] = [];
-  let switchState: OrderSwitchState | null = options.switchOn === false ? null : { enabled: true, signedAtMs: 5 };
   let journalDrops = 0;
+  let switchDrops = 0;
   const desk = new OrderDesk<Port>({
     now: () => clock.nowMs,
     send: (command) => sent.push(command),
     audit: server,
-    switches: {
-      engineOrderSwitch: async () => {
-        const stored = switchState;
-        if (options.switchRead !== undefined) await options.switchRead;
-        return stored;
-      },
-      saveEngineOrderSwitch: async (state) => {
-        switchState = state;
-      },
+    retired: {
       dropOrderJournal: async () => {
         journalDrops += 1;
+      },
+      dropOrderSwitch: async () => {
+        switchDrops += 1;
       },
     },
     broadcast: (event) => events.push(event),
@@ -110,11 +99,11 @@ function rig(options: { switchOn?: boolean; switchRead?: Promise<void> } = {}) {
     clearTimer: clock.clearTimer,
   });
   const port = new Port();
-  return { clock, server, sent, events, desk, port, journalDrops: () => journalDrops, types: () => sent.map((command) => command.type) };
+  return { clock, server, sent, events, desk, port, journalDrops: () => journalDrops, switchDrops: () => switchDrops, types: () => sent.map((command) => command.type) };
 }
 
-async function opened(options: { switchOn?: boolean } = {}) {
-  const r = rig(options);
+async function opened() {
+  const r = rig();
   r.desk.open();
   await flush();
   r.sent.length = 0;
@@ -183,13 +172,6 @@ describe("워커 주문 데스크", () => {
     expect(duplicateOutcomeOf({ result: "resolved", by: "user" })).toEqual(err("broker_unavailable"));
   });
 
-  test("스위치가 꺼져 있으면 의도도 남기지 않는다", async () => {
-    const r = await opened({ switchOn: false });
-    await r.desk.place(r.port, 1, signed());
-    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("order_switch_off") }]);
-    expect(r.server.count("intent")).toBe(0);
-  });
-
   test("같은 키 동시 요청은 메모리에서 합치고, 다른 명령은 키 충돌로 거절한다", async () => {
     const r = await opened();
     const held = gate();
@@ -245,10 +227,10 @@ describe("워커 주문 데스크", () => {
     r.desk.lock();
     expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("unknown", true) }]);
     expect(r.server.rows.get(KEY)?.result).toBeNull();
-    expect(r.desk.replayEvents()).toEqual([{ type: "order_switch", enabled: false }, { type: "order_ledger", ledger: cached }]);
+    expect(r.desk.replayEvents()).toEqual([{ type: "order_ledger", ledger: cached }]);
   });
 
-  test("불변식 e: 다시 열 때 장부 읽기를 기다리지 않고 주문을 받으며, 주문 저널은 지운다", async () => {
+  test("불변식 e: 다시 열 때 장부 읽기를 기다리지 않고 주문을 받으며, 주문 저널과 옛 스위치 값은 지운다", async () => {
     const r = rig();
     const held = gate();
     r.server.ledgerGate = held.promise;
@@ -257,6 +239,7 @@ describe("워커 주문 데스크", () => {
     await r.desk.place(r.port, 1, signed());
     expect(r.types()).toContain("place_order");
     expect(r.journalDrops()).toBe(1);
+    expect(r.switchDrops()).toBe(1);
     held.open();
   });
 
@@ -320,7 +303,7 @@ describe("워커 주문 데스크", () => {
     r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000777", by: "probe" });
     await flush();
     expect(r.server.rows.get(KEY)?.result).toEqual({ result: "resolved", orderNo: "0000777", by: "probe" });
-    expect(r.desk.replayEvents()).toEqual([{ type: "order_switch", enabled: true }, { type: "order_ledger", ledger: r.server.snapshot() }]);
+    expect(r.desk.replayEvents()).toEqual([{ type: "order_ledger", ledger: r.server.snapshot() }]);
   });
 
   test("들은 버전이 캐시보다 높을 때만 장부를 읽어 엔진을 맞춘다 (Q5)", async () => {
@@ -335,21 +318,6 @@ describe("워커 주문 데스크", () => {
     expect(r.server.count("ledger")).toBe(reads + 1);
     expect(r.sent.at(-1)).toEqual({ type: "sync_orders", orders: [], claimed: [], announce: true });
     expect(r.desk.ledgerVersion).toBe(r.server.version);
-  });
-
-  test("스위치는 감사가 받아야 켜고, 잠긴 데스크는 받지 않는다", async () => {
-    const r = await opened({ switchOn: false });
-    const sw = { deviceKey: "D".repeat(43), enabled: true, signedAtMs: 9, signature: "S".repeat(86) };
-    await r.desk.setSwitch(r.port, 1, sw);
-    expect(r.port.dones).toEqual([1]);
-    expect(r.sent).toContainEqual({ type: "set_order_switch", enabled: true, signedAtMs: 9 });
-    r.server.down = true;
-    await r.desk.setSwitch(r.port, 2, { ...sw, signedAtMs: 10 });
-    expect(r.port.fails).toEqual([[2, "rejected"]]);
-    r.desk.lock();
-    await r.desk.setSwitch(r.port, 3, sw);
-    expect(r.port.fails).toContainEqual([3, "unsupported"]);
-    expect(ACCOUNT).toBe("kiwoom:5000000100");
   });
 });
 
@@ -598,20 +566,6 @@ describe("교차 실행에서 찾은 데스크 결함", () => {
     r.clock.advance(LEDGER_POLL_MS * 4);
     await flush();
     expect(r.server.count("ledger")).toBe(reads);
-  });
-
-  test("F99 저장된 스위치를 읽는 사이 끈 스위치는 늦게 온 저장값에 덮이지 않는다", async () => {
-    const held = gate();
-    const r = rig({ switchRead: held.promise });
-    r.desk.open();
-    const turning = r.desk.setSwitch(r.port, 1, { deviceKey: "D".repeat(43), enabled: false, signedAtMs: 9, signature: "S".repeat(86) });
-    await flush();
-    held.open();
-    await turning;
-    await flush();
-    expect(r.port.dones).toEqual([1]);
-    expect(r.desk.currentSwitch).toBe(false);
-    expect(r.sent.filter((command) => command.type === "set_order_switch").at(-1)).toEqual({ type: "set_order_switch", enabled: false, signedAtMs: 9 });
   });
 
   test("F108 잠근 사이 중복으로 답한 의도의 키는 다시 연 데스크의 엔진 동기화 목록에 돌아온다", async () => {

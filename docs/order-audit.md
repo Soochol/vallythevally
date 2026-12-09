@@ -25,7 +25,7 @@
 - 서명 입력은 `SignedOrder`·`SignedOrderSwitch`·`SignedOrderResolution`이 게이트웨이와 같이 쓰는 그대로다.
 - 본문의 `deviceKey`는 세션에 묶인 기기 키와 같아야 하고, `signedAtMs`는 30초 창 안이어야 한다. 기기 키가 없으면 `device_key_required`, 키가 다르거나 서명이 틀리면 `bad_signature`, 창 밖이면 `stale_signature`다.
 - 재전송은 새로 서명한다. 결과 경로는 사용자가 직접 확정하는 `Resolved{by: user}`에만 서명을 요구하고(`resolution`), 그 밖의 결과에 서명을 붙이면 400이다. 엔진이 조회로 맞춘 `probe`·`fill_notice` 확정은 서명이 없다.
-- 스위치는 켜고 끈 감사만 남기며 서버가 주문을 막지는 않는다. 같은 서명의 재전송은 막지 않는다.
+- `POST /v1/orders/switch`는 열려 있는 옛 탭을 위해 남긴다. 지금 화면과 워커는 부르지 않는다([ADR 0088](adr/0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md)). 받으면 켜고 끈 감사만 남기며 서버가 주문을 막지는 않는다. 같은 서명의 재전송은 막지 않는다.
 
 ## 멱등과 계좌 울타리
 
@@ -68,7 +68,7 @@
 ## 감사 사건
 
 - `UserOrderIntent { origin, idempotencyKey, command }`: 웹·앱 의도. 게이트웨이 의도는 기존 `OrderIntent`이고 `origin`은 `gateway`로 본다.
-- 결과는 기존 `OrderResult`, 스위치는 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
+- 결과는 기존 `OrderResult`, 옛 탭의 스위치 호출은 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
 - `GET /v1/orders/unresolved`는 `GET /v1/orders/ledger`와 같은 표 조회로 열린 `Place`와 `claimed`를 낸다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent` 중 열린 `Place`만 보고 사용자 경로 의도를 섞지 않는다.
 
 ## 결과 모름 진단

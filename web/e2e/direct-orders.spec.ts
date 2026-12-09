@@ -1,54 +1,26 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { ACK_OK, NXT_UNORDERABLE, OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
 import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
-import { ACCOUNT, KEY_ONE, SPLIT_TAIL_ACCOUNT, userTail } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
-
-
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 
-async function openSwitchPanel(page: Page) {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  return { dialog, panel: page.getByTestId("gateway-orders") };
-}
-
-async function enableOrders(page: Page, tail: string) {
-  const { dialog, panel } = await openSwitchPanel(page);
-  await expect(panel).toContainText(`****-**${tail}`);
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-}
-
-async function openWithStoredKey(page: Page, scenario: Parameters<typeof openOrderWindow>[1], kiwoom: { accounts: Record<string, string> }, account: string) {
-  kiwoom.accounts = { [KEY_ONE.appKey]: account };
+async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWindow>[1], kiwoom: { accounts: Record<string, string> }) {
+  kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-}
-
-async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWindow>[1], kiwoom: { accounts: Record<string, string> }) {
-  await openWithStoredKey(page, scenario, kiwoom, ACCOUNT);
-  await enableOrders(page, userTail(ACCOUNT));
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
 test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이로 가는 요청이 0건이다", async ({ page, context, scenario, kiwoom, gateway, orderGateway, owners }) => {
   void owners;
   await showDirectMeta(context, gateway);
   await openWithKey(page, scenario, kiwoom);
-  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00018")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00011")).toBe(true);
@@ -73,7 +45,7 @@ async function readyWith(page: Page, scenario: Parameters<typeof openOrderWindow
   await openWithKey(page, scenario, kiwoom);
 }
 
-test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
+test("키를 넣으면 아무것도 켜지 않아도 주문이 나가며, 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
   let intentsWhenOrdered = -1;
   let marksWhenOrdered = -1;
   answering(kiwoom, (request) => {
@@ -83,7 +55,6 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
     return { body: ACK_OK("0000999") };
   });
   await readyWith(page, scenario, context, kiwoom);
-  expect(audits.of("switch")).toHaveLength(1);
   await cellAt(page, "buy", BASE).dblclick();
   await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
   expect(placedOrders(kiwoom)).toHaveLength(1);
@@ -91,7 +62,7 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
   expect(marksWhenOrdered).toBe(1);
   await expect.poll(() => audits.of("result").length).toBe(1);
   await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
-  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["switch", "intent", "send-started", "result"]);
+  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["intent", "send-started", "result"]);
   expect(audits.of("send-started")[0]?.body).toEqual({ idempotencyKey: (audits.of("intent")[0]?.body as { order: { idempotencyKey: string } }).order.idempotencyKey });
   expect(orderGateway.seen).toEqual([]);
   expect(orderGateway.issued).toEqual([]);
@@ -142,38 +113,4 @@ test("계좌 소켓의 체결 통지가 오면 주문창이 기다리지 않고 
   sendTo(kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "00", item: "", values: { "9201": ACCOUNT, "9203": "0000777", "913": "접수", "915": "+0" } }] }));
   await expect.poll(reads, { timeout: 3_000 }).toBeGreaterThan(before);
   await expect(page.getByTestId("order-chip")).toHaveCount(1);
-});
-
-const borderWidthOf = (target: Locator) => target.evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopWidth));
-
-test("주문 켜기는 8자리 계좌번호의 끝 2자리를 받고 상품 구분 2자리는 받지 않는다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
-  void orderGateway;
-  await showDirectMeta(context);
-  await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
-  const { panel } = await openSwitchPanel(page);
-  await expect(panel).toContainText("****-**56");
-  const input = panel.getByRole("textbox");
-  expect(await borderWidthOf(input)).toBeGreaterThan(0);
-  await input.fill("11");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByRole("alert")).toContainText("계좌번호 끝자리가 맞지 않습니다");
-  expect(audits.of("switch")).toHaveLength(0);
-  await input.fill("56");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  expect(audits.of("switch")).toHaveLength(1);
-  expect(await borderWidthOf(panel.getByRole("button", { name: "주문 끄기" }))).toBeGreaterThan(0);
-});
-
-test("주문 켜기를 감사가 거절하면 내부 코드 없는 중립 문구가 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
-  void orderGateway;
-  audits.overrides.switch = { status: 409, body: { code: "bad_signature", message: "거절" } };
-  await showDirectMeta(context);
-  await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
-  const { panel } = await openSwitchPanel(page);
-  await panel.getByRole("textbox").fill("56");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByRole("alert")).toHaveText("요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요");
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 꺼짐");
-  expect(audits.of("switch")).toHaveLength(1);
 });

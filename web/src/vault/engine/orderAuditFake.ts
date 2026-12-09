@@ -6,7 +6,6 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { LEDGER_RESULT_KEYS_MAX, resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { accountRefOfTarget, ORDER_WINDOW_MS, resultUnknown } from "./orderLedger";
 
@@ -22,7 +21,7 @@ interface FakeRow {
   unknownReported?: boolean;
 }
 
-export type FakeAuditPath = "intent" | "result" | "ledger" | "switch" | "send_started";
+export type FakeAuditPath = "intent" | "result" | "ledger" | "send_started";
 
 const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
 
@@ -161,11 +160,6 @@ export class FakeLedgerServer implements OrderAudit {
     return { ...this.snapshot(), results };
   }
 
-  async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {
-    this.calls.push({ path: "switch" });
-    return !this.down;
-  }
-
   async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
     if (this.down) return false;
     this.diagnostics.push(request);
@@ -177,7 +171,7 @@ export class FakeLedgerServer implements OrderAudit {
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started" | "diagnostic";
+export type FakeHttpPath = "intent" | "result" | "ledger" | "send-started" | "diagnostic";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -188,8 +182,6 @@ const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswe
 
 export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
   switch (path) {
-    case "switch":
-      return { status: 204 };
     case "diagnostic":
       return (await server.diagnostic(body as OrderDiagnosticRequest)) ? { status: 204 } : { status: 503 };
     case "ledger": {

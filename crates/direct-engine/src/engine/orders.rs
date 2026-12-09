@@ -106,9 +106,6 @@ impl Engine {
             },
             None => {}
         }
-        if !self.switch_on {
-            return self.refuse_unsent(&key, failed(GatewayErrorCode::OrderSwitchOff), out);
-        }
         if matches!(command, OrderCommand::Place { .. })
             && let Some(manual) = self.book.fence(&target)
         {

@@ -80,7 +80,6 @@ export interface EngineAccountTarget {
 export type EngineOrderWire =
   | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
-  | { readonly type: "set_order_switch"; readonly enabled: boolean; readonly signedAtMs: number }
   | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number; readonly sendStarted: boolean }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
 
 export type EngineOrderEvent =
@@ -91,17 +90,15 @@ export type EngineOrderEvent =
   | { readonly type: "order_diagnostic"; readonly key: string; readonly diagnostic: OrderDiagnostic }
   | { readonly type: "order_outside_engine"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
-  | { readonly type: "order_switch"; readonly enabled: boolean }
   | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
-export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_manual", "order_diagnostic", "order_outside_engine", "order_resolved", "order_switch", "account_query_result", "account"];
+export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_manual", "order_diagnostic", "order_outside_engine", "order_resolved", "account_query_result", "account"];
 
 export type DeskEvent =
   | { readonly type: "order_ledger"; readonly ledger: OrderLedgerSnapshot }
   | { readonly type: "order_view"; readonly key: string; readonly view: EngineView }
   | { readonly type: "order_closed"; readonly key: string; readonly result: OrderAuditResult }
-  | { readonly type: "order_switch"; readonly enabled: boolean }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
 export type EngineCommandWire =

@@ -75,7 +75,7 @@ const SKIP_TEXT: Record<Extract<AccumulateRunReply, { type: "skipped" }>["reason
   no_lease: "임대 없음",
   no_quote: "시세 없음",
   missed: "실행 시각을 놓침",
-  order_switch_off: "주문 꺼짐",
+  order_switch_off: "계좌를 쓸 수 없음",
   rule_expired: "규칙 만료",
   bad_rule: "규칙 서명 확인 실패",
   out_of_range: "규칙 범위 밖",
