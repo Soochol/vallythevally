@@ -642,7 +642,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.start(a);
     await settle();
     const revivedKey = "order-key-0000000091";
-    r.audit.open(revivedKey, PLACE);
+    r.audit.openUnknown(revivedKey, PLACE);
     await r.sendApp(a, { type: "order", id: 1, order: signed() });
     await settle();
     expect(a.got).toContainEqual({ type: "order_result", id: 1, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown_pending", manualActionRequired: false } } });

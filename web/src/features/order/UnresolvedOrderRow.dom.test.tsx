@@ -53,7 +53,7 @@ test("다른 기기 주문의 [확인했어요]는 주문되지 않음이 아니
 
 test("접수됐는데 기록을 마치는 중인 줄은 기록 중 문구만 보이고 확정 단추가 없다", () => {
   mount({ ...base, stage: "recording" });
-  expect(screen.getByTestId("unresolved-recording").textContent).toBe("주문은 접수되었습니다. 기록을 마치는 중이라 새 주문은 잠시 뒤에 보낼 수 있습니다.");
+  expect(screen.getByTestId("unresolved-recording").textContent).toBe("주문은 접수되었습니다. 기록을 마치는 중입니다.");
   expect(screen.queryByTestId("unresolved-confirm-placed")).toBeNull();
 });
 

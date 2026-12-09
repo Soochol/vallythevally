@@ -4,6 +4,7 @@ import type { OrdersState } from "../../api/generated/OrdersState";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { isBrokerAppOnlyHere } from "../../shell";
+import { maskedTail } from "../direct-feed/accountNumber";
 import { BROKERS } from "../system-settings/brokers";
 
 export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
@@ -51,7 +52,7 @@ export function chooseAccount(status: OrdersStatus | undefined, saved: string | 
 
 export const canPick = (accounts: readonly OrdersAccount[]): boolean => accounts.length > 1;
 
-export const accountNumberText = (broker: Broker, tail: string | null): string => (tail === null ? `${BROKERS[broker].shortName} —` : `${BROKERS[broker].shortName} ****-**${tail}`);
+export const accountNumberText = (broker: Broker, tail: string | null): string => (tail === null ? `${BROKERS[broker].shortName} —` : `${BROKERS[broker].shortName} ${maskedTail(tail)}`);
 
 export const optionText = (account: OrdersAccount): string => `${account.alias} · ${account.accountTail === null ? "계좌 미확인" : accountNumberText(account.broker, account.accountTail)}`;
 
