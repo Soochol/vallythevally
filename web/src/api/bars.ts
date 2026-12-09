@@ -34,7 +34,7 @@ export function setUserKeyBars(fallback: BarsFallback | null): void {
 
 function userKeyFallbackFor(error: unknown, q: BarsQuery): Promise<BarsPage> | null {
   if (!(error instanceof ApiRequestError) || error.code !== "kiwoom_unavailable") return null;
-  if (error.reason === "rate_limited" || isUpstreamMaintenance(error)) return null;
+  if (error.reason === "rate_limited" || error.reason === "account_read_limit" || isUpstreamMaintenance(error)) return null;
   return userKeyBars?.(q) ?? null;
 }
 
