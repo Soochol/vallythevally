@@ -335,7 +335,6 @@ function renderTradesBody(props: StockTradesListProps) {
                 : row.side === "sell"
                   ? "down"
                   : "flat";
-          const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text";
           const valueWon = row.price * row.quantity;
           const highlighted = isTradeHighlighted(row, props.highlightThreshold);
           return (
@@ -350,7 +349,7 @@ function renderTradesBody(props: StockTradesListProps) {
               <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
                 {formatPrice(row.price, false)}
               </strong>
-              <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
+              <span className="text-right font-[500] text-text-2">{formatQuantity(row.quantity)}</span>
               <span className="text-right">
                 {highlighted ? (
                   <span className="phone-stock-whale-tag">{formatWonCompact(valueWon)}</span>
