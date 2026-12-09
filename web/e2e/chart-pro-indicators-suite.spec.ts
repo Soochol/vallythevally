@@ -5,7 +5,7 @@ import type { ForeignBrokerSeriesPage } from "../src/api/generated/ForeignBroker
 import type { Layout } from "../src/api/generated/Layout";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import { installChartProbe } from "./chart-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario, openChart } from "./harness";
 import { detailRegion, openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
@@ -157,7 +157,7 @@ test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설
     ],
     [{ id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.25 }],
   );
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
 

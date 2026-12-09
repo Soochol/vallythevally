@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import {
   type ChartSettings,
@@ -19,6 +19,8 @@ import {
   pollSaved,
   test,
   withFirstChart,
+  openChart,
+  reloadChart,
 } from "./harness";
 import { selectMinute } from "./select-option";
 
@@ -55,7 +57,7 @@ function savedTemplates(scenario: Scenario): PeriodSettingsMap {
   return ui.chartPeriodTemplates ?? {};
 }
 
-test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 분봉은 통합 유지하며 비교 종목과 새로고침 복원이 동작한다", async ({ page, scenario }) => {
+async function openComparedDaily(page: Page, scenario: Scenario) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
@@ -70,9 +72,37 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   });
 
   await page.addInitScript(installChartProbe);
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+}
+
+async function addMovingAverage9(page: Page) {
+  await openAdd(page);
+  const search = page.getByRole("dialog", { name: "지표 더하기", exact: true }).getByRole("combobox", { name: "지표·비교 찾기" });
+  await search.fill("이평 9");
+  await search.press("Enter");
+  await page.keyboard.press("Escape");
+}
+
+async function addRsiToMinute(page: Page) {
+  await openAdd(page);
+  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
+  await dialog.getByRole("option", { name: "RSI", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
+}
+
+async function changeMinuteTimeSettings(page: Page) {
+  await chooseSettingsMenu(page, "시간");
+  await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
+  await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
+  await closeSettings(page);
+}
+
+test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 분봉은 통합 유지하며 비교 종목을 남긴다", async ({ page, scenario }) => {
+  await openComparedDaily(page, scenario);
 
   await openChartSettings(page, "봉 · 선");
   await expect(popover(page).getByRole("button", { name: "일봉에 모두 적용", exact: true })).toBeVisible();
@@ -81,11 +111,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await popover(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "240", exact: true }).click();
   await closeSettings(page);
 
-  await openAdd(page);
-  const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
-  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 9");
-  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
-  await page.keyboard.press("Escape");
+  await addMovingAverage9(page);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 
   await pickMinute(page, "3분");
@@ -95,16 +121,9 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await openChartSettings(page, "봉 · 선");
   await expect(popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
   await expect(popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "캔들", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await chooseSettingsMenu(page, "시간");
-  await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
-  await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
-  await closeSettings(page);
+  await changeMinuteTimeSettings(page);
 
-  await openAdd(page);
-  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
-  await addDialog.getByRole("option", { name: "RSI", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
+  await addRsiToMinute(page);
 
   await pickMinute(page, "15분");
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
@@ -132,8 +151,26 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
     minuteDaySep: false,
     minuteRegular: true,
   });
+});
 
-  await page.reload();
+test("주기 프로필별 지표와 시간 설정은 새로고침 뒤에도 일봉과 분봉에 각각 복원된다", async ({ page, scenario }) => {
+  await openComparedDaily(page, scenario);
+  await addMovingAverage9(page);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
+
+  await pickMinute(page, "3분");
+  await openChartSettings(page, "봉 · 선");
+  await changeMinuteTimeSettings(page);
+  await addRsiToMinute(page);
+  await pickPeriod(page, "일");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
+  await pollSaved(() => {
+    const first = firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID));
+    const minute = parseChartSettingsBundle(first.chartSettings, first.period).settingsByPeriod?.minute;
+    return { period: first.period, daySep: minute?.showDaySeparators, regular: minute?.regularHoursOnly, rsi: minute?.indicators.some((item) => item.spec.kind === "rsi") };
+  }).toEqual({ period: "D", daySep: false, regular: true, rsi: true });
+
+  await reloadChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
@@ -146,7 +183,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 });
 
-test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
+async function openThreeLinkedCharts(page: Page, scenario: Scenario, firstSettings: ChartSettings = SAVED_CHART_BASE_SETTINGS) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const c1: LayoutWindow = {
@@ -156,7 +193,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     symbol: "005930",
     venue: "combined",
     period: "3m",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
+    chartSettings: { ...firstSettings, compare: ["000660"] },
   };
   const c2: LayoutWindow = {
     id: "cell-1",
@@ -202,11 +239,20 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     },
   });
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+}
 
+async function reloadThreeCharts(page: Page) {
+  await reloadChart(page);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+}
+
+async function prepareMinuteLineWithMovingAverage(page: Page) {
   await cell(page, 1).click();
   await openAdd(page);
   const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
@@ -222,6 +268,12 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   const applyAllBtn = popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true });
   await expect(applyAllBtn).toBeVisible();
   await applyAllBtn.click();
+  return applyAllBtn;
+}
+
+test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
+  await openThreeLinkedCharts(page, scenario);
+  const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
 
   const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" });
   await expect(toast).toBeVisible();
@@ -260,12 +312,17 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await applyAllBtn.click();
   await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.style).toBe("line");
+});
+
+test("같은 주기에 모두 적용한 값은 새로고침 뒤에도 남고 새로 고른 분봉에도 쓰인다", async ({ page, scenario }) => {
+  await openThreeLinkedCharts(page, scenario);
+  const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
+  await applyAllBtn.click();
+  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
+  await pollSaved(() => savedTemplates(scenario).minute?.style).toBe("line");
   await closeSettings(page);
 
-  await page.reload();
-  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+  await reloadThreeCharts(page);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 
   await cell(page, 3).click();
@@ -275,89 +332,28 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 });
 
-test("하단 바 모두 적용 버튼 문구는 활성 주기 프로필 6종에 맞춰 바뀐다", async ({ page }) => {
+const BOTTOM_BAR_APPLY_GROUPS: readonly { name: string; cases: readonly [string, string][]; minute: boolean }[] = [
+  { name: "일·주·월", cases: [["일", "일봉에 모두 적용"], ["주", "주봉에 모두 적용"], ["월", "월봉에 모두 적용"]], minute: false },
+  { name: "분기·연·분", cases: [["분기", "분기봉에 모두 적용"], ["연", "연봉에 모두 적용"]], minute: true },
+];
+
+for (const group of BOTTOM_BAR_APPLY_GROUPS) test(`하단 바 모두 적용 버튼 문구는 ${group.name} 프로필에 맞춰 바뀐다`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?symbol=005930");
+  await openChart(page, "/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const cases: readonly [string, string][] = [
-    ["일", "일봉에 모두 적용"],
-    ["주", "주봉에 모두 적용"],
-    ["월", "월봉에 모두 적용"],
-    ["분기", "분기봉에 모두 적용"],
-    ["연", "연봉에 모두 적용"],
-  ];
-  for (const [periodBtn, applyLabel] of cases) {
+  for (const [periodBtn, applyLabel] of group.cases) {
     await pickPeriod(page, periodBtn);
     await openChartSettings(page, "봉 · 선");
     await expect(popover(page).getByRole("button", { name: applyLabel, exact: true })).toBeVisible();
   }
+  if (!group.minute) return;
   await pickMinute(page, "5분");
   await openChartSettings(page, "봉 · 선");
   await expect(popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
 });
 
-test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설정과 비교 종목을 보존한 채 지표와 패널만 적용하고 되돌리기와 새로고침 후 복원을 지원한다", async ({ page, scenario }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const c1: LayoutWindow = {
-    id: "cell-0",
-    link: "a",
-    kind: "chart",
-    symbol: "005930",
-    venue: "combined",
-    period: "3m",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130, compare: ["000660"] },
-  };
-  const c2: LayoutWindow = {
-    id: "cell-1",
-    link: "b",
-    kind: "chart",
-    symbol: "000660",
-    venue: "combined",
-    period: "15m",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "bar", compare: ["035420"] },
-  };
-  const c3: LayoutWindow = {
-    id: "cell-2",
-    link: null,
-    kind: "chart",
-    symbol: "035420",
-    venue: "combined",
-    period: "D",
-    chartSettings: SAVED_CHART_BASE_SETTINGS,
-  };
-  scenario.documents.saveLayout({
-    ...layout,
-    revision: layout.revision + 1,
-    windows: [c1, c2, c3],
-    placement: {
-      v: 1,
-      dock: {
-        root: {
-          kind: "split",
-          dir: "row",
-          ratio: 0.34,
-          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
-          second: {
-            kind: "split",
-            dir: "row",
-            ratio: 0.5,
-            first: { kind: "group", id: "g2", tabs: ["cell-1"], active: "cell-1" },
-            second: { kind: "group", id: "g3", tabs: ["cell-2"], active: "cell-2" },
-          },
-        },
-        floats: [],
-      },
-      canvas: null,
-    },
-  });
-
-  await page.goto("/");
-  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-
+async function addMinuteIndicatorsFromRightPanel(page: Page) {
   await cell(page, 1).click();
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
@@ -371,6 +367,18 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await search.press("Enter");
   await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
+  return rightPanel;
+}
+
+async function switchToLineFromRightPanel(rightPanel: Locator) {
+  await rightPanel.getByRole("tab", { name: "차트 설정", exact: true }).click();
+  await rightPanel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
+  await rightPanel.getByRole("tab", { name: /^지표/ }).click();
+}
+
+test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설정과 비교 종목을 보존한 채 지표와 패널만 적용하고 되돌리기를 지원한다", async ({ page, scenario }) => {
+  await openThreeLinkedCharts(page, scenario, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130 });
+  const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
 
   await cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" }).locator("[data-indicator-edit]").click();
   const maDetail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
@@ -381,9 +389,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await page.keyboard.press("Escape");
   await expect(maDetail).toHaveCount(0);
 
-  await rightPanel.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await rightPanel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
-  await rightPanel.getByRole("tab", { name: /^지표/ }).click();
+  await switchToLineFromRightPanel(rightPanel);
 
   const sectionGroup = rightPanel.getByRole("group", { name: "더할 것" });
   await sectionGroup.getByRole("button", { name: "종목 비교", exact: true }).click();
@@ -464,11 +470,21 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     { kind: "ma", method: "sma", period: 9 },
     { kind: "rsi", period: 7, signal: null },
   ]);
+});
 
-  await page.reload();
-  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+test("우측 패널에서 모두 적용한 지표는 새로고침 뒤에도 남고 새로 고른 분봉에도 쓰이며 봉 모양은 바꾸지 않는다", async ({ page, scenario }) => {
+  await openThreeLinkedCharts(page, scenario, { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 130 });
+  const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
+  await switchToLineFromRightPanel(rightPanel);
+  await rightPanel.getByRole("button", { name: "분봉에 모두 적용", exact: true }).click();
+  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
+  await pollSaved(() => savedTemplates(scenario).minute?.indicators.map((item) => item.spec)).toEqual([
+    ...SAVED_CHART_BASE_SETTINGS.indicators.map((item) => item.spec),
+    { kind: "ma", method: "sma", period: 9 },
+    { kind: "rsi", period: 7, signal: null },
+  ]);
+
+  await reloadThreeCharts(page);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
 
@@ -483,7 +499,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
 
 test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 프로필 6종에 맞춰 바뀐다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?symbol=005930");
+  await openChart(page, "/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
@@ -509,7 +525,7 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
 test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본값 복원·모두 적용·주기 전환에 영향받지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
-  await page.goto("/?symbol=005930");
+  await openChart(page, "/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await openChartSettings(page, "시간");
@@ -549,8 +565,19 @@ test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장
   await openChartSettings(page, "시간");
   await expect(popover(page).getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ })).toHaveAttribute("aria-checked", "true");
   await closeSettings(page);
+});
 
-  await page.reload();
+test("시간 탭의 주기 전환 날짜 유지 스위치는 새로고침 뒤에도 켜져 있고 끄면 저장된다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openChart(page, "/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await openChartSettings(page, "시간");
+  await popover(page).getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ }).click();
+  await pollSaved(() => (scenario.documents.uiState() as { keepDateOnPeriodChange?: unknown }).keepDateOnPeriodChange).toBe(true);
+  await closeSettings(page);
+
+  await reloadChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openChartSettings(page, "시간");
   const reloadedSwitch = popover(page).getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ });
@@ -617,7 +644,7 @@ test("다중 차트에서 차트에 호버하면 상단 바 주기가 즉시 동
   await page.setViewportSize({ width: 1440, height: 900 });
   saveMultiChartWithWatchlist(scenario);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
@@ -677,7 +704,7 @@ test("비차트 창 클릭·다른 차트 클릭·호버 차트 닫기 시 호�
   await page.setViewportSize({ width: 1440, height: 900 });
   saveMultiChartWithWatchlist(scenario);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
@@ -724,7 +751,7 @@ test("분봉 메뉴가 열린 채 다른 차트를 스쳐도 호버 차트에 �
   await page.setViewportSize({ width: 1440, height: 900 });
   saveMultiChartWithWatchlist(scenario);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
@@ -775,7 +802,7 @@ test("분봉 메뉴가 열린 채 다른 차트를 스쳐도 호버 차트에 �
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 10분$/);
 });
 
-test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차트를 지나 상단 바 봉 주기를 눌러도 아래 차트에 적용된다", async ({ page, scenario }) => {
+async function openStackedCharts(page: Page, scenario: Scenario, bottomPeriod: "15m" | "M") {
   await page.setViewportSize({ width: 1440, height: 900 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const topChart: LayoutWindow = {
@@ -793,7 +820,7 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
     kind: "chart",
     symbol: "000660",
     venue: "combined",
-    period: "15m",
+    period: bottomPeriod,
     chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   scenario.documents.saveLayout({
@@ -816,7 +843,7 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
     },
   });
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
@@ -828,6 +855,11 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
   const weekBox = (await weekBtn.boundingBox())!;
   const monthBox = (await monthBtn.boundingBox())!;
   const topBox = (await cell(page, 1).boundingBox())!;
+  return { dayBtn, weekBtn, monthBtn, bottomBox, weekBox, monthBox, topBox };
+}
+
+test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차트를 지나 상단 바 봉 주기를 눌러도 아래 차트에 적용된다", async ({ page, scenario }) => {
+  const { dayBtn, weekBtn, bottomBox, weekBox, monthBox, topBox } = await openStackedCharts(page, scenario, "15m");
 
   await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
   await expect(page.locator('[data-canvas-window="cell-1"]')).toHaveAttribute("data-active-cell", "");
@@ -848,6 +880,10 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
   await page.mouse.click(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
+});
+
+test("세로 도킹에서 단축키와 상단 바 주기는 오른쪽 패널을 연 아래 차트를 포함해 마지막으로 고른 차트에 적용된다", async ({ page, scenario }) => {
+  const { dayBtn, weekBtn, bottomBox, monthBox, topBox } = await openStackedCharts(page, scenario, "M");
 
   await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
   await page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2, { steps: 4 });
@@ -877,7 +913,7 @@ test("좌우 도킹에서 오른쪽 차트를 호버하거나 클릭한 뒤 왼�
   await page.setViewportSize({ width: 1440, height: 900 });
   saveMultiChartWithWatchlist(scenario);
 
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 

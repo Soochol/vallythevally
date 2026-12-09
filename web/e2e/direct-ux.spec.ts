@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { submitVaultPrompt } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { openPhoneMoreItem } from "./phone";
@@ -358,7 +359,7 @@ test("설정 탭 머리의 다른 기기에서도 쓰기는 창에서 금고 비
   const password = "합성-동기화-비밀번호-바람";
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
-  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await submitVaultPrompt(frame, "암호화해 올리기");
   await expect(dialog.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
   expect(gateway.blobRequests.filter((request) => request.method === "PUT")).toHaveLength(1);
 });
