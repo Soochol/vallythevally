@@ -5,4 +5,4 @@ import type { OrderPrice } from "./OrderPrice";
 import type { OrderSide } from "./OrderSide";
 import type { SymbolCode } from "./SymbolCode";
 
-export type AccountUpdateOrder = { orderNo: OrderNo, originalOrderNo?: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, state: AccountUpdateOrderState, };
+export type AccountUpdateOrder = { orderNo: OrderNo, originalOrderNo?: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, state: AccountUpdateOrderState, fillPrice?: number, fillNo?: string, };

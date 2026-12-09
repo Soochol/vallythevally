@@ -39,6 +39,11 @@ export interface OrderAudit {
   diagnostic(request: OrderDiagnosticRequest): Promise<boolean>;
 }
 
+export interface BatchOrderAudit extends OrderAudit {
+  intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]>;
+  results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]>;
+}
+
 export interface HttpAuditDeps {
   readonly baseUrl: string;
   readonly fetch: (input: string, init?: RequestInit) => Promise<Pick<Response, "status" | "text">>;
@@ -139,6 +144,15 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
   return "unreachable";
 }
 
+function batchItemAnswer(answer: Answer, index: number, key: string): Answer {
+  if (answer.status !== 200) return answer;
+  const { body } = answer;
+  const item: unknown = isRecord(body) && Array.isArray(body.items) ? body.items[index] : undefined;
+  if (!isRecord(body) || !isRecord(item) || item.idempotencyKey !== key) return UNREACHABLE;
+  const refusedStatus = item.code === "order_intent_not_found" ? 404 : 409;
+  return { status: typeof item.code === "string" ? refusedStatus : 200, body: { ...item, ledger: body.ledger } };
+}
+
 export const LEDGER_PART_ATTEMPTS = 3;
 
 export const ledgerPath = (keys: readonly string[] = []): string => {
@@ -146,7 +160,7 @@ export const ledgerPath = (keys: readonly string[] = []): string => {
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
 };
 
-export class HttpOrderAudit implements OrderAudit {
+export class HttpOrderAudit implements BatchOrderAudit {
   private readonly base: string;
 
   constructor(private readonly deps: HttpAuditDeps) {
@@ -186,6 +200,16 @@ export class HttpOrderAudit implements OrderAudit {
 
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     return intentVerdictOf(this.timed(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request)));
+  }
+
+  async intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/intents?ledger=1", INTENT_TIMEOUT_MS, requests));
+    return requests.map((request, index) => intentVerdictOf(batchItemAnswer(answer, index, request.order.idempotencyKey)));
+  }
+
+  async results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/results?ledger=1", RESOLVE_TIMEOUT_MS, requests));
+    return requests.map((request, index) => resultVerdictOf(batchItemAnswer(answer, index, request.idempotencyKey)));
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {

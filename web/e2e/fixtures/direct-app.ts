@@ -122,9 +122,13 @@ export class OrderAuditDesk {
   }
 
   private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): Promise<OwnerAnswer> {
-    this.calls.push({ path, method, body, origin, query: query.toString() });
-    this.sequence.push(path);
-    const override = this.overrides[path];
+    const single = path === "intents" ? "intent" : path === "results" ? "result" : null;
+    const recorded = single === null ? path : single;
+    for (const item of single === null ? [body] : (body as readonly unknown[])) {
+      this.calls.push({ path: recorded, method, body: item, origin, query: query.toString() });
+      this.sequence.push(recorded);
+    }
+    const override = this.overrides[recorded];
     if (override !== undefined) return Promise.resolve(override);
     this.ledger.nowMs = Date.now();
     return answerLedgerHttp(this.ledger, path, query, body);
@@ -183,7 +187,7 @@ export class OrderAuditDesk {
   }
 }
 
-const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "ledger", "send-started", "diagnostic"]);
+const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "intents", "results", "ledger", "send-started", "diagnostic"]);
 
 export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
   if (gateway) gateway.direct = true;

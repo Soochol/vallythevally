@@ -160,7 +160,42 @@ mod tests {
             quantity: 10,
             remaining_quantity: 7,
             state,
+            fill_price: None,
+            fill_no: None,
         }
+    }
+
+    fn filled_values() -> Value {
+        let mut values = order_values("체결", "+매수", "0000000");
+        values["909"] = json!("0001234");
+        values["910"] = json!("60600");
+        values["911"] = json!("3");
+        values["914"] = json!("+60500");
+        values["915"] = json!("2");
+        values
+    }
+
+    #[test]
+    fn a_fill_notice_carries_this_execution_price_number_and_quantity() {
+        let frame = account_frame_of("00", filled_values());
+        let order = frame.order.unwrap();
+        assert_eq!((order.fill_price, order.fill_no.as_deref()), (Some(60_500), Some("0001234")));
+        assert_eq!(frame.fill.and_then(|fill| fill.quantity), Some(2));
+        assert_eq!((order.quantity, order.remaining_quantity), (10, 7));
+    }
+
+    #[test]
+    fn an_unreadable_execution_field_drops_only_itself() {
+        for (fid, bad, price, number) in [("909", "", Some(60_500), None), ("909", "0000000", Some(60_500), None), ("909", "A1", Some(60_500), None), ("914", "", None, Some("0001234")), ("914", "0", None, Some("0001234")), ("914", "x", None, Some("0001234"))] {
+            let mut values = filled_values();
+            values[fid] = json!(bad);
+            let order = account_frame_of("00", values).order.unwrap();
+            assert_eq!((order.state, order.fill_price, order.fill_no.as_deref()), (AccountUpdateOrderState::Filled, price, number), "{fid} {bad}");
+        }
+        let mut accepted = filled_values();
+        accepted["913"] = json!("접수");
+        let order = account_frame_of("00", accepted).order.unwrap();
+        assert_eq!((order.fill_price, order.fill_no), (None, None));
     }
 
     #[test]

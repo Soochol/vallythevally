@@ -1,5 +1,6 @@
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
+import type { AccountUpdate } from "../api/generated/contract/AccountUpdate";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
@@ -67,6 +68,10 @@ export class EngineTransport {
 
   heard(version: number): void {
     this.channel.request({ type: "order_ledger_heard", version });
+  }
+
+  withdraw(idempotencyKey: string): void {
+    this.channel.request({ type: "order_withdraw", key: idempotencyKey });
   }
 
   onEvent(handler: (event: DeskEvent) => void): () => void {
@@ -159,10 +164,14 @@ export class EngineCaller implements GatewayCaller {
     return note;
   }
 
-  watch(target: BrokerAccountRef, onUpdate: () => void): () => void {
+  watch(target: BrokerAccountRef, onUpdate: (update: AccountUpdate) => void): () => void {
     return this.transport.onEvent((event) => {
-      if (event.type === "account" && accountKey(event.target) === accountKey(target)) onUpdate();
+      if (event.type === "account" && accountKey(event.target) === accountKey(target)) onUpdate(event.update);
     });
+  }
+
+  withdraw(idempotencyKey: string): void {
+    this.transport.withdraw(idempotencyKey);
   }
 
   async call(call: GatewayCall): Promise<GatewayOutcome> {
@@ -250,6 +259,10 @@ export class DirectCaller implements GatewayCaller {
         return engine.call(call);
       }
     }
+  }
+
+  withdraw(idempotencyKey: string): void {
+    this.deps.engine()?.withdraw(idempotencyKey);
   }
 
   private isAppOnlyFallback(target: BrokerAccountRef): boolean {
