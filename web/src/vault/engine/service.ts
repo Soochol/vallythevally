@@ -223,6 +223,8 @@ export class EngineService {
         return this.orderDesk.place(state.target, message.id, message.order, state.measure ? message.tClick : undefined);
       case "order_ledger_heard":
         return this.orderDesk?.heard(message.version);
+      case "order_withdraw":
+        return this.orderDesk?.withdraw(message.key);
       case "query":
         if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
         return this.queryDesk.ask(state.target, message.id, message.target, message.query);

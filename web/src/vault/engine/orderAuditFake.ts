@@ -171,7 +171,7 @@ export class FakeLedgerServer implements OrderAudit {
   }
 }
 
-export type FakeHttpPath = "intent" | "result" | "ledger" | "send-started" | "diagnostic";
+export type FakeHttpPath = "intent" | "result" | "intents" | "results" | "ledger" | "send-started" | "diagnostic";
 
 export interface FakeHttpAnswer {
   readonly status: number;
@@ -179,6 +179,18 @@ export interface FakeHttpAnswer {
 }
 
 const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswer => ({ status, body: { code, message: code, ...rest } });
+
+async function answerBatchHttp(server: FakeLedgerServer, path: "intent" | "result", query: URLSearchParams, requests: readonly unknown[]): Promise<FakeHttpAnswer> {
+  const items: object[] = [];
+  for (const request of requests) {
+    const idempotencyKey = path === "intent" ? (request as OrderIntentRequest).order.idempotencyKey : (request as OrderAuditResultRequest).idempotencyKey;
+    const one = await answerLedgerHttp(server, path, query, request);
+    if (one.status === 503) return one;
+    const { ledger: _ledger, message: _message, ...item } = one.body as Record<string, unknown>;
+    items.push({ idempotencyKey, ...item });
+  }
+  return { status: 200, body: { items, ledger: server.snapshot() } };
+}
 
 export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
   switch (path) {
@@ -190,6 +202,10 @@ export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpP
       const view = await server.ledger(keys);
       return view === null ? { status: 503 } : { status: 200, body: view };
     }
+    case "intents":
+      return answerBatchHttp(server, "intent", query, body as readonly unknown[]);
+    case "results":
+      return answerBatchHttp(server, "result", query, body as readonly unknown[]);
     case "intent": {
       const verdict = await server.intent(body as OrderIntentRequest);
       if (verdict.kind === "unreachable") return { status: 503 };

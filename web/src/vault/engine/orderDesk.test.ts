@@ -122,6 +122,49 @@ describe("워커 주문 데스크", () => {
     expect(r.events).toContainEqual({ type: "order_ledger", ledger: r.server.snapshot() });
   });
 
+  test("거두기: 의도를 기록하는 중이면 기록 뒤 보내지 않고 닫는다", async () => {
+    const r = await opened();
+    const held = gate();
+    r.server.intentGate = held.promise;
+    const placing = r.desk.place(r.port, 1, signed());
+    await flush();
+    r.desk.withdraw(KEY);
+    expect(r.port.results).toEqual([]);
+    held.open();
+    await placing;
+    await flush();
+    expect(r.types()).not.toContain("place_order");
+    expect(r.types()).not.toContain("withdraw_order");
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected") }]);
+    expect(r.server.rows.get(KEY)?.result).toEqual({ result: "refused", code: "not_connected" });
+    expect(r.server.rows.get(KEY)?.sendStartedAtMs).toBeUndefined();
+  });
+
+  test("거두기: 엔진에 넘긴 뒤면 엔진에 거두라고 하고 답은 엔진 결과를 따른다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    r.sent.length = 0;
+    r.desk.withdraw(KEY);
+    expect(r.sent).toEqual([{ type: "withdraw_order", key: KEY }]);
+    expect(r.port.results).toEqual([]);
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000999") });
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: accepted("0000999") }]);
+  });
+
+  test("거두기: 모르는 키, 이미 답한 키, 닫힌 데스크에서는 아무 일도 없다", async () => {
+    const r = await opened();
+    r.desk.withdraw(KEY);
+    await r.desk.place(r.port, 1, signed());
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000999") });
+    await flush();
+    r.sent.length = 0;
+    r.desk.withdraw(KEY);
+    r.desk.withdraw(OTHER);
+    expect(r.sent).toEqual([]);
+    await r.desk.place(r.port, 2, signed(OTHER, { ...PLACE, quantity: 4 }));
+    expect(r.types()).toContain("place_order");
+  });
+
   test("엔진 결과는 감사 보고를 기다리지 않고 바로 답하고, 보고는 대기열 한 곳에서 한 번만 간다 (F31·F63)", async () => {
     const r = await opened();
     await r.desk.place(r.port, 1, signed());
