@@ -5,6 +5,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
+import { observeOrderFill, type OrderFillReport, reportOrderFill } from "./orderSound";
 import { PENDING_MEMORY_MS, pendingWrites } from "./pendingWrites";
 
 export const ORDER_NOTICE_LIVE_MS = 30_000;
@@ -39,6 +40,12 @@ export function detailOf(notice: AccountNotice | undefined): NoticeDetail | null
   if (notice?.type === "order_changed" && notice.order !== undefined) return { kind: "order", order: notice.order };
   if (notice?.type === "balance_changed" && notice.holding !== undefined) return { kind: "holding", holding: notice.holding };
   return null;
+}
+
+export function fillOf(order: NoticeOrder): OrderFillReport | null {
+  const filledQuantity = order.quantity - order.remainingQuantity;
+  if (order.state !== "filled" || filledQuantity <= 0) return null;
+  return { orderNo: order.orderNo, code: order.symbol, side: order.side, price: order.price.kind === "limit" ? order.price.price : 0, filledQuantity, remaining: order.remainingQuantity };
 }
 
 export function finishedOrderNo(order: NoticeOrder): string | null {
@@ -122,6 +129,7 @@ export class OrderNotices {
   private readonly balance = new Overlay<TradingBalance>();
   private readonly heardAt = new Map<string, number>();
   private readonly finishedAt = new Map<string, number>();
+  private readonly fills = new Map<string, { readonly report: OrderFillReport; readonly at: number }>();
 
   constructor(private readonly client: QueryClient) {}
 
@@ -134,6 +142,7 @@ export class OrderNotices {
       this.patchCache(keys.balance, apply);
       return;
     }
+    this.signalFill(account, detail.order);
     const apply = (data: TradingOpenOrders) => ({ ...data, orders: [...openAfterNotice(data.orders, detail.order)] });
     this.open.add(account, { seq: this.seq, apply });
     const finished = finishedOrderNo(detail.order);
@@ -154,6 +163,11 @@ export class OrderNotices {
     return at !== undefined && Date.now() - at < PENDING_MEMORY_MS;
   }
 
+  fillSeen(account: string, orderNo: string): OrderFillReport | null {
+    const seen = this.fills.get(`${account}|${orderNo}`);
+    return seen !== undefined && Date.now() - seen.at < PENDING_MEMORY_MS ? seen.report : null;
+  }
+
   async openAfter(account: string, read: () => Promise<TradingOpenOrders>): Promise<TradingOpenOrders> {
     const startedAfter = this.seq;
     return this.open.settle(account, startedAfter, await read());
@@ -162,6 +176,14 @@ export class OrderNotices {
   async balanceAfter(account: string, read: () => Promise<TradingBalance>): Promise<TradingBalance> {
     const startedAfter = this.seq;
     return this.balance.settle(account, startedAfter, await read());
+  }
+
+  private signalFill(account: string, order: NoticeOrder): void {
+    const report = fillOf(order);
+    if (report === null) return;
+    this.fills.set(`${account}|${report.orderNo}`, { report, at: Date.now() });
+    observeOrderFill(this.client, account, { orderNo: report.orderNo, quantity: null, cumulativeQuantity: report.filledQuantity });
+    reportOrderFill(report);
   }
 
   private patchCache<T>(queryKey: QueryKey, apply: (data: T) => T): void {

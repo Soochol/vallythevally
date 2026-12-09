@@ -8,6 +8,7 @@ import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
 import type { AccountNotice, NoticeOrder } from "./orderLive";
+import { type OrderFillReport, subscribeOrderFills } from "./orderSound";
 import { GatewayRefused } from "../../gateway/orders";
 import { useOutageStore } from "../status/outageStore";
 
@@ -17,6 +18,12 @@ const SENDS_PER_BALANCE = 2;
 
 const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
 const accountUpdate = { emit: (_notice?: AccountNotice) => {} };
+const heard = vi.hoisted(() => ({ sounds: [] as string[], executionCalls: 0, executions: [] as { orderNo: string; code: string; name: string; side: "buy"; quantity: number; price: number; time: string; venue: "krx" }[] }));
+
+vi.mock("../../lib/haptics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/haptics")>()),
+  vibrateFor: (kind: string) => void heard.sounds.push(kind),
+}));
 
 const refusal = () => new GatewayRefused({ code: "rate_limited", manualActionRequired: false });
 
@@ -48,7 +55,10 @@ vi.mock("./orderApi", async (importOriginal) => ({
   fetchBalance: () => limitedBalance(),
   fetchOpenOrders: () => openReply(),
   fetchCommands: async () => ({ accountRef: "acct", blocked: false, commands: [] }),
-  fetchExecutions: async () => ({ accountRef: "acct", day: "2026-12-09", executions: [] }),
+  fetchExecutions: async () => {
+    heard.executionCalls += 1;
+    return { accountRef: "acct", day: "2026-12-09", executions: heard.executions };
+  },
 }));
 
 vi.mock("../../gateway/useAccountUpdates", () => ({
@@ -65,6 +75,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(broker, { balanceSends: [], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [], open: [], holdings: [], heldOpen: null, holdNextOpen: false });
   pendingWrites.clear();
+  Object.assign(heard, { sounds: [], executionCalls: 0, executions: [] });
   useOutageStore.setState({ outage: null, recoveries: 0 });
 });
 
@@ -235,6 +246,44 @@ test("알림으로 끝난 주문은 접수 답이 남긴 임시 표시도 지운
   await advance(10);
 
   expect(view.result.current.data.groups.size).toBe(0);
+  view.unmount();
+});
+
+test("체결 알림은 조회를 기다리지 않고 소리와 문구를 한 번만 내고, 뒤의 체결 내역 조회도 다시 울리지 않는다", async () => {
+  const view = await mount();
+  const reports: OrderFillReport[] = [];
+  const stop = subscribeOrderFills((report) => reports.push(report));
+  const asked = heard.executionCalls;
+
+  act(() => accountUpdate.emit(notice("0000101", "filled", 4)));
+  expect(heard.sounds).toEqual(["filled"]);
+  expect(reports).toEqual([{ orderNo: "0000101", code: "005930", side: "buy", price: 70_000, filledQuantity: 6, remaining: 4 }]);
+  act(() => accountUpdate.emit(notice("0000101", "filled", 4)));
+  await advance(1_500);
+  expect(heard.executionCalls).toBe(asked);
+
+  heard.executions = [{ orderNo: "0000101", code: "005930", name: "삼성전자", side: "buy", quantity: 6, price: 69_900, time: "10:00:00", venue: "krx" }];
+  await advance(1_000);
+
+  expect(heard.executionCalls).toBe(asked + 1);
+  expect(heard.sounds).toEqual(["filled"]);
+  expect(reports).toHaveLength(1);
+
+  act(() => accountUpdate.emit(notice("0000101", "filled", 0)));
+  expect(heard.sounds).toEqual(["filled", "filled"]);
+  expect(reports.map((report) => report.remaining)).toEqual([4, 0]);
+  stop();
+  view.unmount();
+});
+
+test("상세가 없는 알림은 체결 내역을 바로 묻는다", async () => {
+  const view = await mount();
+  const asked = heard.executionCalls;
+
+  act(() => accountUpdate.emit({ type: "order_changed" }));
+  await advance(10);
+
+  expect(heard.executionCalls).toBe(asked + 1);
   view.unmount();
 });
 

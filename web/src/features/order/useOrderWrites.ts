@@ -346,7 +346,10 @@ export function useOrderWrites(
       },
       describe: (command) => {
         const sweep = sweepOf();
-        return sweep !== null && (command.state !== "rejected" || neverLeft(command)) ? sweep.status() : withMargin(statusOfCommand(command), r.margin ?? 0);
+        if (sweep !== null && (command.state !== "rejected" || neverLeft(command))) return sweep.status();
+        const orderNo = acceptedOrderNo(command);
+        const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
+        return filled === null ? withMargin(statusOfCommand(command), r.margin ?? 0) : statusOfFill(filled);
       },
       settled: (command) => {
         const orderNo = acceptedOrderNo(command);

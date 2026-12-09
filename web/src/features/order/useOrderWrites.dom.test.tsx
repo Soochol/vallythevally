@@ -221,3 +221,19 @@ test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 �
   view.client.clear();
 });
 
+test("접수 답보다 체결 알림이 먼저 오면 상태 줄은 접수로 덮지 않고 체결을 보인다", async () => {
+  const { env, gates } = gatedPlaces<{ body: OrderCommand }>(1);
+  const view = mount("order-filled-first");
+
+  act(() => view.writes().place(sell));
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
+  act(() => noticesOf(view.client).hear(ACCOUNT, { kind: "order", order: { orderNo: "0000501", symbol: CODE, side: "sell", price: { kind: "limit", price: BASE }, quantity: 2, remainingQuantity: 0, state: "filled" } }, { open: ["open"], balance: ["balance"] }));
+  gates[0]!.resolve(acceptedSell(idOf(env, 0), "0000501"));
+
+  await waitFor(() => expect(view.writes().queued).toBe(0));
+  expect(view.writes().status?.text).toBe("체결 · 매도 2 · 70,000원");
+  expect(placedNumbers()).toEqual([]);
+  view.unmount();
+  view.client.clear();
+});
+
