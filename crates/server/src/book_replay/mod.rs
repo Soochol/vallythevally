@@ -713,8 +713,7 @@ fn load_or_cached_previous_close(replay: &BookReplay, lookup: &DayLookup<'_>) ->
         match state {
             DayIndexState::Ready(index) if index.stocks.contains_key(lookup.stock.as_str()) => {
                 let day_dir = crate::collected_store::warm::day_dir(hoga_dir, lookup.date_str);
-                let conn = replay.store.connect()?;
-                let previous_close = reference::read_store_previous_close(&conn, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets)?;
+                let previous_close = replay.store.read(|conn| reference::read_store_previous_close(conn, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets))?;
                 if let Some(stamp) = stamp {
                     replay
                         .previous_closes

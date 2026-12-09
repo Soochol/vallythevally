@@ -678,6 +678,7 @@ test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 �
   await closeAdd(page);
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
   const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
+  await page.locator("[data-indicator-row]", { hasText: "일목균형표" }).hover();
   await toggleBtn.click();
   await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
   const afterHide = await settledViewport();
@@ -758,7 +759,8 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
       const fg = valueSpan ? getComputedStyle(valueSpan).color : "";
       const bg = getComputedStyle(document.documentElement).getPropertyValue("--chart-bg").trim();
       const parseRgb = (text: string): [number, number, number] | null => {
-        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text);
+        const full = /^#[0-9a-f]{3}$/i.test(text) ? text.replace(/[0-9a-f]/gi, "$&$&") : text;
+        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(full);
         if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)];
         const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text);
         return fn ? [Number(fn[1]), Number(fn[2]), Number(fn[3])] : null;

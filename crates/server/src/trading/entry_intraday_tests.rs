@@ -456,3 +456,61 @@ async fn an_entry_with_an_unreadable_time_marks_every_intraday_axis_and_is_kept_
     assert_eq!(states, [EntryContextState::InsufficientHistory; 6], "모든 분 단위 축을 잴 수 없음으로 두고 계산 대기로 남기지 않는다");
     assert_eq!(stored_rows(&db).await.len(), 1);
 }
+
+#[test]
+fn entry_books_recover_after_another_read_invalidates_the_database() {
+    use crate::hoga_archive::query::{QuoteDayError, read_quote_day};
+    let dir = tempfile::tempdir().unwrap();
+    let day = KstDate::new(2026, 11, 23).unwrap();
+    let at = |h: u32, m: u32, sec: u32| crate::clock::kst(day, h, m, sec).unix() * 1000;
+    let folder = dir.path().join("store").join("20261123");
+    std::fs::create_dir_all(&folder).unwrap();
+    let stock_json = serde_json::json!({"code": "005930", "planned": true, "key": "collect-01", "excluded": false, "suspended": false, "registered": true, "received": true, "messages": 5, "gaps": [], "handoff": null});
+    let complete = serde_json::json!({"format_version": 1, "date": 20_261_123, "verify": {"passed": true}, "plan": null, "raw_files": {"collect-01/0900-000.jsonl.zst": 10}, "stocks": [stock_json]});
+    std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
+    let store = crate::collected_store::CollectedStore::new();
+    let (_, state) = store.load_day_index(dir.path(), "20261123").unwrap();
+    let crate::collected_store::DayIndexState::Ready(index) = state else { panic!() };
+    let mut columns = vec!["'005930_AL' AS symbol".to_owned(), format!("{}::BIGINT AS recv_ms", at(9, 0, 10))];
+    for level in 0..10 {
+        columns.push(format!("({})::BIGINT AS f{}", -(71_000 + level * 100), 41 + level));
+        columns.push(format!("({})::BIGINT AS f{}", -(70_900 - level * 100), 51 + level));
+        columns.push(format!("{}::BIGINT AS f{}", 10 + level, 61 + level));
+        columns.push(format!("{}::BIGINT AS f{}", 20 + level, 71 + level));
+    }
+    columns.push("100::BIGINT AS f121".to_owned());
+    columns.push("200::BIGINT AS f125".to_owned());
+    let path = folder.join("0D").join(crate::collected_store::bucket_file_name("005930_AL", index.buckets));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY (SELECT {}) TO '{}' (FORMAT parquet)", columns.join(", "), path.display())).unwrap();
+    let samsung = StockCode::parse("005930").unwrap();
+    let wanted = [(samsung, at(9, 0, 50))];
+    let found = |reads: &[BookRead]| matches!(reads[0], BookRead::Found(_));
+    assert!(found(&plan_books(&store, dir.path(), day, &wanted).read(&store)), "before damage");
+
+    let snaps = dir.path().join("hp");
+    std::fs::create_dir_all(&snaps).unwrap();
+    let mut cols = vec!["(90000000 + i)::BIGINT AS ts_ms".to_owned(), "i::INTEGER AS seq".to_owned()];
+    for level in 1..=10 { cols.push(format!("{}::INTEGER AS ask_p{level}", if level == 1 { 76_100 } else { 0 })); }
+    for level in 1..=10 { cols.push(format!("{}::BIGINT AS ask_q{level}", if level == 1 { "(100 + i)".to_owned() } else { "0".to_owned() })); }
+    for level in 1..=10 { cols.push(format!("{}::INTEGER AS bid_p{level}", if level == 1 { 76_000 } else { 0 })); }
+    for level in 1..=10 { cols.push(format!("{}::BIGINT AS bid_q{level}", if level == 1 { "(200 + i)".to_owned() } else { "0".to_owned() })); }
+    cols.push("100::BIGINT AS tot_ask".to_owned());
+    cols.push("200::BIGINT AS tot_bid".to_owned());
+    let snap_file = snaps.join("snapshots.parquet");
+    duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY (SELECT {} FROM range(3000) rows(i)) TO '{}' (FORMAT parquet)", cols.join(", "), snap_file.display())).unwrap();
+    let good = std::fs::read(&snap_file).unwrap();
+    let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+    let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+        let mut bytes = good.clone();
+        bytes[at + 1] = 0x37;
+        std::fs::write(&snap_file, &bytes).unwrap();
+        matches!(read_quote_day(&store, &snaps), Err(QuoteDayError::Corrupt(reason)) if reason.contains("INTERNAL Error"))
+    });
+    assert!(invalidated, "no invalidating damage");
+
+    for call in 0..5 {
+        let reads = plan_books(&store, dir.path(), day, &wanted).read(&store);
+        assert!(found(&reads), "call {call}: {reads:?}");
+    }
+}

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { groupOfWindow } from "../../layout/dock/tree";
-import { windowId } from "../../layout/kinds";
+import { type WindowId, windowId } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useAccountStore } from "../../stores/account";
@@ -47,6 +47,28 @@ const sceneOf = (e: KeyboardEvent): ArrangementKeyScene => ({
 const focusedTab = () => document.activeElement?.closest<HTMLElement>('[role="tab"][data-window-id]')?.dataset.windowId ?? null;
 const isDocked = (id: string) => groupOfWindow(fittedDock(useLayoutStore.getState().layout).root, windowId(id)) !== null;
 
+const HISTORY = {
+  undo: { done: "배치를 되돌렸습니다", empty: "되돌릴 배치 변경이 없습니다" },
+  redo: { done: "배치를 다시 했습니다", empty: "다시 할 배치 변경이 없습니다" },
+} satisfies Record<ArrangementKeyCommand, { done: string; empty: string }>;
+
+export function applyArrangementHistory(command: ArrangementKeyCommand) {
+  const layout = useLayoutStore.getState();
+  const toast = useSelectionStore.getState().showToast;
+  if ((command === "undo" ? layout.steps : layout.redos).length === 0) return toast(HISTORY[command].empty);
+  const focused = focusedTab();
+  if (command === "undo") layout.undoArrangement();
+  else layout.redoArrangement();
+  toast(HISTORY[command].done);
+  if (focused !== null && isDocked(focused)) focusTab(windowId(focused));
+}
+
+export function leaveChartCellAfterDialogCloses(cellId: WindowId) {
+  requestAnimationFrame(() => {
+    if (document.activeElement?.closest(CHART_CELL)) focusTab(cellId);
+  });
+}
+
 export function useArrangementKeys(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -55,15 +77,7 @@ export function useArrangementKeys(enabled: boolean) {
       if (!command) return;
       e.preventDefault();
       if (undoChartSettings({ kind: "workspace" }, command === "redo")) return;
-      const layout = useLayoutStore.getState();
-      const focused = focusedTab();
-      const available = command === "undo" ? layout.steps.length > 0 : layout.redos.length > 0;
-      if (command === "undo") layout.undoArrangement();
-      else layout.redoArrangement();
-      const toast = useSelectionStore.getState().showToast;
-      if (!available) return toast(command === "undo" ? "되돌릴 배치 변경이 없습니다" : "다시 할 배치 변경이 없습니다");
-      toast(command === "undo" ? "배치를 되돌렸습니다" : "배치를 다시 했습니다");
-      if (focused !== null && isDocked(focused)) focusTab(windowId(focused));
+      applyArrangementHistory(command);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

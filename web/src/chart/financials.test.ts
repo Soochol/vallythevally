@@ -2,20 +2,20 @@ import { expect, test } from "vitest";
 import type { FinancialPoint } from "../api/generated/FinancialPoint";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
 import { adjacentBucket, checkedTime, financialBuckets, financialDetailRows, financialStatus, financialSummary, financialSummaryRows, financialValue } from "./financials";
-import { addIndicator, DEFAULT_CHART_SETTINGS, movePanel, parseChartSettings, setPanelStretches, updateIndicator } from "./settings";
+import { addIndicator, SAVED_CHART_BASE_SETTINGS, movePanel, parseChartSettings, setPanelStretches, updateIndicator } from "./settings";
 
 const kst = (date: string) => Date.parse(`${date}T00:00:00+09:00`) / 1000;
 const point: FinancialPoint = { businessYear: 2024, reportCode: "11011", status: "not_calculable", reason: "non_positive_equity", value: null, reportedValue: null, period: { kind: "instant", date: "2024-12-31" }, priceBucket: kst("2024-01-01"), basis: "CFS", currency: "KRW", inputs: [] };
 
 test("재무지표도 같은 패널·표시·순서·높이 저장 규칙을 쓴다", () => {
   let id = 0;
-  let settings = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "debt_ratio" }, { colors: ["ind-3"], width: 2 }, () => String(++id)).settings;
+  let settings = addIndicator(SAVED_CHART_BASE_SETTINGS, { kind: "debt_ratio" }, { colors: ["ind-3"], width: 2 }, () => String(++id)).settings;
   settings = updateIndicator(settings, "1", { visible: false });
   settings = movePanel(settings, "2", -1);
   settings = setPanelStretches(settings, [0.61, 0.27]);
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
   expect(settings.indicators.at(-1)).toMatchObject({ spec: { kind: "debt_ratio" }, visible: false });
-  expect(settings.panels).toEqual([{ id: "2", stretch: 0.61 }, { id: DEFAULT_CHART_SETTINGS.panels[0]!.id, stretch: 0.27 }]);
+  expect(settings.panels).toEqual([{ id: "2", stretch: 0.61 }, { id: SAVED_CHART_BASE_SETTINGS.panels[0]!.id, stretch: 0.27 }]);
 });
 
 test("실제 종료일의 API bucket과 기간겹침을 보존하고 null과 0을 구분한다", () => {

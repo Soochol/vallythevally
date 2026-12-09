@@ -82,7 +82,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         ref={trigger}
         type="button"
         data-chart-control
-        className={`inline-flex h-[var(--ctl-xs)] flex-none items-center gap-1 rounded-s px-1.5 text-xs font-[500] phone:h-11 phone:min-w-11 phone:justify-center phone:px-2 ${
+        className={`inline-flex h-[var(--ctl-s)] flex-none items-center gap-1 rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:justify-center phone:px-2 ${
           open || customized
             ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
             : "text-text-2 hover:bg-[var(--hover)] hover:text-text"
@@ -111,7 +111,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
             {customized && (
               <button
                 type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
+                className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-2 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
                 onClick={() => store.resetColumns()}
               >
                 기본으로
@@ -153,7 +153,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
               );
             })}
           </ul>
-          <div className="mt-2 border-t border-line pt-2">
+          <div className="mt-2 border-t border-line-subtle pt-2">
             <button
               type="button"
               role="checkbox"

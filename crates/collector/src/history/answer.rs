@@ -411,7 +411,7 @@ mod tests {
     impl Transport for CoolingTransport {
         fn send(&self, _request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
             let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
-            let response = if attempt == 0 {
+            let response = if attempt < 2 {
                 HttpResponse { status: 503, next_key: None, body: "<html>maintenance</html>".to_owned() }
             } else {
                 HttpResponse {

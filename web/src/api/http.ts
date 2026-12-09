@@ -4,6 +4,7 @@ import { DocumentAdapter, type SourceCheck } from "../public-mode/documents";
 import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
+import { readableFailure } from "../features/overlay/readableFailure";
 import { useOutageStore } from "../features/status/outageStore";
 import { noteSourceHealth, SOURCE_HEALTH_HEADER } from "../features/status/sourceHealth";
 import { isUpstreamMaintenance, isUpstreamPath, isVendorFailure, neutralFailureMessage, serverSecondsNow } from "../features/status/upstreamOutage";
@@ -97,7 +98,7 @@ export class ApiRequestError extends Error implements Resume {
     message: string,
     resume: Partial<Resume> = {},
   ) {
-    super(message);
+    super(readableFailure(message));
     this.name = "ApiRequestError";
     this.reason = resume.reason ?? null;
     this.retryAt = resume.retryAt ?? null;

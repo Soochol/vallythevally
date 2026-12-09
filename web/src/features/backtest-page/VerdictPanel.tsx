@@ -1,5 +1,6 @@
 import type { BacktestCandidates } from "../../api/generated/BacktestCandidates";
 import { LIGHT_LABEL, QUADRANTS, SIGNAL_TONE_LABEL, type NeighborCell, type VerdictReport } from "./verdict";
+import { TableHead } from "../ui/ColHead";
 
 export type CandidatesState =
   | { status: "idle" }
@@ -226,14 +227,14 @@ function CandidatesPanel({ state, onClose }: { state: Exclude<CandidatesState, {
         ) : (
           <div className="bt-candidates-scroll">
             <table className="bt-candidates-table" aria-label="최근 진입 후보 목록">
-              <thead>
+              <TableHead data-surface="page">
                 <tr>
                   <th scope="col">#</th>
                   <th scope="col">종목코드</th>
                   <th scope="col">종목명</th>
                   <th scope="col">순위 값</th>
                 </tr>
-              </thead>
+              </TableHead>
               <tbody>
                 {state.data.candidates.map((item, index) => (
                   <tr key={item.code} data-code={item.code}>

@@ -229,7 +229,7 @@ async fn with_scheduled_runs_on_the_scheduler_still_runs_a_leased_rule() {
     let device = Device::new();
     let _browser = leased_with_a_gateway_actor(&harness, &device).await;
     harness.clock.advance_ms(MONDAY_TEN_MS);
-    let scheduler = AccumulateScheduler { store: harness.store.clone(), market: Arc::new(Market), gateway: gateway.clone(), clock: harness.clock.clone(), cells: harness.config.cells };
+    let scheduler = AccumulateScheduler::new(harness.store.clone(), Arc::new(Market), gateway.clone(), harness.clock.clone(), harness.config.cells);
     let task = api::accumulate::spawn(Arc::new(scheduler));
     tokio::time::timeout(Duration::from_secs(5), async {
         while gateway.seen.lock().unwrap().is_empty() {

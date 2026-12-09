@@ -23,17 +23,17 @@ import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
-import { SortIcon } from "../icons";
+import { SortHead, TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
-import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
   LIST_PRICE_WIDTH,
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
   listRowFill,
+  LIST_SELECTED_EDGE,
 } from "../list/listRow";
 import {
   type ColumnMaxes,
@@ -68,7 +68,6 @@ const VIRTUAL_OVERSCAN = 12;
 interface ResultRowProps {
   readonly windowId: WindowId | null;
   readonly row: ScreenerRow;
-  readonly rowIndex: number;
   readonly active: boolean;
   readonly menuOpen: boolean;
   readonly desktop: boolean;
@@ -91,7 +90,6 @@ interface ResultRowProps {
 const ResultRow = memo(function ResultRow({
   windowId,
   row,
-  rowIndex,
   active,
   menuOpen,
   desktop,
@@ -110,7 +108,7 @@ const ResultRow = memo(function ResultRow({
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
-  const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
+  const rowShadow = active ? LIST_SELECTED_EDGE : "";
   const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
@@ -199,7 +197,7 @@ const ResultRow = memo(function ResultRow({
         }
         const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
         return (
-          <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+          <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[500] text-accent" : "text-text-3"}`}>
             {matched.text}
           </td>
         );
@@ -491,20 +489,19 @@ export const ResultTable = memo(function ResultTable({
         />
       ))}
     </colgroup>
-    <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}>
+    <TableHead className="sticky top-0 z-[var(--z-sticky)]">
       <tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
-        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal phone:h-11 ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}>
-          <button
-            type="button"
-            data-chart-control
-            aria-label={`${label} 순으로 정렬`}
-            onClick={() => onSort(nextSort(sort, key))}
-            className={`-mx-1 flex h-full w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text phone:h-11 ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
-          >
-            {label}{sort.key === key && <SortIcon dir={sort.descending ? "down" : "up"} />}
-          </button>
-        </th>
+        <SortHead
+          key={key}
+          align={index === 0 ? "start" : "end"}
+          direction={sort.key === key ? sort.descending ? "descending" : "ascending" : null}
+          onSort={() => onSort(nextSort(sort, key))}
+          className={`phone:h-11 ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}
+          buttonProps={{ "data-chart-control": true, "aria-label": `${label} 순으로 정렬`, className: "phone:h-11" }}
+        >
+          {label}
+        </SortHead>
       ))}
       </tr>
       {showExitedBar && diff && onPurgeExited && (
@@ -524,7 +521,7 @@ export const ResultTable = memo(function ResultTable({
           </td>
         </tr>
       )}
-    </thead>
+    </TableHead>
     <tbody
       onFocusCapture={(e) => {
         if (e.target instanceof HTMLElement) {
@@ -545,8 +542,7 @@ export const ResultTable = memo(function ResultTable({
       }}
     >
       {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
-      {visibleRows.map((row, offset) => {
-        const rowIndex = range.start + offset;
+      {visibleRows.map((row) => {
         const tracked = diff?.entries.get(row.symbol);
         const diffKind = tracked?.status.kind ?? "active";
         const showNewBadge = diffKind === "entered" && (diff?.showNewBadge ?? true);
@@ -558,7 +554,6 @@ export const ResultTable = memo(function ResultTable({
             key={row.symbol}
             windowId={windowId}
             row={row}
-            rowIndex={rowIndex}
             active={row.symbol === selected}
             menuOpen={menu?.code === row.symbol}
             desktop={desktop}

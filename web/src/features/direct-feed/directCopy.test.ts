@@ -3,14 +3,14 @@ import { FORBIDDEN_PUBLIC_COPY, findPublicCopyViolations } from "../../lib/publi
 import { ORDER_LOCK_TEXT } from "../order/orderAccount";
 import { UNRESOLVED_TEXTS } from "../order/unresolvedText";
 import { PORTFOLIO_TEXTS } from "../portfolio/connection";
-import { BACK_TO_TODAY_TEXT, TODAY_ONLY_TEXT } from "../journal-page/TodayOnlyNotice";
+import { BACK_TO_TODAY_TEXT, PAST_UNAVAILABLE_DETAIL_TEXT, pastLimitText, TODAY_ONLY_TEXT } from "../journal-page/TodayOnlyNotice";
 import { DIRECT_TEXTS, FORBIDDEN_WORDS } from "./copy";
 
 const ALL_DIRECT_TEXTS: readonly (readonly [string, readonly string[]])[] = [
   ["직결 키·자리·IP", DIRECT_TEXTS],
   ["결과 모름", UNRESOLVED_TEXTS],
   ["계좌 모아보기", PORTFOLIO_TEXTS],
-  ["오늘만 안내", [TODAY_ONLY_TEXT, BACK_TO_TODAY_TEXT]],
+  ["오늘만 안내", [TODAY_ONLY_TEXT, BACK_TO_TODAY_TEXT, PAST_UNAVAILABLE_DETAIL_TEXT, pastLimitText("2026-08-21")]],
   ["주문 잠금", [ORDER_LOCK_TEXT]],
 ];
 

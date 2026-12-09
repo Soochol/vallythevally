@@ -2,7 +2,9 @@ import { create } from "zustand";
 import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
+import { serverMarketClosedNow } from "../features/status/marketClosed";
 import { readFeedHubUrl } from "../feed/config";
+import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute } from "../feed/router";
@@ -17,6 +19,7 @@ import type { HubFeed } from "../feed/client";
 import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../public-mode/restFeeds";
+import { useServerModeStore } from "../public-mode/serverMode";
 import { serverNow, useServerClock } from "./serverClock";
 import { receiveAccountPush, useAccountStore } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
@@ -27,7 +30,18 @@ import { ExpectedHistoryStore } from "./expectedHistory";
 import { ViBook } from "./viBook";
 import { WhaleBook } from "./whaleBook";
 
-export const marketSocket = new MarketSocket({ url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
+const feedLossDeps: FeedLossDeps = {
+  ...browserFeedLossDeps,
+  closedToday: () => serverMarketClosedNow(),
+  watch: (changed) => {
+    const stops = [browserFeedLossDeps.watch(changed), useRealtimeStore.subscribe(changed), useServerModeStore.subscribe(changed)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  },
+};
+
+export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
 
 const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;

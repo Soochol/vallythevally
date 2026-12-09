@@ -76,7 +76,7 @@ export function MyInfoSection({ provider, profile }: Props) {
   };
 
   return (
-    <section aria-label="내 정보" className="sys-card rounded-m border border-line bg-surface">
+    <section aria-label="내 정보" className="sys-card sys-flat">
       <h3 className="text-m font-semibold">내 정보</h3>
       <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">닉네임</dt>

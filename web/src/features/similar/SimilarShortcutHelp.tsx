@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
+import { Kbd } from "../ui/Kbd";
 import "./similar.css";
 import "./similarLibrary.css";
 
@@ -42,7 +43,7 @@ export function SimilarShortcutHelp({ open, onClose }: SimilarShortcutHelpProps)
         <div className="sim-shortcut-list">
           {SHORTCUTS.map((item) => (
             <div key={item.keys} className="sim-shortcut-row">
-              <kbd className="sim-kbd">{item.keys}</kbd>
+              <Kbd variant="box">{item.keys}</Kbd>
               <span className="sim-shortcut-label">{item.label}</span>
               <span className="sim-shortcut-scope">{item.scope}</span>
             </div>

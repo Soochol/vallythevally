@@ -27,7 +27,7 @@ const ACTION_LABEL: Record<KeyGateActionState, string> = {
 
 export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVault: boolean): KeyGateActionState {
   if (hasRemoteVault) return "restore";
-  if (progress.ipConfirmedAt !== null || progress.storageChosen !== null) return "resume";
+  if (progress.ipConfirmedAt !== null) return "resume";
   return "connect";
 }
 
@@ -129,7 +129,7 @@ export function KeyGate({ title = KEY_GATE_TITLE, description = KEY_GATE_DESCRIP
 
   return (
     <div data-testid="key-gate" className="grid min-h-0 min-w-0 flex-1 place-items-center p-4">
-      <section aria-label={title} className="flex w-full max-w-80 flex-col items-center gap-3 rounded-m border border-line bg-surface p-5 text-center">
+      <section aria-label={title} className="flex w-full max-w-80 flex-col items-center gap-3 rounded-m bg-raised p-4 text-center">
         <h2 className="text-m font-semibold text-text">{title}</h2>
         <p className="text-s text-text-2">{description}</p>
         <button type="button" className="btn-primary" onClick={openKeyWizard}>

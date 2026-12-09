@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import type { Period } from "../../api/generated/Period";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig, type Panel } from "../settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig, type Panel } from "../settings";
 import type { IndicatorSpec } from "./kinds";
 import { chartIndicators, chartPanels, financialRequest, type FinancialRequest } from "./shown";
 
 const config = (id: string, spec: IndicatorSpec, panel: IndicatorConfig["panel"], visible = true): IndicatorConfig => ({ id, spec, panel, visible, style: { colors: ["ind-1"], width: 2 } });
 const panel = (id: string): Panel => ({ id, stretch: 0.25 });
-const settingsOf = (overrides: Partial<ChartSettings> = {}): ChartSettings => ({ ...DEFAULT_CHART_SETTINGS, indicators: [], panels: [], ...overrides });
+const settingsOf = (overrides: Partial<ChartSettings> = {}): ChartSettings => ({ ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], ...overrides });
 
 const ma = config("ma", { kind: "ma", method: "sma", period: 20 }, "price");
 const rsi = config("rsi", { kind: "rsi", period: 14, signal: null }, "technical");

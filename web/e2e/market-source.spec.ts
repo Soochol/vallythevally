@@ -38,34 +38,37 @@ const openConditions = async (page: Page) => {
 const statusBar = (page: Page) => page.locator("footer.status-bar");
 const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
 
+const BROKER_NAMES = /키움|한투|한국투자|점검/;
+
 async function openRanking(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(rankingWindow(page)).toBeVisible();
 }
 
-test("시세 공급원이 한투이고 순위를 키움에서 받으면 순위 창 머리에 '키움'이 보인다. 시세 공급원도 키움이면 아무 표시가 없다", async ({ page, scenario }) => {
+test("시세 공급원이 한투이고 순위를 키움에서 받으면 순위 창 머리에 '증권사 1'이 보인다. 시세 공급원도 키움이면 아무 표시가 없다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_SOURCE_KIWOOM_FEED;
   serveRankings(scenario, { source: "kiwoom" });
   openLayout(scenario, TRADE_AMOUNT);
   await openRanking(page);
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
-  await expect(page.getByTestId("ranking-source-mark")).toHaveText("키움");
+  await expect(page.getByTestId("ranking-source-mark")).toHaveText("증권사 1");
+  await expect(rankingWindow(page)).not.toContainText(BROKER_NAMES);
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(page.getByTestId("ranking-source-mark")).toHaveCount(0);
 });
 
-test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 칸 머리마다 '키움'이 붙고, 키움이면 붙지 않는다", async ({ page, scenario }) => {
+test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 칸 머리마다 '증권사 1'이 붙고, 키움이면 붙지 않는다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_SOURCE_KIWOOM_FEED;
   serveMarketRankings(scenario);
   await page.goto("/market");
   const marks = main(page).getByTestId("feed-source-mark");
-  await expect(marks.first()).toHaveText("키움");
+  await expect(marks.first()).toHaveText("증권사 1");
   for (const name of ["지수·폭", "거래대금 추이", "누가 사고 파나", "업종 지도", "종목"]) {
     const region = main(page).getByRole("region", { name, exact: true });
     await region.scrollIntoViewIfNeeded();
-    await expect(region.getByTestId("feed-source-mark")).toHaveText("키움");
+    await expect(region.getByTestId("feed-source-mark")).toHaveText("증권사 1");
   }
   await expect.poll(() => marks.count()).toBeGreaterThanOrEqual(5);
 
@@ -79,7 +82,7 @@ test("한투로만 받을 때 외국인 연속 순매수 순위 자리에 안내
   openLayout(scenario, FOREIGN_STREAK);
   await openRanking(page);
   const notice = page.getByTestId("ranking-unavailable");
-  await expect(notice).toContainText("한투로는 받을 수 없습니다. 키움 키를 더하면 보입니다");
+  await expect(notice).toContainText("지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다");
   await expect(page.getByTestId("ranking-row")).toHaveCount(0);
   expect(rankingCalls(scenario)).toEqual([]);
   await expect(page.getByRole("tab", { name: "외국인 연속", selected: true })).toBeVisible();
@@ -107,7 +110,7 @@ test("한투로만 받을 때 시장 종합의 연속 매매 카드 자리에 �
   await expect(stocks.getByRole("button", { name: "삼성전자" })).toBeVisible();
   for (const tab of ["외국인 연속", "기관 연속"]) {
     await stocks.getByRole("tab", { name: tab }).click();
-    await expect(stocks.getByTestId("feed-unavailable")).toContainText("한투로는 받을 수 없습니다. 키움 키를 더하면 보입니다");
+    await expect(stocks.getByTestId("feed-unavailable")).toContainText("지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다");
   }
   expect(marketOverviewCalls(scenario, "streaks", "kospi")).toBe(0);
   expect(anyMarketOverviewCall(scenario)).toBe(true);
@@ -125,7 +128,7 @@ test("한투로 받을 때 많이 본 종목의 30초 기간과 투자자 순매
   const investorMenu = page.getByRole("menu", { name: "순위 투자자", exact: true });
   const trust = investorMenu.locator('[data-option-value="investmentTrust"]');
   await expect(trust).toBeDisabled();
-  await expect(trust).toHaveAttribute("title", "한투로 받을 때는 고를 수 없습니다");
+  await expect(trust).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
   await expect(investorMenu.locator('[data-option-value="foreign"]')).toBeEnabled();
   await expect(investorMenu.locator('[data-option-value="institution"]')).toBeEnabled();
 
@@ -137,7 +140,7 @@ test("한투로 받을 때 많이 본 종목의 30초 기간과 투자자 순매
   await field(page, "구간").click();
   const spanMenu = page.getByRole("menu", { name: "순위 구간", exact: true });
   await expect(spanMenu.locator('[data-option-value="seconds30"]')).toBeDisabled();
-  await expect(spanMenu.locator('[data-option-value="seconds30"]')).toHaveAttribute("title", "한투로 받을 때는 고를 수 없습니다");
+  await expect(spanMenu.locator('[data-option-value="seconds30"]')).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
   await expect(spanMenu.locator('[data-option-value="today"]')).toBeEnabled();
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
@@ -155,10 +158,10 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
   await pollSaved(() => savedRanking(scenario)).toEqual({ ...MOST_VIEWED_MINUTE, span: "today" });
 });
 
-test("한투로 받을 때 위 막대 연결 표시에 한투 이름이 붙고 키움이면 그대로다", async ({ page, scenario }) => {
+test("시세 공급원이 무엇이든 위 막대 연결 표시에 증권사 이름이 없다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   await page.goto("/");
-  await expect(statusBar(page).getByRole("status")).toHaveText("한투 실시간 연결됨");
+  await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
 });
@@ -205,8 +208,8 @@ screenerTest.describe("스크리너 갱신", () => {
     await openDataStorageSettings(page);
     const update = storageSection(page).getByRole("button", { name: /^업데이트/ });
     await expect(update).toBeDisabled();
-    await expect(update).toHaveAttribute("title", "키움 키가 있어야 갱신합니다");
-    await expect(storageSection(page)).toContainText("키움 키가 있어야 갱신합니다");
+    await expect(update).toHaveAttribute("title", "다른 증권사 키가 있어야 갱신합니다");
+    await expect(storageSection(page)).toContainText("다른 증권사 키가 있어야 갱신합니다");
 
     scenario.live.source(KIS_SOURCE_KIWOOM_FEED);
     await expect(update).toBeEnabled();

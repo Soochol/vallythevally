@@ -52,7 +52,7 @@ async function replay(steps: readonly Step[]): Promise<unknown[]> {
         break;
       case "read": {
         const view = await server.ledger(step.asked);
-        answers.push(view === null ? null : { version: view.version, open: view.open.map((row) => row.idempotencyKey), sendStarted: view.open.filter((row) => row.sendStarted).map((row) => row.idempotencyKey), results: Object.fromEntries(view.results.map((row) => [row.idempotencyKey, row.result])), claimed: view.claimed });
+        answers.push(view === null ? null : { version: view.version, open: view.open.map((row) => row.idempotencyKey), sendStarted: view.open.filter((row) => row.sendStarted).map((row) => row.idempotencyKey), unknownReported: view.open.filter((row) => row.unknownReported).map((row) => row.idempotencyKey), results: Object.fromEntries(view.results.map((row) => [row.idempotencyKey, row.result])), claimed: view.claimed });
         break;
       }
     }

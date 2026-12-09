@@ -218,10 +218,10 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
     const pop = await boxMetrics(menu);
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
-  expect(byDensity.micro).toEqual({ height: 28, fontSize: 11, pad: 5 });
-  expect(byDensity.ultra).toEqual({ height: 32, fontSize: 12, pad: 6 });
+  expect(byDensity.micro).toEqual({ height: 36, fontSize: 11, pad: 5 });
+  expect(byDensity.ultra).toEqual({ height: 36, fontSize: 12, pad: 6 });
   expect(byDensity.compact).toEqual({ height: 36, fontSize: 13, pad: 8 });
-  expect(byDensity.normal).toEqual({ height: 40, fontSize: 14, pad: 12 });
+  expect(byDensity.normal).toEqual({ height: 36, fontSize: 14, pad: 12 });
   for (const capped of CAPPED_TIERS) {
     expect(byDensity[capped], capped).toEqual(byDensity.normal);
   }
@@ -242,10 +242,10 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
     const m = await boxMetrics(navTab);
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
-  expect(tabByDensity.micro).toEqual({ height: 28, fontSize: 12 });
-  expect(tabByDensity.ultra).toEqual({ height: 32, fontSize: 13 });
+  expect(tabByDensity.micro).toEqual({ height: 36, fontSize: 12 });
+  expect(tabByDensity.ultra).toEqual({ height: 36, fontSize: 13 });
   expect(tabByDensity.compact).toEqual({ height: 36, fontSize: 14 });
-  expect(tabByDensity.normal).toEqual({ height: 40, fontSize: 14 });
+  expect(tabByDensity.normal).toEqual({ height: 36, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(tabByDensity[capped], capped).toEqual(tabByDensity.normal);
   }
@@ -290,7 +290,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
   }
   expect(menuByDensity.micro).toEqual({ height: 24, fontSize: 11 });
   expect(menuByDensity.ultra).toEqual({ height: 28, fontSize: 12 });
-  expect(menuByDensity.compact).toEqual({ height: 32, fontSize: 13 });
+  expect(menuByDensity.compact).toEqual({ height: 28, fontSize: 13 });
   expect(menuByDensity.normal).toEqual({ height: 38, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(menuByDensity[capped], capped).toEqual(menuByDensity.normal);
@@ -328,7 +328,7 @@ test("호가 설정 팝오버의 세그먼트·폭·글자가 4묶음 밀도와 
   }
 });
 
-test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
+test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -343,9 +343,9 @@ test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도�
     await applyDensityAttr(page, density);
     detailByDensity[density] = (await boxMetrics(detailHead)).height;
   }
-  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([28, 32, 36, 40]);
+  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([36, 36, 36, 36]);
   for (const capped of CAPPED_TIERS) {
-    expect(detailByDensity[capped], capped).toBe(40);
+    expect(detailByDensity[capped], capped).toBe(36);
   }
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
@@ -361,16 +361,13 @@ test("차트 설정 패널·지표 상세·bento 세그먼트가 4묶음 밀도�
     expect(csByDensity[capped], capped).toBe(38);
   }
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
   const segItem = rightPanel(page).locator(".ui-seg .ui-seg-item").first();
   await applyDensityAttr(page, "micro");
-  const bentoMicro = await boxMetrics(segItem);
+  const segMicro = await boxMetrics(segItem);
   await applyDensityAttr(page, "normal");
-  const bentoNormal = await boxMetrics(segItem);
-  expect(bentoNormal.fontSize).toBeGreaterThan(bentoMicro.fontSize);
-  expect(bentoNormal.paddingLeft).toBeGreaterThan(bentoMicro.paddingLeft);
+  const segNormal = await boxMetrics(segItem);
+  expect(segNormal.fontSize).toBeGreaterThan(segMicro.fontSize);
+  expect(segNormal.paddingLeft).toBeGreaterThan(segMicro.paddingLeft);
 });
 
 test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ scenario, page }) => {
@@ -477,7 +474,7 @@ test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(
   await checkMicroFloors(details);
 });
 
-test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", async ({ scenario, page }) => {
+test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -490,7 +487,7 @@ test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", 
     await applyDensityAttr(page, density);
     tplHeights[density] = (await boxMetrics(tplPop.locator(".draw-tpl-actions .draw-tpl-apply").first())).height;
   }
-  expect(tplHeights).toEqual({ micro: 26, compact: 30, normal: 34 });
+  expect(tplHeights).toEqual({ micro: 28, compact: 28, normal: 28 });
 });
 
 for (const density of ["normal", "max"] as const) {
@@ -560,7 +557,7 @@ test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤�
   await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
 });
 
-test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
+test("boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -568,27 +565,11 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   const boxedSeg = rightPanel(page).locator('.ui-seg[data-variant="boxed"]').first();
   await expect(boxedSeg).toBeVisible();
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
-  const bentoSeg = await boxedSeg.evaluate((seg) => {
-    const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
-    return {
-      segRadius: getComputedStyle(seg).borderTopLeftRadius,
-      itemRadius: getComputedStyle(activeItem).borderTopLeftRadius,
-      itemBorderBottom: getComputedStyle(activeItem).borderBottomWidth,
-    };
-  });
-  expect(bentoSeg).toEqual({ segRadius: "999px", itemRadius: "999px", itemBorderBottom: "0px" });
-
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "editorial";
-  });
-  const editorialSeg = await boxedSeg.evaluate((seg) => {
+  const segShape = await boxedSeg.evaluate((seg) => {
     const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
     return { itemRadius: getComputedStyle(activeItem).borderTopLeftRadius };
   });
-  expect(editorialSeg.itemRadius).toBe("2px");
+  expect(segShape.itemRadius).toBe("4px");
 
   const details = await openFibDetails(page);
   const drawTabs = details.locator(".draw-tabs");
@@ -612,46 +593,14 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
       };
     });
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
   await applyDensityAttr(page, "compact");
-  expect(await readDrawTabs()).toEqual({
-    tabsBorderBottom: "0px",
-    tabsPadTop: 8,
-    tabsPadBottom: 8,
-    tabHeight: 30,
-    tabRadius: "999px",
-    tabPadTop: 0,
-    tabPadBottom: 0,
-    tabPadLeft: 12,
-    tabPadRight: 12,
-  });
-
-  await applyDensityAttr(page, "normal");
-  expect(await readDrawTabs()).toEqual({
-    tabsBorderBottom: "0px",
-    tabsPadTop: 12,
-    tabsPadBottom: 12,
-    tabHeight: 34,
-    tabRadius: "999px",
-    tabPadTop: 0,
-    tabPadBottom: 0,
-    tabPadLeft: 16,
-    tabPadRight: 16,
-  });
-
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "editorial";
-  });
-  await applyDensityAttr(page, "compact");
-  const editorialCompact = await readDrawTabs();
-  expect(editorialCompact).toEqual({
+  const tabsCompact = await readDrawTabs();
+  expect(tabsCompact).toEqual({
     tabsBorderBottom: "1px",
     tabsPadTop: 0,
     tabsPadBottom: 0,
     tabHeight: 36,
-    tabRadius: "2px",
+    tabRadius: "4px",
     tabPadTop: 0,
     tabPadBottom: 4,
     tabPadLeft: 6,
@@ -659,13 +608,13 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   });
 
   await applyDensityAttr(page, "normal");
-  const editorialNormal = await readDrawTabs();
-  expect(editorialNormal).toEqual({
+  const tabsNormal = await readDrawTabs();
+  expect(tabsNormal).toEqual({
     tabsBorderBottom: "1px",
     tabsPadTop: 0,
     tabsPadBottom: 0,
-    tabHeight: 40,
-    tabRadius: "2px",
+    tabHeight: 36,
+    tabRadius: "4px",
     tabPadTop: 0,
     tabPadBottom: 6,
     tabPadLeft: 6,
@@ -673,11 +622,10 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   });
 });
 
-test("데스크톱 bento에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 수량 바가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 수량 바가 가로로 넘치지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openOrderWindow(page, scenario);
   await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
     document.documentElement.dataset.density = "normal";
   });
 
@@ -695,9 +643,6 @@ test("데스크톱 bento에서 /market .mk-tabs가 0 패딩을 유지하고 362p
   await page.goto("/market");
   const mkTabs = page.locator(".mk-tabs");
   await expect(mkTabs).toBeVisible();
-  await page.evaluate(() => {
-    document.documentElement.dataset.style = "bento";
-  });
   const mkPad = await mkTabs.evaluate((el) => ({
     padLeft: parseFloat(getComputedStyle(el).paddingLeft),
     padTop: parseFloat(getComputedStyle(el).paddingTop),

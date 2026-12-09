@@ -14,8 +14,9 @@ import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecordi
 import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
 import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
-import { DirectIpCard } from "../features/direct-feed/DirectIpCard";
+import { BrokerHeadMenu } from "../features/direct-feed/BrokerHeadMenu";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
+import { readDirectEnabled } from "../feed/direct/config";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
@@ -68,13 +69,8 @@ function renderMenuContent(
     case "account":
       return <PublicAccountMenu />;
     case "kiwoom":
-      return vault ? (
-        <div className="flex flex-col gap-4">
-          <DirectIpCard />
-          <KeyConnectPanel vault={vault} />
-          <DirectKeysPanel />
-        </div>
-      ) : null;
+      if (!vault) return null;
+      return readDirectEnabled() ? <DirectKeysPanel vault={vault} /> : <KeyConnectPanel vault={vault} />;
     default: {
       const _exhaustive: never = id;
       return _exhaustive;
@@ -134,7 +130,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
                   aria-controls={showContent ? `${ids}-panel` : undefined}
                   tabIndex={m.id === current.id ? 0 : -1}
                   onClick={() => { setSelected(m.id); setView("content"); }}
-                  className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-hover aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--accent)] phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
+                  className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text"
                 >
                   <span aria-hidden="true" className="flex-none">{m.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{m.label}</span>
@@ -151,6 +147,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
               )}
               <h2 ref={title} tabIndex={-1} className="min-w-0 truncate text-l font-semibold outline-none phone:flex-1 phone:text-center">{current.label}</h2>
               <span className="flex-1 phone:hidden" />
+              {current.id === "kiwoom" && vault !== null && readDirectEnabled() && <BrokerHeadMenu vault={vault} />}
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="sys-body min-h-0 flex-1 overflow-y-auto">

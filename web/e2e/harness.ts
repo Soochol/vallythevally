@@ -1,15 +1,15 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test";
 import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { DEFAULT_LAYOUT_ID, Scenario } from "./fixtures/scenario";
 export { DEFAULT_LAYOUT_ID, firstChart, withFirstChart, type Scenario } from "./fixtures/scenario";
 
-function cpuThrottleRate(): number | null {
-  const raw = process.env.VALLY_E2E_CPU_THROTTLE;
+function envNumberAtLeast(name: string, minimum: number): number | null {
+  const raw = process.env[name];
   if (raw === undefined || raw === "") return null;
-  const rate = Number(raw);
-  if (!Number.isFinite(rate) || rate < 1) throw new Error(`VALLY_E2E_CPU_THROTTLE는 1 이상의 수여야 한다: ${JSON.stringify(raw)}`);
-  return rate;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < minimum) throw new Error(`${name}는 ${minimum} 이상의 수여야 한다: ${JSON.stringify(raw)}`);
+  return value;
 }
 
 export const test = base.extend<{ scenario: Scenario; clockStart: string | null }>({
@@ -260,7 +260,8 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
         return { body: { runs: [], nextBeforeId: null } };
       },
     );
-    const throttle = cpuThrottleRate();
+    scenario.bootDelayMs = envNumberAtLeast("VALLY_E2E_BOOT_DELAY_MS", 0) ?? 0;
+    const throttle = envNumberAtLeast("VALLY_E2E_CPU_THROTTLE", 1);
     if (throttle !== null) {
       const apply = async (page: Page) => { await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: throttle }); };
       context.on("page", page => { apply(page).catch(() => {}); });
@@ -306,6 +307,25 @@ export function saveChartShare(scenario: Scenario, ratio: number): void {
 }
 
 export const chartOf = (c: Locator): Locator => c.locator("[data-bar-count]");
+
+export async function navigateUntilResponse(page: Page, apiPath: string, navigate: () => Promise<unknown>): Promise<void> {
+  const fromNewDocument = new WeakSet<Request>();
+  let navigating = false;
+  const track = (request: Request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigating = true;
+    else if (navigating) fromNewDocument.add(request);
+  };
+  page.on("request", track);
+  try {
+    await Promise.all([page.waitForResponse((response) => fromNewDocument.has(response.request()) && new URL(response.url()).pathname === apiPath), navigate()]);
+  } finally {
+    page.off("request", track);
+  }
+}
+
+export const openChart = (page: Page, url = "/") => navigateUntilResponse(page, "/api/bars", () => page.goto(url));
+
+export const reloadChart = (page: Page) => navigateUntilResponse(page, "/api/bars", () => page.reload());
 
 export async function barTimes(chart: Locator): Promise<{ count: number; first: number }> {
   const [count, first] = await Promise.all([chart.getAttribute("data-bar-count"), chart.getAttribute("data-first-bar-t")]);

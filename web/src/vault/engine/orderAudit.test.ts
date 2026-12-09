@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import CONTRACT_AUDIT from "../../../../crates/contract/src/audit.rs?raw";
 import CONTRACT_ORDERS from "../../../../crates/contract/src/orders_user.rs?raw";
+import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
-import { confirmByUser, HttpOrderAudit, intentVerdictOf, isAuditResult, isLedgerSnapshot, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
+import { BatchAnswerMismatch, confirmByUser, HttpOrderAudit, intentVerdictOf, isAuditResult, isLedgerSnapshot, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
 import { answerLedgerHttp, FakeLedgerServer, type FakeHttpPath } from "./orderAuditFake";
 import { ORDER_WINDOW_MS } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
@@ -14,7 +15,7 @@ import { FakeClock } from "./testkit";
 const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
 const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const KEY = "order-key-0000000001";
-const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5, sendStarted: false }], claimed: ["0000005"] };
+const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5, sendStarted: false, unknownReported: false }], claimed: ["0000005"] };
 const ORDER: SignedOrder = { deviceKey: "D".repeat(43), command: PLACE, idempotencyKey: KEY, signedAtMs: 1_700_000_000_000, signature: "S".repeat(86) };
 const resolution = (orderNo?: string, signedAtMs = 1): SignedOrderResolution => ({ deviceKey: "D".repeat(43), idempotencyKey: KEY, ...(orderNo === undefined ? {} : { orderNo }), signedAtMs, signature: "S".repeat(86) });
 
@@ -111,6 +112,43 @@ describe("result verdicts", () => {
   test("results compare by value, not by object identity (F77)", () => {
     expect(resultText({ result: "resolved", orderNo: "1", by: "probe" })).toBe(resultText(JSON.parse(JSON.stringify({ by: "probe", orderNo: "1", result: "resolved" }))));
     expect(resultText({ result: "resolved", by: "probe" })).not.toBe(resultText({ result: "resolved", by: "user" }));
+  });
+});
+
+describe("batch answers", () => {
+  const SECOND = "order-key-0000000002";
+  const second = { order: { ...ORDER, idempotencyKey: SECOND }, origin: "web" } as const;
+  const first = { order: ORDER, origin: "web" } as const;
+
+  test("each intent item is read as the generated item type, not turned into a status", async () => {
+    const items = [{ idempotencyKey: KEY, state: "duplicate", result: { result: "accepted", orderNo: "0000009" } }, { idempotencyKey: SECOND, code: "stale_signature" }];
+    const { audit } = http([{ status: 200, body: { items, ledger: LEDGER } }]);
+    expect(await audit.intents([first, second])).toEqual([
+      { kind: "duplicate", ledger: LEDGER, result: { result: "accepted", orderNo: "0000009" } },
+      { kind: "refused", code: "stale_signature", ledger: LEDGER },
+    ]);
+  });
+
+  test("each result item is read as the generated item type", async () => {
+    const accepted: OrderAuditResult = { result: "accepted", orderNo: "0000009" };
+    const items = [{ idempotencyKey: KEY, result: accepted }, { idempotencyKey: SECOND, code: "result_conflict", result: accepted }];
+    const { audit } = http([{ status: 200, body: { items, ledger: LEDGER } }]);
+    expect(await audit.results([{ idempotencyKey: KEY, result: accepted }, { idempotencyKey: SECOND, result: { result: "unknown" } }])).toEqual([
+      { kind: "recorded", result: accepted, ledger: LEDGER },
+      { kind: "conflict", result: accepted, ledger: LEDGER },
+    ]);
+  });
+
+  test("an answer with a different number of items than asked is a failure, never a partial answer", async () => {
+    const { audit } = http([{ status: 200, body: { items: [{ idempotencyKey: KEY, state: "recorded" }], ledger: LEDGER } }]);
+    await expect(audit.intents([first, second])).rejects.toEqual(new BatchAnswerMismatch(2, 1));
+    await expect(audit.results([{ idempotencyKey: KEY, result: { result: "unknown" } }, { idempotencyKey: SECOND, result: { result: "unknown" } }])).rejects.toBeInstanceOf(BatchAnswerMismatch);
+  });
+
+  test("a batch the server did not answer with 200 gives every item the answer's own verdict", async () => {
+    const { audit } = http([{ status: 503 }]);
+    expect((await audit.intents([first, second])).map((verdict) => verdict.kind)).toEqual(["unreachable", "unreachable"]);
+    expect((await audit.results([{ idempotencyKey: KEY, result: { result: "unknown" } }])).map((verdict) => verdict.kind)).toEqual(["retry"]);
   });
 });
 

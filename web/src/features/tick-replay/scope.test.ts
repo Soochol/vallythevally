@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import type { ShownVenue } from "../../lib/venue";
 import type { EditableLayout, GroupSymbols } from "../../stores/layout";
@@ -16,11 +16,11 @@ function makeLayout(): EditableLayout {
     name: "기본",
     sync: { crosshair: true, scroll: true, crosshairScope: "all" },
     windows: [
-      { id: windowId("cell-a"), link: "a", kind: "chart", symbol: SAMSUNG, period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-a"), link: "a", kind: "chart", symbol: SAMSUNG, period: "1m", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: windowId("book-a"), link: "a", kind: "book" },
       { id: windowId("book-b"), link: "b", kind: "book" },
       { id: windowId("book-unlinked"), link: null, kind: "book" },
-      { id: windowId("cell-unlinked"), link: null, kind: "chart", symbol: SAMSUNG, period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-unlinked"), link: null, kind: "chart", symbol: SAMSUNG, period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
     ],
     placement: { v: 1, dock: null, canvas: null },
   };

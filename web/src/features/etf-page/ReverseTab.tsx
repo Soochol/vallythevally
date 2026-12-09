@@ -15,6 +15,7 @@ import { SortHeader } from "./SortHeader";
 import { type StyleFilter, formatPercent } from "./etfModel";
 import type { ReverseUrlState } from "./etfUrlState";
 import { type SortAccessors, type SortState, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const SEARCH_RESULT_LIMIT = 8;
 const QUICK_PICK_LIMIT = 6;
@@ -159,14 +160,14 @@ function Holders({
         ) : (
           <div className="etf-table-wrap">
             <table className="etf-table" aria-label="담은 ETF 표">
-              <thead>
+              <TableHead data-surface="page">
                 <tr>
                   <SortHeader columnKey="name" label="ETF" sort={sort} onSort={onSort} />
                   <SortHeader columnKey="style" label="유형" sort={sort} onSort={onSort} hide="s" />
                   <SortHeader columnKey="weight" label="비중" sort={sort} onSort={onSort} numeric />
                   <th scope="col" className="etf-num">동작</th>
                 </tr>
-              </thead>
+              </TableHead>
               <tbody>
                 {shownRows.map((row) => {
                   const picked = basket.includes(row.fund.code);

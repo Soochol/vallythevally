@@ -294,6 +294,7 @@ test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하�
   scenario.documents.saveWatchlists({ ...wl, lists: nextLists, revision: wl.revision + 1 });
 
   let flowCompareHits = 0;
+  let pastCompareHits = 0;
   let storeCompareHits = 0;
 
   scenario.on(
@@ -312,6 +313,11 @@ test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하�
         storeCompareHits++;
         return { body: { symbol, series: [HYNIX_SERIES["20261127"]!] } };
       }
+      const wanted = (new URL(req.url()).searchParams.get("days") ?? "").split(",").filter(Boolean);
+      if (!wanted.includes("20261127")) {
+        pastCompareHits++;
+        return { body: { symbol, series: wanted.map((d) => SAMSUNG_SERIES[d]!) } };
+      }
       flowCompareHits++;
       const latePct = flowCompareHits >= 2 ? 4.5 : 2.0;
       const flowDay: PreMarketDaySeries = {
@@ -328,7 +334,7 @@ test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하�
         return0905Pct: null,
         return0910Pct: null,
       };
-      return { body: { symbol, series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+      return { body: { symbol, series: [flowDay] } };
     },
   );
 
@@ -340,6 +346,7 @@ test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하�
   await page.clock.runFor(5_500);
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+4.50%");
   expect(flowCompareHits).toBeGreaterThanOrEqual(2);
+  expect(pastCompareHits).toBe(1);
 
   const watchlist = page.getByRole("complementary", { name: "관심종목" });
   await watchlist.locator('li[data-code="000660"]').click();
@@ -409,6 +416,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
   let compareHits = 0;
+  let pastCompareHits = 0;
 
   scenario.on(
     (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
@@ -416,7 +424,13 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   );
   scenario.on(
     (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
-    () => {
+    (req) => {
+      const wanted = (new URL(req.url()).searchParams.get("days") ?? "").split(",").filter(Boolean);
+      if (!wanted.includes("20261127")) {
+        pastCompareHits++;
+        expect(wanted).toEqual(["20261125", "20261126"]);
+        return { body: { symbol: "005930", series: wanted.map((d) => SAMSUNG_SERIES[d]!) } };
+      }
       compareHits++;
       const todaySeries: PreMarketDaySeries =
         compareHits === 1
@@ -445,7 +459,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
               return0905Pct: null,
               return0910Pct: null,
             };
-      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261125"]!, SAMSUNG_SERIES["20261126"]!, todaySeries] } };
+      return { body: { symbol: "005930", series: [todaySeries] } };
     },
   );
 
@@ -468,6 +482,8 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await expect(page.getByTestId("premarket-price-series")).toBeVisible();
   await expect(page.getByTestId("premarket-vol-series")).toBeVisible();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+3.50%");
+  expect(compareHits).toBeGreaterThanOrEqual(2);
+  expect(pastCompareHits).toBe(1);
 });
 
 test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고 알림으로 재시도할 수 있다", async ({ page, scenario }) => {
@@ -481,13 +497,19 @@ test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
   let compareHits = 0;
+  let pastCompareHits = 0;
   scenario.on(
     (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
     () => ({ body: { symbol: "005930", days: ["20261126", "20261127"] } }),
   );
   scenario.on(
     (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
-    () => {
+    (req) => {
+      const wanted = (new URL(req.url()).searchParams.get("days") ?? "").split(",").filter(Boolean);
+      if (!wanted.includes("20261127")) {
+        pastCompareHits++;
+        return { body: { symbol: "005930", series: wanted.map((d) => SAMSUNG_SERIES[d]!) } };
+      }
       compareHits++;
       if (compareHits === 2) {
         return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
@@ -507,7 +529,7 @@ test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고
         return0905Pct: null,
         return0910Pct: null,
       };
-      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+      return { body: { symbol: "005930", series: [flowDay] } };
     },
   );
 
@@ -526,6 +548,7 @@ test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고
   await notice.getByRole("button", { name: "다시 시도" }).click();
   await expect(win.getByTestId("premarket-head-metrics")).toContainText("+3.80%");
   await expect(notice).toHaveCount(0);
+  expect(pastCompareHits).toBe(1);
 });
 
 test.describe("주말·휴장일 최근 수집일 표기", () => {
@@ -576,7 +599,7 @@ test("비교 기간을 전환하는 동안 이전 차트를 유지해 스켈레�
     (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
     async (req) => {
       const wanted = (new URL(req.url()).searchParams.get("days") ?? "").split(",").filter(Boolean);
-      if (wanted.length === 5) {
+      if (wanted.length === 4) {
         fiveDayInFlight = true;
         await fiveDayPending;
       }

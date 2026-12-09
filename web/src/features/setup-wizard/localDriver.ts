@@ -12,7 +12,6 @@ export function localWizardFacts(
     return {
       ipConfirmed: portalIpConfirmed,
       keysStored: false,
-      storageChosen: null,
       connected: false,
       lastFailure: null,
       needsSetupChoice,
@@ -27,7 +26,6 @@ export function localWizardFacts(
   return {
     ipConfirmed: portalIpConfirmed || status.registeredIp !== null || connected,
     keysStored,
-    storageChosen: null,
     connected,
     lastFailure,
     needsSetupChoice,

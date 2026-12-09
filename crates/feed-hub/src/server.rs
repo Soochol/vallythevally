@@ -18,7 +18,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tokio::time::{Duration, MissedTickBehavior, interval};
+use tokio::time::{Duration, Instant, MissedTickBehavior, interval, interval_at};
 
 use crate::hub::{ConnId, Hub, HubConfig};
 use crate::outbox::{Outbound, Outbox};
@@ -27,6 +27,7 @@ use crate::stats::HubStats;
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(300).unwrap();
 pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
 
@@ -262,6 +263,8 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     let (mut sink, mut source) = socket.split();
     let writer_outbox = outbox.clone();
     let writer = tokio::spawn(async move {
+        let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
+        keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             while let Some(item) = writer_outbox.pop() {
                 let message = match item {
@@ -277,7 +280,14 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
                     return;
                 }
             }
-            writer_outbox.ready().await;
+            tokio::select! {
+                () = writer_outbox.ready() => {}
+                _ = keepalive.tick() => {
+                    if !matches!(tokio::time::timeout(SEND_TIMEOUT, sink.send(Message::Ping(Default::default()))).await, Ok(Ok(()))) {
+                        return;
+                    }
+                }
+            }
         }
     });
     let commands = hub.commands.clone();

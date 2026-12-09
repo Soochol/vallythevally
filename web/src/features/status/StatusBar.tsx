@@ -17,7 +17,7 @@ export function StatusBar() {
   const connection = useConnectionView();
   const publicMode = usePublicMode();
   return (
-    <footer className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap border-t border-line px-3 text-s text-text-2 phone:hidden">
+    <footer className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap px-3 text-s text-text-2 phone:hidden">
       {stopped ? (
         <span role="status" className="flex min-w-0 items-center gap-1.5 font-semibold text-danger" title={STOPPED_TEXT}>
           <span aria-hidden="true" className="conn-dot" data-tone="red" />

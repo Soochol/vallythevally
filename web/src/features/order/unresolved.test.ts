@@ -4,12 +4,13 @@ import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOp
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import { CLOSED_SHOW_MS, STAGE_SHOW_AFTER_MS } from "./orderStage";
 import { watchLedger } from "../../gateway/unresolvedWatch";
+import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
 import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, RECHECK_MS, recheckedKeys, settledKey, useUnresolvedStore } from "./unresolved";
 
 const ACCOUNT = "kiwoom:5000000100";
 const place = (brokerAccount = "5000000100"): OrderCommand => ({ type: "place", target: { broker: "kiwoom", brokerAccount }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 });
-const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1, sendStarted: true });
+const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1, sendStarted: true, unknownReported: false });
 const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open, claimed: [] });
 const store = () => useUnresolvedStore.getState();
 const lines = () => linesOf(store(), ACCOUNT);
@@ -78,6 +79,26 @@ describe("탭 장부 캐시", () => {
     expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000555" });
   });
 
+  test("1.5초 안에 받은 정상 접수·거절은 확정 줄을 만들지 않고 결과만 기억한다", () => {
+    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    store().close("a", { result: "accepted", orderNo: "0000555" }, T0 + 40);
+    store().close("b", { result: "refused", code: "business_rejected" }, T0 + STAGE_SHOW_AFTER_MS - 1);
+    store().tick(T0 + STAGE_SHOW_AFTER_MS - 1);
+    expect(lines()).toEqual([]);
+    expect(store().closed).toEqual({});
+    expect(settledKey(store(), "a")).toBe(true);
+    expect(closedResultOf("b")).toEqual({ kind: "not_placed" });
+    store().applyLedger(snap(2), T0 + STAGE_SHOW_AFTER_MS - 1);
+    expect(store().gone).toEqual({});
+    expect(lines()).toEqual([]);
+  });
+
+  test("그려진 줄은 스냅샷에 남아 있는 채 결과를 받아도 확정 줄이 된다", () => {
+    store().applyLedger(snap(1, row("a")), T0);
+    store().close("a", { result: "accepted", orderNo: "0000555" }, T0 + STAGE_SHOW_AFTER_MS);
+    expect(store().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000555" });
+  });
+
   test("다른 기기 주문의 사용자 확인은 확인함으로, 웹 주문의 번호 없는 확정은 주문되지 않음으로 남는다 (Q2)", () => {
     store().applyLedger(snap(1, row("app-key", "app"), row("web-key")), T0);
     store().close("app-key", { result: "resolved", by: "user" });
@@ -105,6 +126,35 @@ describe("탭 장부 캐시", () => {
     fence.settled("a", null, snap(2, row("a")));
     expect(heard).toEqual([4]);
     expect(fence.held(ACCOUNT, null)).toBe(false);
+  });
+});
+
+describe("진행 중 주문은 울타리가 아니다", () => {
+  const flying = { ...row("a"), atMs: T0 };
+
+  test("응답 마감 전에는 막지 않고, 마감 시각에 다시 그리도록 알린다", () => {
+    store().applyLedger(snap(1, flying), T0);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+    store().tick(T0 + STAGE_SHOW_AFTER_MS);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+    expect(nextRevealMs(store())).toBe(T0 + ORDER_ANSWER_LATEST_MS);
+    store().tick(T0 + ORDER_ANSWER_LATEST_MS);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+  });
+
+  test("서버가 결과 모름을 받았거나 엔진이 확인·수동으로 쥔 행은 바로 막는다", () => {
+    store().applyLedger(snap(1, { ...flying, unknownReported: true }), T0);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+    for (const view of ["probing", "manual"] as const) {
+      store().reset();
+      store().applyLedger(snap(1, flying), T0);
+      store().view("a", view);
+      expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+    }
+    store().reset();
+    store().applyLedger(snap(1, flying), T0);
+    store().view("a", "accepted");
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
   });
 });
 
@@ -139,7 +189,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
 
   test("F87 24시간 창을 넘긴 열린 행은 울타리도 줄도 만들지 않는다", () => {
     const later = T0 + ORDER_WINDOW_MS + 1;
-    store().applyLedger(snap(1, { ...row("old"), atMs: T0 }), T0 + 10);
+    store().applyLedger(snap(1, { ...row("old"), atMs: T0, unknownReported: true }), T0 + 10);
     expect(holdsOrders(store(), ACCOUNT)).toBe(true);
     expect(createOrderFence({ engineRoute: () => true, now: () => later }).held(ACCOUNT, null)).toBe(false);
     store().tick(later + STAGE_SHOW_AFTER_MS);
@@ -148,7 +198,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 같은 결과를 다시 받아도 확정 줄의 만료와 다시 묻는 기한은 처음 확정부터 센다", () => {
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     const result = { result: "resolved", by: "probe" } as const;
     store().close("a", result, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS - 5_000);
@@ -161,7 +211,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 만료되거나 닫은 확정 줄은 같은 결과를 다시 받아도 되살아나지 않는다", () => {
-    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    store().applyLedger(snap(1, row("a"), row("b")), T0 - STAGE_SHOW_AFTER_MS);
     const result = { result: "resolved", by: "probe" } as const;
     store().close("a", result, T0);
     store().close("b", result, T0);
@@ -183,7 +233,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
       setTimer: () => 0,
       clearTimer: () => undefined,
     });
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     store().close("a", result, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS);
     await watch.refresh(["a"]);
@@ -192,7 +242,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 만료 뒤에 주문번호가 붙은 새 결과는 다시 보여 준다", () => {
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     store().close("a", { result: "resolved", by: "probe" }, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS);
     store().close("a", { result: "resolved", orderNo: "0000906", by: "probe" }, T0 + CLOSED_SHOW_MS);

@@ -18,11 +18,9 @@ import { ALLOWED_FONT_SIZES_PX, type RuleViolation } from "./styleRules";
 export const MAX_ROW_FONT_TO_HEIGHT_RATIO = 0.8;
 export const MIN_CONTROL_TARGET_PX = 24;
 
+export const CONTROL_HEIGHT_TOKENS = ["--ctl-s", "--ctl-m", "--ctl-l"] as const;
+
 export const CONTROL_DENSITY_TOKENS = [
-  "--ctrl-xs",
-  "--ctrl-s",
-  "--ctrl-m",
-  "--ctrl-l",
   "--ctrl-row",
   "--ctrl-fs-sub",
   "--ctrl-fs-s",
@@ -36,6 +34,8 @@ export const CONTROL_DENSITY_TOKENS = [
   "--ctrl-pop-w-sm",
 ] as const;
 export type ControlDensityToken = (typeof CONTROL_DENSITY_TOKENS)[number];
+export type ControlToken = (typeof CONTROL_HEIGHT_TOKENS)[number] | ControlDensityToken;
+const CONTROL_TOKENS: readonly ControlToken[] = [...CONTROL_HEIGHT_TOKENS, ...CONTROL_DENSITY_TOKENS];
 
 export const WINDOW_DENSITY_TOKENS = [
   "--win-colhead-h",
@@ -45,14 +45,14 @@ export const WINDOW_DENSITY_TOKENS = [
   "--win-chip-h",
 ] as const;
 
-const CONTROL_TARGET_TOKENS = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctrl-row"] as const;
+const CONTROL_TARGET_TOKENS = [...CONTROL_HEIGHT_TOKENS, "--ctrl-row"] as const;
 const CONTROL_FONT_TOKENS = ["--ctrl-fs-sub", "--ctrl-fs-s", "--ctrl-fs-b", "--ctrl-fs-m"] as const;
-const CONTROL_STRICT_MONOTONIC_TOKENS = ["--ctrl-m", "--ctrl-l", "--ctrl-row", "--ctrl-gap-s", "--ctrl-gap", "--ctrl-pad-x", "--ctrl-pad", "--ctrl-dlg-pad"] as const;
+const CONTROL_STRICT_MONOTONIC_TOKENS = ["--ctrl-row", "--ctrl-gap-s", "--ctrl-gap", "--ctrl-pad-x", "--ctrl-pad", "--ctrl-dlg-pad"] as const;
 const CONTROL_FONT_HEIGHT_PAIRS: readonly [string, string][] = [
-  ["--ctrl-fs-sub", "--ctrl-xs"],
-  ["--ctrl-fs-s", "--ctrl-s"],
-  ["--ctrl-fs-b", "--ctrl-m"],
-  ["--ctrl-fs-m", "--ctrl-l"],
+  ["--ctrl-fs-sub", "--ctl-s"],
+  ["--ctrl-fs-s", "--ctl-s"],
+  ["--ctrl-fs-b", "--ctl-m"],
+  ["--ctrl-fs-m", "--ctl-l"],
   ["--ctrl-fs-b", "--ctrl-row"],
 ];
 const CONTROL_TIERS = ["micro", "ultra", "compact", "normal"] as const;
@@ -301,17 +301,15 @@ function checkControlTokenValues(
   required?: ReadonlySet<string>,
 ): Map<string, number> {
   const values = new Map<string, number>();
-  for (const prop of CONTROL_DENSITY_TOKENS) {
-    if (required && !required.has(prop)) {
-      report(`${prop}: 선언이 없다`);
-      continue;
-    }
+  const resolve = (prop: ControlToken) => {
     const px = resolveCssPx(prop, merged);
-    if (px === null) {
-      report(`${prop}: px로 풀 수 없다 (${merged.get(prop)})`);
-      continue;
-    }
-    values.set(prop, px);
+    if (px === null) report(`${prop}: px로 풀 수 없다 (${merged.get(prop)})`);
+    else values.set(prop, px);
+  };
+  CONTROL_HEIGHT_TOKENS.forEach(resolve);
+  for (const prop of CONTROL_DENSITY_TOKENS) {
+    if (required && !required.has(prop)) report(`${prop}: 선언이 없다`);
+    else resolve(prop);
   }
   for (const prop of CONTROL_FONT_TOKENS) {
     const px = values.get(prop);
@@ -341,7 +339,7 @@ function checkNormalCapAndMonotonicity(
     for (const capped of CONTROL_NORMAL_CAP_TIERS) {
       const cappedValues = resolvedByDensity.get(capped);
       if (!cappedValues) continue;
-      for (const prop of CONTROL_DENSITY_TOKENS) {
+      for (const prop of CONTROL_TOKENS) {
         const expected = normalValues.get(prop);
         const actual = cappedValues.get(prop);
         if (expected !== undefined && actual !== undefined && actual !== expected) {
@@ -356,6 +354,11 @@ function checkNormalCapAndMonotonicity(
     const prev = resolvedByDensity.get(prevName);
     const next = resolvedByDensity.get(nextName);
     if (!prev || !next) continue;
+    for (const prop of CONTROL_HEIGHT_TOKENS) {
+      const prevPx = prev.get(prop);
+      const nextPx = next.get(prop);
+      if (prevPx !== undefined && nextPx !== undefined && nextPx !== prevPx) report(`${prevName}→${nextName} ${prop}: 고정 높이 ${prevPx}px !== ${nextPx}px`);
+    }
     for (const prop of CONTROL_DENSITY_TOKENS) {
       const prevPx = prev.get(prop);
       const nextPx = next.get(prop);
@@ -379,14 +382,14 @@ function createReporter(path: string, rule: string): { violations: RuleViolation
   return { violations, report };
 }
 
-export function parseControlDensityTable(tokensCss: string, scale: readonly DensitySpec[]): Map<string, Record<ControlDensityToken, number>> {
+export function parseControlDensityTable(tokensCss: string, scale: readonly DensitySpec[]): Map<string, Record<ControlToken, number>> {
   const { topRules } = groupMediaRules(parseStylesheet(tokensCss));
   if (!hasRootRule(topRules)) throw new Error(":root 블록이 없다");
-  const table = new Map<string, Record<ControlDensityToken, number>>();
+  const table = new Map<string, Record<ControlToken, number>>();
   for (const spec of scale) {
     const merged = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
-    const row = {} as Record<ControlDensityToken, number>;
-    for (const prop of CONTROL_DENSITY_TOKENS) {
+    const row = {} as Record<ControlToken, number>;
+    for (const prop of CONTROL_TOKENS) {
       const px = resolveCssPx(prop, merged);
       if (px === null) throw new Error(`${spec.value} ${prop}을 px로 풀 수 없다`);
       row[prop] = px;
@@ -429,7 +432,7 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
     }
     checkNormalCapAndMonotonicity(resolvedByDensity, (detail) => report(`${prefix}${detail}`), strictMonotonic);
 
-    const deps = tokenDependencies(activeRules, CONTROL_DENSITY_TOKENS);
+    const deps = tokenDependencies(activeRules, CONTROL_TOKENS);
     const extraRootEnvs = rootEnvsForRules(activeRules, deps);
     for (const env of extraRootEnvs) {
       const envResolved = new Map<string, Map<string, number>>();
@@ -460,7 +463,7 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
   const rootProps = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
   const compactValues = resolvedTop.get("compact");
   if (compactValues) {
-    for (const prop of CONTROL_DENSITY_TOKENS) {
+    for (const prop of CONTROL_TOKENS) {
       const rootPx = resolveCssPx(prop, rootProps);
       const compactPx = compactValues.get(prop);
       if (compactPx !== undefined && rootPx !== compactPx) report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);

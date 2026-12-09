@@ -5,6 +5,7 @@ const origin = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env
 const BROKER_SPECS = [
   "**/desktop-kis.spec.ts",
   "**/direct-*.spec.ts",
+  "**/journal-public.spec.ts",
   "**/order-lock.spec.ts",
   "**/portfolio.spec.ts",
   "**/sunset.spec.ts",

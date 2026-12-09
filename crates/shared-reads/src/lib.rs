@@ -195,9 +195,10 @@ impl Reads {
         let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
         let collected = Arc::new(CollectedReads::new(paths.clone(), market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
+        let quote_minutes = collected.new_quote_cache();
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes, clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -306,7 +307,7 @@ impl Reads {
     }
 
     fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
-        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
+        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: self.collector_paths.archive_dir(), clock: &self.clock }
     }
 
     pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {

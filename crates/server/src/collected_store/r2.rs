@@ -1,7 +1,7 @@
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use domain::KstTime;
@@ -71,7 +71,7 @@ impl R2Bucket {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
-        require_private(path, &metadata)?;
+        require_private(path, &metadata, credentials_directory().as_deref())?;
         let [endpoint, bucket, access_key_id, secret_access_key] = read_values(path)?;
         let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{}의 {what}", path.display()));
         if !endpoint.starts_with("https://") && !endpoint.starts_with("http://127.0.0.1:") {
@@ -276,18 +276,24 @@ async fn refusal<T>(response: reqwest::Response) -> Attempt<T> {
     }
 }
 
+pub(super) fn credentials_directory() -> Option<PathBuf> {
+    std::env::var_os("CREDENTIALS_DIRECTORY").map(PathBuf::from).filter(|folder| folder.is_absolute())
+}
+
 #[cfg(unix)]
-fn require_private(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
+fn require_private(path: &Path, metadata: &fs::Metadata, credentials: Option<&Path>) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = metadata.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
+    let delivered_by_systemd = credentials.is_some_and(|folder| path.parent() == Some(folder));
+    let forbidden = if delivered_by_systemd { 0o037 } else { 0o077 };
+    if mode & forbidden != 0 {
         return Err(io::Error::other(format!("{}의 권한이 {mode:o}라 쓰지 않습니다. chmod 600", path.display())));
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn require_private(_path: &Path, _metadata: &fs::Metadata) -> io::Result<()> {
+fn require_private(_path: &Path, _metadata: &fs::Metadata, _credentials: Option<&Path>) -> io::Result<()> {
     Ok(())
 }
 
@@ -378,6 +384,27 @@ fn amz_timestamp(unix_seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_file_systemd_delivered_may_be_readable_by_its_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("warm-r2-read");
+        fs::write(&config, "").unwrap();
+        let checked = |mode: u32, credentials: Option<&Path>| {
+            fs::set_permissions(&config, fs::Permissions::from_mode(mode)).unwrap();
+            require_private(&config, &fs::metadata(&config).unwrap(), credentials).is_ok()
+        };
+        let elsewhere = tempfile::tempdir().unwrap();
+
+        assert!(checked(0o440, Some(folder.path())));
+        assert!(!checked(0o444, Some(folder.path())));
+        assert!(!checked(0o460, Some(folder.path())));
+        assert!(!checked(0o440, Some(elsewhere.path())));
+        assert!(!checked(0o440, None));
+        assert!(checked(0o400, None));
+    }
 
     fn aws_example_credentials() -> Credentials {
         Credentials { access_key_id: "AKIAIOSFODNN7EXAMPLE".into(), secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into() }

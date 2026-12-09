@@ -230,6 +230,7 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
   const scale: ChartTimeScale & {
     setVisibleLogicalRange(r: IRange<number>): void;
     applyOptions(): void;
+    width(): number;
   } = {
     logicalToCoordinate: (i) => {
       const x = width - 1 + (i - visible().to) * spacing;
@@ -253,6 +254,7 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
     scrollToPosition: (next) => { queue.push({ kind: "offset", value: next }); },
     setVisibleLogicalRange: (next) => { queue.push({ kind: "range", value: next }); },
     applyOptions: () => {},
+    width: () => width,
   };
   const paint = () => {
     for (const op of queue.splice(0)) {

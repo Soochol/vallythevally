@@ -45,6 +45,7 @@ import { JournalPatternSection, type JournalPatternData } from "./JournalPattern
 import { JournalWhereSection } from "./JournalWhereSection";
 import { PeriodSparkline } from "./PeriodPnlSection";
 import type { NoteSaveState } from "./usePublicJournalNotes";
+import { TableHead } from "../ui/ColHead";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -776,7 +777,7 @@ export function JournalStudioView({
                     </h3>
                     <div className="jrn-fills" onMouseLeave={() => setHighlightFill(null)}>
                       <table>
-                        <thead>
+                        <TableHead data-surface="page">
                           <tr>
                             <th>구분</th>
                             <th>시각</th>
@@ -784,7 +785,7 @@ export function JournalStudioView({
                             <th>단가</th>
                             <th>금액</th>
                           </tr>
-                        </thead>
+                        </TableHead>
                         <tbody>
                           {fillsOfActive.map(({ fill, seq, multi, rtIdx }) => (
                             <tr

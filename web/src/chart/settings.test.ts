@@ -9,9 +9,13 @@ import {
   type ChartSettings,
   type IndicatorConfig,
   clampVisibleBars,
-  DEFAULT_CHART_SETTINGS,
+  SAVED_CHART_BASE_SETTINGS,
+  DEFAULT_MINUTE_VOLUME_STRETCH,
+  DEFAULT_SHOW_OHLC_CHANGE,
   DEFAULT_ICHIMOKU_STYLE,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  CODE_DEFAULT_PERIOD_SETTINGS,
+  defaultChartSettings,
+  defaultPeriodSettings,
   extractPeriodSettings,
   ichimokuStyleOf,
   MAX_INDICATORS_PER_PANEL,
@@ -102,7 +106,7 @@ test("옛 봉 값 줄 켜짐은 값이 무엇이든 버리고 범례를 보임�
   const v1 = { v: 1, style: "bar", scale: "log", indicators: [], compare: [], panels: [], showOhlcChange: true, extremeBasis: "extreme" };
   for (const showOhlc of [false, "true"]) {
     const read = parseChartSettings({ ...v1, showOhlc });
-    expect(read).toEqual({ ...DEFAULT_CHART_SETTINGS, style: "bar", scale: "log", showOhlcChange: true, extremeBasis: "extreme" });
+    expect(read).toEqual({ ...SAVED_CHART_BASE_SETTINGS, style: "bar", scale: "log", showOhlcChange: true, extremeBasis: "extreme" });
     expect(read).not.toHaveProperty("showOhlc");
   }
 });
@@ -150,11 +154,11 @@ test("직접 넣은 봉 수는 정수로 반올림해 10~2000 안으로 맞추�
 
 test("v1은 읽을 때 기본 거래량 지표를 넣은 v2로 바꾼다", () => {
   const v1 = { v: 1, style: "bar", scale: "log", indicators: [], compare: ["000660"], panels: [] };
-  expect(parseChartSettings(v1)).toEqual({ ...DEFAULT_CHART_SETTINGS, style: "bar", scale: "log", compare: ["000660"] });
+  expect(parseChartSettings(v1)).toEqual({ ...SAVED_CHART_BASE_SETTINGS, style: "bar", scale: "log", compare: ["000660"] });
 });
 
 test("새 차트에는 거래량(MA 20) 패널과 가격 패널 이동평균선 5·20·60·120이 기본 포함된다", () => {
-  expect(DEFAULT_CHART_SETTINGS.indicators).toEqual([
+  expect(SAVED_CHART_BASE_SETTINGS.indicators).toEqual([
     {
       id: "01900000-0000-7000-8000-00000000a001",
       spec: { kind: "volume", maPeriod: 20 },
@@ -191,21 +195,63 @@ test("새 차트에는 거래량(MA 20) 패널과 가격 패널 이동평균선 
       style: { colors: ["ind-4"], width: 1 },
     },
   ]);
-  expect(DEFAULT_CHART_SETTINGS.panels).toEqual([{ id: "01900000-0000-7000-8000-00000000b001", stretch: 0.25 }]);
-  expect(DEFAULT_PERIOD_CHART_SETTINGS).toEqual(extractPeriodSettings(DEFAULT_CHART_SETTINGS));
+  expect(SAVED_CHART_BASE_SETTINGS.panels).toEqual([{ id: "01900000-0000-7000-8000-00000000b001", stretch: 0.25 }]);
 });
 
-test("분·일·주·월·분기·연봉 모두 기본 지표 프로필을 공유하고 이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
-  for (const period of ["1m", "3m", "5m", "15m", "D", "W", "M", "Q", "Y"] as const) {
-    expect(PERIOD_PROFILES).toContain(periodProfileOf(period));
-    const applied = applyPeriodSettings({ ...DEFAULT_CHART_SETTINGS, compare: ["000660"], showOhlcChange: true }, DEFAULT_PERIOD_CHART_SETTINGS);
-    expect(applied.indicators).toEqual(DEFAULT_CHART_SETTINGS.indicators);
-    expect(applied.panels).toEqual(DEFAULT_CHART_SETTINGS.panels);
-    expect(applied.compare).toEqual(["000660"]);
-    expect(applied.showOhlcChange).toBe(true);
+const lines = (profile: "minute" | "D") => CODE_DEFAULT_PERIOD_SETTINGS[profile].indicators.map((item) =>
+  [item.spec.kind, item.spec.kind === "ma" ? item.spec.period : null, item.style.colors[0], item.style.width]);
+
+test("코드 기본값은 분봉과 일봉이 다르고 주·월·분기·연봉은 일봉과 같다", () => {
+  expect(lines("minute")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-5", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
+  expect(lines("D")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-10", 1], ["ma", 10, "ind-12", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.85 } });
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.7, overlayHeight: 0.2 } });
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.panels[0]!.stretch).toBe(DEFAULT_MINUTE_VOLUME_STRETCH);
+  expect(DEFAULT_MINUTE_VOLUME_STRETCH).toBe(0.5514765246463142);
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.D.panels[0]!.stretch).toBe(0.25);
+  for (const profile of PERIOD_PROFILES) {
+    const settings = CODE_DEFAULT_PERIOD_SETTINGS[profile];
+    expect(parsePeriodChartSettings(settings)).toEqual(settings);
+    expect(new Set(settings.indicators.map((item) => item.id)).size).toBe(settings.indicators.length);
+    expect(settings).toMatchObject({ style: "candle", scale: "normal", visibleBars: null, showExtremes: true, extremeBasis: "extreme", showDaySeparators: true, scalePriceOnly: true, regularHoursOnly: false });
+    if (profile !== "minute") expect(settings).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.D);
   }
+});
+
+test("기본 설정은 사용자 기본값이 있으면 그것, 없으면 주기별 코드 기본값이고 비교 종목·등락률 표시는 비운다", () => {
+  const mine = { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "line" as const };
+  expect(defaultPeriodSettings("minute", { minute: mine })).toBe(mine);
+  expect(defaultPeriodSettings("D", { minute: mine })).toBe(CODE_DEFAULT_PERIOD_SETTINGS.D);
+  expect(defaultChartSettings("5m", { minute: mine })).toEqual({ ...mine, v: 2, compare: [], showOhlcChange: false });
+  const weekly = defaultChartSettings("W");
+  expect(weekly).toEqual({ ...CODE_DEFAULT_PERIOD_SETTINGS.D, v: 2, compare: [], showOhlcChange: false });
+  expect(weekly.indicators).not.toBe(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators);
+});
+
+test("옛 바탕값과 주기별 기본값은 같은 지표에 같은 id를 쓴다", () => {
+  const identity = (item: IndicatorConfig) => (item.spec.kind === "ma" ? `ma-${item.spec.period}` : item.spec.kind);
+  const ids = new Map<string, Set<string>>();
+  for (const settings of [SAVED_CHART_BASE_SETTINGS, ...PERIOD_PROFILES.map((profile) => CODE_DEFAULT_PERIOD_SETTINGS[profile])]) {
+    for (const item of settings.indicators) ids.set(identity(item), (ids.get(identity(item)) ?? new Set()).add(item.id));
+  }
+  expect([...ids.keys()].sort()).toEqual(["ma-10", "ma-120", "ma-20", "ma-5", "ma-60", "volume"]);
+  expect([...ids.values()].map((set) => set.size)).toEqual([1, 1, 1, 1, 1, 1]);
+});
+
+test("새 차트의 등락률 표시는 이름 붙인 기본값이다", () => {
+  expect(defaultChartSettings("D").showOhlcChange).toBe(DEFAULT_SHOW_OHLC_CHANGE);
+});
+
+test.each(["5m", "D"] as const)("깨진 저장 설정은 두 읽기 경로 모두 %s 코드 기본값으로 연다", (period) => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const broken = { ...SAVED_CHART_BASE_SETTINGS, style: "heikin" };
+  expect(parseChartSettings(broken, period)).toEqual(defaultChartSettings(period));
+  expect(parseChartSettingsBundle(broken, period).chartSettings).toEqual(defaultChartSettings(period));
+});
+
+test("이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
   const existingUser: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [{ id: "u-vol", spec: { kind: "volume", maPeriod: null }, panel: "u-pane", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [{ id: "u-pane", stretch: 0.25 }],
   };
@@ -282,7 +328,7 @@ test.each([
   ["높이 비율이 문자열", { ...rsi, panels: [{ id: "p1", stretch: "0.3" }] }],
 ])("모양이 틀리면(%s) 기본 설정으로 열고 콘솔에 남긴다", (_, raw) => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseChartSettings(raw)).toEqual(DEFAULT_CHART_SETTINGS);
+  expect(parseChartSettings(raw)).toEqual(defaultChartSettings("D"));
   expect(warn).toHaveBeenCalledOnce();
 });
 
@@ -295,7 +341,7 @@ test("막대 불투명도가 없는 옛 설정은 다른 값을 그대로 읽고
   expect(read).toEqual(old);
   expect(read.indicators[0]!.style).not.toHaveProperty("barOpacity");
   expect(barOpacityOf(read.indicators[0]!.style)).toBe(0.38);
-  expect(barOpacityOf(DEFAULT_CHART_SETTINGS.indicators[0]!.style)).toBe(0.38);
+  expect(barOpacityOf(SAVED_CHART_BASE_SETTINGS.indicators[0]!.style)).toBe(0.38);
 });
 
 test.each([0.1, 0.8, 1])("막대 불투명도 %s는 그대로 읽는다", (barOpacity) => {
@@ -329,7 +375,7 @@ test("가격 패널에 겹친 거래량은 패널 없이 읽는다", () => {
   const over = withVolume("price");
   expect(parseChartSettings(over)).toEqual(over);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseChartSettings({ ...over, panels: [{ id: "p0", stretch: 0.25 }, ...rsi.panels] })).toEqual(DEFAULT_CHART_SETTINGS);
+  expect(parseChartSettings({ ...over, panels: [{ id: "p0", stretch: 0.25 }, ...rsi.panels] })).toEqual(defaultChartSettings("D"));
   expect(warn).toHaveBeenCalledOnce();
 });
 
@@ -373,8 +419,8 @@ test("거래량은 고른 자리에 더하고, 다른 지표는 고른 자리와
 test("가격 패널 지표는 패널을 만들지 않고, 지표 패널 지표는 맨 아래에 패널 하나를 붙인다", () => {
   const make = ids();
   const style = { colors: ["ind-1" as const], width: 1 as const };
-  const withMa = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "ma", method: "sma", period: 20 }, style, make);
-  expect(withMa.settings.panels).toEqual(DEFAULT_CHART_SETTINGS.panels);
+  const withMa = addIndicator(SAVED_CHART_BASE_SETTINGS, { kind: "ma", method: "sma", period: 20 }, style, make);
+  expect(withMa.settings.panels).toEqual(SAVED_CHART_BASE_SETTINGS.panels);
   expect(withMa.settings.indicators.at(-1)).toMatchObject({ id: withMa.id, panel: "price", visible: true });
   const withMacd = addIndicator(withMa.settings, { kind: "macd", fast: 12, slow: 26, signal: 9 }, style, make);
   expect(withMacd.settings.indicators.at(-1)!.panel).toBe(withMacd.settings.panels.at(-1)!.id);
@@ -441,14 +487,14 @@ test("비교 종목을 빼면 나머지 순서를 지키고, 없는 종목이면
 });
 
 test("사용자 지정 선 색과 굵기 5는 저장한 차트 설정에서 손실 없이 복원한다", () => {
-  const raw = { ...DEFAULT_CHART_SETTINGS, panels: [], indicators: [{ id: "custom", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["#8B5CF6"], width: 5 } }] };
+  const raw = { ...SAVED_CHART_BASE_SETTINGS, panels: [], indicators: [{ id: "custom", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["#8B5CF6"], width: 5 } }] };
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
 });
 
 test("기존 ind-1~8, 새 ind-9~12, 의미 토큰 up·down, 커스텀 HEX 색은 그대로 복원하고 모르는 색 항목은 그 슬롯만 기본값으로 복구한다", () => {
   const colors: readonly IndicatorColor[] = [...INDICATOR_COLORS, ...SEMANTIC_COLORS, normalizeHex("#4D8EFF")!];
   const saved: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     panels: [],
     indicators: colors.map((color, i) => ({
       id: `ma-${i + 1}`,
@@ -468,7 +514,7 @@ test("기존 ind-1~8, 새 ind-9~12, 의미 토큰 up·down, 커스텀 HEX 색은
 });
 
 test("패널 접힘은 저장한 높이와 지표 표시를 보존하고 과거 설정도 읽는다", () => {
-  const original = { ...DEFAULT_CHART_SETTINGS, panels: [{ ...DEFAULT_CHART_SETTINGS.panels[0]!, stretch: 0.4 }] };
+  const original = { ...SAVED_CHART_BASE_SETTINGS, panels: [{ ...SAVED_CHART_BASE_SETTINGS.panels[0]!, stretch: 0.4 }] };
   const panel = original.panels[0]!;
   const collapsed = togglePanel(original, panel.id);
   expect(collapsed.panels[0]).toEqual({ ...panel, collapsed: true });
@@ -488,14 +534,14 @@ test("음수·0 패널 높이를 읽으면 해당 높이만 기본 비율로 복
 });
 
 test("작은 양수 패널 비율도 저장 과정에서 0으로 반올림하지 않는다", () => {
-  const settings = setPanelStretches(DEFAULT_CHART_SETTINGS, [0.0001]);
+  const settings = setPanelStretches(SAVED_CHART_BASE_SETTINGS, [0.0001]);
   expect(settings.panels[0]?.stretch).toBe(0.0001);
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
 });
 
 test("총잔량 설정을 저장했다가 그대로 읽고 unit이 없거나 모르는 저장분은 shares로 읽는다", () => {
   const settings: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [{ id: "totals", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [{ id: "quotes", stretch: 0.25 }],
   };
@@ -508,13 +554,13 @@ test("총잔량 설정을 저장했다가 그대로 읽고 unit이 없거나 모
 
 test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은 style.colors로 옮기며 틀린 값은 거절한다", () => {
   const spec = { kind: "quoteDepth" as const, source: "peak" as const, topLevels: 3, maxOpacity: 0.45, aboveBars: true };
-  const raw = { ...DEFAULT_CHART_SETTINGS, indicators: [{ id: "heat", spec, panel: "price" as const, visible: true, style: { colors: ["#4FC7B8" as const, "ind-3" as const], width: 1 as const } }], panels: [] };
+  const raw = { ...SAVED_CHART_BASE_SETTINGS, indicators: [{ id: "heat", spec, panel: "price" as const, visible: true, style: { colors: ["#4FC7B8" as const, "ind-3" as const], width: 1 as const } }], panels: [] };
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
   expect(readSpecShape(spec)).toEqual(spec);
   expect(readSpecShape({ ...spec, topLevels: null })).toEqual({ ...spec, topLevels: null });
 
   const legacyRaw = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [{ id: "heat", spec: { ...spec, askColor: "#4FC7B8", bidColor: null }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [],
   };
@@ -527,7 +573,7 @@ test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은
   });
 
   const legacyInvalidColor = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [{ id: "heat", spec: { ...spec, askColor: "red", bidColor: "ind-4" }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [],
   };
@@ -557,7 +603,7 @@ test("계층별 CVD와 수급 지표 설정을 저장했다가 읽고 옛 프로
   const foreign = { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" } as const;
   const inst = { kind: "institutionFlow", displayMode: "line", aggregation: "cumulative", unit: "shares" } as const;
   const settings: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
       { id: "cvd", spec: cvd, panel: "p-cvd", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } },
       { id: "prog", spec: prog, panel: "p-prog", visible: true, style: { colors: ["ind-4", "ind-5"], width: 2, barOpacity: 0.72 } },
@@ -593,7 +639,7 @@ test("계층별 CVD와 수급 지표 설정을 저장했다가 읽고 옛 프로
 test("여러 지표를 한 패널에 합치고 분리·순서 변경·축 전환하며 v2로 저장·복원한다", () => {
   const make = ids();
   const base: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
       { id: "vol", spec: { kind: "volume", maPeriod: 20 }, panel: "p-vol", visible: true, style: { colors: ["ind-1"], width: 1 } },
       { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } },
@@ -645,7 +691,7 @@ test("패널당 최대 지표 개수를 넘겨 합치지 않는다", () => {
     style: { colors: ["ind-1"], width: 1 },
   }));
   const full: ChartSettings = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators,
     panels: [{ id: "p-full", stretch: 0.4 }, { id: "p-extra", stretch: 0.25 }],
   };
@@ -669,9 +715,9 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
   expect(sameIndicatorStyle("ichimoku", { colors: ["ind-1", "ind-2", orange, teal, "ind-5"], width: 1 }, { colors: ["ind-1", "ind-2", orange, teal, "ind-5"], width: 1 })).toBe(true);
 
   const saved = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
-      ...DEFAULT_CHART_SETTINGS.indicators,
+      ...SAVED_CHART_BASE_SETTINGS.indicators,
       {
         id: "ichi-1",
         spec: { kind: "ichimoku" as const, conversion: 9, base: 26, spanB: 52, displacement: 26 },
@@ -688,9 +734,9 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
   expect(parseChartSettings(saved)).toEqual(saved);
 
   const legacyCloudColors = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
-      ...DEFAULT_CHART_SETTINGS.indicators,
+      ...SAVED_CHART_BASE_SETTINGS.indicators,
       {
         id: "ichi-2",
         spec: { kind: "ichimoku" as const, conversion: 9, base: 26, spanB: 52, displacement: 26 },
@@ -712,9 +758,9 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
   });
 
   const invalidCloudColor = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     indicators: [
-      ...DEFAULT_CHART_SETTINGS.indicators,
+      ...SAVED_CHART_BASE_SETTINGS.indicators,
       {
         id: "ichi-3",
         spec: { kind: "ichimoku" as const, conversion: 9, base: 26, spanB: 52, displacement: 26 },
@@ -729,7 +775,7 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
     ],
   };
   const recovered = parseChartSettings(invalidCloudColor);
-  expect(recovered.indicators).toHaveLength(DEFAULT_CHART_SETTINGS.indicators.length + 1);
+  expect(recovered.indicators).toHaveLength(SAVED_CHART_BASE_SETTINGS.indicators.length + 1);
   expect(recovered.indicators.find((i) => i.id === "ichi-3")!.style.colors).toEqual(["ind-2", "ind-3", "up", "ind-5", "ind-6"]);
 });
 
@@ -758,27 +804,27 @@ test("주기별 설정 추출과 적용은 비교 종목과 봉 값 등락률을
   expect(sourcePeriod).not.toHaveProperty("v");
   expect(sourcePeriod).not.toHaveProperty("compare");
   expect(sourcePeriod).not.toHaveProperty("showOhlcChange");
-  const target: ChartSettings = { ...DEFAULT_CHART_SETTINGS, compare: ["000660", "035420"], showOhlcChange: true };
+  const target: ChartSettings = { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660", "035420"], showOhlcChange: true };
   const applied = applyPeriodSettings(target, sourcePeriod);
   expect(applied).toEqual({ ...rsi, compare: ["000660", "035420"], showOhlcChange: true });
   expect(applied.indicators).not.toBe(sourcePeriod.indicators);
   expect(samePeriodSettings(extractPeriodSettings(applied), sourcePeriod)).toBe(true);
-  expect(samePeriodSettings(sourcePeriod, DEFAULT_PERIOD_CHART_SETTINGS)).toBe(false);
+  expect(samePeriodSettings(sourcePeriod, CODE_DEFAULT_PERIOD_SETTINGS.D)).toBe(false);
 });
 
 test("v1·v2 옛 chartSettings와 byPeriod 번들을 하위 호환으로 읽고 왕복 직렬화한다", () => {
   const v1 = { v: 1, style: "bar", scale: "log", indicators: [], compare: ["000660"], panels: [] };
   expect(parseChartSettingsBundle(v1, "D")).toEqual({
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "bar", scale: "log", compare: ["000660"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "bar", scale: "log", compare: ["000660"] },
   });
 
   const v2 = parseChartSettingsBundle(rsi, "D");
   expect(v2).toEqual({ chartSettings: rsi });
   expect(serializeChartSettingsBundle(v2.chartSettings, "D", v2.settingsByPeriod)).toEqual(rsi);
 
-  const minuteSlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, showDaySeparators: true, regularHoursOnly: true, visibleBars: 180 });
-  const weeklySlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area", scale: "log" });
-  const wire = serializeChartSettingsBundle(rsi, "D", { minute: minuteSlot, W: weeklySlot, D: extractPeriodSettings(DEFAULT_CHART_SETTINGS) });
+  const minuteSlot = extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, showDaySeparators: true, regularHoursOnly: true, visibleBars: 180 });
+  const weeklySlot = extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, style: "area", scale: "log" });
+  const wire = serializeChartSettingsBundle(rsi, "D", { minute: minuteSlot, W: weeklySlot, D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) });
   expect(wire).toEqual({ ...rsi, byPeriod: { minute: minuteSlot, W: weeklySlot } });
   expect(parseChartSettingsBundle(JSON.parse(JSON.stringify(wire)), "D")).toEqual({
     chartSettings: rsi,
@@ -788,7 +834,7 @@ test("v1·v2 옛 chartSettings와 byPeriod 번들을 하위 호환으로 읽고 
 
 test("byPeriod 안에 깨진 주기 슬롯이 있어도 활성 설정과 정상 슬롯은 보존하고 경고한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const validWeekly = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "bar" });
+  const validWeekly = extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, style: "bar" });
   const bundle = parseChartSettingsBundle(
     { ...rsi, byPeriod: { W: validWeekly, minute: { style: "broken" }, D: validWeekly, future: validWeekly } },
     "D",
@@ -811,7 +857,7 @@ test("byPeriod 안에 깨진 주기 슬롯이 있어도 활성 설정과 정상 
 
 test("mergePeriodSettings는 all 범위에서 전체를 깊은 복사하고 indicators 범위에서는 표시·축·시간 설정을 보존한 채 지표와 패널만 깊은 복사해 교체한다", () => {
   const target = extractPeriodSettings({
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     style: "bar",
     scale: "log",
     visibleBars: 180,
@@ -900,7 +946,7 @@ test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 
     const spec = { ...base, display };
     expect(readSpecShape(spec)).toEqual(spec);
     const saved: ChartSettings = {
-      ...DEFAULT_CHART_SETTINGS,
+      ...SAVED_CHART_BASE_SETTINGS,
       panels: [],
       indicators: [
         { id: `fw-${display}`, spec, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
@@ -910,7 +956,7 @@ test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 
   }
 
   const legacySaved = {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     panels: [],
     indicators: [
       { id: "fw-legacy", spec: base, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
@@ -925,13 +971,13 @@ test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 
     expect(readSpecShape({ ...base, display: invalidDisplay })).toBeNull();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const parsed = parseChartSettings({
-      ...DEFAULT_CHART_SETTINGS,
+      ...SAVED_CHART_BASE_SETTINGS,
       panels: [],
       indicators: [
         { id: "fw-bad", spec: { ...base, display: invalidDisplay }, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
       ],
     });
-    expect(parsed).toEqual(DEFAULT_CHART_SETTINGS);
+    expect(parsed).toEqual(defaultChartSettings("D"));
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   }

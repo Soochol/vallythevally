@@ -24,7 +24,7 @@ export const SEAT_OVERFLOW_ADVICE = "같은 증권사 키를 더하면 늘어납
 export const SEAT_GROW_TEXT = "실시간 종목을 늘리려면 계좌를 더하고 그 계좌의 키를 등록하세요";
 export const SEAT_POPOVER_LABEL = "실시간 자리";
 
-export const KEYS_TITLE = "직접 연결 키";
+export const KEYS_TITLE = "연결한 계좌";
 export const KEY_STATE_TEXT = {
   active: "쓰는 중",
   issuing: "토큰 받는 중",
@@ -32,15 +32,36 @@ export const KEY_STATE_TEXT = {
   reconnect: "다시 연결 필요",
   off: "이 기기에서 쓰지 않음",
 } as const;
-export const KEY_RECONNECT_ACTION = "다시 연결";
 export const KEY_SWITCH_LABEL = "이 키 쓰지 않기";
 
 export const LIGHT_LABEL = "가벼운 모드(중계 우선)";
-export const LIGHT_HINT = "실시간을 중계로 받아 이 PC의 회선과 CPU를 덜 씁니다. 중계 실시간에는 종목 수 제한이 있습니다";
+
+export const NO_ACCOUNT_TITLE = "연결된 계좌가 없습니다";
+export const CONNECT_ACCOUNT_ACTION = "계좌 연결";
+export const LOADING_TEXT = "불러오는 중";
+export const ENGINE_UNAVAILABLE_TEXT = "이 브라우저에서 직접 연결을 시작하지 못했습니다.";
+export const FIX_ACTION = "해결";
+export const APP_ORDER_TEXT = "주문은 앱에서";
+export const ROW_OK_TEXT = "연결됨";
+export const ROW_PROBLEM_TEXT = {
+  off: "쓰지 않음",
+  ip: "IP 등록 필요",
+  elsewhere: KEY_STATE_TEXT.elsewhere,
+  key: "키 확인 필요",
+  reconnect: KEY_STATE_TEXT.reconnect,
+  connecting: "연결 중",
+} as const;
+export const KEY_MANAGE_ACTION = "키 교체 · 삭제";
+export const ACCOUNT_SHOW_ACTION = "계좌번호 보이기";
+export const ACCOUNT_HIDE_ACTION = "계좌번호 가리기";
+export const HEAD_MENU_LABEL = "증권사 · 계좌 더 보기";
+export const SYNC_ACTION = "다른 기기에서도 쓰기";
+export const IP_MENU_ACTION = "이 PC IP 확인";
+export const CLOSE_ACTION = "닫기";
+export const rowMenuLabel = (alias: string): string => `${alias} 더 보기`;
 
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
 export const seatChipText = (keys: number): string => `실시간 · 계좌 ${keys}개 · ${SEATS_PER_KEY}×${keys}`;
-export const seatHeadText = (keys: number): string => `계좌 ${keys}개 · 실시간 ${SEATS_PER_KEY}×${keys}`;
 export const seatOverflowText = (keys: number): string => `실시간은 ${seatTotal(keys)}종목까지입니다. ${SEAT_OVERFLOW_ADVICE}`;
 export const seatUsageText = (used: number, keys: number, overflow: number): string => `자리 ${used} / ${seatTotal(keys)}${overflow > 0 ? ` · 넘친 종목 ${overflow}` : ""}`;
 
@@ -64,8 +85,10 @@ export function ownerText(owner: KeyOwner, detail: OwnerDetail | null): string {
 export const DIRECT_TEXTS: readonly string[] = [
   OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_CLOSE_ACTION, OWNER_LATER_HINT,
   IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
-  SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_RECONNECT_ACTION, KEY_SWITCH_LABEL, LIGHT_LABEL, LIGHT_HINT,
-  seatChipText(2), seatHeadText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
+  SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_SWITCH_LABEL, LIGHT_LABEL,
+  NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, FIX_ACTION, APP_ORDER_TEXT, ROW_OK_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
+  KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, HEAD_MENU_LABEL, SYNC_ACTION, IP_MENU_ACTION, CLOSE_ACTION,
+  seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
   ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }),
   ownerText("elsewhere", { place: "web" }),
   ownerText("elsewhere", { place: "gateway", sinceMs: 1_700_000_000_000 }),

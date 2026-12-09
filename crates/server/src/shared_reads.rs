@@ -577,6 +577,10 @@ impl CollectedReads {
         }
     }
 
+    pub fn new_quote_cache(&self) -> crate::quote_minutes::QuoteCache {
+        crate::quote_minutes::QuoteCache::with_store(self.collected.store().clone())
+    }
+
     pub fn routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
         let routes = self.file_routes().merge(crate::micro_series::routes_for()).merge(crate::intraday_feed::routes_for());
         match self.overview {

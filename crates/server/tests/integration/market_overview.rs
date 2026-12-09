@@ -711,7 +711,7 @@ async fn flow_card_futures_reports_coverage_days_empty_ledger_and_unsupported_wi
                 individual_contracts: Some(-contracts),
                 foreign_contracts: Some(contracts),
                 institution_contracts: Some(0),
-                closed_at: at(day_num, 15, 46, 0).unix(),
+                closed_at: at(day_num, 16, 10, 0).unix(),
             },
         )
         .unwrap();
@@ -739,9 +739,9 @@ async fn flow_card_futures_reports_coverage_days_empty_ledger_and_unsupported_wi
 
 #[tokio::test]
 async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_extension_points() {
-    let h = Harness::start(at(MONDAY, 15, 46, 0), true).await;
+    let h = Harness::start(at(MONDAY, 16, 11, 0), true).await;
     let ticket = h.state.market_overview.samples.ticket();
-    let now = at(MONDAY, 15, 46, 0);
+    let now = at(MONDAY, 16, 11, 0);
     let futures_sample = |hour: u32, minute: u32, foreign: i64, contracts: Option<i64>| server::market_overview::Sample {
         at: at(MONDAY, hour, minute, 0).unix(),
         received_at: at(MONDAY, hour, minute, 5).unix(),
@@ -773,11 +773,12 @@ async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_exten
         .await;
     h.state.market_overview.samples.record(now, futures_sample(9, 0, 120_000, Some(1100)), ticket).await;
     h.state.market_overview.samples.record(now, futures_sample(15, 45, 385_000, None), ticket).await;
-    h.state.market_overview.samples.record(now, futures_sample(15, 46, 390_000, None), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(16, 10, 390_000, None), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(16, 11, 395_000, None), ticket).await;
 
     let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
     let points = body["points"].as_array().unwrap();
-    assert_eq!(points.len(), 3, "08:45, 09:00, 15:45만 포함하고 15:46은 제외한다");
+    assert_eq!(points.len(), 4, "08:45, 09:00, 15:45, 16:10만 포함하고 16:11은 제외한다");
     assert_eq!(
         points[0],
         json!({
@@ -800,6 +801,54 @@ async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_exten
     assert!(points[2]["foreignEok"].is_null());
     assert_eq!(points[2]["futuresForeignEok"], 3850.0);
     assert!(points[2].get("futuresForeignContracts").is_none());
+}
+
+#[tokio::test]
+async fn flow_card_futures_reads_the_collector_ledger_without_auxiliary_source_or_shared_mode() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "9"), ("20261106", "8"), ("20261105", "7"), ("20261104", "6"), ("20261103", "5")]));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "10", "-5", "-5")]));
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261109", "900"), ("20261106", "800"), ("20261105", "700"), ("20261104", "600"), ("20261103", "500")]));
+
+    let hoga = tempfile::tempdir().unwrap();
+    let paths = server::shared_data::CollectorPaths::hoga_only(hoga.path().to_path_buf());
+    let shared = paths.shared_dir().unwrap().to_path_buf();
+    let ledger = server::market_overview::ledger_path(&shared);
+    for (day_num, foreign_million) in [(5_u8, -80_000_i64), (6, 250_000)] {
+        server::market_overview::record_day(
+            &ledger,
+            server::market_overview::FuturesDayRecord {
+                day: server::api::KstDate(KstDate::new(2026, 11, day_num).unwrap()),
+                index: server::market_source::IndexFutures::Kospi200,
+                individual_million_won: -foreign_million,
+                foreign_million_won: foreign_million,
+                institution_million_won: 0,
+                individual_contracts: None,
+                foreign_contracts: None,
+                institution_contracts: None,
+                closed_at: at(day_num, 16, 10, 0).unix(),
+            },
+        )
+        .unwrap();
+    }
+    h.state.collector_paths.configure(paths);
+    h.state.shared_data.poll_once(&shared).await;
+    assert!(!h.state.shared_data.is_enabled());
+
+    let card = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(card["futures"]["status"], "ok", "{}", card["futures"]);
+    assert_eq!(card["futures"]["value"]["coverageDays"], 2);
+    assert_eq!(card["futures"]["value"]["days"][1]["foreignEok"], 2500.0);
+
+    let own_root = tempfile::tempdir().unwrap();
+    let own_ledger = server::market_overview::ledger_path(own_root.path());
+    std::fs::create_dir_all(own_ledger.parent().unwrap()).unwrap();
+    std::fs::write(&own_ledger, "").unwrap();
+    h.state.market_overview.set_futures_days_root(own_root.path().to_path_buf());
+    h.state.market_overview.choose_futures(Some(Arc::new(StubFuturesSource)));
+
+    let with_source = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(with_source["futures"]["value"]["coverageDays"], 2);
 }
 
 #[test]

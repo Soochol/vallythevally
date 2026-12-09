@@ -477,7 +477,7 @@ test("주문 사용이 꺼진 계좌뿐이면 실주문 전환을 막고 시스�
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
 });
 
-const THEMES = ["editorial-dark", "editorial-light", "bento-dark", "bento-light"] as const;
+const THEMES = ["editorial-dark", "editorial-light"] as const;
 
 for (const theme of THEMES) {
   test(`${theme} 테마의 1440 폭에서 가로 넘침이 없다`, async ({ page, scenario }) => {

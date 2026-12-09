@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -195,11 +196,14 @@ pub enum Retry {
     RefreshTokenOnce,
 }
 
+pub const CONFIRM_DELAY: Duration = Duration::from_millis(500);
+pub const CONFIRM_WINDOW: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     Nothing,
     Gate,
-    Outage,
+    OutageOnRepeat,
     PathGate,
     LongPathGate,
     AuthGate,
@@ -229,7 +233,7 @@ pub const fn policy(phase: Phase, category: Category) -> Policy {
         (Phase::Market, TokenInvalid) => p(RefreshTokenOnce, Nothing),
         (Phase::Market, AuthIndeterminate) => p(Never, AuthGate),
         (Phase::Market, InvalidRequest | SymbolMismatch | BatchLimit | BusinessRejected) => p(Never, Nothing),
-        (Phase::Market, UpstreamDown) => p(Never, Outage),
+        (Phase::Market, UpstreamDown) => p(Never, OutageOnRepeat),
         (Phase::Market, Unknown) => p(Never, PathGate),
         (Phase::Market, Protocol) => p(Never, LongPathGate),
         (Phase::Market, Unsupported) => p(Never, Path),
@@ -249,6 +253,10 @@ impl Stop {
     }
 
     pub const fn closes_shared_gate(self) -> bool {
-        matches!(self, Stop::Gate | Stop::Outage)
+        matches!(self, Stop::Gate | Stop::OutageOnRepeat)
+    }
+
+    pub const fn waits_for_second_answer(self) -> bool {
+        matches!(self, Stop::OutageOnRepeat)
     }
 }

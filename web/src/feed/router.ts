@@ -35,8 +35,9 @@ interface Source<Request, Event> {
 interface EventKinds<Event> {
   subscribed(event: Event): boolean;
   link(event: Event): boolean;
+  lost(event: Event): boolean;
   content(event: Event): boolean;
-  again(event: Event): Event | null;
+  again(event: Event, reportedLost: boolean, nowMs: number): Event | null;
 }
 
 interface Tap<Event> {
@@ -47,6 +48,7 @@ interface Tap<Event> {
 interface Handle<Event> {
   readonly which: "direct" | "fallback";
   readonly buffer: Event[];
+  lost: Event | null;
   stop: () => void;
 }
 
@@ -71,6 +73,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const wantDirect = (): boolean => o.carries && o.engine.presence.direct(o.symbol);
   let closed = false;
   let delivered = false;
+  let reportedLost = false;
   let lastUpgradeAt = Number.NEGATIVE_INFINITY;
   let active: Handle<Event>;
   let pending: Handle<Event> | null = null;
@@ -87,20 +90,20 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   };
 
   const deliver = (event: Event): void => {
-    if (kinds.subscribed(event)) {
-      if (delivered) {
-        const again = kinds.again(event);
-        if (again !== null) o.handler(again);
-        return;
-      }
-      delivered = true;
+    if (kinds.subscribed(event) && delivered) {
+      const again = kinds.again(event, reportedLost, deps.now());
+      reportedLost = false;
+      if (again !== null) o.handler(again);
+      return;
     }
+    if (kinds.subscribed(event)) delivered = true;
+    if (kinds.subscribed(event) || kinds.link(event)) reportedLost = kinds.lost(event);
     tap?.event(event);
     o.handler(event);
   };
 
   const open = (which: "direct" | "fallback"): Handle<Event> => {
-    const handle: Handle<Event> = { which, buffer: [], stop: () => {} };
+    const handle: Handle<Event> = { which, buffer: [], lost: null, stop: () => {} };
     if (pending === null && active === undefined) active = handle;
     else pending = handle;
     const source = which === "direct" ? o.direct : o.fallback;
@@ -110,7 +113,11 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
 
   const onEvent = (handle: Handle<Event>, event: Event): void => {
     if (closed) return;
+    if (kinds.lost(event)) handle.lost = event;
+    else if (kinds.subscribed(event) || kinds.link(event) || kinds.content(event)) handle.lost = null;
     if (handle === active) {
+      if (kinds.lost(event)) evaluate();
+      if (handle !== active) return;
       if (pending !== null && (kinds.link(event) || kinds.subscribed(event))) return;
       return deliver(event);
     }
@@ -129,6 +136,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     pending = null;
     previous.stop();
     retap();
+    if (next.buffer.length === 0 && previous.lost !== null) deliver(previous.lost);
     for (const event of next.buffer.splice(0)) deliver(event);
     evaluate();
   };
@@ -179,13 +187,15 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
 const feedKinds: EventKinds<FeedEvent> = {
   subscribed: (event) => event.type === "feed_subscribed",
   link: (event) => event.type === "feed_link",
+  lost: (event) => event.type === "feed_link" && !event.live,
   content: (event) => event.type.startsWith("feed_") && event.type !== "feed_subscribed" && event.type !== "feed_link",
-  again: () => null,
+  again: (event, reportedLost, nowMs) => (reportedLost && event.type === "feed_subscribed" ? { type: "feed_link", sub: event.sub, live: true, at: Math.floor(nowMs / 1000) } : null),
 };
 
 const barKinds: EventKinds<SubEvent> = {
   subscribed: (event) => event.type === "subscribed",
   link: () => false,
+  lost: () => false,
   content: (event) => event.type === "bar" || event.type === "confirmed" || event.type === "subscribed",
   again: (event) => (event.type === "subscribed" && event.current !== null ? { type: "bar", sub: event.sub, seq: event.seq, bar: event.current } : null),
 };

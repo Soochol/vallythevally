@@ -4,7 +4,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useCell } from "../../stores/layout";
 import { type ChartRightPanelTab, useSelectionStore } from "../../stores/selection";
-import { ChartSettingsSections, isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
+import { ChartSettingsSections, useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { CloseIcon } from "../icons";
 import { hasBlockingLayer } from "../overlay/topLayer";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
@@ -35,6 +35,7 @@ function shouldKeepChartRightPanelOpen(cellId: WindowId, target: Node): boolean 
 export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay: boolean }) {
   const panel = useSelectionStore((s) => s.chartRightPanels[cellId] ?? null);
   const cell = useCell(cellId);
+  const settingsModified = useChartSettingsModified(cell);
   const id = useId();
   const rootRef = useRef<HTMLElement>(null);
   const open = panel !== null;
@@ -85,7 +86,6 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
   if (!panel) return null;
 
   const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
-  const settingsModified = isChartSettingsModified(cell.chartSettings);
   const tabDomId = (tab: ChartRightPanelTab) => `${id}-${tab}`;
   const close = () => {
     const sel = useSelectionStore.getState();

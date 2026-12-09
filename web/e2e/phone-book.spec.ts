@@ -98,7 +98,7 @@ test("종목 허브 호가 구획은 5단(10줄·44px 이상)·10단 확장·체
     };
   });
   expect(headerMetrics.priceFontSize).toBe(28);
-  expect(headerMetrics.priceFontWeight).toBe(700);
+  expect(headerMetrics.priceFontWeight).toBe(600);
   expect(headerMetrics.hasAttribution).toBe(false);
 
   const bookSub = await latestFeedSub(scenario, "book", CODE);

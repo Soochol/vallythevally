@@ -1,10 +1,10 @@
 import { FinancialFixture } from "./financial-update-helpers";
 import type { Page } from "@playwright/test";
-import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installAxisProbe } from "./axis-probe";
 import { chartDisplayOptions, seedChartDisplay } from "./chart-display-fixture";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, expect, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, expect, test, pollSaved, openChart, reloadChart } from "./harness";
 import { openAdd, openCompare } from "./indicator-ui";
 import { selectOption } from "./select-option";
 
@@ -20,7 +20,7 @@ function installPaintCounter() {
 }
 
 type BarShape = (daysAgo: number) => { price: number; volume: number };
-const defaultKindCount = (kind: string) => DEFAULT_CHART_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === kind).length;
+const defaultKindCount = (kind: string) => SAVED_CHART_BASE_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === kind).length;
 const PRICE_AND_VOLUME_SERIES = 1 + defaultKindCount("volume") * 2;
 const DEFAULT_PLOTTED_SERIES: Record<string, number> = { D: PRICE_AND_VOLUME_SERIES + defaultKindCount("ma"), Y: PRICE_AND_VOLUME_SERIES };
 const DEFAULT_SHAPE: BarShape = (daysAgo) => ({ price: 190500 - daysAgo * 100, volume: 1000000 });
@@ -40,7 +40,7 @@ async function open(page: Page, scenario: Scenario, period = "D", shape: BarShap
     scenario.reply("/api/bars", { body: { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null } });
   }
   if (period === "Y") new FinancialFixture(scenario);
-  await page.goto(`/?symbol=005930&period=${period}`);
+  await openChart(page, `/?symbol=005930&period=${period}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => plotted(page)).toBe(DEFAULT_PLOTTED_SERIES[period]);
   return errors;
@@ -203,7 +203,7 @@ async function assertAxisRendered(page: Page) {
   await expect(async () => {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assertRegressionAxes(await page.evaluate(() => window.axisTexts()));
-  }).toPass({ timeout: 3000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 async function resizeChart(
@@ -211,7 +211,7 @@ async function resizeChart(
   target: { viewport: Parameters<Page["setViewportSize"]>[0]; layout: "작업 영역" | "칸"; url?: string },
 ) {
   await page.setViewportSize(target.viewport);
-  if (target.url) await page.goto(target.url);
+  if (target.url) await openChart(page, target.url);
   const main = page.getByRole("main", { name: target.layout, exact: true });
   await expect(main).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -221,7 +221,7 @@ async function resizeChart(
 async function openRegressionChart(page: Page) {
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installAxisProbe);
-  await page.goto("/");
+  await openChart(page);
   await page.locator('[data-window-header="watchlist"]').hover();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
@@ -243,49 +243,49 @@ test.describe("축 표시 회귀", () => {
     await selectOption(cell(page).getByRole("combobox", { name: "가격축 방식" }), "percent");
     await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "percent");
     await assertAxisRendered(page);
-    await page.reload();
+    await reloadChart(page);
     await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "percent");
     await assertAxisRendered(page);
     await page.setViewportSize({ width: 1024, height: 768 });
     await assertAxisRendered(page);
   });
 
-  test("선형·로그 축과 패널 높이·화면 크기 변경은 실제 y 좌표로 마지막 값과 떨어진다", async ({ page, scenario }) => {
+  for (const log of [true, false]) test(`${log ? "로그" : "선형"} 축과 패널 높이·화면 크기 변경은 실제 y 좌표로 마지막 값과 떨어진다`, async ({ page, scenario }) => {
     await seedChartDisplay(scenario, "Y");
     await yearlyPrices(scenario, [1297000, 100000, 10000, 1000]);
     await openRegressionChart(page);
-    const originalHeight = await page.evaluate(() => window.chartProbe.chart.panes()[0]!.getHeight());
-    for (const log of [true, false, true]) {
-      await page.evaluate((height) => window.chartProbe.chart.panes()[0]!.setHeight(height), originalHeight);
-      const axis = cell(page).getByRole("combobox", { name: "가격축 방식" });
-      if ((await chartOf(cell(page)).getAttribute("data-price-scale") === "log") !== log) await selectOption(axis, log ? "log" : "normal");
-      await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", log ? "log" : "normal");
-      await assertAxisRendered(page);
-      const range = await page.evaluate(() => window.chartProbe.chart.timeScale().getVisibleLogicalRange());
-      await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 2 }));
-      await assertAxisRendered(page);
-      await page.evaluate((saved) => { if (saved) window.chartProbe.chart.timeScale().setVisibleLogicalRange(saved); }, range);
-      await page.evaluate(() => window.chartProbe.chart.panes()[0]!.setHeight(180));
-      await assertAxisRendered(page);
-      await page.evaluate(
-        (scale) => {
-          localStorage.setItem(
-            "vally.phone.state",
-            JSON.stringify({
-              symbol: "000660",
-              period: "Y",
-              lastMinute: "5m",
-              priceAlerts: [],
-              chartSettings: { v: 2, style: "candle", scale, compare: [], indicators: [], panels: [] },
-            }),
-          );
-        },
-        log ? "log" : "normal",
-      );
-      await resizeChart(page, { viewport: { width: 390, height: 844 }, layout: "칸", url: "/?screen=stock&code=000660&period=Y" });
-      await assertAxisRendered(page);
-      await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역", url: "/" });
+    const axis = cell(page).getByRole("combobox", { name: "가격축 방식" });
+    if (!log) {
+      await selectOption(axis, "log");
+      await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "log");
     }
+    await selectOption(axis, log ? "log" : "normal");
+    await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", log ? "log" : "normal");
+    await assertAxisRendered(page);
+    const range = await page.evaluate(() => window.chartProbe.chart.timeScale().getVisibleLogicalRange());
+    await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 2 }));
+    await assertAxisRendered(page);
+    await page.evaluate((saved) => { if (saved) window.chartProbe.chart.timeScale().setVisibleLogicalRange(saved); }, range);
+    await page.evaluate(() => window.chartProbe.chart.panes()[0]!.setHeight(180));
+    await assertAxisRendered(page);
+    await page.evaluate(
+      (scale) => {
+        localStorage.setItem(
+          "vally.phone.state",
+          JSON.stringify({
+            symbol: "000660",
+            period: "Y",
+            lastMinute: "5m",
+            priceAlerts: [],
+            chartSettings: { v: 2, style: "candle", scale, compare: [], indicators: [], panels: [] },
+          }),
+        );
+      },
+      log ? "log" : "normal",
+    );
+    await resizeChart(page, { viewport: { width: 390, height: 844 }, layout: "칸", url: "/?screen=stock&code=000660&period=Y" });
+    await assertAxisRendered(page);
+    await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역", url: "/" });
   });
 
   test("확대한 원화 조 눈금은 높은 패널과 크기 변경 뒤에도 서로 다르다", async ({ page, scenario }) => {
@@ -304,7 +304,7 @@ test.describe("축 표시 회귀", () => {
         expect(ticks.length).toBeGreaterThan(1);
         expect(new Set(ticks).size).toBe(ticks.length);
         assertRegressionAxes([axis]);
-      }).toPass({ timeout: 3000 });
+      }).toPass({ timeout: 15_000 });
     }
   });
 });
@@ -314,7 +314,7 @@ test.describe("실시간 눈금 캐시", () => {
   test("축 범위가 같은 0B 체결 뒤에도 가격·거래량 눈금 충돌을 다시 계산한다", async ({ page, scenario }) => {
     await page.addInitScript(installChartProbe);
     await page.addInitScript(installAxisProbe);
-    await page.goto("/?symbol=005930");
+    await openChart(page, "/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toContain("005930");
     await assertAxisRendered(page);

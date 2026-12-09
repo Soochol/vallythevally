@@ -4,7 +4,6 @@ import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
-import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker, isBrokerAccount } from "./brokerKeys";
 import { parseKisBridgeConfig } from "./engine/kisBridge";
@@ -35,10 +34,10 @@ export type GatewayOnlyCommand =
 
 export type VaultCommand = DirectVaultCommand | GatewayOnlyCommand;
 
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;
 export const ENGINE_MAX_SYMBOLS = 1000;
 const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
-const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
+export const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export type EngineAppCommand =
   | { readonly type: "want_symbols"; readonly symbols: readonly string[] }
@@ -170,6 +169,8 @@ export function parseAccountTarget(value: unknown): EngineAccountTarget | null {
   return isBroker(broker) && isBrokerAccount(brokerAccount) ? { broker, brokerAccount } : null;
 }
 
+const isCompactDay = (value: unknown): value is string => typeof value === "string" && /^\d{8}$/.test(value);
+
 export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
   if (!isRecord(value)) return null;
   switch (value.type) {
@@ -178,6 +179,8 @@ export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
     case "open_orders":
     case "fills":
       return { type: value.type };
+    case "fills_range":
+      return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;
     case "buying_power":
       return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: "buying_power", symbol: value.symbol, price: value.price } : null;
     default:
@@ -197,12 +200,6 @@ export function parseSignedOrder(value: unknown): SignedOrder | null {
   const command = parseOrderCommand(value.command);
   if (!signed || !command || typeof value.idempotencyKey !== "string" || !IDEMPOTENCY_KEY.test(value.idempotencyKey)) return null;
   return { ...signed, command, idempotencyKey: value.idempotencyKey };
-}
-
-export function parseSignedSwitch(value: unknown): SignedOrderSwitch | null {
-  if (!isRecord(value) || typeof value.enabled !== "boolean") return null;
-  const signed = signedFields(value);
-  return signed ? { ...signed, enabled: value.enabled } : null;
 }
 
 export function parseSignedResolution(value: unknown): SignedOrderResolution | null {

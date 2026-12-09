@@ -215,7 +215,7 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
   expect(metrics.crossTheme.length).toBeGreaterThan(0);
   for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
   for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
-  expect(metrics.nameFont).toEqual({ size: 12, weight: 700 });
+  expect(metrics.nameFont).toEqual({ size: 12, weight: 600 });
   expect(metrics.rateFont).toEqual({ size: 11, weight: 500 });
 });
 

@@ -108,7 +108,7 @@ secret_access_key=<토큰 비밀>
 HDD가 없는 기계(클라우드 VM)에서는 보관 뿌리 자리에 캐시 폴더를 둔다. 읽는 코드와 `warm.json`은 같고, 캐시 뿌리의 날짜 폴더에는 처음에 목록(`manifest.json`, `complete.json`, `verify.json`)만 있다. 읽는 프로세스가 없는 파일을 열려 할 때 그 파일만 R2에서 받아 목록의 크기·sha256과 대조한 뒤 둔다.
 
 ```sh
-collector warm cache --data <데이터 폴더> [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb 50]
+collector warm cache --data <데이터 폴더> [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb 50] [--keep-days N]
 ```
 
 - 캐시 뿌리는 `--cache`나 `VALLY_WARM_CACHE_DIR`로 준다. 비어 있으면 아무것도 하지 않고 성공으로 끝난다. 용량은 `--capacity-gb`나 `VALLY_WARM_CACHE_GB`(1GB = 10^9바이트)다.
@@ -117,6 +117,17 @@ collector warm cache --data <데이터 폴더> [--cache <캐시 뿌리>] [--conf
 - 첫 읽기만 R2를 기다린다. 파일 하나를 60초 안에 받지 못하거나 내용이 목록과 다르면 그 읽기는 오류가 되고 파일은 남지 않는다. 자료 없음으로 답하지 않는다.
 - 장전 화면(`/api/premarket/*`)의 지난 날은 모든 종목을 보므로 그날의 `0H`·`0g`·`0B` 파일을 전부 받는다.
 - 용량은 타이머가 돌 때 맞춘다. 그 사이에 읽은 만큼은 넘칠 수 있으므로 디스크에 여유를 둔다.
+- 한 번에 여러 파일이 필요한 읽기(진입 호가, 호가 복기의 분 목록과 구간)는 없는 파일을 모아 한꺼번에(동시에 최대 8개) 받는다.
+
+### 로컬 보관 창
+
+캐시를 쓰는 기계에서 `store/<날짜>/`가 끝없이 늘지 않게, 오래된 봉인일을 로컬에서 지운다. `--keep-days`나 `VALLY_WARM_LOCAL_KEEP_DAYS`를 주면 `warm cache`가 캐시를 맞춘 뒤 새것 N개를 남기고 지운다. 주지 않으면 아무것도 지우지 않는다. 지운 날은 캐시 뿌리에서 읽는다.
+
+- 다음을 모두 통과한 날만 지운다. R2의 `manifest.json`이 로컬 목록과 바이트까지 같고(올리기는 모든 파일을 대조한 뒤 목록을 마지막에 올린다), 캐시 뿌리에 같은 목록과 `complete.json`이 있고, 로컬 폴더가 목록과 크기·sha256까지 같다.
+- 통과하지 못한 날은 로컬에 남기고 실패로 세어 종료 코드 1이다. 아직 올리지 못한 날도 여기에 든다.
+- 로컬 폴더를 `<날짜>.moved-<시각>/`으로 바꾼 뒤 지운다. 도중에 멈추면 다음 실행이 R2와 캐시의 목록을 다시 확인하고 마저 지운다.
+- 데이터 폴더가 캐시를 쓰지 않으면(HDD 보관 뿌리, 표지 없음) 거절한다.
+- 지운 날에는 [옮긴 날에 하지 않는 일](#옮긴-날에-하지-않는-일)이 같이 적용된다.
 
 ### 캐시 준비
 
@@ -124,9 +135,18 @@ VM에 실제로 설치하고 R2 토큰을 발급하는 일은 사용자 승인�
 
 1. 원본 버킷을 **읽기만** 하는 API 토큰을 만들어 `~/.config/vally/warm-r2-read`(600)에 위 설정 형식으로 적는다. 캐시를 읽는 서버 프로세스가 이 파일을 읽으므로 올리기용 쓰기 토큰은 쓰지 않는다.
 2. 빈 폴더를 만들고 `.vally-warm-cache`를 둔다. 읽는 프로세스(`tikk-api` 등)와 같은 사용자가 쓸 수 있어야 한다. 읽는 쪽이 파일을 받아 쓰고 읽은 시각을 남긴다.
-3. `~/.config/vally/warm.env`에 `VALLY_WARM_CACHE_DIR=<절대 경로>`와 필요하면 `VALLY_WARM_CACHE_GB`를 적는다.
+3. `~/.config/vally/warm.env`에 `VALLY_WARM_CACHE_DIR=<절대 경로>`와 필요하면 `VALLY_WARM_CACHE_GB`를 적는다. 로컬의 오래된 날을 지우려면 `VALLY_WARM_LOCAL_KEEP_DAYS`(설계값 30)도 적는다.
 4. [`vally-warm-cache.service`](../deploy/systemd/vally-warm-cache.service)와 [`vally-warm-cache.timer`](../deploy/systemd/vally-warm-cache.timer)를 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 한 번 `start`해 `journalctl --user -u vally-warm-cache`를 보고 타이머를 켠다.
-5. 읽는 프로세스의 유닛에 샌드박스(`ProtectSystem=strict`, `ProtectHome=` 등)가 있으면 캐시 뿌리를 `ReadWritePaths=`에 넣고 토큰 파일은 읽을 수 있게 둔다. 쓰지 못하면 아직 받지 않은 파일이 필요한 요청이 오류가 된다.
+5. 읽는 프로세스가 수집기와 같은 사용자의 샌드박스 없는 유닛이면 더 할 일이 없다. `cache.json`이 가리키는 토큰 파일(600)을 그대로 읽는다.
+6. 저장소의 [`tikk-api.service`](../deploy/multiuser/tikk-api.service)(`DynamicUser=yes`, `ProtectHome=yes`)로 띄우면 토큰은 systemd 자격 증명으로 넘긴다. 읽는 프로세스는 `$CREDENTIALS_DIRECTORY/warm-r2-read`가 있으면 `cache.json`의 경로 대신 그 파일을 쓴다.
+   - 읽기 토큰 설정을 `/etc/tikk/warm-r2-read`(root, 600)에 하나 더 둔다.
+   - 그룹 `tikk-warm`을 만들고 수집기 사용자를 넣는다. 캐시 뿌리는 `/srv/tikk/warm-cache`(그룹 `tikk-warm`, 2770)로 둔다.
+   - [`tikk-api-warm-cache.conf`](../deploy/multiuser/tikk-api-warm-cache.conf)를 `/etc/systemd/system/tikk-api.service.d/`에 복사하고 `systemctl daemon-reload` 뒤 다시 띄운다.
+   - 데이터 폴더(`TIKK_API_HOGA_DIR`)도 `/home` 밖에 두고 `tikk-api`가 읽을 수 있어야 한다. 이 배치는 실제 호스트에서 아직 돌려 보지 않았다.
+
+캐시의 `cache.json`과 내려받은 파일은 644로 둔다. 접근은 캐시 뿌리 폴더의 권한이 가른다.
+
+캐시에 쓰지 못하거나 토큰을 열지 못하면 아직 받지 않은 파일이 필요한 요청이 오류가 된다.
 
 타이머는 10분마다 돈다. 실행마다 날짜 목록 요청을 보낸다. 실패는 journal에만 남는다.
 

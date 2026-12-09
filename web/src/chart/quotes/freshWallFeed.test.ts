@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { ApiRequestError } from "../../api/http";
-import type { FeedEvent, FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../api/socket";
+import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FreshWallFeed } from "./freshWallFeed";
 
@@ -110,7 +111,7 @@ describe("FreshWallFeed", () => {
   it("stops live micro subscriptions when liveEnabled is false and subscribes to combined venue", async () => {
     const unsub = vi.fn();
     const requests: FeedRequest[] = [];
-    const subscribe = vi.fn((req: FeedRequest, _handler: (m: FeedEvent) => void) => {
+    const subscribe = vi.fn((req: FeedRequest, _handler: (m: ScreenFeedEvent) => void) => {
       requests.push(req);
       return unsub;
     });
@@ -134,7 +135,7 @@ describe("FreshWallFeed", () => {
 
   it("drops evicted dates from fetched when live applyChange prunes the book", async () => {
     const callbacks: {
-      handler: ((m: FeedEvent) => void) | null;
+      handler: ((m: ScreenFeedEvent) => void) | null;
       resolveToday: ((page: FreshWallsPage) => void) | null;
     } = { handler: null, resolveToday: null };
     const fetch = vi.fn(async (_symbol: string, date: string): Promise<FreshWallsPage> => {

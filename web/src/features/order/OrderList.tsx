@@ -85,7 +85,7 @@ export function OrderList({ label, items, drag, root, point, placement, onClose 
         };
         if (item.kind === "action") {
           return <button key={i} ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} className={`${ITEM_CLASS} ${item.danger ? "text-danger" : ""}`} onClick={pick}>
-            <span className="group-disabled:opacity-40">{item.label}</span>
+            <span className="group-disabled:text-[var(--text-off)]">{item.label}</span>
           </button>;
         }
         if (item.kind === "cancelRow") {
@@ -98,12 +98,13 @@ export function OrderList({ label, items, drag, root, point, placement, onClose 
             <button ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} className="od-list-cancel" onClick={pick}>취소</button>
           </div>;
         }
-        return <button key={i} ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} className={`${ITEM_CLASS} od-list-order`} onClick={pick}
+        return <button key={i} ref={register} type="button" role="menuitem" disabled={item.disabled} title={item.disabled ? item.title : undefined} aria-label={`${item.label} 취소`} className={`${ITEM_CLASS} od-list-order`} onClick={pick}
           onPointerDown={(e) => {
             if (!item.disabled) drag.begin({ source: { kind: "order", order: item.order }, origin: e.currentTarget.closest("[role=menu]")?.getBoundingClientRect() ?? null, onMoved: onClose }, e);
             else if (e.button === 0) item.onBlockedDrag?.();
           }}>
-          <span className="group-disabled:opacity-40">{item.label}</span>
+          <span className="group-disabled:text-[var(--text-off)]">{item.label}</span>
+          <span className="od-list-verb group-disabled:text-[var(--text-off)]">취소</span>
         </button>;
       })}
     </Popover>

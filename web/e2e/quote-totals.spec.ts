@@ -185,14 +185,7 @@ test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내
 
 const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)", "밀도(억 원/1%)", "소화 시간(분/1%)"] as const;
 
-const THEME_CASES = [
-  { style: "editorial", theme: "dark" },
-  { style: "editorial", theme: "light" },
-  { style: "bento", theme: "dark" },
-  { style: "carbon", theme: "dark" },
-  { style: "glass", theme: "dark" },
-  { style: "forest", theme: "dark" },
-] as const;
+const THEME_CASES = ["dark", "light"] as const;
 
 async function assertUnitGridNoOverlap(container: import("@playwright/test").Locator, context: string) {
   const result = await container.evaluate((el) => {
@@ -302,12 +295,11 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
   await expect(rightPanel).toBeVisible();
   const detail = rightPanel.getByRole("region", { name: "총잔량 밀도 설정", exact: true });
   await expect(detail).toBeVisible();
-  for (const { style, theme } of THEME_CASES) {
-    await page.evaluate(({ s, t }) => {
-      document.documentElement.dataset.style = s;
+  for (const theme of THEME_CASES) {
+    await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
-    }, { s: style, t: theme });
-    await assertUnitGridNoOverlap(detail, `legend-panel ${style}-${theme}`);
+    }, theme);
+    await assertUnitGridNoOverlap(detail, `legend-panel ${theme}`);
   }
   await page.keyboard.press("Escape");
   await expect(rightPanel).toHaveCount(0);
@@ -320,12 +312,11 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
 
   await totalsRow.locator("[data-indicator-edit]").click();
   await expect(rightPanel.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();
-  for (const { style, theme } of THEME_CASES) {
-    await page.evaluate(({ s, t }) => {
-      document.documentElement.dataset.style = s;
+  for (const theme of THEME_CASES) {
+    await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
-    }, { s: style, t: theme });
-    await assertUnitGridNoOverlap(rightPanel, `right-panel ${style}-${theme}`);
+    }, theme);
+    await assertUnitGridNoOverlap(rightPanel, `right-panel ${theme}`);
   }
 });
 

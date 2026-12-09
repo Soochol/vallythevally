@@ -71,7 +71,7 @@ test("새 창 크기와 비율을 쓰고 작은 작업 영역에서도 머리와
   const box = floatRects(floated, windows, small)[c]!;
   expect(box.w).toBeGreaterThanOrEqual(240);
   expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + 34).toBeLessThanOrEqual(small.h);
+  expect(box.y + 28).toBeLessThanOrEqual(small.h);
 });
 
 

@@ -9,6 +9,7 @@ use super::QuoteDayState;
 use crate::clock::Clock;
 use crate::collected_store::CollectedStore;
 use crate::hoga_archive::ArchiveDayLookup;
+use crate::hoga_archive::query::QuoteDayError;
 use crate::shared_data::{QuoteDay, quote_days, read_quote_day};
 
 pub const CLOSED_CAPACITY: usize = 64;
@@ -194,6 +195,7 @@ impl QuoteCache {
                         state.archive_closed.insert_with_capacity(date, code.to_owned(), day.clone(), ARCHIVE_CLOSED_CAPACITY);
                         results[index] = LoadedDay { date, state: QuoteDayState::Closed, day: Some(day) };
                     }
+                    ArchiveQuoteOutcome::Unreadable => results[index].state = QuoteDayState::NotCollected,
                     ArchiveQuoteOutcome::MissingStock => {
                         if results[index].state == QuoteDayState::None {
                             results[index].state = QuoteDayState::NotCollected;
@@ -285,6 +287,7 @@ impl QuoteCache {
 enum ArchiveQuoteOutcome {
     MissingDay,
     MissingStock,
+    Unreadable,
     Found(QuoteDay),
 }
 
@@ -292,9 +295,14 @@ fn load_archive_quote_day(store: &CollectedStore, root: &Path, date_str: &str, c
     match store.archive().lookup_day(root, date_str, code)? {
         ArchiveDayLookup::MissingDay => Ok(ArchiveQuoteOutcome::MissingDay),
         ArchiveDayLookup::MissingStock => Ok(ArchiveQuoteOutcome::MissingStock),
-        ArchiveDayLookup::Found { hogaplay_dir, .. } => match crate::hoga_archive::query::read_quote_day(store, &hogaplay_dir)? {
-            Some(day) => Ok(ArchiveQuoteOutcome::Found(day)),
-            None => Ok(ArchiveQuoteOutcome::MissingStock),
+        ArchiveDayLookup::Found { hogaplay_dir, .. } => match crate::hoga_archive::query::read_quote_day(store, &hogaplay_dir) {
+            Ok(Some(day)) => Ok(ArchiveQuoteOutcome::Found(day)),
+            Ok(None) => Ok(ArchiveQuoteOutcome::MissingStock),
+            Err(QuoteDayError::Corrupt(reason)) => {
+                tracing::warn!(%reason, date = date_str, code, "보관소의 분 호가 파일이 깨져 그날만 미수집으로 답합니다");
+                Ok(ArchiveQuoteOutcome::Unreadable)
+            }
+            Err(QuoteDayError::Unavailable(reason)) => Err(reason),
         },
     }
 }

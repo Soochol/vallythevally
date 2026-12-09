@@ -138,6 +138,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "tempfile",
+ "test-features",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -723,6 +724,7 @@ dependencies = [
  "shared-reads",
  "sqlx",
  "tempfile",
+ "test-features",
  "tokio",
  "tokio-tungstenite",
  "tower",
@@ -1183,6 +1185,7 @@ dependencies = [
  "serde_json",
  "server",
  "service-env",
+ "test-features",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -1200,6 +1203,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "test-features",
  "tokio",
  "tracing",
 ]
@@ -2738,6 +2742,7 @@ dependencies = [
  "serde_json",
  "server",
  "tempfile",
+ "test-features",
  "tokio",
  "tracing",
 ]
@@ -3104,6 +3109,7 @@ dependencies = [
  "sqlx",
  "syn 2.0.119",
  "tempfile",
+ "test-features",
  "tokio",
  "tokio-tungstenite",
  "tower",
@@ -3212,6 +3218,7 @@ dependencies = [
  "serde_json",
  "server",
  "tempfile",
+ "test-features",
  "tokio",
  "tower",
  "tracing",
@@ -3615,6 +3622,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "test-features"
+version = "0.1.0"
+dependencies = [
+ "account-server",
+ "futures-util",
+ "rustix",
+ "sqlx",
+ "subtle",
+ "syn 3.0.9",
+ "tokio",
+ "tracing-log",
 ]
 
 [[package]]

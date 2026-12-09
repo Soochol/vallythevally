@@ -4,6 +4,7 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
+import { ColHead } from "../ui/ColHead";
 import { isForeignBroker } from "./board";
 import { snapshotAtOrBefore } from "./model";
 
@@ -73,14 +74,14 @@ export function TableView({ snapshots, cursor, testIdPrefix = "broker" }: TableV
 
   return (
     <div className="br-tbl" data-testid={`${testIdPrefix}-table`}>
-      <div className="br-tbl-head" role="row">
+      <ColHead className="br-tbl-head" role="row">
         <span className="br-tbl-side-sell">매도 상위 5</span>
         <span className="br-tbl-num">증감</span>
         <span className="br-tbl-num br-tbl-split">매도량</span>
         <span className="br-tbl-side-buy">매수 상위 5</span>
         <span className="br-tbl-num">증감</span>
         <span className="br-tbl-num">매수량</span>
-      </div>
+      </ColHead>
 
       <div className="br-tbl-body">
         {TOP_SLOTS.map((slot) => {

@@ -28,7 +28,7 @@ test("첫 캔버스는 실제 도킹 픽셀을 보존하고 같은 묶음만 24p
 });
 
 test("최소 크기의 이웃 탭 묶음은 비켜 쌓기를 줄여 다른 묶음에 침범하지 않는다", () => {
-  const tiny = { dock: { area: { w: 566, h: 194 }, gap: 6 }, canvas: workArea(566, 146)! };
+  const tiny = { dock: { area: { w: 566, h: 188 }, gap: 6 }, canvas: workArea(566, 146)! };
   const allCharts: WindowList = [{ id: a, kind: "chart" }, { id: b, kind: "chart" }, { id: c, kind: "chart" }, { id: d, kind: "chart" }];
   const dock: DockPlacement = { root: { kind: "split", dir: "row", ratio: .5, first: { kind: "group", id: "l", tabs: [a, b], active: a }, second: { kind: "group", id: "r", tabs: [c, d], active: c } }, floats: [] };
   const result = canvasFromDock(dock, allCharts, tiny);

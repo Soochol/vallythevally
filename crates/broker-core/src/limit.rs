@@ -6,6 +6,7 @@ pub const REAL_SENDS_PER_WINDOW: u32 = 5;
 pub const KIS_SENDS_PER_WINDOW: u32 = 15;
 pub const KIS_WINDOW: &str = "kis";
 pub const SCREEN_RESERVED_SLOTS: u32 = 2;
+pub const HISTORY_SPARE_SLOTS: u32 = 2;
 pub const SCREEN_ACTIVITY_SPAN_MS: i64 = 10_000;
 pub const ORDER_WRITE_TRS: [&str; 4] = ["kt10000", "kt10001", "kt10002", "kt10003"];
 
@@ -124,6 +125,17 @@ impl RateWindows {
             return Err(at);
         }
         window.record(now, priority);
+        Ok(())
+    }
+
+    pub fn try_send_sparing(&mut self, tr: &str, spare: u32, now: i64) -> Result<(), i64> {
+        let limit = self.limit;
+        let window = self.windows.entry(WindowKey::of(tr)).or_insert_with(|| SendWindow::new(limit));
+        let spared = window.slot_free_at(now, window.limit.saturating_sub(spare));
+        if let Some(at) = window.ready_at(now, Priority::Background).into_iter().chain(spared).max() {
+            return Err(at);
+        }
+        window.record(now, Priority::Background);
         Ok(())
     }
 

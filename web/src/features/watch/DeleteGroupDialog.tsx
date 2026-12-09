@@ -58,7 +58,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
             ? `${group.symbols.length}종목 중 ${stayCount}종목은 다른 그룹에도 있습니다.`
             : "비어 있는 그룹입니다."}
         </p>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-m border p-2.5 ${mode === "move" ? "border-accent bg-accent-soft text-text" : "border-line hover:bg-[var(--hover)]"}`}>
+        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "move" ? "bg-accent-soft text-text shadow-[var(--sel-ring-start)]" : "hover:bg-[var(--hover)]"}`}>
           <input
             autoFocus
             type="radio"
@@ -69,7 +69,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
             className="mt-0.5 flex-none"
           />
           <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex flex-wrap items-center gap-1.5 font-[600] text-text">
+            <span className="flex flex-wrap items-center gap-2 font-[600] text-text">
               <span>다른 그룹으로 옮기고 지우기</span>
               <select
                 aria-label="옮길 그룹"
@@ -79,7 +79,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
                   setMode("move");
                   setTargetId(e.target.value);
                 }}
-                className="h-6 max-w-full rounded-s border border-[var(--line-strong)] bg-surface px-1.5 text-xs font-normal text-text outline-none focus:border-accent"
+                className="h-6 max-w-full rounded-s border border-[var(--line-strong)] bg-surface px-2 text-xs font-normal text-text outline-none focus:border-accent"
               >
                 {others.map((other) => (
                   <option key={other.id} value={other.id}>
@@ -88,10 +88,10 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
                 ))}
               </select>
             </span>
-            <span className="text-xs text-text-3">이미 그 그룹에 있는 종목은 합칩니다. 목록에서 빠지는 종목 0</span>
+            <span className="text-xs text-text-2">이미 그 그룹에 있는 종목은 합칩니다. 목록에서 빠지는 종목 0</span>
           </span>
         </label>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-m border p-2.5 ${mode === "drop" ? "border-accent bg-accent-soft text-text" : "border-line hover:bg-[var(--hover)]"}`}>
+        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "drop" ? "bg-accent-soft text-text shadow-[var(--sel-ring-start)]" : "hover:bg-[var(--hover)]"}`}>
           <input
             type="radio"
             name={radioName}
@@ -102,7 +102,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-[600] text-text">종목도 지우기</span>
-            <span className="text-xs text-text-3">{goneCount}종목이 목록에서 빠지고 {stayCount}종목은 다른 그룹에 남습니다</span>
+            <span className="text-xs text-text-2">{goneCount}종목이 목록에서 빠지고 {stayCount}종목은 다른 그룹에 남습니다</span>
           </span>
         </label>
       </div>

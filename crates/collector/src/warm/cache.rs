@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use server::collected_store::manifest::{DayManifest, MANIFEST_FILE_NAME};
 use server::collected_store::r2::{OBJECT_PREFIX, R2Bucket, sha256_hex};
-use server::collected_store::remote::{CACHE_FILE_NAME, CACHE_MARK_FILE_NAME, cache_file_bytes, is_cache_root};
+use server::collected_store::remote::{CACHE_FILE_NAME, CACHE_MARK_FILE_NAME, cache_file_bytes, is_cache_root, let_other_users_read};
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, pointer_bytes, pointer_path, warm_root};
 
 use crate::finalize::{COMPLETE_FILE_NAME, VERIFY_FILE_NAME, store_dir};
@@ -15,7 +15,6 @@ use crate::fs_util::{ArchiveLock, remove_path_if_exists, sync_dir, sync_tree, wr
 pub const DEFAULT_CAPACITY_GB: u64 = 50;
 const EVICTION_GRACE: Duration = Duration::from_secs(10 * 60);
 const TEMPORARY_SUFFIX: &str = ".tmp";
-
 #[derive(Debug, Default)]
 pub struct CacheReport {
     pub added: Vec<u32>,
@@ -163,10 +162,10 @@ fn evict(root: &CacheRoot, capacity_bytes: u64, report: &mut CacheReport) -> io:
 }
 
 fn write_if_changed(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if fs::read(path).ok().as_deref() == Some(bytes) {
-        return Ok(());
+    if fs::read(path).ok().as_deref() != Some(bytes) {
+        write_atomically(path, bytes)?;
     }
-    write_atomically(path, bytes)
+    let_other_users_read(path)
 }
 
 fn refused(message: String) -> io::Error {

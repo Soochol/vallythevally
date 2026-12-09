@@ -12,7 +12,7 @@ import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stor
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
-import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
+import { LIST_ROW_HEIGHT, LIST_SELECTED_EDGE, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
@@ -163,7 +163,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
       }}
       onContextMenu={(e) => { e.preventDefault(); context(e.clientX, e.clientY, button.current); }}
       className={`group relative ${listRowFill(active)} ${dragging ? "opacity-40" : ""} ${
-        dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : index > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : ""
+        dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : active ? LIST_SELECTED_EDGE : ""
       }`}
     >
       <ViOnsetMark code={code} />
@@ -195,7 +195,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
           }
         }}
         style={template}
-        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none`}
+        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-[calc(var(--s4)+var(--s1))]" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none`}
       >
         <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
           <SymbolName id={ids.name} name={name} code={code} />

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 import { isIndexCode } from "../lib/symbol";
 import type { PreMarketCompare } from "./generated/PreMarketCompare";
 import type { PreMarketDays } from "./generated/PreMarketDays";
@@ -53,9 +54,23 @@ export function usePreMarketDays(symbol: SymbolCode | null, enabled = true) {
 
 export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly string[], enabled = true) {
   const active = enabled && symbol !== null && !isIndexCode(symbol) && days.length > 0;
-  return useQuery({
-    queryKey: ["premarket", "compare", symbol, days.join(",")],
-    queryFn: ({ signal }) => fetchPreMarketCompare(symbol!, days, signal),
+  const pastDays = days.slice(0, -1);
+  const todayDays = days.slice(-1);
+  const pastActive = active && pastDays.length > 0;
+
+  const past = useQuery({
+    queryKey: ["premarket", "compare", symbol, "past", pastDays.join(",")],
+    queryFn: ({ signal }) => fetchPreMarketCompare(symbol!, pastDays, signal),
+    enabled: pastActive,
+    staleTime: Infinity,
+    gcTime: GC_TIME_MS,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === symbol ? previousData : undefined,
+    retry: false,
+  });
+  const today = useQuery({
+    queryKey: ["premarket", "compare", symbol, "today", todayDays.join(",")],
+    queryFn: ({ signal }) => fetchPreMarketCompare(symbol!, todayDays, signal),
     enabled: active,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
@@ -65,6 +80,29 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
       active && query.state.data?.series.some((s) => s.source === "flow") ? LIVE_FLOW_POLL_MS : false,
     retry: false,
   });
+
+  const pastData = past.data;
+  const todayData = today.data;
+  const data = useMemo<PreMarketCompare | undefined>(() => {
+    if (todayData === undefined || (pastActive && pastData === undefined)) return undefined;
+    return { symbol: todayData.symbol, series: [...(pastActive ? pastData!.series : []), ...todayData.series] };
+  }, [pastActive, pastData, todayData]);
+
+  const { refetch: refetchPast } = past;
+  const { refetch: refetchToday } = today;
+  const pastFailed = past.isError;
+  const refetch = useCallback(async () => {
+    await Promise.all([pastActive && pastFailed ? refetchPast() : null, refetchToday()]);
+  }, [pastActive, pastFailed, refetchPast, refetchToday]);
+
+  return {
+    data,
+    error: past.error ?? today.error,
+    isLoading: past.isLoading || today.isLoading,
+    isFetching: past.isFetching || today.isFetching,
+    isPlaceholderData: past.isPlaceholderData || today.isPlaceholderData,
+    refetch,
+  };
 }
 
 export function usePreMarketSnapshot(date: string | undefined, enabled = true) {

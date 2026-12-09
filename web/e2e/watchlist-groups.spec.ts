@@ -609,7 +609,7 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "새 그룹", exact: true })).toHaveText(/새 그룹/);
-  expect(await sheet.locator("div.border-b").first().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await sheet.locator(".phone-watch-head").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test("그룹이 가득 차면 새 그룹 칸 위에서 앞서 가리키던 놓을 곳의 강조가 사라진다", async ({ scenario, page }) => {
@@ -639,7 +639,7 @@ test("그룹이 가득 차면 새 그룹 칸 위에서 앞서 가리키던 놓�
   await expect(membership(page, "그룹 100", "000660")).toBeVisible();
 });
 
-test("그룹 머리 이름은 11px --text-2로 보이고 종목 이름(--text-name)과 현재가(--text-price)가 구분된다", async ({ scenario, page }) => {
+test("그룹 머리 이름은 11px --text-2로 보이고 종목 이름(--text-name)과 현재가(--text-price)는 본문색 하나다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "첫째", symbols: ["005935", "086520"] },
     { id: "B", name: "둘째", symbols: ["005930"] },
@@ -652,12 +652,13 @@ test("그룹 머리 이름은 11px --text-2로 보이고 종목 이름(--text-na
       text2: probe("--text-2"),
       name: probe("--text-name"),
       price: probe("--text-price"),
+      text: probe("--text"),
       rawName: root.getPropertyValue("--text-name").trim(),
       rawPrice: root.getPropertyValue("--text-price").trim(),
     };
   });
-  expect(colors.rawName.toLowerCase()).toBe("#dddad2");
-  expect(colors.rawPrice.toLowerCase()).toBe("#f5f3ee");
+  expect(colors.rawName.toLowerCase()).toBe("#eceef1");
+  expect(colors.rawPrice.toLowerCase()).toBe("#eceef1");
   const head = headBox(page, "첫째");
   const label = groupHead(page, "첫째").locator("span.truncate");
   await expect(label).toHaveCSS("color", colors.text2);
@@ -668,5 +669,5 @@ test("그룹 머리 이름은 11px --text-2로 보이고 종목 이름(--text-na
   const price = row(page, "086520").locator('[data-cell="price"] > span');
   await expect(price).toHaveCSS("color", colors.price);
   expect(colors.name).not.toBe(colors.text2);
-  expect(colors.name).not.toBe(colors.price);
+  expect([colors.name, colors.price]).toEqual([colors.text, colors.text]);
 });

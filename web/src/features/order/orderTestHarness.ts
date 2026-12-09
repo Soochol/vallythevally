@@ -15,7 +15,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
@@ -30,7 +30,7 @@ import { pendingWrites } from "./pendingWrites";
 export const ACCOUNT = "ref-k1";
 export const CODE = "005930";
 export const BASE = 70_000;
-export const SETTINGS_CHART = DEFAULT_CHART_SETTINGS;
+export const SETTINGS_CHART = SAVED_CHART_BASE_SETTINGS;
 
 export const ORDER_BOOK: OrderBook = {
   symbol: CODE,
@@ -114,6 +114,7 @@ export interface OrderTestEnv {
   customBalanceHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customOpenOrdersHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customPlaceHandler: ((req: Record<string, unknown>) => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
+  customModifyHandler: (() => Promise<{ status?: number; body?: unknown }>) | null;
   expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
   forensicsCalls: () => number;
@@ -197,6 +198,7 @@ export function setupOrderEnv(opts: {
     customBalanceHandler: null,
     customOpenOrdersHandler: null,
     customPlaceHandler: null,
+    customModifyHandler: null,
     expectedHistory: null,
   };
 
@@ -283,6 +285,7 @@ export function setupOrderEnv(opts: {
       };
       return { body: reply };
     }
+    if (pathname === "/api/trading/commands/modify" && method === "POST" && state.customModifyHandler) return state.customModifyHandler();
     if (pathname === "/api/trading/commands/cancel" && method === "POST") {
       const req = json() as { targetOrderNo: string };
       return {

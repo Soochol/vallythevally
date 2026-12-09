@@ -29,8 +29,8 @@ import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../st
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { ColHead } from "../ui/ColHead";
 import { Kbd } from "../ui/Kbd";
-import { LIST_HEAD, ListHead } from "../list/ListHead";
 import { LIST_COLUMN_GAP } from "../list/listRow";
 import { columnTemplate } from "./columns";
 import { GroupHead } from "./GroupHead";
@@ -75,12 +75,12 @@ const COLUMN_CHOICES: readonly { readonly value: WatchColumnCount; readonly labe
   { value: "auto", label: "자동" },
 ];
 
-const NEW_GROUP_SLOT = "flex h-[34px] w-full items-center gap-1.5 rounded-m px-2.5 text-s text-text-2 hover:bg-[var(--hover)] hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent disabled:hover:text-text-3 phone:h-11";
-const NEW_GROUP_SLOT_REST = "border border-dashed border-[var(--line-strong)]";
+const NEW_GROUP_SLOT = "flex h-[var(--ctl-m)] w-full items-center gap-2 rounded-m px-2 text-s text-text-2 hover:bg-[var(--hover)] hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent disabled:hover:text-text-3 phone:h-11";
+const NEW_GROUP_SLOT_REST = "border border-transparent";
 const NEW_GROUP_SLOT_OVER = "border border-[var(--accent)] bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent";
 const NEW_GROUP_SLOT_VERB: Record<NewGroupSlotOver, string> = { move: "옮김", copy: "복사", add: "추가" };
 
-const GROUP_SPACING = "[&:not(:first-child)]:mt-1.5";
+const GROUP_SPACING = "[&:not(:first-child)]:mt-[calc(var(--s1)+var(--s0))]";
 const GROUP_DROP_ACTIVE = "rounded-s bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]";
 const LIST_DROP_ACTIVE = "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] shadow-[inset_0_0_0_2px_var(--accent)]";
 
@@ -153,7 +153,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s3)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
+    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-[var(--line-subtle)] pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
@@ -161,12 +161,12 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
         <>
           <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
           <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
-          {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
+          {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="inline-flex h-[calc(var(--ctrl-xs)+var(--size-4))] flex-none items-center gap-1 rounded-m pl-[var(--ctrl-gap-s)] pr-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-s)] font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
+            className="btn btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -244,7 +244,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
       <button
         ref={button}
         type="button"
-        className="tb-btn h-[calc(var(--ctrl-xs)+var(--size-4))] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
+        className="tb-btn h-[var(--ctl-m)] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
         title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
@@ -300,7 +300,7 @@ function NameInput({ window, naming, onDone }: { window: WindowId | null; naming
           e.stopPropagation();
           onDone();
         }}
-        className="h-7 min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-m outline-none focus:border-accent aria-invalid:border-danger phone:h-11 phone:text-l"
+        className="h-[var(--ctl-m)] min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-m outline-none focus:border-accent aria-invalid:border-danger phone:h-11 phone:text-l"
       />
       <button type="submit" className="tb-btn h-7 text-s phone:h-11 phone:min-w-11" disabled={problem !== null}>
         {naming.kind === "create" ? "만들기" : "바꾸기"}
@@ -309,7 +309,7 @@ function NameInput({ window, naming, onDone }: { window: WindowId | null; naming
         <CloseIcon />
       </button>
       {problem && (
-        <p id={problemId} role="alert" className="absolute left-0 top-[calc(100%+6px)] z-40 rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog">
+        <p id={problemId} role="alert" className="absolute left-0 top-[calc(100%+6px)] z-[var(--z-pop)] rounded-m bg-overlay px-2 py-1 text-s text-danger shadow-[var(--shadow-s)]">
           {problem}
         </p>
       )}
@@ -610,8 +610,8 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
   return (
     <>
       {isFlow ? (
-        <div
-          className="flex h-[var(--win-colhead-h)] flex-none overflow-hidden border-b border-line bg-bg [scrollbar-gutter:stable]"
+        <ColHead
+          className="flex flex-none overflow-hidden px-0 [scrollbar-gutter:stable]"
           aria-hidden="true"
           title="끌거나 Alt+↑↓로 순서를 바꿉니다"
         >
@@ -619,27 +619,34 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
             <div
               key={colIndex}
               data-watch-column-head={colIndex}
-              className={`grid min-w-0 flex-1 items-center px-[var(--win-pad-x)] ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
+              data-group-edge={colIndex > 0 ? "" : undefined}
+              className="grid min-w-0 flex-1 items-center px-[var(--win-pad-x)]"
               style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
             >
               <span>종목</span>
               {columns.map((c) => (
-                <span key={c} className="text-right">
+                <span key={c} data-align="end">
                   {WATCH_COLUMN_LABEL[c]}
                 </span>
               ))}
             </div>
           ))}
-        </div>
+        </ColHead>
       ) : (
-        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable]" indent={grouped ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+        <ColHead
+          data-list-head=""
+          className="grid flex-none items-center overflow-hidden [scrollbar-gutter:stable]"
+          style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
+          aria-hidden="true"
+          title="끌거나 Alt+↑↓로 순서를 바꿉니다"
+        >
           <span>종목</span>
           {columns.map((c) => (
-            <span key={c} className="text-right">
+            <span key={c} data-align="end">
               {WATCH_COLUMN_LABEL[c]}
             </span>
           ))}
-        </ListHead>
+        </ColHead>
       )}
       <div
         data-watch-drop-area=""
@@ -651,16 +658,16 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         {symbols.length === 0 && (
           <EmptyState title={`${list.name}에 종목이 없습니다`}>
             <p>
-              <Kbd>/</Kbd> 키로 종목을 찾을 수 있습니다
+              <Kbd variant="box">/</Kbd> 키로 종목을 찾을 수 있습니다
             </p>
-            <button type="button" className="btn-primary mt-3" onClick={putSymbols}>종목 넣기</button>
-            <div className="mt-4 flex flex-wrap justify-center gap-1.5" role="group" aria-label="관심종목 묶음 넣기">
+            <button type="button" className="btn mt-3" onClick={putSymbols}>종목 넣기</button>
+            <div className="mt-4 flex flex-wrap justify-center gap-1" role="group" aria-label="관심종목 묶음 넣기">
               {WATCH_PACKS.map((pack) => (
                 <button
                   key={pack.id}
                   type="button"
                   data-watch-pack={pack.id}
-                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-text-2 transition-colors hover:border-[var(--line-strong)] hover:bg-[var(--hover)] hover:text-text"
+                  className="ui-chip phone:min-h-[var(--touch-min)]"
                   onClick={() => applyWatchPackToList(list.id, pack)}
                 >
                   + {pack.name} {pack.codes.length}
@@ -785,7 +792,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
 function NewGroupSlot({ full, desktop, over, create, dragOver, dragLeave, drop }: NewGroupSlotProps) {
   const limit = `그룹은 ${MAX_WATCH_GROUPS}개까지입니다`;
   return (
-    <div className="px-2.5 pb-3 pt-2.5" onDragOver={desktop ? dragOver : undefined} onDragLeave={desktop ? dragLeave : undefined} onDrop={desktop ? drop : undefined}>
+    <div className="px-2 pb-3 pt-2" onDragOver={desktop ? dragOver : undefined} onDragLeave={desktop ? dragLeave : undefined} onDrop={desktop ? drop : undefined}>
       <button
         type="button"
         className={`${NEW_GROUP_SLOT} ${over === null ? NEW_GROUP_SLOT_REST : NEW_GROUP_SLOT_OVER}`}

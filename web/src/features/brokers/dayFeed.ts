@@ -5,7 +5,7 @@ import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReas
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { FeedEvent } from "../../api/socket";
+import { recordFeedGap, type ScreenFeedEvent } from "../../feed/lossGate";
 import { appendSnapshots, type BrokerEvent, type BrokerState, compactBrokerState, EMPTY_BROKER_STATE, reduceBrokerEvents } from "./model";
 
 export const TODAY_POLL_MS = 2_000;
@@ -27,7 +27,7 @@ export interface BrokerDaySnapshot {
 
 export interface TodayBrokerFeedDeps {
   fetchDay(code: SymbolCode, date: string, after?: string, signal?: AbortSignal, fallback?: "latest"): Promise<BrokerDay>;
-  subscribeLive(code: SymbolCode, listener: (event: FeedEvent) => void): () => void;
+  subscribeLive(code: SymbolCode, listener: (event: ScreenFeedEvent) => void): () => void;
   setTimer(fn: () => void, ms: number): number;
   clearTimer(id: number): void;
   requestFrame(fn: () => void): number;
@@ -206,6 +206,7 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       if (hadLiveSubscription) enqueueLive({ type: "resync" });
       hadLiveSubscription = true;
     }
+    const gaps = { open: () => enqueueLive({ type: "link", live: false }) };
     unsubscribeLive = deps.subscribeLive(code, (event) => {
       if (disposed || sessionId !== expectedSession) return;
       if (event.type === "feed_brokers") {
@@ -222,15 +223,15 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       } else if (current.mode === "fallback") {
         return;
       } else if (event.type === "feed_link") {
-        const nextReason = event.live ? null : (event.reason ?? null);
+        const nextReason = event.link === "lost" ? (event.reason ?? null) : null;
         downReason = nextReason;
-        enqueueLive({ type: "link", live: event.live });
+        recordFeedGap(event, gaps);
         if (current.mode === "live" && (current.downReason ?? null) !== nextReason) {
           emit({ ...current, downReason: nextReason });
         }
       } else if (event.type === "resync") {
         downReason = null;
-        enqueueLive({ type: "resync" });
+        recordFeedGap(event, gaps);
       } else if (event.type === "feed_subscribed") {
         downReason = null;
         if (current.mode === "live" && (current.failed || current.downReason != null)) {

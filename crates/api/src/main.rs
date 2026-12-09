@@ -33,13 +33,7 @@ async fn run() -> Result<(), String> {
     match settings.scheduled_runs {
         ScheduledRuns::On => {
             if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {
-                let scheduler = api::accumulate::AccumulateScheduler {
-                    store: store.clone(),
-                    market: Arc::new(api::accumulate::ReadsMarket(reads)),
-                    gateway,
-                    clock: Arc::new(SystemClock),
-                    cells: settings.config.cells,
-                };
+                let scheduler = api::accumulate::AccumulateScheduler::new(store.clone(), Arc::new(api::accumulate::ReadsMarket(reads)), gateway, Arc::new(SystemClock), settings.config.cells);
                 api::accumulate::spawn(Arc::new(scheduler));
                 tracing::info!("모으기 예약 실행을 켰다");
             }

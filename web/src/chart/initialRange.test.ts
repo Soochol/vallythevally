@@ -1,7 +1,8 @@
 import type { IRange } from "lightweight-charts";
 import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
-import { InitialRange, initialRangeOf, RIGHT_OFFSET, type RangeScale } from "./initialRange";
+import type { Period } from "../api/generated/Period";
+import { InitialRange, initialRangeOf, MAX_FIRST_BARS, minuteBarsFitting, RIGHT_OFFSET, type RangeScale } from "./initialRange";
 import { toChartTime } from "./time";
 
 const bars = (n: number): Bar[] => Array.from({ length: n }, (_, i) => ({ t: 1_700_000_000 + i * 86_400, o: 1, h: 1, l: 1, c: 1, v: 1 }));
@@ -16,6 +17,7 @@ function setup(n = 300) {
     setVisibleLogicalRange: (r) => { range = r as IRange<number>; calls.push(`range ${r.from}..${r.to}`); onRange(range); },
     getVisibleLogicalRange: () => range,
     applyOptions: (o) => { calls.push(`lock ${String(o.lockVisibleTimeRangeOnResize)}`); },
+    width: () => host.width,
   };
   const initial = new InitialRange(() => scale, () => host);
   onRange = (r) => initial.rangeChanged(r);
@@ -34,6 +36,109 @@ describe("the first visible range", () => {
 
   test("a zero right offset puts the end bar on the right edge", () => {
     expect(initialRangeOf({ bars: bars(300), visibleBars: 50, narrow: false, period: "D", rightOffset: 0 }, 0, 299)).toEqual({ from: 250, to: 299 });
+  });
+});
+
+const KST_NINE = Date.UTC(2026, 10, 2, 0, 0) / 1000;
+
+const minuteDays = (days: number, perDay: number): Bar[] =>
+  Array.from({ length: days * perDay }, (_, i) => ({ t: KST_NINE + Math.floor(i / perDay) * 86_400 + (i % perDay) * 60, o: 1, h: 1, l: 1, c: 1, v: 1 }));
+
+const MINUTE_PERIODS: Period[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"];
+
+describe("the automatic minute range keeps bars readable and starts on a day boundary", () => {
+  test("the right offset is paid out of the width so bars keep three pixels", () => {
+    const input = { bars: minuteDays(3, 800), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 600 };
+    const { from, to } = initialRangeOf(input, 0, 2399);
+    expect(600 / (to - from)).toBeGreaterThanOrEqual(3 - 0.02);
+    const jump = initialRangeOf({ ...input, rightOffset: 0 }, 0, 2399);
+    expect(600 / (jump.to - jump.from)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a bar needs three pixels, capped at one first page", () => {
+    expect(minuteBarsFitting(300)).toBe(100);
+    expect(minuteBarsFitting(299)).toBe(99);
+    expect(minuteBarsFitting(2)).toBe(1);
+    expect(minuteBarsFitting(10_000)).toBe(MAX_FIRST_BARS);
+  });
+
+  test.each(MINUTE_PERIODS)("%s starts at the first bar of the earliest day inside the width", (period) => {
+    const input = { bars: minuteDays(5, 100), period, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 0, 499)).toEqual({ from: 300 - 0.5, to: 499 + RIGHT_OFFSET });
+  });
+
+  test("the width alone decides the count, phone or desktop", () => {
+    const input = { bars: minuteDays(3, 800), period: "1m" as const, visibleBars: null, plotWidth: 600 };
+    expect(initialRangeOf({ ...input, narrow: true }, 0, 2399)).toEqual(initialRangeOf({ ...input, narrow: false }, 0, 2399));
+  });
+
+  test("when no day starts inside the width the last bars are cut at the width", () => {
+    const input = { bars: minuteDays(3, 800), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 600 };
+    expect(initialRangeOf(input, 0, 2399).from).toBe(2400 - 194);
+  });
+
+  test("every whole day inside the width is shown from its first bar", () => {
+    const input = { bars: minuteDays(5, 100), period: "5m" as const, visibleBars: null, narrow: false, plotWidth: 1200 };
+    expect(initialRangeOf(input, 0, 499).from).toBe(200 - 0.5);
+  });
+
+  test("fewer bars than the width show everything with room on the left", () => {
+    const input = { bars: minuteDays(1, 100), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 600 };
+    expect(initialRangeOf(input, 0, 99).from).toBe(100 - 194);
+  });
+
+  test("a history that fits the width whole is shown whole even when it starts mid-day", () => {
+    const input = { bars: minuteDays(2, 100), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 660 };
+    expect(initialRangeOf(input, 0, 199).from).toBe(200 - 214);
+  });
+
+  test("the logical index of the first bar is added to the day start", () => {
+    const input = { bars: minuteDays(5, 100), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 7, 506).from).toBe(307 - 0.5);
+  });
+
+  test("a weekend gap is one day boundary like any other", () => {
+    const bars = minuteDays(4, 100).map((bar, i) => (i >= 200 ? { ...bar, t: bar.t + 2 * 86_400 } : bar));
+    expect(initialRangeOf({ bars, period: "1m", visibleBars: null, narrow: false, plotWidth: 750 }, 0, 399).from).toBe(200 - 0.5);
+  });
+
+  test.each(MINUTE_PERIODS)("%s: a day boundary leaving under half the bars keeps the full count from the day before", (period) => {
+    const input = { bars: minuteDays(3, 300).slice(0, 605), period, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 0, 604)).toEqual({ from: 605 - 244, to: 604 + RIGHT_OFFSET });
+  });
+
+  test("a day boundary leaving exactly half the bars still snaps", () => {
+    const input = { bars: minuteDays(3, 300).slice(0, 722), period: "1m" as const, visibleBars: null, narrow: false, plotWidth: 750 };
+    expect(initialRangeOf(input, 0, 721)).toEqual({ from: 600 - 0.5, to: 721 + RIGHT_OFFSET });
+  });
+
+  test("an unmeasured chart falls back to the bar count rules", () => {
+    const input = { bars: minuteDays(5, 100), period: "1m" as const, visibleBars: null, narrow: false };
+    expect(initialRangeOf(input, 0, 499).from).toBe(500 - 130);
+  });
+
+  test.each([
+    ["a chosen bar count", { period: "1m" as const, visibleBars: 50 }, 150],
+    ["tick replay", { period: "1m" as const, visibleBars: null, replaying: true }, 70],
+    ["daily bars", { period: "D" as const, visibleBars: null }, 70],
+  ])("%s keeps counting bars", (_, chosen, from) => {
+    const input = { bars: minuteDays(2, 100), narrow: false, plotWidth: 600, ...chosen };
+    expect(initialRangeOf(input, 0, 199).from).toBe(from);
+  });
+
+  test("fitting reads the plot width from the chart", () => {
+    const data = minuteDays(5, 100);
+    const index = new Map(data.map((bar, i) => [Number(toChartTime(bar.t)), i]));
+    const ranges: IRange<number>[] = [];
+    const scale: RangeScale = {
+      timeToIndex: (t) => (index.get(Number(t)) ?? null) as ReturnType<RangeScale["timeToIndex"]>,
+      setVisibleLogicalRange: (r) => { ranges.push(r as IRange<number>); },
+      getVisibleLogicalRange: () => null,
+      applyOptions: () => {},
+      width: () => 750,
+    };
+    new InitialRange(() => scale, () => ({ width: 900, height: 400 })).fit({ bars: data, period: "1m", visibleBars: null, narrow: false });
+    expect(ranges).toEqual([{ from: 300 - 0.5, to: 499 + RIGHT_OFFSET }]);
   });
 });
 
@@ -88,6 +193,7 @@ describe("holding the first range", () => {
       setVisibleLogicalRange: (r) => { calls.push(`range ${r.from}..${r.to}`); },
       getVisibleLogicalRange: () => current,
       applyOptions: (o) => { calls.push(`lock ${String(o.lockVisibleTimeRangeOnResize)}`); },
+      width: () => host.width,
     };
     const initial = new InitialRange(() => scale, () => host, (callback) => { paints.push(callback); });
     return { initial, calls, paints, setCurrent: (next: IRange<number> | null) => { current = next; } };

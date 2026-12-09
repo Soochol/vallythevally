@@ -1,15 +1,18 @@
 import type { GatewayErrorCode } from "../../api/generated/contract/GatewayErrorCode";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
+import type { OrderDiagnosticRequest } from "../../api/generated/contract/OrderDiagnosticRequest";
 import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
+import type { OrderIntentBatchItem } from "../../api/generated/contract/OrderIntentBatchItem";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
+import type { OrderResultBatchItem } from "../../api/generated/contract/OrderResultBatchItem";
 import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSendStartRequest";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { parseOrderCommand } from "../protocol";
-import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
+import { onThisClock } from "./orderLedger";
+import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS } from "./orderBudget";
 
 export const LEDGER_RESULT_KEYS_MAX = 32;
 
@@ -35,7 +38,12 @@ export interface OrderAudit {
   sendStarted(key: string): Promise<SendStartVerdict>;
   result(request: OrderAuditResultRequest): Promise<ResultVerdict>;
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null>;
-  switchChanged(signed: SignedOrderSwitch): Promise<boolean>;
+  diagnostic(request: OrderDiagnosticRequest): Promise<boolean>;
+}
+
+export interface BatchOrderAudit extends OrderAudit {
+  intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]>;
+  results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]>;
 }
 
 export interface HttpAuditDeps {
@@ -43,6 +51,7 @@ export interface HttpAuditDeps {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Pick<Response, "status" | "text">>;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
+  readonly now?: () => number;
 }
 
 interface Answer {
@@ -137,6 +146,54 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
   return "unreachable";
 }
 
+export class BatchAnswerMismatch extends Error {
+  constructor(
+    readonly asked: number,
+    readonly answered: number,
+  ) {
+    super(`묶음 답의 항목 수가 다릅니다: 보낸 ${asked}건, 받은 ${answered}건`);
+  }
+}
+
+function batchItemsOf({ status, body }: Answer, asked: number): readonly unknown[] | null {
+  if (status !== 200 || !isRecord(body) || !Array.isArray(body.items)) return null;
+  if (body.items.length !== asked) throw new BatchAnswerMismatch(asked, body.items.length);
+  return body.items;
+}
+
+function intentItemOf(raw: unknown, key: string): OrderIntentBatchItem | null {
+  if (!isRecord(raw) || raw.idempotencyKey !== key) return null;
+  if (typeof raw.code === "string") return { idempotencyKey: key, code: raw.code };
+  if (raw.state !== "recorded" && raw.state !== "duplicate") return null;
+  return isAuditResult(raw.result) ? { idempotencyKey: key, state: raw.state, result: raw.result } : { idempotencyKey: key, state: raw.state };
+}
+
+function resultItemOf(raw: unknown, key: string): OrderResultBatchItem | null {
+  if (!isRecord(raw) || raw.idempotencyKey !== key) return null;
+  const result = isAuditResult(raw.result) ? raw.result : undefined;
+  if (typeof raw.code === "string") return result === undefined ? { idempotencyKey: key, code: raw.code } : { idempotencyKey: key, code: raw.code, result };
+  return result === undefined ? null : { idempotencyKey: key, result };
+}
+
+function intentBatchVerdictOf(item: OrderIntentBatchItem | null, ledger: OrderLedgerSnapshot | null): IntentVerdict {
+  if (item === null) return { kind: "unreachable" };
+  if ("code" in item) {
+    const code = INTENT_REFUSALS[item.code];
+    return code === undefined ? { kind: "unreachable" } : { kind: "refused", code, ledger };
+  }
+  if (ledger === null) return { kind: "unreachable" };
+  return item.state === "recorded" ? { kind: "recorded", ledger } : { kind: "duplicate", ledger, result: item.result ?? null };
+}
+
+function resultBatchVerdictOf(item: OrderResultBatchItem | null, ledger: OrderLedgerSnapshot | null): ResultVerdict {
+  if (item === null) return { kind: "retry" };
+  if (!("code" in item)) return ledger === null ? { kind: "retry" } : { kind: "recorded", result: item.result, ledger };
+  if (item.code === "order_intent_not_found") return { kind: "gone" };
+  if (item.code === "result_conflict") return { kind: "conflict", result: item.result ?? null, ledger };
+  const resign = RESIGN_CODES.find((candidate) => candidate === item.code);
+  return resign === undefined ? { kind: "retry" } : { kind: "resign", code: resign };
+}
+
 export const LEDGER_PART_ATTEMPTS = 3;
 
 export const ledgerPath = (keys: readonly string[] = []): string => {
@@ -144,7 +201,7 @@ export const ledgerPath = (keys: readonly string[] = []): string => {
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
 };
 
-export class HttpOrderAudit implements OrderAudit {
+export class HttpOrderAudit implements BatchOrderAudit {
   private readonly base: string;
 
   constructor(private readonly deps: HttpAuditDeps) {
@@ -175,8 +232,31 @@ export class HttpOrderAudit implements OrderAudit {
     }
   }
 
+  private timed({ status, body }: Answer): Answer {
+    const receivedMs = (this.deps.now ?? Date.now)();
+    if (isLedgerSnapshot(body)) return { status, body: onThisClock(body, receivedMs) };
+    if (isRecord(body) && isLedgerSnapshot(body.ledger)) return { status, body: { ...body, ledger: onThisClock(body.ledger, receivedMs) } };
+    return { status, body };
+  }
+
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
-    return intentVerdictOf(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request));
+    return intentVerdictOf(this.timed(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request)));
+  }
+
+  async intents(requests: readonly OrderIntentRequest[]): Promise<readonly IntentVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/intents?ledger=1", INTENT_TIMEOUT_MS, requests));
+    const items = batchItemsOf(answer, requests.length);
+    if (items === null) return requests.map(() => intentVerdictOf(answer));
+    const ledger = ledgerOf(answer.body);
+    return requests.map((request, index) => intentBatchVerdictOf(intentItemOf(items[index], request.order.idempotencyKey), ledger));
+  }
+
+  async results(requests: readonly OrderAuditResultRequest[]): Promise<readonly ResultVerdict[]> {
+    const answer = this.timed(await this.call("POST", "/v1/orders/results?ledger=1", RESOLVE_TIMEOUT_MS, requests));
+    const items = batchItemsOf(answer, requests.length);
+    if (items === null) return requests.map(() => resultVerdictOf(answer));
+    const ledger = ledgerOf(answer.body);
+    return requests.map((request, index) => resultBatchVerdictOf(resultItemOf(items[index], request.idempotencyKey), ledger));
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {
@@ -185,7 +265,7 @@ export class HttpOrderAudit implements OrderAudit {
   }
 
   async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
-    return resultVerdictOf(await this.call("POST", "/v1/orders/result?ledger=1", RESOLVE_TIMEOUT_MS, request));
+    return resultVerdictOf(this.timed(await this.call("POST", "/v1/orders/result?ledger=1", RESOLVE_TIMEOUT_MS, request)));
   }
 
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
@@ -202,13 +282,13 @@ export class HttpOrderAudit implements OrderAudit {
   }
 
   private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {
-    const { status, body } = await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS);
+    const { status, body } = this.timed(await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS));
     return status === 200 && isLedgerView(body) ? body : null;
   }
 
-  async switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
-    const { status } = await this.call("POST", "/v1/orders/switch", SWITCH_TIMEOUT_MS, signed);
-    return status === 204 || status === 200;
+  async diagnostic(request: OrderDiagnosticRequest): Promise<boolean> {
+    const { status } = await this.call("POST", "/v1/orders/diagnostic", RESOLVE_TIMEOUT_MS, request);
+    return status > 0 && status < 500 && status !== 429;
   }
 }
 

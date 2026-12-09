@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isBrokerDirectHere } from "../shell";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
-import type { EngineState } from "../feed/enginePort";
+import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
@@ -24,6 +24,7 @@ interface OwnerRecord {
 }
 
 interface KeyPresenceState {
+  readonly vault: VaultReport;
   readonly engine: EngineState;
   readonly listings: readonly EngineKeyListing[];
   readonly keys: readonly PresenceKey[];
@@ -34,6 +35,7 @@ interface KeyPresenceState {
   readonly views: Readonly<Record<string, EngineKeyView>>;
   readonly accounts: Readonly<Record<string, string>>;
   readonly owners: Readonly<Record<string, OwnerRecord>>;
+  setVault(vault: VaultReport): void;
   setEngine(engine: EngineState): void;
   receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
@@ -83,8 +85,10 @@ function inferredOwner(view: EngineKeyView, current: OwnerRecord | undefined): K
 const only = <T,>(record: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id)));
 
 export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
+  vault: VAULT_UNKNOWN,
   engine: "off",
   ...EMPTY,
+  setVault: (vault) => set({ vault }),
   setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
   receiveKeys: (listings, appOnly = []) =>
     set((state) => {

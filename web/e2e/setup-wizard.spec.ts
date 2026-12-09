@@ -90,7 +90,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await expect(current(page)).toContainText("2. 키 입력");
       await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveCount(0);
-      await expect(wizard(page)).toContainText("저장하면 바로 키움에 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요");
+      await expect(wizard(page)).toContainText("저장하면 바로 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요");
       await shot(page, `setup-wizard-${viewport.tag}-2-paste.png`);
       await page.getByLabel("앱키", { exact: true }).fill(FAKE_KEY.appKey);
       await page.getByLabel("시크릿", { exact: true }).fill(FAKE_KEY.appSecret);
@@ -165,7 +165,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
       await expect(wizard(page)).toHaveCount(0);
-      await expect(cell(page).getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
+      await expect(cell(page).getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "시세 키를 넣으면 시세가 보입니다" })).toBeVisible();
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
 
       if (viewport.width < 768) {

@@ -240,7 +240,7 @@ function PhoneGroupNameInput({
         <p
           id={problemId}
           role="alert"
-          className="absolute left-0 top-[calc(100%+6px)] z-40 rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog"
+          className="absolute left-0 top-[calc(100%+6px)] z-[var(--z-pop)] rounded-s border border-line bg-surface px-2 py-1 text-s text-danger shadow-dialog"
         >
           {problem}
         </p>

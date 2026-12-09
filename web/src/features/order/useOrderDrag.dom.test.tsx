@@ -58,6 +58,36 @@ function startMovedDrag(drag: OrderDrag, pointerId = 1): void {
 }
 
 describe("useOrderDrag", () => {
+  test("놓을 곳이 같으면 포인터가 움직여도 상태를 새로 알리지 않고 배치를 다시 읽지 않는다", () => {
+    const { drag, ladder } = mountDrag(vi.fn());
+    const bounds = vi.fn(() => rect(100, 100, 300, 500));
+    ladder.getBoundingClientRect = bounds;
+    const changed = vi.fn();
+    drag.views.subscribe(changed);
+    startMovedDrag(drag, 2);
+
+    act(() => {
+      for (const x of [30, 40, 50]) window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 20, pointerId: 2 }));
+    });
+
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(bounds).toHaveBeenCalledTimes(1);
+  });
+
+  test("스크롤하면 다음 이동에서 배치를 다시 읽는다", () => {
+    const { drag, ladder } = mountDrag(vi.fn());
+    const bounds = vi.fn(() => rect(100, 100, 300, 500));
+    ladder.getBoundingClientRect = bounds;
+    startMovedDrag(drag, 4);
+
+    act(() => {
+      document.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 30, clientY: 20, pointerId: 4 }));
+    });
+
+    expect(bounds).toHaveBeenCalledTimes(2);
+  });
+
   test("pointercancel이 오면 onDrop을 부르지 않고 끌기를 중단한다", () => {
     const onDrop = vi.fn();
     const { drag } = mountDrag(onDrop);

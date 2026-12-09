@@ -23,6 +23,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ColHead } from "../ui/ColHead";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
@@ -163,7 +164,7 @@ function BookColumnHead({
   readonly onToggleEnded: () => void;
 }) {
   return (
-    <div className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
+    <ColHead className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
       <span role="columnheader">매도잔량</span>
       {endedChip !== null ? (
         <div className="mw-lhead-center" role="columnheader">
@@ -174,7 +175,7 @@ function BookColumnHead({
         <span role="columnheader">호가</span>
       )}
       <span role="columnheader">매수잔량</span>
-    </div>
+    </ColHead>
   );
 }
 

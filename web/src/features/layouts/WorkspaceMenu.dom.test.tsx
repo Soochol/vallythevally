@@ -39,96 +39,15 @@ afterEach(() => {
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
 });
 
-test("레이아웃 팝오버 배치 묶음은 도킹 전환과 도킹 전용 항목을 숨기고 정리·되돌리기·다시 하기만 보인다", async () => {
-  render(
-    <div>
-      <WorkspaceMenu />
-      <button type="button">바깥 버튼</button>
-    </div>,
-  );
+test("레이아웃 팝오버에는 창 배치 하단 줄이 없다", async () => {
+  render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
-  const arrangeGroup = within(menu).getByRole("group", { name: "배치" });
-  const items = within(arrangeGroup).getAllByRole("menuitem");
-  expect(items).toHaveLength(3);
-  expect(within(arrangeGroup).getByRole("menuitem", { name: /^가지런히/ })).toBe(items[0]);
-  expect(within(arrangeGroup).getByRole("menuitem", { name: "배치 되돌리기" })).toBe(items[1]);
-  expect(within(arrangeGroup).getByRole("menuitem", { name: "배치 다시 하기" })).toBe(items[2]);
-  expect(items[1]?.hasAttribute("disabled")).toBe(true);
-  expect(items[2]?.hasAttribute("disabled")).toBe(true);
+  expect(within(menu).queryByRole("group", { name: "배치" })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: /^가지런히|^배치/ })).toBeNull();
   expect(screen.queryByRole("group", { name: "창 배치 방식" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "도킹" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "캔버스" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "크기 모두 고르게" })).toBeNull();
   expect(screen.queryByRole("group", { name: "십자선 연동" })).toBeNull();
   expect(menu.contains(document.activeElement)).toBe(true);
-});
-
-test("겹친 창이 있으면 상단 바에는 겹침 칩이 없고 메뉴의 가지런히 옆에 겹침 수를 보인다", async () => {
-  useLayoutStore.getState().load({
-    ...DEFAULT_LAYOUT,
-    placement: {
-      v: 1,
-      dock: null,
-      canvas: {
-        rects: {
-          [windowId("cell-0")]: { x: 0.05, y: 0.05, w: 0.5, h: 0.6 },
-          [windowId("watchlist")]: { x: 0.2, y: 0.15, w: 0.4, h: 0.6 },
-          [windowId("screener")]: { x: 0.72, y: 0.05, w: 0.25, h: 0.6 },
-        },
-        order: [windowId("cell-0"), windowId("watchlist"), windowId("screener")],
-      },
-    },
-  });
-
-  render(<WorkspaceMenu />);
-  expect(screen.queryByRole("button", { name: /^겹침 \d+, 가지런히$/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
-  const menu = await screen.findByRole("menu", { name: "레이아웃" });
-  const tidy = within(menu).getByRole("menuitem", { name: /^가지런히/ });
-  expect(tidy.textContent).toContain("겹침 1");
-  fireEvent.click(tidy);
-  expect(useLayoutStore.getState().layout.placement.canvas).not.toBeNull();
-});
-
-test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지런히는 닫는다", async () => {
-  useLayoutStore.getState().arrange({
-    windows: DEFAULT_LAYOUT.windows,
-    placement: {
-      v: 1,
-      dock: null,
-      canvas: {
-        rects: {
-          [windowId("cell-0")]: { x: 0.1, y: 0.1, w: 0.45, h: 0.55 },
-          [windowId("watchlist")]: { x: 0.2, y: 0.15, w: 0.35, h: 0.55 },
-          [windowId("screener")]: { x: 0.6, y: 0.1, w: 0.3, h: 0.55 },
-        },
-        order: [windowId("cell-0"), windowId("watchlist"), windowId("screener")],
-      },
-    },
-  });
-
-  render(<WorkspaceMenu />);
-  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
-  const menu = await screen.findByRole("menu", { name: "레이아웃" });
-  const arrangeGroup = within(menu).getByRole("group", { name: "배치" });
-  const undo = within(arrangeGroup).getByRole("menuitem", { name: "배치 되돌리기" });
-  const redo = within(arrangeGroup).getByRole("menuitem", { name: "배치 다시 하기" });
-
-  expect(undo.hasAttribute("disabled")).toBe(false);
-  expect(redo.hasAttribute("disabled")).toBe(true);
-  fireEvent.click(undo);
-  expect(screen.getByRole("menu", { name: "레이아웃" }).isConnected).toBe(true);
-  expect(undo.hasAttribute("disabled")).toBe(true);
-  expect(redo.hasAttribute("disabled")).toBe(false);
-
-  fireEvent.click(redo);
-  expect(screen.getByRole("menu", { name: "레이아웃" }).isConnected).toBe(true);
-  expect(undo.hasAttribute("disabled")).toBe(false);
-  expect(redo.hasAttribute("disabled")).toBe(true);
-
-  fireEvent.click(within(arrangeGroup).getByRole("menuitem", { name: /^가지런히/ }));
-  expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
 
 test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
@@ -157,7 +76,7 @@ test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 �
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
 
-test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이아웃 줄, 꼬리 문구를 규격대로 그린다", async () => {
+test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이아웃 줄을 규격대로 그린다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
@@ -187,10 +106,6 @@ test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이�
   expect(listGroup.contains(presetGroup)).toBe(false);
   expect(presetGroup?.textContent).toContain("새 레이아웃");
   expect(presetGroup?.textContent).toContain("기본 틀 · 창 3");
-
-  const arrangeGroup = within(menu).getByRole("group", { name: "배치" });
-  expect(arrangeGroup.textContent).toContain("창 배치");
-  expect(within(arrangeGroup).getByRole("menuitem", { name: /^가지런히/ }).textContent).toContain("가지런히 놓기");
 
   fireEvent.click(saveAsBtn);
   expect(menu.querySelector(".ws-namer-label")?.textContent).toBe("복제 — 새 이름으로 저장");
@@ -259,13 +174,7 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   expect(labels).toEqual(["차트", "관심종목", "스크리너"]);
 });
 
-test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 두며 2개 이상일 때만 숫자 키 안내를 보인다", async () => {
-  const { unmount } = render(<WorkspaceMenu />);
-  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
-  const singleMenu = await screen.findByRole("menu", { name: "레이아웃" });
-  expect(singleMenu.textContent).not.toContain("숫자 키로 바로 열기");
-  unmount();
-
+test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 둔다", async () => {
   const manyLayouts = Array.from({ length: 11 }, (_, idx) => ({
     id: idx === 0 ? DEFAULT_LAYOUT_ID : `01900000-0000-7000-8000-0000000002${String(idx).padStart(2, "0")}`,
     name: idx === 0 ? "기본" : `레이아웃 ${idx + 1}`,
@@ -278,7 +187,6 @@ test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 �
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const multiMenu = await screen.findByRole("menu", { name: "레이아웃" });
-  expect(multiMenu.textContent).toContain("숫자 키로 바로 열기");
 
   const listGroup = within(multiMenu).getByRole("group", { name: "레이아웃 목록" });
   const rows = within(listGroup).getAllByRole("menuitemradio");

@@ -35,7 +35,7 @@ export function WatchViBadge({ id, code, market }: WatchViBadgeProps) {
       id={id}
       data-testid="watch-vi"
       data-market={market}
-      className={`inline-flex h-[var(--win-chip-h)] shrink-0 items-center justify-center whitespace-nowrap rounded-s border border-current px-[3px] text-row-sub font-[600] leading-none ${tone}`}
+      className={`inline-flex h-[var(--win-chip-h)] shrink-0 items-center justify-center whitespace-nowrap rounded-s bg-[color-mix(in_srgb,currentColor_14%,transparent)] px-0.5 text-row-sub font-[600] leading-none ${tone}`}
     >
       <span aria-hidden="true">{label}</span>
       <span className="sr-only">{accessibleText}</span>

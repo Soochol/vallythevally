@@ -36,8 +36,6 @@ export function makeConnectedRig(options: {
   place?: EnginePlace;
   owned?: boolean;
   ownershipPending?: boolean;
-  orderSwitchReady?: boolean;
-  switchOn?: boolean;
   broker?: "kiwoom" | "kis";
   keyAccountNo?: string;
   accountOfBox?: { value: string | null };
@@ -65,8 +63,6 @@ export function makeConnectedRig(options: {
   let place: EnginePlace = options.place ?? "app";
   let owned = options.owned ?? true;
   let ownershipPending = options.ownershipPending ?? false;
-  let orderSwitchReady = options.orderSwitchReady ?? true;
-  let switchOn = options.switchOn ?? true;
   const broker = options.broker ?? "kiwoom";
   const keyAccountNo = options.keyAccountNo ?? "1234567890";
   const buyingPowerWon = options.buyingPowerWon ?? 500_000;
@@ -117,8 +113,6 @@ export function makeConnectedRig(options: {
     isKeyOwned: (id) => id === KEY_ID && owned,
     isKeyOwnershipPending: (id) => id === KEY_ID && ownershipPending,
     isKeyAccountPending: (id) => (options.accountPendingBox ? options.accountPendingBox.value : broker === "kiwoom" && (id !== KEY_ID || owned)),
-    isOrderSwitchReady: () => orderSwitchReady,
-    orderSwitchOn: () => switchOn,
     query: async (_target, query) => {
       if (query.type === "buying_power") {
         if (options.buyingPowerOutcome) return options.buyingPowerOutcome();
@@ -250,10 +244,6 @@ export function makeConnectedRig(options: {
       owned = next;
       ownershipPending = false;
       scheduler.onKeyOwnerChanged();
-    },
-    setSwitch: (next: boolean) => {
-      switchOn = next;
-      orderSwitchReady = true;
     },
   };
 }

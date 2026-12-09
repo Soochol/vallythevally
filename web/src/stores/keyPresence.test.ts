@@ -180,7 +180,7 @@ describe("키 보유 스토어", () => {
 
   test("계좌번호를 모르는 앱 전용 키는 키 현황에는 들지만 계좌 서명에는 들지 않는다", () => {
     state().setEngine("ready");
-    state().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "한투" }, { broker: "kis", brokerAccount: "12345678-01", alias: "한투 2" }]);
+    state().receiveKeys([], [{ id: "K".repeat(43), broker: "kis", brokerAccount: null, alias: "한투" }, { id: "L".repeat(43), broker: "kis", brokerAccount: "12345678-01", alias: "한투 2" }]);
     expect(state().appOnlyAccounts).toHaveLength(2);
     expect(accountSignatureOf(state())).toBe("kis:12345678-01");
   });

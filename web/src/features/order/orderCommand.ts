@@ -5,13 +5,15 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
 import { formatPrice } from "../../lib/format";
-import { formatQuantity } from "../market-window/format";
-import type { HighValueRequest } from "./HighValueConfirm";
+import { formatQuantity, formatShares } from "../market-window/format";
+import type { AmendBatch } from "./amendBatch";
+import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend } from "./orderCapabilities";
 import {
+  amendAllBuyProblem,
   buyBlock,
   buyRatioLabel,
   type BuyRatioPercent,
@@ -24,6 +26,7 @@ import {
   needsHighValueConfirm,
   orderAmount,
   orderQuantityForPrice,
+  planAmendAll,
   planCancel,
   type PriceGroup,
   type PriceKey,
@@ -48,15 +51,18 @@ export interface OrderCommandContext {
   readonly capacity: Capacity;
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly openOrdersListedAt: number;
+  readonly openOrders?: readonly TradingOpenOrder[];
+  readonly confirmOrders?: boolean;
 }
 
 export interface OrderCommandSink {
   readonly place: (request: PlaceRequest) => void;
   readonly modifyAll: (orders: readonly TradingOpenOrder[], price: number) => void;
+  readonly amendAll: (batch: AmendBatch) => void;
   readonly cancelOne: (orderNo: string) => void;
-  readonly cancelAtPrice: (side: OrderSide, price: number) => void;
+  readonly cancelPrices: (targets: readonly PriceGroup[]) => void;
   readonly say: (status: OrderStatus) => void;
-  readonly setConfirm: (request: HighValueRequest) => void;
+  readonly setConfirm: (request: OrderConfirmRequest) => void;
   readonly rememberEntry: (quantity: number, usedAt: number) => void;
   readonly clearBuyRatio: () => void;
   readonly disableBookReplay: () => void;
@@ -67,11 +73,18 @@ export interface OrderCommandSink {
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
   readonly modifyOrders: (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => void;
+  readonly amendSide: (side: OrderSide, to: number, only?: ReadonlySet<string>) => void;
   readonly cancelOne: (orderNo: string) => void;
   readonly cancelGroups: (keys: readonly PriceKey[]) => void;
   readonly drop: (source: DragSource, outcome: DragOutcome) => void;
   readonly notifyReplayLocked: () => void;
 }
+
+export const SCOPE_CHANGED_TEXT = "계좌나 종목이 바뀌어 보내지 않았습니다";
+export const NOTHING_TO_AMEND: OrderStatus = { tone: "info", text: "정정할 주문이 없습니다", fades: true };
+
+const routesOf = (orders: readonly TradingOpenOrder[]): string => [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·");
+const quantityOf = (orders: readonly TradingOpenOrder[]): number => orders.reduce((sum, order) => sum + order.openQuantity, 0);
 
 export function createOrderCommands(readContext: () => OrderCommandContext, sink: OrderCommandSink): OrderCommands {
   const notifyReplayLocked = (): void => {
@@ -86,13 +99,29 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     action();
   };
 
-  const confirmContext = (ctx: OrderCommandContext, route: string) => ({
+  const confirmContext = (ctx: OrderCommandContext, route: string | null) => ({
     name: ctx.symbolInfo?.name ?? ctx.code,
     code: ctx.code,
-    account: accountNumberText(ctx.currentAccount?.broker ?? "kiwoom", ctx.currentAccount?.tail ?? null),
+    account: accountNumberText(ctx.currentAccount?.brokerTag ?? null, ctx.currentAccount?.tail ?? null),
     route,
     mock: ctx.mock,
   });
+
+  const ask = (ctx: OrderCommandContext, request: Omit<OrderConfirmRequest, "name" | "code" | "account" | "mock" | "route"> & { readonly route: string | null; readonly name?: string; readonly code?: string }) => {
+    const { route, run, ...shown } = request;
+    sink.setConfirm({
+      ...confirmContext(ctx, route),
+      ...shown,
+      run: () => {
+        const latest = readContext();
+        if (latest.currentAccount?.ref !== ctx.currentAccount?.ref || latest.code !== ctx.code) {
+          sink.say({ tone: "error", text: SCOPE_CHANGED_TEXT });
+          return;
+        }
+        run();
+      },
+    });
+  };
 
   const submit = (ctx: OrderCommandContext, side: OrderSide, price: number, quantity: number, usedBuyRatio: boolean) => {
     const margin = side === "buy" ? marginOf(orderAmount(price, quantity), ctx.capacity.buying) : 0;
@@ -106,14 +135,17 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         else if (latest.keepLastEntry) sink.rememberEntry(quantity, sink.nowMs());
       });
     };
-    if (needsHighValueConfirm(price, quantity)) {
-      sink.setConfirm({
-        ...confirmContext(ctx, routeLabel(ctx.orderVenue)),
+    const highValue = needsHighValueConfirm(price, quantity);
+    if (highValue || ctx.confirmOrders) {
+      ask(ctx, {
+        route: routeLabel(ctx.orderVenue),
         side,
         verb: "주문",
         detail: `${formatQuantity(quantity)} · ${formatPrice(price, false)}원`,
         amount: price * quantity,
-        run: () => send(true),
+        count: 1,
+        highValue,
+        run: () => send(highValue),
       });
     } else {
       send(false);
@@ -179,13 +211,16 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
           sink.modifyAll(orders, to);
         });
       };
-      if (orders.some((order) => needsHighValueConfirm(to, order.openQuantity))) {
-        sink.setConfirm({
-          ...confirmContext(ctx, [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·")),
+      const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
+      if (highValue || ctx.confirmOrders) {
+        ask(ctx, {
+          route: routesOf(orders),
           side,
           verb: "정정",
           detail: `${formatPrice(price, false)}원 → ${formatPrice(to, false)}원`,
           amount: to * totalOpen,
+          count: orders.length,
+          highValue,
           run,
         });
       } else {
@@ -194,17 +229,103 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const cancelGroups = (keys: readonly PriceKey[]) => {
+  const amendSide = (side: OrderSide, to: number, only?: ReadonlySet<string>) => {
+    guardReplayLock(() => {
+      const ctx = readContext();
+      if (!canAmend(ctx.capabilities)) {
+        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
+        return;
+      }
+      const plan = planAmendAll(ctx.groups, sink.readPending(), ctx.code, side, to, only);
+      if (plan.kind === "empty") {
+        sink.say(NOTHING_TO_AMEND);
+        return;
+      }
+      const { orders } = plan;
+      const problem = side === "buy" ? amendAllBuyProblem(orders, to, ctx.capacity.buying) : null;
+      if (problem) {
+        sink.say({ tone: "error", text: problem });
+        return;
+      }
+      const run = () => {
+        guardReplayLock(() => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }));
+      };
+      const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
+      if (highValue || ctx.confirmOrders) {
+        const quantity = quantityOf(orders);
+        ask(ctx, {
+          route: routesOf(orders),
+          side,
+          verb: "정정",
+          detail: `${orders.length}건 · ${formatShares(quantity)} → ${formatPrice(to, false)}원`,
+          amount: to * quantity,
+          count: orders.length,
+          highValue,
+          run,
+        });
+      } else {
+        run();
+      }
+    });
+  };
+
+  const sendCancelGroups = (keys: readonly PriceKey[]) => {
     guardReplayLock(() => {
       const ctx = readContext();
       const plan = planCancel(ctx.groups, sink.readPending(), ctx.code, keys);
-      if (plan.kind === "ready") plan.targets.forEach((group) => sink.cancelAtPrice(group.side, group.price));
+      if (plan.kind === "ready") sink.cancelPrices(plan.targets);
       else sink.say(CANCEL_REFUSAL[plan.kind]);
     });
   };
 
+  const cancelGroups = (keys: readonly PriceKey[]) => {
+    guardReplayLock(() => {
+      const ctx = readContext();
+      const plan = planCancel(ctx.groups, sink.readPending(), ctx.code, keys);
+      if (!ctx.confirmOrders || plan.kind !== "ready") {
+        sendCancelGroups(keys);
+        return;
+      }
+      const sides = [...new Set(plan.targets.map((group) => group.side))];
+      const orders = plan.targets.flatMap((group) => group.orders);
+      const prices = [...new Set(plan.targets.map((group) => group.price))];
+      ask(ctx, {
+        route: null,
+        side: sides.length === 1 ? sides[0]! : null,
+        verb: "취소",
+        detail: [`${plan.orderCount}건`, formatShares(quantityOf(orders) + plan.sendingQuantity), ...(prices.length === 1 ? [`${formatPrice(prices[0]!, false)}원`] : [])].join(" · "),
+        amount: null,
+        count: plan.orderCount,
+        highValue: false,
+        run: () => sendCancelGroups(keys),
+      });
+    });
+  };
+
+  const knownOrder = (ctx: OrderCommandContext, orderNo: string): TradingOpenOrder | undefined =>
+    ctx.openOrders?.find((order) => order.orderNo === orderNo) ?? [...ctx.groups.values()].flatMap((group) => group.orders).find((order) => order.orderNo === orderNo);
+
   const cancelOne = (orderNo: string) => {
-    guardReplayLock(() => sink.cancelOne(orderNo));
+    guardReplayLock(() => {
+      const ctx = readContext();
+      const run = () => guardReplayLock(() => sink.cancelOne(orderNo));
+      if (!ctx.confirmOrders) {
+        run();
+        return;
+      }
+      const order = knownOrder(ctx, orderNo);
+      ask(ctx, {
+        ...(order && order.code !== ctx.code ? { name: order.name || order.code, code: order.code } : {}),
+        route: null,
+        side: order?.side ?? null,
+        verb: "취소",
+        detail: order ? `${formatShares(order.openQuantity)} · ${formatPrice(order.price, false)}원` : `주문번호 ${orderNo}`,
+        amount: null,
+        count: 1,
+        highValue: false,
+        run,
+      });
+    });
   };
 
   const drop = (source: DragSource, outcome: DragOutcome) => {
@@ -214,13 +335,15 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         if (outcome.kind === "cancel") cancelGroups([source.group]);
         else modifyOrders(source.group.side, source.group.price, source.group.orders, outcome.price);
       } else if (source.kind === "order") {
-        if (outcome.kind === "cancel") sink.cancelOne(source.order.orderNo);
+        if (outcome.kind === "cancel") cancelOne(source.order.orderNo);
         else modifyOrders(source.order.side, source.order.price, [source.order], outcome.price);
-      } else {
+      } else if (outcome.kind === "cancel") {
         cancelGroups(source.groups);
+      } else {
+        amendSide(source.side, outcome.price);
       }
     });
   };
 
-  return { place, modifyOrders, cancelOne, cancelGroups, drop, notifyReplayLocked };
+  return { place, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
 }
