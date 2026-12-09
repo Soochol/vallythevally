@@ -476,7 +476,7 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
     vault.deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
     act(() => {
       useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "한투" }]);
+      useKeyPresenceStore.getState().receiveKeys([], [{ id: "K".repeat(43), broker: "kis", brokerAccount: null, alias: "한투" }]);
     });
     if (screen.queryByRole("button", { name: "완료" }) === null) fireEvent.click(await screen.findByRole("button", { name: "다음" }));
     expect(await screen.findByRole("button", { name: "완료" })).toBeTruthy();
@@ -526,7 +526,7 @@ async function connectToGateway(vault: ReturnType<typeof attachFakeVault>) {
 function receiveKisAppOnlyKey() {
   act(() => {
     useKeyPresenceStore.getState().setEngine("ready");
-    useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "한투" }]);
+    useKeyPresenceStore.getState().receiveKeys([], [{ id: "K".repeat(43), broker: "kis", brokerAccount: null, alias: "한투" }]);
   });
 }
 

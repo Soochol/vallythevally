@@ -6,7 +6,8 @@ import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
-import { KeyConnectPanel, VAULT_READY_TIMEOUT_MS } from "./KeyConnectPanel";
+import { KeyConnectPanel } from "./KeyConnectPanel";
+import { VAULT_READY_TIMEOUT_MS } from "./vaultFrame";
 
 resetDomAfterEach();
 

@@ -26,7 +26,6 @@ import {
   ROW_OK_TEXT,
   rowMenuLabel,
 } from "./copy";
-import { IpDialog } from "./IpDialog";
 import { useIpDialog } from "./ipDialog";
 import { MoreMenu } from "./MoreMenu";
 import { VaultDialog, type VaultDialogRequest } from "./VaultDialog";
@@ -104,7 +103,7 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
         <>
           <ul className="flex flex-col">
             {rows.map((row) => (
-              <AccountRow key={row.keyId ?? row.rowId} row={row} open={setRequest} />
+              <AccountRow key={row.rowId} row={row} open={setRequest} />
             ))}
           </ul>
           <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" onClick={() => setRequest({ kind: "add" })}>
@@ -118,7 +117,6 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
         <EmptyState title={NO_ACCOUNT_TITLE} action={CONNECT_ACCOUNT_ACTION} onAction={launchWizard} />
       )}
       {request !== null && <VaultDialog vault={vault} request={request} onClose={() => setRequest(null)} />}
-      <IpDialog />
     </section>
   );
 }

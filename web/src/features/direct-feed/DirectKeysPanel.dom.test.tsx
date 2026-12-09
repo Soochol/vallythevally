@@ -6,12 +6,13 @@ import { lightMode } from "../../feed/direct/lightMode";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { VAULT_READY_TIMEOUT_MS } from "../../vault-client/KeyConnectPanel";
+import { VAULT_READY_TIMEOUT_MS } from "../../vault-client/vaultFrame";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
-import { ACCOUNT_REVEAL_KEY, useAccountReveal } from "./accountReveal";
+import { ACCOUNT_REVEAL_KEY, readReveal, useAccountReveal } from "./accountReveal";
 import { BrokerHeadMenu } from "./BrokerHeadMenu";
 import { FORBIDDEN_WORDS } from "./copy";
 import { DirectKeysPanel } from "./DirectKeysPanel";
+import { IpDialog } from "./IpDialog";
 import { useIpDialog } from "./ipDialog";
 
 const enabled = vi.hoisted(() => ({ value: true }));
@@ -76,6 +77,7 @@ const renderTab = () =>
     <>
       <BrokerHeadMenu vault={VAULT} />
       <DirectKeysPanel vault={VAULT} />
+      <IpDialog />
     </>,
   );
 
@@ -168,8 +170,41 @@ test("계좌번호는 처음에 가려지고, 줄 메뉴는 그 줄만 탭 머�
   expect(api.calls).toEqual([]);
 });
 
+test("이름이 같은 키 두 개는 따로 보이고, 이름을 바꿔도 보이기 설정이 남는다", () => {
+  act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "주계좌" }, { id: B, broker: "kiwoom", alias: "주계좌" }]));
+  renderTab();
+  const accounts = () => screen.getAllByTestId("direct-key-account").map((node) => node.textContent);
+  fireEvent.click(screen.getAllByRole("button", { name: "주계좌 더 보기" })[0]!);
+  choose("계좌번호 보이기");
+  expect(accounts()).toEqual(["5012-3456", "****-**54"]);
+  act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "새 이름" }, { id: B, broker: "kiwoom", alias: "주계좌" }]));
+  expect(accounts()).toEqual(["5012-3456", "****-**54"]);
+});
+
+test("이름이 같은 앱 전용 줄 두 개도 따로 보이고 계좌번호는 저장하지 않는다", () => {
+  const spy = vi.spyOn(console, "error");
+  act(() => state().receiveKeys([], [
+    { id: A, broker: "kis", brokerAccount: "12345678-01", alias: "보조" },
+    { id: B, broker: "kis", brokerAccount: "87654321-01", alias: "보조" },
+  ]));
+  renderTab();
+  fireEvent.click(screen.getAllByRole("button", { name: "보조 더 보기" })[0]!);
+  choose("계좌번호 보이기");
+  expect(screen.getAllByTestId("direct-key-account").map((node) => node.textContent)).toEqual(["12345678-01", "****-**21"]);
+  expect(localStorage.getItem(ACCOUNT_REVEAL_KEY)).not.toContain("12345678");
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+});
+
+test("이름 기준으로 남은 옛 보이기 설정은 가린 상태로 읽는다", () => {
+  localStorage.setItem(ACCOUNT_REVEAL_KEY, JSON.stringify({ all: true, except: ["kiwoom:주계좌"] }));
+  expect(readReveal()).toEqual({ all: false, except: [] });
+  localStorage.setItem(ACCOUNT_REVEAL_KEY, JSON.stringify({ all: true, except: [A] }));
+  expect(readReveal()).toEqual({ all: true, except: [A] });
+});
+
 test("웹에서 주문할 수 없는 증권사 줄은 주문은 앱에서만 말하고 쓰지 않기 스위치가 없다", () => {
-  act(() => state().receiveKeys([], [{ broker: "kis", brokerAccount: "12345678-01", alias: "보조" }]));
+  act(() => state().receiveKeys([], [{ id: A, broker: "kis", brokerAccount: "12345678-01", alias: "보조" }]));
   renderTab();
   expect(rowOf("보조").textContent).toContain("주문은 앱에서");
   expect(accountOf("보조")).toBe("****-**78");

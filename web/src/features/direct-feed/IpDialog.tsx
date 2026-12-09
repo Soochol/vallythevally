@@ -30,7 +30,7 @@ function OpenIpDialog({ onClose }: { onClose(): void }) {
 export function IpDialog() {
   const open = useIpDialog((state) => state.open);
   const hide = useIpDialog((state) => state.hide);
-  const [hostShown, setHostShown] = useState(false);
-  useEffect(() => setHostShown(true), []);
-  return open && hostShown ? <OpenIpDialog onClose={hide} /> : null;
+  const [belowSettled, setBelowSettled] = useState(false);
+  useEffect(() => setBelowSettled(open), [open]);
+  return open && belowSettled ? <OpenIpDialog onClose={hide} /> : null;
 }

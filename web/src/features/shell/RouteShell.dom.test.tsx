@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -13,6 +13,7 @@ import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { useIpDialog } from "../direct-feed/ipDialog";
 import { LandingBar } from "../landing/LandingBar";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { RouteShell } from "./RouteShell";
@@ -70,6 +71,7 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
   useSelectionStore.setState({ dialog: null, toast: null });
   useWizardStore.setState({ open: false });
+  useIpDialog.getState().hide();
 });
 
 resetDomAfterEach();
@@ -190,5 +192,41 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
 
   direct.enabled = false;
   useKeyPresenceStore.getState().setEngine("off");
+  queryClient.clear();
+});
+
+test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위에 겹치며, 닫으면 다시 저절로 뜨지 않는다", () => {
+  stubWizardEndpoints();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <RouteShell>
+          <div>본문</div>
+        </RouteShell>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const ipDialog = () => screen.queryByRole("dialog", { name: "이 PC IP 확인" });
+
+  act(() => useIpDialog.getState().show());
+  expect(ipDialog()).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
+  act(() => useIpDialog.getState().hide());
+
+  act(() => {
+    useIpDialog.getState().show();
+    useSelectionStore.getState().openSystemSettings("kiwoom");
+  });
+  expect(ipDialog()!.parentElement!.hasAttribute("data-nested")).toBe(true);
+  expect(screen.getByRole("dialog", { name: "시스템 설정" }).contains(document.activeElement)).toBe(false);
+  expect(ipDialog()!.contains(document.activeElement)).toBe(true);
+  fireEvent.click(within(ipDialog()!).getByRole("button", { name: "닫기" }));
+  expect(ipDialog()).toBeNull();
+  expect(screen.getByRole("dialog", { name: "시스템 설정" }).contains(document.activeElement)).toBe(true);
+  act(() => useSelectionStore.getState().closeDialog());
+  act(() => useSelectionStore.getState().openSystemSettings("kiwoom"));
+  expect(ipDialog()).toBeNull();
   queryClient.clear();
 });

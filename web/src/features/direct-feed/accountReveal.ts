@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { ENGINE_KEY_ID } from "../../vault/protocol";
 
 export const ACCOUNT_REVEAL_KEY = "tikk.accountReveal";
 
@@ -19,10 +20,9 @@ export function readReveal(): Reveal {
     const parsed: unknown = JSON.parse(localStorage.getItem(ACCOUNT_REVEAL_KEY) ?? "null");
     if (typeof parsed !== "object" || parsed === null) return HIDDEN;
     const { all, except } = parsed as Partial<Record<keyof Reveal, unknown>>;
-    return {
-      all: all === true,
-      except: Array.isArray(except) ? except.filter((id): id is string => typeof id === "string") : [],
-    };
+    const ids = Array.isArray(except) ? except.filter((id): id is string => typeof id === "string") : [];
+    if (!ids.every((id) => ENGINE_KEY_ID.test(id))) return HIDDEN;
+    return { all: all === true, except: ids };
   } catch {
     return HIDDEN;
   }

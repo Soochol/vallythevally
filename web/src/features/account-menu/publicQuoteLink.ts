@@ -32,14 +32,14 @@ export function directQuoteLink({ vault, engine, pool, keys, appOnlyAccounts }: 
   const summary = directConnectSummary({ engine, pool, keys, appOnly: appOnlyAccounts }, true);
   switch (summary.state) {
     case "failed":
-      return failed(summary.detail ?? summary.statusText);
+      return failed(summary.detail);
     case "running":
       return connecting;
     case "idle":
     case "connected":
       return noDirectKey;
     default: {
-      const _exhaustive: never = summary.state;
+      const _exhaustive: never = summary;
       return _exhaustive;
     }
   }
