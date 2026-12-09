@@ -306,20 +306,20 @@ test("가격 묶음들의 주문 수를 센다", () => {
   expect(orderCountOf([])).toBe(0);
 });
 
-test("여러 건 취소 대상은 지금 그 가격들에 걸린 주문이고 보내는 중 칩만 있는 가격은 빼며 건수를 함께 낸다", () => {
-  const sending = (price: number): PendingWrite => ({ ...stamped, kind: "sending", key: `s${price}`, side: "buy", price, quantity: 1, listedWhenIn: 0 });
+test("여러 건 취소 대상은 지금 그 가격들에 걸린 주문과 보내는 중인 가격이고 건수에 보내는 중 주문을 더한다", () => {
+  const sending = (price: number): PendingWrite => ({ ...stamped, kind: "sending", key: `s${price}`, side: "buy", price, quantity: 2, listedWhenIn: 0 });
   const groups = groupWithPending([order("0000001", "buy", 70_000, 5), order("0000002", "buy", 70_000, 7), order("0000003", "buy", 69_900, 3)], [sending(69_800)], "005930");
   const keys = [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }, { side: "buy", price: 69_800 }] as const;
   const plan = planCancel(groups, [sending(69_800)], "005930", keys);
-  expect(plan).toMatchObject({ kind: "ready", orderCount: 3 });
-  expect(plan.kind === "ready" ? plan.targets.map((group) => group.price) : []).toEqual([70_000, 69_900]);
+  expect(plan).toMatchObject({ kind: "ready", orderCount: 4, sendingQuantity: 2 });
+  expect(plan.kind === "ready" ? plan.targets.map((group) => group.price) : []).toEqual([70_000, 69_900, 69_800]);
   expect(planCancel(groups, [], "005930", [{ side: "sell", price: 70_000 }])).toEqual({ kind: "empty" });
 });
 
-test("대상 가격에 보내는 중인 주문이 있으면 여러 건 취소를 계획하지 않는다", () => {
+test("걸린 주문과 보내는 중인 주문이 같은 가격에 있어도 취소를 계획한다", () => {
   const writes: PendingWrite[] = [{ ...stamped, kind: "sending", key: "s", side: "buy", price: 70_000, quantity: 1, listedWhenIn: 0 }];
   const groups = groupWithPending([order("0000001", "buy", 70_000, 5), order("0000003", "buy", 69_900, 3)], writes, "005930");
-  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }])).toEqual({ kind: "sending" });
-  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 1 });
-  expect(planCancel(groups, writes, "000660", [{ side: "buy", price: 70_000 }])).toMatchObject({ kind: "ready" });
+  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 70_000 }, { side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 3, sendingQuantity: 1 });
+  expect(planCancel(groups, writes, "005930", [{ side: "buy", price: 69_900 }])).toMatchObject({ kind: "ready", orderCount: 1, sendingQuantity: 0 });
+  expect(planCancel(groups, writes, "000660", [{ side: "buy", price: 70_000 }])).toMatchObject({ kind: "ready", sendingQuantity: 0 });
 });
