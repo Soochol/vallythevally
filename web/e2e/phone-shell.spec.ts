@@ -139,6 +139,7 @@ test("env가 0일 때 전체 폭 하단 탭 줄 치수가 유지되고 굵은 �
       navHeight: Math.round(navRect.height),
       navBottomGap: Math.round(window.innerHeight - navRect.bottom),
       activeBorderTopWidth: parseFloat(btnStyle.borderTopWidth),
+      activeFontWeight: Number(btnStyle.fontWeight),
       shellPaddingTop: parseFloat(shellStyle.paddingTop),
       touchAction: btnStyle.touchAction,
       overscrollY: shellStyle.overscrollBehaviorY,
@@ -148,7 +149,8 @@ test("env가 0일 때 전체 폭 하단 탭 줄 치수가 유지되고 굵은 �
   expect(geometry.navWidth).toBe(390);
   expect(geometry.navHeight).toBeGreaterThanOrEqual(56);
   expect(geometry.navBottomGap).toBe(0);
-  expect(geometry.activeBorderTopWidth).toBe(2);
+  expect(geometry.activeBorderTopWidth).toBe(0);
+  expect(geometry.activeFontWeight).toBe(600);
   expect(geometry.shellPaddingTop).toBe(0);
   expect(geometry.touchAction).toBe("manipulation");
   expect(geometry.overscrollY).toBe("none");

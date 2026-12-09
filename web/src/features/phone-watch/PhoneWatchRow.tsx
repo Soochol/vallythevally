@@ -417,7 +417,7 @@ function PhoneWatchRowFrame({
                 />
                 <span className="phone-watch-price-col num">
                   <PriceText id={priceId}>
-                    <span className={limited ? "text-text-2" : "text-text-price"}>
+                    <span className={limited ? "text-text-2" : "text-text"}>
                       {priceText ?? <span aria-hidden="true">—</span>}
                       {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
                     </span>
