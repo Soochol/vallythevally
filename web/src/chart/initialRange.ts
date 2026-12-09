@@ -56,7 +56,8 @@ export function initialRangeOf(input: FitInput, startIndex: number, endIndex: nu
   if (readable !== null) {
     const skipped = input.bars.length - readable;
     const dayStart = skipped > 0 ? firstDayStartFrom(input.bars, skipped) : null;
-    return { from: dayStart === null ? endIndex + 1 - readable : startIndex + dayStart - 0.5, to };
+    const snapped = dayStart !== null && (input.bars.length - dayStart) * 2 >= readable;
+    return { from: snapped ? startIndex + dayStart - 0.5 : endIndex + 1 - readable, to };
   }
   const whole = input.visibleBars === null && (input.period === "Y" || input.period === "Q");
   const show = input.visibleBars ?? (input.narrow ? NARROW_BARS : DESKTOP_BARS);
