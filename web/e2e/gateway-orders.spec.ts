@@ -83,27 +83,23 @@ test("체결 탭과 매수 한도는 게이트웨이의 당일 체결과 주문 
   expect(legacyTrading.map((request) => new URL(request.url()).pathname)).toEqual([]);
 });
 
-test("게이트웨이 모드의 설정 화면에서 계좌 끝자리를 확인해야 주문을 켠다", async ({ page, context, gateway }) => {
-  gateway.orderSwitch = false;
+test("키를 연결한 계좌는 설정에서 아무것도 켜지 않고 주문이 나간다", async ({ page, context, scenario, gateway }) => {
   await showVaultMeta(context);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openOrderWindow(page, scenario);
   await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  if ((await page.getByTestId("key-connect").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 꺼짐");
-  await expect(panel).toContainText("키움 합성 · ****-**78");
-  await panel.getByRole("textbox").fill("11");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByRole("alert")).toContainText("끝자리");
+  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
+  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
+  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  await expect(page.getByTestId("key-connect")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "주문 사용" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
+  expect(gateway.calls("order")).toHaveLength(1);
   expect(gateway.calls("order_switch")).toHaveLength(0);
-  await panel.getByRole("textbox").fill("78");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
-  expect(gateway.calls("order_switch").map((call) => call.switch.enabled)).toEqual([true]);
-  expect(gateway.orderSwitch).toBe(true);
 });
 
 test("운영자 키로 봉을 받지 못하면 게이트웨이 내 키로 받아 차트를 그린다", async ({ page, scenario, gateway }) => {

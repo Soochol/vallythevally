@@ -78,7 +78,7 @@ export const INDEX_SERIES_META: Readonly<Record<IndexSeries, IndexSeriesMeta>> =
     defaultWidth: 2,
     dashed: true,
     available: false,
-    lockedReason: "선물은 한투 공급원이 필요합니다",
+    lockedReason: "선물은 다른 증권사 연결이 필요합니다",
   },
 });
 

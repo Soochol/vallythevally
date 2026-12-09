@@ -1,7 +1,8 @@
 import type { IRange } from "lightweight-charts";
 import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
-import { InitialRange, initialRangeOf, RIGHT_OFFSET, type RangeScale } from "./initialRange";
+import type { Period } from "../api/generated/Period";
+import { barsMissingForTradingDays, InitialRange, initialRangeOf, RIGHT_OFFSET, type RangeScale } from "./initialRange";
 import { toChartTime } from "./time";
 
 const bars = (n: number): Bar[] => Array.from({ length: n }, (_, i) => ({ t: 1_700_000_000 + i * 86_400, o: 1, h: 1, l: 1, c: 1, v: 1 }));
@@ -34,6 +35,45 @@ describe("the first visible range", () => {
 
   test("a zero right offset puts the end bar on the right edge", () => {
     expect(initialRangeOf({ bars: bars(300), visibleBars: 50, narrow: false, period: "D", rightOffset: 0 }, 0, 299)).toEqual({ from: 250, to: 299 });
+  });
+});
+
+const KST_NINE = Date.UTC(2026, 10, 2, 0, 0) / 1000;
+
+const minuteDays = (days: number, perDay: number): Bar[] =>
+  Array.from({ length: days * perDay }, (_, i) => ({ t: KST_NINE + Math.floor(i / perDay) * 86_400 + (i % perDay) * 60, o: 1, h: 1, l: 1, c: 1, v: 1 }));
+
+describe("the automatic minute range counts trading days", () => {
+  test.each<[Period, number]>([["1m", 5], ["3m", 5], ["5m", 5], ["10m", 10], ["15m", 10], ["30m", 10], ["60m", 10]])("%s starts at the first bar of day %i from the end", (period, days) => {
+    const input = { bars: minuteDays(12, 20), period, visibleBars: null, narrow: false };
+    expect(initialRangeOf(input, 0, 239)).toEqual({ from: 240 - days * 20 - 0.5, to: 239 + RIGHT_OFFSET });
+    expect(initialRangeOf({ ...input, narrow: true }, 0, 239)).toEqual(initialRangeOf(input, 0, 239));
+    expect(barsMissingForTradingDays(input)).toBe(0);
+  });
+
+  test("days are KST calendar days that have bars, so a weekend gap does not count", () => {
+    const bars = minuteDays(6, 10).map((bar, i) => (i >= 30 ? { ...bar, t: bar.t + 2 * 86_400 } : bar));
+    expect(initialRangeOf({ bars, period: "1m", visibleBars: null, narrow: false }, 0, 59).from).toBe(9.5);
+  });
+
+  test("fewer days than wanted shows everything and asks for the missing days", () => {
+    const input = { bars: minuteDays(2, 100), period: "1m" as const, visibleBars: null, narrow: false };
+    expect(initialRangeOf(input, 0, 199).from).toBe(-0.5);
+    expect(barsMissingForTradingDays(input)).toBe(400);
+  });
+
+  test("exactly the wanted days is not enough because the oldest day may be cut by paging", () => {
+    expect(barsMissingForTradingDays({ bars: minuteDays(5, 100), period: "1m", visibleBars: null })).toBe(100);
+  });
+
+  test.each([
+    ["a chosen bar count", { period: "1m" as const, visibleBars: 50 }],
+    ["tick replay", { period: "1m" as const, visibleBars: null, replaying: true }],
+    ["daily bars", { period: "D" as const, visibleBars: null }],
+  ])("%s keeps counting bars and asks for nothing", (_, chosen) => {
+    const input = { bars: minuteDays(2, 100), narrow: false, ...chosen };
+    expect(initialRangeOf(input, 0, 199).from).toBe(200 - (chosen.visibleBars ?? 130));
+    expect(barsMissingForTradingDays(input)).toBe(0);
   });
 });
 

@@ -118,13 +118,13 @@
 /* 여러 곳에서 쓰는 버튼 모양(목업 styles.css의 .tb-btn, .seg, .btn, .icon-btn) */
 @layer components {
   .tb-btn {
-    height: 36px; padding: 0 var(--s2); border-radius: var(--r-s);
+    height: var(--ctl-l); padding: 0 var(--s2); border-radius: var(--r-s);
     display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
   }
   .tb-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); color: var(--text); }
   .tb-btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); }
-  .tb-btn[aria-pressed="true"] { border-radius: 0; background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: var(--sel-ring); }
+  .tb-btn[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: var(--ring-strong); }
   .tb-btn:disabled, .tb-btn[aria-disabled="true"] { color: var(--text-3); cursor: not-allowed; }
   .tb-btn:disabled:hover, .tb-btn[aria-disabled="true"]:hover { background: none; }
   .icon-btn {
@@ -133,7 +133,7 @@
   }
   .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); color: var(--text); }
   .icon-btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); transform: scale(0.95); }
-  .icon-btn:disabled, .icon-btn[aria-disabled="true"] { color: var(--text-3); opacity: 0.45; cursor: not-allowed; }
+  .icon-btn:disabled, .icon-btn[aria-disabled="true"], .icon-btn:disabled *, .icon-btn[aria-disabled="true"] * { color: var(--text-off); cursor: not-allowed; }
   .icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
   .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); box-shadow: var(--sel-ring); }
   .btn, .btn-ghost, .btn-danger, .btn-primary {

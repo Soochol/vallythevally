@@ -159,7 +159,7 @@ test("브러시 SVG는 컨테이너 실측 폭을 viewBox로 사용하고 비등
   });
 
   const brushSvg = brushWrap.querySelector("svg");
-  expect(brushSvg?.getAttribute("viewBox")).toBe("0 0 420 38");
+  expect(brushSvg?.getAttribute("viewBox")).toBe("0 0 420 36");
   expect(brushSvg?.getAttribute("preserveAspectRatio")).toBeNull();
   expect(Number(screen.getByTestId("broker-transfer-brush-left").getAttribute("width"))).toBeGreaterThanOrEqual(12);
   expect(Number(screen.getByTestId("broker-transfer-brush-right").getAttribute("width"))).toBeGreaterThanOrEqual(12);

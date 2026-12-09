@@ -11,8 +11,7 @@ import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
 import { encodeMarketBatch } from "./marketWire";
 import { ModuleRelay } from "./moduleRelay";
 import type { OrderAudit } from "./orderAudit";
-import { OrderDesk, type OrderTarget } from "./orderDesk";
-import type { OrderSwitchStorage } from "./orderSwitch";
+import { OrderDesk, type OrderTarget, type RetiredOrderStorage } from "./orderDesk";
 import {
   APP_EVENT_TYPES,
   parseAppPortMessage,
@@ -38,7 +37,7 @@ export interface RunningEngine {
   dispose(): void;
 }
 
-export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
+export interface WorkerStore extends EngineKeySource, RetiredOrderStorage {
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
   accumulateState?(): Promise<unknown | null>;
   saveAccumulateState?(state: PersistedAccumulateState): Promise<void>;
@@ -108,7 +107,6 @@ function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
         ...(measure() && timing !== undefined ? { timing } : {}),
       }),
     queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
-    done: (id) => port.postMessage({ type: "done", id }),
     failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
   };
 }
@@ -223,9 +221,6 @@ export class EngineService {
       case "order":
         if (!this.orderDesk) return state.target.orderResult(message.id, message.order.idempotencyKey, NOT_CONNECTED);
         return this.orderDesk.place(state.target, message.id, message.order, state.measure ? message.tClick : undefined);
-      case "order_switch":
-        if (!this.orderDesk) return state.target.failed(message.id, "unsupported");
-        return this.orderDesk.setSwitch(state.target, message.id, message.signed);
       case "order_ledger_heard":
         return this.orderDesk?.heard(message.version);
       case "query":
@@ -375,9 +370,7 @@ export class EngineService {
     return this.loadKeys(
       this.reloadKeys(true).then(async () => {
         if (this.lockEpoch !== epoch || this.locked) return;
-        await this.orderDesk?.open();
-        if (this.lockEpoch !== epoch || this.locked) return;
-        this.accumulate?.onReady?.();
+        this.readyAccumulateAfter(this.orderDesk?.open(), epoch);
       }),
     );
   }
@@ -483,7 +476,7 @@ export class EngineService {
       now: this.deps.now,
       send: sendOrder,
       audit: this.deps.createAudit(this.auditOrigin),
-      switches: store,
+      retired: store,
       broadcast: (event) => {
         this.broadcast({ type: "order_event", event });
         this.accumulate?.onOrderEvent?.(event);
@@ -514,11 +507,15 @@ export class EngineService {
       await this.loadKeys(this.reloadKeys(false));
     }
     if (this.locked || this.lockEpoch !== lockEpoch) return;
-    const switchReady = this.orderDesk.open();
+    const ledgerRead = this.orderDesk.open();
     this.readyUnready();
-    await switchReady;
-    if (this.locked || this.lockEpoch !== lockEpoch) return;
-    this.accumulate?.onReady?.();
+    this.readyAccumulateAfter(ledgerRead, lockEpoch);
+  }
+
+  private readyAccumulateAfter(ledgerRead: Promise<void> | undefined, lockEpoch: number): void {
+    void Promise.resolve(ledgerRead).then(() => {
+      if (!this.locked && this.lockEpoch === lockEpoch) this.accumulate?.onReady?.();
+    });
   }
 
   private replay(port: AppPort): void {
@@ -728,8 +725,6 @@ export class EngineService {
       isKeyOwned: (keyId) => this.owned.has(keyId),
       isKeyOwnershipPending: (keyId) => this.claimFirst && !this.owned.has(keyId) && !this.elsewhere.has(keyId),
       isKeyAccountPending: (keyId) => this.isKeyAccountPending(keyId),
-      isOrderSwitchReady: () => this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined,
-      orderSwitchOn: () => this.orderDesk?.currentSwitch === true,
       query: (target, query) => this.internalQuery(target, query),
       placeOrder: (order) => this.internalOrder(order),
       broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
@@ -767,7 +762,6 @@ export class EngineService {
           this.internalTargets.delete(internal);
           resolve(outcome);
         },
-        done: () => undefined,
         failed: () => undefined,
       };
       this.internalTargets.add(internal);
@@ -786,7 +780,6 @@ export class EngineService {
           resolve(text === undefined ? { key, outcome } : { key, outcome, text });
         },
         queryResult: () => undefined,
-        done: () => undefined,
         failed: () => {
           this.internalTargets.delete(internal);
           resolve({ key: order.idempotencyKey, outcome: NOT_CONNECTED });

@@ -3,4 +3,4 @@ import type { IdempotencyKey } from "./IdempotencyKey";
 import type { OrderAuditOrigin } from "./OrderAuditOrigin";
 import type { OrderCommand } from "./OrderCommand";
 
-export type OrderIntentOpen = { origin: OrderAuditOrigin, idempotencyKey: IdempotencyKey, command: OrderCommand, atMs: number, sendStarted: boolean, };
+export type OrderIntentOpen = { origin: OrderAuditOrigin, idempotencyKey: IdempotencyKey, command: OrderCommand, atMs: number, sendStarted: boolean, unknownReported: boolean, answerLeftMs?: number, };

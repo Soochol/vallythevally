@@ -748,8 +748,8 @@
   font-weight: 600;
 }
 
-.bt-periods button:disabled {
-  opacity: 0.5;
+.bt-periods button:disabled, .bt-periods button:disabled * {
+  color: var(--text-off);
 }
 
 .bt-params {
@@ -924,8 +924,8 @@
   font-size: var(--fs-s);
 }
 
-.bt-tool:disabled {
-  opacity: 0.5;
+.bt-tool:disabled, .bt-tool:disabled * {
+  color: var(--text-off);
 }
 
 .bt-section-title {
@@ -1112,8 +1112,8 @@
   color: var(--text-2);
 }
 
-.bt-pager button:disabled {
-  opacity: 0.5;
+.bt-pager button:disabled, .bt-pager button:disabled * {
+  color: var(--text-off);
 }
 
 .bt-trace-head {
@@ -1923,8 +1923,8 @@
   font-weight: 600;
 }
 
-.bt-rail-mini:disabled {
-  opacity: 0.5;
+.bt-rail-mini:disabled, .bt-rail-mini:disabled * {
+  color: var(--text-off);
 }
 
 .bt-run-record-row {

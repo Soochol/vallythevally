@@ -224,8 +224,8 @@
   font-weight: 600;
 }
 
-.sim-target-btn:disabled {
-  opacity: 0.45;
+.sim-target-btn:disabled, .sim-target-btn:disabled * {
+  color: var(--text-off);
   cursor: not-allowed;
 }
 

@@ -4,7 +4,8 @@ use common::{Browser, Device, Harness, INTERNAL_TOKEN};
 use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::key_owner::{KeyOwnerBeatReply, KeyOwnerClaim, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
+use contract::order_diagnostic::{OrderAnswerStage, OrderDiagnostic, OrderDiagnosticRequest, OrderUnknownCause};
+use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::session::SessionView;
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
@@ -176,7 +177,8 @@ async fn a_recorded_intent_answers_with_the_snapshot_that_holds_it_and_a_higher_
 async fn a_fenced_intent_carries_the_snapshot_that_fenced_it() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-fenced").await;
-    let first = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    let first = result_reply(seat.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
     let (status, fenced) = refusal(seat.intent(&harness, place(2), "order-key-000000002").await).await;
     assert_eq!((status, fenced.code.as_str()), (409, "unknown_pending"));
     assert_eq!(fenced.ledger, first.ledger, "막힌 응답이 그 계좌를 막은 열린 행을 싣는다(F70)");
@@ -188,27 +190,28 @@ async fn a_fenced_intent_carries_the_snapshot_that_fenced_it() {
 }
 
 #[tokio::test]
-async fn the_version_moves_only_when_a_row_opens_or_closes() {
+async fn the_version_moves_only_when_a_row_opens_closes_or_turns_unknown() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-version").await;
     let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await.ledger.version;
     let unknown = result_reply(seat.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
-    assert_eq!(unknown.ledger.version, opened);
+    assert_eq!(unknown.ledger.version, opened + 1);
+    assert!(unknown.ledger.open[0].unknown_reported);
     assert_eq!(unknown.result, OrderAuditResult::Unknown);
     assert_eq!(open_keys(&unknown.ledger.open), vec!["order-key-000000001"]);
-    assert_eq!(result_reply(seat.result("order-key-000000001", OrderAuditResult::Duplicate).await).await.ledger.version, opened);
+    assert_eq!(result_reply(seat.result("order-key-000000001", OrderAuditResult::Duplicate).await).await.ledger.version, opened + 1);
     refusal(seat.intent(&harness, place(2), "order-key-000000002").await).await;
-    assert_eq!(seat.view("").await.version, opened);
+    assert_eq!(seat.view("").await.version, opened + 1);
 
     let closed = result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
-    assert_eq!(closed.ledger.version, opened + 1);
+    assert_eq!(closed.ledger.version, opened + 2);
     assert!(closed.ledger.open.is_empty(), "울타리는 서버 행이 닫힐 때만 풀린다(F26)");
-    assert_eq!(result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await.ledger.version, opened + 1);
+    assert_eq!(result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await.ledger.version, opened + 2);
 
     let cancel_opened = intent_reply(seat.intent(&harness, cancel(), "order-key-000000003").await).await;
-    assert_eq!(cancel_opened.ledger.version, opened + 2);
+    assert_eq!(cancel_opened.ledger.version, opened + 3);
     assert!(cancel_opened.ledger.open.is_empty(), "정정·취소는 열린 목록에 들지 않는다");
-    assert_eq!(result_reply(seat.result("order-key-000000003", OrderAuditResult::Unknown).await).await.ledger.version, opened + 3);
+    assert_eq!(result_reply(seat.result("order-key-000000003", OrderAuditResult::Unknown).await).await.ledger.version, opened + 4);
 }
 
 #[tokio::test]
@@ -316,9 +319,11 @@ async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
     let listed = seat.unresolved().await;
     assert_eq!(listed.orders, view.open, "목록과 장부가 같은 표에서 나온다(F41)");
     assert_eq!(open_keys(&listed.orders), vec!["order-key-000000009", "order-key-000000001"]);
+    harness.clock.advance_ms(contract::orders_user::ORDER_ANSWER_LATEST_MS);
     let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000002").await).await;
     assert_eq!(status, 409);
-    assert_eq!(fenced.ledger.open, view.open);
+    let overdue: Vec<_> = view.open.into_iter().map(|row| contract::orders_user::OrderIntentOpen { answer_left_ms: Some(0), ..row }).collect();
+    assert_eq!(fenced.ledger.open, overdue);
 }
 
 #[tokio::test]
@@ -507,6 +512,91 @@ async fn the_send_start_route_wants_a_session_a_known_origin_and_the_exact_body(
 }
 
 #[tokio::test]
+async fn an_unknown_diagnostic_is_appended_to_the_audit_of_its_own_row_and_leaves_the_ledger_alone() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic").await;
+    let recorded = intent_reply(owner.intent(&harness, place(1), "order-key-000000001").await).await;
+    let diagnostic = OrderDiagnostic { cause: OrderUnknownCause::NoResponse { stage: OrderAnswerStage::AwaitResponse, timed_out: false, resends: 0 }, elapsed_ms: 4_100 };
+    let body = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body).await.status(), 204);
+    assert_eq!(owner.view("").await.version, recorded.ledger.version, "진단은 장부를 바꾸지 않는다");
+    result_reply(owner.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
+
+    let mut stranger = seat(&harness, "ledger-diagnostic-stranger").await;
+    assert_eq!(error_code(stranger.browser.post("/v1/orders/diagnostic", &body).await).await, (404, "order_intent_not_found".to_owned()));
+    let extra = body.replace(r#""elapsedMs":4100"#, r#""elapsedMs":4100,"body":"raw""#);
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &extra).await.status(), 400);
+    assert_eq!(harness.browser().post("/v1/orders/diagnostic", &body).await.status(), 401);
+
+    intent_reply(owner.intent(&harness, cancel(), "order-key-000000002").await).await;
+    result_reply(owner.result("order-key-000000002", OrderAuditResult::Unknown).await).await;
+    let closed = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000002"), diagnostic }).unwrap();
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &closed).await.status(), 204, "결과 모름으로 닫힌 취소의 진단도 남긴다");
+
+    let url = format!("{}/v1/audit", owner.browser.base);
+    let page: AuditPage = owner.browser.get(&url).await.json().await.unwrap();
+    let kept: Vec<(String, OrderDiagnostic)> = page.records.iter().filter_map(|record| match record.entry().unwrap().event {
+        AuditEvent::OrderDiagnostic { idempotency_key, diagnostic } => Some((idempotency_key.as_str().to_owned(), diagnostic)),
+        _ => None,
+    }).collect();
+    assert_eq!(kept, vec![("order-key-000000001".to_owned(), diagnostic), ("order-key-000000002".to_owned(), diagnostic)]);
+}
+
+async fn kept_diagnostics(seat: &mut Seat) -> Vec<(String, OrderDiagnostic)> {
+    let url = format!("{}/v1/audit", seat.browser.base);
+    let page: AuditPage = seat.browser.get(&url).await.json().await.unwrap();
+    page.records.iter().filter_map(|record| match record.entry().unwrap().event {
+        AuditEvent::OrderDiagnostic { idempotency_key, diagnostic } => Some((idempotency_key.as_str().to_owned(), diagnostic)),
+        _ => None,
+    }).collect()
+}
+
+#[tokio::test]
+async fn a_cancel_diagnostic_that_arrives_before_its_result_is_kept() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic-early").await;
+    intent_reply(owner.intent(&harness, cancel(), "order-key-000000001").await).await;
+    let diagnostic = OrderDiagnostic { cause: OrderUnknownCause::UnreadableAck { status: 200, resends: 0 }, elapsed_ms: 900 };
+    let body = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body).await.status(), 204);
+    assert_eq!(kept_diagnostics(&mut owner).await, vec![("order-key-000000001".to_owned(), diagnostic)]);
+}
+
+#[tokio::test]
+async fn the_same_diagnostic_sent_again_is_answered_but_recorded_once() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic-again").await;
+    intent_reply(owner.intent(&harness, place(1), "order-key-000000001").await).await;
+    let first = OrderDiagnostic { cause: OrderUnknownCause::NoResponse { stage: OrderAnswerStage::ReadBody, timed_out: true, resends: 0 }, elapsed_ms: 10_000 };
+    let later = OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 12_000 };
+    let body = |diagnostic| serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    for _ in 0..3 {
+        assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(first)).await.status(), 204);
+    }
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(later)).await.status(), 204);
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(first)).await.status(), 204);
+
+    assert_eq!(kept_diagnostics(&mut owner).await, vec![("order-key-000000001".to_owned(), first), ("order-key-000000001".to_owned(), later)]);
+}
+
+#[tokio::test]
+async fn every_open_row_tells_how_long_its_answer_deadline_still_has_on_the_server_clock() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-answer-left").await;
+    let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    assert_eq!(opened.ledger.open[0].answer_left_ms, Some(ORDER_ANSWER_LATEST_MS));
+
+    harness.clock.advance_ms(5_000);
+    assert_eq!(seat.view("").await.open[0].answer_left_ms, Some(ORDER_ANSWER_LATEST_MS - 5_000));
+
+    harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS);
+    assert_eq!(seat.view("").await.open[0].answer_left_ms, Some(0));
+}
+
+#[tokio::test]
 async fn every_ledger_reply_carries_the_claimed_numbers_read_with_its_snapshot() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-snapshot-claimed").await;
@@ -522,6 +612,7 @@ async fn every_ledger_reply_carries_the_claimed_numbers_read_with_its_snapshot()
     let duplicate = intent_reply(seat.intent(&harness, place(1), "order-key-000000002").await).await;
     assert_eq!(duplicate.ledger.claimed, vec![order_no("0000123")]);
 
+    result_reply(seat.result("order-key-000000002", OrderAuditResult::Unknown).await).await;
     let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000003").await).await;
     assert_eq!((status, fenced.code.as_str()), (409, "unknown_pending"));
     assert_eq!(fenced.ledger.claimed, vec![order_no("0000123")]);

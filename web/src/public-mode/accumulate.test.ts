@@ -5,7 +5,7 @@ import { useServerModeStore } from "./serverMode";
 
 test("실행 결과를 사람이 읽을 문장으로 바꾼다", () => {
   expect(runText({ type: "accepted", orderNo: "0000777", duplicate: false })).toBe("주문 접수 0000777");
-  expect(runText({ type: "skipped", reason: "order_switch_off" })).toBe("건너뜀 · 주문 꺼짐");
+  expect(runText({ type: "skipped", reason: "order_switch_off" })).toBe("건너뜀 · 계좌를 쓸 수 없음");
   expect(runText({ type: "refused", error: { code: "rate_limited", manualActionRequired: false } })).toBe("거절 · rate_limited");
 });
 
