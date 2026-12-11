@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 use super::rest::GateReport;
 use crate::api::UnixSeconds;
 use crate::http::{ApiFailure, AppState};
-use crate::market_source::health::SourceHealthReport;
+use crate::market_source::health::QueryReport;
 use crate::saved_bars::SavedOnly;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KiwoomHealthReport {
-    pub health: SourceHealthReport,
+    pub health: QueryReport,
     pub gates: GateReport,
     pub saved_only_until: Option<UnixSeconds>,
 }
