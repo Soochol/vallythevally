@@ -1,11 +1,16 @@
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use contract::serving::ServingPorts;
 
+use super::handover::Inherited;
 use super::modules::assemble;
+use super::notify::Notifier;
+use super::readiness::wait_until_answering;
 use super::runtime::Runtimes;
-use super::settings::Assembly;
+use super::settings::{Assembly, Binds};
+use super::status::spawn_status;
 use super::supervisor::supervise;
 
 fn init_tracing() {
@@ -31,35 +36,69 @@ fn check_config() -> ExitCode {
     }
 }
 
+fn fail(message: &str) -> ExitCode {
+    eprintln!("tikk-server: {message}");
+    ExitCode::FAILURE
+}
+
+async fn announce_ready(notifier: &Notifier, binds: Binds, timeout: Duration) -> Result<(), String> {
+    for (name, bind) in [("api", Some(binds.account)), ("feed", binds.feed), ("edge", binds.edge)] {
+        if let Some(bind) = bind {
+            wait_until_answering(name, bind, timeout).await?;
+        }
+    }
+    tracing::info!("모든 모듈이 응답한다");
+    notifier.ready("모든 모듈이 응답한다");
+    Ok(())
+}
+
 fn serve() -> ExitCode {
     init_tracing();
+    let inherited = match Inherited::from_env() {
+        Ok(inherited) => inherited,
+        Err(message) => return fail(&message),
+    };
+    let notifier = Notifier::from_env();
     let assembly = match Assembly::from_env() {
         Ok(assembly) => Arc::new(assembly),
-        Err(message) => {
-            eprintln!("tikk-server: {message}");
-            return ExitCode::FAILURE;
-        }
+        Err(message) => return fail(&message),
     };
     let runtimes = match Runtimes::build(&assembly.server) {
         Ok(runtimes) => runtimes,
-        Err(message) => {
-            eprintln!("tikk-server: {message}");
-            return ExitCode::FAILURE;
-        }
+        Err(message) => return fail(&message),
     };
-    let grace = assembly.server.stop_grace;
+    if !inherited.is_empty() {
+        tracing::info!(sockets = ?inherited.names(), "systemd가 넘긴 소켓을 받았다");
+    }
+    let settings = assembly.server.clone();
+    let binds = assembly.binds();
+    let ports = ServingPorts::default();
     let result = runtimes.serve.block_on(async {
-        let modules = assemble(assembly, &runtimes, ServingPorts::default()).await?;
-        supervise(modules, service_env::shutdown_signal(), grace).await
+        let assembled = assemble(assembly, &runtimes, ports.clone(), inherited).await?;
+        let _status = (!settings.status_interval.is_zero()).then(|| {
+            let status_notifier = notifier.clone();
+            spawn_status(runtimes.serve.handle(), runtimes.feed.handle(), ports, assembled.feed_restarts.clone(), settings.status_interval, move |status| {
+                tracing::info!(%status, "상태");
+                status_notifier.status(&status.to_string());
+            })
+        });
+        let stopping = notifier.clone();
+        let supervised = supervise(assembled.modules, async move {
+            service_env::shutdown_signal().await;
+            stopping.stopping();
+        }, settings.stop_grace);
+        tokio::pin!(supervised);
+        tokio::select! {
+            result = &mut supervised => return result,
+            ready = announce_ready(&notifier, binds, settings.ready_timeout) => ready?,
+        }
+        supervised.await
     });
     runtimes.serve.shutdown_background();
     runtimes.feed.shutdown_background();
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("tikk-server: {message}");
-            ExitCode::FAILURE
-        }
+        Err(message) => fail(&message),
     }
 }
 
