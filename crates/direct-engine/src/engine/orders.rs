@@ -1,4 +1,5 @@
 use broker_core::capability::reject_unsupported;
+use broker_core::health::{Evidence, Witness};
 use broker_core::ledger::{OrderState, Unresolved};
 use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
@@ -10,18 +11,19 @@ use contract::secret::SecretText;
 use kis_core::account::{KisOrderAck, kis_account_parts};
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
-use kis_core::classify::kis_code;
+use kis_core::classify::{kis_code, kis_fault_evidence, kis_served};
 use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
 use kis_core::order::place_request as kis_place_request;
 use kiwoom_core::account::KiwoomOrderAck;
-use kiwoom_core::api_id::TradingApiId;
-use kiwoom_core::classify::kiwoom_code;
+use kiwoom_core::api_id::{Endpoint, TradingApiId};
+use kiwoom_core::classify::{kiwoom_code, kiwoom_fault_evidence, kiwoom_served, kiwoom_witness};
 use kiwoom_core::error::{Category, judge};
 use kiwoom_core::order::place_request;
 
 use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
+use super::health::{kis_witness, mono_at};
 use super::lifecycle::Rejection;
 use super::origin::Change;
 use super::view::{as_duplicate, failed, unknown_outcome};
@@ -37,6 +39,13 @@ impl OutboundApi {
         match self {
             OutboundApi::Kiwoom(api) => api.as_str(),
             OutboundApi::Kis(_) => KIS_WINDOW,
+        }
+    }
+
+    fn witness(&self) -> Witness {
+        match self {
+            OutboundApi::Kiwoom(api) => kiwoom_witness(Endpoint::from(*api)),
+            OutboundApi::Kis(api) => kis_witness(api.tr_id()),
         }
     }
 }
@@ -169,7 +178,29 @@ impl Engine {
         self.pending.insert(call_id, Pending::Order(sent));
     }
 
+    fn note_trade_evidence(&mut self, now_ms: i64, sent: &Outbound, result: &HttpResult) {
+        let at = mono_at(now_ms);
+        let witness = sent.api.witness();
+        let evidence = match result {
+            HttpResult::Failed { .. } => Some(Evidence::weak_fault(witness, at)),
+            HttpResult::Answered { status, body, .. } => match &sent.api {
+                OutboundApi::Kiwoom(api) => match judge(*api, *status, body) {
+                    Ok(_) => Some(kiwoom_served(Endpoint::from(*api), at)),
+                    Err(failure) => kiwoom_fault_evidence(&failure, at),
+                },
+                OutboundApi::Kis(_) => match kis_judge_market(*status, body) {
+                    None => Some(kis_served(witness, at)),
+                    Some(failure) => kis_fault_evidence(&failure, witness, at),
+                },
+            },
+        };
+        if let Some(evidence) = evidence {
+            self.health.observe_trade(sent.key, evidence);
+        }
+    }
+
     pub(super) fn order_reply(&mut self, now_ms: i64, mut sent: Outbound, result: HttpResult, out: &mut Vec<Output>) {
+        self.note_trade_evidence(now_ms, &sent, &result);
         let (status, body) = match result {
             HttpResult::Failed { stage: FailStage::Connect, .. } => return self.unsent(sent.idempotency, GatewayErrorCode::BrokerUnavailable, out),
             HttpResult::Failed { stage, timed_out } => {

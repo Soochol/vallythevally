@@ -3,12 +3,13 @@ use std::time::{Duration, Instant};
 
 use contract::Broker;
 use domain::KstTime;
+use kiwoom_core::classify::{kiwoom_fault_evidence, kiwoom_served};
 use tokio::sync::{broadcast, watch};
 
 use super::api::Endpoint;
 use super::error::Failure;
 use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
-use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, UpstreamFault, Witness};
+use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, QueryShadow, REST_POLICY, ShadowJitter, ShadowVerdict, SourceHealthReport, UpstreamFault, Witness};
 
 const NOTICE_BACKLOG: usize = 16;
 const REST_TARGET: &str = "kiwoom-rest";
@@ -31,6 +32,7 @@ pub(crate) struct Upstream {
     outage_began: Option<KstTime>,
     down_unanswered: bool,
     connect_issue_down: Option<KstTime>,
+    shadow: Option<QueryShadow>,
 }
 
 impl Default for Upstream {
@@ -46,6 +48,7 @@ impl Default for Upstream {
             outage_began: None,
             down_unanswered: false,
             connect_issue_down: None,
+            shadow: None,
         }
     }
 }
@@ -120,6 +123,23 @@ impl Upstream {
 
     pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
         self.observe_answer(witness, failure, false, now);
+    }
+
+    pub(crate) fn shadow_observe(&mut self, endpoint: Endpoint, failure: Option<&Failure>, shared_probe: bool, jitter: &mut dyn ShadowJitter, now: KstTime) -> Option<ShadowVerdict> {
+        let at = self.instant(now);
+        let epoch = self.epoch;
+        let elapsed_ms = i64::try_from(at.saturating_duration_since(epoch).as_millis()).unwrap_or(i64::MAX);
+        let shadow = self.shadow.get_or_insert_with(|| QueryShadow::new(epoch, now.unix().saturating_mul(1000).saturating_sub(elapsed_ms)));
+        let at_mono = shadow.mono(at);
+        let evidence = match failure {
+            None => kiwoom_served(endpoint, at_mono),
+            Some(failure) if failure.answered_with_envelope() => kiwoom_served(failure.api_id(), at_mono),
+            Some(failure) => kiwoom_fault_evidence(failure, at_mono)?,
+        };
+        if shared_probe {
+            shadow.hold_probe(evidence.witness, at);
+        }
+        Some(shadow.observe(evidence, jitter))
     }
 
     pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) {

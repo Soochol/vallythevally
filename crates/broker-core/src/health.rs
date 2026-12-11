@@ -6,6 +6,26 @@ use serde::Serialize;
 
 use contract::Broker;
 
+mod evidence;
+mod request;
+mod scope;
+mod state;
+mod stream;
+mod trade;
+mod windows;
+
+pub use contract::health::{HealthCause, HealthState};
+pub use evidence::{Evidence, EvidenceOutcome, EvidenceStrength};
+pub use request::{Admission, AdmissionMode, Jitter, NoJitter, QUERY_OUTAGE_POLICY, QUERY_POLICY, RequestHealth, RequestPolicy, RequestVerdict, RetryPermit, TRADE_POLICY};
+pub use scope::{HealthCapability, HealthScope, ScopeHealth};
+pub use state::CapState;
+pub use stream::{STREAM_SILENCE_LIMIT, StreamEvent, StreamHealth};
+pub use trade::{TradeEvent, TradeHealth};
+pub use windows::{DailyWindow, KIWOOM_WINDOWS, ScheduledWindows, WallAnchor};
+
+#[cfg(test)]
+mod capability_tests;
+
 const FLIP_WINDOW: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -24,6 +44,11 @@ impl Mono {
 
     pub fn saturating_duration_since(self, earlier: Mono) -> Duration {
         self.0.saturating_sub(earlier.0)
+    }
+
+    pub fn signed_millis_since(self, earlier: Mono) -> i64 {
+        let millis = |span: Duration| i64::try_from(span.as_millis()).unwrap_or(i64::MAX);
+        if self >= earlier { millis(self.0 - earlier.0) } else { -millis(earlier.0 - self.0) }
     }
 }
 
@@ -204,6 +229,12 @@ impl BrokerHealth {
         let before = self.phase;
         self.advance(now);
         self.changed_from(before)
+    }
+
+    pub fn set_next_probe(&mut self, at: Mono) {
+        if self.phase == HealthPhase::Outage && !self.pinned {
+            self.next_probe = Some(at);
+        }
     }
 
     pub fn release_pin(&mut self, now: Mono) {

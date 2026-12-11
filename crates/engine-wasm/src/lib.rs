@@ -46,9 +46,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tick_returns_an_empty_output_list_and_a_bad_input_returns_an_error_object() {
+    fn a_tick_returns_only_the_first_health_snapshot_and_a_bad_input_returns_an_error_object() {
         let mut engine = Engine::new(0);
-        assert_eq!(step_json(&mut engine, 1, r#"{"type":"tick"}"#), "[]");
+        assert_eq!(step_json(&mut engine, 1, r#"{"type":"tick"}"#), r#"[{"type":"event","value":{"type":"health","snapshot":{"seq":1,"at":1,"sources":[]}}}]"#);
+        assert_eq!(step_json(&mut engine, 2, r#"{"type":"tick"}"#), "[]");
         assert_eq!(step_json(&mut engine, 1, "nope"), r#"{"error":"입력을 읽지 못했다"}"#);
     }
 

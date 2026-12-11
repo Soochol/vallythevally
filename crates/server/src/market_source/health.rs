@@ -1,11 +1,13 @@
 use std::collections::HashMap;
-use std::time::Instant;
+use std::fmt;
+use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
+use broker_core::health::{CapState, Evidence, QUERY_POLICY, RequestHealth, RetryPermit, ScheduledWindows, WallAnchor};
 use contract::Broker;
 
-pub use broker_core::health::{HealthPhase, HealthPolicy, HealthSignal, Mono, REST_POLICY, STREAM_POLICY, SourceHealthReport, UpstreamFault, Witness};
+pub use broker_core::health::{HealthPhase, HealthPolicy, HealthSignal, HealthState, Jitter as ShadowJitter, Mono, REST_POLICY, STREAM_POLICY, SourceHealthReport, UpstreamFault, Witness};
 
 const BOARD_ORDER: [Broker; 2] = [Broker::Kiwoom, Broker::Kis];
 
@@ -56,6 +58,77 @@ impl BrokerHealth {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateScope {
+    Open,
+    Path,
+    Shared,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueryDecision {
+    pub gate: GateScope,
+    pub resend_after: Option<Duration>,
+}
+
+impl fmt::Display for QueryDecision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.gate {
+            GateScope::Open => "닫지 않음",
+            GateScope::Path => "경로 관문 닫음",
+            GateScope::Shared => "공유 관문 닫음",
+        })?;
+        match self.resend_after {
+            Some(after) => write!(f, "·재전송 1회({}ms 뒤)", after.as_millis()),
+            None => f.write_str("·재전송 없음"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ShadowVerdict {
+    pub evidence: Evidence,
+    pub decision: QueryDecision,
+    pub state: CapState,
+}
+
+#[derive(Debug)]
+pub struct QueryShadow {
+    query: RequestHealth,
+    origin: Instant,
+}
+
+impl QueryShadow {
+    pub fn new(origin: Instant, origin_unix_ms: i64) -> Self {
+        let windows = ScheduledWindows::kiwoom(WallAnchor::new(Mono::ZERO, origin_unix_ms));
+        QueryShadow { query: RequestHealth::new(Broker::Kiwoom, &QUERY_POLICY, windows, Mono::ZERO), origin }
+    }
+
+    pub fn mono(&self, at: Instant) -> Mono {
+        Mono::from_duration(at.saturating_duration_since(self.origin))
+    }
+
+    pub fn hold_probe(&mut self, witness: Witness, at: Instant) {
+        let at = self.mono(at);
+        self.query.admit(witness, at);
+    }
+
+    pub fn observe(&mut self, evidence: Evidence, jitter: &mut dyn ShadowJitter) -> ShadowVerdict {
+        let verdict = self.query.observe(evidence, jitter);
+        let state = self.query.state();
+        let gate = match state.state {
+            HealthState::Down | HealthState::Paused => GateScope::Shared,
+            HealthState::Degraded if self.query.path_gate_until(evidence.witness, evidence.at).is_some() => GateScope::Path,
+            _ => GateScope::Open,
+        };
+        let resend_after = match verdict.retry {
+            RetryPermit::Granted { after } => Some(after),
+            RetryPermit::Denied => None,
+        };
+        ShadowVerdict { evidence, decision: QueryDecision { gate, resend_after }, state }
+    }
+}
+
 #[derive(Debug)]
 pub struct HealthBoard {
     senders: HashMap<Broker, watch::Sender<HealthPhase>>,
@@ -99,7 +172,72 @@ impl Default for HealthBoard {
 
 #[cfg(test)]
 mod tests {
+    use broker_core::health::NoJitter;
+
     use super::*;
+
+    const ENDPOINT_A: Witness = Witness(1);
+    const ENDPOINT_B: Witness = Witness(2);
+
+    fn shadow_at(origin: Instant) -> QueryShadow {
+        QueryShadow::new(origin, 1_800_000_000_000)
+    }
+
+    fn at(origin: Instant, secs: u64) -> Instant {
+        origin + Duration::from_secs(secs)
+    }
+
+    fn observe(shadow: &mut QueryShadow, evidence: impl FnOnce(Mono) -> Evidence, when: Instant) -> ShadowVerdict {
+        let evidence = evidence(shadow.mono(when));
+        shadow.observe(evidence, &mut NoJitter)
+    }
+
+    #[test]
+    fn a_lone_weak_fault_closes_nothing_and_asks_for_one_resend_inside_the_window() {
+        let origin = Instant::now();
+        let mut shadow = shadow_at(origin);
+        let verdict = observe(&mut shadow, |mono| Evidence::weak_fault(ENDPOINT_A, mono), at(origin, 100));
+        assert_eq!(verdict.decision, QueryDecision { gate: GateScope::Open, resend_after: Some(Duration::from_millis(550)) });
+        assert_ne!(verdict.state.state, HealthState::Down);
+    }
+
+    #[test]
+    fn a_strong_fault_is_down_at_once_without_a_resend() {
+        let origin = Instant::now();
+        let mut shadow = shadow_at(origin);
+        let verdict = observe(&mut shadow, |mono| Evidence::strong_fault(ENDPOINT_A, mono), at(origin, 100));
+        assert_eq!(verdict.decision, QueryDecision { gate: GateScope::Shared, resend_after: None });
+        assert_eq!(verdict.state.state, HealthState::Down);
+    }
+
+    #[test]
+    fn a_second_weak_fault_from_another_witness_inside_twenty_seconds_is_down() {
+        let origin = Instant::now();
+        let mut shadow = shadow_at(origin);
+        observe(&mut shadow, |mono| Evidence::weak_fault(ENDPOINT_A, mono), at(origin, 100));
+        let verdict = observe(&mut shadow, |mono| Evidence::weak_fault(ENDPOINT_B, mono), at(origin, 105));
+        assert_eq!(verdict.decision.gate, GateScope::Shared);
+        assert_eq!(verdict.decision.resend_after, None);
+    }
+
+    #[test]
+    fn served_answers_alone_never_ask_for_a_resend_or_close_anything() {
+        let origin = Instant::now();
+        let mut shadow = shadow_at(origin);
+        for secs in 0..5 {
+            let verdict = observe(&mut shadow, |mono| Evidence::served(ENDPOINT_A, mono), at(origin, 100 + secs));
+            assert_eq!(verdict.decision, QueryDecision { gate: GateScope::Open, resend_after: None });
+            assert_eq!(verdict.state.state, HealthState::Ok);
+        }
+    }
+
+    #[test]
+    fn a_decision_reads_the_gate_and_the_resend_in_one_line() {
+        let shared = QueryDecision { gate: GateScope::Shared, resend_after: None };
+        let open = QueryDecision { gate: GateScope::Open, resend_after: Some(Duration::from_millis(500)) };
+        assert_eq!(shared.to_string(), "공유 관문 닫음·재전송 없음");
+        assert_eq!(open.to_string(), "닫지 않음·재전송 1회(500ms 뒤)");
+    }
 
     #[test]
     fn the_board_starts_up_and_publishes_changes_to_subscribers() {
