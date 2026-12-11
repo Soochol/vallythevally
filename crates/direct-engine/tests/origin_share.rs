@@ -478,7 +478,11 @@ fn a_failed_shared_lookup_refuses_every_waiting_change_and_sends_nothing() {
     let mut rig = Rig::live();
     let lookup = rig.lookup("a", cancel(SIX[0]));
     rig.order("b", amend(SIX[1]));
-    let failed = rig.reply(lookup, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let held = rig.reply(lookup, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    assert!(calls(&held).is_empty() && results(&held, "a").is_empty());
+    rig.now = rig.engine.next_wake_ms().unwrap();
+    let again = rig.send(Input::Tick);
+    let failed = rig.reply(calls(&again)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
     assert!(calls(&failed).is_empty());
     for tag in ["a", "b"] {
         assert_eq!(results(&failed, tag), vec![refused(GatewayErrorCode::BrokerUnavailable)], "{tag}");

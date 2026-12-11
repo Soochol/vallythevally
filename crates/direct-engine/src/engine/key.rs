@@ -1,3 +1,4 @@
+use broker_core::health::StreamEvent;
 use broker_core::limit::RateWindows;
 use broker_core::seats::{BlockReason, KeyId};
 use contract::Broker;
@@ -20,6 +21,7 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::Market;
 
+use super::health::mono_at;
 use super::origin::OriginShelf;
 use super::reads::Purpose;
 use super::{Engine, Pending, TOKEN_REFRESH_MARGIN_MS};
@@ -134,7 +136,7 @@ impl Engine {
         }
         match target {
             PhaseTarget::Parked(reason) => {
-                self.leave_phase(id, out);
+                self.leave_phase(now_ms, id, out);
                 if let Some(entry) = self.keys.get_mut(&id) {
                     entry.phase = KeyPhase::Parked(reason);
                 }
@@ -150,7 +152,7 @@ impl Engine {
                     self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
                     return;
                 }
-                self.leave_phase(id, out);
+                self.leave_phase(now_ms, id, out);
                 if let Some(entry) = self.keys.get_mut(&id) {
                     entry.phase = KeyPhase::Backoff { until };
                 }
@@ -205,7 +207,8 @@ impl Engine {
                     }
                     return;
                 }
-                self.leave_phase(id, out);
+                self.leave_phase(now_ms, id, out);
+                self.health.session(id, true, now_ms);
                 let broker = match self.keys.get(&id) {
                     Some(entry) => entry.key.broker,
                     None => return,
@@ -254,7 +257,7 @@ impl Engine {
         out.push(Output::Http(HttpCall::kis_post(call_id, KIS_APPROVAL_PATH.to_owned(), KIS_APPROVAL_API_ID.to_owned(), None, Vec::new(), SecretText::new(body), None)));
     }
 
-    fn leave_phase(&mut self, id: KeyId, out: &mut Vec<Output>) {
+    fn leave_phase(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         self.revoke_pending(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         match &entry.phase {
@@ -263,6 +266,7 @@ impl Engine {
                 self.pending.remove(call);
             }
             KeyPhase::Authed { refresh, socket, account, .. } => {
+                self.health.session(id, false, now_ms);
                 if let TokenRefresh::Refreshing { call, .. } = refresh {
                     self.pending.remove(call);
                 }
@@ -274,6 +278,7 @@ impl Engine {
                 }
                 if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
                     out.push(Output::WsClose { key: id });
+                    self.health.stream(id, StreamEvent::Dropped(mono_at(now_ms)));
                 }
                 entry.market.reset();
                 entry.origins = OriginShelf::default();
@@ -453,6 +458,7 @@ impl Engine {
                 {
                     *socket = SocketPhase::Backoff { until: now_ms + delay_ms };
                     out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
+                    self.health.stream(id, StreamEvent::ConnectFailed(mono_at(now_ms)));
                 }
             }
         }
@@ -492,6 +498,7 @@ impl Engine {
             entry.kis_cipher = None;
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
+            self.health.stream(id, StreamEvent::Dropped(mono_at(now_ms)));
         }
     }
 
@@ -533,6 +540,7 @@ impl Engine {
             entry.origins = OriginShelf::default();
             entry.kis_approval = None;
             entry.kis_cipher = None;
+            self.health.stream(id, StreamEvent::Dropped(mono_at(now_ms)));
             if usable {
                 *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
@@ -579,6 +587,7 @@ impl Engine {
                 {
                     *socket = SocketPhase::Live;
                     out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Connected }));
+                    self.health.stream(id, StreamEvent::Connected(mono_at(now_ms)));
                 }
             }
             KisWsFrame::Rejected { failure, .. } => match failure.category() {
@@ -648,6 +657,7 @@ impl Engine {
             (WsControl::Reg, SocketPhase::Registering) => {
                 *socket = SocketPhase::Live;
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Connected }));
+                self.health.stream(id, StreamEvent::Connected(mono_at(now_ms)));
                 self.pump_market(now_ms, id, out);
             }
             (WsControl::Reg | WsControl::Remove, SocketPhase::Live) if entry.market.acked(control) => self.pump_market(now_ms, id, out),
