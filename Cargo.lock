@@ -3668,6 +3668,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tikk-server"
+version = "0.1.0"
+dependencies = [
+ "api",
+ "axum",
+ "contract",
+ "feed-hub",
+ "service-env",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "tiny-keccak"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

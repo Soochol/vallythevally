@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiRequestError } from "../../api/http";
-import { cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+import { autoReloadDelayMs, cellErrorView, keptBarsView, olderErrorView, retryWaitMs } from "./cellError";
 import { UPSTREAM_MAINTENANCE } from "../status/upstreamOutage";
 
 const maintenance = (retryAt: number | null) => new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: UPSTREAM_MAINTENANCE, retryAt });
@@ -77,4 +77,43 @@ test("봉을 유지한 칸의 줄은 점검 원인과 다시 시도를 준다", 
   expect(keptBarsView(maintenance(null), "005930", NOW)).toEqual({ text: "새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.", retry: true });
   const stopped = new ApiRequestError("kiwoom_auth_failed", "키움 인증 실패", { reason: "auth_blocked", manualActionRequired: true });
   expect(keptBarsView(stopped, "005930", NOW).retry).toBe(false);
+});
+
+const accountLimited = (retryAt: number | null = NOW + 1) => new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: "account_read_limit", retryAt });
+
+test("계정 한도는 공용 혼잡이 아니라 중립 문구로 곧 다시 불러온다고 말하고, 기다릴 초는 적지 않는다", () => {
+  const view = cellErrorView(accountLimited(NOW + 2), "005930", NOW);
+  expect(view).toEqual({ title: "요청이 잠시 많아 곧 다시 불러옵니다", detail: "바로 받으려면 다시 시도하세요", actions: ["retry"] });
+  expect(view.title).not.toContain("공용");
+  expect(cellErrorView(accountLimited(NOW + 2), "005930", NOW + 30)).toEqual(view);
+});
+
+test("자동으로 다시 불러오지 않을 때의 계정 한도 문구는 곧 불러온다고 약속하지 않는다", () => {
+  expect(cellErrorView(accountLimited(), "005930", NOW, false)).toEqual({ title: "요청이 잠시 많아 불러오지 못했습니다", detail: "잠시 뒤 다시 시도하세요", actions: ["retry"] });
+  expect(keptBarsView(accountLimited(), "005930", NOW, true).text).toContain("곧 다시 불러옵니다");
+  expect(keptBarsView(accountLimited(), "005930", NOW, false).text).not.toContain("곧 다시 불러옵니다");
+});
+
+test("공용 혼잡 문구는 공용 조회 한도(rate_limited)에만 남는다", () => {
+  const crowded = new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: "rate_limited", retryAt: NOW + 1 });
+  expect(cellErrorView(crowded, "005930", NOW).title).toBe("공용 조회가 몰렸습니다");
+  expect(cellErrorView(accountLimited(), "005930", NOW).title).not.toBe("공용 조회가 몰렸습니다");
+});
+
+test("자동 재적재 시각은 retryAt까지 남은 시간에 지터를 더하고, 그 밖의 실패에는 없다", () => {
+  const nowMs = NOW * 1000;
+  expect(autoReloadDelayMs(accountLimited(NOW + 2), nowMs, () => 0)).toBe(2000);
+  expect(autoReloadDelayMs(accountLimited(NOW + 2), nowMs, () => 0.5)).toBe(2500);
+  expect(autoReloadDelayMs(accountLimited(NOW - 3), nowMs, () => 0)).toBe(0);
+  expect(autoReloadDelayMs(new ApiRequestError("kiwoom_unavailable", "x", { reason: "rate_limited", retryAt: NOW + 1 }), nowMs, () => 0)).toBe(1000);
+  expect(autoReloadDelayMs(accountLimited(null), nowMs)).toBeNull();
+  expect(autoReloadDelayMs(accountLimited(NOW + 61), nowMs)).toBeNull();
+  expect(autoReloadDelayMs(maintenance(NOW + 1), nowMs)).toBeNull();
+  expect(autoReloadDelayMs(new ApiRequestError("kiwoom_unavailable", "x", { reason: "account_read_limit", retryAt: NOW + 1, manualActionRequired: true }), nowMs)).toBeNull();
+  expect(autoReloadDelayMs(new ApiRequestError("network", "x", { reason: "account_read_limit", retryAt: NOW + 1 }), nowMs)).toBeNull();
+});
+
+test("retryAt이 있는 실패는 문구를 새로 그릴 시각을 준다", () => {
+  expect(retryWaitMs(maintenance(NOW + 5), NOW * 1000)).toBe(5000);
+  expect(retryWaitMs(maintenance(null), NOW * 1000)).toBeNull();
 });

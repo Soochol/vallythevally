@@ -69,6 +69,7 @@ const API_ERROR_REASONS = [
   "minute_unavailable",
   "writer_elsewhere",
   "not_configured",
+  "account_read_limit",
 ] as const satisfies readonly ApiErrorReason[];
 
 const _allReasonsListed: Exclude<ApiErrorReason, (typeof API_ERROR_REASONS)[number]> extends never ? true : never = true;

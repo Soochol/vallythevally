@@ -93,7 +93,7 @@ async fn operator_key_reads_are_limited_per_account_and_say_when_to_ask_again() 
     assert_eq!(limited.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
     let body: serde_json::Value = limited.json().await.unwrap();
     let now_secs = harness.clock.now_secs();
-    assert_eq!((body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (Some("kiwoom_unavailable"), Some("rate_limited")));
+    assert_eq!((body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (Some("kiwoom_unavailable"), Some("account_read_limit")));
     assert_eq!(body["error"]["retryAt"].as_i64(), Some(now_secs + 1));
     assert_eq!(alice.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 200, "파일 읽기는 따로 센다");
 

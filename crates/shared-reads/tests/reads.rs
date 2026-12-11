@@ -1536,35 +1536,36 @@ async fn market_reads_go_to_the_query_pool_socket_with_their_status_and_body() {
 }
 
 #[tokio::test]
-async fn a_caller_without_an_account_is_forwarded_under_one_shared_limit() {
+async fn the_forward_itself_keeps_no_account_limit_whatever_the_query_settings_say() {
     let query = fake_query();
     let dir = work_dir();
     let settings = shared_reads::QuerySettings { socket: query.socket.clone(), per_second: 1, burst: 1 };
-    let reads = Reads::new(&ReadsConfig { query: Some(settings), ..config(dir.path()) }, clock()).unwrap();
-    let app = reads.router(None);
-    let ask = |path: &'static str| app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
-    assert_eq!(ask("/api/bars?symbol=005930&period=D").await.unwrap().status(), 200);
-    assert_eq!(ask("/api/bars?symbol=005930&period=W").await.unwrap().status(), 429);
-    assert_eq!(query.asked.lock().unwrap().len(), 1);
+    let reads = Reads::new(&ReadsConfig { query: Some(settings.clone()), ..config(dir.path()) }, clock()).unwrap();
+    assert_eq!(reads.query_settings(), Some(&settings));
+    let h = Harness { app: reads.router(None).layer(axum::Extension(ReadAccount(ALICE))), reads, dir };
+    for _ in 0..200 {
+        assert_eq!(h.get("/api/bars?symbol=005930&period=D").await.0, 200);
+    }
+    assert_eq!(query.asked.lock().unwrap().len(), 200);
+}
+
+async fn answered_without_source(h: &Harness, path: &str) -> (u16, bool) {
+    let response = h.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+    (response.status().as_u16(), response.extensions().get::<shared_reads::AnsweredWithoutSource>().is_some())
 }
 
 #[tokio::test]
-async fn an_account_asking_too_often_is_told_to_wait_and_nothing_reaches_the_pool() {
+async fn only_answers_that_never_reached_the_source_are_marked_so() {
     let query = fake_query();
-    let dir = work_dir();
-    let clock = clock();
-    let settings = shared_reads::QuerySettings { socket: query.socket.clone(), per_second: 1, burst: 2 };
-    let reads = Reads::new(&ReadsConfig { query: Some(settings), ..config(dir.path()) }, clock.clone()).unwrap();
-    let h = Harness { app: reads.router(None).layer(axum::Extension(ReadAccount(ALICE))), reads, dir };
-    assert_eq!(h.get("/api/bars?symbol=005930&period=D").await.0, 200);
-    assert_eq!(h.get("/api/bars?symbol=005930&period=W").await.0, 200);
-    let (status, refused) = h.get("/api/bars?symbol=005930&period=M").await;
-    assert_eq!(status, 429);
-    assert_eq!((refused["error"]["code"].as_str(), refused["error"]["reason"].as_str()), (Some("kiwoom_unavailable"), Some("rate_limited")));
-    assert_eq!(refused["error"]["retryAt"].as_i64(), Some(clock.now().unix() + 1));
-    assert_eq!(query.asked.lock().unwrap().len(), 2);
-    clock.jump(1);
-    assert_eq!(h.get("/api/bars?symbol=005930&period=M").await.0, 200, "주입한 시계로 1초에 한 번씩 다시 채워진다");
+    let h = with_query(&query.socket, 100, 100);
+    assert_eq!(answered_without_source(&h, "/api/bars?symbol=005930&period=D").await, (200, false));
+    assert_eq!(answered_without_source(&h, "/api/symbols/005930/program-series?period=D").await, (200, false), "조회 풀에 묻고 폴백한 답은 센다");
+    assert_eq!(answered_without_source(&h, "/api/symbols/005930/program-series?period=1m").await, (200, true), "수집 파일로 답한다");
+
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let away = with_query_and_saved_days(&dir.path().join("missing.sock"));
+    away.refresh().await;
+    assert_eq!(answered_without_source(&away, "/api/bars?symbol=005930&period=D").await, (200, true), "저장해 둔 일봉으로 답한다");
 }
 
 #[tokio::test]

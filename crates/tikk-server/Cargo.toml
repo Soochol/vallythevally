@@ -1,0 +1,29 @@
+[package]
+name = "tikk-server"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tikk-server"
+path = "src/main.rs"
+
+[dependencies]
+api = { path = "../api" }
+axum = "0.8"
+contract = { path = "../contract" }
+feed-hub = { path = "../feed-hub" }
+service-env = { path = "../service-env" }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "signal", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "signal", "fs", "test-util"] }
+
+[lints]
+workspace = true

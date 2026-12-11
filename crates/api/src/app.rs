@@ -4,7 +4,7 @@ use crate::clock::Clock;
 use crate::config::ApiConfig;
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
-use crate::secrets::{Secret, random_bytes, random_string, s256_challenge};
+use crate::secrets::{Secret, random_bytes, random_string, s256_challenge, sha256};
 use crate::store::{CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
@@ -145,6 +145,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
+    let source_budget = reads.as_deref().and_then(shared_reads::Reads::query_settings).map(|query| crate::read_limit::SourceBudget { per_second: query.per_second, burst: query.burst });
     let state = Arc::new(AppState {
         store,
         idp: IdpClient::new(&config),
@@ -154,7 +155,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
         gateway,
-        read_limits: crate::read_limit::ReadLimits::default(),
+        read_limits: crate::read_limit::ReadLimits::with_source_budget(source_budget.unwrap_or_default()),
         vault_reads: crate::vault_blob::VaultReads::default(),
         app_login: crate::app_login::AppLogin::default(),
         shutdown,
@@ -221,13 +222,25 @@ async fn signed_in(State(state): Shared, request: axum::extract::Request, next: 
             let class = crate::read_limit::ReadClass::of(request.uri().path());
             let now_ms = state.clock.now_ms();
             if let Err(retry_at_ms) = state.read_limits.admit(record.account, class, now_ms) {
-                return read_limited(class, now_ms, retry_at_ms);
+                if state.read_limits.claim_rejection_warning(record.account, class, now_ms) {
+                    tracing::warn!(account = %account_fingerprint(record.account), class = class.label(), "계정 읽기 한도로 거절했습니다");
+                }
+                let spread_ms = if class.is_fetched_by_open_windows() { state.read_limits.next_retry_spread_ms() } else { 0 };
+                return read_limited(class, now_ms, retry_at_ms + spread_ms);
             }
             request.extensions_mut().insert(shared_reads::ReadAccount(record.account));
-            next.run(request).await
+            let response = next.run(request).await;
+            if response.status().is_success() && response.extensions().get::<shared_reads::AnsweredWithoutSource>().is_some() {
+                state.read_limits.refund(record.account, class);
+            }
+            response
         }
         Err(error) => error.into_response(),
     }
+}
+
+fn account_fingerprint(account: contract::ticket::AccountId) -> String {
+    sha256(&account.to_base64url()).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
@@ -239,12 +252,14 @@ pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, ret
         crate::read_limit::ReadClass::PatternSearch => "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요",
         crate::read_limit::ReadClass::Ops => "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
     };
-    retry_later(StatusCode::TOO_MANY_REQUESTS, RATE_LIMITED, message, now_ms, retry_at_ms)
+    let cause = if class.is_fetched_by_open_windows() { ACCOUNT_READ_LIMITED } else { RATE_LIMITED };
+    retry_later(StatusCode::TOO_MANY_REQUESTS, cause, message, now_ms, retry_at_ms)
 }
 
 pub(crate) type RetryCause = (server::api::ApiErrorCode, Option<server::api::ApiErrorReason>);
 
 pub(crate) const RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::RateLimited));
+const ACCOUNT_READ_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::AccountReadLimit));
 
 pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
     let retry_at = (retry_at_ms + 999).div_euclid(1000);

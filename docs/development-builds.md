@@ -71,6 +71,31 @@ python3 -I scripts/check-test-features.py
 
 시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. 병합 검사의 `deploy-shape-check` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 이 단계도 함께 바꾼다.
 
+## 서빙 프로세스(`tikk-server`) 빌드와 시험
+
+`crates/tikk-server`는 계정·읽기(`api::serve::run`)와 시세 노드(`feed_hub::node::run`)를 한 프로세스에 조립하는 실행 파일이다. 설계는 `handoffs/serving-consolidation/design.md` 1.2~1.3이다.
+
+```sh
+python3 scripts/dev.py cargo clippy -p tikk-server --all-targets -- -D warnings
+python3 scripts/dev.py cargo test -p tikk-server --no-fail-fast
+```
+
+- 시험은 합성 설정과 임시 폴더만 쓴다. 키움·서버 PC·운영 서비스는 부르지 않는다. 프로세스 시험은 `CARGO_BIN_EXE_tikk-server`를 빈 포트로 띄우므로 개발용 동적 DuckDB 경로(`dev.py`가 정한 환경)가 필요하다. `cargo test`를 직접 돌리지 말고 위 명령을 쓴다.
+- 설정은 env 파일 하나(`TIKK_SERVER_ENV_FILE`)나 프로세스 env에서 읽는다. 접두사는 모듈마다 그대로다: `TIKK_API_*`는 account, `TIKK_FEED_*`는 feed, `TIKK_SERVER_*`는 조립용이다. 모르는 `TIKK_SERVER_*` 이름은 거절한다.
+
+| 조립용 설정 | 기본 | 뜻 |
+|---|---|---|
+| `TIKK_SERVER_FEED` | `on` | `off`면 시세 모듈을 띄우지 않는다(따로 뜬 `feed-hub`를 쓸 때) |
+| `TIKK_SERVER_EDGE` | `off` | `on`이면 edge 모듈을 띄운다 |
+| `TIKK_SERVER_EDGE_BIND` | `127.0.0.1:8780` | edge 공개 리스너 |
+| `TIKK_SERVER_EDGE_*` | | 나머지는 edge 모듈이 읽는다 |
+| `TIKK_SERVER_FEED_THREADS` | `2` | 시세 전용 런타임 작업 스레드 수 |
+| `TIKK_SERVER_BLOCKING_THREADS` | `64` | 서빙 런타임의 블로킹 스레드 상한 |
+| `TIKK_SERVER_STOP_GRACE_SECS` | `10` | 모듈 하나가 멈추라는 요청 뒤 끝나기를 기다리는 시간 |
+| `TIKK_SERVER_LOG` | `info` | 로그 필터 |
+
+`tikk-server check-config`는 env를 읽어 모든 모듈 설정과 리스너 주소 겹침만 검증하고 끝난다(종료 코드 0이나 1). 모듈 설정 오류는 비밀값 없이 이름만 말한다.
+
 ## 스크리너 성능 시험
 
 `screener_run`의 전 종목 규모(4,000종목) 시간 예산 시험은 `#[ignore]`라서 `cargo test -p server`에 들지 않는다. 같은 판정 흐름의 결과 확인은 요약 쪽 크기(100종목)의 3.5배인 350종목으로 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.
