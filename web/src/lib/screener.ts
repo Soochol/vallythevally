@@ -95,6 +95,7 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   near_extreme: "고점·저점 거리",
   surge: "거래 급증",
   volume_percent: "거래량 %",
+  volume_pivot_breakout: "거래량 기준봉 고가 돌파",
   ma_position: "이평 위치",
   ma_alignment: "이평 배열",
   ma_cross: "이평 교차",
@@ -177,6 +178,8 @@ export function conditionNeededBars(condition: BarCondition): number {
         return condition.n + 1;
       case "volume_percent":
         return 2;
+      case "volume_pivot_breakout":
+        return condition.n + 1;
       case "ma_position":
         return condition.length;
       case "ma_alignment":
@@ -319,6 +322,8 @@ function claimOf(condition: BarCondition): Claim {
       return { state: `${subject(FIELD_LABEL[condition.field])} 직전 ${bars(condition.n)} 평균의 ${decimal(condition.times)}배 이상` };
     case "volume_percent":
       return { state: `${PREV_BAR_COMPARE[condition.period]} 거래량 ${decimal(condition.minPct)}% 이상` };
+    case "volume_pivot_breakout":
+      return { event: `${subject("고가")} ${bars(condition.n)} 신고거래량 봉 중 가장 최근 봉의 고가를 돌파` };
     case "ma_position":
       return { state: `${subject(FIELD_LABEL[condition.field])} ${bars(condition.length)} ${maName(condition.method)} ${SIDE_LABEL[condition.side]}` };
     case "ma_alignment": {

@@ -9,6 +9,7 @@ const CASES: readonly { kind: KindChoice; word: string; field: string }[] = [
   { kind: "new_low", word: "신저가", field: "저가" },
   { kind: "volume_high", word: "신고거래량", field: "거래량" },
   { kind: "traded_value_high", word: "신고거래대금", field: "거래대금" },
+  { kind: "volume_pivot_breakout", word: "기준봉", field: "고가" },
 ];
 
 function lineOf(kind: KindChoice): ConditionDraft {
