@@ -16,6 +16,7 @@ api = { path = "../api" }
 axum = "0.8"
 contract = { path = "../contract" }
 feed-hub = { path = "../feed-hub" }
+listenfd = "1"
 service-env = { path = "../service-env" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "signal", "fs"] }
 tracing = "0.1"

@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixDatagram;
+use std::os::unix::process::CommandExt;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -138,7 +140,7 @@ fn the_feed_module_connects_its_stats_to_the_port_the_account_module_reads() {
     let runtimes = Runtimes::build(&assembly.server).unwrap();
     let ports = ServingPorts::default();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let modules = runtimes.serve.block_on(assemble(assembly, &runtimes, ports.clone())).unwrap();
+    let modules = runtimes.serve.block_on(assemble(assembly, &runtimes, ports.clone(), tikk_server::compose::Inherited::none())).unwrap().modules;
     let running = runtimes.serve.spawn(supervise(modules, async move { let _ = stopped.await; }, Duration::from_secs(10)));
     wait_until("feed 통계 연결", || ports.feed_stats.get());
     assert_eq!(ports.feed_stats.get().unwrap().status().connections, 0);
@@ -146,4 +148,118 @@ fn the_feed_module_connects_its_stats_to_the_port_the_account_module_reads() {
     stop.send(()).unwrap();
     runtimes.serve.block_on(running).unwrap().unwrap();
     assert!(ports.feed_stats.get().is_none() && ports.account_gate.get().is_none());
+}
+
+fn socket_activate(listen: u16, fdname: &str, environment: Vec<(String, String)>) -> Command {
+    let mut command = Command::new("systemd-socket-activate");
+    command.arg("-l").arg(format!("127.0.0.1:{listen}")).arg(format!("--fdname={fdname}"));
+    for (name, value) in environment {
+        command.arg("-E").arg(format!("{name}={value}"));
+    }
+    if let Ok(library_path) = std::env::var("LD_LIBRARY_PATH") {
+        command.arg("-E").arg(format!("LD_LIBRARY_PATH={library_path}"));
+    }
+    command.arg(env!("CARGO_BIN_EXE_tikk-server")).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).process_group(0);
+    command
+}
+
+fn stop(group_or_pid: &str) {
+    Command::new("kill").arg("-TERM").arg("--").arg(group_or_pid).status().unwrap();
+}
+
+fn socket_activate_available() -> bool {
+    let available = Command::new("systemd-socket-activate").arg("--version").output().is_ok();
+    if !available {
+        eprintln!("systemd-socket-activate가 없어 건너뛴다");
+    }
+    available
+}
+
+fn wait_for_exit(child: &mut std::process::Child) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(exit) = child.try_wait().unwrap() {
+            return exit;
+        }
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("멈추라는 신호 뒤 15초 안에 끝나지 않았다");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn the_process_tells_systemd_when_every_module_answers_and_again_when_it_starts_stopping() {
+    let dirs = Dirs::new();
+    let (api_port, feed_port) = (free_port(), free_port());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("notify");
+    let notify = UnixDatagram::bind(&path).unwrap();
+    notify.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut environment = environment(&dirs, api_port, feed_port);
+    environment.push(("NOTIFY_SOCKET".to_owned(), path.display().to_string()));
+    let mut child = binary(&environment).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut received = Vec::new();
+    let mut buffer = [0u8; 512];
+    while !received.iter().any(|message: &String| message.contains("READY=1")) {
+        let length = notify.recv(&mut buffer).expect("READY=1을 받지 못했다");
+        received.push(String::from_utf8_lossy(&buffer[..length]).into_owned());
+    }
+    assert!(get(api_port, "/api/server-mode").is_some_and(|(status, _)| status == 200));
+    stop(&child.id().to_string());
+    while !received.iter().any(|message| message == "STOPPING=1") {
+        let length = notify.recv(&mut buffer).expect("STOPPING=1을 받지 못했다");
+        received.push(String::from_utf8_lossy(&buffer[..length]).into_owned());
+    }
+    assert!(wait_for_exit(&mut child).success());
+}
+
+#[test]
+fn a_socket_unit_that_names_a_module_without_a_receiving_entry_stops_the_start_with_the_reason() {
+    if !socket_activate_available() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (api_port, feed_port) = (free_port(), free_port());
+    let child = socket_activate(api_port, "account", environment(&dirs, api_port, feed_port)).spawn().unwrap();
+    let group = child.id().to_string();
+    let trigger = wait_until("소켓 유닛 리스너", || TcpStream::connect(("127.0.0.1", api_port)).ok());
+    let output = std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| child.wait_with_output().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !waiting.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !waiting.is_finished() {
+            stop(&format!("-{group}"));
+        }
+        waiting.join().unwrap()
+    });
+    drop(trigger);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("tikk-server:") && stderr.contains("account"), "{stderr}");
+}
+
+#[test]
+fn an_inherited_edge_socket_is_taken_over_by_the_process_and_the_queued_connection_survives() {
+    if !socket_activate_available() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (api_port, feed_port, edge_port) = (free_port(), free_port(), free_port());
+    let mut environment = environment(&dirs, api_port, feed_port);
+    environment.extend([("TIKK_SERVER_EDGE".to_owned(), "on".to_owned()), ("TIKK_SERVER_EDGE_BIND".to_owned(), format!("127.0.0.1:{edge_port}")), ("TIKK_SERVER_LOG".to_owned(), "info".to_owned())]);
+    let mut child = socket_activate(edge_port, "edge", environment).spawn().unwrap();
+    let group = child.id().to_string();
+    let queued = wait_until("소켓 유닛 리스너", || TcpStream::connect(("127.0.0.1", edge_port)).ok());
+    let stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || BufReader::new(stdout).lines().map_while(Result::ok).collect::<Vec<_>>());
+    wait_until("api 응답", || get(api_port, "/api/server-mode"));
+    drop(queued);
+    stop(&format!("-{group}"));
+    let _ = child.wait();
+    let log = reader.join().unwrap().join("\n");
+    assert!(log.contains("systemd가 넘긴 소켓") && log.contains("edge"), "{log}");
+    assert!(!log.contains("묶지 못했다"), "{log}");
 }

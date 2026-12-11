@@ -2,11 +2,13 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 
 use contract::serving::ServingPorts;
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 
+use super::handover::{ACCOUNT_SOCKET, EDGE_SOCKET, FEED_SOCKET, Inherited, acquire};
 use super::runtime::Runtimes;
 use super::settings::Assembly;
 use super::supervisor::{FEED_RESTART_DELAY, Module, ModuleFuture, ModuleName, OnEnd, Stop, panic_text};
@@ -32,40 +34,39 @@ fn on_own_thread<F: Future<Output = Result<(), String>>>(name: &'static str, run
 
 fn account_module(assembly: Arc<Assembly>, runtimes: &Runtimes, ports: ServingPorts) -> Module {
     let runtime = runtimes.serve.handle().clone();
-    Module {
-        name: ModuleName::Account,
-        runtime: runtime.clone(),
-        on_end: OnEnd::EndProcess,
-        start: Box::new(move |stop| -> ModuleFuture {
+    let on_thread = runtime.clone();
+    Module::new(
+        ModuleName::Account,
+        runtime,
+        OnEnd::EndProcess,
+        Box::new(move |stop| -> ModuleFuture {
             let assembly = assembly.clone();
             let ports = ports.clone();
-            on_own_thread("account", runtime.clone(), move || async move { api::serve::run(assembly.account_settings()?, ports, stop.requested()).await })
+            on_own_thread("account", on_thread.clone(), move || async move { api::serve::run(assembly.account_settings()?, ports, stop.requested()).await })
         }),
-    }
+    )
 }
 
 fn feed_module(assembly: Arc<Assembly>, runtimes: &Runtimes, ports: ServingPorts) -> Module {
-    Module {
-        name: ModuleName::Feed,
-        runtime: runtimes.feed.handle().clone(),
-        on_end: OnEnd::RestartAfter(FEED_RESTART_DELAY),
-        start: Box::new(move |stop| -> ModuleFuture {
+    Module::new(
+        ModuleName::Feed,
+        runtimes.feed.handle().clone(),
+        OnEnd::RestartAfter(FEED_RESTART_DELAY),
+        Box::new(move |stop| -> ModuleFuture {
             let assembly = assembly.clone();
             let ports = ports.clone();
             Box::pin(async move { feed_hub::node::run(assembly.feed_settings()?, ports, stop.requested()).await })
         }),
-    }
+    )
 }
 
-async fn edge_module(assembly: Arc<Assembly>, runtimes: &Runtimes) -> Result<Module, String> {
-    let bind = assembly.server.edge_bind;
-    let listener = TcpListener::bind(bind).await.map_err(|error| format!("{bind}에 묶지 못했다: {error}"))?;
+fn edge_module(assembly: &Assembly, runtimes: &Runtimes, listener: TcpListener) -> Module {
     let mut context = Some(EdgeContext { listener, account_bind: assembly.binds().account, values: assembly.server.edge_values.clone(), shutdown: Stop::channel().1 });
-    Ok(Module {
-        name: ModuleName::Edge,
-        runtime: runtimes.serve.handle().clone(),
-        on_end: OnEnd::EndProcess,
-        start: Box::new(move |stop| -> ModuleFuture {
+    Module::new(
+        ModuleName::Edge,
+        runtimes.serve.handle().clone(),
+        OnEnd::EndProcess,
+        Box::new(move |stop| -> ModuleFuture {
             let context = context.take().map(|context| EdgeContext { shutdown: stop, ..context });
             Box::pin(async move {
                 match context {
@@ -74,16 +75,36 @@ async fn edge_module(assembly: Arc<Assembly>, runtimes: &Runtimes) -> Result<Mod
                 }
             })
         }),
-    })
+    )
 }
 
-pub async fn assemble(assembly: Arc<Assembly>, runtimes: &Runtimes, ports: ServingPorts) -> Result<Vec<Module>, String> {
+pub struct Assembled {
+    pub modules: Vec<Module>,
+    pub feed_restarts: Arc<AtomicU32>,
+}
+
+fn refuse_unreceivable(inherited: &Inherited) -> Result<(), String> {
+    for name in [ACCOUNT_SOCKET, FEED_SOCKET] {
+        if inherited.names().contains(&name) {
+            return Err(format!("인계 소켓 {name}을 받는 입구가 이 모듈에 아직 없다(리스너를 안에서 묶는다). 소켓 유닛에서 {name}를 빼거나 모듈에 리스너를 받는 진입점을 더한다"));
+        }
+    }
+    Ok(())
+}
+
+pub async fn assemble(assembly: Arc<Assembly>, runtimes: &Runtimes, ports: ServingPorts, mut inherited: Inherited) -> Result<Assembled, String> {
+    inherited.check_against(&assembly.binds())?;
+    refuse_unreceivable(&inherited)?;
     let mut modules = vec![account_module(assembly.clone(), runtimes, ports.clone())];
+    let mut feed_restarts = Arc::default();
     if assembly.server.feed.is_on() {
-        modules.push(feed_module(assembly.clone(), runtimes, ports));
+        let feed = feed_module(assembly.clone(), runtimes, ports);
+        feed_restarts = feed.restarts();
+        modules.push(feed);
     }
     if assembly.server.edge.is_on() {
-        modules.push(edge_module(assembly, runtimes).await?);
+        let listener = acquire(&mut inherited, EDGE_SOCKET, assembly.server.edge_bind).await?;
+        modules.push(edge_module(&assembly, runtimes, listener));
     }
-    Ok(modules)
+    Ok(Assembled { modules, feed_restarts })
 }

@@ -1,6 +1,8 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
@@ -54,10 +56,21 @@ pub type ModuleFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send +
 pub type Start = Box<dyn FnMut(Stop) -> ModuleFuture + Send>;
 
 pub struct Module {
-    pub name: ModuleName,
-    pub runtime: Handle,
-    pub on_end: OnEnd,
-    pub start: Start,
+    name: ModuleName,
+    runtime: Handle,
+    on_end: OnEnd,
+    start: Start,
+    restarts: Arc<AtomicU32>,
+}
+
+impl Module {
+    pub fn new(name: ModuleName, runtime: Handle, on_end: OnEnd, start: Start) -> Module {
+        Module { name, runtime, on_end, start, restarts: Arc::default() }
+    }
+
+    pub fn restarts(&self) -> Arc<AtomicU32> {
+        self.restarts.clone()
+    }
 }
 
 struct AbortOnDrop<T>(JoinHandle<T>);
@@ -100,6 +113,7 @@ async fn keep(mut module: Module, stop: Stop, ended: mpsc::UnboundedSender<(Modu
                     () = tokio::time::sleep(delay) => {}
                     () = stop.clone().requested() => return,
                 }
+                module.restarts.fetch_add(1, Ordering::Relaxed);
             }
         }
     }

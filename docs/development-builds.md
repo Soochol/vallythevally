@@ -92,9 +92,19 @@ python3 scripts/dev.py cargo test -p tikk-server --no-fail-fast
 | `TIKK_SERVER_FEED_THREADS` | `2` | 시세 전용 런타임 작업 스레드 수 |
 | `TIKK_SERVER_BLOCKING_THREADS` | `64` | 서빙 런타임의 블로킹 스레드 상한 |
 | `TIKK_SERVER_STOP_GRACE_SECS` | `10` | 모듈 하나가 멈추라는 요청 뒤 끝나기를 기다리는 시간 |
+| `TIKK_SERVER_STATUS_INTERVAL_SECS` | `10` | 상태 지표를 로그와 systemd `STATUS=`로 내는 간격. 0이면 끈다 |
+| `TIKK_SERVER_READY_TIMEOUT_SECS` | `60` | 모든 모듈이 HTTP 응답을 줄 때까지 기다리는 시간. 넘으면 시작 실패 |
 | `TIKK_SERVER_LOG` | `info` | 로그 필터 |
 
 `tikk-server check-config`는 env를 읽어 모든 모듈 설정과 리스너 주소 겹침만 검증하고 끝난다(종료 코드 0이나 1). 모듈 설정 오류는 비밀값 없이 이름만 말한다.
+
+### 소켓 인계와 준비 알림
+
+- 프로세스는 시작하자마자(스레드를 만들기 전) `LISTEN_PID`·`LISTEN_FDS`·`LISTEN_FDNAMES`를 읽는다. 소켓 유닛마다 `FileDescriptorName=`을 `account`, `feed`, `edge` 가운데 하나로 줘야 한다. 이름이 없거나 모르는 이름이거나 설정한 주소와 다르거나 꺼진 모듈의 소켓이면 시작을 거절한다. `LISTEN_FDS`가 없으면 설정한 주소에 직접 묶는다.
+- 지금 인계를 받는 모듈은 `edge`뿐이다. `api::serve::run`과 `feed_hub::node::run`은 리스너를 안에서 묶어서, `account`·`feed` 소켓이 오면 이유를 적고 시작을 거절한다. 두 모듈에 리스너를 받는 진입점이 생기면 `assemble`의 `refuse_unreceivable` 한 곳을 바꾼다.
+- `NOTIFY_SOCKET`이 있으면 모든 모듈이 HTTP 응답을 준 뒤 `READY=1`, 종료 신호를 받으면 `STOPPING=1`, 주기마다 `STATUS=`를 보낸다(경로·추상 소켓 모두). 없으면 건너뛴다.
+- 상태 지표(M7): 런타임별 바쁜 비율, 100ms 타이머의 밀림(p50·p99·최대), RSS와 최고 RSS, 시세 연결 수·버린 프레임·시세 모듈 재기동 수. `StatusSampler`가 만들고 `spawn_status`가 `watch` 채널과 로그로 내보낸다. 서빙 런타임의 블로킹 스레드는 `TIKK_SERVER_BLOCKING_THREADS`로 막는다.
+- 시험에는 `systemd-socket-activate`를 쓴다(없으면 그 시험은 건너뛴다).
 
 ## 스크리너 성능 시험
 

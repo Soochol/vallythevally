@@ -13,8 +13,10 @@ pub const DEFAULT_EDGE_BIND: &str = "127.0.0.1:8780";
 pub const DEFAULT_FEED_THREADS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 pub const DEFAULT_BLOCKING_THREADS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub const DEFAULT_STOP_GRACE: Duration = Duration::from_secs(10);
+pub const DEFAULT_STATUS_INTERVAL: Duration = Duration::from_secs(10);
+pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 
-const OWN_SETTINGS: [&str; 7] = [
+const OWN_SETTINGS: [&str; 9] = [
     "TIKK_SERVER_ENV_FILE",
     "TIKK_SERVER_LOG",
     "TIKK_SERVER_FEED",
@@ -22,6 +24,8 @@ const OWN_SETTINGS: [&str; 7] = [
     "TIKK_SERVER_FEED_THREADS",
     "TIKK_SERVER_BLOCKING_THREADS",
     "TIKK_SERVER_STOP_GRACE_SECS",
+    "TIKK_SERVER_STATUS_INTERVAL_SECS",
+    "TIKK_SERVER_READY_TIMEOUT_SECS",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +49,8 @@ pub struct ServerSettings {
     pub feed_threads: NonZeroUsize,
     pub blocking_threads: NonZeroUsize,
     pub stop_grace: Duration,
+    pub status_interval: Duration,
+    pub ready_timeout: Duration,
 }
 
 fn switch(values: &HashMap<String, String>, name: &str, default: Switch) -> Result<Switch, String> {
@@ -53,6 +59,13 @@ fn switch(values: &HashMap<String, String>, name: &str, default: Switch) -> Resu
         Some("on") => Ok(Switch::On),
         Some("off") => Ok(Switch::Off),
         Some(_) => Err(format!("{name}은 on이나 off여야 합니다")),
+    }
+}
+
+fn seconds(values: &HashMap<String, String>, name: &str, default: Duration) -> Result<Duration, String> {
+    match values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty()) {
+        None => Ok(default),
+        Some(text) => text.parse().map(Duration::from_secs).map_err(|_| format!("{name}는 0 이상 정수여야 합니다")),
     }
 }
 
@@ -69,10 +82,6 @@ impl ServerSettings {
             return Err(format!("모르는 설정입니다: {name}"));
         }
         let edge_bind = values.get("TIKK_SERVER_EDGE_BIND").map(|value| value.trim()).filter(|value| !value.is_empty()).unwrap_or(DEFAULT_EDGE_BIND);
-        let stop_grace = match values.get("TIKK_SERVER_STOP_GRACE_SECS").map(|value| value.trim()).filter(|value| !value.is_empty()) {
-            None => DEFAULT_STOP_GRACE,
-            Some(text) => Duration::from_secs(text.parse().map_err(|_| "TIKK_SERVER_STOP_GRACE_SECS는 0 이상 정수여야 합니다".to_owned())?),
-        };
         Ok(ServerSettings {
             feed: switch(values, "TIKK_SERVER_FEED", Switch::On)?,
             edge: switch(values, "TIKK_SERVER_EDGE", Switch::Off)?,
@@ -80,7 +89,9 @@ impl ServerSettings {
             edge_values: values.iter().filter(|(name, _)| name.starts_with(EDGE_PREFIX)).map(|(name, value)| (name.clone(), value.clone())).collect(),
             feed_threads: positive(values, "TIKK_SERVER_FEED_THREADS", DEFAULT_FEED_THREADS)?,
             blocking_threads: positive(values, "TIKK_SERVER_BLOCKING_THREADS", DEFAULT_BLOCKING_THREADS)?,
-            stop_grace,
+            stop_grace: seconds(values, "TIKK_SERVER_STOP_GRACE_SECS", DEFAULT_STOP_GRACE)?,
+            status_interval: seconds(values, "TIKK_SERVER_STATUS_INTERVAL_SECS", DEFAULT_STATUS_INTERVAL)?,
+            ready_timeout: seconds(values, "TIKK_SERVER_READY_TIMEOUT_SECS", DEFAULT_READY_TIMEOUT)?,
         })
     }
 }

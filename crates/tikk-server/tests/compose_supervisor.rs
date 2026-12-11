@@ -9,7 +9,7 @@ use tokio::time::Instant;
 type Log = Arc<Mutex<Vec<String>>>;
 
 fn module(name: ModuleName, on_end: OnEnd, start: impl FnMut(Stop) -> ModuleFuture + Send + 'static) -> Module {
-    Module { name, runtime: Handle::current(), on_end, start: Box::new(start) }
+    Module::new(name, Handle::current(), on_end, Box::new(start))
 }
 
 fn serves_until_stopped(log: &Log, label: &'static str) -> impl FnMut(Stop) -> ModuleFuture + Send + 'static {
