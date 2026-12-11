@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -17,9 +18,22 @@ export function QuoteValue({ quote, large = false }: { quote: Quote | undefined;
   </span>;
 }
 
+export const PREVIEW_BARS_DELAY_MS = 250;
+
+function useSettled(target: string, delayMs: number): boolean {
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(target), delayMs);
+    return () => clearTimeout(timer);
+  }, [target, delayMs]);
+  return settled === target;
+}
+
 export function SearchPreview({ info, quote }: { info: SymbolInfo; quote: Quote | undefined }) {
   const venue = shownVenue(info.code, useVenue(), info);
+  const settled = useSettled(`${info.code}|${venue}`, PREVIEW_BARS_DELAY_MS);
   const trend = useQuery({
+    enabled: settled,
     queryKey: ["search-trend", info.code, venue],
     queryFn: ({ signal }) => getJson<BarsPage>(`/api/bars?${new URLSearchParams({ symbol: info.code, period: "D", limit: "60", ...(venue === null ? {} : { venue }) })}`, signal),
     staleTime: 60_000,
