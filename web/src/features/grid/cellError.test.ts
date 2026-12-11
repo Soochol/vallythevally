@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { ApiRequestError } from "../../api/http";
 import { autoReloadDelayMs, cellErrorView, keptBarsView, olderErrorView, retryWaitMs } from "./cellError";
-import { UPSTREAM_MAINTENANCE } from "../status/upstreamOutage";
+import { UPSTREAM_MAINTENANCE } from "../../api/outage/upstreamOutage";
 
 const maintenance = (retryAt: number | null) => new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: UPSTREAM_MAINTENANCE, retryAt });
 const NOW = 1_000_000;

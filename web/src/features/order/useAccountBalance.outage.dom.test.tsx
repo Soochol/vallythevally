@@ -4,7 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
-import { useOutageStore } from "../status/outageStore";
+import { useOutageStore } from "../../api/outage/outageStore";
 
 const fetchBalance = vi.fn(async (): Promise<TradingBalance> => ({ holdings: [] }) as unknown as TradingBalance);
 

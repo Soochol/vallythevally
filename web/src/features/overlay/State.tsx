@@ -1,7 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { EmptyBoxIcon, WarningIcon } from "../icons";
 import { Badge } from "../ui/Badge";
-import { hasInternalAddress, readableFailure } from "./readableFailure";
+import { hasInternalAddress, readableFailure } from "../../api/readableFailure";
 
 export type SkeletonShape = "line" | "card" | "chart" | "row";
 export type EmptyKind = "waiting" | "none" | "failed";

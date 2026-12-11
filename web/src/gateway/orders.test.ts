@@ -5,7 +5,7 @@ import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
-import { useOutageStore } from "../features/status/outageStore";
+import { useOutageStore } from "../api/outage/outageStore";
 import { BROKERS } from "../features/system-settings/brokers";
 import type { DeviceSigner } from "../feed/ticket";
 import { createOrderFence, type OrderFence, useUnresolvedStore } from "../features/order/unresolved";

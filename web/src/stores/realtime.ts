@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
-import { serverMarketClosedNow } from "../features/status/marketClosed";
+import { serverMarketClosedNow } from "./marketClosed";
 import { readFeedHubUrl } from "../feed/config";
 import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";

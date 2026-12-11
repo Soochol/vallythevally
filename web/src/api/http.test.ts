@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { useKiwoomStore } from "../stores/kiwoom";
-import { useOutageStore } from "../features/status/outageStore";
+import { useOutageStore } from "./outage/outageStore";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { resetSourceHealth } from "../features/status/sourceHealth";
+import { resetSourceHealth } from "./outage/sourceHealth";
 import { ApiRequestError, deleteJson, getJson } from "./http";
 
 afterEach(() => {

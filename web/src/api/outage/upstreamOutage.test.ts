@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { feedRejectionText } from "../market-window/feedStatus";
-import { savedBadgeText, savedDetailLines } from "../grid/savedSource";
+import { feedRejectionText } from "../../features/market-window/feedStatus";
+import { savedBadgeText, savedDetailLines } from "../savedSource";
 import { jumpNotice, periodKeepNotice } from "../../chart/barJump";
-import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
-import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { connectionView } from "./connectionView";
-import { beforeConnect, NOT_CONNECTED_FALLBACK } from "./beforeConnect";
-import { EDGE_LABEL } from "../grid/savedMode";
+import type { ApiErrorReason } from "../generated/ApiErrorReason";
+import type { KiwoomLinkStatus } from "../generated/KiwoomLinkStatus";
+import { connectionView } from "../../features/status/connectionView";
+import { beforeConnect, NOT_CONNECTED_FALLBACK } from "../../features/status/beforeConnect";
+import { EDGE_LABEL } from "../../features/grid/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, isUpstreamPath, keptBarsLine, outageBannerDetail, outageBannerText, realtimeFlowing, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
 const failure = (code: string, reason: ApiErrorReason | null, retryAt: number | null = null) => ({ code, reason, retryAt });

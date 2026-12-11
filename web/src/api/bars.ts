@@ -5,9 +5,9 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
-import { originOf, withoutCurrent } from "../features/grid/savedSource";
-import { useOutageStore } from "../features/status/outageStore";
-import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
+import { originOf, withoutCurrent } from "./savedSource";
+import { useOutageStore } from "./outage/outageStore";
+import { isUpstreamMaintenance, serverSecondsNow } from "./outage/upstreamOutage";
 import { ApiRequestError, getJson } from "./http";
 
 /** 칸 하나가 그리는 봉 열. 이것이 바뀌면 시리즈 세대를 올린다(D1). */

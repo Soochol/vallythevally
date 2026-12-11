@@ -1,7 +1,7 @@
-import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
-import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { Connection } from "../../api/socket";
+import type { ApiErrorReason } from "../generated/ApiErrorReason";
+import type { KiwoomLinkStatus } from "../generated/KiwoomLinkStatus";
+import type { UnixSeconds } from "../generated/UnixSeconds";
+import type { Connection } from "../socket";
 import { formatKstClock } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 

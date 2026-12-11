@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { useOutageStore } from "../features/status/outageStore";
-import { resetSourceHealth, SOURCE_HEALTH_HEADER } from "../features/status/sourceHealth";
+import { useOutageStore } from "./outage/outageStore";
+import { resetSourceHealth, SOURCE_HEALTH_HEADER } from "./outage/sourceHealth";
 import { useServerClock } from "../stores/serverClock";
 import { getJson, sendJson } from "./http";
 

@@ -1,4 +1,4 @@
-import { readableFailure } from "../features/overlay/readableFailure";
+import { readableFailure } from "./readableFailure";
 import type { ApiErrorBody } from "./generated/ApiErrorBody";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 

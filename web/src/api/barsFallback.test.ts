@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { useOutageStore } from "../features/status/outageStore";
+import { useOutageStore } from "./outage/outageStore";
 import { fetchBarsPage, setUserKeyBars } from "./bars";
 import { ApiRequestError } from "./http";
 

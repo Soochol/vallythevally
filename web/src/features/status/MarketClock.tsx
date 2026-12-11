@@ -1,4 +1,4 @@
-import { useMarketDayState } from "./marketClosed";
+import { useMarketDayState } from "../../stores/marketClosed";
 import { useServerTime } from "./useServerTime";
 
 export function MarketClock() {

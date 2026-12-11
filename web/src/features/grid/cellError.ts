@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ApiRequestError } from "../../api/http";
 import { RETRY_JITTER_MS } from "../../api/retry";
-import { causeText, keptBarsLine, manualActionDetail, neutralFailureDetail, serverSecondsNow, shownFailureDetail } from "../status/upstreamOutage";
+import { causeText, keptBarsLine, manualActionDetail, neutralFailureDetail, serverSecondsNow, shownFailureDetail } from "../../api/outage/upstreamOutage";
 
 const AUTO_RELOAD_REASONS: readonly (ApiErrorReason | null)[] = ["rate_limited", "account_read_limit"];
 export const MAX_AUTO_RELOAD_WAIT_MS = 60_000;

@@ -13,7 +13,7 @@ import type { MarketOverviewThemesCard } from "./generated/MarketOverviewThemesC
 import type { MarketOverviewTurnoverCard } from "./generated/MarketOverviewTurnoverCard";
 import type { MarketOverviewViCard } from "./generated/MarketOverviewViCard";
 import type { Ranking } from "./generated/Ranking";
-import { serverMarketClosedNow } from "../features/status/marketClosed";
+import { serverMarketClosedNow } from "../stores/marketClosed";
 import { pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import { getJson } from "./http";

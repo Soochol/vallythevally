@@ -1,5 +1,5 @@
 import { assessDataAge, type DataCadence } from "../../lib/dataAge";
-import { useMarketDayState } from "../status/marketClosed";
+import { useMarketDayState } from "../../stores/marketClosed";
 import { useServerTime } from "../status/useServerTime";
 import "./dataAge.css";
 
