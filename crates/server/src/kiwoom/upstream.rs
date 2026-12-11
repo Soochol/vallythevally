@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use contract::Broker;
 use domain::KstTime;
 use kiwoom_core::classify::{kiwoom_fault_evidence, kiwoom_served};
 use tokio::sync::{broadcast, watch};
@@ -116,7 +117,7 @@ impl Upstream {
         let at = self.instant(now);
         let epoch = self.epoch;
         let elapsed_ms = i64::try_from(at.saturating_duration_since(epoch).as_millis()).unwrap_or(i64::MAX);
-        self.judge.get_or_insert_with(|| QueryJudge::new(epoch, now.unix().saturating_mul(1000).saturating_sub(elapsed_ms)))
+        self.judge.get_or_insert_with(|| QueryJudge::new(Broker::Kiwoom, epoch, now.unix().saturating_mul(1000).saturating_sub(elapsed_ms)))
     }
 
     pub(crate) fn answered(&mut self, endpoint: Endpoint, failure: Option<&Failure>, shared_probe: bool, jitter: &mut dyn QueryJitter, now: KstTime) -> Option<QueryVerdict> {
