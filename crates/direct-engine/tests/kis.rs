@@ -3,6 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
+use contract::health::HealthSnapshot;
 use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
@@ -145,7 +146,7 @@ fn host_capabilities_gate_kis_keys_and_activate_parked_keys_when_turned_on() {
     let mut rig = Rig::with_kis(false);
     let added = rig.command(Command::AddKey { id: key_id(1), key: kis_key(Some("fakeuser")) });
     assert!(calls(&added).is_empty());
-    assert_eq!(events(&added), vec![&EngineEvent::Key { key: key_id(1), view: KeyView::Unsupported }]);
+    assert_eq!(events(&added), vec![&EngineEvent::Key { key: key_id(1), view: KeyView::Unsupported }, &EngineEvent::Health { snapshot: HealthSnapshot { seq: 1, at: 1_000, sources: Vec::new() } }]);
     assert_eq!(rig.engine.pool().usable_keys(), 0);
 
     let enabled = rig.command(Command::SetHostCapabilities { kis: true });
@@ -398,7 +399,13 @@ fn a_kis_account_read_answered_by_a_server_error_says_the_broker_is_unavailable(
     for status in [500, 502, 503, 504] {
         let mut rig = Rig::live();
         let asked = rig.command(Command::QueryAccount { request: 7, target: target(account_plain()), query: AccountQuery::Balance });
-        let answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        let mut answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        if status != 503 {
+            assert!(calls(&answered).is_empty() && query_result(&answered, 7).is_empty(), "{status}: 약한 실패는 한 번 다시 보낸다");
+            rig.now = rig.engine.next_wake_ms().unwrap();
+            let again = rig.send(Input::Tick);
+            answered = rig.reply(calls(&again)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        }
         assert_eq!(query_result(&answered, 7), vec![refused(GatewayErrorCode::BrokerUnavailable)], "{status}");
     }
 }

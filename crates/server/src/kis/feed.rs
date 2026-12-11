@@ -207,6 +207,17 @@ impl KisFeed {
         self.tasks.lock().expect("작업 잠금").push(task);
     }
 
+    fn note_stream_evidence(&self, event: &StreamEvent) {
+        let ledger = self.lane.rest.stream_health();
+        let at = self.clock.now();
+        match event {
+            StreamEvent::Live { .. } => ledger.connected(at),
+            StreamEvent::Down { .. } | StreamEvent::Halted => ledger.dropped(at),
+            StreamEvent::Idle | StreamEvent::SourceSwitched | StreamEvent::SeatsChanged => None,
+            _ => ledger.heard(at),
+        };
+    }
+
     pub fn open(self: &Arc<Self>) {
         let mut session = self.session.lock().expect("세션 잠금");
         if session.as_ref().is_some_and(Session::serving) {
@@ -254,6 +265,7 @@ async fn pump(feed: Weak<KisFeed>, epoch: u64, mut out: mpsc::Receiver<StreamEve
         if feed.current_epoch() != Some(epoch) {
             return;
         }
+        feed.note_stream_evidence(&event);
         if feed.events.send(event).await.is_err() {
             return;
         }

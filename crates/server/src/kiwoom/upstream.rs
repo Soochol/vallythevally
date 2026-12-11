@@ -3,12 +3,16 @@ use std::time::{Duration, Instant};
 
 use contract::Broker;
 use domain::KstTime;
+use kiwoom_core::classify::{kiwoom_fault_evidence, kiwoom_served};
 use tokio::sync::{broadcast, watch};
 
 use super::api::Endpoint;
 use super::error::Failure;
 use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
-use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, UpstreamFault, Witness};
+use broker_core::health::{CapState, Evidence, EvidenceStrength, NoJitter};
+use contract::health::HealthCause;
+
+use crate::market_source::health::{HealthPhase, HealthState, QueryJitter, QueryJudge, QueryReport, QueryVerdict, UpstreamFault};
 
 const NOTICE_BACKLOG: usize = 16;
 const REST_TARGET: &str = "kiwoom-rest";
@@ -22,7 +26,7 @@ pub enum UpstreamNotice {
 }
 
 pub(crate) struct Upstream {
-    health: BrokerHealth,
+    judge: Option<QueryJudge>,
     epoch: Instant,
     last_unix: Option<i64>,
     elapsed: Duration,
@@ -35,10 +39,9 @@ pub(crate) struct Upstream {
 
 impl Default for Upstream {
     fn default() -> Upstream {
-        let epoch = Instant::now();
         Upstream {
-            health: BrokerHealth::new(Broker::Kiwoom, &REST_POLICY, epoch),
-            epoch,
+            judge: None,
+            epoch: Instant::now(),
             last_unix: None,
             elapsed: Duration::ZERO,
             phase: watch::channel(HealthPhase::Up).0,
@@ -102,14 +105,6 @@ pub async fn notify(mut notices: broadcast::Receiver<UpstreamNotice>, sink: Arc<
     }
 }
 
-pub(crate) fn witness_of(endpoint: Endpoint) -> Witness {
-    let mut bytes = [0u8; 8];
-    for (slot, byte) in bytes.iter_mut().zip(endpoint.as_str().bytes()) {
-        *slot = byte;
-    }
-    Witness(u64::from_be_bytes(bytes))
-}
-
 impl Upstream {
     fn instant(&mut self, now: KstTime) -> Instant {
         let unix = now.unix();
@@ -118,41 +113,64 @@ impl Upstream {
         self.epoch + self.elapsed
     }
 
-    pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
-        self.observe_answer(witness, failure, false, now);
+    fn judge_at(&mut self, now: KstTime) -> &mut QueryJudge {
+        let at = self.instant(now);
+        let epoch = self.epoch;
+        let elapsed_ms = i64::try_from(at.saturating_duration_since(epoch).as_millis()).unwrap_or(i64::MAX);
+        self.judge.get_or_insert_with(|| QueryJudge::new(Broker::Kiwoom, epoch, now.unix().saturating_mul(1000).saturating_sub(elapsed_ms)))
     }
 
-    pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) {
+    pub(crate) fn answered(&mut self, endpoint: Endpoint, failure: Option<&Failure>, shared_probe: bool, jitter: &mut dyn QueryJitter, now: KstTime) -> Option<QueryVerdict> {
+        let at = self.instant(now);
+        let evidence_at = self.judge_at(now).mono(at);
+        let evidence = match failure {
+            None => kiwoom_served(endpoint, evidence_at),
+            Some(failure) if failure.answered_with_envelope() => kiwoom_served(failure.api_id(), evidence_at),
+            Some(failure) => kiwoom_fault_evidence(failure, evidence_at)?,
+        };
+        self.note_answer(failure, endpoint == Endpoint::ISSUE);
+        Some(self.judge_evidence(evidence, shared_probe, jitter, now))
+    }
+
+    fn note_answer(&mut self, failure: Option<&Failure>, issue: bool) {
+        let down = failure.is_some_and(|failure| !failure.answered_with_envelope() && failure.category().fault() == Some(UpstreamFault::Down));
+        if down {
+            self.down_unanswered = true;
+        } else if failure.is_none_or(Failure::answered_with_envelope) && !issue {
+            self.down_unanswered = false;
+            self.connect_issue_down = None;
+        }
+    }
+
+    fn judge_evidence(&mut self, evidence: Evidence, shared_probe: bool, jitter: &mut dyn QueryJitter, now: KstTime) -> QueryVerdict {
+        let at = self.instant(now);
+        let judge = self.judge_at(now);
+        if shared_probe {
+            judge.hold_probe(evidence.witness, at);
+        }
+        let verdict = judge.observe(evidence, jitter);
+        self.moved(now);
+        verdict
+    }
+
+    pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) -> Option<QueryVerdict> {
         let down = failure.is_some_and(|failure| !failure.answered_with_envelope() && failure.category().fault() == Some(UpstreamFault::Down));
         let repeated_while_connecting = connecting && down && self.connect_issue_down.is_some_and(|at| now.unix() - at.unix() <= CONNECT_REPEAT_WINDOW_SECS);
         if connecting {
             self.connect_issue_down = down.then_some(now);
         }
-        self.observe_answer(witness_of(Endpoint::ISSUE), failure, repeated_while_connecting, now);
-    }
-
-    fn observe_answer(&mut self, witness: Witness, failure: Option<&Failure>, only_witness: bool, now: KstTime) {
-        let fault = failure.and_then(|failure| if failure.answered_with_envelope() { None } else { failure.category().fault() });
-        let signal = match fault {
-            Some(UpstreamFault::Down) if only_witness => HealthSignal::OnlyWitnessDown { witness },
-            Some(fault) => HealthSignal::Failed { witness, fault },
-            None => HealthSignal::Served { witness },
-        };
-        match signal {
-            HealthSignal::Failed { fault: UpstreamFault::Down, .. } | HealthSignal::OnlyWitnessDown { .. } => self.down_unanswered = true,
-            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => {
-                self.down_unanswered = false;
-                self.connect_issue_down = None;
-            }
-            _ => {}
-        }
         let at = self.instant(now);
-        let moved = self.health.observe(signal, at);
-        self.moved(moved, now);
-    }
-
-    pub(crate) fn down(&self) -> bool {
-        matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing)
+        let at_mono = self.judge_at(now).mono(at);
+        let evidence = match failure {
+            None => kiwoom_served(Endpoint::ISSUE, at_mono),
+            Some(failure) if failure.answered_with_envelope() => kiwoom_served(failure.api_id(), at_mono),
+            Some(failure) => {
+                let evidence = kiwoom_fault_evidence(failure, at_mono)?;
+                if repeated_while_connecting { Evidence::strong_fault(evidence.witness, at_mono) } else { Evidence { strength: EvidenceStrength::Weak, ..evidence } }
+            }
+        };
+        self.note_answer(failure, true);
+        Some(self.judge_evidence(evidence, false, &mut NoJitter, now))
     }
 
     pub(crate) fn forget_connect_issue_down(&mut self) {
@@ -169,27 +187,30 @@ impl Upstream {
 
     pub(crate) fn probe_in(&mut self, now: KstTime) -> Option<Duration> {
         let at = self.instant(now);
-        self.health.next_probe_at().map(|probe| probe.saturating_duration_since(at))
+        let judge = self.judge.as_ref()?;
+        judge.next_probe_at().map(|probe| judge.instant(probe).saturating_duration_since(at))
     }
 
-    pub(crate) fn gate_wait(&mut self, now: KstTime) -> Duration {
-        self.probe_in(now).unwrap_or(REST_POLICY.probe_waits[0])
-    }
-
-    pub(crate) fn tick(&mut self, now: KstTime) {
+    pub(crate) fn tick(&mut self, now: KstTime) -> Option<CapState> {
         let at = self.instant(now);
-        let moved = self.health.tick(at);
-        self.moved(moved, now);
+        let changed = self.judge_at(now).tick(at);
+        self.moved(now);
+        changed
+    }
+
+    pub(crate) fn report(&mut self, now: KstTime) -> QueryReport {
+        self.tick(now);
+        let at = self.instant(now);
+        let wall_now_ms = now.unix().saturating_mul(1000);
+        let judge = self.judge_at(now);
+        let state = judge.state();
+        let now_mono = judge.mono(at);
+        let wire = state.to_wire(now_mono, wall_now_ms);
+        QueryReport { phase: judge.phase(), state: wire.state, cause: wire.cause, since_ms: wire.since, next_probe_ms: wire.retry_at }
     }
 
     pub(crate) fn schema_broke(&self, endpoint: Endpoint, at: KstTime, until: KstTime) {
         let _ = self.notices.send(UpstreamNotice::SchemaBroke { endpoint, at, until });
-    }
-
-    pub(crate) fn report(&mut self, now: KstTime) -> SourceHealthReport {
-        self.tick(now);
-        let at = self.instant(now);
-        self.health.report(at, now.unix().saturating_mul(1000))
     }
 
     pub(crate) fn watch(&self) -> watch::Receiver<HealthPhase> {
@@ -200,22 +221,20 @@ impl Upstream {
         self.notices.subscribe()
     }
 
-    fn moved(&mut self, moved: Option<HealthPhase>, now: KstTime) {
-        let Some(phase) = moved else { return };
-        self.phase.send_replace(phase);
-        match phase {
-            HealthPhase::Outage if self.outage_began.is_none() => {
-                self.outage_began = Some(now);
-                tracing::warn!(phase = phase.label(), "키움 REST가 상류 장애 상태로 들어갑니다");
-                let _ = self.notices.send(UpstreamNotice::OutageBegan { at: now });
-            }
-            HealthPhase::Up => {
-                if let Some(began) = self.outage_began.take() {
-                    tracing::info!(%began, "키움 REST 상류 장애가 풀렸습니다");
-                    let _ = self.notices.send(UpstreamNotice::OutageEnded { began, at: now });
-                }
-            }
-            _ => tracing::info!(phase = phase.label(), "키움 REST 상류 상태가 바뀌었습니다"),
+    fn moved(&mut self, now: KstTime) {
+        let Some(judge) = self.judge.as_ref() else { return };
+        let (phase, state) = (judge.phase(), judge.state());
+        self.phase.send_if_modified(|shown| std::mem::replace(shown, phase) != phase);
+        let down = state.state == HealthState::Down && state.cause == HealthCause::Upstream;
+        if down && self.outage_began.is_none() {
+            self.outage_began = Some(now);
+            tracing::warn!(phase = phase.label(), "키움 조회가 상류 장애 상태로 들어갑니다");
+            let _ = self.notices.send(UpstreamNotice::OutageBegan { at: now });
+        } else if phase == HealthPhase::Up
+            && let Some(began) = self.outage_began.take()
+        {
+            tracing::info!(%began, "키움 조회 상류 장애가 풀렸습니다");
+            let _ = self.notices.send(UpstreamNotice::OutageEnded { began, at: now });
         }
     }
 }
@@ -226,6 +245,7 @@ mod tests {
     use crate::alert::{MemorySink, Severity};
     use crate::kiwoom::api::ApiId;
     use crate::kiwoom::error;
+    use crate::market_source::health::GateScope;
 
     #[tokio::test]
     async fn each_notice_becomes_one_operator_alert_with_its_own_code_and_target() {
@@ -255,58 +275,68 @@ mod tests {
         assert!(sink.messages()[2].plain.contains("ka10099") && sink.messages()[2].html.contains("<b>"));
     }
 
-    #[test]
-    fn a_wall_clock_step_back_does_not_stretch_the_shared_gate_wait() {
-        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
-        let started = KstTime::from_unix(1_800_000_000);
-        let mut upstream = Upstream::default();
-        upstream.tick(started);
-        let outage_at = started.plus_secs(7200);
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), outage_at);
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), Some(&page), outage_at.plus_secs(1));
-        assert_eq!(upstream.report(outage_at.plus_secs(1)).phase, HealthPhase::Outage);
-        let stepped_back = outage_at.plus_secs(2 - 3600);
-        let wait = upstream.gate_wait(stepped_back);
-        assert!(wait.as_secs() <= 60, "시계가 1시간 되돌려진 뒤 관문 대기 {wait:?}");
-        let later = upstream.gate_wait(stepped_back.plus_secs(40));
-        assert!(later < wait, "되돌려진 시계가 다시 흐르면 대기도 줄어든다: {wait:?} -> {later:?}");
+    const START: i64 = 1_800_000_000;
+    const MONDAY_0752_KST: i64 = 1797202320;
+
+    fn maintenance_page() -> Failure {
+        error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err()
+    }
+
+    fn answer(upstream: &mut Upstream, api: ApiId, failure: Option<&Failure>, shared_probe: bool, at: i64) -> Option<QueryVerdict> {
+        upstream.answered(Endpoint::from(api), failure, shared_probe, &mut NoJitter, KstTime::from_unix(at))
     }
 
     #[test]
-    fn the_phase_after_a_successful_probe_is_not_down_for_reconnect_pacing() {
-        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+    fn a_wall_clock_step_back_does_not_stretch_the_shared_gate_wait() {
+        let page = maintenance_page();
         let mut upstream = Upstream::default();
-        let start = KstTime::from_unix(1_800_000_000);
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start);
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), Some(&page), start.plus_secs(1));
-        assert!(upstream.down());
-        upstream.answered(Witness::CANARY, None, start.plus_secs(35));
-        assert_eq!(upstream.report(start.plus_secs(35)).phase, HealthPhase::Recovering);
-        assert!(!upstream.down());
+        let outage_at = START + 7200;
+        upstream.tick(KstTime::from_unix(START));
+        let verdict = answer(&mut upstream, ApiId::Ka10081, Some(&page), false, outage_at).unwrap();
+        assert_eq!(verdict.decision.gate, GateScope::Shared);
+        let wait = verdict.gate_wait.unwrap();
+        assert!(wait.as_secs() <= 40, "{wait:?}");
+        let stepped_back = KstTime::from_unix(outage_at + 2 - 3600);
+        let after_step = upstream.probe_in(stepped_back).unwrap();
+        assert!(after_step.as_secs() <= 60, "시계가 1시간 되돌려진 뒤 관문 대기 {after_step:?}");
+        let later = upstream.probe_in(stepped_back.plus_secs(20)).unwrap();
+        assert!(later < after_step, "되돌려진 시계가 다시 흐르면 대기도 줄어든다: {after_step:?} -> {later:?}");
+    }
+
+    #[test]
+    fn a_successful_probe_leaves_the_down_phases_so_nothing_paces_by_it() {
+        let page = maintenance_page();
+        let mut upstream = Upstream::default();
+        answer(&mut upstream, ApiId::Ka10081, Some(&page), false, START).unwrap();
+        assert_eq!(upstream.report(KstTime::from_unix(START)).phase, HealthPhase::Outage);
+        let wait = upstream.probe_in(KstTime::from_unix(START)).unwrap().as_secs() as i64 + 1;
+        answer(&mut upstream, ApiId::Ka10081, None, true, START + wait).unwrap();
+        assert_eq!(upstream.report(KstTime::from_unix(START + wait)).phase, HealthPhase::Recovering);
     }
 
     #[test]
     fn the_first_issue_auth_failure_after_a_down_answer_is_exempt_once_and_a_market_envelope_clears_it() {
-        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        let page = maintenance_page();
         let mut upstream = Upstream::default();
-        let start = KstTime::from_unix(1_800_000_000);
         assert!(!upstream.take_issue_exemption());
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start);
+        answer(&mut upstream, ApiId::Ka10081, Some(&page), false, START);
         assert!(upstream.take_issue_exemption());
         assert!(!upstream.take_issue_exemption());
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start.plus_secs(1));
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), None, start.plus_secs(2));
+        answer(&mut upstream, ApiId::Ka10081, Some(&page), false, START + 1);
+        answer(&mut upstream, ApiId::Ka10099, None, false, START + 2);
         assert!(!upstream.take_issue_exemption());
-        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start.plus_secs(3));
-        upstream.answered(witness_of(Endpoint::ISSUE), None, start.plus_secs(4));
+        answer(&mut upstream, ApiId::Ka10081, Some(&page), false, START + 3);
+        upstream.issue_answered(None, false, KstTime::from_unix(START + 4));
         assert!(upstream.take_issue_exemption(), "발급 응답은 판정 전에 표시를 지우지 않는다");
     }
 
     #[test]
-    fn witnesses_differ_per_endpoint_and_never_collide_with_the_canary() {
-        let bars = witness_of(Endpoint::from(ApiId::Ka10081));
-        assert_ne!(bars, witness_of(Endpoint::from(ApiId::Ka10099)));
-        assert_ne!(bars, witness_of(Endpoint::ISSUE));
-        assert_ne!(bars, Witness::CANARY);
+    fn a_scheduled_window_failure_is_paused_and_sends_no_outage_notice() {
+        let page = maintenance_page();
+        let mut upstream = Upstream::default();
+        let mut notices = upstream.notices();
+        let verdict = answer(&mut upstream, ApiId::Ka10081, Some(&page), false, MONDAY_0752_KST).unwrap();
+        assert_eq!(verdict.state.state, HealthState::Paused, "{:?}", verdict.state);
+        assert!(notices.try_recv().is_err());
     }
 }

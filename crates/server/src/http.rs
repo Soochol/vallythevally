@@ -1125,7 +1125,7 @@ mod tests {
         let (status, report) = json(&f.app, "/api/system/kiwoom/health").await;
         assert_eq!(status, StatusCode::OK, "{report}");
         let health = &report["health"];
-        assert_eq!((health["broker"].clone(), health["phase"].clone(), health["witnessesDown"].clone()), (json!("kiwoom"), json!("up"), json!(0)));
+        assert_eq!((health["phase"].clone(), health["state"].clone(), health["cause"].clone()), (json!("up"), json!("unknown"), json!("upstream")));
         assert_eq!(report["gates"], json!({"shared": null, "upstreamDownSince": null, "paths": []}));
         let (status, cleared) = send(&f.app, "POST", "/api/system/kiwoom/paths/reset", Body::empty()).await;
         assert_eq!((status, cleared["gates"]["paths"].clone()), (StatusCode::OK, json!([])));
