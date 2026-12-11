@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
+use broker_core::health::CapState;
 use domain::{IndexCode, KstDate, KstTime, Symbol, TimeOfDay, Volume};
 use futures::{FutureExt, Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -18,6 +19,7 @@ use super::wire::{self, RealItem, RealType, Registrations, WsControl, WsFrame};
 use crate::api::KiwoomEnvironment;
 use crate::clock::Clock;
 pub use crate::market_source::stream::StreamEvent;
+use crate::market_source::health::StreamLedger;
 use crate::market_source::stream::{DayTotals, DesiredFeeds, MarketStream, RealTick, Restart, SeatRules, StreamKind};
 use crate::market_source::vi::{ViHistory, ViSignal};
 
@@ -115,7 +117,7 @@ impl KiwoomStream {
         let access = rest.watch_access();
         let account = stream.account.clone();
         let account_wanted = account.wanted.subscribe();
-        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: restart_requests, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new() };
+        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: restart_requests, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new(), reports_stream: lane == StreamLane::Market };
         tokio::spawn(session.run());
         (stream, rx)
     }
@@ -492,6 +494,7 @@ struct Session {
     auto_retries: AutoRetries,
     handshake_down: bool,
     connect_failures: RepeatedFailures,
+    reports_stream: bool,
 }
 
 trait SessionSocket: Sink<Message, Error = WsError> + Stream<Item = Result<Message, WsError>> + Unpin + Send {}
@@ -555,6 +558,7 @@ impl Session {
                     }
                     let at = self.clock.now();
                     tracing::warn!(%end, %since, %at, "키움 WebSocket 세션이 끊겼습니다");
+                    self.stream_evidence(StreamLedger::dropped);
                     if self.events.send(StreamEvent::Down { at }).await.is_err() {
                         return;
                     }
@@ -623,18 +627,20 @@ impl Session {
         Some(true)
     }
 
-    fn upstream_down(&self) -> bool {
-        self.handshake_down || self.rest.upstream_down()
+    fn stream_evidence(&self, note: impl FnOnce(&StreamLedger, KstTime) -> Option<CapState>) {
+        if self.reports_stream {
+            note(self.rest.stream_health(), self.clock.now());
+        }
     }
 
     fn retry_later(&self, attempt: u32) -> SessionState {
-        let wait = if self.upstream_down() { self.timings.outage_backoff(attempt).max(self.rest.next_probe_in().unwrap_or_default()) } else { self.timings.backoff(attempt) };
+        let wait = if self.handshake_down { self.timings.outage_backoff(attempt) } else { self.timings.backoff(attempt) };
         SessionState::Disconnected { retry_at: Instant::now() + wait, attempt: attempt + 1 }
     }
 
     fn connect_failed(&mut self, cause: String, error: &dyn std::fmt::Display) {
         let Some(unlogged) = self.connect_failures.note(cause, Instant::now(), self.timings.repeated_failure_log_every) else { return };
-        let upstream_down = self.upstream_down();
+        let upstream_down = self.handshake_down;
         if unlogged == 0 {
             tracing::warn!(%error, upstream_down, "키움 WebSocket에 연결하지 못했습니다");
         } else {
@@ -705,11 +711,13 @@ impl Session {
             }
             Ok(Err(e)) => {
                 self.handshake_down = gateway_status(&e).is_some();
+                self.stream_evidence(StreamLedger::connect_failed);
                 self.connect_failed(failure_cause(&e), &e);
                 self.retry_later(attempt)
             }
             Err(_) => {
                 let waited = format!("{}ms 안에 연결이 끝나지 않았습니다", self.timings.control.as_millis());
+                self.stream_evidence(StreamLedger::connect_failed);
                 self.connect_failed("timeout".to_owned(), &waited);
                 self.retry_later(attempt)
             }
@@ -785,6 +793,7 @@ impl Session {
         if unlogged > 0 {
             tracing::info!(unlogged, "키움 WebSocket에 다시 연결했습니다. 로그로 묶었던 연결 실패가 있었습니다");
         }
+        self.stream_evidence(StreamLedger::connected);
         self.events.send(StreamEvent::Live { since }).await.ok()?;
         Some(SessionState::Live { conn, since, accepted, attempt })
     }
@@ -961,17 +970,20 @@ impl Session {
                 Some(Ok(Message::Close(frame))) => return Err(End::Closed(frame.map(|f| u16::from(f.code)))),
                 Some(Ok(Message::Ping(_))) => {
                     conn.touch();
+                    self.stream_evidence(StreamLedger::heard);
                     conn.ws.flush().await.map_err(|e| End::Transport(e.to_string()))?;
                     continue;
                 }
                 Some(Ok(_)) => {
                     conn.touch();
+                    self.stream_evidence(StreamLedger::heard);
                     continue;
                 }
                 Some(Err(e)) => return Err(End::Transport(e.to_string())),
                 None => return Err(End::Closed(None)),
             };
             conn.touch();
+            self.stream_evidence(StreamLedger::heard);
             match wire::parse_ws_frame(text.as_str()) {
                 Ok(WsFrame::Ping) => conn.send(text.as_str().to_owned()).await?,
                 Ok(WsFrame::Ack { control, result }) => return Ok(Wake::Ack(control, result)),
@@ -2194,7 +2206,7 @@ pub(crate) mod tests {
         let clock = clock();
         let (rest, _) = rest(&clock);
         let access = rest.watch_access();
-        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: Restart::new().1, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new() };
+        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: Restart::new().1, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new(), reports_stream: false };
         let sender = session.events.clone();
         stream.set_desired(trades_only([samsung()].into()));
         tokio::spawn(session.run());

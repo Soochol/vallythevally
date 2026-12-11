@@ -39,8 +39,8 @@ pub struct OperatorKiwoomKey {
 
 pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
 pub const DEFAULT_SNAPSHOT_STALE_SECS: u32 = 120;
-pub const DEFAULT_QUERY_PER_SECOND: u32 = 5;
-pub const DEFAULT_QUERY_BURST: u32 = 20;
+pub const DEFAULT_QUERY_PER_SECOND: u32 = crate::read_limit::OPERATOR_READS_PER_SEC as u32;
+pub const DEFAULT_QUERY_BURST: u32 = crate::read_limit::OPERATOR_READ_BURST as u32;
 
 fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> {
     let path = std::path::PathBuf::from(value);

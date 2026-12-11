@@ -69,7 +69,7 @@
 - `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
 - `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태·머리글·본문을 돌려준다(hop-by-hop과 `Connection`에 적힌 머리글은 뺀다). 스크리너 프로세스 전용 내부 경로(`/internal/screener/*`)는 `QUERY_PATHS`에 들지 않아 `api`가 넘기지 않는다. `program-series`는 일 이상 주기만 조회 풀에 묻고, 조회 풀이 키움에서 받은 자료로 답했다는 표시(`x-tikk-answered-by-kiwoom`, 전하기 전에 뺀다)가 없거나 닿지 않으면 상태와 무관하게 이 서버의 일별 폴백(`TIKK_API_SCREENER_DB`의 daily_micro)으로 답한다. 분 단위는 이 서버의 수집 파일로 답한다. 소켓 연결은 다시 쓰고(쉬는 연결 16개까지), 다시 쓴 연결이 끊겨 있으면 새 연결로 한 번 더 묻는다. `Connection: close` 응답의 연결은 다시 쓰지 않는다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
 - 당일 요약(`day-summary`)은 오늘 신선한 공용 스냅샷(`snapshot-*`, 장중 나이 한도 `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`)에 그 종목이 있으면 키움에 묻지 않고 스냅샷으로 답한다. 현재가(`/api/quotes`)는 전부터 그렇다.
-- `TIKK_API_QUERY_PER_SECOND`(기본 5)·`TIKK_API_QUERY_BURST`(기본 20): 위 경로의 계정별 요청 한도(토큰 버킷). 넘치면 조회 풀에 묻지 않고 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`와 `retryAt`)이다. 버킷은 주입한 시계로 1초마다 채운다. 계정이 붙지 않은 호출은 한 버킷을 같이 쓴다. `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
+- `TIKK_API_QUERY_PER_SECOND`(기본 20)·`TIKK_API_QUERY_BURST`(기본 120): 계정별 읽기 한도 가운데 시세 원천 묶음(`source`)의 초당 보충량과 몰아 받는 수를 바꾼다([계정별 읽기 한도](#계정별-읽기-한도)). 조회 풀로 넘기는 쪽에는 따로 계정 한도가 없다. 1 이상이어야 하고 `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.
 - 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 본문이 넘치면 `413 payload_too_large`, 없는 요청 방식은 `405 method_not_allowed`다. 응답에는 `Cache-Control: no-store`가 붙는다. 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.
@@ -104,6 +104,23 @@
 | `POST /api/backtest/{run,verdict,candidates,trace,sweep,from-screen}`, `GET /api/backtest/vi` | 스크리너 사본의 `Edition`(복사 모드)과 프로세스 안 `BacktestService`가 직접 계산한다(`QueryForward`로 넘기지 않는다). 소유 차선은 `account:<계정>`이다. `vi`는 수집 파일(`CollectedReads`)을 읽는다. `sweep`은 NDJSON을 흘리고 연결이 끊기면 취소한다. 스크리너 사본을 켰을 때만 계산 경로가 있다 |
 | `GET /api/etf/funds…`, `/api/etf/stocks/{code}`, `/api/etf/accumulation`, `/api/etf/flows` | ETF 장부(켰을 때만) |
 
+## 계정별 읽기 한도
+
+계정 한도(Q57)는 `api`의 `read_limit.rs` 한 곳에서 건다. 계정과 묶음마다 토큰 버킷 하나다.
+
+| 묶음 | 경로 | 초당·몰아 | 거절 사유 |
+|---|---|---|---|
+| `source` | `/api/bars`·`/api/bars/jump`·`/api/quotes`·`/api/kiwoom-themes`와 종목별 시세 읽기(`day-summary`·`fundamentals`·`order-book`·`trades`·`trades/older`·`program-trades`·`program-series`·`investor-net-shares`·`investor-days`·`foreign-holdings`) | 20·120(`TIKK_API_QUERY_PER_SECOND`·`TIKK_API_QUERY_BURST`) | `account_read_limit` |
+| `shared` | 그 밖의 공용 읽기 | 30·150 | `account_read_limit` |
+| `pattern_search` | `POST /api/patterns/similar` | 분당 8·4 | `rate_limited` |
+| `backtest`, `backtest_sweep` | [백테스트 한도](#백테스트-한도) | 분당 20·8, 4·2 | `rate_limited` |
+
+- `source`의 몰아 받는 수는 창 17개짜리 작업 공간을 탭 둘에서 열고 바로 새로 고쳐도 남는 크기다(한 번 열 때 27건, `crates/api/tests/read_limit.rs`).
+- 넘으면 `429`와 `kiwoom_unavailable`·`retryAt`, `Retry-After`다. `account_read_limit`은 이 계정의 몫을 다 쓴 것이고, `rate_limited`로 오는 공용 혼잡(조회 풀의 증권사 한도·차선 식힘)과 다르다.
+- `account_read_limit`의 `retryAt`은 거절마다 0·1·2초를 차례로 더해, 같이 거절된 요청이 같은 초에 다시 몰리지 않게 한다.
+- 이 서버가 시세 원천에 묻지 않고 답한 성공 응답은 `source`에서 세지 않는다. 저장해 둔 일봉으로 답한 `/api/bars`와 수집 파일로 답하는 분 단위 `program-series`가 그렇다. 조회 풀이 자기 스냅숏·캐시로 답한 요청은 `api`가 구분하지 못해 센다.
+- 거절 수는 [서비스 상태](public-operations.md#서비스-상태-get-v1opsstatus)의 `reads.rejections`에 묶음별로 남는다. 계정·묶음마다 분당 한 번 `계정 읽기 한도로 거절했습니다` 경고 로그를 남기며, 계정은 지문(해시 앞 8자리)으로만 적는다.
+
 ## 백테스트 한도
 
 - 계정별(`read_limit.rs`): `run`·`verdict`·`candidates`·`trace`는 분당 20회·몰아 8회, `sweep`은 분당 4회·몰아 2회다. 넘으면 `429`와 `kiwoom_unavailable`·`rate_limited`·`retryAt`, `Retry-After`다. `from-screen`·`vi`는 공용 읽기 한도다.
@@ -113,7 +130,7 @@
 
 ## 아직 없는 것
 
-- 계정별 요청 한도(Q57)는 `api`의 `read_limit.rs`가 건다. 운영자 키에 닿을 수 있는 경로(`/api/bars`·`/api/bars/jump`·`/api/quotes`·`/api/kiwoom-themes`·종목별 `day-summary`·`fundamentals`·`order-book`·`trades`)는 계정마다 초당 6건·몰아 60건, 그 밖의 공용 읽기는 초당 30건·몰아 150건이다. 전 종목을 계산하는 유사 패턴 검색(`POST /api/patterns/similar`)은 따로 계정마다 분당 8건·몰아 4건(`PatternSearch`)이다. 넘으면 `429`와 `kiwoom_unavailable`·`rate_limited`·`retryAt`, `Retry-After`를 준다. 웹 공개 모드는 `retryAt`까지 같은 요청을 다시 보내지 않는다(`RetryHold`). 조회 풀 경로(`TIKK_API_QUERY_SOCKET`)에는 조회 풀 쪽 계정별 한도도 있다. 응답 캐시와 같은 요청 합치기는 아직 없다. 체결·이전 체결·프로그램매매 쪽 수 상한과 캐시, 투자자별 일별 캐시(`InvestorDayCache`, 기간 366일 하한 포함)가 있고, 같은 요청이 동시에 오면 합치지 않는다. 외국인 보유(`foreign-holdings`)는 기간 상한만 있고 캐시가 없다. 이전 체결은 캐시가 없고, 연속조회 키가 만료되면 처음부터 다시 받아 한 요청이 4쪽까지 쓸 수 있다. 수집 파일을 읽지 못한 오류도 `503 kiwoom_unavailable`로 가려져 다시 시도하게 된다. 웹은 공개 모드에서 주문 창만 잠그고 나머지 창을 연다(14e-3). 공개 모드에는 `/api/ws`가 없으므로 `marketSocket.serveWithoutSocket`으로 연결을 연 상태로 두고, 시세 허브가 맡지 않는 구독을 REST 경로가 받는다(`web/src/public-mode/restFeeds.ts`). 창 코드는 로컬과 같은 실시간 메시지를 받는다. 봉은 `/api/bars?limit=2`를 분봉 5초·일봉 이상 30초마다 읽어 `subscribed`·`bar`·`confirmed`·`reload`로 바꾸고, 호가는 `order-book`을 5초마다 `feed_book`(시간외 잔량이 있으면 `feed_after_hours`도)으로, 체결은 체결 창과 같은 `trades?limit=500&pages=1`을 3초마다 읽어 새 체결만 `feed_trades`로, 프로그램매매는 `program-trades`를 10초마다 새 시점만 `feed_program`으로, 거래원은 오늘 `brokers`를 `after` 커서로 5초마다 이어 읽어 새 스냅샷을 모두 `feed_brokers`로 보낸다(다시 처음부터 오면 `resync`). 변환은 `restFrames.ts`다. 체결·프로그램은 첫 조회로 기준(날짜·초·행 수)만 잡고, 날짜가 바뀌면 스스로 기준을 새로 잡는다. 첫 조회가 비었거나 전일 폴백이면 이후 당일 체결·시점을 처음부터 보낸다. 체결 창의 처음 받은 행을 가리지 않도록 첫 묶음에서는 기준 초에 새로 붙은 체결을 보내지 않는다. 일시 오류는 `feed_link`로 끊김과 회복을 알리고 15초 뒤 다시 묻는다. 없는 종목·잘못된 요청은 `sub_error`로 알리고 멈춘다. 숨은 탭에서는 첫 조회 뒤로 묻지 않는다. 미시 피드처럼 REST가 없는 종류는 구독 완료만 알린다. 웹은 미시 지표를 10일, 관심종목 미시를 40종목씩 나눠 묻고, 투자자별 자료는 서버 시각으로 오늘부터 365일 전까지만 묻는다(서버 하한 366일보다 하루 안쪽, `web/src/public-mode/sharedLimits.ts`). 허브가 없을 때 체결 매트릭스는 종목마다 호가를 5초마다 읽으므로 12종목이면 운영자 키로 초당 2.4건이고, 호가 창 하나는 호가와 체결을 함께 읽어 초당 약 0.53건이다. 관심종목 현재가는 보이는 목록을 200종목씩 `/api/quotes`로 5초마다 읽어 실시간 `quotes` 메시지로 바꾼다(`restWatchRoute`, `MarketSocket.routeWatch`).
+- 웹 공개 모드는 [계정별 읽기 한도](#계정별-읽기-한도)에 걸리면 `retryAt`까지 같은 요청을 다시 보내지 않는다(`RetryHold`). 응답 캐시와 같은 요청 합치기는 아직 없다. 체결·이전 체결·프로그램매매 쪽 수 상한과 캐시, 투자자별 일별 캐시(`InvestorDayCache`, 기간 366일 하한 포함)가 있고, 같은 요청이 동시에 오면 합치지 않는다. 외국인 보유(`foreign-holdings`)는 기간 상한만 있고 캐시가 없다. 이전 체결은 캐시가 없고, 연속조회 키가 만료되면 처음부터 다시 받아 한 요청이 4쪽까지 쓸 수 있다. 수집 파일을 읽지 못한 오류도 `503 kiwoom_unavailable`로 가려져 다시 시도하게 된다. 웹은 공개 모드에서 주문 창만 잠그고 나머지 창을 연다(14e-3). 공개 모드에는 `/api/ws`가 없으므로 `marketSocket.serveWithoutSocket`으로 연결을 연 상태로 두고, 시세 허브가 맡지 않는 구독을 REST 경로가 받는다(`web/src/public-mode/restFeeds.ts`). 창 코드는 로컬과 같은 실시간 메시지를 받는다. 봉은 `/api/bars?limit=2`를 분봉 5초·일봉 이상 30초마다 읽어 `subscribed`·`bar`·`confirmed`·`reload`로 바꾸고, 호가는 `order-book`을 5초마다 `feed_book`(시간외 잔량이 있으면 `feed_after_hours`도)으로, 체결은 체결 창과 같은 `trades?limit=500&pages=1`을 3초마다 읽어 새 체결만 `feed_trades`로, 프로그램매매는 `program-trades`를 10초마다 새 시점만 `feed_program`으로, 거래원은 오늘 `brokers`를 `after` 커서로 5초마다 이어 읽어 새 스냅샷을 모두 `feed_brokers`로 보낸다(다시 처음부터 오면 `resync`). 변환은 `restFrames.ts`다. 체결·프로그램은 첫 조회로 기준(날짜·초·행 수)만 잡고, 날짜가 바뀌면 스스로 기준을 새로 잡는다. 첫 조회가 비었거나 전일 폴백이면 이후 당일 체결·시점을 처음부터 보낸다. 체결 창의 처음 받은 행을 가리지 않도록 첫 묶음에서는 기준 초에 새로 붙은 체결을 보내지 않는다. 일시 오류는 `feed_link`로 끊김과 회복을 알리고 15초 뒤 다시 묻는다. 없는 종목·잘못된 요청은 `sub_error`로 알리고 멈춘다. 숨은 탭에서는 첫 조회 뒤로 묻지 않는다. 미시 피드처럼 REST가 없는 종류는 구독 완료만 알린다. 웹은 미시 지표를 10일, 관심종목 미시를 40종목씩 나눠 묻고, 투자자별 자료는 서버 시각으로 오늘부터 365일 전까지만 묻는다(서버 하한 366일보다 하루 안쪽, `web/src/public-mode/sharedLimits.ts`). 허브가 없을 때 체결 매트릭스는 종목마다 호가를 5초마다 읽으므로 12종목이면 운영자 키로 초당 2.4건이고, 호가 창 하나는 호가와 체결을 함께 읽어 초당 약 0.53건이다. 관심종목 현재가는 보이는 목록을 200종목씩 `/api/quotes`로 5초마다 읽어 실시간 `quotes` 메시지로 바꾼다(`restWatchRoute`, `MarketSocket.routeWatch`).
 - 호가 자료 폴더와 보관소는 `api`가 같은 PC에서 읽기 전용으로 붙인다고 본다. 다른 PC에서 돌면 복제가 필요하다(PR 15 배포).
 
 - 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 게이트웨이 폴백은 게이트웨이 퇴역([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))으로 두지 않고, 상류 장애·닫힌 관문이면 저장 자료로 답한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
