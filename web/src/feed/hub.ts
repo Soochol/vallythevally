@@ -10,7 +10,7 @@ import type { ViFrame } from "../api/generated/contract/ViFrame";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SERVER_SHUTDOWN_SPREAD_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -33,6 +33,7 @@ export interface HubDeps {
   connect(url: string, on: HubSocketEvents): HubSocket;
   now(): number;
   later(run: () => void, ms: number): () => void;
+  random(): number;
 }
 
 interface Tab {
@@ -421,6 +422,7 @@ export class FeedHub {
 
   private resolveCloseReason(code?: number, reason?: string): FeedCloseReason | null {
     if (code === CONNECTION_LIMIT_CLOSE_CODE || reason === "connection_limit") return "connection_limit";
+    if (reason === "server_shutdown") return "server_shutdown";
     return this.closingReason;
   }
 
@@ -457,6 +459,11 @@ export class FeedHub {
     if (notifyLimit) {
       this.attempt = 0;
       this.retryAfter(CONNECTION_LIMIT_RETRY_MS, "connection_limit");
+      return;
+    }
+    if (closeReason === "server_shutdown") {
+      this.attempt = 0;
+      this.retryAfter(Math.floor(this.deps.random() * SERVER_SHUTDOWN_SPREAD_MS));
       return;
     }
     this.retry();

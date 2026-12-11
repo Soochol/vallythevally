@@ -6,7 +6,7 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
 import { ACCOUNT_SYMBOL_QUOTA, FeedHub, type HubSocketEvents, type TabPort } from "./hub";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, SERVER_SHUTDOWN_SPREAD_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -48,6 +48,7 @@ class Tab implements TabPort {
 }
 
 let now = 0;
+let random = 0.5;
 let timers: { at: number; run: () => void; live: boolean }[] = [];
 let sockets: FakeSocket[] = [];
 let hub: FeedHub;
@@ -72,6 +73,7 @@ function openWith(tab: Tab) {
 
 beforeEach(() => {
   now = 1_000_000;
+  random = 0.5;
   timers = [];
   sockets = [];
   hub = new FeedHub({
@@ -81,6 +83,7 @@ beforeEach(() => {
       return s;
     },
     now: () => now,
+    random: () => random,
     later: (run, ms) => {
       const timer = { at: now + ms, run, live: true };
       timers.push(timer);
@@ -507,6 +510,47 @@ describe("끊김과 이어 받기", () => {
     expect(a.ticketAsks()).toBe(1);
     advance(1);
     expect(a.ticketAsks()).toBe(2);
+  });
+
+  test("closing server_shutdown 뒤 close는 물러서지 않고 0~2초 사이 흩어진 시각에 바로 다시 붙는다", () => {
+    random = 0.25;
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().reply({ type: "closing", reason: "server_shutdown" });
+    socket().on.close();
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+    expect(a.ticketAsks()).toBe(1);
+    advance(SERVER_SHUTDOWN_SPREAD_MS * 0.25 - 1);
+    expect(a.ticketAsks()).toBe(1);
+    advance(1);
+    expect(a.ticketAsks()).toBe(2);
+  });
+
+  test("1001 server_shutdown 닫힘 사유만 와도 같게 처리하고 앞선 실패로 늘어난 대기를 처음으로 되돌린다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close();
+    advance(RECONNECT_DELAYS_MS[0]);
+    openWith(a);
+    socket().on.close();
+    advance(RECONNECT_DELAYS_MS[1]);
+    expect(a.ticketAsks()).toBe(3);
+
+    random = 0;
+    openWith(a);
+    socket().on.close(1001, "server_shutdown");
+    advance(0);
+    expect(a.ticketAsks()).toBe(4);
+
+    openWith(a);
+    socket().on.close();
+    advance(RECONNECT_DELAYS_MS[0] - 1);
+    expect(a.ticketAsks()).toBe(4);
+    advance(1);
+    expect(a.ticketAsks()).toBe(5);
   });
 
   test("마지막 보이는 탭이 가려졌다가 resumeAfter로 복귀해도 캐시가 유지되어 후발 탭에 전체 VI 스냅샷이 전달된다", () => {
