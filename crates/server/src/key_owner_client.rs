@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use contract::Broker as ContractBroker;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::secret::SecretText;
 use contract::key_owner::{KEY_OWNER_BEAT_EVERY_MS, KEY_OWNER_STALE_AFTER_MS, KeyOwnerBeat, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
@@ -23,16 +22,9 @@ const RELEASE_ALL_TIMEOUT: Duration = Duration::from_secs(2);
 const TOKEN_REJECTED_BODY: &str = r#"{"return_code":3,"return_msg":"인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}"#;
 
 pub type KeyOwnerSlot = Arc<OnceLock<Arc<KeyOwnerClient>>>;
-type OwnerKey = (ContractBroker, BrokerKeyFingerprint);
+type OwnerKey = (Broker, BrokerKeyFingerprint);
 
-pub fn contract_broker(broker: Broker) -> ContractBroker {
-    match broker {
-        Broker::Kiwoom => ContractBroker::Kiwoom,
-        Broker::Kis => ContractBroker::Kis,
-    }
-}
-
-pub fn broker_key_fingerprint(broker: ContractBroker, app_key: &str) -> BrokerKeyFingerprint {
+pub fn broker_key_fingerprint(broker: Broker, app_key: &str) -> BrokerKeyFingerprint {
     BrokerKeyFingerprint::of(broker, &SecretText::new(app_key.to_owned()))
 }
 
@@ -71,7 +63,7 @@ pub enum BeatResult {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyOwnerEvent {
-    Lost { broker: ContractBroker, fingerprint: BrokerKeyFingerprint },
+    Lost { broker: Broker, fingerprint: BrokerKeyFingerprint },
 }
 
 pub struct KeyOwnerClient {
@@ -102,22 +94,22 @@ impl KeyOwnerClient {
         self.events.subscribe()
     }
 
-    pub fn ownership(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) -> Option<KeyOwnership> {
+    pub fn ownership(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) -> Option<KeyOwnership> {
         self.states.lock().expect("키 주인 상태 잠금").get(&(broker, fingerprint)).copied()
     }
 
-    pub fn is_owner_for_order(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) -> bool {
+    pub fn is_owner_for_order(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) -> bool {
         if !self.session.signed_in() {
             return true;
         }
         matches!(self.ownership(broker, fingerprint), Some(KeyOwnership::Owned | KeyOwnership::ApiUnavailable))
     }
 
-    pub fn arm_takeover(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) {
+    pub fn arm_takeover(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) {
         self.armed_takeover.lock().expect("키 가져오기 예약 잠금").insert((broker, fingerprint));
     }
 
-    pub async fn claim(self: &Arc<Self>, broker: ContractBroker, fingerprint: BrokerKeyFingerprint, takeover: bool) -> ClaimResult {
+    pub async fn claim(self: &Arc<Self>, broker: Broker, fingerprint: BrokerKeyFingerprint, takeover: bool) -> ClaimResult {
         if !self.session.signed_in() {
             return ClaimResult::ApiUnavailable;
         }
@@ -156,7 +148,7 @@ impl KeyOwnerClient {
         }
     }
 
-    pub async fn claim_before_issue(self: &Arc<Self>, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) -> ClaimResult {
+    pub async fn claim_before_issue(self: &Arc<Self>, broker: Broker, fingerprint: BrokerKeyFingerprint) -> ClaimResult {
         if !self.session.signed_in() {
             return ClaimResult::ApiUnavailable;
         }
@@ -172,12 +164,12 @@ impl KeyOwnerClient {
         }
     }
 
-    pub async fn takeover(self: &Arc<Self>, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) -> ClaimResult {
+    pub async fn takeover(self: &Arc<Self>, broker: Broker, fingerprint: BrokerKeyFingerprint) -> ClaimResult {
         self.armed_takeover.lock().expect("키 가져오기 예약 잠금").remove(&(broker, fingerprint));
         self.claim(broker, fingerprint, true).await
     }
 
-    pub async fn beat_once(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) -> BeatResult {
+    pub async fn beat_once(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) -> BeatResult {
         if !self.session.signed_in() {
             return BeatResult::ApiUnavailable;
         }
@@ -207,7 +199,7 @@ impl KeyOwnerClient {
         }
     }
 
-    pub async fn release(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) {
+    pub async fn release(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) {
         let key = (broker, fingerprint);
         self.stop_beat(key);
         self.armed_takeover.lock().expect("키 가져오기 예약 잠금").remove(&key);
@@ -239,7 +231,7 @@ impl KeyOwnerClient {
         let _ = tokio::time::timeout(RELEASE_ALL_TIMEOUT, work).await;
     }
 
-    async fn send_release(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) {
+    async fn send_release(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) {
         let body = serde_json::to_string(&KeyOwnerBeat { broker, key_fingerprint: owner_fingerprint(fingerprint), holder: self.holder.clone() }).expect("키 주인 release 요청은 직렬화된다");
         if let Err(failure) = self.session.call(Method::Post, "/v1/key-owners/release", Some(body)).await {
             tracing::warn!(?failure, "키 주인 해제 요청을 보내지 못했습니다");
@@ -253,7 +245,7 @@ impl KeyOwnerClient {
         }
     }
 
-    fn notify_lost(&self, broker: ContractBroker, fingerprint: BrokerKeyFingerprint) {
+    fn notify_lost(&self, broker: Broker, fingerprint: BrokerKeyFingerprint) {
         if let Some(engine) = &self.engine {
             engine.command(Command::KeyInUseElsewhere { id: fingerprint });
         }
@@ -266,7 +258,7 @@ impl KeyOwnerClient {
         }
     }
 
-    fn start_beat(self: &Arc<Self>, broker: ContractBroker, fingerprint: BrokerKeyFingerprint, beat_every_ms: i64) {
+    fn start_beat(self: &Arc<Self>, broker: Broker, fingerprint: BrokerKeyFingerprint, beat_every_ms: i64) {
         let key = (broker, fingerprint);
         self.stop_beat(key);
         let delay_secs = (beat_every_ms / 1000).max(1);
@@ -311,10 +303,10 @@ impl Transport for KeyOwnerTransport {
         let fingerprint = owner
             .as_ref()
             .and_then(|_| serde_json::from_str::<TokenRequestBody>(req.body.expose()).ok())
-            .map(|body| broker_key_fingerprint(ContractBroker::Kiwoom, &body.appkey));
+            .map(|body| broker_key_fingerprint(Broker::Kiwoom, &body.appkey));
         Box::pin(async move {
             if let (Some(owner), Some(fingerprint)) = (owner, fingerprint)
-                && matches!(owner.claim_before_issue(ContractBroker::Kiwoom, fingerprint).await, ClaimResult::InUseElsewhere { .. })
+                && matches!(owner.claim_before_issue(Broker::Kiwoom, fingerprint).await, ClaimResult::InUseElsewhere { .. })
             {
                 return Ok(HttpResponse { status: 200, next_key: None, body: TOKEN_REJECTED_BODY.to_owned() });
             }
@@ -328,7 +320,6 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use contract::Broker as ContractBroker;
     use contract::key_owner::{KEY_OWNER_BEAT_EVERY_MS, KeyOwnerClaim, KeyOwnerPlace};
     use domain::KstDate;
     use serde_json::{Value, json};
@@ -444,11 +435,11 @@ mod tests {
         let session = ApiSessionClient::new(api.clone(), key, Arc::new(FixedTokens(Some("tok-1".into()))), clock.clone());
         let client = KeyOwnerClient::new(session, None);
         let mut events = client.subscribe();
-        let fp = broker_key_fingerprint(ContractBroker::Kiwoom, "APP-KEY-1");
+        let fp = broker_key_fingerprint(Broker::Kiwoom, "APP-KEY-1");
 
-        let claimed = client.claim(ContractBroker::Kiwoom, fp, false).await;
+        let claimed = client.claim(Broker::Kiwoom, fp, false).await;
         assert_eq!(claimed, ClaimResult::Owned { beat_every_ms: KEY_OWNER_BEAT_EVERY_MS, stale_after_ms: KEY_OWNER_STALE_AFTER_MS });
-        assert!(client.is_owner_for_order(ContractBroker::Kiwoom, fp));
+        assert!(client.is_owner_for_order(Broker::Kiwoom, fp));
         let claim_req: KeyOwnerClaim = serde_json::from_value(api.bodies("/v1/key-owners/claim")[0].clone()).unwrap();
         assert_eq!(claim_req.place, KeyOwnerPlace::App);
         assert!(!claim_req.takeover);
@@ -457,21 +448,21 @@ mod tests {
 
         clock.jump(30);
         api.wait_for("/v1/key-owners/beat", 1).await;
-        assert_eq!(client.ownership(ContractBroker::Kiwoom, fp), Some(KeyOwnership::Owned));
+        assert_eq!(client.ownership(Broker::Kiwoom, fp), Some(KeyOwnership::Owned));
 
         clock.jump(30);
         api.wait_for("/v1/key-owners/beat", 2).await;
         let lost = tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap();
-        assert_eq!(lost, KeyOwnerEvent::Lost { broker: ContractBroker::Kiwoom, fingerprint: fp });
-        assert_eq!(client.ownership(ContractBroker::Kiwoom, fp), Some(KeyOwnership::Superseded));
-        assert!(!client.is_owner_for_order(ContractBroker::Kiwoom, fp));
+        assert_eq!(lost, KeyOwnerEvent::Lost { broker: Broker::Kiwoom, fingerprint: fp });
+        assert_eq!(client.ownership(Broker::Kiwoom, fp), Some(KeyOwnership::Superseded));
+        assert!(!client.is_owner_for_order(Broker::Kiwoom, fp));
 
-        let fp2 = broker_key_fingerprint(ContractBroker::Kiwoom, "APP-KEY-2");
+        let fp2 = broker_key_fingerprint(Broker::Kiwoom, "APP-KEY-2");
         *api.script.lock().unwrap() = Script::Allow;
-        assert!(matches!(client.claim(ContractBroker::Kiwoom, fp2, false).await, ClaimResult::Owned { .. }));
-        client.release(ContractBroker::Kiwoom, fp2).await;
+        assert!(matches!(client.claim(Broker::Kiwoom, fp2, false).await, ClaimResult::Owned { .. }));
+        client.release(Broker::Kiwoom, fp2).await;
         assert_eq!(api.bodies("/v1/key-owners/release").len(), 1);
-        assert_eq!(client.ownership(ContractBroker::Kiwoom, fp2), None);
+        assert_eq!(client.ownership(Broker::Kiwoom, fp2), None);
     }
 
     #[tokio::test]
@@ -514,8 +505,8 @@ mod tests {
         assert_eq!(inner.sent().len(), 0, "자동 재발급하지 않는다");
         assert_eq!(api.bodies("/v1/key-owners/claim").len(), 1, "사용자 가져오기 전에는 다시 claim하지 않는다");
 
-        let fp = broker_key_fingerprint(ContractBroker::Kiwoom, "APP-KEY-CONFLICT");
-        client.arm_takeover(ContractBroker::Kiwoom, fp);
+        let fp = broker_key_fingerprint(Broker::Kiwoom, "APP-KEY-CONFLICT");
+        client.arm_takeover(Broker::Kiwoom, fp);
         let taken = transport.send(token_request("APP-KEY-CONFLICT")).await.unwrap();
         assert!(taken.body.contains("T1"));
         assert_eq!(inner.sent().len(), 1, "사용자 가져오기 뒤에만 au10001을 호출한다");

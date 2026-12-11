@@ -1,4 +1,4 @@
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { OrderVenue } from "../../api/generated/contract/OrderVenue";
 import type { PriceKind } from "../../api/generated/contract/profile/PriceKind";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";

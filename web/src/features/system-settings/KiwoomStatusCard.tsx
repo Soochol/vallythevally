@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useSystemSettings } from "../../api/system";
 import { formatKstClockSeconds, formatKstMinute } from "../../chart/time";

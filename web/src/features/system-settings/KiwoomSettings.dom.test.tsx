@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";

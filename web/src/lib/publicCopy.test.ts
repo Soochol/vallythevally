@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Broker } from "../api/generated/Broker";
+import type { Broker } from "../api/generated/contract/Broker";
 import type { KiwoomLinkProblem } from "../api/generated/KiwoomLinkProblem";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import * as accumulateModel from "../features/accumulate-page/accumulateModel";

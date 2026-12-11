@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ApiErrorCode } from "../../api/generated/ApiErrorCode";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";

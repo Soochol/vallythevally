@@ -1,5 +1,5 @@
 import type { Request } from "@playwright/test";
-import type { Broker } from "../../src/api/generated/Broker";
+import type { Broker } from "../../src/api/generated/contract/Broker";
 import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { RankingRequest } from "../../src/api/generated/RankingRequest";
 import type { RankingRow } from "../../src/api/generated/RankingRow";

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import { addKiwoomKey, checkOrdersAccount, loadKiwoomLink, storeKiwoomKeys } from "../../api/system";
 import { BROKERS, brokerOrder, takesAccountNumber } from "./brokers";

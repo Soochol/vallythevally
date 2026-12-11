@@ -51,7 +51,7 @@ pub use quote_minutes::{
 pub use snapshot::{IndexRow, SnapshotBody, SnapshotRow, snapshot_kind};
 pub use rankings::{
     ConditionEntry, ConditionState, DEFAULT_PAGES, DEFAULT_PERIOD_SECS, FirstPages, MergedCondition, MergedRankings, RankingsBoard, RankingsPartBody, ReceivedRanking, SharedRankingRow, broker_of_part,
-    default_rankings, part_path, read_own_part, to_api_broker,
+    default_rankings, part_path, read_own_part,
 };
 pub use write::{FeedWriter, write_snapshot, write_snapshot_at};
 pub use overview::{CardSlot, CardValue, DaySamples, FuturesDaysBoard, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, SampleBoard};

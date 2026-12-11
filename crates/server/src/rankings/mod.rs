@@ -16,7 +16,7 @@ use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
 use crate::market_source::Priority;
 use crate::market_source::rankings::{RankingKind, Unsupported, condition_key, excludes_of};
-use crate::shared_data::{ConditionState, DataKind, MergedRankings, SharedData, to_api_broker};
+use crate::shared_data::{ConditionState, DataKind, MergedRankings, SharedData};
 use crate::symbols::Directory;
 use crate::user_routes::read_json;
 
@@ -95,7 +95,7 @@ impl SharedRanking {
             _ => None,
         });
         let limited = !first.end && first.pages == api::MAX_RANKING_PAGES;
-        present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), to_api_broker(last.broker), excludes, directory).map_err(|e| Lookup::Rankings.failure(e, now))
+        present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), last.broker, excludes, directory).map_err(|e| Lookup::Rankings.failure(e, now))
     }
 }
 

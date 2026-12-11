@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { type Confirmations, NO_CONFIRMATIONS, panelView } from "./kiwoomPanel";
 

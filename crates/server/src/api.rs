@@ -1496,13 +1496,7 @@ impl std::fmt::Debug for KiwoomKeyInput {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum Broker {
-    Kiwoom,
-    Kis,
-}
+pub use contract::Broker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

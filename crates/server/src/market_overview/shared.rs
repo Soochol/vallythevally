@@ -7,7 +7,7 @@ use super::session::{observation_day, phase_at};
 use super::{OverviewHost, host_is_trading_day};
 use crate::api::{ApiErrorCode, Broker, Market};
 use crate::http::{ApiFailure, AppState, SourcePolicy};
-use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part, to_api_broker};
+use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part};
 
 pub(crate) fn card<T: Clone>(
     shared: &SharedData,
@@ -66,5 +66,5 @@ pub(super) fn latest_samples(shared: &SharedData, market: Market) -> Vec<Sample>
 }
 
 pub(super) fn broker<H: OverviewHost + ?Sized>(host: &H) -> Broker {
-    host.overview_shared().market_overview.current().and_then(|board| broker_of_part(&board.header)).map_or_else(|| host.overview_broker(), to_api_broker)
+    host.overview_shared().market_overview.current().and_then(|board| broker_of_part(&board.header)).unwrap_or_else(|| host.overview_broker())
 }
