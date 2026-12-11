@@ -1,8 +1,9 @@
 import type { FeedRequest, FeedEvent, SubEvent } from "../api/socket";
 import type { SeriesKey } from "../api/bars";
+import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./legacy";
-import { pastSeed, serverPastBars, type PastBars } from "./direct/pastBars";
+import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -39,6 +40,11 @@ interface EventKinds<Event> {
   again(event: Event, reportedLost: boolean, nowMs: number): Event | null;
 }
 
+interface Tap<Event> {
+  event(event: Event): void;
+  close(): void;
+}
+
 interface Handle<Event> {
   readonly which: "direct" | "fallback";
   readonly buffer: Event[];
@@ -58,6 +64,7 @@ interface Switching<Request, Event> {
   readonly deps: RouterDeps;
   readonly priority: WantPriority;
   readonly handler: (event: Event) => void;
+  readonly directTap?: () => Tap<Event>;
 }
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
@@ -72,6 +79,15 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   let pending: Handle<Event> | null = null;
   let handoverTimer: unknown = null;
   let evalTimer: unknown = null;
+  let tap: Tap<Event> | null = null;
+
+  const retap = (): void => {
+    if (!closed && active.which === "direct") tap ??= o.directTap?.() ?? null;
+    else {
+      tap?.close();
+      tap = null;
+    }
+  };
 
   const deliver = (event: Event): void => {
     if (kinds.subscribed(event) && delivered) {
@@ -82,6 +98,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     }
     if (kinds.subscribed(event)) delivered = true;
     if (kinds.subscribed(event) || kinds.link(event)) reportedLost = kinds.lost(event);
+    tap?.event(event);
     o.handler(event);
   };
 
@@ -118,6 +135,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     active = next;
     pending = null;
     previous.stop();
+    retap();
     if (next.buffer.length === 0 && previous.lost !== null) deliver(previous.lost);
     for (const event of next.buffer.splice(0)) deliver(event);
     evaluate();
@@ -150,11 +168,13 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const first = wantDirect() ? "direct" : "fallback";
   if (first === "direct") lastUpgradeAt = deps.now();
   open(first);
+  retap();
   const stopPresence = o.engine.presence.subscribe(evaluate);
 
   return () => {
     if (closed) return;
     closed = true;
+    retap();
     stopPresence();
     releaseWant();
     if (handoverTimer !== null) deps.clearTimer(handoverTimer);
@@ -191,16 +211,30 @@ const feedPriority = (request: FeedRequest): WantPriority => {
   return WANT_PRIORITY.other;
 };
 
+function dayTapeOf(request: FeedRequest): (() => Tap<FeedEvent>) | undefined {
+  if (request.kind !== "trades" || (request.venue ?? "combined") !== "combined") return undefined;
+  return () => {
+    const tape = openDirectDayTape(request.symbol);
+    return {
+      event: (event) => {
+        if (event.type === "feed_trades") tape.add(event.trades);
+      },
+      close: () => tape.close(),
+    };
+  };
+}
+
 export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps): FeedRoute {
   const direct = hubFeedRoute(engine.feed);
   return {
     handles: () => true,
     subscribe: (request, sub, handler) =>
-      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), handler }),
+      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), handler, directTap: dayTapeOf(request) }),
   };
 }
 
 export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: PastBars = serverPastBars, deps: RouterDeps = browserRouterDeps): BarRoute {
+  shareMainLoadsWithSeeds();
   const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now);
   const carries = (key: SeriesKey): boolean => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period));
   return {

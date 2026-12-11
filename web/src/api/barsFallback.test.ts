@@ -29,6 +29,14 @@ describe("운영자 키 봉 실패의 폴백", () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
+  test("계정 읽기 한도(429 account_read_limit)도 내 키로 돌리지 않고 그대로 알린다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => failure(429, "account_read_limit")));
+    const fallback = vi.fn(async () => userPage);
+    setUserKeyBars(fallback);
+    await expect(fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" })).rejects.toMatchObject({ code: "kiwoom_unavailable", reason: "account_read_limit" });
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
   test("점검 응답은 같은 키움이라 내 키로 돌리지 않고, 점검 배너 상태를 남긴다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt: 1_900_000_000, manualActionRequired: false } }), { status: 503 })));
     const fallback = vi.fn(async () => userPage);
