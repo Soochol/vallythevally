@@ -149,6 +149,13 @@ export class FakeFeedHub {
     for (const connection of this.open()) if (connection.streams.has(key)) connection.sendFrame(frame);
   }
 
+  announceShutdown(): void {
+    for (const connection of this.open()) {
+      connection.sendText({ type: "closing", reason: "server_shutdown" });
+      connection.close(1001, "server_shutdown");
+    }
+  }
+
   async close(): Promise<void> {
     for (const connection of this.open()) connection.close();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));

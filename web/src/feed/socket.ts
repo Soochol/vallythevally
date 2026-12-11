@@ -14,6 +14,7 @@ export function browserHubDeps(): HubDeps {
       return { send: (text) => ws.send(text), close: () => ws.close() };
     },
     now: () => Date.now(),
+    random: () => Math.random(),
     later: (run, ms) => {
       const handle = setTimeout(run, ms);
       return () => clearTimeout(handle);

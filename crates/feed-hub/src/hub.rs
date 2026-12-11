@@ -87,6 +87,11 @@ fn text(message: &FeedServerMessage) -> Outbound {
     Outbound::Text(serde_json::to_string(message).expect("제어 메시지는 늘 JSON이 된다"))
 }
 
+fn close_with(conn: &Conn, reason: FeedCloseReason) {
+    conn.outbox.push(text(&FeedServerMessage::Closing { reason }));
+    conn.outbox.push(Outbound::Close(reason));
+}
+
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
         Hub {
@@ -142,8 +147,13 @@ impl Hub {
 
     pub fn close_account(&mut self, account: AccountId, reason: FeedCloseReason) {
         for conn in self.conns.values().filter(|conn| conn.account == account) {
-            conn.outbox.push(text(&FeedServerMessage::Closing { reason }));
-            conn.outbox.push(Outbound::Close(reason));
+            close_with(conn, reason);
+        }
+    }
+
+    pub fn close_all(&mut self, reason: FeedCloseReason) {
+        for conn in self.conns.values() {
+            close_with(conn, reason);
         }
     }
 

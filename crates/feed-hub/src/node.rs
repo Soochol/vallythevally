@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use contract::feed::FeedCloseReason;
 use contract::ingest::{HubDemand, HubId};
 use contract::serving::ServingPorts;
 use contract::ticket::TicketPublicKey;
@@ -136,8 +137,14 @@ pub async fn run(settings: NodeSettings, ports: ServingPorts, shutdown_requested
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), health = ?settings.health, "시세 노드를 열었다");
     let limits = ConnectionLimits { max_connections: settings.max_connections, max_connections_per_account: settings.max_connections_per_account };
-    let routes = routes(hub, settings.ticket_key, SystemNow, limits);
+    let routes = routes(hub.clone(), settings.ticket_key, SystemNow, limits);
     let (stop, stopped) = watch::channel(false);
+    let closing_stopped = stopped.clone();
+    let closer = hub.clone();
+    tokio::spawn(async move {
+        stopped_signal(closing_stopped).await;
+        closer.close_all(FeedCloseReason::ServerShutdown).await;
+    });
     tokio::spawn(async move {
         shutdown_requested.await;
         let _ = stop.send(true);

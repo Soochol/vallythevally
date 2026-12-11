@@ -326,6 +326,26 @@ test.describe("확장 실시간 채널", () => {
     await expect(rows(page).first()).toContainText("72,300");
   });
 
+  test("허브가 server_shutdown으로 닫으면 끊김 표시 없이 2초 안에 다시 붙어 이어 받는다", async ({ page, context, scenario, hub }) => {
+    await disableSharedWorker(context);
+    marketWindows(scenario);
+    await page.clock.install({ time: scenario.now });
+    await showTab(page, /^체결/, "trades-window");
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+    hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:01:00"), price: 72_100, quantity: 5, side: "buy", venue: "unknown" }] });
+    await expect(rows(page).first()).toContainText("72,100");
+
+    hub.announceShutdown();
+    await expect.poll(() => hub.open().length).toBe(0);
+    await page.clock.runFor(2_100);
+    await expect.poll(() => hub.connections.length).toBe(2);
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(2);
+
+    hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:01:05"), price: 72_300, quantity: 9, side: "buy", venue: "unknown" }] });
+    await expect(rows(page).first()).toContainText("72,300");
+    await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toHaveCount(0);
+  });
+
   test("공개 모드 로그아웃 화면에서는 허브 연결과 입장권 발급을 시도하지 않는다", async ({ page, scenario, hub }) => {
     scenario.publicMode.enable(null);
     await page.setViewportSize({ width: 1440, height: 900 });

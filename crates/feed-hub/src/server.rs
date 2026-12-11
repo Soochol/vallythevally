@@ -50,6 +50,7 @@ pub enum HubCommand {
     Message(ConnId, FeedClientMessage),
     Collected(Arc<HashSet<SymbolCode>>),
     Revoke(AccountId),
+    CloseAll(FeedCloseReason),
 }
 
 #[derive(Clone)]
@@ -71,6 +72,10 @@ impl HubHandle {
 
     pub fn stats(&self) -> Arc<HubStats> {
         self.stats.clone()
+    }
+
+    pub async fn close_all(&self, reason: FeedCloseReason) -> bool {
+        self.commands.send(HubCommand::CloseAll(reason)).await.is_ok()
     }
 
     pub async fn send_collected(&self, collected: Arc<HashSet<SymbolCode>>) -> bool {
@@ -111,6 +116,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                     Some(HubCommand::Message(conn, message)) => hub.client_message(conn, message),
                     Some(HubCommand::Collected(collected)) => hub.set_collected(collected),
                     Some(HubCommand::Revoke(account)) => hub.close_account(account, FeedCloseReason::AccountRevoked),
+                    Some(HubCommand::CloseAll(reason)) => hub.close_all(reason),
                     None => return,
                 },
                 Some(event) = ingest.recv() => hub.ingest(event),

@@ -557,6 +557,24 @@ async fn revoking_an_account_through_the_port_closes_only_its_connections() {
 }
 
 #[tokio::test]
+async fn closing_every_connection_for_shutdown_tells_each_one_why() {
+    let running = start().await;
+    let mut first = connect(&running, &ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW)).await.unwrap();
+    let mut second = connect(&running, &ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW)).await.unwrap();
+    for socket in [&mut first, &mut second] {
+        assert!(matches!(subscribe_trades(socket).await, FeedServerMessage::Subscribed { .. }));
+    }
+
+    assert!(running.hub.close_all(FeedCloseReason::ServerShutdown).await);
+
+    for socket in [&mut first, &mut second] {
+        let (texts, close) = closing_frames(socket).await;
+        assert_eq!(texts, vec![FeedServerMessage::Closing { reason: FeedCloseReason::ServerShutdown }]);
+        assert_eq!(close, (1001, "server_shutdown".to_owned()));
+    }
+}
+
+#[tokio::test]
 async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
     let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
     assert_health_counts(&running.health_base, 0, 2, 0).await;

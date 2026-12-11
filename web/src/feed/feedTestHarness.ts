@@ -50,6 +50,7 @@ export function createConnectedFeedHarness(options?: {
       };
     },
     now: () => now,
+    random: () => 0.5,
     later: (run, ms) => {
       const timer = { at: now + ms, run, live: true };
       timers.push(timer);
