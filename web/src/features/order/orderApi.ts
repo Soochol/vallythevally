@@ -14,7 +14,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../../api/generated/OrdersMargin";
 import { getJson, putJson, sendJson } from "../../api/http";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { type AcceptedCancelInput, batchCommandId, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, goneAmong, type PlaceHandOver } from "../../gateway/orders";
 import { gatewayRuntime } from "../../gateway/start";

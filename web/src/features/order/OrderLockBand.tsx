@@ -1,4 +1,4 @@
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import { ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 
 export function OrderLockBand({ broker }: { readonly broker: Broker | null }) {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::KeyRing;
 use super::factory::Lane;
 use crate::api::Broker;
-use crate::key_owner_client::{KeyOwnerClient, KeyOwnerEvent, broker_key_fingerprint, contract_broker};
+use crate::key_owner_client::{KeyOwnerClient, KeyOwnerEvent, broker_key_fingerprint};
 use crate::kiwoom::auth::Halt;
 use crate::kiwoom::error::{CodeKey, Failure};
 use crate::kiwoom::key_file::KeyId;
@@ -38,7 +38,7 @@ impl KeyRing {
                 .iter()
                 .find(|entry| entry.id == *id)
                 .filter(|entry| entry.broker == Broker::Kiwoom)
-                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+                .map(|entry| (entry.broker, broker_key_fingerprint(entry.broker, entry.credentials.app_key.expose())))
         };
         match found {
             Some((broker, fp)) => owner.is_owner_for_order(broker, fp),
@@ -54,7 +54,7 @@ impl KeyRing {
                 .entries
                 .iter()
                 .filter(|entry| !entry.disabled && entry.broker == Broker::Kiwoom && entry.halt().is_none())
-                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+                .map(|entry| (entry.broker, broker_key_fingerprint(entry.broker, entry.credentials.app_key.expose())))
                 .collect()
         };
         for (broker, fp) in targets {
@@ -73,7 +73,7 @@ impl KeyRing {
             return;
         }
         let Some(owner) = self.key_owner.get().cloned() else { return };
-        let cb = contract_broker(broker);
+        let cb = broker;
         let fp = broker_key_fingerprint(cb, app_key);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move { owner.release(cb, fp).await });
@@ -85,7 +85,7 @@ impl KeyRing {
             return;
         }
         let Some(owner) = self.key_owner.get().cloned() else { return };
-        let cb = contract_broker(broker);
+        let cb = broker;
         let fp = broker_key_fingerprint(cb, app_key);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
@@ -103,7 +103,7 @@ impl KeyRing {
                 .entries
                 .iter()
                 .filter(|entry| entry.broker == Broker::Kiwoom && !entry.disabled && wanted == Some(&entry.id))
-                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+                .map(|entry| (entry.broker, broker_key_fingerprint(entry.broker, entry.credentials.app_key.expose())))
                 .collect()
         };
         for (broker, fp) in targets {
@@ -117,7 +117,7 @@ impl KeyRing {
             inner
                 .entries
                 .iter()
-                .find(|entry| contract_broker(entry.broker) == broker && broker_key_fingerprint(broker, entry.credentials.app_key.expose()) == fingerprint)
+                .find(|entry| entry.broker == broker && broker_key_fingerprint(broker, entry.credentials.app_key.expose()) == fingerprint)
                 .and_then(|entry| entry.kiwoom_lane().cloned())
         };
         let Some(lane) = lane else { return };
@@ -144,7 +144,7 @@ impl KeyRing {
             for entry in inner.entries.iter().filter(|entry| !entry.disabled) {
                 if let Some(lane) = entry.kiwoom_lane() {
                     lanes.push(lane.clone());
-                    let cb = contract_broker(entry.broker);
+                    let cb = entry.broker;
                     targets.push((cb, broker_key_fingerprint(cb, entry.credentials.app_key.expose())));
                 }
             }

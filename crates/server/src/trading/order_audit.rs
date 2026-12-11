@@ -12,7 +12,6 @@ use super::request::OrderPricing;
 use super::service::Trading;
 use crate::api::{OrderCommandState, OrderRejectReason, OrderSide};
 use crate::clock::Clock;
-use crate::key_owner_client::contract_broker;
 use crate::kiwoom::rest::Priority;
 use crate::order_audit::{AuditFailure, AuditedIntent, IntentFence, OrderAuditClient, OrderAuditMode, SendPermit};
 
@@ -205,7 +204,7 @@ impl Trading {
 
     async fn audit_command(&self, command_id: &str, work: &Work) -> Option<contract::gateway::OrderCommand> {
         let number = self.verified(Priority::Order).await.ok()?.number().expose().clone();
-        let target = BrokerAccountRef { broker: contract_broker(self.broker()), broker_account: BrokerAccountNo::parse(&number).ok()? };
+        let target = BrokerAccountRef { broker: self.broker(), broker_account: BrokerAccountNo::parse(&number).ok()? };
         let journaled = self.journal.get(command_id).await.ok()??;
         let symbol = |code: &str| SymbolCode::parse(code).ok();
         let original = |order_no: &str| OrderNo::parse(order_no).ok();

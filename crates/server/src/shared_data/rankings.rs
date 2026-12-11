@@ -153,13 +153,6 @@ pub struct FirstPages<'a> {
     pub end: bool,
 }
 
-pub fn to_api_broker(broker: Broker) -> api::Broker {
-    match broker {
-        Broker::Kiwoom => api::Broker::Kiwoom,
-        Broker::Kis => api::Broker::Kis,
-    }
-}
-
 fn merge(observation_date: String, parts: &[Arc<Loaded>]) -> MergedRankings {
     let mut candidates: HashMap<String, Vec<MergedCondition>> = HashMap::new();
     for part in parts {

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
 import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../api/system";
 import { formatKstMinute } from "../../chart/time";

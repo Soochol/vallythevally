@@ -1,4 +1,4 @@
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";

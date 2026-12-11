@@ -16,7 +16,7 @@ use crate::kiwoom::api::ViTriggeredStocks;
 use crate::kiwoom::rest::{ContKey, MergeScope, Priority};
 use crate::kiwoom_themes::{fetch_theme_list, walk_failure_at};
 use crate::market_source::SourceFailure;
-use crate::shared_data::{DataKind, ViEventRow, broker_of_part, to_api_broker};
+use crate::shared_data::{DataKind, ViEventRow, broker_of_part};
 use crate::symbols::Directory;
 
 const MAX_VI_PAGES: usize = 20;
@@ -82,7 +82,7 @@ pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain
     let Some(loaded) = board else {
         return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 장중 테마 목록을 만들지 않았습니다"));
     };
-    let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
+    let source = broker_of_part(&loaded.header).unwrap_or(Broker::Kiwoom);
     Ok(Json(MarketOverviewThemesCard {
         phase: phase_at(now, is_trading_day),
         received_at: Some(UnixSeconds(loaded.header.as_of)),
@@ -134,7 +134,7 @@ pub(crate) fn shared_vi(shared: &crate::shared_data::SharedData, directory: Opti
     let Some(loaded) = board else {
         return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 VI 발동 목록을 만들지 않았습니다"));
     };
-    let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
+    let source = broker_of_part(&loaded.header).unwrap_or(Broker::Kiwoom);
     let events = loaded.body.events.iter().map(|row| row_to_dto(row, directory)).filter(|event| matches_scope(event.market, scope)).collect();
     Ok(Json(MarketOverviewViCard { scope, phase: phase_at(now, is_trading_day), received_at: Some(UnixSeconds(loaded.header.as_of)), source, events: MarketOverviewPart::Ok { value: events } }))
 }

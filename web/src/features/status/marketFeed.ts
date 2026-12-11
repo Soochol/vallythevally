@@ -1,4 +1,4 @@
-import type { Broker } from "../../api/generated/Broker";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { MarketFeature } from "../../api/generated/MarketFeature";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { OverviewFeature } from "../../api/generated/OverviewFeature";
