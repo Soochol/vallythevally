@@ -3,8 +3,10 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use contract::ingest::{HubDemand, HubId};
+use contract::serving::ServingPorts;
 use contract::ticket::TicketPublicKey;
 use feed_ingest::{IngestCommand, TapConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_tap, spawn_whale_producer};
 use tokio::sync::{mpsc, watch};
@@ -107,7 +109,7 @@ impl NodeSettings {
 
 pub use service_env::parse_env_file;
 
-pub async fn run(settings: NodeSettings, shutdown_requested: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+pub async fn run(settings: NodeSettings, ports: ServingPorts, shutdown_requested: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
     let clock = server::clock::Clock::system();
     let today = clock.clone();
     let (ingest_events, ingest_rx) = mpsc::channel(CHANNEL);
@@ -118,6 +120,8 @@ pub async fn run(settings: NodeSettings, shutdown_requested: impl Future<Output 
         .map(|dir| spawn_whale_producer(dir, clock.clone(), ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
     let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), account_symbols: settings.account_symbols, ..HubConfig::default() };
     let (hub, _hub_task) = spawn_hub(settings.hub, hub_config, ingest_rx, demand_tx);
+    ports.feed_stats.connect(hub.stats());
+    ports.account_gate.connect(Arc::new(hub.clone()));
     let collected = spawn_collected_watcher(settings.collector_plan_dir.clone(), move || today.now().kst_date().yyyymmdd().parse().unwrap_or(0), hub.clone(), COLLECTED_POLL).await;
     let commands = spawn_tap(TapConfig::new(settings.tap_dir.clone()), clock, collected.plan.clone(), ingest_events).0;
     let hub_id = settings.hub;
@@ -152,7 +156,10 @@ pub async fn run(settings: NodeSettings, shutdown_requested: impl Future<Output 
             let _ = axum::serve(health_listener, health).with_graceful_shutdown(stopped_signal(health_stopped)).await;
         });
     }
-    axum::serve(listener, public).with_graceful_shutdown(stopped_signal(stopped)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
+    let served = axum::serve(listener, public).with_graceful_shutdown(stopped_signal(stopped)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"));
+    ports.feed_stats.disconnect();
+    ports.account_gate.disconnect();
+    served
 }
 
 async fn stopped_signal(mut stopped: watch::Receiver<bool>) {

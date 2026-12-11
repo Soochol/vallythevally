@@ -661,6 +661,7 @@ pub enum FeedCloseReason {
     TicketExpired,
     ServerShutdown,
     ConnectionLimit,
+    AccountRevoked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

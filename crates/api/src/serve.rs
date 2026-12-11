@@ -1,11 +1,12 @@
 use crate::clock::SystemClock;
 use crate::settings::{ScheduledRuns, Settings, StoreSetting};
 use crate::store::Store;
+use contract::serving::ServingPorts;
 use contract::ticket::TicketSigner;
 use std::future::Future;
 use std::sync::Arc;
 
-pub async fn run(settings: Settings, shutdown_requested: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+pub async fn run(settings: Settings, ports: ServingPorts, shutdown_requested: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
     let store = match &settings.store {
         StoreSetting::Postgres(url) => Store::postgres(url.expose()).await.map_err(|error| format!("Postgres에 붙지 못했다: {error}"))?,
         StoreSetting::Sqlite { path, group_commit } => Store::sqlite(path, *group_commit).await.map_err(|error| format!("{}를 열지 못했다: {error}", path.display()))?,
@@ -49,7 +50,7 @@ pub async fn run(settings: Settings, shutdown_requested: impl Future<Output = ()
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let assist = crate::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
     tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
-    let app = crate::router_with_guard(settings.config.clone(), store, signer, Arc::new(SystemClock), crate::Extras { reads, gateway, shutdown, assist, connector }, settings.guard);
+    let app = crate::router_with_ports(settings.config.clone(), store, signer, Arc::new(SystemClock), crate::Extras { reads, gateway, shutdown, assist, connector }, settings.guard, ports);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

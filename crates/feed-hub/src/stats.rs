@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use contract::ops::{OpsHubStatus, OpsTapStatus};
+use contract::serving::FeedStatsSource;
 
 #[derive(Debug, Default)]
 pub struct HubStats {
@@ -62,6 +63,12 @@ impl HubStats {
             },
             whale_source: self.whale_source,
         }
+    }
+}
+
+impl FeedStatsSource for HubStats {
+    fn status(&self) -> OpsHubStatus {
+        HubStats::status(self)
     }
 }
 

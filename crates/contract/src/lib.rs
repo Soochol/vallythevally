@@ -13,6 +13,7 @@ pub mod ops;
 pub mod order_diagnostic;
 pub mod orders_user;
 pub mod secret;
+pub mod serving;
 pub mod session;
 pub mod source;
 pub mod ticket;

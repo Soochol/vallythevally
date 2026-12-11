@@ -5,7 +5,6 @@ use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, Op
 use server::market_source::health::HealthPhase;
 use server::shared_data::DataKind;
 use shared_reads::Reads;
-use url::Url;
 
 use super::collector::CollectorViews;
 use super::single_flight::SingleFlight;
@@ -60,7 +59,7 @@ impl StatusBoard {
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
         let reads = state.shared_reads();
         let (hub, assist, screener_copy, accounts, query_lanes) = tokio::join!(
-            self.hub(state.operator_config().feed_health_url.as_ref()),
+            self.hub(state),
             assist(state, now_ms),
             screener_copy(reads),
             account_count(state),
@@ -82,7 +81,11 @@ impl StatusBoard {
         }
     }
 
-    async fn hub(&self, url: Option<&Url>) -> Option<OpsHubStatus> {
+    async fn hub(&self, state: &AppState) -> Option<OpsHubStatus> {
+        if let Some(feed) = state.ports.feed_stats.get() {
+            return Some(feed.status());
+        }
+        let url = state.operator_config().feed_health_url.as_ref();
         let health = match self.http.get(url?.clone()).send().await.and_then(reqwest::Response::error_for_status) {
             Ok(response) => response.json::<OpsHubHealth>().await,
             Err(error) => Err(error),

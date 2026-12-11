@@ -1,10 +1,11 @@
 use std::process::ExitCode;
 
+use contract::serving::ServingPorts;
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
 
 async fn run() -> Result<(), String> {
     let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
-    feed_hub::node::run(settings, service_env::shutdown_signal()).await
+    feed_hub::node::run(settings, ServingPorts::default(), service_env::shutdown_signal()).await
 }
 
 fn main() -> ExitCode {

@@ -140,6 +140,13 @@ impl Hub {
         self.collected = Some(collected);
     }
 
+    pub fn close_account(&mut self, account: AccountId, reason: FeedCloseReason) {
+        for conn in self.conns.values().filter(|conn| conn.account == account) {
+            conn.outbox.push(text(&FeedServerMessage::Closing { reason }));
+            conn.outbox.push(Outbound::Close(reason));
+        }
+    }
+
     pub fn disconnect(&mut self, id: ConnId) {
         let Some(conn) = self.conns.remove(&id) else { return };
         self.stats.set_connections(self.conns.len());
