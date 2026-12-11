@@ -207,9 +207,21 @@ struct FeedQuery {
     ticket: String,
 }
 
-pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+pub struct FeedRoutes {
+    pub public: Router,
+    pub health: Router,
+}
+
+pub fn routes(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> FeedRoutes {
     let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(limits) });
-    Router::new().route("/v1/feed", get(upgrade)).route("/internal/v1/health", get(health)).with_state(state)
+    FeedRoutes {
+        public: Router::new().route("/v1/feed", get(upgrade)).with_state(state.clone()),
+        health: Router::new().route("/internal/v1/health", get(health)).with_state(state),
+    }
+}
+
+pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+    routes(hub, ticket_key, now, limits).public
 }
 
 async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {

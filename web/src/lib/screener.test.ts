@@ -90,6 +90,13 @@ test("거래량 % 문장은 봉 주기에 따라 전일·전주·전월대비로
   expect(conditionSentence({ kind: "volume_percent", period: "M", recentBars: 2, minPct: 1000 })).toBe("월봉 최근 2개월 이내 전월대비 거래량 1,000% 이상인 봉이 있다");
 });
 
+test("거래량 기준봉 고가 돌파 문장은 신고 기간을 봉 주기 단위로 적고 필요한 봉 수는 N+1이다", () => {
+  expect(conditionSentence({ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4 })).toBe("일봉 최근 1일 이내 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
+  expect(conditionSentence({ kind: "volume_pivot_breakout", period: "W", recentBars: 6, n: 2 })).toBe("주봉 최근 6주 이내 고가가 2주 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
+  expect(conditionNeededBars({ kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 4 })).toBe(5);
+  expect(conditionNeededBars({ kind: "volume_pivot_breakout", period: "5m", recentBars: 6, n: 4 })).toBe(10);
+});
+
 test("이동평균 문장은 단순과 지수를 가르고, 종가와의 교차도 쓴다", () => {
   expect(conditionSentence({ kind: "ma_position", period: "W", recentBars: 1, field: "low", method: "ema", length: 60, side: "below" })).toBe("주봉 최근 1주 이내 저가가 60주 지수 이동평균 아래인 봉이 있다");
   expect(conditionSentence({ kind: "ma_alignment", period: "M", recentBars: 3, method: "ema", lengths: [20, 60], order: "bearish" })).toBe("월봉 최근 3개월 이내 20·60개월 지수 이동평균이 역배열인 봉이 있다");

@@ -17,6 +17,7 @@ pub mod ops;
 mod orders_user;
 mod roles;
 pub mod script_assist;
+pub mod serve;
 mod secrets;
 pub mod settings;
 pub mod store;

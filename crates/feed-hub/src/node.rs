@@ -1,13 +1,18 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use contract::ingest::HubId;
+use contract::ingest::{HubDemand, HubId};
 use contract::ticket::TicketPublicKey;
+use feed_ingest::{IngestCommand, TapConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_tap, spawn_whale_producer};
+use tokio::sync::{mpsc, watch};
 
+use crate::collected::{COLLECTED_POLL, spawn_collected_watcher};
 use crate::quota::DEFAULT_ACCOUNT_SYMBOLS;
-use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
+use crate::server::{ConnectionLimits, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, SystemNow, routes, spawn_hub};
+use crate::HubConfig;
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
 pub const MAX_KEY_CAPACITY: usize = 1000;
@@ -24,6 +29,15 @@ impl std::fmt::Display for NodeError {
 
 impl std::error::Error for NodeError {}
 
+const CHANNEL: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthRoute {
+    SharedWithFeed,
+    Separate(SocketAddr),
+    Off,
+}
+
 pub struct NodeSettings {
     pub tap_dir: PathBuf,
     pub bind: SocketAddr,
@@ -34,6 +48,7 @@ pub struct NodeSettings {
     pub shared_dir: Option<PathBuf>,
     pub account_symbols: usize,
     pub collector_plan_dir: PathBuf,
+    pub health: HealthRoute,
 }
 
 fn fail<T>(message: impl Into<String>) -> Result<T, NodeError> {
@@ -70,6 +85,11 @@ impl NodeSettings {
         let collector_plan_dir = required_dir("TIKK_FEED_COLLECTOR_PLAN_DIR")?;
         let tap_dir = required_dir("TIKK_FEED_TAP_DIR")?;
         let account_symbols = positive(get("TIKK_FEED_ACCOUNT_SYMBOLS"), "TIKK_FEED_ACCOUNT_SYMBOLS", NonZeroUsize::new(DEFAULT_ACCOUNT_SYMBOLS).expect("기본 종목 수는 0이 아니다"))?.get();
+        let health = match get("TIKK_FEED_HEALTH_BIND") {
+            None => HealthRoute::SharedWithFeed,
+            Some("off") => HealthRoute::Off,
+            Some(text) => HealthRoute::Separate(text.parse().map_err(|_| NodeError("TIKK_FEED_HEALTH_BIND는 소켓 주소나 off여야 합니다".into()))?),
+        };
         Ok(NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
@@ -80,8 +100,61 @@ impl NodeSettings {
             shared_dir,
             account_symbols,
             collector_plan_dir,
+            health,
         })
     }
 }
 
 pub use service_env::parse_env_file;
+
+pub async fn run(settings: NodeSettings, shutdown_requested: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+    let clock = server::clock::Clock::system();
+    let today = clock.clone();
+    let (ingest_events, ingest_rx) = mpsc::channel(CHANNEL);
+    let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(CHANNEL);
+    let _whale_producer = settings
+        .shared_dir
+        .clone()
+        .map(|dir| spawn_whale_producer(dir, clock.clone(), ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
+    let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), account_symbols: settings.account_symbols, ..HubConfig::default() };
+    let (hub, _hub_task) = spawn_hub(settings.hub, hub_config, ingest_rx, demand_tx);
+    let collected = spawn_collected_watcher(settings.collector_plan_dir.clone(), move || today.now().kst_date().yyyymmdd().parse().unwrap_or(0), hub.clone(), COLLECTED_POLL).await;
+    let commands = spawn_tap(TapConfig::new(settings.tap_dir.clone()), clock, collected.plan.clone(), ingest_events).0;
+    let hub_id = settings.hub;
+    tokio::spawn(async move {
+        while let Some(demand) = demand_rx.recv().await {
+            if commands.send(IngestCommand::Demand(demand)).await.is_err() {
+                return;
+            }
+        }
+        let _ = commands.send(IngestCommand::HubGone(hub_id)).await;
+    });
+    let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
+    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), health = ?settings.health, "시세 노드를 열었다");
+    let limits = ConnectionLimits { max_connections: settings.max_connections, max_connections_per_account: settings.max_connections_per_account };
+    let routes = routes(hub, settings.ticket_key, SystemNow, limits);
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_requested.await;
+        let _ = stop.send(true);
+    });
+    let (public, health_listener) = match settings.health {
+        HealthRoute::SharedWithFeed => (routes.public.merge(routes.health), None),
+        HealthRoute::Off => (routes.public, None),
+        HealthRoute::Separate(bind) => {
+            let health_listener = tokio::net::TcpListener::bind(bind).await.map_err(|error| format!("{bind}에 묶지 못했다: {error}"))?;
+            (routes.public, Some((health_listener, routes.health)))
+        }
+    };
+    if let Some((health_listener, health)) = health_listener {
+        let health_stopped = stopped.clone();
+        tokio::spawn(async move {
+            let _ = axum::serve(health_listener, health).with_graceful_shutdown(stopped_signal(health_stopped)).await;
+        });
+    }
+    axum::serve(listener, public).with_graceful_shutdown(stopped_signal(stopped)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
+}
+
+async fn stopped_signal(mut stopped: watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stop| *stop).await;
+}

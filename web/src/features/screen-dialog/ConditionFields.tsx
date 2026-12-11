@@ -114,6 +114,7 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   traded_value_high: { n: `${NEW_HIGH_NAME.traded_value} 기간` },
   surge: { n: "평균 기간" },
   volume_percent: { minPct: "거래량 %" },
+  volume_pivot_breakout: { n: "신고 기간" },
   ma_position: { length: "이평 기간" },
   ma_cross: { fast: "짧은 이평", slow: "긴 이평" },
   rsi: { length: "RSI 기간" },
@@ -294,6 +295,14 @@ export function KindFields({ ui, line, onChange }: KindProps) {
           <span>{PREV_BAR_COMPARE[line.period]} 거래량</span>
           <Word>{number("minPct", line.minPct, (minPct) => onChange({ ...line, minPct }))}%</Word>
           <span>이상인</span>
+        </>
+      );
+    case "volume_pivot_breakout":
+      return (
+        <>
+          <span>고가가</span>
+          <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
+          <span>신고거래량 봉 중 가장 최근 봉의 고가를 돌파한</span>
         </>
       );
     case "ma_position":
