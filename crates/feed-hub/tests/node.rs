@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use feed_hub::node::{NodeSettings, parse_env_file};
+use feed_hub::node::{HealthRoute, NodeSettings, parse_env_file};
 use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
 
 const APP_KEY: &str = "FAKE-feed-app-key";
@@ -100,4 +100,12 @@ fn removed_settings_stop_the_start_without_echoing_their_values() {
 fn env_files_keep_json_values_whole() {
     let parsed = parse_env_file("# 노드\nTIKK_FEED_X=[{\"a\":\"b=c\"}]\n");
     assert_eq!(parsed.get("TIKK_FEED_X").map(String::as_str), Some("[{\"a\":\"b=c\"}]"));
+}
+
+#[test]
+fn health_shares_the_feed_listener_unless_the_setting_moves_or_turns_it_off() {
+    assert_eq!(NodeSettings::from_values(&values()).unwrap().health, HealthRoute::SharedWithFeed);
+    assert_eq!(NodeSettings::from_values(&with("TIKK_FEED_HEALTH_BIND", "127.0.0.1:8793")).unwrap().health, HealthRoute::Separate("127.0.0.1:8793".parse().unwrap()));
+    assert_eq!(NodeSettings::from_values(&with("TIKK_FEED_HEALTH_BIND", "off")).unwrap().health, HealthRoute::Off);
+    assert!(error(&with("TIKK_FEED_HEALTH_BIND", "not-an-address")).contains("TIKK_FEED_HEALTH_BIND"));
 }
