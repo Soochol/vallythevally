@@ -7,9 +7,9 @@ import { openSystemSettings } from "../system-settings/open";
 import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
-import { useOutageStore } from "./outageStore";
+import { useOutageStore } from "../../api/outage/outageStore";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
-import { outageBannerDetail, outageBannerText } from "./upstreamOutage";
+import { outageBannerDetail, outageBannerText } from "../../api/outage/upstreamOutage";
 import { useServerTime } from "./useServerTime";
 
 type BannerTone = "warning" | "danger";

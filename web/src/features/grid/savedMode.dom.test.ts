@@ -3,9 +3,9 @@ import type { IPriceLine, ISeriesApi, SeriesType, Time } from "lightweight-chart
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { BarsPage } from "../../api/generated/BarsPage";
-import { useOutageStore } from "../status/outageStore";
+import { useOutageStore } from "../../api/outage/outageStore";
 import { type SavedModeClock, type SavedModeHost, SavedMode } from "./savedMode";
-import type { ChartSource } from "./savedSource";
+import type { ChartSource } from "../../api/savedSource";
 
 const bar = (t: number, c: number): Bar => ({ t, o: c, h: c, l: c, c, v: 1 }) as Bar;
 const page = (source?: string): BarsPage => ({ bars: [bar(1, 100)], current: null, nextBefore: null, ...(source ? { source } : {}) }) as unknown as BarsPage;

@@ -1,7 +1,7 @@
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { describeMarketDay, type MarketDayState } from "../../lib/marketSession";
-import { useServerModeStore } from "../../public-mode/serverMode";
-import { useRealtimeStore } from "../../stores/realtime";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import { describeMarketDay, type MarketDayState } from "../lib/marketSession";
+import { useServerModeStore } from "../public-mode/serverMode";
+import { useRealtimeStore } from "./realtime";
 
 export function resolveServerClosedToday(
   liveClosed: boolean | undefined,

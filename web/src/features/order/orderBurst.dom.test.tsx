@@ -11,7 +11,7 @@ import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AccountUpdateOrderState } from "../../api/generated/contract/AccountUpdateOrderState";
 import { type OrderFillReport, subscribeOrderFills } from "./orderSound";
 import { GatewayRefused } from "../../gateway/orders";
-import { useOutageStore } from "../status/outageStore";
+import { useOutageStore } from "../../api/outage/outageStore";
 
 const SENDS_PER_WINDOW = 5;
 const WINDOW_MS = 1_000;

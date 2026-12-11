@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useOutageStore } from "../status/outageStore";
+import { useOutageStore } from "../../api/outage/outageStore";
 
 const calls = { open: 0, commands: 0, executions: 0 };
 

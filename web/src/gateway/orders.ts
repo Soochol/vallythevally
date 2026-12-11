@@ -1,4 +1,4 @@
-import { useOutageStore } from "../features/status/outageStore";
+import { useOutageStore } from "../api/outage/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";

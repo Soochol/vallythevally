@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerTime } from "../status/useServerTime";
-import { type ChartSource, savedBadgeText, savedDetailLines } from "./savedSource";
+import { type ChartSource, savedBadgeText, savedDetailLines } from "../../api/savedSource";
 
 export function SavedBadge({ source }: { source: ChartSource }) {
   const [open, setOpen] = useState(false);

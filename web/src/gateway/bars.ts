@@ -4,7 +4,7 @@ import type { GatewayBar } from "../api/generated/contract/GatewayBar";
 import type { BarsQuery } from "../api/bars";
 import { ApiRequestError } from "../api/http";
 import type { FetchedPage } from "../chart/barFeed";
-import { UPSTREAM_MAINTENANCE } from "../features/status/upstreamOutage";
+import { UPSTREAM_MAINTENANCE } from "../api/outage/upstreamOutage";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 

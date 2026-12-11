@@ -27,7 +27,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
 import { ChartCellOverlays } from "./ChartCellOverlays";
 import { attachController } from "./controllers";
-import type { ChartSource } from "./savedSource";
+import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "./useChartCellRuntime";
 
 function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<IndicatorCommand, "edit">): void {

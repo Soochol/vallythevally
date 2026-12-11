@@ -15,7 +15,7 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/features/system-settings/kisAccount.ts": "key_entry",
   "/src/features/accumulate-page/PublicAccumulatePage.tsx": "account_entry",
   "/src/lib/publicCopy.ts": "forbidden_word_pattern",
-  "/src/features/status/upstreamOutage.ts": "vendor_text_filter",
+  "/src/api/outage/upstreamOutage.ts": "vendor_text_filter",
   "/src/features/system-settings/kiwoomKeys.ts": "server_message_match",
   "/src/features/search/commands.ts": "hidden_search_keyword",
   "/src/features/brokers/transfer.ts": "member_firm_data_match",

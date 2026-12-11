@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useServerClock } from "../../stores/serverClock";
-import { useOutageStore } from "./outageStore";
-import { pauseDeadline, serverSecondsNow } from "./upstreamOutage";
+import { useOutageStore } from "../../api/outage/outageStore";
+import { pauseDeadline, serverSecondsNow } from "../../api/outage/upstreamOutage";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 
 export function useOutagePausedInterval(intervalMs: number): number | false {

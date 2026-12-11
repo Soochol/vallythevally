@@ -4,10 +4,10 @@ import type { Bar } from "../../api/generated/Bar";
 import type { MarketOrigin } from "../../api/generated/contract/MarketOrigin";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FetchPage } from "../../chart/barFeed";
-import { useOutageStore } from "../status/outageStore";
-import { serverSecondsNow } from "../status/upstreamOutage";
+import { useOutageStore } from "../../api/outage/outageStore";
+import { serverSecondsNow } from "../../api/outage/upstreamOutage";
 import { probeDelaySeconds, signalDelaySeconds } from "../../lib/backoff";
-import { type ChartSource, originOf, type SavedInfo, savedInfoOf, stalestOrigin, withoutCurrent } from "./savedSource";
+import { type ChartSource, originOf, type SavedInfo, savedInfoOf, stalestOrigin, withoutCurrent } from "../../api/savedSource";
 
 export const CLOSE_LINE_TITLE = "종가";
 export const EDGE_LABEL = "이전은 복구 뒤";

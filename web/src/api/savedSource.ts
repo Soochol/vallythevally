@@ -1,10 +1,10 @@
-import type { BarsPage } from "../../api/generated/BarsPage";
-import type { MarketOrigin } from "../../api/generated/contract/MarketOrigin";
-import type { KstDate } from "../../api/generated/KstDate";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { Venue } from "../../api/generated/Venue";
-import { formatKstClock } from "../../chart/time";
-import { waitPhrase } from "../status/upstreamOutage";
+import type { BarsPage } from "./generated/BarsPage";
+import type { MarketOrigin } from "./generated/contract/MarketOrigin";
+import type { KstDate } from "./generated/KstDate";
+import type { UnixSeconds } from "./generated/UnixSeconds";
+import type { Venue } from "./generated/Venue";
+import { formatKstClock } from "../chart/time";
+import { waitPhrase } from "./outage/upstreamOutage";
 
 export interface SavedInfo {
   closedThrough: KstDate | null;
