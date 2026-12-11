@@ -1,9 +1,10 @@
 use api::settings::Settings;
+use contract::serving::ServingPorts;
 use std::process::ExitCode;
 
 async fn run() -> Result<(), String> {
     let settings = Settings::from_values(&service_env::load_values("TIKK_API_ENV_FILE", "TIKK_API_")?).map_err(|error| error.to_string())?;
-    api::serve::run(settings, service_env::shutdown_signal()).await
+    api::serve::run(settings, ServingPorts::default(), service_env::shutdown_signal()).await
 }
 
 #[tokio::main]

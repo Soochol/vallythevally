@@ -7,6 +7,7 @@ use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, TicketSigner};
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
+use contract::serving::{FEED_CONNECTION_CAP, ServingPorts};
 use feed_hub::collected::spawn_collected_watcher;
 use feed_hub::{ConnectionLimits, DEFAULT_MAX_CONNECTIONS, HubConfig, HubHandle, KEEPALIVE_INTERVAL, Now, router, routes, spawn_hub};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
@@ -495,12 +496,64 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_hub_default_cap_is_the_contract_cap() {
+    assert_eq!((DEFAULT_MAX_CONNECTIONS, ConnectionLimits::default().max_connections), (FEED_CONNECTION_CAP, FEED_CONNECTION_CAP));
+    assert_eq!(FEED_CONNECTION_CAP.get(), 300);
+}
+
 #[tokio::test]
 async fn the_feed_listener_serves_only_the_feed_path_and_health_lives_on_its_own_router() {
     let running = start().await;
     let (head, _) = get_health(&running.base).await;
     assert!(head.starts_with("HTTP/1.1 404 "), "{head}");
     assert_health_counts(&running.health_base, 0, DEFAULT_MAX_CONNECTIONS.get(), 0).await;
+}
+
+async fn closing_frames(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> (Vec<FeedServerMessage>, (u16, String)) {
+    timeout(Duration::from_secs(5), async {
+        let mut texts = Vec::new();
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                Message::Text(text) => texts.push(serde_json::from_str(&text).unwrap()),
+                Message::Close(Some(frame)) => return (texts, (u16::from(frame.code), frame.reason.to_string())),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn revoking_an_account_through_the_port_closes_only_its_connections() {
+    let running = start().await;
+    let ports = ServingPorts::default();
+    ports.account_gate.connect(Arc::new(running.hub.clone()));
+    let revoked = AccountId::from_bytes([1; 16]);
+    let mut first = connect(&running, &ticket_for(revoked, Audience::Rt, NOW)).await.unwrap();
+    let mut second = connect(&running, &ticket_for(revoked, Audience::Rt, NOW)).await.unwrap();
+    let mut other = connect(&running, &ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW)).await.unwrap();
+    for socket in [&mut first, &mut second, &mut other] {
+        assert!(matches!(subscribe_trades(socket).await, FeedServerMessage::Subscribed { .. }));
+    }
+    assert_health_counts(&running.health_base, 3, DEFAULT_MAX_CONNECTIONS.get(), 0).await;
+
+    ports.account_gate.get().unwrap().revoke(revoked);
+
+    for socket in [&mut first, &mut second] {
+        let (texts, close) = closing_frames(socket).await;
+        assert_eq!(texts, vec![FeedServerMessage::Closing { reason: FeedCloseReason::AccountRevoked }]);
+        assert_eq!(close, (4003, "account_revoked".to_owned()));
+    }
+    assert!(timeout(Duration::from_millis(300), other.next()).await.is_err(), "다른 계정의 연결은 그대로여야 한다");
+    timeout(Duration::from_secs(5), async {
+        while fetch_health(&running.health_base).await["connections"] != serde_json::json!(1) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@ use axum::{Json, Router};
 use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDIT_WINDOW_MS};
 use contract::device::{DeviceKeyBinding, check_signed_at};
 use contract::secret::SecretText;
+use contract::serving::ServingPorts;
 use contract::session::{LoginProvider, SessionView};
 use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
 use serde::Serialize;
@@ -44,9 +45,16 @@ pub(crate) struct AppState {
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
     reads: Option<Arc<shared_reads::Reads>>,
     pub(crate) admission: Admission,
+    pub(crate) ports: ServingPorts,
 }
 
 impl AppState {
+    pub(crate) fn revoke_feed(&self, account: contract::ticket::AccountId) {
+        if let Some(gate) = self.ports.account_gate.get() {
+            gate.revoke(account);
+        }
+    }
+
     pub(crate) fn configured_max_accounts(&self) -> u32 {
         self.config.max_accounts
     }
@@ -122,14 +130,18 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
-    router_admitting(config, store, signer, clock, extras, Admission::unlimited())
+    router_admitting(config, store, signer, clock, extras, Admission::unlimited(), ServingPorts::default())
 }
 
 pub fn router_with_guard(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, guard: GuardSettings) -> Router {
-    router_admitting(config, store, signer, clock, extras, Admission::limited(guard))
+    router_with_ports(config, store, signer, clock, extras, guard, ServingPorts::default())
 }
 
-fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission) -> Router {
+pub fn router_with_ports(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, guard: GuardSettings, ports: ServingPorts) -> Router {
+    router_admitting(config, store, signer, clock, extras, Admission::limited(guard), ports)
+}
+
+fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission, ports: ServingPorts) -> Router {
     let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
@@ -150,6 +162,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         connector,
         reads,
         admission,
+        ports,
     });
     crate::script_assist::spawn_sweeper(&state);
     let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
@@ -601,6 +614,7 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
         state.store.revoke_session(&token).await?;
         if let Some(record) = record {
             state.store.append_audit(record.account, state.clock.now_ms(), record.device_key.map(|key| key.fingerprint()), AuditEvent::Logout).await?;
+            state.revoke_feed(record.account);
         }
     }
     Ok(clearing(&state))
@@ -612,6 +626,7 @@ async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Resp
     state.admit_write(record.account, AccountWrite::AccountDelete)?;
     crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
+    state.revoke_feed(record.account);
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))
 }
