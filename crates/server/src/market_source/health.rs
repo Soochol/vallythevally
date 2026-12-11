@@ -104,9 +104,20 @@ fn whole_seconds_up(span: Duration) -> Duration {
 }
 
 impl QueryJudge {
-    pub fn new(origin: Instant, origin_unix_ms: i64) -> Self {
-        let windows = ScheduledWindows::kiwoom(WallAnchor::new(Mono::ZERO, origin_unix_ms));
-        QueryJudge { query: RequestHealth::new(Broker::Kiwoom, &QUERY_POLICY, windows, Mono::ZERO), origin }
+    pub fn new(broker: Broker, origin: Instant, origin_unix_ms: i64) -> Self {
+        let anchor = WallAnchor::new(Mono::ZERO, origin_unix_ms);
+        let windows = if broker == Broker::Kiwoom { ScheduledWindows::kiwoom(anchor) } else { ScheduledWindows::none(anchor) };
+        QueryJudge { query: RequestHealth::new(broker, &QUERY_POLICY, windows, Mono::ZERO), origin }
+    }
+
+    pub fn held_until(&self, witness: Witness, at: Instant) -> Option<Instant> {
+        let at = self.mono(at);
+        let until = match self.query.phase() {
+            HealthPhase::Outage => self.query.next_probe_at(),
+            HealthPhase::Probing => None,
+            HealthPhase::Up | HealthPhase::Suspect | HealthPhase::Recovering => self.query.path_gate_until(witness, at),
+        };
+        until.filter(|until| *until > at).map(|until| self.instant(until))
     }
 
     pub fn mono(&self, at: Instant) -> Mono {
@@ -180,6 +191,10 @@ impl StreamLedger {
     fn observe(&self, event: impl FnOnce(Mono) -> StreamEvent, at: KstTime) -> Option<CapState> {
         let event = event(self.mono(at));
         self.health.lock().expect("실시간 상태 잠금").observe(event)
+    }
+
+    pub fn expect_traffic(&self, expected: bool, at: KstTime) -> Option<CapState> {
+        self.observe(|mono| StreamEvent::TrafficExpected { expected, at: mono }, at)
     }
 
     pub fn connected(&self, at: KstTime) -> Option<CapState> {
@@ -262,7 +277,7 @@ mod tests {
     const ENDPOINT_B: Witness = Witness(2);
 
     fn judge_at(origin: Instant) -> QueryJudge {
-        QueryJudge::new(origin, 1_800_000_000_000)
+        QueryJudge::new(Broker::Kiwoom, origin, 1_800_000_000_000)
     }
 
     fn at(origin: Instant, secs: u64) -> Instant {

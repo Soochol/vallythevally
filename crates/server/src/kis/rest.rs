@@ -3,16 +3,20 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use broker_core::health::{Admission as JudgedAdmission, Evidence, Jitter, Witness};
+use contract::Broker;
 use domain::KstTime;
+use kis_core::classify::{kis_fault_evidence, kis_served};
 use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::api::KisEndpoint;
 use super::auth::{AuthError, Halt, KisAuth, TokenLease};
-use super::error::{Failure, Policy, judge_market};
+use super::error::{Category, Failure, Policy, judge_market};
 use super::token_file::FileError;
 use super::transport::{HttpRequest, Method, Transport, TransportError};
 use crate::config::Secret;
+use crate::market_source::health::{GateScope, QueryJudge, StreamLedger};
 
 pub const KIS_PER_SECOND_LIMIT: u32 = 15;
 const SEND_WINDOW: Duration = Duration::from_secs(1);
@@ -20,8 +24,6 @@ const WINDOW_MARGIN: Duration = Duration::from_millis(50);
 const SCREEN_RESERVED_SLOTS: u32 = 2;
 const SCREEN_ACTIVITY_SPAN: Duration = Duration::from_secs(10);
 const MAX_RATE_LIMITED: u8 = 3;
-const TRANSIENT_RESEND_DELAY: Duration = Duration::from_millis(500);
-const TRANSIENT_GATE_STEPS: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
 const UNKNOWN_GATE_STEPS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(5 * 60), Duration::from_secs(30 * 60)];
 const CUSTOMER_TYPE_PERSONAL: &str = "P";
 const MORE_PAGES: [&str; 2] = ["F", "M"];
@@ -270,8 +272,12 @@ impl PathGate {
     }
 
     fn rejection(&self, now: Instant, wall: KstTime) -> KisError {
-        let wait_secs = self.until.saturating_duration_since(now).as_millis().div_ceil(1000).max(1);
-        KisError::PathClosed { failure: self.failure.clone(), until: wall.plus_secs(wait_secs as i64) }
+        Self::rejection_until(self.failure.clone(), self.until, now, wall)
+    }
+
+    fn rejection_until(failure: Failure, until: Instant, now: Instant, wall: KstTime) -> KisError {
+        let wait_secs = until.saturating_duration_since(now).as_millis().div_ceil(1000).max(1);
+        KisError::PathClosed { failure, until: wall.plus_secs(wait_secs as i64) }
     }
 }
 
@@ -288,9 +294,37 @@ impl Drop for Probe<'_> {
     }
 }
 
+struct QueryHealth {
+    judge: QueryJudge,
+    failures: HashMap<KisEndpoint, Failure>,
+}
+
+struct SplitMix(u64);
+
+impl Jitter for SplitMix {
+    fn unit(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((mixed ^ (mixed >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn witness_of(api: KisEndpoint) -> Witness {
+    Witness(api.tr_id().bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)))
+}
+
+enum QueryOutcome {
+    Resend(Duration),
+    Settled,
+}
+
 struct Inner {
     transport: Arc<dyn Transport>,
     auth: KisAuth,
+    health: Mutex<QueryHealth>,
+    stream: StreamLedger,
     scheduler: Mutex<Scheduler>,
     changed: Notify,
     merged: Mutex<HashMap<DedupeKey, Vec<oneshot::Sender<JobResult>>>>,
@@ -324,7 +358,17 @@ impl Drop for Waiting<'_> {
 
 impl KisRest {
     pub fn new(transport: Arc<dyn Transport>, auth: KisAuth) -> Self {
-        KisRest(Arc::new(Inner { transport, auth, scheduler: Mutex::default(), changed: Notify::new(), merged: Mutex::default(), gates: Mutex::default() }))
+        let origin = Instant::now();
+        let started = auth.now();
+        let judge = QueryJudge::new(Broker::Kis, origin.into_std(), started.unix().saturating_mul(1000));
+        let stream = StreamLedger::new(Broker::Kis, started);
+        stream.expect_traffic(false, started);
+        let health = Mutex::new(QueryHealth { judge, failures: HashMap::new() });
+        KisRest(Arc::new(Inner { transport, auth, health, stream, scheduler: Mutex::default(), changed: Notify::new(), merged: Mutex::default(), gates: Mutex::default() }))
+    }
+
+    pub fn stream_health(&self) -> &StreamLedger {
+        &self.0.stream
     }
 
     pub fn auth(&self) -> &KisAuth {
@@ -333,12 +377,16 @@ impl KisRest {
 
     pub fn gated(&self, api: impl Into<KisEndpoint>) -> Option<Failure> {
         let now = Instant::now();
-        self.0.gates().get(&api.into()).filter(|gate| gate.closed(now)).map(|gate| gate.failure.clone())
+        let api = api.into();
+        self.0.gates().get(&api).filter(|gate| gate.closed(now)).map(|gate| gate.failure.clone()).or_else(|| match self.0.held_by_judgement(api, now)? {
+            KisError::PathClosed { failure, .. } => Some(failure),
+            _ => None,
+        })
     }
 
     fn rejected_by_gate(&self, api: KisEndpoint) -> Option<KisError> {
         let now = Instant::now();
-        self.0.gates().get(&api).filter(|gate| gate.closed(now)).map(|gate| gate.rejection(now, self.0.auth.now()))
+        self.0.gates().get(&api).filter(|gate| gate.closed(now)).map(|gate| gate.rejection(now, self.0.auth.now())).or_else(|| self.0.held_by_judgement(api, now))
     }
 
     pub async fn call(&self, request: KisRequest) -> Result<KisPage, KisError> {
@@ -387,6 +435,59 @@ impl Inner {
                 gate.probing = true;
                 Ok(Some(Probe { inner: self, api }))
             }
+        }
+    }
+
+    fn held_by_judgement(&self, api: KisEndpoint, now: Instant) -> Option<KisError> {
+        let health = self.health.lock().expect("조회 판정 잠금");
+        let until = Instant::from_std(health.judge.held_until(witness_of(api), now.into_std())?);
+        let failure = health.failures.get(&api).or_else(|| health.failures.values().next())?.clone();
+        Some(PathGate::rejection_until(failure, until, now, self.auth.now()))
+    }
+
+    fn admit_by_judgement(&self, api: KisEndpoint, now: Instant) -> Result<(), KisError> {
+        let mut health = self.health.lock().expect("조회 판정 잠금");
+        let at = now.into_std();
+        match health.judge.hold_probe(witness_of(api), at) {
+            JudgedAdmission::Allow | JudgedAdmission::Probe => Ok(()),
+            JudgedAdmission::Hold { until } => {
+                let until = until.map_or(now + Duration::from_secs(1), |until| Instant::from_std(health.judge.instant(until)));
+                match health.failures.get(&api).or_else(|| health.failures.values().next()).cloned() {
+                    Some(failure) => Err(PathGate::rejection_until(failure, until, now, self.auth.now())),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    fn judge(&self, api: KisEndpoint, failure: Option<&Failure>, now: Instant, jitter: &mut SplitMix) -> QueryOutcome {
+        let mut health = self.health.lock().expect("조회 판정 잠금");
+        let at = health.judge.mono(now.into_std());
+        let witness = witness_of(api);
+        let evidence = match failure {
+            None => kis_served(witness, at),
+            Some(failure) if failure.category() == Category::Unknown => return QueryOutcome::Settled,
+            Some(failure) => kis_fault_evidence(failure, witness, at).unwrap_or_else(|| kis_served(witness, at)),
+        };
+        if evidence.outcome == broker_core::health::EvidenceOutcome::Served {
+            health.failures.remove(&api);
+        } else if let Some(failure) = failure {
+            health.failures.insert(api, failure.clone());
+        }
+        let verdict = health.judge.observe(evidence, jitter);
+        match (verdict.decision.gate, verdict.decision.resend_after) {
+            (GateScope::Open, Some(after)) => QueryOutcome::Resend(after),
+            _ => QueryOutcome::Settled,
+        }
+    }
+
+    fn judge_transport_fault(&self, api: KisEndpoint, now: Instant, jitter: &mut SplitMix) -> QueryOutcome {
+        let mut health = self.health.lock().expect("조회 판정 잠금");
+        let at = health.judge.mono(now.into_std());
+        let verdict = health.judge.observe(Evidence::weak_fault(witness_of(api), at), jitter);
+        match (verdict.decision.gate, verdict.decision.resend_after) {
+            (GateScope::Open, Some(after)) => QueryOutcome::Resend(after),
+            _ => QueryOutcome::Settled,
         }
     }
 
@@ -467,6 +568,8 @@ impl Inner {
         let mut reissued = false;
         let mut resent = false;
         let mut probe = None;
+        let mut admitted = false;
+        let mut jitter = SplitMix(self.health.lock().expect("조회 판정 잠금").judge.mono(Instant::now().into_std()).since_origin().as_nanos() as u64 ^ NEXT_WRITE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         loop {
             if self.abandoned(key) {
                 return Err(KisError::QueueGone);
@@ -480,19 +583,40 @@ impl Inner {
             if request.once.as_ref().is_some_and(|once| !(once.admit)()) {
                 return Err(KisError::NotAdmitted);
             }
+            if request.once.is_none() && !admitted {
+                admitted = true;
+                self.admit_by_judgement(request.api, Instant::now())?;
+            }
             if request.once.is_none() && probe.is_none() {
                 probe = self.pass_gate(request.api)?;
             }
             if let Some(once) = &request.once {
                 once.transmitted.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            let response = self.transport.send(self.build(request, &lease)).await.map_err(KisError::Transport)?;
+            let response = match self.transport.send(self.build(request, &lease)).await {
+                Ok(response) => response,
+                Err(error) if request.once.is_none() => {
+                    match self.judge_transport_fault(request.api, Instant::now(), &mut jitter) {
+                        QueryOutcome::Resend(after) if !resent => {
+                            resent = true;
+                            sleep(after).await;
+                            continue;
+                        }
+                        _ => return Err(KisError::Transport(error)),
+                    }
+                }
+                Err(error) => return Err(KisError::Transport(error)),
+            };
             let Some(failure) = judge_market(response.status, &response.body) else {
+                if request.once.is_none() {
+                    self.judge(request.api, None, Instant::now(), &mut jitter);
+                }
                 self.open_gate(request.api);
                 let more = response.tr_cont.as_deref().is_some_and(|flag| MORE_PAGES.contains(&flag));
                 return Ok(KisPage { body: response.body.into(), more });
             };
             tracing::warn!(api = ?request.api, category = ?failure.category(), code = failure.code(), status = failure.status(), "한투가 요청을 받아들이지 않았습니다");
+            let verdict = if request.once.is_none() { self.judge(request.api, Some(&failure), Instant::now(), &mut jitter) } else { QueryOutcome::Settled };
             match failure.policy() {
                 Policy::RetryAtWindowEnd => {
                     rate_limited += 1;
@@ -519,14 +643,13 @@ impl Inner {
                     self.auth.halt(failure.clone());
                     return Err(KisError::Stopped(failure));
                 }
-                Policy::ResendThenGatePath if !resent && probe.is_none() => {
-                    resent = true;
-                    sleep(TRANSIENT_RESEND_DELAY).await;
-                }
-                Policy::ResendThenGatePath => {
-                    self.close_gate(request.api, failure.clone(), probe.is_some(), &TRANSIENT_GATE_STEPS);
-                    return Err(KisError::Failed(failure));
-                }
+                Policy::ResendThenGatePath => match verdict {
+                    QueryOutcome::Resend(after) if !resent => {
+                        resent = true;
+                        sleep(after).await;
+                    }
+                    _ => return Err(KisError::Failed(failure)),
+                },
                 Policy::GatePath => {
                     self.close_gate(request.api, failure.clone(), probe.is_some(), &UNKNOWN_GATE_STEPS);
                     return Err(KisError::Failed(failure));

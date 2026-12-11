@@ -438,13 +438,14 @@ async fn a_server_error_closes_the_ranking_path_with_the_reason_and_the_time_to_
         other => panic!("{other:?}"),
     };
     let first = failure_of(rows(&rig.source, ranking).await);
+    let second = failure_of(rows(&rig.source, ranking).await);
     let sent = rig.transport.total();
     let closed = failure_of(rows(&rig.source, ranking).await);
     assert_eq!(rig.transport.total(), sent, "닫힌 동안에는 보내지 않는다");
-    for failure in [&first, &closed] {
+    for failure in [&first, &second, &closed] {
         assert_eq!((failure.code, failure.reason), (api::ApiErrorCode::KiwoomUnavailable, api::ApiErrorReason::KiwoomUnreachable));
     }
-    assert_eq!(first.retry_at, None);
+    assert_eq!((first.retry_at, second.retry_at), (None, None));
     assert!(closed.retry_at.is_some_and(|until| until > friday_morning()), "{:?}", closed.retry_at);
 }
 
