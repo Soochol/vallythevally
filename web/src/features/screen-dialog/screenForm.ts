@@ -42,6 +42,7 @@ export type KindFields =
   | { kind: "near_extreme"; extreme: Extreme; n: string; withinPct: string }
   | { kind: "surge"; field: SurgeField; n: string; times: string }
   | { kind: "volume_percent"; minPct: string }
+  | { kind: "volume_pivot_breakout"; n: string }
   | { kind: "ma_position"; field: PriceField; method: MaMethod; length: string; side: Side }
   | { kind: "ma_alignment"; method: MaMethod; lengths: readonly string[]; order: MaOrder }
   | { kind: "ma_cross"; method: MaMethod; fastLine: CloseOrMa; fast: string; slow: string; direction: Direction }
@@ -160,7 +161,7 @@ const TRADE_HIGH_START = { period: "D", n: "200" } as const;
 
 export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[] }[] = [
   { label: "가격", kinds: ["new_high", "new_low", "value_range", "change", "near_extreme"] },
-  { label: "거래", kinds: ["volume_high", "traded_value_high", "surge", "volume_percent"] },
+  { label: "거래", kinds: ["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"] },
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
   { label: "보조지표", kinds: ["rsi", "macd", "stochastic", "bollinger", "ichimoku"] },
   { label: "수급·미시", kinds: ["program_net_buy", "whale_net_buy", "vi_triggered"] },
@@ -184,6 +185,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   near_extreme: { kind: "near_extreme", extreme: "high", n: "200", withinPct: "5" },
   surge: { kind: "surge", field: "volume", n: "20", times: "3" },
   volume_percent: { kind: "volume_percent", minPct: "200" },
+  volume_pivot_breakout: { kind: "volume_pivot_breakout", n: "4" },
   ma_position: { kind: "ma_position", field: "close", method: MA.method, length: text(MA.period), side: "above" },
   ma_alignment: { kind: "ma_alignment", method: MA.method, lengths: ["5", "20", "60", "120"], order: "bullish" },
   ma_cross: { kind: "ma_cross", method: MA.method, fastLine: "ma", fast: "5", slow: text(MA.period), direction: "up" },
@@ -260,6 +262,8 @@ function fieldsOf(condition: Condition): KindFields {
       return { kind: "surge", field: condition.field, n: text(condition.n), times: numberText(condition.times) };
     case "volume_percent":
       return { kind: "volume_percent", minPct: numberText(condition.minPct) };
+    case "volume_pivot_breakout":
+      return { kind: "volume_pivot_breakout", n: text(condition.n) };
     case "ma_position":
       return { kind: "ma_position", field: condition.field, method: condition.method, length: text(condition.length), side: condition.side };
     case "ma_alignment":
@@ -521,6 +525,7 @@ function lookbackFieldKey(condition: BarCondition): FieldKey {
     case "new_low":
     case "near_extreme":
     case "surge":
+    case "volume_pivot_breakout":
       return "n";
     case "change":
       return "back";
@@ -578,6 +583,10 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
     case "volume_percent": {
       const minPct = r.number("minPct", line.minPct, "positive");
       return { reader: r, condition: { kind: "volume_percent", period, recentBars: recentBars(), minPct } };
+    }
+    case "volume_pivot_breakout": {
+      const n = r.count("n", line.n);
+      return { reader: r, condition: { kind: "volume_pivot_breakout", period, recentBars: recentBars(), n } };
     }
     case "ma_position": {
       const length = r.length("length", line.length);

@@ -149,6 +149,7 @@ pub(crate) enum KindKey {
     NearExtreme(u8, u32, String),
     Surge(u8, u32, String),
     VolumePercent(String),
+    VolumePivotBreakout(u32),
     Indicator(IndicatorKey),
     QuoteWall(u8, u8, u8, Option<u64>),
     QuoteTotals(u8, Option<String>, Option<u64>),
@@ -163,6 +164,7 @@ impl KindKey {
             Kind::NearExtreme { extreme, n, within_pct } => KindKey::NearExtreme(extreme_key(extreme), n, decimal_key(within_pct)),
             Kind::Surge { field, n, times } => KindKey::Surge(bar_field_key(field), n, decimal_key(times)),
             Kind::VolumePercent { min_pct } => KindKey::VolumePercent(decimal_key(min_pct)),
+            Kind::VolumePivotBreakout { n } => KindKey::VolumePivotBreakout(n),
             Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 KindKey::QuoteWall(quote_wall_side_key(side), quote_wall_basis_key(basis), quote_wall_test_key(test), min_wall_won)
@@ -208,6 +210,10 @@ pub(crate) enum LineFold {
     SurgeTail {
         last_hits: Vec<Option<u32>>,
         tail_sum: Vec<Option<u128>>,
+    },
+    PivotTail {
+        last_hits: Vec<Option<u32>>,
+        tail_pivot_high: Vec<Option<u128>>,
     },
     Indicator {
         spec_count: usize,
@@ -420,6 +426,54 @@ fn build_surge(
     LineFold::SurgeTail { last_hits, tail_sum }
 }
 
+fn build_volume_pivot_breakout(
+    edition: &Edition,
+    period: CalendarPeriod,
+    split_open_bucket: bool,
+    n: u32,
+    recent_bars: usize,
+) -> LineFold {
+    let bars = edition.bars(period);
+    let volume = bars.column(BarField::Volume);
+    let high = bars.column(BarField::High);
+    let n = n as usize;
+    let stocks = edition.stocks.len();
+    let mut last_hits = vec![None; stocks];
+    let mut tail_pivot_high = vec![None; stocks];
+    let mut window: VecDeque<usize> = VecDeque::new();
+    for s in 0..stocks {
+        if edition.stocks[s].delisted_on.is_some() {
+            continue;
+        }
+        let range = closed_range_of(edition, period, split_open_bucket, s);
+        let len = range.len();
+        let recent = len.saturating_sub(recent_bars);
+        window.clear();
+        let mut pivot_high = None;
+        let mut last = None;
+        for i in 0..len {
+            let val = volume.at(range.start + i);
+            while window.back().is_some_and(|&j| volume.at(range.start + j) <= val) {
+                window.pop_back();
+            }
+            window.push_back(i);
+            while window.front().is_some_and(|&j| i - j >= n) {
+                window.pop_front();
+            }
+            let bar_high = high.at(range.start + i);
+            if i >= recent && pivot_high.is_some_and(|pivot| bar_high > pivot) {
+                last = Some(i as u32);
+            }
+            if i + 1 >= n && val == volume.at(range.start + window[0]) {
+                pivot_high = Some(bar_high);
+            }
+        }
+        last_hits[s] = last;
+        tail_pivot_high[s] = pivot_high;
+    }
+    LineFold::PivotTail { last_hits, tail_pivot_high }
+}
+
 fn build_indicator(
     edition: &Edition,
     period: CalendarPeriod,
@@ -509,6 +563,7 @@ impl LineFold {
             Kind::NewExtreme { extreme, field, n } => build_new_extreme(edition, period, split_open_bucket, extreme, field, n, recent_bars),
             Kind::NearExtreme { extreme, n, within_pct } => build_near_extreme(edition, period, split_open_bucket, extreme, n, within_pct, recent_bars),
             Kind::Surge { field, n, times } => build_surge(edition, period, split_open_bucket, field, n, times, recent_bars),
+            Kind::VolumePivotBreakout { n } => build_volume_pivot_breakout(edition, period, split_open_bucket, n, recent_bars),
             Kind::ValueRange { field, min, max } => {
                 let col = bars.column(field);
                 let mut last_hits = vec![None; stocks];
@@ -600,6 +655,7 @@ impl LineFold {
             LineFold::Plain { last_hits }
             | LineFold::ExtremeTail { last_hits, .. }
             | LineFold::SurgeTail { last_hits, .. }
+            | LineFold::PivotTail { last_hits, .. }
             | LineFold::Indicator { last_hits, .. } => last_hits[stock],
         };
         last_hit
@@ -678,6 +734,9 @@ impl LineFold {
                 let prev = bars.column(BarField::Volume).at(closed_range.end - 1);
                 prev > 0 && Exact::new(false, active_bar.field(BarField::Volume), 2) >= min_pct.times(prev)
             }
+            (Kind::VolumePivotBreakout { .. }, LineFold::PivotTail { tail_pivot_high, .. }) => {
+                tail_pivot_high[stock].is_some_and(|pivot| active_bar.field(BarField::High) > pivot)
+            }
             (Kind::Indicator(indicator), LineFold::Indicator { spec_count, states, .. }) => {
                 let folded_slice = &states[stock * spec_count..(stock + 1) * spec_count];
                 let bar = active_bar.to_bar_input(active_cell, indicator.input_mask());
@@ -709,6 +768,11 @@ impl LineFold {
                 size_of::<Self>()
                     + last_hits.capacity() * size_of::<Option<u32>>()
                     + tail_sum.capacity() * size_of::<Option<u128>>()
+            }
+            LineFold::PivotTail { last_hits, tail_pivot_high } => {
+                size_of::<Self>()
+                    + last_hits.capacity() * size_of::<Option<u32>>()
+                    + tail_pivot_high.capacity() * size_of::<Option<u128>>()
             }
             LineFold::Indicator { last_hits, states, .. } => {
                 let folded_bytes: usize = states.iter().map(Folded::bytes).sum();
@@ -860,6 +924,64 @@ mod tests {
         store.write(&writes).unwrap();
         store.set_last_day(*days.last().unwrap()).unwrap();
         (dir, Edition::load(&store).unwrap())
+    }
+
+    fn pivot_edition(closed: &[(u64, u64)]) -> (tempfile::TempDir, Edition) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let days: Vec<KstDate> = std::iter::successors(Some(KstDate::new(2026, 1, 2).unwrap()), |d| Some(d.add_days(1)))
+            .filter(|d| !matches!(d.weekday(), domain::Weekday::Sat | domain::Weekday::Sun))
+            .take(closed.len())
+            .collect();
+        let code = StockCode::parse("100000").unwrap();
+        store
+            .replace_listing(&[ScreenerListing { code, name: "가상".to_owned(), listed_on: Some(days[0]), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1_000) }])
+            .unwrap();
+        store.extend_calendar(&days).unwrap();
+        let bars = days
+            .iter()
+            .zip(closed)
+            .map(|(&day, &(price_centi, volume))| {
+                let price = Price::from_centi(price_centi).unwrap();
+                DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(volume)).unwrap(), traded: MillionWon(1) }
+            })
+            .collect();
+        store.write(&[Write::Replace { code, bars }]).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+        (dir, Edition::load(&store).unwrap())
+    }
+
+    fn pivot_breakout_with_active(closed: &[(u64, u64)], active_high: u64, recent_bars: u64) -> Option<Cell> {
+        let (_dir, edition) = pivot_edition(closed);
+        let line = Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::VolumePivotBreakout { n: 4 } };
+        let fold = LineFold::build(&edition, CalendarPeriod::Day, false, &line);
+        let active = ActiveBar::from_bar(Bar { open: active_high, high: active_high, low: active_high, close: active_high, volume: 1, traded: 1 });
+        fold.last_candidate(&edition, false, &line, 0, Some((999, active)), &mut PreviewBuf::default())
+    }
+
+    #[test]
+    fn today_bar_is_a_breakout_only_when_its_running_high_passes_the_last_closed_pivot_high() {
+        let closed = [(1_000, 1), (1_100, 2), (1_200, 3), (2_000, 10), (1_500, 4)];
+        assert_eq!(pivot_breakout_with_active(&closed, 2_000, 1), None);
+        assert_eq!(pivot_breakout_with_active(&closed, 2_001, 1), Some(999));
+        assert_eq!(pivot_breakout_with_active(&closed, 1_900, 1), None);
+    }
+
+    #[test]
+    fn today_bar_does_not_count_as_its_own_pivot_and_needs_a_closed_pivot() {
+        let without_pivot = [(1_000, 1), (1_100, 2), (1_200, 10)];
+        assert_eq!(pivot_breakout_with_active(&without_pivot, 1_300, 1), None);
+    }
+
+    #[test]
+    fn closed_breakouts_stay_visible_only_within_the_recent_bars_counting_today() {
+        let closed = [(1_000, 1), (1_100, 2), (1_200, 3), (2_000, 10), (2_500, 4), (1_900, 3)];
+        let (_dir, edition) = pivot_edition(&closed);
+        let breakout_cell = Cell::from(edition.bars(CalendarPeriod::Day).cells(closed_range_of(&edition, CalendarPeriod::Day, false, 0))[4]);
+        assert_eq!(pivot_breakout_with_active(&closed, 1_800, 1), None);
+        assert_eq!(pivot_breakout_with_active(&closed, 1_800, 2), None);
+        assert_eq!(pivot_breakout_with_active(&closed, 1_800, 3), Some(breakout_cell));
+        assert_eq!(pivot_breakout_with_active(&closed, 1_800, 6), Some(breakout_cell));
     }
 
     #[test]

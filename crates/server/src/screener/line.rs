@@ -141,6 +141,7 @@ pub(super) enum Kind {
     NearExtreme { extreme: Extreme, n: u32, within_pct: Decimal },
     Surge { field: BarField, n: u32, times: Decimal },
     VolumePercent { min_pct: Decimal },
+    VolumePivotBreakout { n: u32 },
     Indicator(Indicator),
     QuoteWall {
         side: QuoteWallSide,
@@ -163,6 +164,7 @@ impl Kind {
             Kind::Change { back, .. } => i64::from(back) + 1,
             Kind::Surge { n, .. } => i64::from(n) + 1,
             Kind::VolumePercent { .. } => 2,
+            Kind::VolumePivotBreakout { n } => i64::from(n) + 1,
             Kind::Indicator(ref indicator) => indicator.needed_bars(),
             Kind::QuoteWall { basis, .. } => match basis {
                 QuoteWallBasis::Same => 1,
@@ -182,6 +184,7 @@ impl Kind {
             Kind::Change { .. } => vec![BarField::Close],
             Kind::NearExtreme { extreme, .. } => vec![extreme_field(extreme), BarField::Close],
             Kind::VolumePercent { .. } => vec![BarField::Volume],
+            Kind::VolumePivotBreakout { .. } => vec![BarField::Volume, BarField::High],
             Kind::Indicator(ref indicator) => indicator.columns(),
             Kind::QuoteWall { .. } => vec![BarField::Open, BarField::High, BarField::Low],
             Kind::QuoteTotals { .. } => vec![BarField::Close],
@@ -237,6 +240,21 @@ impl Line {
                     let prev = volume[i - 1];
                     prev > 0 && Exact::new(false, volume[i], 2) >= min_pct.times(prev)
                 })
+            }
+            Kind::VolumePivotBreakout { n } => {
+                let volume = &series.column(BarField::Volume)[..end];
+                let high = &series.column(BarField::High)[..end];
+                let mut pivot_high = None;
+                let mut last = None;
+                for i in 0..cells.len() {
+                    if i >= recent && pivot_high.is_some_and(|pivot| high[i] > pivot) {
+                        last = Some(i);
+                    }
+                    if full_window(i, n) && volume[i + 1 - n as usize..i].iter().all(|&earlier| earlier <= volume[i]) {
+                        pivot_high = Some(high[i]);
+                    }
+                }
+                last
             }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
@@ -498,6 +516,60 @@ mod tests {
         let earlier_only = volume_series(&[100, 300, 100, 100, 100]);
         assert_eq!(volume_percent_line(3, 200.0).last_candidate(&earlier_only), None);
         assert_eq!(volume_percent_line(4, 200.0).last_candidate(&earlier_only), Some(10));
+    }
+
+    fn pivot_series(bars: &[(u128, u128)]) -> Series {
+        let mut series = Series::default();
+        series.extend_cells((0..bars.len() as i64).map(|i| i * 10));
+        series.column_mut(BarField::High).extend(bars.iter().map(|&(high, _)| high * 100));
+        series.column_mut(BarField::Volume).extend(bars.iter().map(|&(_, volume)| volume));
+        series
+    }
+
+    fn pivot_line(recent_bars: u64, n: u32) -> Line {
+        Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::VolumePivotBreakout { n } }
+    }
+
+    const PIVOT_THEN_BREAKOUT: [(u128, u128); 8] = [(10, 1), (11, 2), (12, 3), (20, 10), (15, 4), (19, 3), (21, 2), (18, 1)];
+
+    #[test]
+    fn volume_pivot_breakout_checks_only_the_recent_bars_against_the_last_pivot_high() {
+        let data = pivot_series(&PIVOT_THEN_BREAKOUT);
+        assert_eq!(pivot_line(1, 4).last_candidate(&data), None);
+        assert_eq!(pivot_line(2, 4).last_candidate(&data), Some(60));
+        assert_eq!(pivot_line(6, 4).last_candidate(&data), Some(60));
+        assert_eq!(pivot_line(8, 4).last_candidate(&data), Some(60));
+        let ends_on_breakout = pivot_series(&PIVOT_THEN_BREAKOUT[..7]);
+        assert_eq!(pivot_line(1, 4).last_candidate(&ends_on_breakout), Some(60));
+        let ends_at_pivot_high = pivot_series(&[(10, 1), (11, 2), (12, 3), (20, 10), (20, 1)]);
+        assert_eq!(pivot_line(5, 4).last_candidate(&ends_at_pivot_high), None);
+    }
+
+    #[test]
+    fn volume_pivot_breakout_accepts_equal_volume_as_a_new_pivot() {
+        let data = pivot_series(&[(10, 1), (11, 2), (12, 3), (20, 10), (18, 10), (19, 3)]);
+        assert_eq!(pivot_line(1, 4).last_candidate(&data), Some(50));
+        let strictly_greater_would_keep_the_older_pivot = pivot_series(&[(10, 1), (11, 2), (12, 3), (20, 10), (18, 9), (19, 3)]);
+        assert_eq!(pivot_line(1, 4).last_candidate(&strictly_greater_would_keep_the_older_pivot), None);
+    }
+
+    #[test]
+    fn volume_pivot_breakout_needs_the_preceding_bars_and_a_pivot() {
+        let too_few_before_the_peak = pivot_series(&[(10, 1), (11, 2), (12, 10), (13, 3)]);
+        assert_eq!(pivot_line(4, 4).last_candidate(&too_few_before_the_peak), None);
+        assert_eq!(pivot_line(4, 3).last_candidate(&too_few_before_the_peak), Some(30));
+        let never_a_pivot = pivot_series(&[(1, 9), (2, 8), (3, 7), (4, 6), (5, 5), (6, 4)]);
+        assert_eq!(pivot_line(6, 4).last_candidate(&never_a_pivot), None);
+        assert_eq!(pivot_line(1, 4).last_candidate(&pivot_series(&[(10, 5)])), None);
+    }
+
+    #[test]
+    fn volume_pivot_breakout_of_one_bar_compares_with_the_previous_bar_high() {
+        let data = pivot_series(&[(5, 1), (6, 1), (6, 1), (7, 1)]);
+        assert_eq!(pivot_line(1, 1).last_candidate(&data), Some(30));
+        let flat_end = pivot_series(&[(5, 1), (6, 1), (6, 1)]);
+        assert_eq!(pivot_line(1, 1).last_candidate(&flat_end), None);
+        assert_eq!(pivot_line(2, 1).last_candidate(&flat_end), Some(10));
     }
 
     #[test]

@@ -57,10 +57,11 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(23);
+  expect(conditionChoices("")).toHaveLength(24);
   expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
   expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
-  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "traded_value_high", "surge", "volume_percent"]);
+  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
+  expect(conditionChoices("기준봉").map((choice) => choice.kind)).toEqual(["volume_pivot_breakout"]);
   expect(conditionChoices("거래량 %").map((choice) => choice.kind)).toEqual(["volume_percent"]);
   expect(conditionChoices("%").map((choice) => choice.kind)).toEqual(["volume_percent"]);
   expect(conditionChoices("수급").map((choice) => choice.kind)).toEqual(["program_net_buy", "whale_net_buy", "vi_triggered"]);
@@ -105,6 +106,15 @@ test("RSI·스토캐스틱·볼린저·일목의 세부 판정과 이동평균 �
     expect(markup).toContain(kind === "ma_alignment" ? "이평 더하기" : 'aria-label="조건 1 판정"');
     if (kind === "rsi") expect(markup).toContain('aria-label="조건 1 돌파 값"');
     if (kind === "bollinger") expect(markup).toContain('aria-label="조건 1 밴드"');
+  }
+});
+
+test("거래량 기준봉 고가 돌파 문장은 신고 기간 4와 최근 기간 1로 시작하고 신고 기간에 봉 주기 단위를 붙인다", () => {
+  const base = changeKind(addCondition(draftOf(null)), 0, "volume_pivot_breakout");
+  expect(base.conditions[0]).toMatchObject({ kind: "volume_pivot_breakout", n: "4", recentBars: "1" });
+  for (const [period, unit] of [["D", "일"], ["W", "주"], ["M", "개월"]] as const) {
+    const markup = markupOf(editCondition(base, { ...base.conditions[0]!, period }));
+    expect(markup).toMatch(new RegExp(`aria-label="조건 1 신고 기간"[^>]*>4</button>${unit}</span><span>신고거래량 봉 중 가장 최근 봉의 고가를 돌파한</span>`));
   }
 });
 

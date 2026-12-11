@@ -82,7 +82,7 @@ export async function closeEditorWindow(page: Page) {
 
 const KIND_NAMES: Readonly<Record<string, string>> = {
   new_high: "신고가", new_low: "신저가", value_range: "값 범위", change: "등락률", near_extreme: "고점·저점 거리",
-  volume_high: "신고거래량", traded_value_high: "신고거래대금", surge: "거래 급증", volume_percent: "거래량 %", ma_position: "이평 위치",
+  volume_high: "신고거래량", traded_value_high: "신고거래대금", surge: "거래 급증", volume_percent: "거래량 %", volume_pivot_breakout: "거래량 기준봉 고가 돌파", ma_position: "이평 위치",
   ma_alignment: "이평 배열", ma_cross: "이평 교차", rsi: "RSI", macd: "MACD", stochastic: "스토캐스틱",
   bollinger: "볼린저 밴드", ichimoku: "일목균형표", market_cap: "시가총액",
   program_net_buy: "프로그램 순매수", whale_net_buy: "고래 순매수", vi_triggered: "VI 발동 이력",
