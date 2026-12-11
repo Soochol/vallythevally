@@ -16,6 +16,9 @@ api = { path = "../api" }
 axum = "0.8"
 contract = { path = "../contract" }
 feed-hub = { path = "../feed-hub" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 service-env = { path = "../service-env" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "signal", "fs"] }
 tracing = "0.1"

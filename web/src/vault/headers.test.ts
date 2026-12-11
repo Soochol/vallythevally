@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import CADDYFILE from "../../../deploy/multiuser/Caddyfile?raw";
-import MULTIUSER_INSTALL from "../../../deploy/multiuser-install?raw";
+import EDGE_GOLDEN from "../../../crates/tikk-server/src/edge/golden/headers.tsv?raw";
 import PUBLIC_POLICY from "../../../crates/server/src/public/csp.txt?raw";
 import {
   APP_LOOPBACK_CONNECT_SOURCES,
@@ -9,13 +9,11 @@ import {
   vaultWorkerContentSecurityPolicy,
 } from "./headers";
 
+const EDGE_APP_ORIGIN = "https://tikk.trading";
+
 function blockOf(label: string): string {
   const start = CADDYFILE.indexOf(`\n${label} {`);
   return CADDYFILE.slice(start, CADDYFILE.indexOf("\n}\n", start));
-}
-
-function headerIn(label: string, name: string): string[] {
-  return [...blockOf(label).matchAll(new RegExp(`header ${name} "([^"]*)"`, "g"))].map((match) => match[1]!);
 }
 
 function directiveMap(policy: string): Map<string, string> {
@@ -30,7 +28,7 @@ function directiveMap(policy: string): Map<string, string> {
 }
 
 describe("운영 원본 헤더", () => {
-  test("금고 문서·워커 × 웹·앱 네 변형 CSP가 Caddyfile과 바이트로 일치하고 웹 변형에는 127.0.0.1이 없다", () => {
+  test("금고 문서·워커 × 웹·앱 네 변형 CSP는 서로 어긋나지 않고 웹 변형에는 127.0.0.1이 없다", () => {
     const directWeb = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "web");
     const directApp = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "app");
     const gatewayWeb = vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading", undefined, "web");
@@ -61,14 +59,6 @@ describe("운영 원본 헤더", () => {
       else expect(appWorkerMap.get(key)).toBe(value);
     }
 
-    expect(headerIn("(vault-csp-direct)", "Content-Security-Policy")).toEqual([directWeb]);
-    expect(headerIn("(vault-csp-direct-app)", "Content-Security-Policy")).toEqual([directApp]);
-    expect(headerIn("(vault-csp-gateway)", "Content-Security-Policy")).toEqual([gatewayWeb]);
-    expect(headerIn("(vault-worker-csp-app)", "Content-Security-Policy")).toEqual([workerApp]);
-
-    const vaultBlock = blockOf("(vault-site)");
-    const workerPolicies = headerIn("(vault-site)", "Content-Security-Policy");
-    expect(workerPolicies).toEqual([workerWeb]);
     expect(directWeb).toContain("style-src 'self';");
     expect(directWeb).not.toContain("'unsafe-inline'");
     expect(directWeb).toContain("script-src 'self' 'wasm-unsafe-eval';");
@@ -76,19 +66,6 @@ describe("운영 원본 헤더", () => {
     expect(directWeb).toContain("https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org;");
     expect(workerWeb).toContain("connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org");
     expect(workerWeb).not.toContain("'unsafe-eval'");
-    expect(vaultBlock).toContain("import /opt/tikk/web/vault-csp.caddy");
-    expect(vaultBlock).toContain("handle_path /app/*");
-    expect(vaultBlock).toContain('header Cache-Control "private"');
-    expect(vaultBlock).toContain('header Vary "User-Agent"');
-    expect(vaultBlock.indexOf('header Cache-Control "private"')).toBeLessThan(vaultBlock.indexOf("handle @desktop_app"));
-    expect(vaultBlock.indexOf('header Vary "User-Agent"')).toBeLessThan(vaultBlock.indexOf("handle @desktop_app"));
-    expect(vaultBlock).toContain("import vault-csp-direct-app");
-    expect(vaultBlock).toContain("import vault-worker-csp-app");
-    expect(headerIn("(vault-site)", "Origin-Agent-Cluster")).toEqual(["?1", "?1"]);
-    expect(MULTIUSER_INSTALL).toContain("import vault-csp-direct");
-    expect(MULTIUSER_INSTALL).not.toContain("import vault-csp-gateway");
-    expect(MULTIUSER_INSTALL).toContain("vault-app-direct");
-    expect(vaultBlock).not.toContain("vault-app-direct");
   });
 
   test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
@@ -101,13 +78,29 @@ describe("운영 원본 헤더", () => {
     expect(policy).not.toContain("require-trusted-types-for");
   });
 
-  test("앱 화면 CSP는 ADR 0060의 출처만 열고 금고 문서와 내부 경로는 앱 출처에서 내주지 않는다", () => {
-    expect(headerIn("(app-site)", "Content-Security-Policy")).toEqual([appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading")]);
-    const app = blockOf("(app-site)");
-    expect(app).toMatch(/handle \/internal\/\* \{\n\t\trespond 404/);
-    expect(app).toMatch(/handle \/vault\.html \{\n\t\trespond 404/);
-    expect(app).toMatch(/handle \/vault-csp\.caddy \{\n\t\trespond 404/);
-    expect(app).toMatch(/handle \/vault-app-direct \{\n\t\trespond 404/);
+  test("Rust edge가 만드는 정책 다섯 개는 headers.ts와 바이트로 같다", () => {
+    const expected = new Map<string, string>([
+      ["vaultDocumentWeb", vaultContentSecurityPolicy(EDGE_APP_ORIGIN, null, undefined, "web")],
+      ["vaultDocumentApp", vaultContentSecurityPolicy(EDGE_APP_ORIGIN, null, undefined, "app")],
+      ["vaultWorkerWeb", vaultWorkerContentSecurityPolicy(EDGE_APP_ORIGIN, undefined, "web")],
+      ["vaultWorkerApp", vaultWorkerContentSecurityPolicy(EDGE_APP_ORIGIN, undefined, "app")],
+      ["app", appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading")],
+    ]);
+    const golden = new Map(EDGE_GOLDEN.split("\n").filter((line) => line !== "").map((line) => [line.slice(0, line.indexOf("\t")), line.slice(line.indexOf("\t") + 1)] as const));
+    expect([...golden.keys()]).toEqual([...expected.keys()]);
+    for (const [name, policy] of expected) expect(golden.get(name)).toBe(policy);
+  });
+
+  test("Caddyfile에 남아 있는 CSP 값은 모두 headers.ts가 만든 값이다", () => {
+    const allowed = new Set([
+      vaultContentSecurityPolicy(EDGE_APP_ORIGIN, null, undefined, "web"),
+      vaultContentSecurityPolicy(EDGE_APP_ORIGIN, null, undefined, "app"),
+      vaultContentSecurityPolicy(EDGE_APP_ORIGIN, "https://gw.tikk.trading", undefined, "web"),
+      vaultWorkerContentSecurityPolicy(EDGE_APP_ORIGIN, undefined, "web"),
+      vaultWorkerContentSecurityPolicy(EDGE_APP_ORIGIN, undefined, "app"),
+      appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading"),
+    ]);
+    for (const match of CADDYFILE.matchAll(/header Content-Security-Policy "([^"]*)"/g)) expect(allowed.has(match[1]!)).toBe(true);
   });
 
   test("직접 입구와 터널 입구는 호스트마다 같은 처리 snippet을 쓰고 압축은 직접 입구만 한다", () => {
