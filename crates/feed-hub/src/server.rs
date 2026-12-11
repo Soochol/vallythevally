@@ -13,6 +13,7 @@ use axum::routing::get;
 use contract::SymbolCode;
 use contract::feed::{FeedClientMessage, FeedCloseReason};
 use contract::ingest::{HubDemand, HubId, IngestEvent};
+use contract::serving::{AccountRevoker, FEED_CONNECTION_CAP};
 use contract::ticket::{AccountId, TicketPublicKey, TicketTarget};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -28,7 +29,7 @@ pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
-pub const DEFAULT_MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(300).unwrap();
+pub const DEFAULT_MAX_CONNECTIONS: NonZeroUsize = FEED_CONNECTION_CAP;
 pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub enum HubCommand {
     Disconnect(ConnId),
     Message(ConnId, FeedClientMessage),
     Collected(Arc<HashSet<SymbolCode>>),
+    Revoke(AccountId),
 }
 
 #[derive(Clone)]
@@ -76,6 +78,17 @@ impl HubHandle {
     }
 }
 
+impl AccountRevoker for HubHandle {
+    fn revoke(&self, account: AccountId) {
+        if let Err(mpsc::error::TrySendError::Full(command)) = self.commands.try_send(HubCommand::Revoke(account)) {
+            let commands = self.commands.clone();
+            tokio::spawn(async move {
+                let _ = commands.send(command).await;
+            });
+        }
+    }
+}
+
 fn epoch_seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
@@ -97,6 +110,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                     Some(HubCommand::Disconnect(conn)) => hub.disconnect(conn),
                     Some(HubCommand::Message(conn, message)) => hub.client_message(conn, message),
                     Some(HubCommand::Collected(collected)) => hub.set_collected(collected),
+                    Some(HubCommand::Revoke(account)) => hub.close_account(account, FeedCloseReason::AccountRevoked),
                     None => return,
                 },
                 Some(event) = ingest.recv() => hub.ingest(event),
@@ -207,9 +221,21 @@ struct FeedQuery {
     ticket: String,
 }
 
-pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+pub struct FeedRoutes {
+    pub public: Router,
+    pub health: Router,
+}
+
+pub fn routes(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> FeedRoutes {
     let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(limits) });
-    Router::new().route("/v1/feed", get(upgrade)).route("/internal/v1/health", get(health)).with_state(state)
+    FeedRoutes {
+        public: Router::new().route("/v1/feed", get(upgrade)).with_state(state.clone()),
+        health: Router::new().route("/internal/v1/health", get(health)).with_state(state),
+    }
+}
+
+pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+    routes(hub, ticket_key, now, limits).public
 }
 
 async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
@@ -251,6 +277,7 @@ pub fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
         FeedCloseReason::TicketExpired => (4001, "ticket_expired"),
         FeedCloseReason::ServerShutdown => (1001, "server_shutdown"),
         FeedCloseReason::ConnectionLimit => (4029, "connection_limit"),
+        FeedCloseReason::AccountRevoked => (4003, "account_revoked"),
     }
 }
 

@@ -7,8 +7,9 @@ use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, TicketSigner};
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
+use contract::serving::{FEED_CONNECTION_CAP, ServingPorts};
 use feed_hub::collected::spawn_collected_watcher;
-use feed_hub::{ConnectionLimits, HubConfig, HubHandle, KEEPALIVE_INTERVAL, Now, router, spawn_hub};
+use feed_hub::{ConnectionLimits, DEFAULT_MAX_CONNECTIONS, HubConfig, HubHandle, KEEPALIVE_INTERVAL, Now, router, routes, spawn_hub};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
 use futures_util::{SinkExt, StreamExt};
 use server::clock::Clock;
@@ -44,6 +45,7 @@ fn ticket_for(account: AccountId, audience: Audience, issued_at: i64) -> String 
 struct Running {
     hub: HubHandle,
     base: String,
+    health_base: String,
     ingest: mpsc::Sender<IngestEvent>,
     demand: mpsc::Receiver<HubDemand>,
 }
@@ -64,14 +66,17 @@ async fn start_with(config: HubConfig, limits: ConnectionLimits) -> Running {
     let (ingest, ingest_rx) = mpsc::channel(64);
     let (demand_tx, demand) = mpsc::channel(64);
     let (handle, _task) = spawn_hub(HubId(7), config, ingest_rx, demand_tx);
-    let app = router(handle.clone(), signer().public_key(), Fixed, limits);
+    let feed = routes(handle.clone(), signer().public_key(), Fixed, limits);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Running { hub: handle, base, ingest, demand }
+    tokio::spawn(async move { axum::serve(listener, feed.public).await.unwrap() });
+    let health_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let health_base = format!("ws://{}", health_listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(health_listener, feed.health).await.unwrap() });
+    Running { hub: handle, base, health_base, ingest, demand }
 }
 
-async fn fetch_health(base: &str) -> serde_json::Value {
+async fn get_health(base: &str) -> (String, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let addr = base.strip_prefix("ws://").expect("ws:// base");
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -81,8 +86,13 @@ async fn fetch_health(base: &str) -> serde_json::Value {
     timeout(Duration::from_secs(5), stream.read_to_end(&mut raw)).await.unwrap().unwrap();
     let text = String::from_utf8(raw).unwrap();
     let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    (head.to_owned(), body.to_owned())
+}
+
+async fn fetch_health(base: &str) -> serde_json::Value {
+    let (head, body) = get_health(base).await;
     assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
-    serde_json::from_str(body).unwrap()
+    serde_json::from_str(&body).unwrap()
 }
 
 async fn assert_health_counts(base: &str, connections: usize, max_connections: usize, rejected_connections: u64) {
@@ -486,10 +496,70 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_hub_default_cap_is_the_contract_cap() {
+    assert_eq!((DEFAULT_MAX_CONNECTIONS, ConnectionLimits::default().max_connections), (FEED_CONNECTION_CAP, FEED_CONNECTION_CAP));
+    assert_eq!(FEED_CONNECTION_CAP.get(), 300);
+}
+
+#[tokio::test]
+async fn the_feed_listener_serves_only_the_feed_path_and_health_lives_on_its_own_router() {
+    let running = start().await;
+    let (head, _) = get_health(&running.base).await;
+    assert!(head.starts_with("HTTP/1.1 404 "), "{head}");
+    assert_health_counts(&running.health_base, 0, DEFAULT_MAX_CONNECTIONS.get(), 0).await;
+}
+
+async fn closing_frames(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> (Vec<FeedServerMessage>, (u16, String)) {
+    timeout(Duration::from_secs(5), async {
+        let mut texts = Vec::new();
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                Message::Text(text) => texts.push(serde_json::from_str(&text).unwrap()),
+                Message::Close(Some(frame)) => return (texts, (u16::from(frame.code), frame.reason.to_string())),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn revoking_an_account_through_the_port_closes_only_its_connections() {
+    let running = start().await;
+    let ports = ServingPorts::default();
+    ports.account_gate.connect(Arc::new(running.hub.clone()));
+    let revoked = AccountId::from_bytes([1; 16]);
+    let mut first = connect(&running, &ticket_for(revoked, Audience::Rt, NOW)).await.unwrap();
+    let mut second = connect(&running, &ticket_for(revoked, Audience::Rt, NOW)).await.unwrap();
+    let mut other = connect(&running, &ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW)).await.unwrap();
+    for socket in [&mut first, &mut second, &mut other] {
+        assert!(matches!(subscribe_trades(socket).await, FeedServerMessage::Subscribed { .. }));
+    }
+    assert_health_counts(&running.health_base, 3, DEFAULT_MAX_CONNECTIONS.get(), 0).await;
+
+    ports.account_gate.get().unwrap().revoke(revoked);
+
+    for socket in [&mut first, &mut second] {
+        let (texts, close) = closing_frames(socket).await;
+        assert_eq!(texts, vec![FeedServerMessage::Closing { reason: FeedCloseReason::AccountRevoked }]);
+        assert_eq!(close, (4003, "account_revoked".to_owned()));
+    }
+    assert!(timeout(Duration::from_millis(300), other.next()).await.is_err(), "다른 계정의 연결은 그대로여야 한다");
+    timeout(Duration::from_secs(5), async {
+        while fetch_health(&running.health_base).await["connections"] != serde_json::json!(1) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
     let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
-    assert_health_counts(&running.base, 0, 2, 0).await;
+    assert_health_counts(&running.health_base, 0, 2, 0).await;
 
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
@@ -500,10 +570,10 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
     assert!(matches!(subscribe_to(&mut second, "000660").await, FeedServerMessage::Subscribed { .. }));
     wait_demand(&mut running.demand, |keys| keys.len() == 2).await;
-    assert_health_counts(&running.base, 2, 2, 0).await;
+    assert_health_counts(&running.health_base, 2, 2, 0).await;
 
     assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
-    assert_health_counts(&running.base, 2, 2, 1).await;
+    assert_health_counts(&running.health_base, 2, 2, 1).await;
 
     let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx };
     let print_b = TradePrint { at_ms: 11, price: 190_100, quantity: 2, side: TradeSide::Sell, venue: PrintVenue::Krx };
@@ -518,18 +588,18 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     first.close(None).await.unwrap();
     drop(first);
     wait_demand(&mut running.demand, |keys| keys.len() == 1).await;
-    assert_health_counts(&running.base, 1, 2, 1).await;
+    assert_health_counts(&running.health_base, 1, 2, 1).await;
 
     let mut third = connect(&running, &ticket_c).await.unwrap();
     assert!(matches!(subscribe_to(&mut third, "005930").await, FeedServerMessage::Subscribed { .. }));
-    assert_health_counts(&running.base, 2, 2, 1).await;
+    assert_health_counts(&running.health_base, 2, 2, 1).await;
 
     second.close(None).await.unwrap();
     drop(second);
     third.close(None).await.unwrap();
     drop(third);
     wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
-    assert_health_counts(&running.base, 0, 2, 1).await;
+    assert_health_counts(&running.health_base, 0, 2, 1).await;
 }
 
 #[tokio::test]
@@ -548,7 +618,7 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
     }
     assert_eq!(sockets.len(), 2);
     assert_eq!(rejected, vec![503; 6]);
-    assert_health_counts(&running.base, 2, 2, 6).await;
+    assert_health_counts(&running.health_base, 2, 2, 6).await;
 
     for (socket, symbol) in sockets.iter_mut().zip(["005930", "000660"]) {
         assert!(matches!(subscribe_to(socket, symbol).await, FeedServerMessage::Subscribed { .. }));
@@ -560,12 +630,12 @@ async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
         drop(socket);
     }
     wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
-    assert_health_counts(&running.base, 0, 2, 6).await;
+    assert_health_counts(&running.health_base, 0, 2, 6).await;
 
     let next_a = connect(&running, &ticket_for(AccountId::from_bytes([30; 16]), Audience::Rt, NOW)).await;
     let next_b = connect(&running, &ticket_for(AccountId::from_bytes([31; 16]), Audience::Rt, NOW)).await;
     assert!(next_a.is_ok() && next_b.is_ok());
-    assert_health_counts(&running.base, 2, 2, 6).await;
+    assert_health_counts(&running.health_base, 2, 2, 6).await;
 }
 
 #[tokio::test]
@@ -579,14 +649,14 @@ async fn account_limit_4029_rejection_releases_its_global_slot() {
     let mut second_a = connect(&running, &ticket_a).await.unwrap();
     let close = timeout(Duration::from_secs(5), second_a.next()).await.unwrap().unwrap().unwrap();
     assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
-    assert_health_counts(&running.base, 1, 2, 0).await;
+    assert_health_counts(&running.health_base, 1, 2, 0).await;
 
     let mut first_b = connect(&running, &ticket_b).await.unwrap();
     assert!(matches!(subscribe_trades(&mut first_b).await, FeedServerMessage::Subscribed { .. }));
-    assert_health_counts(&running.base, 2, 2, 0).await;
+    assert_health_counts(&running.health_base, 2, 2, 0).await;
 
     assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
-    assert_health_counts(&running.base, 2, 2, 1).await;
+    assert_health_counts(&running.health_base, 2, 2, 1).await;
     drop(first_a);
     drop(first_b);
 }
@@ -612,7 +682,7 @@ async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
             let close = timeout(Duration::from_secs(5), sock.next()).await.unwrap().unwrap().unwrap();
             assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
         }
-        assert_health_counts(&running.base, 2, 2, 0).await;
+        assert_health_counts(&running.health_base, 2, 2, 0).await;
 
         b_socket.close(None).await.unwrap();
         drop(b_socket);

@@ -1,12 +1,12 @@
 # Vally / Tikk 전체 핵심 정책 총괄 기준서
 
-최종 갱신: 2026-12-07 ([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md) 게이트웨이 셀 퇴역 · [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md) 반영)
+최종 갱신: 2026-12-10 ([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md) 게이트웨이 셀 퇴역 · [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md) · [ADR 0089](adr/0089-serving-is-one-process-and-the-planes-stay-as-module-boundaries.md) 서빙 프로세스 통합 반영)
 
 이 문서는 프로젝트 전반의 **아키텍처 · 로그인/계정/세션 · 사용자 DB/문서 동기화 · 사용자 키/금고/모으기 · 공용 데이터/조회 풀 · 워크스페이스 UX · 개발/리뷰/머지 파이프라인**의 핵심 정책을 빠짐없이 정리한 총괄 기준서입니다. 세부 설계 근거와 이력은 `docs/adr/`를 따르며, 인터랙티브 다이어그램은 `docs/architecture-and-policies.html`에서 확인할 수 있습니다.
 
 ---
 
-## 1. 서비스 아키텍처 — 평면 분리 (ADR 0059 · 0060 · 0082 · 0085)
+## 1. 서비스 아키텍처 — 평면 분리 (ADR 0059 · 0060 · 0082 · 0085 · 0089)
 
 불특정 다수가 `https://tikk.trading`에서 로그인해 시세·차트·스크리너·계좌·실주문을 모두 사용할 수 있도록, 서버는 **계정·문서**와 **공용 시세** 평면(및 수집 데몬 조회 풀)만 맡고 사용자 키와 주문·계좌·내 종목 실시간은 **별도 출처 금고와 사용자 PC 직결 엔진**에서 처리합니다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 서버의 `broker-gw` 게이트웨이 셀은 퇴역·삭제되었습니다.
 
@@ -16,6 +16,7 @@
 | **금고 · 직결 엔진** | `vault.tikk.trading` / 사용자 PC | 서울 원본 정적 번들 + WASM 엔진 워커 (Cloudflare 미경유) | iframe 출처 검사 | 없음 |
 | **공용 시세** | `rt.tikk.trading` | 직결 WSS → `feed-hub` (`feed-ingest`) | 60초 Ed25519 입장권 | 없음 |
 
+- **서빙은 프로세스 하나, 평면은 모듈 경계 (ADR 0089, 적용 예정)**: 서빙은 `tikk-server` 하나이고 계정·읽기·시세·edge가 그 안의 모듈입니다. 모듈은 크레이트 의존으로 갈라지고 서로는 계약 크레이트의 모듈 포트(`FeedStats`·`AccountGate`) 둘로만 말합니다. 호스트 이름·리스너·60초 입장권은 합치기 전과 같고, 시세 모듈은 전용 런타임·리스너를 갖습니다. 입구의 Caddy는 TLS와 입구만 맡고 호스트 가르기·경로 가드·정적 파일·응답 헤더는 edge 모듈이 맡습니다. 수집층은 합치지 않고 파일·Unix 소켓으로만 닿습니다. 시세 모듈은 `feed-hub` 실행 파일로 다시 별 프로세스가 될 수 있도록 이음매를 남깁니다. 서버 PC 전환 전까지는 `tikk-api`와 `feed-hub`가 따로 돌며, 아래 표의 평면 구분은 그대로 유효합니다.
 - **엣지 분리**: 실시간 시세와 금고 번들은 Cloudflare를 거치지 않고 서울 원본에서 직접 TLS를 종료하며, 사용자 키 주문과 계좌 실시간은 사용자 PC에서 증권사로 직접 나갑니다.
 - **정문 통일 및 병행 기동 현황**: `tikk-api`·`feed-hub`·`rest-pool`·`shared-reads`와 직결 엔진(`direct-engine`·`engine-wasm`)이 `main`에 반영되어 있으며, 게이트웨이 셀은 퇴역·제거되었습니다(입구의 `gw.` 호스트는 걷어냈고, 남은 웹·금고·`api`·`contract`의 죽은 게이트웨이 경로는 2차 `gw-retire-b`에서 정리). 백테스트(`/api/backtest/*`), 유사 패턴, 스크리너 읽기 사본(`TIKK_API_SCREENER_DB`), 고래 창(`feed-hub` `WHALE:ALL` + `hubWhaleRoute`), 문서 9종(`watchlists`·`screens`·`layouts`·`drawings`·`settings`·`heatmap_themes`·`accumulate_rules`·`similar_patterns`·`strategies`), 히트맵 카탈로그 게시는 이미 정문에 들어 있습니다. 운영자 서버 은퇴([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md))를 위한 다섯 덩어리와 끄기 2단계는 다음과 같습니다.
   - 다섯 덩어리: (1) 운영 화면(`/v1/ops/status`·`/v1/ops/collector/*` 읽기 전용 운영 라우트와 `/ops` 페이지), (2) 매매 복기 공개 모드(직결 엔진 기간 조회 + 확정일 캐시, 브라우저 WASM 포렌식, `journal` 계정 문서), (3) 웹 셋업 내보내기·가져오기(문서 API 기반), (4) 히트맵 테마 CLI 작업 공간의 정문 내부 라우트 전환, (5) 백그라운드 작업 주체 단일화(스크리너 `vally-screener.service` 전환, ETF `vally-etf.service` 이전, 운영 알림 `vally-collector-alert.service` 이전).
