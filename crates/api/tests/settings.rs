@@ -113,7 +113,7 @@ fn the_query_pool_socket_comes_with_the_shared_folder_and_replaces_the_operator_
     let socket = ("TIKK_API_QUERY_SOCKET", "/run/vally/query.sock");
     let reads = Settings::from_values(&values(&[shared, socket])).unwrap().shared_reads.expect("공용 읽기");
     let query = reads.query.expect("조회 풀");
-    assert_eq!((query.socket.as_path(), query.per_second, query.burst), (std::path::Path::new("/run/vally/query.sock"), 5, 20));
+    assert_eq!((query.socket.as_path(), query.per_second, query.burst), (std::path::Path::new("/run/vally/query.sock"), 20, 120));
     let tuned = Settings::from_values(&values(&[shared, socket, ("TIKK_API_QUERY_PER_SECOND", "2"), ("TIKK_API_QUERY_BURST", "4")])).unwrap().shared_reads.unwrap().query.unwrap();
     assert_eq!((tuned.per_second, tuned.burst), (2, 4));
     assert!(Settings::from_values(&values(&[shared])).unwrap().shared_reads.unwrap().query.is_none());

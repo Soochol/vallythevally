@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -16,6 +16,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useBookReplayStore } from "../../stores/bookReplay";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
@@ -24,7 +25,9 @@ import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
-import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+import { autoReloadDelayMs, type CellAction, cellErrorView, keptBarsView, olderErrorView, retryWaitMs } from "./cellError";
+
+export const MAX_AUTO_RELOADS = 1;
 
 const PERMANENT_CODES: readonly ApiRequestError["code"][] = ["unknown_symbol", "bad_request"];
 const PERMANENT_REASONS: readonly (ApiErrorReason | null)[] = ["auth_blocked", "symbol_mismatch", "invalid_request", "unsupported", "unsupported_by_source"];
@@ -163,15 +166,46 @@ export function useChartCellRuntime({
     if (pending !== "none" && retryableFailure) ctl.current?.reload();
   }, [connected, failed, retryableFailure, status.kind, target, ctl]);
 
+  const autoReload = useRef({ target, used: 0 });
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    if (autoReload.current.target !== target) autoReload.current = { target, used: 0 };
+    else if (status.kind === "ready" && !status.refreshError) autoReload.current.used = 0;
+  }, [target, status]);
+
+  useEffect(() => {
+    if (failure === null || notice !== null) return;
+    const nowMs = serverNow(useServerClock.getState().serverTimeOrigin);
+    const reloadAfter = autoReloadDelayMs(failure, nowMs);
+    const tickAfter = retryWaitMs(failure, nowMs);
+    const after = reloadAfter ?? tickAfter;
+    if (after === null) return;
+    const timer = setTimeout(() => {
+      const state = autoReload.current;
+      if (reloadAfter !== null && state.used < MAX_AUTO_RELOADS) {
+        state.used += 1;
+        ctl.current?.reload();
+      } else {
+        setClockTick((n) => n + 1);
+      }
+    }, after);
+    return () => clearTimeout(timer);
+  }, [failure, notice, ctl]);
+
+  const retrying = autoReload.current.target !== target || autoReload.current.used < MAX_AUTO_RELOADS;
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;
   const showLoading = status.kind === "loading" && !tickReplayAttached;
-  const error = status.kind === "error" && notice === null && !tickReplayAttached ? cellErrorView(status.error, symbol) : null;
+  const error = status.kind === "error" && notice === null && !tickReplayAttached ? cellErrorView(status.error, symbol, undefined, retrying) : null;
   const olderError = status.kind === "ready" && status.olderError ? olderErrorView(status.olderError, symbol) : null;
-  const keptBars = status.kind === "ready" && status.refreshError && notice === null ? keptBarsView(status.refreshError, symbol) : null;
+  const keptBars = status.kind === "ready" && status.refreshError && notice === null ? keptBarsView(status.refreshError, symbol, undefined, retrying) : null;
 
   const runCellAction = (action: CellAction) => {
-    if (action === "retry") ctl.current?.reload();
+    if (action === "retry") {
+      autoReload.current = { target, used: 0 };
+      ctl.current?.reload();
+    }
     else if (action === "search") onOpenSearch();
     else openSystemSettings("kiwoom");
   };

@@ -8,8 +8,9 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 export const UPSTREAM_MAINTENANCE = "upstream_maintenance" satisfies ApiErrorReason;
 
 const CROWDED_REASONS: readonly (ApiErrorReason | null)[] = ["rate_limited"];
+const ACCOUNT_REASONS: readonly (ApiErrorReason | null)[] = ["account_read_limit"];
 
-export type FailureCause = "upstream" | "crowded" | "network" | "other";
+export type FailureCause = "upstream" | "crowded" | "account" | "network" | "other";
 
 interface Failure {
   code: string;
@@ -24,6 +25,7 @@ export function isUpstreamMaintenance(error: Pick<Failure, "reason">): boolean {
 export function failureCause(error: Failure): FailureCause {
   if (error.code === "network") return "network";
   if (isUpstreamMaintenance(error)) return "upstream";
+  if (ACCOUNT_REASONS.includes(error.reason)) return "account";
   if (CROWDED_REASONS.includes(error.reason)) return "crowded";
   return "other";
 }
@@ -39,12 +41,15 @@ export function waitPhrase(retryAt: UnixSeconds | null, now: UnixSeconds): strin
   return seconds < 60 ? `${seconds}초 뒤` : `${Math.ceil(seconds / 60)}분 뒤`;
 }
 
+export const ACCOUNT_LIMIT_TITLE = "요청이 잠시 많아 곧 다시 불러옵니다";
+export const ACCOUNT_LIMIT_STOPPED_TITLE = "요청이 잠시 많아 불러오지 못했습니다";
+
 export interface CauseText {
   title: string;
   detail: string;
 }
 
-export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
+export function causeText(error: Failure, now: UnixSeconds, retrying = true): CauseText | null {
   const wait = waitPhrase(error.retryAt, now);
   const cause = failureCause(error);
   switch (cause) {
@@ -52,6 +57,8 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
       return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
     case "crowded":
       return { title: "공용 조회가 몰렸습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
+    case "account":
+      return retrying ? { title: ACCOUNT_LIMIT_TITLE, detail: "바로 받으려면 다시 시도하세요" } : { title: ACCOUNT_LIMIT_STOPPED_TITLE, detail: "잠시 뒤 다시 시도하세요" };
     case "network":
       return { title: "서버에 연결하지 못했습니다", detail: "네트워크를 확인한 뒤 다시 시도하세요" };
     case "other":
@@ -122,6 +129,7 @@ export function knownRejectionText(serverMessage: string): string | null {
 }
 
 export function isVendorFailure(error: Failure & { manualActionRequired: boolean }, serverMessage = ""): boolean {
+  if (error.reason === "account_read_limit") return true;
   if (error.reason === "rate_limited") return VENDOR_MARK.test(serverMessage);
   return error.manualActionRequired || VENDOR_CODES.includes(error.code) || VENDOR_REASONS.includes(error.reason);
 }
@@ -138,7 +146,7 @@ export function shownFailureDetail(error: Failure & { manualActionRequired: bool
   return isVendorFailure(error, error.message) ? neutralFailureDetail(error, now) : error.message;
 }
 
-export function keptBarsLine(error: Failure, now: UnixSeconds): string {
+export function keptBarsLine(error: Failure, now: UnixSeconds, retrying = true): string {
   const wait = waitPhrase(error.retryAt, now);
   const tail = wait ? ` ${wait} 다시 시도하세요.` : "";
   const cause = failureCause(error);
@@ -147,6 +155,8 @@ export function keptBarsLine(error: Failure, now: UnixSeconds): string {
       return `새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.${tail}`;
     case "crowded":
       return `공용 조회가 몰려 새로 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.${tail}`;
+    case "account":
+      return `요청이 잠시 많아 새로 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.${retrying ? " 곧 다시 불러옵니다." : " 잠시 뒤 다시 시도하세요."}`;
     case "network":
       return "서버에 연결하지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.";
     case "other":

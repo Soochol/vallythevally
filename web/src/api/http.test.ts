@@ -211,6 +211,18 @@ test("증권사 자체 한도 응답이 rate_limited로 와도 증권사 표지�
   expect(error.serverMessage).toContain("ka10095");
 });
 
+test("계정 한도(account_read_limit)는 서버 문장 대신 모든 창에서 같은 중립 문구가 된다", async () => {
+  reply(429, { error: { code: "kiwoom_unavailable", message: "이 계정의 조회 몫을 다 썼습니다", reason: "account_read_limit", retryAt: 1, manualActionRequired: false } });
+  const first = (await getJson("/api/quotes?symbols=005930").catch((x: unknown) => x)) as ApiRequestError;
+  reply(429, { error: { code: "internal", message: "다른 문장", reason: "account_read_limit", retryAt: 2, manualActionRequired: false } });
+  const second = (await getJson("/api/symbols/005930/order-book").catch((x: unknown) => x)) as ApiRequestError;
+  expect(first).toMatchObject({ reason: "account_read_limit", retryAt: 1 });
+  expect(first.message).toBe("요청이 잠시 많아 곧 다시 불러옵니다. 바로 받으려면 다시 시도하세요");
+  expect(second.message).toBe(first.message);
+  expect(first.message).not.toContain("공용");
+  expect(first.message).not.toMatch(SHOWN_FORBIDDEN);
+});
+
 const REJECTIONS: readonly (readonly [string, string])[] = [
   ["키움이 이 조회를 거절했습니다(kt00010, HTTP 200, return_code 20, 상세 [2000](571489)): 장이 열리지 않는 날입니다", "장이 열리지 않는 날입니다"],
   ["키움이 이 조회를 거절했습니다(kt10000, return_code 20). 매도할 잔고가 부족합니다(보유하지 않은 종목)", "매도할 잔고가 부족합니다"],
