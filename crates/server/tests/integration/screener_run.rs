@@ -92,6 +92,10 @@ fn volume_percent(period: &str, m: u32, min_pct: f64) -> Value {
     json!({"kind": "volume_percent", "period": period, "recentBars": m, "minPct": min_pct})
 }
 
+fn volume_pivot_breakout(period: &str, m: u32, n: u32) -> Value {
+    json!({"kind": "volume_pivot_breakout", "period": period, "recentBars": m, "n": n})
+}
+
 fn market_cap(min: Option<f64>, max: Option<f64>) -> Value {
     json!({"kind": "market_cap", "min": min, "max": max})
 }
@@ -993,6 +997,55 @@ async fn volume_percent_compares_with_the_previous_bar_across_periods_and_recent
     assert_eq!(monthly["excluded"], excluded(1, 0));
     assert_eq!(hits(&monthly), [hit("200030", day(2026, 11, 1))], "200030은 11월 740 / 10월 1,000 = 74%다");
     assert_eq!(hits(&api.result(&run("M", 1, 75.0)).await), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn volume_pivot_breakout_compares_with_the_high_of_the_last_new_volume_high_bar() {
+    let days = fortnight();
+    let pivot_volumes = |i: usize| match i {
+        10 => 500,
+        11 => 400,
+        12 => 300,
+        13 => 200,
+        14 => 100,
+        _ => 100,
+    };
+    let with_highs = |code: &str, highs: [u64; 5]| {
+        stock(code, days.iter().enumerate().map(|(i, &d)| {
+            let high = if i >= 10 { highs[i - 10] } else { 100 };
+            candle(d, [high, high, high, high], pivot_volumes(i))
+        }).collect())
+    };
+    let stocks = vec![
+        with_highs("200010", [120, 110, 115, 118, 121]),
+        with_highs("200020", [120, 110, 125, 118, 119]),
+        with_highs("200030", [120, 110, 115, 118, 120]),
+        stock("200040", days[12..].iter().map(|&d| candle(d, [100, 100, 100, 100], 100)).collect()),
+        stock("200050", days.iter().enumerate().map(|(i, &d)| { let high = 100 + i as u64; candle(d, [high, high, high, high], 1_000 - 10 * i as u64) }).collect()),
+    ];
+    let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
+    let api = &session.api;
+    let run = |period: &str, m: u32, n: u32| every(vec![volume_pivot_breakout(period, m, n)]);
+
+    let today = api.result(&run("D", 1, 4)).await;
+    assert_eq!(today["excluded"], excluded(1, 0), "N=4는 5봉이 필요해 3봉 종목은 상장 기간 부족이다");
+    assert_eq!(hits(&today), [hit("200010", days[14])], "기준봉(10일, 고가 120)보다 오늘 고가 121이 높다. 200030의 120은 같을 뿐이라 돌파가 아니다");
+
+    assert_eq!(hits(&api.result(&run("D", 2, 4)).await), [hit("200010", days[14])]);
+    assert_eq!(hits(&api.result(&run("D", 3, 4)).await), [hit("200010", days[14]), hit("200020", days[12])], "200020은 12일 고가 125가 기준봉 고가 120을 넘었다");
+    assert_eq!(
+        hits(&api.result(&run("D", 6, 4)).await),
+        [hit("200010", days[14]), hit("200020", days[12]), hit("200030", days[10])],
+        "200030은 10일 고가 120이 그 앞의 기준봉(고가 100)을 넘었다. 거래량이 줄기만 하는 200050에는 기준봉이 없다"
+    );
+
+    let previous_bar = api.result(&run("D", 1, 1)).await;
+    assert_eq!(previous_bar["excluded"], excluded(0, 0), "N=1은 2봉이면 판정한다");
+    assert_eq!(hits(&previous_bar), [hit("200010", days[14]), hit("200020", days[14]), hit("200030", days[14]), hit("200050", days[14])], "N=1은 모든 봉이 신고 봉이라 직전 봉 고가와 견준다");
+
+    let weekly = api.result(&run("W", 1, 2)).await;
+    assert_eq!(weekly["excluded"], excluded(1, 0));
+    assert_eq!(hits(&weekly), [hit("200010", day(2026, 11, 2)), hit("200020", day(2026, 11, 2)), hit("200030", day(2026, 11, 2))], "주 거래량이 앞 주와 같거나 큰 지난주가 기준봉이고, 거래량이 줄기만 하는 200050은 기준봉이 없다");
 }
 
 fn picks(result: &Value, code: &str) -> bool {

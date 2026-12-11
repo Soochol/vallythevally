@@ -554,6 +554,7 @@ for (const width of [320, 360]) {
         ["change"],
         ["near_extreme"],
         ["volume_high"],
+        ["volume_pivot_breakout"],
         ["traded_value_high"],
         ["surge"],
         ["volume_percent"],

@@ -73,6 +73,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::NearExtreme { .. } => "고가·저가 근접",
         Condition::Surge { .. } => "급증",
         Condition::VolumePercent { .. } => "거래량 %",
+        Condition::VolumePivotBreakout { .. } => "거래량 기준봉 고가 돌파",
         Condition::MaPosition { .. } => "이평 위치",
         Condition::MaAlignment { .. } => "이평 정배열·역배열",
         Condition::MaCross { .. } => "이평 교차",
@@ -99,6 +100,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::NearExtreme { period, .. }
         | Condition::Surge { period, .. }
         | Condition::VolumePercent { period, .. }
+        | Condition::VolumePivotBreakout { period, .. }
         | Condition::MaPosition { period, .. }
         | Condition::MaAlignment { period, .. }
         | Condition::MaCross { period, .. }
@@ -122,6 +124,7 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::NearExtreme { recent_bars, .. }
         | Condition::Surge { recent_bars, .. }
         | Condition::VolumePercent { recent_bars, .. }
+        | Condition::VolumePivotBreakout { recent_bars, .. }
         | Condition::MaPosition { recent_bars, .. }
         | Condition::MaAlignment { recent_bars, .. }
         | Condition::MaCross { recent_bars, .. }
@@ -141,6 +144,9 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match condition {
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } => {
             return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
+        }
+        Condition::VolumePivotBreakout { .. } => {
+            return Err(format!("{name} 조건은 직전 신고거래량 봉의 고가를 이어 가는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
         }
         _ => {}
     }
@@ -231,6 +237,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         | Condition::ProgramNetBuy { .. }
         | Condition::WhaleNetBuy { .. }
         | Condition::ViTriggered { .. }
+        | Condition::VolumePivotBreakout { .. }
         | Condition::QuoteWall { .. }
         | Condition::QuoteTotals { .. } => unreachable!("앞에서 거른다"),
     })
@@ -453,6 +460,18 @@ mod tests {
         script::compile(&converted.source).unwrap();
         let empty = convert(&screen_of_nothing());
         assert_eq!(empty.source, "strategy(\"빈 조건식\", period=\"1D\")\n\nbuy(when=True)\ntime_stop(20)\n");
+    }
+
+    #[test]
+    fn the_volume_pivot_breakout_is_named_and_left_out_of_the_code() {
+        let screen: Screen = serde_json::from_value(json!({"id": "S5", "name": "기준봉", "markets": [], "exclude": [], "conditions": [
+            {"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}
+        ]})).unwrap();
+        let converted = convert(&screen);
+        assert_eq!(converted.conditions, 0);
+        assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
+        assert!(converted.unsupported[0].contains("거래량 기준봉 고가 돌파 조건은"), "{}", converted.unsupported[0]);
+        script::compile(&converted.source).unwrap();
     }
 
     #[test]

@@ -287,6 +287,7 @@ enum StockKindState {
     Plain,
     Extreme(VecDeque<usize>),
     Surge(u128),
+    Pivot { window: VecDeque<usize>, pivot_high: Option<u128> },
     Indicator(Vec<Folded>),
     QuoteTotals(QuoteTotalsState),
 }
@@ -295,7 +296,7 @@ impl StockKindState {
     fn heap_bytes(&self) -> usize {
         match self {
             StockKindState::Plain | StockKindState::Surge(_) | StockKindState::QuoteTotals(_) => 0,
-            StockKindState::Extreme(window) => window.capacity() * size_of::<usize>(),
+            StockKindState::Extreme(window) | StockKindState::Pivot { window, .. } => window.capacity() * size_of::<usize>(),
             StockKindState::Indicator(folded) => {
                 folded.iter().map(Folded::bytes).sum::<usize>()
                     + (folded.capacity() - folded.len()) * size_of::<Folded>()
@@ -362,6 +363,7 @@ impl StockMinuteFold {
                 build_extreme(&view, len, extreme, extreme_field(extreme), n as usize, Some(within_pct), recent_bars)
             }
             Kind::Surge { field, n, times } => build_surge(&view, len, field, n as usize, times, recent_bars),
+            Kind::VolumePivotBreakout { n } => build_volume_pivot_breakout(&view, len, n as usize, recent_bars),
             Kind::ValueRange { field, min, max } => {
                 let recent = len.saturating_sub(recent_bars);
                 let exp = stored_exponent(line.period, field);
@@ -462,6 +464,18 @@ impl StockMinuteFold {
                         *tail_sum = *tail_sum + val - view.field_at(i - n, *field);
                     } else {
                         *tail_sum += val;
+                    }
+                }
+            }
+            (Kind::VolumePivotBreakout { n }, StockKindState::Pivot { window, pivot_high }) => {
+                let n = *n as usize;
+                for i in old_len..new_len {
+                    push_extreme_window(window, &view, i, BarField::Volume, Extreme::High, n);
+                    if pivot_high.is_some_and(|pivot| view.field_at(i, BarField::High) > pivot) {
+                        self.last_hit = Some((i as u32, view.cell_at(i)));
+                    }
+                    if i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume) {
+                        *pivot_high = Some(view.field_at(i, BarField::High));
                     }
                 }
             }
@@ -646,6 +660,26 @@ impl StockMinuteFold {
                         sum = sum + val - full.field_at(i - n, *field);
                     } else {
                         sum += val;
+                    }
+                }
+                hit
+            }
+            (Kind::VolumePivotBreakout { n }, StockKindState::Pivot { window, pivot_high }) => {
+                if unconfirmed_len == 1 {
+                    let i = confirmed_len;
+                    return pivot_high.filter(|&pivot| full.field_at(i, BarField::High) > pivot).map(|_| full.cell_at(i));
+                }
+                let n = *n as usize;
+                let mut tmp = window.clone();
+                let mut pivot = *pivot_high;
+                let mut hit = None;
+                for i in confirmed_len..confirmed_len + unconfirmed_len {
+                    if i >= recent && pivot.is_some_and(|p| full.field_at(i, BarField::High) > p) {
+                        hit = Some(full.cell_at(i));
+                    }
+                    push_extreme_window(&mut tmp, full, i, BarField::Volume, Extreme::High, n);
+                    if i + 1 >= n && full.field_at(i, BarField::Volume) == full.field_at(tmp[0], BarField::Volume) {
+                        pivot = Some(full.field_at(i, BarField::High));
                     }
                 }
                 hit
@@ -910,6 +944,29 @@ fn build_surge(
         let sum: u128 = (len - n..len).map(|i| view.field_at(i, field)).sum();
         (None, StockKindState::Surge(sum))
     }
+}
+
+fn build_volume_pivot_breakout(
+    view: &MinuteBarsView<'_>,
+    len: usize,
+    n: usize,
+    recent_bars: usize,
+) -> (Option<(u32, Cell)>, StockKindState) {
+    let mut window = VecDeque::new();
+    let mut pivot_high = None;
+    let mut last = None;
+    let recent = len.saturating_sub(recent_bars);
+    for i in 0..len {
+        push_extreme_window(&mut window, view, i, BarField::Volume, Extreme::High, n);
+        let bar_high = view.field_at(i, BarField::High);
+        if i >= recent && pivot_high.is_some_and(|pivot| bar_high > pivot) {
+            last = Some((i as u32, view.cell_at(i)));
+        }
+        if i + 1 >= n && view.field_at(i, BarField::Volume) == view.field_at(window[0], BarField::Volume) {
+            pivot_high = Some(bar_high);
+        }
+    }
+    (last, StockKindState::Pivot { window, pivot_high })
 }
 
 fn build_indicator(
