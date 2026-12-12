@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { DialogFrame } from "../features/dialog/DialogParts";
+import { DialogFrame } from "../ui/DialogParts";
 
 interface SyncResetDialogProps {
   open: boolean;

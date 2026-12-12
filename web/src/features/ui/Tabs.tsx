@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { rovingTarget } from "./roving";
 
 export interface TabItem { id: string; label: ReactNode; count?: number; disabled?: boolean; ariaLabel?: string }

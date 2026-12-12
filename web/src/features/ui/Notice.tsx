@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { InfoIcon, WarningIcon } from "../icons";
+import { InfoIcon, WarningIcon } from "../../ui/icons";
 
 export type NoticeTone = "info" | "warning" | "danger";
 

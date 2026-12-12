@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { Broker } from "../../api/generated/contract/Broker";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
-import { ExternalLinkIcon } from "../icons";
+import { ExternalLinkIcon } from "../../ui/icons";
 import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { isBrokerDirectHere, isDesktopApp } from "../../shell";
 import { type DirectIpCheck, DirectIpSection, PathLine } from "../direct-feed/DirectIpSection";
-import type { IpToRegister, WizardMode } from "./flow";
+import type { IpToRegister, WizardMode } from "../../vault-client/keyFlow";
 
 export type { DirectIpCheck } from "../direct-feed/DirectIpSection";
 

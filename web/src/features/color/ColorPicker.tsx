@@ -1,8 +1,8 @@
-import { Popover } from "../overlay/Popover";
-import { belowTopbar } from "../overlay/position";
+import { Popover } from "../../ui/Popover";
+import { belowTopbar } from "../../ui/position";
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FALLBACK_PICKED_COLOR, hexToHsv, hsvToHex, isHexColor, normalizeHex, type HexColor, type HsvColor } from "../../lib/colors";
-import { CheckIcon, ChevronIcon, CloseIcon } from "../icons";
+import { CheckIcon, ChevronIcon, CloseIcon } from "../../ui/icons";
 import { Switch } from "../ui/Switch";
 import { ColorGrid } from "./ColorGrid";
 

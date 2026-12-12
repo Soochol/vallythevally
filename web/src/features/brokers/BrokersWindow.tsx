@@ -13,7 +13,7 @@ import { REPLAY_ARCHIVE_TITLE, ReplayStrip, type ReplayStripView } from "../book
 import { REPLAY_REASON } from "../book-replay/replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor, type WorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { formatHistoryEdgeLine, resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryEdgeLine, resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { MarketStatusLine, MarketStatusSlot } from "../market-window/MarketStatusBar";

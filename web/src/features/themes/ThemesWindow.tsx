@@ -4,7 +4,7 @@ import { useKiwoomThemeMembers, useKiwoomThemes } from "../../api/kiwoomThemes";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
 import { useFeedLink } from "../../stores/kiwoomLink";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";

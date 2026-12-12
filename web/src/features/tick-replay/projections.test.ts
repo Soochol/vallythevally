@@ -4,8 +4,8 @@ import { windowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { tickScrubOverlayFor } from "../book-replay/replayControls";
-import type { ReplayEngineFrame } from "../replay-core/replayEngine";
-import { kstMidnightUnix, type ReplaySession } from "../replay-core/replayModel";
+import type { ReplayEngineFrame } from "../../replay/replayEngine";
+import { kstMidnightUnix, type ReplaySession } from "../../replay/replayModel";
 import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
 
 const CODE: SymbolCode = "005930";

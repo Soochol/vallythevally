@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { PhoneShellTab } from "../../stores/selection";
-import { BellIcon, Icon, StarIcon, UserIcon } from "../icons";
+import { BellIcon, Icon, StarIcon, UserIcon } from "../../ui/icons";
 import { PHONE_TAB_META, PHONE_TABS } from "./routes";
 
 const HomeTabIcon = () => (

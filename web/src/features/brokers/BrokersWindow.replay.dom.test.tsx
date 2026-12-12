@@ -16,8 +16,8 @@ import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { REPLAY_REASON } from "../book-replay/replay";
-import type { ReplayEngine } from "../replay-core/replayEngine";
-import type { ReplaySession } from "../replay-core/replayModel";
+import type { ReplayEngine } from "../../replay/replayEngine";
+import type { ReplaySession } from "../../replay/replayModel";
 import { BrokersWindow } from "./BrokersWindow";
 
 const CODE = "005930" as SymbolCode;

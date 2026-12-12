@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { MAX_WINDOWS } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
-import { CloseIcon, Icon, PinIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
-import { belowTopbar } from "../overlay/position";
+import { CloseIcon, Icon, PinIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
+import { belowTopbar } from "../../ui/position";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";

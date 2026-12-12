@@ -1,7 +1,7 @@
 import { type RefObject, useRef } from "react";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { Popover } from "../overlay/Popover";
-import { menuIndex, type Placement } from "../overlay/position";
+import { Popover } from "../../ui/Popover";
+import { menuIndex, type Placement } from "../../ui/position";
 import type { OrderDrag } from "./useOrderDrag";
 
 export type OrderListItem =

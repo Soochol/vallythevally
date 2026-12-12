@@ -1,4 +1,4 @@
-import { MARK_TEXT, stepMark, type WizardFacts, type WizardStep, type WizardStepId } from "./flow";
+import { MARK_TEXT, stepMark, type WizardFacts, type WizardStep, type WizardStepId } from "../../vault-client/keyFlow";
 
 interface StepRailProps {
   steps: readonly WizardStep[];

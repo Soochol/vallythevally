@@ -5,7 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { projectTickReplayBook } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
-import { clearBookReplayPointing } from "./pointScheduler";
+import { clearBookReplayPointing } from "../../replay/pointScheduler";
 import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
 import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "./useWorkspaceReplayCursor";

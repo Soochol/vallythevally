@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
-import { NO_SYMBOL_DATA_EDGE } from "../features/history-edge/historyEdge";
-import { DEFAULT_SKIP_IDLE_MS, ReplayEngine } from "../features/replay-core/replayEngine";
-import { buildReplaySession } from "../features/replay-core/replayModel";
+import { NO_SYMBOL_DATA_EDGE } from "../lib/historyEdge";
+import { DEFAULT_SKIP_IDLE_MS, ReplayEngine } from "../replay/replayEngine";
+import { buildReplaySession } from "../replay/replayModel";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { useBookReplayStore } from "./bookReplay";

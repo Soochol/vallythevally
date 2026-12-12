@@ -8,7 +8,7 @@ import { isNxtAfterAuction, isRegularSession, visibleAfterHours, visibleExpected
 import { viForExpected } from "../../stores/expectedHistory";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
 import { buildDefaultLadder, type LadderQuotes, type LadderRow, trimSinglePriceLevels } from "./ladder";
-import { type TickRule, tickRuleOf } from "./tick";
+import { type TickRule, tickRuleOf } from "../../lib/tick";
 
 export interface LadderBounds {
   readonly lower: number | null;

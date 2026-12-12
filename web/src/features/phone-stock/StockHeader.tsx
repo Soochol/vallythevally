@@ -14,7 +14,7 @@ import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneRep
 import type { ReplayBarState } from "../book-replay/replayControls";
 import { type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
-import { ArrowLeftIcon, CameraIcon, MoreIcon, SearchIcon } from "../icons";
+import { ArrowLeftIcon, CameraIcon, MoreIcon, SearchIcon } from "../../ui/icons";
 import { Menu } from "../menu/Menu";
 import { ConsensusDots, type ConsensusAxisPoint } from "../phone-ui";
 import { saveSnapshot } from "../snapshot/saveSnapshot";

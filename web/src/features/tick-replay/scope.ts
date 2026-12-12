@@ -6,7 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { ShownVenue } from "../../lib/venue";
 import { chartWindows, type EditableLayout, type GroupSymbols, useLayoutStore } from "../../stores/layout";
 import { type ActiveTickReplayState, type TickReplayTarget, useTickReplayStore } from "../../stores/tickReplay";
-import type { ReplayEngine, ReplayEngineFrame } from "../replay-core/replayEngine";
+import type { ReplayEngine, ReplayEngineFrame } from "../../replay/replayEngine";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
 
 export function preservesTickReplay(

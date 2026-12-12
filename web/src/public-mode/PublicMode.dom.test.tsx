@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { KiwoomKeyList } from "../api/generated/KiwoomKeyList";
-import { takeLoginFailure } from "../features/account/loginFailure";
+import { takeLoginFailure } from "../lib/loginFailure";
 import { applyDensity, DEFAULT_DENSITY } from "../persist/density";
 import { applyTheme, DEFAULT_THEME } from "../persist/theme";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
@@ -17,7 +17,7 @@ import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { KeyGate } from "./KeyGate";
 import { useServerModeStore } from "../api/serverMode";
-import { useWizardStore } from "../features/setup-wizard/wizardOpen";
+import { useWizardStore } from "../stores/setupWizardOpen";
 
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };
 

@@ -1,0 +1,67 @@
+import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Watchlist } from "../api/generated/Watchlist";
+import { createGroupWithSymbols, putSymbols, renameGroup } from "./watchlist";
+
+export type WatchPackId = "cap" | "semi" | "battery" | "defense" | "bio" | "internet";
+
+export interface WatchPack {
+  readonly id: WatchPackId;
+  readonly name: string;
+  readonly codes: readonly SymbolCode[];
+}
+
+export const DEFAULT_WATCH_PACK: WatchPack = Object.freeze({
+  id: "cap",
+  name: "시총 대표",
+  codes: Object.freeze([
+    "005930",
+    "000660",
+    "373220",
+    "207940",
+    "005380",
+    "000270",
+    "105560",
+    "035420",
+    "068270",
+    "012450",
+  ]),
+});
+
+export const THEME_WATCH_PACKS: readonly WatchPack[] = Object.freeze([
+  Object.freeze({
+    id: "semi",
+    name: "반도체",
+    codes: Object.freeze(["005930", "000660", "042700", "000990", "058470", "240810"]),
+  }),
+  Object.freeze({
+    id: "battery",
+    name: "2차전지",
+    codes: Object.freeze(["373220", "006400", "247540", "086520", "003670", "066970"]),
+  }),
+  Object.freeze({
+    id: "defense",
+    name: "방산·조선",
+    codes: Object.freeze(["012450", "079550", "047810", "064350", "329180", "042660", "010140"]),
+  }),
+  Object.freeze({
+    id: "bio",
+    name: "바이오",
+    codes: Object.freeze(["207940", "068270", "196170", "000100", "028300"]),
+  }),
+  Object.freeze({
+    id: "internet",
+    name: "인터넷·게임",
+    codes: Object.freeze(["035420", "035720", "259960", "036570"]),
+  }),
+]);
+
+export const WATCH_PACKS: readonly WatchPack[] = Object.freeze([DEFAULT_WATCH_PACK, ...THEME_WATCH_PACKS]);
+export function addWatchPack(list: Watchlist, pack: WatchPack, groupId: string): Watchlist {
+  const existing = list.groups.find((group) => group.name === pack.name);
+  if (existing) return putSymbols(list, pack.codes, existing.id).list;
+  if (list.groups.length === 1 && list.groups[0]!.symbols.length === 0) {
+    const only = list.groups[0]!;
+    return putSymbols(renameGroup(list, only.id, pack.name), pack.codes, only.id).list;
+  }
+  return createGroupWithSymbols(list, groupId, pack.name, pack.codes).list;
+}

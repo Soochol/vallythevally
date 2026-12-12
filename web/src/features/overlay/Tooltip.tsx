@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Kbd } from "../ui/Kbd";
-import { Popover } from "./Popover";
+import { Popover } from "../../ui/Popover";
 
 const SHOW_DELAY_MS = 400;
 const SWEEP_DELAY_MS = 80;

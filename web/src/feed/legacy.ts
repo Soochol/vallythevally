@@ -19,7 +19,7 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
-import { reportRelayLimits } from "../features/relay-limits/reporting";
+import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
 import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
 

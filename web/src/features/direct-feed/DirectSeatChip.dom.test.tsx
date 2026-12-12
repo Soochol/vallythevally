@@ -5,7 +5,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { FORBIDDEN_WORDS } from "./copy";
+import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
 import { DirectSeatChip } from "./DirectSeatChip";
 
 const enabled = vi.hoisted(() => ({ value: true }));

@@ -1,5 +1,5 @@
 import { useAccountStore } from "../../stores/account";
-import { SyncIcon } from "../icons";
+import { SyncIcon } from "../../ui/icons";
 import { openSystemSettings } from "../system-settings/open";
 import type { ConnectionTone } from "./connectionView";
 import { STATUS_BUTTON } from "./statusButton";

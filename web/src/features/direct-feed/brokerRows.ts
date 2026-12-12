@@ -4,8 +4,8 @@ import { type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence"
 import type { AppOnlyAccountListing } from "../../vault/engine/keys";
 import type { EnginePoolView } from "../../vault/engine/types";
 import { webOrderLocked } from "../order/orderAccount";
-import { ROW_PROBLEM_TEXT } from "./copy";
-import { conditionOfKey, type DirectKeyState, stateOfKey } from "./keyStates";
+import { ROW_PROBLEM_TEXT } from "../../vault-client/directFeedCopy";
+import { conditionOfKey, type DirectKeyState, stateOfKey } from "../../vault-client/keyStates";
 
 export type RowFix = "resume" | "ip" | "takeover" | "key" | "retry";
 

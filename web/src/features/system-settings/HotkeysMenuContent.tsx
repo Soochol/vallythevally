@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import { addKey, type HotkeyActionDef, keyLabel, keyOf, moveKey, removeKey, resetAction, resetAllActions } from "../../lib/hotkeys";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { CloseIcon, WarningIcon } from "../icons";
+import { CloseIcon, WarningIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { Kbd } from "../ui/Kbd";
 import { useHotkeyRecording } from "./hotkeyRecording";

@@ -20,7 +20,7 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
-import { replayPointScheduler } from "../book-replay/pointScheduler";
+import { replayPointScheduler } from "../../replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";

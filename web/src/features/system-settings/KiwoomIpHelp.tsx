@@ -4,7 +4,7 @@ import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
 import { checkPublicIp } from "../../api/system";
 import { formatKstMinute } from "../../chart/time";
 import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
-import { ChevronIcon, ExternalLinkIcon } from "../icons";
+import { ChevronIcon, ExternalLinkIcon } from "../../ui/icons";
 import { IpCopyChip, KiwoomPortalSteps, useClipboardCopy } from "../ui/IpCopyChip";
 import { ipDiffers } from "./kiwoomPanel";
 import type { Command } from "./useCommand";

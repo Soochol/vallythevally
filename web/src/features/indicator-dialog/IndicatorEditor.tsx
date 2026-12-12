@@ -5,9 +5,9 @@ import { type IndicatorConfig, placementOfConfig, sameIndicatorStyle, sameJsonVa
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
-import { Row } from "../dialog/DialogParts";
-import { ChevronRightIcon, DRAWING_ICONS, EyeIcon, Icon } from "../icons";
-import { isUndoKey, undoChartSettings } from "../indicator-command/settingsHistory";
+import { Row } from "../../ui/DialogParts";
+import { ChevronRightIcon, DRAWING_ICONS, EyeIcon, Icon } from "../../ui/icons";
+import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { startDraft, type Draft } from "./indicatorForm";

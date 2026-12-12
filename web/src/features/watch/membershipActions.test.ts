@@ -12,7 +12,7 @@ import {
   sendSymbolsToWatchGroup,
   toggleWatchGroup,
 } from "./membershipActions";
-import { THEME_WATCH_PACKS } from "./packs";
+import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 
 beforeEach(() => {
   useSelectionStore.setState({ toast: null });

@@ -10,7 +10,7 @@ import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
-import { reportOrderFill } from "./orderSound";
+import { reportOrderFill } from "../../stores/orderSound";
 import { ACCOUNT, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 

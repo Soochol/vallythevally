@@ -4,7 +4,7 @@ import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { PlusIcon } from "../icons";
+import { PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { symbolMembershipHint, WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";

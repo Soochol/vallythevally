@@ -4,7 +4,7 @@ import { ORDER_LOCK_TEXT } from "../order/orderAccount";
 import { UNRESOLVED_TEXTS } from "../order/unresolvedText";
 import { PORTFOLIO_TEXTS } from "../portfolio/connection";
 import { BACK_TO_TODAY_TEXT, PAST_UNAVAILABLE_DETAIL_TEXT, pastLimitText, TODAY_ONLY_TEXT } from "../journal-page/TodayOnlyNotice";
-import { DIRECT_TEXTS, FORBIDDEN_WORDS } from "./copy";
+import { DIRECT_TEXTS, FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
 
 const ALL_DIRECT_TEXTS: readonly (readonly [string, readonly string[]])[] = [
   ["직결 키·자리·IP", DIRECT_TEXTS],

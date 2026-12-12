@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 
 const OWNERS_OF_KEYS = "[role=dialog], [popover], [data-chart-escape-owner]";
 

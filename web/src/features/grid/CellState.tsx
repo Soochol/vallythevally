@@ -1,4 +1,4 @@
-import { EmptyBoxIcon, WarningIcon } from "../icons";
+import { EmptyBoxIcon, WarningIcon } from "../../ui/icons";
 import type { CellAction, CellErrorView } from "./cellError";
 
 const ACTION_LABEL: Record<CellAction, string> = { search: "종목 검색", retry: "다시 시도", systemSettings: "시스템 설정 열기" };

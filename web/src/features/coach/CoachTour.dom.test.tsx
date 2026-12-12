@@ -13,7 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { CoachTourHost } from "./CoachTour";
 import { useCoachStore } from "./coachStore";
 import { COACH_STEPS } from "./tour";

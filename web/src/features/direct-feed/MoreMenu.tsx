@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
-import { DialogFrame } from "../dialog/DialogParts";
-import { MoreIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { MoreIcon } from "../../ui/icons";
 import { Menu } from "../menu/Menu";
 import { Switch } from "../ui/Switch";
 

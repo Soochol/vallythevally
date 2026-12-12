@@ -5,7 +5,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
 import { gapContaining } from "../brokers/history";
-import { resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
+import { resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";

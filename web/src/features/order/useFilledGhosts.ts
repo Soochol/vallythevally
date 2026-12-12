@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { groupKey, type PriceGroup } from "./orderRules";
-import { reportOrderFill, wasOrderFilledSince } from "./orderSound";
+import { reportOrderFill, wasOrderFilledSince } from "../../stores/orderSound";
 
 const FILL_GHOST_MS = 900;
 const NO_GHOSTS: ReadonlyMap<string, PriceGroup> = new Map();

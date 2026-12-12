@@ -6,7 +6,7 @@ import { ApiRequestError } from "../../api/http";
 import { GatewayNotSent } from "../../gateway/notSent";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
-import type { OrderFillReport } from "./orderSound";
+import type { OrderFillReport } from "../../stores/orderSound";
 import { AMEND_CANCEL_UNKNOWN_TEXT, ORDER_UNSENT_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { PendingState } from "./pendingWrites";
 

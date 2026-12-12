@@ -3,8 +3,8 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
 import { calendarMonthGrid, canStepNextMonth, parseKstDate, shiftCalendarMonth } from "../../chart/jumpDate";
-import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 

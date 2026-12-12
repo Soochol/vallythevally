@@ -1,7 +1,7 @@
 import { keyCapsLabel, searchTitle } from "../../lib/hotkeys";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { SearchIcon } from "../icons";
+import { SearchIcon } from "../../ui/icons";
 import { setPageSlot } from "../pages/pageSlot";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { MockBadge } from "../topbar/MockBadge";

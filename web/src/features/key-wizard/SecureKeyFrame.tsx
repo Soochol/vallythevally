@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Icon } from "../icons";
+import { Icon } from "../../ui/icons";
 
 export function SecureKeyFrame({ origin, place, visible, below, children }: { origin: string; place: string; visible: boolean; below: boolean; children: ReactNode }) {
   return (

@@ -3,7 +3,7 @@ import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import { matchedDateText, type ScreenerExtraColumn } from "../../lib/screener";
-import { ClockIcon } from "../icons";
+import { ClockIcon } from "../../ui/icons";
 import { PriceText, RateBadge, SymbolName } from "../list/listRow";
 
 export interface ColumnMaxes {

@@ -2,7 +2,7 @@ import { memo, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
-import { ExpandIcon } from "../icons";
+import { ExpandIcon } from "../../ui/icons";
 import { boardRows, type SnapshotRow } from "./arrange";
 import { arrangeAtlas, ATLAS_TILE_CAP, type CollapsedAtlasCell, type ExpandedAtlasCell } from "./atlas";
 import type { HeatmapSection } from "./HeatmapPage";

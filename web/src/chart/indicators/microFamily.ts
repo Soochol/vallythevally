@@ -22,7 +22,7 @@ import {
   type MicroRange,
 } from "../../api/microSeries";
 import { isIndexCode } from "../../lib/symbol";
-import { HISTORY_EDGE_TITLE } from "../../features/history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
 import { microRangeDays } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";

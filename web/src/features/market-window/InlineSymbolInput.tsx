@@ -14,7 +14,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
 import { useActiveWatchlist } from "../../stores/watchlist";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { GROUP_LABEL, searchList, type SearchRow } from "../search/searchList";
 

@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { AccountAvatar } from "./AccountAvatar";
 import { AccountMenuBody } from "./AccountMenu";
 import { useAccountMenuView } from "./useAccountMenuView";

@@ -1,8 +1,8 @@
 import { useId } from "react";
 import { type IndicatorKind, KINDS } from "../../chart/indicators/kinds";
 import { QUICK_MA_PERIODS } from "../indicator-command/model";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneStockStore } from "./store";
 

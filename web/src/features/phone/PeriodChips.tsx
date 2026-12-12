@@ -13,9 +13,9 @@ import {
 } from "../../lib/symbol";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { useActionKeys } from "../../stores/ui";
-import { CalendarIcon, CheckIcon, ChevronIcon, IndicatorIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
-import { menuIndex } from "../overlay/position";
+import { CalendarIcon, CheckIcon, ChevronIcon, IndicatorIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
+import { menuIndex } from "../../ui/position";
 import { CellJumpCalendar } from "../workspace/ChartJumpChip";
 import "./periodBar.css";
 

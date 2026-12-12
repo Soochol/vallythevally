@@ -1,4 +1,4 @@
-import { iconMarkup } from "../features/icons";
+import { iconMarkup } from "../ui/icons";
 import type { CompareLegendValues, CompareRow } from "./compare";
 import type { LegendProjection } from "./legendProjection";
 import { sameSlotSignature, type SlotSignature, slotSignature } from "./legendShapes";

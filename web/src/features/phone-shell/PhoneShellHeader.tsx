@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowLeftIcon, SearchIcon } from "../icons";
+import { ArrowLeftIcon, SearchIcon } from "../../ui/icons";
 
 export interface PhoneShellHeaderProps {
   readonly title: string;

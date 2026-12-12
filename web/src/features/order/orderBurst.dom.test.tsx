@@ -9,7 +9,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AccountUpdateOrderState } from "../../api/generated/contract/AccountUpdateOrderState";
-import { type OrderFillReport, subscribeOrderFills } from "./orderSound";
+import { type OrderFillReport, subscribeOrderFills } from "../../stores/orderSound";
 import { GatewayRefused } from "../../gateway/orders";
 import { useOutageStore } from "../../api/outage/outageStore";
 

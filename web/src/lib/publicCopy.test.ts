@@ -3,7 +3,7 @@ import type { Broker } from "../api/generated/Broker";
 import type { KiwoomLinkProblem } from "../api/generated/KiwoomLinkProblem";
 import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import * as accumulateModel from "../features/accumulate-page/accumulateModel";
-import * as directFeedCopy from "../features/direct-feed/copy";
+import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
 import * as orderAccount from "../features/order/orderAccount";
 import * as orderCapabilities from "../gateway/order/orderCapabilities";
@@ -51,7 +51,7 @@ const EXPORTED_TEXT_ARRAY_MODULE_PATHS = Object.entries(ALL_RAW_SOURCES)
   .map(([path]) => path);
 
 const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
-  "/src/features/direct-feed/copy.ts": directFeedCopy,
+  "/src/vault-client/directFeedCopy.ts": directFeedCopy,
   "/src/features/order/unresolvedText.ts": unresolvedText,
   "/src/features/portfolio/connection.ts": portfolioConnection,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
@@ -69,7 +69,7 @@ const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>>
   "/src/lib/brokerGuides.ts": "broker_picker_and_key_wizard_guide",
   "/src/lib/kiwoomPortal.ts": "broker_portal_key_setup_steps",
   "/src/lib/brokers.ts": "broker_picker_catalog",
-  "/src/features/key-wizard/flow.ts": "key_wizard_step_copy",
+  "/src/vault-client/keyFlow.ts": "key_wizard_step_copy",
   "/src/features/system-settings/kisAccount.ts": "key_settings_account_shape_hint",
   "/src/features/system-settings/kiwoomPanel.ts": "key_settings_broker_panel_notice",
   "/src/features/system-settings/kiwoomUsage.ts": "key_settings_broker_usage_notice",

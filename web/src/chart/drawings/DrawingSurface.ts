@@ -1,4 +1,4 @@
-import { ownsChartKeyboard } from "../../features/overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import type { IPaneApi, Logical, Time } from "lightweight-charts";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { DESKTOP_QUERY } from "../../lib/media";
@@ -29,8 +29,8 @@ import type { DrawingBody, DrawingPanel, DrawingScope, ScreenPoint } from "./typ
 import type { DrawingPoint } from "../../api/generated/DrawingPoint";
 import { modeOf, registeredModes, type ModeContext, type TransientShapes } from "./modes";
 import type { WindowId } from "../../layout/kinds";
-import { registerDrawingDepth, undoChartSettings } from "../../features/indicator-command/settingsHistory";
-import { createDrawingEditor, keepDrawingEditor } from "../../features/drawings/liveEditor";
+import { registerDrawingDepth, undoChartSettings } from "../settingsHistory";
+import { createDrawingEditor, keepDrawingEditor } from "./liveEditor";
 
 export interface DrawingSurfacePolicy {
   readonly isEditable: () => boolean;

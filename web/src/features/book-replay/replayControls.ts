@@ -6,9 +6,9 @@ import {
   syncPrefsFromMode,
   useTickReplayStore,
 } from "../../stores/tickReplay";
-import { formatHistoryEdgeLine } from "../history-edge/historyEdge";
-import type { PlaybackMode, TickEventFilter } from "../replay-core/replayEngine";
-import { REGULAR_END_MIN, REGULAR_START_MIN } from "../replay-core/replayModel";
+import { formatHistoryEdgeLine } from "../../lib/historyEdge";
+import type { PlaybackMode, TickEventFilter } from "../../replay/replayEngine";
+import { REGULAR_END_MIN, REGULAR_START_MIN } from "../../replay/replayModel";
 import type { ExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 
 export interface SessionPillSpec {

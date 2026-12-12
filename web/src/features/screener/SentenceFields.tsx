@@ -3,9 +3,9 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_STEP, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, UNIT } from "../../lib/screener";
 import { CHOICE_LABEL, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
-import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../icons";
+import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { ScreenerMenu } from "./ScreenerMenu";
 

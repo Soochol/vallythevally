@@ -1,7 +1,7 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { benchmarkGroup } from "./benchmark";
 import { direction, metricGroups } from "./compare";
 import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type LayoutMode, type NarrowView, type WindowReturn } from "./workbench";

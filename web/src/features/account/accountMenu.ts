@@ -2,7 +2,7 @@ import type { ApiRequestError } from "../../api/http";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
 import { formatKstMinute } from "../../chart/time";
 import { syncErrorText } from "../status/syncView";
-import { RATE_LIMITED_TEXT } from "./loginFailure";
+import { RATE_LIMITED_TEXT } from "../../lib/loginFailure";
 
 export const DELETE_PHRASE = "계정 삭제";
 export const REPLACE_PHRASE = "지우고 바꾸기";

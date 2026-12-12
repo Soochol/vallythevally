@@ -8,7 +8,7 @@ const SOURCES = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test
 const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/lib/brokerGuides.ts": "key_issue_guide",
   "/src/lib/kiwoomPortal.ts": "key_issue_guide",
-  "/src/features/key-wizard/flow.ts": "key_wizard",
+  "/src/vault-client/keyFlow.ts": "key_wizard",
   "/src/lib/brokers.ts": "broker_picker",
   "/src/features/system-settings/KiwoomKeyFields.tsx": "key_entry",
   "/src/features/system-settings/KiwoomIpHelp.tsx": "key_issue_guide",
@@ -24,7 +24,7 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
 const FIXED_BY_FUTURES_LEDGER_READ = "/src/features/market-page/FlowCard.tsx";
 
 const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
-  "/src/features/key-wizard/flow.ts": "key_wizard",
+  "/src/vault-client/keyFlow.ts": "key_wizard",
   "/src/features/key-wizard/BrokerPickerCard.tsx": "broker_picker",
   "/src/features/key-wizard/IpRegisterCard.tsx": "key_wizard",
   "/src/features/setup-wizard/SetupWizard.tsx": "key_wizard",

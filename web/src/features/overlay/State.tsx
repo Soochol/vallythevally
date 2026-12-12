@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import { EmptyBoxIcon, WarningIcon } from "../icons";
+import { EmptyBoxIcon, WarningIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { hasInternalAddress, readableFailure } from "../../api/readableFailure";
 

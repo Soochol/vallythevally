@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { formatWon } from "../market-window/format";
 import { SIDE_LABEL } from "./orderRules";
 

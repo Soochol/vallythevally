@@ -10,7 +10,7 @@ import { resetDensityCssCache } from "../../styles/cssDensity";
 import { installDomShims } from "../../test/domSetup";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViState } from "../../api/generated/ViState";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";

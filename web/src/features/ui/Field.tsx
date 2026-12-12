@@ -1,5 +1,5 @@
 import { type InputHTMLAttributes, type ReactNode, useId, useRef, useState } from "react";
-import { EyeIcon } from "../icons";
+import { EyeIcon } from "../../ui/icons";
 
 interface FieldCommon {
   label: string;

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { CogIcon } from "../icons";
+import { CogIcon } from "../../ui/icons";
 import { LadderSpacingField } from "../order/LadderSpacingField";
 import type { OrderSettings } from "../../layout/windows/orderSettings";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 

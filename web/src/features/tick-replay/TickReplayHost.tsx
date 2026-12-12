@@ -14,10 +14,10 @@ import {
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
 import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-replay/replay";
-import { resolveHistoryEdge } from "../history-edge/historyEdge";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { resolveHistoryEdge } from "../../lib/historyEdge";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { pageOfPath } from "../page-rail/pages";
-import { ReplayEngine } from "../replay-core/replayEngine";
+import { ReplayEngine } from "../../replay/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
 import {
   getWorkspaceSurface,

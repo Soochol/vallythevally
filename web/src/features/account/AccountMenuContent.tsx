@@ -4,7 +4,7 @@ import { ApiRequestError } from "../../api/http";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { useCommand } from "../system-settings/useCommand";
 import { Badge } from "../ui/Badge";
 import { Field } from "../ui/Field";

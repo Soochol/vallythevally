@@ -5,8 +5,8 @@ import { activeListWindow, registerListWindow } from "../../stores/activeWindow"
 import { useAccountStore } from "../../stores/account";
 import type { EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { hasBlockingLayer, ownsChartKeyboard } from "../overlay/topLayer";
-import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import { hasBlockingLayer, ownsChartKeyboard } from "../../ui/topLayer";
+import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 
 export const LIST_REPEAT_COMMIT_MS = 150;
 

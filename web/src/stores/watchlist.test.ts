@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import { assertGrouped, DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../lib/watchlist";
-import { THEME_WATCH_PACKS } from "../features/watch/packs";
+import { THEME_WATCH_PACKS } from "../lib/watchPacks";
 import { activeWatchlist, windowWatchlist, useWatchlistStore, type WatchlistRemoval } from "./watchlist";
 
 function commit(undo: WatchlistRemoval) {

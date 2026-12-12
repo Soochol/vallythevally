@@ -1,4 +1,4 @@
-import { stepPrice, type PriceBounds, type TickRule } from "../market-window/tick";
+import { stepPrice, type PriceBounds, type TickRule } from "../../lib/tick";
 
 export const LADDER_ROW_HEIGHT_PX = 24;
 const OVERSCAN_ROWS = 15;

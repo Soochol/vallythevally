@@ -20,7 +20,7 @@ import {
   PREMARKET_START_MIN,
   type ReplaySession,
   resolvePreviousClose,
-} from "./replayModel";
+} from "../../replay/replayModel";
 
 const GC_TIME_MS = 5 * 60 * 1000;
 const EMPTY_BARS: readonly Bar[] = [];

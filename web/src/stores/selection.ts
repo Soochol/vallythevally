@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowId } from "../layout/kinds";
-import type { SystemMenuId } from "../features/system-settings/menus";
+import type { SystemMenuId } from "../lib/settingsMenus";
 import { onWindowTouch } from "./activeWindow";
 import { type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, type EditableLayout, useLayoutStore } from "./layout";
 import { useUiStore } from "./ui";

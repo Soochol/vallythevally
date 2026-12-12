@@ -3,7 +3,7 @@ import { lightMode } from "../../feed/direct/lightMode";
 import type { VaultLocation } from "../../vault-client/config";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { useBrokerRows } from "./brokerRows";
-import { ACCOUNT_HIDE_ACTION, ACCOUNT_SHOW_ACTION, HEAD_MENU_LABEL, IP_MENU_ACTION, LIGHT_LABEL, SYNC_ACTION } from "./copy";
+import { ACCOUNT_HIDE_ACTION, ACCOUNT_SHOW_ACTION, HEAD_MENU_LABEL, IP_MENU_ACTION, LIGHT_LABEL, SYNC_ACTION } from "../../vault-client/directFeedCopy";
 import { useIpDialog } from "./ipDialog";
 import { MoreMenu } from "./MoreMenu";
 import { VaultDialog } from "./VaultDialog";

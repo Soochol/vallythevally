@@ -1,4 +1,4 @@
-import { stepPrice, type PriceBounds, type TickRule, withinBounds } from "./tick";
+import { stepPrice, type PriceBounds, type TickRule, withinBounds } from "../../lib/tick";
 
 export const LADDER_ROWS = 20;
 export const ROWS_ABOVE_BASE = 10;

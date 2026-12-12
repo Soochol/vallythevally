@@ -12,7 +12,7 @@ import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";

@@ -3,7 +3,7 @@ import { useSystemSettings } from "../../api/system";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { targetName } from "./targetText";
-import type { SystemMenuId } from "./menus";
+import type { SystemMenuId } from "../../lib/settingsMenus";
 
 type Entry = readonly [label: string, value: string, code?: true];
 

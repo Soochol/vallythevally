@@ -5,9 +5,9 @@ import { formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapC
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import type { TradedState } from "./arrange";

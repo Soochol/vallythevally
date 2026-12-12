@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import { barInterval } from "../../chart/crosshairSync";
 import { buildDefaultLadder } from "../market-window/ladder";
-import { tickRuleOf } from "../market-window/tick";
+import { tickRuleOf } from "../../lib/tick";
 import { replayReference, resolveReplayPreviousClose, todayRefreshDelayMs } from "./replay";
 
 const TODAY_MIDNIGHT = Date.UTC(2026, 10, 22, 15, 0, 0) / 1000;

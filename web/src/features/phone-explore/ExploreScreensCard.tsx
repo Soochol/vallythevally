@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useScreens } from "../../api/screener";
 import { runOf, shownResult, useScreenerStore } from "../../stores/screener";
-import { ChevronRightIcon } from "../icons";
+import { ChevronRightIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
 import { screenEditingFor } from "../screener/useScreenEditing";
 

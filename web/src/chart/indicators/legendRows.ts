@@ -1,6 +1,6 @@
-import { domSelect } from "../../features/menu/domSelect";
-import { mountLayer, ownsChartKeyboard } from "../../features/overlay/topLayer";
-import { iconMarkup, type MarkupIcon } from "../../features/icons";
+import { domSelect } from "../../ui/domSelect";
+import { mountLayer, ownsChartKeyboard } from "../../ui/topLayer";
+import { iconMarkup, type MarkupIcon } from "../../ui/icons";
 import { axisSlotLabel, type ResolvedAxisSlot } from "./scales";
 import { type FinancialReport, indicatorErrorText, type IndicatorRow, type PriceLegendValues } from "./layer";
 import type { FinancialDetailRow } from "../financials";

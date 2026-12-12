@@ -2,7 +2,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
-import { CogIcon } from "../icons";
+import { CogIcon } from "../../ui/icons";
 
 export function ChartSettingsButton({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" }) {
   const open = useSelectionStore((s) => s.chartRightPanels[cellId] !== undefined);

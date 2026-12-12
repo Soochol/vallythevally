@@ -5,7 +5,7 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KisAccountListing } from "../../api/generated/KisAccountListing";
 import { connectKiwoomKey, disconnectKiwoomKey, loadKiwoomLink, removeKiwoomKey, renameKiwoomKey, replaceKiwoomKey, replaceKisAccount, setKeyDisabled, storeKiwoomKeys } from "../../api/system";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { confirmAction } from "../overlay/Confirm";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { ENV_ACCOUNT_NOTE, kisAccountText, kisListingOf, kisMissingHtsId, NO_HTS_ID_NOTE } from "./kisAccount";

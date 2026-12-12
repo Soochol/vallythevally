@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { canCreateWindow, type WindowKind } from "../layout/kinds";
-import { readWizardProgress, type WizardStoredProgress } from "../features/key-wizard/flow";
-import { openKeyWizard, useWizardStore } from "../features/setup-wizard/wizardOpen";
+import { readWizardProgress, type WizardStoredProgress } from "../vault-client/keyFlow";
+import { openKeyWizard, useWizardStore } from "../stores/setupWizardOpen";
 import { readDirectEnabled } from "../feed/direct/config";
 import { browserDeviceSigner } from "../feed/ticket";
 import type { GatewayLink } from "../gateway/protocol";

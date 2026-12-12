@@ -4,7 +4,7 @@ import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { type ChartRightPanelDetail, useSelectionStore } from "../../stores/selection";
-import { ChevronLeftIcon } from "../icons";
+import { ChevronLeftIcon } from "../../ui/icons";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "../indicator-dialog/IndicatorEditor";
 import { MaLinesEditor } from "../indicator-dialog/MaLinesEditor";
 import { addDefaultIndicator } from "./maActions";

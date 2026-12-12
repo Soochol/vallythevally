@@ -1,6 +1,6 @@
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
-import { type IpToRegister, refusalFromLocalProblem, type WizardFacts } from "../key-wizard/flow";
+import { type IpToRegister, refusalFromLocalProblem, type WizardFacts } from "../../vault-client/keyFlow";
 import { CONNECT_STEPS, ipDiffers } from "../system-settings/kiwoomPanel";
 
 export function localWizardFacts(

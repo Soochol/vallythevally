@@ -1,5 +1,5 @@
 import { chartWindows, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
-import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../icons";
+import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../../ui/icons";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
-import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { DEFAULT_WATCH_PACK } from "../lib/watchPacks";
 import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
 import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { DocumentAdapter, monthsInRange } from "./documents";

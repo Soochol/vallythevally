@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
-import { mountLayer } from "../overlay/topLayer";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { mountLayer } from "../../ui/topLayer";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { isWorkspaceTabKey, shouldBlockWorkspaceTab, workspaceTabScene, type WorkspaceTabEvent, type WorkspaceTabScene } from "./useWorkspaceTabGuard";
 
 class FakeNode {

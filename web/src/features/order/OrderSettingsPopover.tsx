@@ -1,14 +1,14 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { Venue } from "../../api/generated/Venue";
 import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, subscribeHaptics } from "../../lib/haptics";
-import { CogIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { CogIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
 import { LadderSpacingField } from "./LadderSpacingField";
 import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
-import { primeOrderSound } from "./orderSound";
+import { primeOrderSound } from "../../stores/orderSound";
 import { MOCK_KRX_ONLY_TEXT, REJECT_TEXT } from "./statusText";
 
 const HAPTICS_LABEL = "주문 진동";

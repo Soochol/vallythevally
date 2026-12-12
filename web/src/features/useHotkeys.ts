@@ -1,4 +1,4 @@
-import { ownsChartKeyboard } from "./overlay/topLayer";
+import { ownsChartKeyboard } from "../ui/topLayer";
 import { useEffect } from "react";
 import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
@@ -9,7 +9,7 @@ import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { openSystemSettings } from "./system-settings/open";
-import { wizardVisible, useWizardStore } from "./setup-wizard/wizardOpen";
+import { wizardVisible, useWizardStore } from "../stores/setupWizardOpen";
 import { getWorkspaceSurface } from "./surface/workspaceSurface";
 import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";

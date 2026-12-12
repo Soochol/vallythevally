@@ -5,7 +5,7 @@ import { financialRequest } from "../../chart/indicators/shown";
 import { useShownSettings } from "../indicator-command/preview";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { ChartIcon } from "../icons";
+import { ChartIcon } from "../../ui/icons";
 
 export function FinancialStatus() {
   const cellId = useSelectionStore((s) => s.activeCell);

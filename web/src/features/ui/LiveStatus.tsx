@@ -1,6 +1,6 @@
 import type { DataCadence } from "../../lib/dataAge";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { PauseIcon, PlayIcon } from "../icons";
+import { PauseIcon, PlayIcon } from "../../ui/icons";
 import { formatClock } from "../market-window/format";
 
 export type LiveStatusState = "live" | "loading" | "failed" | "idle";

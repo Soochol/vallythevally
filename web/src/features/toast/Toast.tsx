@@ -1,7 +1,7 @@
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSelectionStore, visibleToasts, type ToastEntry, type ToastTone, type ToastUndo } from "../../stores/selection";
-import { CheckCircleIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
+import { CheckCircleIcon, CloseIcon, InfoIcon, WarningIcon } from "../../ui/icons";
 import { Kbd } from "../ui/Kbd";
 
 const TOAST_MS = 6000;

@@ -1,7 +1,7 @@
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViState } from "../../api/generated/ViState";
-import { type TickRule, tickSize } from "./tick";
+import { type TickRule, tickSize } from "../../lib/tick";
 
 export interface ViPrices {
   readonly up: number;

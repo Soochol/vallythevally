@@ -11,7 +11,7 @@ import { type PhoneShellTab } from "../../stores/selection";
 import { useWatchMicro } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { BellIcon, GripIcon, MoreIcon } from "../icons";
+import { BellIcon, GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
 import { ConsensusDots, type PhoneDensity, Sparkline } from "../phone-ui";

@@ -9,9 +9,9 @@ import {
 } from "../../lib/watchlist";
 import { useUiStore } from "../../stores/ui";
 import { useWatchMicroState } from "../../stores/watchMicro";
-import { ArrowIcon, CheckIcon, SlidersIcon } from "../icons";
+import { ArrowIcon, CheckIcon, SlidersIcon } from "../../ui/icons";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { Segmented } from "../ui/Segmented";
 
 const sameColumns = (a: readonly WatchColumn[], b: readonly WatchColumn[]) =>

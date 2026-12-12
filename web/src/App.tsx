@@ -11,10 +11,10 @@ import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pag
 import { loadKiwoomLink } from "./api/system";
 import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
-import { watchChartSettings } from "./features/indicator-command/settingsHistory";
+import { watchChartSettings } from "./chart/settingsHistory";
 import { ScreenDialog } from "./features/screen-dialog/ScreenDialog";
 import { Landing } from "./features/landing/Landing";
-import { needsChoice } from "./features/setup-wizard/wizardOpen";
+import { needsChoice } from "./stores/setupWizardOpen";
 import { SetupChangedNotice } from "./features/status/SetupChangedNotice";
 import { useAccountStore } from "./stores/account";
 import { SearchDialog } from "./features/search/SearchDialog";

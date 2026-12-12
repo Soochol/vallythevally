@@ -1,4 +1,4 @@
-import type { Rect } from "../overlay/position";
+import type { Rect } from "../../ui/position";
 
 const LIST_MAX_WIDTH = 360;
 const LIST_MARGIN = 8;

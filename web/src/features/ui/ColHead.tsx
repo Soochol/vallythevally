@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ThHTMLAttributes } from "react";
-import { SortIcon } from "../icons";
+import { SortIcon } from "../../ui/icons";
 
 export type ColAlign = "start" | "center" | "end";
 export type HeadSort = "ascending" | "descending";

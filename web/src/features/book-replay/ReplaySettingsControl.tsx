@@ -1,12 +1,12 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ActiveTickReplayState, useTickReplayStore } from "../../stores/tickReplay";
-import { ChevronIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { ChevronIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import {
   type PlaybackMode,
   TICK_REPLAY_RATES,
   WORKSPACE_TIME_SPEEDS,
-} from "../replay-core/replayEngine";
+} from "../../replay/replayEngine";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {

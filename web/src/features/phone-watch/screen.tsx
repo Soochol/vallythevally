@@ -17,13 +17,13 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { PlusIcon } from "../icons";
+import { PlusIcon } from "../../ui/icons";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { setCollapsed, startGroup } from "../watch/groupActions";
 import { applyWatchPackToList } from "../watch/membershipActions";
-import { WATCH_PACKS } from "../watch/packs";
+import { WATCH_PACKS } from "../../lib/watchPacks";
 import { useWatchWindowLease } from "../watch/watchLease";
 import { sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_GROUP_GAP, WATCH_PHONE_GROUP_HEAD_HEIGHT } from "../watch/watchVirtual";
 import {

@@ -12,7 +12,7 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { REPLAY_REASON } from "../book-replay/replay";
-import { NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
+import { NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { ProgramWindow } from "../program/ProgramWindow";
 import { TickReplayHost } from "./TickReplayHost";
 

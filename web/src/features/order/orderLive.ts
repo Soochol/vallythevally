@@ -6,7 +6,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
-import { observeOrderFill, type OrderFillReport, reportOrderFill } from "./orderSound";
+import { observeOrderFill, type OrderFillReport, reportOrderFill } from "../../stores/orderSound";
 import { PENDING_MEMORY_MS, pendingWrites } from "./pendingWrites";
 
 export const ORDER_NOTICE_LIVE_MS = 30_000;

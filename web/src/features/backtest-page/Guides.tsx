@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import { runBacktest } from "../../api/backtest";
 import type { BacktestEquityPoint } from "../../api/generated/BacktestEquityPoint";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { keyParts } from "../hotkey-sheet/sheetRows";
 import { Kbd } from "../ui/Kbd";
 import { direction, formatPercent } from "./compare";

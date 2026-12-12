@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { DrawingToolbar } from "./DrawingToolbar";
-import { createDrawingEditor } from "./liveEditor";
+import { createDrawingEditor } from "../../chart/drawings/liveEditor";
 import { toolOf, toolsByGroup } from "../../chart/drawings/tools";
 import { hlineDefaults } from "../../chart/drawings/tools/hline";
 import type { Tool } from "../../chart/drawings/toolSpec";

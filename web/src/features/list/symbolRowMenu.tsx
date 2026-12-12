@@ -4,7 +4,7 @@ import type { ChartWindowState } from "../../stores/layout";
 import { useLayoutStore } from "../../stores/layout";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
-import { ChartIcon, CopyIcon, PlusIcon } from "../icons";
+import { ChartIcon, CopyIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 
 const COMPARE_REFUSAL_TEXT = { full: "비교 종목은 3개까지입니다", main: "현재 종목은 비교에 추가할 수 없습니다", dup: "이미 비교에 있습니다" } as const;

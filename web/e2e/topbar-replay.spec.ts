@@ -3,7 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayMeta } from "../src/api/generated/BookReplayMeta";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/chart/time";
-import { encodeHogaSpan } from "../src/features/replay-core/hogaDecode";
+import { encodeHogaSpan } from "../src/replay/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";

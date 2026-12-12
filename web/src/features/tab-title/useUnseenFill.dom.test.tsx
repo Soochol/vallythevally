@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import type { TradingExecutions } from "../../api/generated/TradingExecutions";
-import { observeOrderExecutions, observeOrderFill, reportOrderFill } from "../order/orderSound";
+import { observeOrderExecutions, observeOrderFill, reportOrderFill } from "../../stores/orderSound";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useUnseenFill } from "./useUnseenFill";
 

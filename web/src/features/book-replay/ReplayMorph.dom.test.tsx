@@ -13,8 +13,8 @@ import {
 } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { DEFAULT_SKIP_IDLE_MS, type PlaybackMode, type ReplayEngine, type ReplayEngineFrame } from "../replay-core/replayEngine";
-import type { ReplaySession } from "../replay-core/replayModel";
+import { DEFAULT_SKIP_IDLE_MS, type PlaybackMode, type ReplayEngine, type ReplayEngineFrame } from "../../replay/replayEngine";
+import type { ReplaySession } from "../../replay/replayModel";
 import type { ExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { PhoneTickReplayScrubber } from "./PhoneReplayBar";
 import { ReplayMorph, type ReplayToolbarMode } from "./ReplayMorph";

@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { MyInfoSection, NO_NICKNAME_TEXT } from "./MyInfoSection";
 
 resetDomAfterEach();

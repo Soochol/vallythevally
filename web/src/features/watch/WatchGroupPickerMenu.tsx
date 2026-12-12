@@ -4,7 +4,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { groupNameProblem, listNameFrom, MAX_WATCH_GROUPS } from "../../lib/watchlist";
 import { useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { CloseIcon, PlusIcon } from "../icons";
+import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import {
   createWatchGroupWithSymbol,

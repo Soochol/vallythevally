@@ -4,8 +4,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../icons";
-import { formatReplayClock, formatShortDay } from "../replay-core/replayModel";
+import { CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../../ui/icons";
+import { formatReplayClock, formatShortDay } from "../../replay/replayModel";
 import {
   parseJumpClockSec,
   type ReplayBarState,

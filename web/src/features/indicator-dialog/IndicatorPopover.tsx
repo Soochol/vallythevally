@@ -3,10 +3,10 @@ import { KINDS, specName } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
-import { useSheetDrag } from "../dialog/useSheetDrag";
-import { CloseIcon } from "../icons";
+import { useSheetDrag } from "../../ui/useSheetDrag";
+import { CloseIcon } from "../../ui/icons";
 import { cellSelector, CHART_POP_TRIGGERS } from "../indicator-command/open";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { IndicatorEditorActions, IndicatorEditorBody, useIndicatorEditor } from "./IndicatorEditor";
 
 const NO_ANCHOR_RECT = () => undefined;

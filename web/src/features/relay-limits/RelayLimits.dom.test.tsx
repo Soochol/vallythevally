@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { NotRealtimeBadge } from "./NotRealtimeBadge";
 import { RelayLimitChip } from "./RelayLimitChip";
 import { RelayLimitNotice } from "./RelayLimitNotice";

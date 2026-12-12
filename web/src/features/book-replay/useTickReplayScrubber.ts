@@ -1,6 +1,6 @@
 import { type PointerEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import type { ReplayEngineFrame } from "../replay-core/replayEngine";
-import { formatReplayClock, PREMARKET_START_MIN, REGULAR_END_MIN } from "../replay-core/replayModel";
+import type { ReplayEngineFrame } from "../../replay/replayEngine";
+import { formatReplayClock, PREMARKET_START_MIN, REGULAR_END_MIN } from "../../replay/replayModel";
 import {
   exploreSessionPillFor,
   type ReplayBarState,

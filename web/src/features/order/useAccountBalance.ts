@@ -7,7 +7,7 @@ import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
 import { noticesOf } from "./orderLive";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
-import { observeOrderFill } from "./orderSound";
+import { observeOrderFill } from "../../stores/orderSound";
 import { balanceQueryKey, ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 

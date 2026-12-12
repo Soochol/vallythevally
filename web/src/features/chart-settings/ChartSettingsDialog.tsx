@@ -7,7 +7,7 @@ import { PERIOD_LABEL } from "../../lib/symbol";
 import { type ChartWindowState, useCell, useLayoutStore } from "../../stores/layout";
 import { useCrosshairSync, useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
-import { CloseIcon } from "../icons";
+import { CloseIcon } from "../../ui/icons";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import type { WindowId } from "../../layout/kinds";

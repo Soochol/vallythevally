@@ -1,8 +1,8 @@
 import { Fragment, useId, useState } from "react";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon, SearchIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon, SearchIcon } from "../../ui/icons";
 import { EmptyState } from "../overlay/State";
 import { Kbd } from "../ui/Kbd";
 import { keyParts, sheetSections, type SheetRow } from "./sheetRows";

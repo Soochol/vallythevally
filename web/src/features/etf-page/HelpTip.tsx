@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 
 export function HelpTip({ label, text }: { label: string; text: string }) {
   const trigger = useRef<HTMLButtonElement>(null);

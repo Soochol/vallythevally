@@ -5,11 +5,11 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import { useCell } from "../../stores/layout";
 import { type ChartRightPanelTab, useSelectionStore } from "../../stores/selection";
 import { ChartSettingsSections, useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
-import { CloseIcon } from "../icons";
-import { hasBlockingLayer } from "../overlay/topLayer";
+import { CloseIcon } from "../../ui/icons";
+import { hasBlockingLayer } from "../../ui/topLayer";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
-import { isUndoKey, undoChartSettings } from "./settingsHistory";
+import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
 export const CHART_RIGHT_PANEL_DOCK_MIN_WIDTH = 620;
 

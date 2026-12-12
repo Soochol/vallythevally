@@ -1,7 +1,7 @@
 import { type Dispatch, type ReactNode, useState } from "react";
 import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue } from "../../lib/keyShape";
 import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
-import { ExternalLinkIcon } from "../icons";
+import { ExternalLinkIcon } from "../../ui/icons";
 import { Field, type SecretEdit, SecretField } from "../ui/Field";
 import { ACCOUNT_NUMBER_HINT, ACCOUNT_SHAPE_HINT, HTS_ID_PLACEHOLDER } from "./kisAccount";
 import type { KeyEntry, KeyEntryEvent, KeyFieldErrors, KeyFieldName } from "./kiwoomKeys";

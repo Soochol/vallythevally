@@ -5,7 +5,7 @@ import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { Errors, Row } from "../dialog/DialogParts";
+import { Errors, Row } from "../../ui/DialogParts";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { ColorTable, type ThemeSwatch } from "../color/ColorTable";

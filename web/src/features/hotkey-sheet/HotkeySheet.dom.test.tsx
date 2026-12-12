@@ -10,7 +10,7 @@ import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { PageRail } from "../page-rail/PageRail";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { useHotkeys } from "../useHotkeys";
 import { HotkeySheet } from "./HotkeySheet";
 

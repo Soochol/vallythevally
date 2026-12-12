@@ -11,7 +11,7 @@ import { Landing } from "../landing/Landing";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { SetupWizard } from "../setup-wizard/SetupWizard";
-import { useWizardOpening, useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import { useWizardOpening, useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 import { SunsetNotice } from "../sunset/SunsetNotice";
 import { SystemSettingsDialog } from "../system-settings/SystemSettingsDialog";
 import { Toast } from "../toast/Toast";

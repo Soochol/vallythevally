@@ -8,7 +8,7 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartRightPanel } from "./ChartRightPanel";
 import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
 import { openIndicatorBubble } from "./open";
-import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "./settingsHistory";
+import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 
 vi.mock("../../chart/indicators/validate", () => ({
   loadValidator: () => Promise.resolve(() => ({ ok: true as const })),

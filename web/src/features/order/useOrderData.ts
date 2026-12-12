@@ -12,7 +12,7 @@ import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
-import { observeOrderExecutions } from "./orderSound";
+import { observeOrderExecutions } from "../../stores/orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";

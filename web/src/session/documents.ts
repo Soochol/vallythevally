@@ -12,8 +12,8 @@ import type { EntryContext } from "../api/generated/EntryContext";
 import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
-import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
-import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
+import { DEFAULT_WATCH_PACK } from "../lib/watchPacks";
 import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 

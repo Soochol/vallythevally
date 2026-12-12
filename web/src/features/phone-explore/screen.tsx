@@ -13,7 +13,7 @@ import {
   SearchIcon,
   SimilarIcon,
   ThemesIcon,
-} from "../icons";
+} from "../../ui/icons";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 import {
   type PhoneScreenProps,

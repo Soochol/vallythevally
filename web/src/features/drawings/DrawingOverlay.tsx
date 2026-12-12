@@ -1,6 +1,6 @@
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { ErrorState } from "../overlay/State";
-import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon, GripIcon } from "../icons";
+import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon, GripIcon } from "../../ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bookReplayAvailable, useBookReplayAccess, useBookReplayDays } from "../../api/bookReplay";
@@ -24,7 +24,7 @@ import { DashInput, WidthInput } from "./StyleFields";
 import { drawingMenu, emptyAreaMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { FavoritesQuickBar } from "./FavoritesQuickBar";
-import { keepDrawingEditor } from "./liveEditor";
+import { keepDrawingEditor } from "../../chart/drawings/liveEditor";
 import { ObjectTree } from "./ObjectTree";
 import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import { useDrawingTargets } from "./useDrawingTargets";

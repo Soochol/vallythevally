@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { groupKey, type PriceGroup } from "./orderRules";
-import { markOrderFilled, subscribeOrderFills, type OrderFillReport } from "./orderSound";
+import { markOrderFilled, subscribeOrderFills, type OrderFillReport } from "../../stores/orderSound";
 import { useFilledGhosts } from "./useFilledGhosts";
 
 const T0 = Date.parse("2026-12-07T10:00:00+09:00");

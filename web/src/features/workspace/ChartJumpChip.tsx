@@ -13,9 +13,9 @@ import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stor
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, Icon } from "../icons";
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, Icon } from "../../ui/icons";
 import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import { JumpCalendar } from "./JumpCalendar";
 

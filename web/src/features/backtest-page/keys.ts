@@ -1,4 +1,4 @@
-import { hasBlockingLayer } from "../overlay/topLayer";
+import { hasBlockingLayer } from "../../ui/topLayer";
 
 export type KeyAction = { kind: "run" | "speak" | "mode" | "format" | "pin" | "save" | "keys" } | { kind: "tab"; index: number } | { kind: "trade"; by: 1 | -1 };
 

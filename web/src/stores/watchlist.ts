@@ -33,7 +33,7 @@ import {
   transferSymbol,
   type WatchRowRef,
 } from "../lib/watchlist";
-import { addWatchPack, type WatchPack } from "../features/watch/packs";
+import { addWatchPack, type WatchPack } from "../lib/watchPacks";
 import { useUiStore } from "./ui";
 import { useLayoutStore } from "./layout";
 import type { WindowId } from "../layout/kinds";

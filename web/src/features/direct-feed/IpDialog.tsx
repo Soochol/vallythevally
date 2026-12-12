@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CLOSE_ACTION, IP_MENU_ACTION } from "./copy";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CLOSE_ACTION, IP_MENU_ACTION } from "../../vault-client/directFeedCopy";
 import { DirectIpCard, IpCheckSection, useIpRegistrationNeeded } from "./DirectIpCard";
 import { useIpDialog } from "./ipDialog";
 

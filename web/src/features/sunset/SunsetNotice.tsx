@@ -6,7 +6,7 @@ import { gatewayRuntime } from "../../gateway/start";
 import { isBrokerAppOnlyHere, isDesktopApp } from "../../shell";
 import { useAccountStore } from "../../stores/account";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { SUNSET_CONFIRM_ACTION, SUNSET_TEXT, SUNSET_TITLE } from "./copy";
 
 export const SUNSET_SEEN_STORAGE = "tikk.sunset.appOnlyOrders";

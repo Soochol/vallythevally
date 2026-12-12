@@ -1,5 +1,5 @@
 import type { WindowId } from "../layout/kinds";
-import { hasBlockingLayer } from "../features/overlay/topLayer";
+import { hasBlockingLayer } from "../ui/topLayer";
 import { useLayoutStore } from "./layout";
 import { periodTargetCellId, useSelectionStore } from "./selection";
 

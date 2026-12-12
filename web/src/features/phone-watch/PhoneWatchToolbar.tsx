@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { usePhoneShellStore } from "../phone-shell";
 import {

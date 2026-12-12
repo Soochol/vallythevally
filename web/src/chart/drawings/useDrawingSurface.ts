@@ -8,7 +8,7 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { drawingSync } from "./sync";
 import { layoutReceipt } from "../../persist/layoutReceipt";
 import { DrawingSurface, surfaceFor } from "./DrawingSurface";
-import { keepDrawingEditor } from "../../features/drawings/liveEditor";
+import { keepDrawingEditor } from "./liveEditor";
 import type { WindowId } from "../../layout/kinds";
 
 export interface DrawingSurfaceSource {

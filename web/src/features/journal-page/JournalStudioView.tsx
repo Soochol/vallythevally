@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { Select } from "../menu/Select";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";

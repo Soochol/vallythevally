@@ -8,7 +8,7 @@ import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import {
   AUCTION_NOTE,
   AUCTION_NOTE_MS,

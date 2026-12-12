@@ -5,7 +5,7 @@ import { useRealtimeStore } from "../../stores/realtime";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
 import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
 import { useAccountMenuView } from "../account-menu/useAccountMenuView";
-import { CogIcon, SearchIcon } from "../icons";
+import { CogIcon, SearchIcon } from "../../ui/icons";
 import { openSystemSettings } from "../system-settings/open";
 import { formatMeHeaderStatus } from "./meModel";
 

@@ -1,5 +1,5 @@
 import { IpCopyChip } from "../ui/IpCopyChip";
-import { IP_GUIDE_TEXT } from "./copy";
+import { IP_GUIDE_TEXT } from "../../vault-client/directFeedCopy";
 
 export interface DirectIpCheck {
   ip: string | null;

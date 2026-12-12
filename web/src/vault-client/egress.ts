@@ -1,6 +1,6 @@
 import type { GatewayEgress } from "../api/generated/contract/GatewayEgress";
 import { readGatewaySocketUrl } from "../gateway/config";
-import type { IpToRegister } from "../features/key-wizard/flow";
+import type { IpToRegister } from "./keyFlow";
 
 export function gatewayHttpOrigin(socketUrl: string | null): string | null {
   if (!socketUrl) return null;

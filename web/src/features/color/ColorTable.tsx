@@ -3,9 +3,9 @@ import { colorName, isHexColor, sameColor, type HexColor } from "../../lib/color
 import { adaptHexForBackground } from "../../lib/colorContrast";
 import { readChartBackgroundHex } from "../../chart/theme";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { beginSettingsTransaction, flushSettledSettingsTransactions, type SettingsTransaction } from "../indicator-command/settingsHistory";
+import { beginSettingsTransaction, flushSettledSettingsTransactions, type SettingsTransaction } from "../../chart/settingsHistory";
 import { ColorGrid, Swatch } from "./ColorGrid";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { type ColorMore } from "./colorMore";
 import { ColorDialog, rememberColor, resolvedColor, useRecentColors } from "./ColorPicker";
 

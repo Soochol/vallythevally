@@ -6,7 +6,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ASKED_STORAGE, KeyOwnerDialog } from "./KeyOwnerDialog";
-import { FORBIDDEN_WORDS } from "./copy";
+import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
 
 const enabled = vi.hoisted(() => ({ value: true }));
 vi.mock("../../feed/direct/config", () => ({ readDirectEnabled: () => enabled.value }));

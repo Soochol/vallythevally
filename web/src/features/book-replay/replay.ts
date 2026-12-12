@@ -4,9 +4,11 @@ import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
-import { toChartTime } from "../../chart/time";
+import { kstDateOf, toChartTime } from "../../chart/time";
+
+export { kstDateOf };
 import type { BookView } from "../book/bookModel";
-import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "../../lib/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../../feed/tradeTape";
 
@@ -93,13 +95,6 @@ function runningDayPrices(day: BookReplayDay, tradeCount: number, firstStart: nu
     high,
     low,
   };
-}
-
-const pad2 = (value: number): string => String(value).padStart(2, "0");
-
-export function kstDateOf(t: UnixSeconds): string {
-  const date = new Date(toChartTime(t) * 1000);
-  return `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}`;
 }
 
 export function replayDate(bar: BarInterval): string {

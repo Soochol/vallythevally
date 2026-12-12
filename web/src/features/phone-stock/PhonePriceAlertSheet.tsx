@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSelectionStore } from "../../stores/selection";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon, TrashIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon, TrashIcon } from "../../ui/icons";
 import { usePhoneStockStore } from "./store";
 
 function formatAlertPrice(price: number): string {

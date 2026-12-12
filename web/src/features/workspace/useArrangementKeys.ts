@@ -6,9 +6,9 @@ import { type WindowId, windowId } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useAccountStore } from "../../stores/account";
-import { ownsChartKeyboard } from "../overlay/topLayer";
-import { wizardVisible, useWizardStore } from "../setup-wizard/wizardOpen";
-import { undoChartSettings } from "../indicator-command/settingsHistory";
+import { ownsChartKeyboard } from "../../ui/topLayer";
+import { wizardVisible, useWizardStore } from "../../stores/setupWizardOpen";
+import { undoChartSettings } from "../../chart/settingsHistory";
 import { focusTab } from "./dockInteraction";
 
 export type ArrangementKeyCommand = "undo" | "redo";

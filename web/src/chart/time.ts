@@ -92,3 +92,10 @@ export function formatTickMark(time: UTCTimestamp, type: TickMarkType, period: P
       return p.clock;
   }
 }
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+export function kstDateOf(t: UnixSeconds): string {
+  const date = new Date(toChartTime(t) * 1000);
+  return `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}`;
+}
