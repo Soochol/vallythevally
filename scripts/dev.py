@@ -214,10 +214,9 @@ def lld_link_flags(root):
     return ""
 
 
-def build_jobs_for(environment):
+def build_jobs_for():
     cpus = os.cpu_count() or 4
-    limit = 12 if environment.get(COMPILE_LANE_ENV) == "gate" else 8
-    return str(max(4, min(cpus, limit)))
+    return str(max(4, min(cpus, 8)))
 
 
 SCCACHE_ENV = "VALLY_SCCACHE"
@@ -227,7 +226,7 @@ DEFAULT_SCCACHE_CACHE_SIZE = "20G"
 def build_environment(root, cache, library):
     environment = os.environ.copy()
     environment["CARGO_TARGET_DIR"] = str(root / "target")
-    environment["CARGO_BUILD_JOBS"] = build_jobs_for(environment)
+    environment["CARGO_BUILD_JOBS"] = build_jobs_for()
     temporary = root / "target" / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     environment["TMPDIR"] = str(temporary.resolve())
@@ -281,11 +280,10 @@ def needs_duckdb(command):
     return "--workspace" in head or not packages or any(name not in ("domain", "indicators", "indicators-wasm", "account-server", "setup") for name in packages)
 
 
-COMPILE_LANE_ENV = "VALLY_COMPILE_LANE"
 COMPILE_SLOTS_ENV = "VALLY_COMPILE_SLOTS"
 DEFAULT_COMPILE_SLOTS = 2
 COMPILE_SLOT_POLL_SECONDS = 0.2
-COMPILE_LOCKS = {"": "compile.lock", "gate": "compile-gate.lock"}
+COMPILE_LOCK = "compile.lock"
 
 
 def compile_slots(environment=None):
@@ -302,21 +300,13 @@ def compile_slots(environment=None):
 
 
 def compile_lock_path(root):
-    lane = os.environ.get(COMPILE_LANE_ENV, "")
-    if lane not in COMPILE_LOCKS:
-        raise ValueError(f"{COMPILE_LANE_ENV}는 비우거나 gate여야 합니다: {lane}")
     common = output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], root)
-    return Path(common) / COMPILE_LOCKS[lane]
+    return Path(common) / COMPILE_LOCK
 
 
 def compile_lock_paths(root, environment=None):
     env = os.environ if environment is None else environment
-    lane = env.get(COMPILE_LANE_ENV, "")
-    if lane not in COMPILE_LOCKS:
-        raise ValueError(f"{COMPILE_LANE_ENV}는 비우거나 gate여야 합니다: {lane}")
     common = Path(output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], root))
-    if lane == "gate":
-        return [common / COMPILE_LOCKS["gate"]]
     return [common / f"compile-slot-{index}.lock" for index in range(compile_slots(env))]
 
 

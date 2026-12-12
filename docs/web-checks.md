@@ -44,10 +44,10 @@ frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드�
 전체 E2E는 배포 전 수동으로 1회 실행한다. 기본 워커(6) 또는 12워커 단일 실행과 2-shard 실행을 고를 수 있다(동시에 두 shard를 같은 호스트에 겹쳐 띄우지는 않는다).
 
 ```sh
-env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e
-env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=12
-env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=1/2
-env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=2/2
+python3 scripts/web.py e2e
+python3 scripts/web.py e2e --workers=12
+python3 scripts/web.py e2e --workers=6 --shard=1/2
+python3 scripts/web.py e2e --workers=6 --shard=2/2
 ```
 
 PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
@@ -89,7 +89,7 @@ python3 scripts/test-web.py
 
 ## WASM 재사용과 직접 pnpm 명령
 
-`pnpm wasm`, `pnpm typecheck`, `pnpm test`, `pnpm build`도 같은 WASM 준비 경로를 사용한다. 이 명령에 외부 `flock`을 추가하지 않는다. `build-wasm.sh` 자체가 준비 도구로 연결된다. 게이트 레인은 `VALLY_COMPILE_LANE=gate`로 실행해 WASM 준비도 별도 게이트 잠금을 쓴다([개발 빌드](development-builds.md) 참고).
+`pnpm wasm`, `pnpm typecheck`, `pnpm test`, `pnpm build`도 같은 WASM 준비 경로를 사용한다. 이 명령에 외부 `flock`을 추가하지 않는다. `build-wasm.sh` 자체가 준비 도구로 연결된다.
 
 WASM의 입력은 해당 크레이트와 전이적인 로컬 의존성의 파일, workspace 매니페스트·lockfile, Cargo 설정, 빌드 도구·도구 체인과 빌드 환경이다. 산출물의 체크섬은 `target/web/wasm.json`에 저장한다. UI만 바뀌면 WASM을 재사용한다. 입력 변경·파일 누락·손상 시 다시 준비하며, 동시에 요청하면 잠금 획득 후 다른 요청이 준비했는지 재확인한다.
 

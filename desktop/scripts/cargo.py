@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CRATE = ROOT / "desktop" / "src-tauri"
-COMPILE_LANE_ENV = "VALLY_COMPILE_LANE"
-COMPILE_LOCKS = {"": "compile.lock", "gate": "compile-gate.lock"}
+COMPILE_LOCK = "compile.lock"
 BUILD_JOBS = "4"
 
 
 def compile_lock():
-    lane = os.environ.get(COMPILE_LANE_ENV, "")
-    if lane not in COMPILE_LOCKS:
-        sys.exit(f"{COMPILE_LANE_ENV}는 비우거나 gate여야 합니다: {lane}")
     common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
-    return Path(common) / COMPILE_LOCKS[lane]
+    return Path(common) / COMPILE_LOCK
 
 
 def under_compile_lock(arguments):
