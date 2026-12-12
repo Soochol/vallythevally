@@ -4,7 +4,7 @@
 
 ## 차별화 기능 로드맵
 
-명세·근거·PR 분할: [`docs/plans/vision-features.md`](docs/plans/vision-features.md)
+명세·근거·PR 분할: [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/vision-features.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/vision-features.md)
 
 ### 결정 대기
 

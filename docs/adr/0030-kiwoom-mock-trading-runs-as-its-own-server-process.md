@@ -1,8 +1,8 @@
 # 키움 모의투자는 별도 서버 프로세스로 띄우고, 모의 키·모의 주소·모의 상태만 쓴다
 
-사용자는 실계좌로 소량 주문을 확인하기 전에 키움 모의투자로 주문·정정·취소·계좌 조회를 먼저 확인하려 한다(2026-11-18 "모의투자 해줘 .env나 hogaops .env에 모의투자 계정있어."). [새 창 다섯 개 플랜](../plans/new-windows.md)의 사용자가 정해야 하는 결정 7은 "모의투자: 쓰지 않음"이었다. 이 ADR이 그 결정을 바꾼다. [ADR 0004](0004-dedicated-kiwoom-app-key.md)의 "모의투자 키는 쓰지 않는다"와 [ADR 0029](0029-order-window-sends-cash-limit-orders.md) "키와 토큰"의 같은 문장에는 개정 줄을 단다.
+사용자는 실계좌로 소량 주문을 확인하기 전에 키움 모의투자로 주문·정정·취소·계좌 조회를 먼저 확인하려 한다(2026-11-18 "모의투자 해줘 .env나 hogaops .env에 모의투자 계정있어."). [새 창 다섯 개 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/new-windows.md)의 사용자가 정해야 하는 결정 7은 "모의투자: 쓰지 않음"이었다. 이 ADR이 그 결정을 바꾼다. [ADR 0004](0004-dedicated-kiwoom-app-key.md)의 "모의투자 키는 쓰지 않는다"와 [ADR 0029](0029-order-window-sends-cash-limit-orders.md) "키와 토큰"의 같은 문장에는 개정 줄을 단다.
 
-ADR 0029의 결정 대부분(허용 목록, 주문 사용 스위치, 서버 검사, 명령 저널)은 모의투자에서도 그대로다. 바뀌는 것은 키·토큰·주소·상태 경로와 모의의 제약이다. 그래서 0029를 고쳐 쓰지 않고 모의 규칙을 이 문서에 모은다. 구체 근거와 작업 분담은 [모의투자 플랜](../plans/mock-trading.md)에 있다.
+ADR 0029의 결정 대부분(허용 목록, 주문 사용 스위치, 서버 검사, 명령 저널)은 모의투자에서도 그대로다. 바뀌는 것은 키·토큰·주소·상태 경로와 모의의 제약이다. 그래서 0029를 고쳐 쓰지 않고 모의 규칙을 이 문서에 모은다. 구체 근거와 작업 분담은 [모의투자 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/mock-trading.md)에 있다.
 
 ## 맥락
 

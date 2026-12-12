@@ -1,6 +1,6 @@
 # 히트맵 테마 API
 
-히트맵 페이지(`/heatmap`)가 보여 줄 **테마**를 저장하는 경로다. 테마는 사용자가 직접 고른 종목 묶음이고 관심종목과 따로 저장한다. 결정은 [ADR 0037](adr/0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md), 전체 설계는 [히트맵 테마 플랜](plans/heatmap-themes.md)이다.
+히트맵 페이지(`/heatmap`)가 보여 줄 **테마**를 저장하는 경로다. 테마는 사용자가 직접 고른 종목 묶음이고 관심종목과 따로 저장한다. 결정은 [ADR 0037](adr/0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md), 전체 설계는 [히트맵 테마 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/heatmap-themes.md)이다.
 
 ## `GET /api/heatmap/themes`
 

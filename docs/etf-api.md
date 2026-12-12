@@ -1,6 +1,6 @@
 # ETF 자료 서버 경로 `/api/etf/*`
 
-ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포함한 hoga-ops 동결 스냅샷(ETF 119개, 종목 896개, 편입 4,937건, 구성 기준일 2026-10-30)을 검증해 싣는다. 키움을 부르지 않는다. 설계는 [페이지 플랜](plans/pages-etf.md)의 결정 9와 스스로 정한 결정 5·7이다.
+ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포함한 hoga-ops 동결 스냅샷(ETF 119개, 종목 896개, 편입 4,937건, 구성 기준일 2026-10-30)을 검증해 싣는다. 키움을 부르지 않는다. 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)의 결정 9와 스스로 정한 결정 5·7이다.
 
 응답 모양은 뒤 작업이 웹을 고치지 않도록 처음부터 넓게 정했다. 종목의 이평선 칸은 서버가 일봉 저장소로 채우고, 자료 출처 칸은 스냅샷 값이고, 서버가 수집한 날짜가 있으면 그 값이다([일별 구성내역 수집](#일별-구성내역-수집)). 타입은 `crates/server/src/etf/mod.rs`의 `Etf*`이고 `web/src/api/generated/Etf*.ts`로 생성된다. 필드는 camelCase, 열거 값은 snake_case다.
 
@@ -86,7 +86,7 @@ etf-pdf/
 
 ## 편입 변경 계산
 
-[일별 구성내역 수집](#일별-구성내역-수집)이 저장한 날짜별 구성(`etf-pdf/pdf/YYYYMMDD/<ETF 코드>.json`)의 CU당 수량(`cuQuantity`)을 이웃한 두 수집일끼리 비교한다. 요청마다 그 ETF의 저장 파일을 읽는다. 날짜의 출처(네이버 수집, 나중의 운용사 API 채우기)는 상관없고 저장돼 있으면 쓴다. 설계는 [페이지 플랜](plans/pages-etf.md)의 결정 13이다.
+[일별 구성내역 수집](#일별-구성내역-수집)이 저장한 날짜별 구성(`etf-pdf/pdf/YYYYMMDD/<ETF 코드>.json`)의 CU당 수량(`cuQuantity`)을 이웃한 두 수집일끼리 비교한다. 요청마다 그 ETF의 저장 파일을 읽는다. 날짜의 출처(네이버 수집, 나중의 운용사 API 채우기)는 상관없고 저장돼 있으면 쓴다. 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)의 결정 13이다.
 
 액티브 ETF는 CU 크기가 바뀌면 종목을 하나도 안 바꿔도 모든 수량이 같은 비율로 변한다. 그래서 수량을 그대로 비교하지 않고 공통 배율을 나눈다.
 

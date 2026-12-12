@@ -1,6 +1,6 @@
 # 구간 파일 형식 v1
 
-구간 파일은 한 종목의 5분 동안의 호가·체결·프로그램매매·거래원을 열 단위 int32 차분으로 담는다. `crates/hoga-format`이 인코더와 디코더를 맡는다. 이 문서만 보고 다른 언어의 디코더를 쓸 수 있어야 한다. 계획은 [`plans/hoga-replay-prototype.md`](plans/hoga-replay-prototype.md)의 "공유 계약"이다.
+구간 파일은 한 종목의 5분 동안의 호가·체결·프로그램매매·거래원을 열 단위 int32 차분으로 담는다. `crates/hoga-format`이 인코더와 디코더를 맡는다. 이 문서만 보고 다른 언어의 디코더를 쓸 수 있어야 한다. 계획은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md)의 "공유 계약"이다.
 
 이 문서가 다루는 것은 압축을 푼 바이트 열이다. brotli q11 압축, 파일 이름, 폴더 배치는 다루지 않는다. 값은 모두 리틀 엔디언이다.
 

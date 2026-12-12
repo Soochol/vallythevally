@@ -1,6 +1,6 @@
 # 데스크톱 앱 성능 측정
 
-[데스크톱 앱 플랜](plans/desktop-app.md)의 성능 절(S4, 결정 D1·D5)이 묻는 두 가지를 같은 부하로 다시 잴 수 있게 만든 명령과, 개발 PC에서 잰 값이다. 하나는 개인 엔진과 화면 사이 통신 비용(앱 프로세스 안 루프백 WebSocket과 Tauri 2 IPC 채널), 다른 하나는 앱 창(WebView)의 차트 그리기 성능이다. 결과는 `engine-split-design`이 IPC 방식과 껍데기를 확정하는 근거다.
+[데스크톱 앱 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/desktop-app.md)의 성능 절(S4, 결정 D1·D5)이 묻는 두 가지를 같은 부하로 다시 잴 수 있게 만든 명령과, 개발 PC에서 잰 값이다. 하나는 개인 엔진과 화면 사이 통신 비용(앱 프로세스 안 루프백 WebSocket과 Tauri 2 IPC 채널), 다른 하나는 앱 창(WebView)의 차트 그리기 성능이다. 결과는 `engine-split-design`이 IPC 방식과 껍데기를 확정하는 근거다.
 
 ## 한 줄 결론
 

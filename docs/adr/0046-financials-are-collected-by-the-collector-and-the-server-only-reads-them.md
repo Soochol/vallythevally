@@ -1,6 +1,6 @@
 # 재무자료는 수집기의 별도 프로세스가 모으고 서버는 읽기만 한다
 
-재무자료(OpenDART)는 사용자 키와 상관없는 공용 자료다. 지금은 `vally-server`가 모으지만, 서버 PC는 공용 서버이고 사용자 PC는 개인 엔진이 되므로([ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)) 수집은 서버 PC의 수집기가 맡고 서버와 개인 엔진은 저장된 재무자료를 읽기만 한다. [ADR 0043](0043-collector-makes-shared-data-and-the-server-only-reads-it.md)의 "공용 자료는 수집기가 만들고 서버는 읽는다"를 재무자료에 적용한 결정이다. 조회와 업데이트를 나누고 매일 07:00에 확인하는 규칙은 [ADR 0015](0015-financial-charts-read-collected-data.md)를 따른다. 플랜은 [`docs/plans/financials-collector.md`](../plans/financials-collector.md)이고, 이 ADR은 그 결정 D1~D9를 기록한다.
+재무자료(OpenDART)는 사용자 키와 상관없는 공용 자료다. 지금은 `vally-server`가 모으지만, 서버 PC는 공용 서버이고 사용자 PC는 개인 엔진이 되므로([ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)) 수집은 서버 PC의 수집기가 맡고 서버와 개인 엔진은 저장된 재무자료를 읽기만 한다. [ADR 0043](0043-collector-makes-shared-data-and-the-server-only-reads-it.md)의 "공용 자료는 수집기가 만들고 서버는 읽는다"를 재무자료에 적용한 결정이다. 조회와 업데이트를 나누고 매일 07:00에 확인하는 규칙은 [ADR 0015](0015-financial-charts-read-collected-data.md)를 따른다. 플랜은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/financials-collector.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/financials-collector.md)이고, 이 ADR은 그 결정 D1~D9를 기록한다.
 
 ## 결정
 

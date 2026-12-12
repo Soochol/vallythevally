@@ -1,6 +1,6 @@
 # 시세 공급원은 키움·한투 키 가운데 하나를 앱 전체에 고르고, 바꾸면 메모리 시세 캐시를 버린다
 
-사용자는 "시세키를 키움, 한투 어느것으로 해도 동작 되도록 해줘"라고 요청했다. 시세 경계([`market_source`](../../crates/server/src/market_source/))와 그 한투 구현([ADR 0039](0039-kis-key-and-token-are-vally-only.md), [ADR 0040](0040-kis-source-builds-minute-bars-from-one-minute-bars-and-reads-the-symbol-master-file.md))은 앞 작업들이 만들었다. 이 ADR은 서버가 시세 공급원을 키움 키나 한투 키 가운데 하나로 고르고 실행 중에 바꾸는 규칙을 정한다. 근거는 [키움·한투 함께 쓰기 플랜](../plans/multi-broker.md)의 "시세 공급원 고르기" 절과 확정된 결정 3·4·9·10이다. [ADR 0037](0037-kiwoom-keys-are-a-list-with-one-market-key.md)의 "증권사에 묶이지 않게 두는 두 원칙"은 이 ADR에서 실제 규칙이 된다.
+사용자는 "시세키를 키움, 한투 어느것으로 해도 동작 되도록 해줘"라고 요청했다. 시세 경계([`market_source`](../../crates/server/src/market_source/))와 그 한투 구현([ADR 0039](0039-kis-key-and-token-are-vally-only.md), [ADR 0040](0040-kis-source-builds-minute-bars-from-one-minute-bars-and-reads-the-symbol-master-file.md))은 앞 작업들이 만들었다. 이 ADR은 서버가 시세 공급원을 키움 키나 한투 키 가운데 하나로 고르고 실행 중에 바꾸는 규칙을 정한다. 근거는 [키움·한투 함께 쓰기 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/multi-broker.md)의 "시세 공급원 고르기" 절과 확정된 결정 3·4·9·10이다. [ADR 0037](0037-kiwoom-keys-are-a-list-with-one-market-key.md)의 "증권사에 묶이지 않게 두는 두 원칙"은 이 ADR에서 실제 규칙이 된다.
 
 (2026-11-23 개정) 한투 스트림은 공급원을 바꾼 직후에도 자리 수(40)보다 많이 등록하지 않는다. 스크리너 갱신은 키움 키가 키 목록에 하나도 없을 때도 거절한다. 등록됐지만 아직 연결되지 않은 키움 키는 거절하지 않는다.
 

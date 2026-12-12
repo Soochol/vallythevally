@@ -1,6 +1,6 @@
 # 한 IP에서 WebSocket 세션 수와 연속 토큰 발급 재기
 
-[ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)은 감독 데몬 하나가 수집 키 약 15개의 WebSocket 세션을 한 PC에서 여는 설계다. [플랜](plans/collector-build.md)은 그 전제 둘을 아직 재 보지 않았다.
+[ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)은 감독 데몬 하나가 수집 키 약 15개의 WebSocket 세션을 한 PC에서 여는 설계다. [플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-build.md)은 그 전제 둘을 아직 재 보지 않았다.
 
 - 한 공인 IP에서 세션 15개가 열리는가.
 - `au10001`(토큰 발급)을 여러 키에 잇달아 불러도 되는가.

@@ -1,6 +1,6 @@
 # 시장 종합 서버 경로 `GET /api/market-overview/*`
 
-시장 종합 페이지(`/market`)가 읽는 서버 경로다. 키움 TR 7개(`ka20003` 전업종지수, `ka20005` 업종 분봉, `ka20006` 업종 일봉, `ka10051` 업종별 투자자 순매수, `ka90005`·`ka90010` 프로그램매매, `ka10131` 기관·외국인 연속 매매)와 서버가 쌓은 장중 표본을 한 칸씩 내준다. 인증정보를 읽거나 실제 키움을 부르지 않고 합성 transport로 시험한다(`crates/server/tests/market_overview.rs`). 장중 표본의 저장 결정은 [ADR 0034](adr/0034-intraday-market-samples-are-stored-for-the-day.md), 기준 설계는 [페이지 플랜](plans/pages-etf.md)이다.
+시장 종합 페이지(`/market`)가 읽는 서버 경로다. 키움 TR 7개(`ka20003` 전업종지수, `ka20005` 업종 분봉, `ka20006` 업종 일봉, `ka10051` 업종별 투자자 순매수, `ka90005`·`ka90010` 프로그램매매, `ka10131` 기관·외국인 연속 매매)와 서버가 쌓은 장중 표본을 한 칸씩 내준다. 인증정보를 읽거나 실제 키움을 부르지 않고 합성 transport로 시험한다(`crates/server/tests/market_overview.rs`). 장중 표본의 저장 결정은 [ADR 0034](adr/0034-intraday-market-samples-are-stored-for-the-day.md), 기준 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)이다.
 
 거래대금·등락률 순위는 `POST /api/rankings`([순위 경로](kiwoom-rankings-api.md))를 쓴다. 지수 분봉(`ka20005`)과 일봉(`ka20006`)의 봉 자체는 기존 `GET /api/bars`가 지수 종목 코드(`001`, `101`)로 준다. 이 문서의 경로는 그 봉이 주지 않는 것만 낸다.
 

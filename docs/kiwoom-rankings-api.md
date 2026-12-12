@@ -1,6 +1,6 @@
 # 순위 조회 서버 경로 `POST /api/rankings`
 
-순위 창이 키움 순위 TR을 한 경로로 부르는 방법이다. 서버는 키움 순위 TR 11개를 `Ranking` 13종으로 나눠 받고, 연속조회를 따라 걷고, 중복을 빼고, 서버의 종목 목록으로 거르고, 짧은 스냅숏으로 같은 키움 요청을 합친다. 인증정보를 읽거나 실제·모의 키움을 부르지 않고 합성 transport로 시험한다. 기준 설계는 [순위 창 플랜](plans/ranking-window.md)이다.
+순위 창이 키움 순위 TR을 한 경로로 부르는 방법이다. 서버는 키움 순위 TR 11개를 `Ranking` 13종으로 나눠 받고, 연속조회를 따라 걷고, 중복을 빼고, 서버의 종목 목록으로 거르고, 짧은 스냅숏으로 같은 키움 요청을 합친다. 인증정보를 읽거나 실제·모의 키움을 부르지 않고 합성 transport로 시험한다. 기준 설계는 [순위 창 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/ranking-window.md)이다.
 
 ## 경로
 

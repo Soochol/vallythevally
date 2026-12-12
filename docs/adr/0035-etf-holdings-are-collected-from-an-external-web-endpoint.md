@@ -1,6 +1,6 @@
 # ETF 구성내역은 외부 웹 경로에서 하루 한 번 받아 개인 PC에 날짜별로 쌓는다
 
-[페이지 플랜](../plans/pages-etf.md)의 결정 9·12에 따라 ETF 페이지가 날짜별 구성내역(PDF)을 이어 붙여 편입 변화를 보려면, 날짜마다 구성내역이 쌓여 있어야 한다. 키움에는 ETF 구성종목 API가 없고 KRX는 로그인이 필요하다. 경로 계약은 [ETF 자료 서버 경로](../etf-api.md)다.
+[페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)의 결정 9·12에 따라 ETF 페이지가 날짜별 구성내역(PDF)을 이어 붙여 편입 변화를 보려면, 날짜마다 구성내역이 쌓여 있어야 한다. 키움에는 ETF 구성종목 API가 없고 KRX는 로그인이 필요하다. 경로 계약은 [ETF 자료 서버 경로](../etf-api.md)다.
 
 ## 정한 것
 

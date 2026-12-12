@@ -1,6 +1,6 @@
 # 스크리너의 오늘 요약은 키움 키가 없으면 한투 멀티종목 시세로 받는다
 
-스크리너 실행은 오늘 요약과 관측일 달력을 키움으로만 받아서, 한투 키만 있으면 달력에서 멈췄다. 이 ADR은 키움이 없을 때 한투로 받는 규칙을 정한다. 수집기의 한투 지원은 하지 않는다. 일봉 저장소 갱신은 키움만 하고, 한투만 있으면 지금처럼 거절한다. 공용 스냅샷은 한투 키로 만들지 않는다. 플랜은 [`docs/plans/collector-kis.md`](../plans/collector-kis.md)다.
+스크리너 실행은 오늘 요약과 관측일 달력을 키움으로만 받아서, 한투 키만 있으면 달력에서 멈췄다. 이 ADR은 키움이 없을 때 한투로 받는 규칙을 정한다. 수집기의 한투 지원은 하지 않는다. 일봉 저장소 갱신은 키움만 하고, 한투만 있으면 지금처럼 거절한다. 공용 스냅샷은 한투 키로 만들지 않는다. 플랜은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-kis.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-kis.md)다.
 
 ## 결정
 
