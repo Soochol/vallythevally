@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { ApiRequestError } from "../../api/http";
 import { type AmendOutcome, type AmendPorts, type Exclusion, runAmendBatch, statusOfAmendBatch, unansweredIdOf } from "./amendBatch";
-import type { NotedCommand } from "./statusText";
+import type { NotedCommand } from "../../gateway/order/notedCommand";
 
 const order = (orderNo: string, price: number, openQuantity: number, side: "buy" | "sell" = "buy"): TradingOpenOrder =>
   ({ orderNo, code: "005930", name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" });

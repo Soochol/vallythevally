@@ -6,7 +6,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
 import { AddKeyPanel } from "./AddKeyPanel";
-import { BROKERS } from "./brokers";
+import { BROKERS } from "../../lib/brokers";
 import { MOCK_KEY_NOTICE } from "./KiwoomKeyForm";
 import { KiwoomKeyRow } from "./KiwoomKeyRow";
 import { brokerKeys, brokersShown, KEY_LIST_REFRESH_MS } from "./kiwoomKeys";

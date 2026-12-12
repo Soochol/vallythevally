@@ -6,9 +6,9 @@ import type { TradingCapabilities } from "../api/generated/contract/profile/Trad
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
 import { useOutageStore } from "../api/outage/outageStore";
-import { BROKERS } from "../features/system-settings/brokers";
+import { BROKERS } from "../lib/brokers";
 import type { DeviceSigner } from "../feed/ticket";
-import { createOrderFence, type OrderFence, useUnresolvedStore } from "../features/order/unresolved";
+import { createOrderFence, type OrderFence, useUnresolvedStore } from "./order/unresolved";
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";

@@ -1,7 +1,7 @@
-import type { Broker } from "../../api/generated/Broker";
-import { BROKER_PROFILE, BROKER_PROFILES } from "../../api/generated/brokerProfiles";
-import type { KeyField } from "../../api/generated/contract/profile/KeyField";
-import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
+import type { Broker } from "../api/generated/Broker";
+import { BROKER_PROFILE, BROKER_PROFILES } from "../api/generated/brokerProfiles";
+import type { KeyField } from "../api/generated/contract/profile/KeyField";
+import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 
 type InputField = "alias" | "appKey" | "appSecret" | "accountNo" | "htsId";
 

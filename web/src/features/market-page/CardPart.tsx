@@ -9,7 +9,7 @@ import { ApiRequestError } from "../../api/http";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { EmptyState, Skeleton, type SkeletonShape } from "../overlay/State";
 import { FEED_UNAVAILABLE_TEXT, feedMarkOf } from "../status/marketFeed";
-import { neutralBrokerName } from "../system-settings/brokers";
+import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
 import { formatSnapshotDayLabel, scopeLabel } from "./derivedFormat";

@@ -22,7 +22,7 @@ import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
 import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
-import { holdsOrders, settledKey, useUnresolvedStore } from "./unresolved";
+import { holdsOrders, settledKey, useUnresolvedStore } from "../../gateway/order/unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
 const OK_STATUS_MS = 4_000;

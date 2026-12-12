@@ -1,5 +1,5 @@
 import type { Request } from "@playwright/test";
-import { BROKERS } from "../src/features/system-settings/brokers";
+import { BROKERS } from "../src/lib/brokers";
 import { FakeGateway, GATEWAY_TARGET, showGatewayMeta } from "./fixtures/gateway";
 import { expect, test as base } from "./harness";
 import { BASE, CODE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";

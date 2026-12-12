@@ -5,7 +5,7 @@ import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { isBrokerAppOnlyHere } from "../../shell";
 import { maskedTail } from "../direct-feed/accountNumber";
-import { brokerTagAmong } from "../system-settings/brokers";
+import { brokerTagAmong } from "../../lib/brokers";
 
 export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
 

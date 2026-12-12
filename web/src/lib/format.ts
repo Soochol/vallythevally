@@ -114,3 +114,9 @@ export function formatEokAmount(won: number, options?: { readonly signed?: boole
   }
   return `${prefix}${int.format(absVal)}원`;
 }
+
+const wholeNumber = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
+
+export const formatShares = (shares: number): string => `${wholeNumber.format(shares)}주`;
+
+export const formatWon = (won: number): string => `${wholeNumber.format(won)}원`;

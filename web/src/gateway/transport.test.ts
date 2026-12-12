@@ -5,7 +5,7 @@ import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
-import { BROKERS } from "../features/system-settings/brokers";
+import { BROKERS } from "../lib/brokers";
 import type { EngineReply, EngineSink } from "../feed/enginePort";
 import type { DeviceSigner } from "../feed/ticket";
 import type { DeskEvent } from "../vault/engine/types";

@@ -3,7 +3,7 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import { CLOSED_SHOW_MS, STAGE_SHOW_AFTER_MS } from "./orderStage";
-import { watchLedger } from "../../gateway/unresolvedWatch";
+import { watchLedger } from "../unresolvedWatch";
 import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
 import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, RECHECK_MS, recheckedKeys, settledKey, useUnresolvedStore } from "./unresolved";

@@ -28,10 +28,6 @@
   "feed/legacy.ts -> features",
   "feed/start.ts -> accumulate-engine",
   "gateway/bars.ts -> chart",
-  "gateway/orders.ts -> features",
-  "gateway/start.ts -> features",
-  "gateway/transport.ts -> features",
-  "gateway/unresolvedWatch.ts -> features",
   "layout/chartDefaults.ts -> chart",
   "layout/presets.ts -> chart",
   "layout/windows/indexSeries.ts -> chart",
@@ -67,7 +63,6 @@
   "vault-client/egress.ts -> features",
   "vault-client/vaultDriver.ts -> features",
   "vault/engine/accumulateHook.ts -> accumulate-engine",
-  "vault/engine/orderCrossRig.ts -> features",
   "vault/engine/service.ts -> accumulate-engine",
   "vault/store.ts -> accumulate-engine"
 ]

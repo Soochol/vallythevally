@@ -3,7 +3,7 @@ import type { AccumulateRule } from "../../api/generated/AccumulateRule";
 import type { AccumulateRun } from "../../api/generated/AccumulateRun";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
-import { BROKERS } from "../system-settings/brokers";
+import { BROKERS } from "../../lib/brokers";
 import {
   orderKindChoices,
   orderKindSupported,

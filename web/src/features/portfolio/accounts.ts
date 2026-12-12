@@ -6,7 +6,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { GatewayRefused, targetOf } from "../../gateway/orders";
 import { isBrokerAppOnlyHere } from "../../shell";
-import { brokerTagAmong } from "../system-settings/brokers";
+import { brokerTagAmong } from "../../lib/brokers";
 
 export const REFETCH_COALESCE_MS = 250;
 export const FAILURE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000];

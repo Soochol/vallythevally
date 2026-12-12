@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
-import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
-import { linesOf, RECHECK_MS, settledKey, useUnresolvedStore } from "../features/order/unresolved";
+import { STAGE_SHOW_AFTER_MS } from "./order/orderStage";
+import { linesOf, RECHECK_MS, settledKey, useUnresolvedStore } from "./order/unresolved";
 import { answerLedgerHttp, FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import { FakeClock } from "../vault/engine/testkit";
 import type { DeskEvent } from "../vault/engine/types";
-import { closedResultOf } from "../features/order/unresolved";
+import { closedResultOf } from "./order/unresolved";
 import { HttpOrderAudit } from "../vault/engine/orderAudit";
 import { watchLedger } from "./unresolvedWatch";
 

@@ -1,5 +1,5 @@
-import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
-import { nextRevealMs, recheckedKeys, useUnresolvedStore, type UnresolvedState } from "../features/order/unresolved";
+import { STAGE_SHOW_AFTER_MS } from "./order/orderStage";
+import { nextRevealMs, recheckedKeys, useUnresolvedStore, type UnresolvedState } from "./order/unresolved";
 import { HttpOrderAudit, type OrderAudit } from "../vault/engine/orderAudit";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import type { OrderLedgerSnapshot } from "../api/generated/contract/OrderLedgerSnapshot";

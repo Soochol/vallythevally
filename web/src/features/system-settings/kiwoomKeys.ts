@@ -6,7 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { ConnectionTone } from "../status/connectionView";
 import type { KiwoomKeyAdd } from "../../api/generated/KiwoomKeyAdd";
 import type { KisAccountInput } from "../../api/generated/KisAccountInput";
-import { BROKERS, brokerOrder, neutralBrokerName, takesAccountNumber, UNREACHABLE_TEXT } from "./brokers";
+import { BROKERS, brokerOrder, neutralBrokerName, takesAccountNumber, UNREACHABLE_TEXT } from "../../lib/brokers";
 import { formatRemaining, inUseElsewhere } from "./kiwoomPanel";
 import { linkDotTone } from "./linkDot";
 import { REMOVE_ORDERS_NOTE } from "./orderUse";

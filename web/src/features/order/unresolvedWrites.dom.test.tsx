@@ -7,7 +7,7 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
 import { ACCOUNT, BASE, CODE } from "./orderTestHarness";
-import { useUnresolvedStore } from "./unresolved";
+import { useUnresolvedStore } from "../../gateway/order/unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT } from "./unresolvedText";
 import { ORDER_QUERY_KEY, type OrderWrites, statusOfAmendOrCancel, statusOfBatch, useOrderWrites } from "./useOrderWrites";
 

@@ -4,7 +4,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useSystemSettings } from "../../api/system";
 import { formatKstClockSeconds, formatKstMinute } from "../../chart/time";
 import { linkDotTone } from "./linkDot";
-import { UNREACHABLE_TEXT } from "./brokers";
+import { UNREACHABLE_TEXT } from "../../lib/brokers";
 import { CONNECT_STEPS, connectBlockReason, type Confirmations, formatRemaining, IN_USE_ELSEWHERE_NOTICE, type PanelView } from "./kiwoomPanel";
 
 const STAGE_TITLES: Record<PanelView["stage"], string> = {

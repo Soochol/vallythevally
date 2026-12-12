@@ -41,7 +41,7 @@ import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
 import { bestQuotes } from "./bestQuotes";
-import { canAmend, supportedRoutes } from "./orderCapabilities";
+import { canAmend, supportedRoutes } from "../../gateway/order/orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { OrderConfirm } from "./OrderConfirm";
