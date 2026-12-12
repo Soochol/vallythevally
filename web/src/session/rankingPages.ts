@@ -1,5 +1,5 @@
 import type { RankingPage } from "../api/generated/RankingPage";
-import { isPublicMode } from "./serverMode";
+import { isPublicMode } from "../api/serverMode";
 
 export const PUBLIC_RANKING_MAX_PAGES = 5;
 

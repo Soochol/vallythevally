@@ -6,7 +6,7 @@ import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus"
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";

@@ -1,7 +1,7 @@
 import type { DocumentConflict } from "../../api/generated/contract/DocumentConflict";
 import type { DocumentWrite } from "../../api/generated/contract/DocumentWrite";
 import type { StoredDocument } from "../../api/generated/contract/StoredDocument";
-import { documentPath, DOCUMENTS_PATH, isRecord, itemsOf, SINGLETON_ID } from "../../public-mode/documents";
+import { documentPath, DOCUMENTS_PATH, isRecord, itemsOf, SINGLETON_ID } from "../../session/documents";
 import { bodyWithRevision, documentsToBundle, hashDocuments, specForDocumentKind, type HashableDocument } from "./codec";
 import {
   BUNDLE_FORMAT_VERSION,

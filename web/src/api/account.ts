@@ -1,5 +1,5 @@
-import { readSession } from "../public-mode/session";
-import { isPublicMode } from "../public-mode/serverMode";
+import { readSession } from "../session/session";
+import { isPublicMode } from "./serverMode";
 import { useAccountStore } from "../stores/account";
 import type { AccountConfirm } from "./generated/AccountConfirm";
 import type { AccountLoginRequest } from "./generated/AccountLoginRequest";

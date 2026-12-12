@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { RankingPage } from "../api/generated/RankingPage";
 import { capRankingPage, PUBLIC_RANKING_MAX_PAGES } from "./rankingPages";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 
 const page = (pages: number, patch: Partial<RankingPage> = {}): RankingPage => ({ source: "kiwoom", rows: [], pages, end: false, limited: false, hidden: 0, fetchedAt: 0, ...patch });
 

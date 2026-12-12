@@ -1,6 +1,6 @@
 import { kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { isPublicMode } from "./serverMode";
+import { isPublicMode } from "../api/serverMode";
 
 export const PUBLIC_MICRO_RANGE_DAYS = 10;
 export const PUBLIC_WATCH_MICRO_CHUNK = 40;

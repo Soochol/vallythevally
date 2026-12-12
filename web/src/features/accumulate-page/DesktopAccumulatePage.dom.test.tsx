@@ -11,7 +11,7 @@ import {
 import type { AccumulateRunRecord } from "../../api/generated/contract/AccumulateRunRecord";
 import type { SignedAccumulateRule } from "../../api/generated/contract/SignedAccumulateRule";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";

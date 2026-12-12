@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { missingFromRanges } from "../chart/quotes/coverage";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 import { earliestHistoryDay, LOCAL_MICRO_RANGE_DAYS, LOCAL_WATCH_MICRO_CHUNK, microRangeDays, PUBLIC_MICRO_RANGE_DAYS, PUBLIC_WATCH_MICRO_CHUNK, watchMicroChunk } from "./sharedLimits";
 
 afterEach(() => useServerModeStore.setState({ kind: "local" }));

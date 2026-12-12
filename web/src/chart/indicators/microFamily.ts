@@ -24,7 +24,7 @@ import {
 import { isIndexCode } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../features/history-edge/historyEdge";
 import { kstDateOf } from "../barJump";
-import { microRangeDays } from "../../public-mode/sharedLimits";
+import { microRangeDays } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";

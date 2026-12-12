@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { AutoOrderRule } from "../../api/generated/AutoOrderRule";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useAutoOrdersStore } from "../../stores/autoOrders";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AutoGuardBadge } from "./AutoGuardBadge";

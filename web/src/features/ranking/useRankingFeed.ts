@@ -5,7 +5,7 @@ import type { RankingTrigger } from "../../api/generated/RankingTrigger";
 import { ApiRequestError } from "../../api/http";
 import { fetchRanking } from "../../api/rankings";
 import { serverSecondsNow, shownFailureDetail } from "../../api/outage/upstreamOutage";
-import { capRankingPage } from "../../public-mode/rankingPages";
+import { capRankingPage } from "../../session/rankingPages";
 
 export const REFRESH_MS = 10_000;
 

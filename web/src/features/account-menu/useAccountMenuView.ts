@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { useSessionProfileStore } from "../../public-mode/session";
+import { usePublicMode } from "../../api/serverMode";
+import { useSessionProfileStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { keyLabel } from "../../lib/hotkeys";

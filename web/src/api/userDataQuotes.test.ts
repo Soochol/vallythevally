@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { useServerModeStore } from "../public-mode/serverMode";
+import { useServerModeStore } from "./serverMode";
 import type { Quote } from "./generated/Quote";
 import type { SymbolCode } from "./generated/SymbolCode";
 import { fetchQuotePages, fetchQuotes, QUOTES_MAX_SYMBOLS } from "./userData";

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { ruleFromDraft } from "../features/accumulate-page/PublicAccumulatePage";
 import { leaseExpiry, newRuleId, runText } from "./accumulate";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 
 test("실행 결과를 사람이 읽을 문장으로 바꾼다", () => {
   expect(runText({ type: "accepted", orderNo: "0000777", duplicate: false })).toBe("주문 접수 0000777");

@@ -6,7 +6,7 @@ import type { CollectorStock } from "../../api/generated/CollectorStock";
 import type { CollectorUniverseChanges } from "../../api/generated/CollectorUniverseChanges";
 import { useQueryClient } from "@tanstack/react-query";
 import { isOpsDeniedError, useCollectorStatus } from "../../api/collector";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { Skeleton, ErrorState } from "../overlay/State";
 import { useNotificationAccess } from "./alerts";
 import { BoardErrorBoundary } from "./BoardErrorBoundary";

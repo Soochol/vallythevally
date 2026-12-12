@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { usePublicMode } from "../public-mode/serverMode";
+import { usePublicMode } from "./serverMode";
 import { useAccountStore } from "../stores/account";
 import type { CollectorAccess } from "./generated/CollectorAccess";
 import type { CollectorCoverage } from "./generated/CollectorCoverage";

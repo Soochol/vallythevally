@@ -7,7 +7,7 @@ import { ApiRequestError } from "../api/http";
 import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
 import { retryDelayMs } from "../lib/backoff";
-import { watchMicroChunk } from "../public-mode/sharedLimits";
+import { watchMicroChunk } from "../session/sharedLimits";
 import { serverNow, useServerClock } from "./serverClock";
 
 export interface WatchMicroEntry {

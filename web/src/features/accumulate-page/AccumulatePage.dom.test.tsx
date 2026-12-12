@@ -7,7 +7,7 @@ import type { AccumulateOverview } from "../../api/generated/AccumulateOverview"
 import type { AccumulateRule } from "../../api/generated/AccumulateRule";
 import type { AccumulateRunsPage } from "../../api/generated/AccumulateRunsPage";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccumulatePage } from "./AccumulatePage";

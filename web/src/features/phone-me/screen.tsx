@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
 import { AccumulateIcon, BacktestIcon, JournalIcon } from "../icons";

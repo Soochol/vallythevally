@@ -5,7 +5,7 @@ import type { TradingExecution } from "./generated/TradingExecution";
 import type { TradingExecutionHistory } from "./generated/TradingExecutionHistory";
 import type { TradingExecutions } from "./generated/TradingExecutions";
 import { gatewayRuntime } from "../gateway/start";
-import { isPublicMode } from "../public-mode/serverMode";
+import { isPublicMode } from "./serverMode";
 import { ApiRequestError, getJson } from "./http";
 
 export type PastCoverage = { readonly kind: "full" } | { readonly kind: "cut"; readonly before: string };

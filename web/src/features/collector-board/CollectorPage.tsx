@@ -1,7 +1,7 @@
 import { Link, Navigate } from "react-router";
 import { collectorAllowed, useCollectorAccess } from "../../api/collector";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { useIsOperator } from "../../public-mode/session";
+import { usePublicMode } from "../../api/serverMode";
+import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { readDirectEnabled } from "../../feed/direct/config";
 import type { EngineState, VaultReport } from "../../feed/enginePort";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { directUsable, type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
 import { readVaultLocation } from "../../vault-client/config";
 import { directConnectSummary } from "../../vault-client/vaultDriver";

@@ -5,7 +5,7 @@ import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { LinkView } from "../../gateway/client";
 import { GatewayRefused } from "../../gateway/orders";
 import * as gatewayStart from "../../gateway/start";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import type { BrokerPast } from "../../api/trading";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";

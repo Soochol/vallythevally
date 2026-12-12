@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { ApiRequestError } from "../api/http";
 import { findForbiddenPublicCopy } from "../lib/publicCopy";
-import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../public-mode/session";
+import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../session/session";
 import { vaultLocation } from "../vault-client/config";
 import { beginDesktopLogin, invokeShellCommand, isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
 

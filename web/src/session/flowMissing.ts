@@ -1,5 +1,5 @@
 import type { HeatmapFlowSeries } from "../api/generated/HeatmapFlowSeries";
-import { isPublicMode } from "./serverMode";
+import { isPublicMode } from "../api/serverMode";
 
 export function withNotInThemesMissing(flow: HeatmapFlowSeries): HeatmapFlowSeries {
   if (!isPublicMode() || flow.notInThemes === undefined || flow.notInThemes.length === 0) return flow;

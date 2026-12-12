@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useServerClock } from "../stores/serverClock";
 import { isPublicMode, parseServerMode, parseServerModePayload, useServerModeStore } from "./serverMode";
-import { loadServerMode, msUntilNextKstMidnight, refreshServerMode, startServerModeMidnightRefresh } from "./serverModeLoad";
+import { loadServerMode, msUntilNextKstMidnight, refreshServerMode, startServerModeMidnightRefresh } from "../session/serverModeLoad";
 
 beforeEach(() => {
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });

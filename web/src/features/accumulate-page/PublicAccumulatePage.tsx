@@ -8,7 +8,7 @@ import type { AccumulateRule } from "../../api/generated/contract/AccumulateRule
 import type { AccumulateRunRecord } from "../../api/generated/contract/AccumulateRunRecord";
 import { ApiRequestError } from "../../api/http";
 import { browserDeviceSigner } from "../../feed/ticket";
-import { deleteRule, fetchRules, fetchRuns, newRuleId, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../public-mode/accumulate";
+import { deleteRule, fetchRules, fetchRuns, newRuleId, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../session/accumulate";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { userAccountTail } from "../../vault/brokerKeys";
 import { ErrorState, Skeleton } from "../overlay/State";

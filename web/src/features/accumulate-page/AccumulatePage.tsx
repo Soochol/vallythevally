@@ -4,7 +4,7 @@ import type { AccumulateRule } from "../../api/generated/AccumulateRule";
 import type { AccumulateRun } from "../../api/generated/AccumulateRun";
 import { ApiRequestError } from "../../api/http";
 import { PublicAccumulatePage } from "./PublicAccumulatePage";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";

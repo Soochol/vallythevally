@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { useServerModeStore } from "../public-mode/serverMode";
+import { useServerModeStore } from "./serverMode";
 import { useAccountStore } from "../stores/account";
 import { useServerClock } from "../stores/serverClock";
 import { ApiRequestError, getJson } from "./http";

@@ -28,7 +28,7 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { densitySpec } from "../../persist/density";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useDensity } from "../../stores/ui";

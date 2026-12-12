@@ -7,7 +7,7 @@ import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
 import { EMPTY_REFETCH_STATUS, PUBLIC_UPDATE_TOOLTIP } from "../../lib/screener";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";

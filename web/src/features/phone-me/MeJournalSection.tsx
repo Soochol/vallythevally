@@ -2,7 +2,7 @@ import { type CSSProperties, Fragment, useEffect, useMemo, useState } from "reac
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useTradingExecutionHistory } from "../../api/trading";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import {
   buildRoundTrips,

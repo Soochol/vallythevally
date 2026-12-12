@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalNoteDraft } from "../../journal/journalDocuments";
-import { monthsInRange } from "../../public-mode/documents";
+import { monthsInRange } from "../../session/documents";
 import type { JournalNote, JournalTrade } from "./journalTypes";
 
 const MEMO_DEBOUNCE_MS = 150;

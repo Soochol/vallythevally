@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useReducer, useRef } from "react";
 import { PublicSystemSettings } from "../../public-mode/PublicSystemSettings";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { collectorAllowed, useCollectorAccess } from "../../api/collector";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useKiwoomKeys } from "../../api/system";

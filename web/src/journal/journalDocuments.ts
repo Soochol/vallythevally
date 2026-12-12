@@ -5,8 +5,8 @@ import type { JournalChartContext } from "../api/generated/contract/JournalChart
 import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { JournalMonth } from "../api/generated/contract/JournalMonth";
 import { ApiRequestError } from "../api/http";
-import { journalEntryToContext, monthsInRange } from "../public-mode/documents";
-import { reportSignedOut } from "../public-mode/signedOut";
+import { journalEntryToContext, monthsInRange } from "../session/documents";
+import { reportSignedOut } from "../session/signedOut";
 import { opaqueAccountRef } from "./opaqueAccount";
 
 const JOURNAL_DOCUMENT_BASE = "/v1/documents/journal";

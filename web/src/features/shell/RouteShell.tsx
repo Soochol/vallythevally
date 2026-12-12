@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Navigate } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { PublicSetupWizard } from "../../public-mode/PublicSetupWizard";
 import { useAccountStore } from "../../stores/account";
 import { ReplaceLocalScreen } from "../account/ReplaceLocalScreen";

@@ -12,7 +12,7 @@ import {
   PUBLIC_UPDATE_TOOLTIP,
   todayConfirmed,
 } from "../../lib/screener";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
 import { SpinnerIcon } from "../icons";
 import { ErrorState, Skeleton } from "../overlay/State";

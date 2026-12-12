@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { ServerMode } from "../api/generated/ServerMode";
-import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import type { ServerMode } from "./generated/ServerMode";
+import type { ServerModeKind } from "./generated/ServerModeKind";
 
 export const SERVER_MODE_PATH = "/api/server-mode";
 
