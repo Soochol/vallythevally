@@ -297,7 +297,7 @@ def systemctl_is_active(unit):
 
 def systemctl_unit_start_epoch(unit):
     result = run_cmd(
-        ["systemctl", "--user", "show", "--property=ActiveState,ActiveEnterTimestampUSec", unit],
+        ["systemctl", "--user", "show", "--timestamp=unix", "--property=ActiveState,ActiveEnterTimestamp", unit],
         timeout=10,
     )
     if result.returncode != 0:
@@ -309,10 +309,10 @@ def systemctl_unit_start_epoch(unit):
             props[key.strip()] = value.strip()
     if props.get("ActiveState") != "active":
         return None
-    raw_usec = props.get("ActiveEnterTimestampUSec", "")
-    if not raw_usec.isdigit():
+    raw_seconds = props.get("ActiveEnterTimestamp", "").removeprefix("@")
+    if not raw_seconds.isdigit():
         raise CheckFailed(f"유닛 시작 시각을 판정할 수 없습니다({unit})")
-    return int(raw_usec) / 1_000_000.0
+    return float(raw_seconds)
 
 
 DATE_DIR_PATTERN = re.compile(r"^\d{8}$")

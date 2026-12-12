@@ -203,7 +203,7 @@ esac
         backup_dir.mkdir(exist_ok=True)
         (backup_dir / "vally-20261120.db").write_text("backup-data")
 
-        unit_start_usec = int((time.time() - 3600) * 1_000_000)
+        unit_start_sec = int(time.time() - 3600)
         write_stub(self.stubs, "tailscale", f"cat <<'EOF'\n{serve_text}\nEOF\n")
         write_stub(
             self.stubs,
@@ -223,7 +223,7 @@ esac
         ;;
     show)
         echo "ActiveState=active"
-        echo "ActiveEnterTimestampUSec={unit_start_usec}"
+        echo "ActiveEnterTimestamp=@{unit_start_sec}"
         ;;
 esac
 """,
@@ -344,7 +344,7 @@ esac
 
         server_env_file = Path(self.temp.name) / "server.env"
         server_env_file.write_text("VALLY_SCREENER_MODE=copy\nVALLY_ETF_COLLECT=off\n")
-        unit_start_usec = int((time.time() - 3600) * 1_000_000)
+        unit_start_sec = int(time.time() - 3600)
 
         write_stub(
             self.stubs,
@@ -357,7 +357,7 @@ esac
         ;;
     show)
         echo "ActiveState=active"
-        echo "ActiveEnterTimestampUSec={unit_start_usec}"
+        echo "ActiveEnterTimestamp=@{unit_start_sec}"
         ;;
 esac
 """,
@@ -388,7 +388,7 @@ esac
         ;;
     show)
         echo "ActiveState=active"
-        echo "ActiveEnterTimestampUSec={unit_start_usec}"
+        echo "ActiveEnterTimestamp=@{unit_start_sec}"
         ;;
 esac
 """,
