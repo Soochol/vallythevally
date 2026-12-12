@@ -56,6 +56,8 @@ jobs:
         run: python3 scripts/dev.py cargo clippy --workspace --all-targets -- -D warnings
       - name: Check shared test build
         run: python3 -I scripts/check-test-features.py
+      - name: Check crate layers
+        run: python3 -I scripts/test-crate-layers.py && python3 -I scripts/check_crate_layers.py
 
   test:
     name: test (${{ matrix.group.name }})
