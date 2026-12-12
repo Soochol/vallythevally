@@ -508,8 +508,7 @@ async fn pro_endpoint_reloads_sector_closes_when_sector_backfill_writes_without_
     assert_eq!(h.state.market_overview.sector_daily_warehouse_reads(), 2);
 }
 
-#[test]
-fn sector_rrg_44_series_computes_under_one_millisecond() {
+fn forty_four_sector_closes() -> SectorDailyCloses {
     let days = trading_days_ending(day(2026, 11, 9), 20);
     let mut by_code = HashMap::with_capacity(46);
     by_code.insert(IndexCode::KOSPI, linear_index_points(&days, 2500.0, 1.5));
@@ -527,10 +526,22 @@ fn sector_rrg_44_series_computes_under_one_millisecond() {
             .collect();
         by_code.insert(code, pts);
     }
-    let closes = SectorDailyCloses { by_code };
+    SectorDailyCloses { by_code }
+}
+
+#[test]
+fn sector_rrg_builds_44_series_of_five_points() {
+    let series = build_sector_rrg_series(MarketOverviewScope::All, &forty_four_sector_closes(), None);
+    assert_eq!(series.len(), 44);
+    assert!(series.iter().all(|s| s.points.len() == 5));
+}
+
+#[test]
+#[ignore = "업종 RRG 44계열 시간 예산 성능 시험: docs/development-builds.md의 성능 시험 명령으로 실행한다"]
+fn sector_rrg_44_series_computes_under_one_millisecond() {
+    let closes = forty_four_sector_closes();
     let warm = build_sector_rrg_series(MarketOverviewScope::All, &closes, None);
     assert_eq!(warm.len(), 44);
-    assert!(warm.iter().all(|s| s.points.len() == 5));
 
     let iterations = 100usize;
     let started = Instant::now();
