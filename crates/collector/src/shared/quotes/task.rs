@@ -35,6 +35,7 @@ pub struct QuoteStats {
     unreadable: AtomicU64,
     minutes: AtomicU64,
     gaps: AtomicU64,
+    flushes: AtomicU64,
 }
 
 impl QuoteStats {
@@ -52,6 +53,10 @@ impl QuoteStats {
 
     pub fn store_errors(&self) -> u64 {
         self.store_errors.load(Ordering::Relaxed)
+    }
+
+    pub fn flushes(&self) -> u64 {
+        self.flushes.load(Ordering::Relaxed)
     }
 
     fn add(counter: &AtomicU64, count: u64) {
@@ -384,6 +389,7 @@ async fn run(
                 aggregator.take_queued(&mut frames, &mut signals).await;
                 aggregator.advance_from_wall_clock();
                 aggregator.flush().await;
+                QuoteStats::add(&aggregator.stats.flushes, 1);
             }
             _ = report.tick() => aggregator.report(),
         }
