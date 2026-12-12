@@ -9,7 +9,7 @@ import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
 import { ageLabel } from "../../lib/dataAge";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, type PhoneTableSort } from "../phone-ui/types";
 import { startRanking } from "../ranking/rankingChoices";
-import type { RankingKind } from "../ranking/rankingKinds";
+import type { RankingKind } from "../../layout/windows/rankingKinds";
 import {
   buildWhaleDaySummaries,
   selectWhaleRows,

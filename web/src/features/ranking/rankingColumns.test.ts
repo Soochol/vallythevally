@@ -3,7 +3,7 @@ import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { columnsFor, fitRankingColumns, placesOf, rankingFixedWidth } from "./rankingColumns";
 import { startRanking } from "./rankingChoices";
-import { RANKING_KINDS } from "./rankingKinds";
+import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
 const common = { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } as const;
 const row = (figures: RankingFigures, over: Partial<RankingRow> = {}): RankingRow => ({ rank: 1, code: "005930", name: "삼성전자", listed: true, price: 70_000, changeRate: 1.5, figures, ...over });

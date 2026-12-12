@@ -2,7 +2,7 @@ import type { BookReplayProgramRow } from "../../api/generated/BookReplayProgram
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDayBounds } from "../brokers/history";
 import type { ProgramLine, ProgramRow } from "../program/program";
-import { formatSecond, secondOfDay } from "../trades/tape";
+import { formatSecond, secondOfDay } from "../../feed/tradeTape";
 
 export interface ProgramReplaySlice {
   readonly latest: ProgramRow | undefined;

@@ -15,7 +15,7 @@ import { MockBadge } from "../topbar/MockBadge";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "./OrderWindow";
 import type { CurrentAccount } from "./orderAccount";
-import { DEFAULT_ORDER_SETTINGS } from "./orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { pendingWrites } from "./pendingWrites";
 import { MOCK_KRX_ONLY_TEXT } from "./statusText";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";

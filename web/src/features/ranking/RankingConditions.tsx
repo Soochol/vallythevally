@@ -8,7 +8,7 @@ import { Popover } from "../overlay/Popover";
 import { choiceOn, FEED_CHOICE_TOOLTIP, managedExcludable } from "../status/marketFeed";
 import { Chip } from "../ui/Chip";
 import { RANKING_CATEGORIES, categoryOf, changeRankingKind, changedConditions, conditionsOf } from "./rankingChoices";
-import { RANKING_NAME, type RankingKind } from "./rankingKinds";
+import { RANKING_NAME, type RankingKind } from "../../layout/windows/rankingKinds";
 
 interface Props {
   ranking: Ranking;

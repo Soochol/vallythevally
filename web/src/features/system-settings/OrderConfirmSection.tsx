@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
-import { CONFIRM_ORDERS_LABEL } from "../order/orderSettings";
+import { CONFIRM_ORDERS_LABEL } from "../../layout/windows/orderSettings";
 import { Switch } from "../ui/Switch";
 
 export function OrderConfirmSection() {

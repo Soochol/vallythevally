@@ -25,7 +25,7 @@ import { jumpToBar } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../replay-core/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
-import { secondOfDay } from "../trades/tape";
+import { secondOfDay } from "../../feed/tradeTape";
 import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 
 export interface TickReplayMenuContext {

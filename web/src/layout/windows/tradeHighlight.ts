@@ -1,5 +1,5 @@
 import { MIN_WON_INPUT } from "../../lib/won";
-import { amountWon, type TradeRow } from "./tape";
+import { amountWon, type TradeRow } from "../../feed/tradeTape";
 
 export interface TradeHighlight {
   readonly enabled: boolean;

@@ -6,7 +6,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, type SearchSession } from "../../stores/similar";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
-import { defaultPatternName, filtersSummaryText } from "./explain";
+import { defaultPatternName, filtersSummaryText } from "../../stores/similarExplain";
 import {
   MAX_PATTERN_MEMO,
   MAX_PATTERN_NAME,

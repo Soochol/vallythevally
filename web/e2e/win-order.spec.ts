@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowHeader, pollSaved } from "./harness";
-import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { ACCOUNT, accountData, BASE, CODE, HELD, cellAt, center, chipAt, commandOf, dragChip, feedSubscriptions, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, snapshot, status, tradingApi, venueScene, win, writesTo } from "./order-window";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {

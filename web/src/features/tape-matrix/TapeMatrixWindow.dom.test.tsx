@@ -12,7 +12,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
 import type { BookFeed } from "../book/useBookFeed";
-import type { TapeMatrixWindowPatch } from "./tapeMatrixConfig";
+import type { TapeMatrixWindowPatch } from "../../layout/windows/tapeMatrixConfig";
 
 const feeds = new Map<string, BookFeed>();
 const feedEnabled = new Map<string, boolean>();

@@ -3,7 +3,7 @@ import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SE
 import { normalizeHex } from "../lib/colors";
 import { detachWindow, moveFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
-import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
+import { orderEntryKey, type OrderEntry } from "../layout/windows/orderEntries";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { layoutDock } from "../layout/dock/geometry";
 import { groupOfWindow, listGroups } from "../layout/dock/tree";

@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { direction, formatPrice } from "../../lib/format";
-import { isTradeHighlighted } from "./highlight";
-import { formatSecond, type TradeRow as TradeRowData } from "./tape";
+import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
+import { formatSecond, type TradeRow as TradeRowData } from "../../feed/tradeTape";
 
 const FRESH_MS = 900;
 

@@ -39,7 +39,7 @@ import { Workspace } from "./features/workspace/Workspace";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
 import { installSoundPrimer } from "./lib/sound/tonePlayer";
-import { isTradeHighlightSoundEnabled } from "./features/trades/highlight";
+import { isTradeHighlightSoundEnabled } from "./layout/windows/tradeHighlight";
 import { applyStoredDensity } from "./persist/density";
 import { applyStoredTheme } from "./persist/theme";
 

@@ -6,7 +6,7 @@ import * as api from "../../api/similarPatterns";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchSession } from "../../stores/similar";
-import { DEFAULT_SIMILAR_FILTERS } from "./explain";
+import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import {
   buildSimilarPatternInput,
   LOCAL_LIBRARY_KEY,

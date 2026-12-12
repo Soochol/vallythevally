@@ -9,7 +9,7 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useBookReplayPref } from "../../stores/ui";
 import { kstMidnightUnix } from "../replay-core/replayModel";
 import { useTickReplayMatch, useTickReplayPrice } from "../tick-replay/scope";
-import { secondOfDay } from "../trades/tape";
+import { secondOfDay } from "../../feed/tradeTape";
 import { kstDateOf } from "./replay";
 
 export type WorkspaceReplayCursor =

@@ -6,7 +6,7 @@ import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/layout/windows/orderSettings";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
 test.use({ viewport: { width: 1440, height: 900 } });

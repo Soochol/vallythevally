@@ -7,7 +7,7 @@ import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
 import { LadderSpacingField } from "./LadderSpacingField";
-import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "./orderSettings";
+import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
 import { primeOrderSound } from "./orderSound";
 import { MOCK_KRX_ONLY_TEXT, REJECT_TEXT } from "./statusText";
 

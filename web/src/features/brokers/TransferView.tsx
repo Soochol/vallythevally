@@ -21,10 +21,9 @@ import {
   type SankeyLinkLayout,
   type TransferConfidence,
   type TransferEvent,
-  type TransferMode,
   type TransferRange,
-  type TransferRangePreset,
 } from "./transfer";
+import type { TransferMode, TransferRangePreset } from "../../layout/windows/brokerPrefs";
 
 export interface TransferViewProps {
   readonly snapshots: readonly FeedBrokers[];

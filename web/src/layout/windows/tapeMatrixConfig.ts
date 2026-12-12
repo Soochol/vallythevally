@@ -2,7 +2,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TapeMatrixCols } from "../../api/generated/TapeMatrixCols";
 import type { TapeMatrixDepth } from "../../api/generated/TapeMatrixDepth";
 import type { TapeMatrixShow } from "../../api/generated/TapeMatrixShow";
-import type { WindowId } from "../../layout/kinds";
+import type { WindowId } from "../kinds";
 import { isStockCode } from "../../lib/symbol";
 
 export type GridCols = TapeMatrixCols;

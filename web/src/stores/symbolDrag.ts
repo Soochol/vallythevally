@@ -3,7 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
-import { tapeMatrixAddNotice } from "../features/tape-matrix/tapeMatrixConfig";
+import { tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 

@@ -1,9 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { DEFAULT_TRADE_HIGHLIGHT } from "../trades/highlight";
-import type { TradeRow } from "../trades/tape";
-import { emptyTape, tapeReducer, type TapeAction } from "../trades/tape";
+import { DEFAULT_TRADE_HIGHLIGHT } from "../../layout/windows/tradeHighlight";
+import type { TradeRow } from "../../feed/tradeTape";
+import { emptyTape, tapeReducer, type TapeAction } from "../../feed/tradeTape";
 import { tradeHistoryPath } from "../trades/useTradeTape";
 import { infoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import { buildLadder } from "./ladder";

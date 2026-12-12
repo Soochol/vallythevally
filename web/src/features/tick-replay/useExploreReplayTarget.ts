@@ -8,7 +8,7 @@ import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
 import { formatShortDay } from "../replay-core/replayModel";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
-import { secondOfDay } from "../trades/tape";
+import { secondOfDay } from "../../feed/tradeTape";
 
 export interface ExploreReplayTarget {
   readonly symbolName: string | null;

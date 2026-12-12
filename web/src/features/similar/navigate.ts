@@ -8,7 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { onSimilarLayoutSwitch, useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
 import { controllerFor } from "../grid/controllers";
 import { focusControllerDateRange } from "./chartBridge";
-import { caseKeyOf, type CaseKey } from "./explain";
+import { caseKeyOf, type CaseKey } from "../../stores/similarExplain";
 import { findTargetChartForSimilar } from "./linkedSimilar";
 
 export const AFTER_FLOW_BARS = 10;

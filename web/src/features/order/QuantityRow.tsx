@@ -3,7 +3,7 @@ import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { ALL_SELLING_TEXT } from "./holdingSummary";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
-import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "./orderSettings";
+import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 
 const EMPTY_HOVER_PRICE = createValueStore<number | null>(null);
 

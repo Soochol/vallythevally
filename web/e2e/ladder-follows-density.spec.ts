@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, tradingApi, win, writesTo } from "./order-window";

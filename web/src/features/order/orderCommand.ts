@@ -31,7 +31,7 @@ import {
   type PriceGroup,
   type PriceKey,
 } from "./orderRules";
-import { routeLabel } from "./orderSettings";
+import { routeLabel } from "../../layout/windows/orderSettings";
 import type { PendingWrite } from "./pendingWrites";
 import { CANCEL_REFUSAL, type OrderStatus, REJECT_TEXT, statusOfReplayLocked } from "./statusText";
 import type { PlaceRequest } from "./useOrderWrites";

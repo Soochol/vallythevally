@@ -24,7 +24,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, stubFetch, type MockSocketController } from "../../test/domHarness";
-import { DEFAULT_ORDER_SETTINGS } from "./orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { pendingWrites } from "./pendingWrites";
 
 export const ACCOUNT = "ref-k1";

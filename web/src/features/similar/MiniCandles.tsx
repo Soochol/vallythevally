@@ -1,6 +1,6 @@
 import type { PatternBar } from "../../api/generated/PatternBar";
 import type { SavedMiniBar } from "../../api/generated/SavedMiniBar";
-import { clampCoreIndex } from "./explain";
+import { clampCoreIndex } from "../../stores/similarExplain";
 
 interface CandlePoint {
   readonly o: number;

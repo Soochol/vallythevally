@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
+import { TRANSFER_RANGE_PRESETS, type TransferMode } from "../../layout/windows/brokerPrefs";
 import {
   OTHER_BROKER_LABEL,
-  TRANSFER_RANGE_PRESETS,
   brokerGroupOf,
   buildTransferSteps,
   computeTransfer,
@@ -12,7 +12,6 @@ import {
   layoutSankey,
   resolveTransferPresetRange,
   type TransferEvent,
-  type TransferMode,
   type TransferSummary,
 } from "./transfer";
 

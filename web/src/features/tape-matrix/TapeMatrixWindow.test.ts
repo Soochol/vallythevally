@@ -13,7 +13,7 @@ import {
   normalizeTapeMatrixShowOption,
   readLegacyTapeMatrixConfig,
   tapeMatrixAddNotice,
-} from "./tapeMatrixConfig";
+} from "../../layout/windows/tapeMatrixConfig";
 
 describe("priceToneClass", () => {
   it("전일종가 대비 상승 호가는 매도·매수 구분 없이 tm-up을 반환한다", () => {

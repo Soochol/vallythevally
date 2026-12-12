@@ -5,7 +5,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { isChartLinkedToSimilar, useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { useUiStore } from "../../stores/ui";
 import { Kbd } from "../ui/Kbd";
-import { formatCompactRange } from "./explain";
+import { formatCompactRange } from "../../stores/similarExplain";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 import "./similar.css";
 import "./similarChart.css";

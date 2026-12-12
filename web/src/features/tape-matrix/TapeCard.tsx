@@ -19,7 +19,7 @@ import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
 import { useWindowVisible } from "../workspace/windowVisibility";
-import type { TapeMatrixShow } from "./tapeMatrixConfig";
+import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 
 export const TAPE_CARD_DRAG_MIME = "application/x-vally-tape-card";
 

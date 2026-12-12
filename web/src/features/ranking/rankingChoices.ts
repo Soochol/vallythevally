@@ -2,7 +2,7 @@ import type { Excludes } from "../../api/generated/Excludes";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingMarket } from "../../api/generated/RankingMarket";
 import type { Venue } from "../../api/generated/Venue";
-import { RANKING_NAME, type RankingKind } from "./rankingKinds";
+import { RANKING_NAME, type RankingKind } from "../../layout/windows/rankingKinds";
 
 export interface RankingCategory {
   id: string;

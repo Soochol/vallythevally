@@ -11,7 +11,7 @@ import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
-import { DEFAULT_SIMILAR_FILTERS } from "./explain";
+import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { SimilarChartHeadTools } from "./SimilarChartHeadTools";
 import { SimilarNavBar } from "./SimilarNavBar";
 import { SimilarWindow } from "./SimilarWindow";

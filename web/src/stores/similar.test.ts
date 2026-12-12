@@ -4,7 +4,7 @@ import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternSimilarResponse } from "../api/generated/PatternSimilarResponse";
 import { ApiRequestError } from "../api/http";
 import * as api from "../api/similarPatterns";
-import { DEFAULT_SIMILAR_FILTERS } from "../features/similar/explain";
+import { DEFAULT_SIMILAR_FILTERS } from "./similarExplain";
 import { buildSimilarPatternInput } from "../features/similar/libraryStore";
 import { windowId } from "../layout/kinds";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";

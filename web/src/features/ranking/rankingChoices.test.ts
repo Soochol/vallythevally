@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Ranking } from "../../api/generated/Ranking";
 import { RANKING_CATEGORIES, changeRankingKind, changedConditions, conditionsOf, marketOptions, startRanking } from "./rankingChoices";
-import { RANKING_KINDS } from "./rankingKinds";
+import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
 const common = { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } as const;
 

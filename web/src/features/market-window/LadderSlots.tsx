@@ -3,8 +3,8 @@ import { formatPrice } from "../../lib/format";
 import { formatStrength } from "./format";
 import type { InfoPager, LadderTrades } from "./useLadderMarket";
 import { priceTone } from "./PriceLadder";
-import { isTradeHighlighted } from "../trades/highlight";
-import type { TradeRow } from "../trades/tape";
+import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
+import type { TradeRow } from "../../feed/tradeTape";
 import { INFO_TABS, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
 import { scrollAction } from "./recentTrades";
 

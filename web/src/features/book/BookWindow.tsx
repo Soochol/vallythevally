@@ -20,7 +20,7 @@ import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-histor
 import { useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { ladderRowHeightPx } from "../order/orderSettings";
+import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { ColHead } from "../ui/ColHead";

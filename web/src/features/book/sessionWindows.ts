@@ -3,7 +3,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { isMarketOpen } from "../../chart/time";
 import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
-import { secondOfDay } from "../trades/tape";
+import { secondOfDay } from "../../feed/tradeTape";
 
 export interface ExpectedFill {
   readonly price: number;

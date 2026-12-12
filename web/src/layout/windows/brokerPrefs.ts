@@ -1,6 +1,6 @@
-import { TRANSFER_RANGE_PRESETS, type TransferMode, type TransferRangePreset } from "./transfer";
-
-export { TRANSFER_RANGE_PRESETS, type TransferRangePreset };
+export type TransferMode = "net" | "gross";
+export const TRANSFER_RANGE_PRESETS = ["all", "last60", "last30", "last10", "peak"] as const;
+export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 
 export const BROKER_VIEWS = ["board", "list", "table", "transfer"] as const;
 export type BrokerView = (typeof BROKER_VIEWS)[number];

@@ -14,7 +14,7 @@ import { dropPendingOpen } from "../screener/resultActions";
 import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
 import { tapeGridLayout, type TapeGridMetrics } from "./tapeGridLayout";
-import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "./tapeMatrixConfig";
+import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "../../layout/windows/tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
 import { linkUserText } from "../status/linkText";

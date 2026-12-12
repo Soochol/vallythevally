@@ -1,9 +1,9 @@
-import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
-import type { FeedTrade } from "../../api/generated/FeedTrade";
-import type { TradePrint } from "../../api/generated/TradePrint";
-import type { TradeTape } from "../../api/generated/TradeTape";
-import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
-import type { Venue } from "../../api/generated/Venue";
+import type { BookReplayCoverage } from "../api/generated/BookReplayCoverage";
+import type { FeedTrade } from "../api/generated/FeedTrade";
+import type { TradePrint } from "../api/generated/TradePrint";
+import type { TradeTape } from "../api/generated/TradeTape";
+import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
+import type { Venue } from "../api/generated/Venue";
 
 export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;

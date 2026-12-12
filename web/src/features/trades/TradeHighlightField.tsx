@@ -10,7 +10,7 @@ import {
   isValidThresholdWon,
   presetOf,
   type HighlightPresetKey,
-} from "./highlight";
+} from "../../layout/windows/tradeHighlight";
 
 type PresetChoice = HighlightPresetKey | "custom";
 type SoundChoice = "off" | "on";

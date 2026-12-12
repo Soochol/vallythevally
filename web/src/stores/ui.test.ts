@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
-import { activeThresholdWon } from "../features/trades/highlight";
-import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
+import { activeThresholdWon } from "../layout/windows/tradeHighlight";
+import { orderEntryKey, type OrderEntry } from "../layout/windows/orderEntries";
 import { useUiStore } from "./ui";
 
 beforeEach(() => useUiStore.getState().load(DEFAULT_UI_PREFS, {}));

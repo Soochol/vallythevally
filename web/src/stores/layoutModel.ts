@@ -33,7 +33,7 @@ import {
   type PeriodSettingsMap,
   samePeriodSettings,
 } from "../chart/settings";
-import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
+import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
 import { withDefaultChartSettings } from "../layout/chartDefaults";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { Size } from "../layout/dock/geometry";

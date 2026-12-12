@@ -11,7 +11,7 @@ import { daySummaryQuery } from "../../api/userData";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
-import type { LastTrade } from "../trades/tape";
+import type { LastTrade } from "../../feed/tradeTape";
 import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, resumeAfterHours, resumeBook, type AfterHoursState, type BookState } from "./bookModel";
 
 export interface BookFeed {

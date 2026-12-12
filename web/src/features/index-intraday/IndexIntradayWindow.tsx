@@ -37,7 +37,7 @@ import {
   resolveSeriesStyle,
   type IndexLineWidth,
   type IndexSeriesColor,
-} from "./series";
+} from "../../layout/windows/indexSeries";
 
 const SPAN_OPTIONS = [
   { value: "regular", label: "정규" },

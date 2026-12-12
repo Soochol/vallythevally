@@ -6,7 +6,7 @@ import type { PatternSearchStats } from "../api/generated/PatternSearchStats";
 import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
 import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnapshotItem";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
-import { caseKeyOf, lastBarLabelOf, toMiniBars, type CaseKey } from "../features/similar/explain";
+import { caseKeyOf, lastBarLabelOf, toMiniBars, type CaseKey } from "./similarExplain";
 import type { WindowId } from "../layout/kinds";
 import type { ChartWindowState, SimilarWindowState } from "./layout";
 

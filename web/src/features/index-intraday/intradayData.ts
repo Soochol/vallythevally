@@ -7,7 +7,7 @@ import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { accumulateLiveQuote, buildIntradaySeries, formatMonthDay, observationDay, type LiveMinuteBuckets, type SeriesIntradayData } from "./percent";
-import { INDEX_SERIES_META, isIndexSeries } from "./series";
+import { INDEX_SERIES_META, isIndexSeries } from "../../layout/windows/indexSeries";
 
 interface LoadedPages {
   readonly minute: BarsPage;

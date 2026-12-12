@@ -7,7 +7,7 @@ import {
   mergeBrokerPrefs,
   parseBrokerPrefs,
   type BrokerPrefs,
-} from "./prefs";
+} from "./brokerPrefs";
 
 afterEach(() => vi.restoreAllMocks());
 

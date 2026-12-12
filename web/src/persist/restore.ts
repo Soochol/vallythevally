@@ -9,16 +9,16 @@ import { parseChartSettingsBundle } from "../chart/settings";
 import { withDefaultChartSettings } from "../layout/chartDefaults";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
-import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
-import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../features/index-intraday/series";
-import { isRanking } from "../features/ranking/rankingShape";
-import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
+import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../layout/windows/brokerPrefs";
+import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../layout/windows/indexSeries";
+import { isRanking } from "../layout/windows/rankingShape";
+import { isSimilarLastRef, isSimilarWindowFilters } from "../layout/windows/similarShape";
 import {
   hasStoredTapeMatrixFields,
   isTapeMatrixDraftFields,
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
-} from "../features/tape-matrix/tapeMatrixConfig";
+} from "../layout/windows/tapeMatrixConfig";
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";

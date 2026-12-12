@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { activeIndexSeries, DEFAULT_INDEX_SERIES, isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries, resolveSeriesStyle } from "./series";
+import { activeIndexSeries, DEFAULT_INDEX_SERIES, isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries, resolveSeriesStyle } from "./indexSeries";
 
 test("시리즈 목록은 중복과 알 수 없는 값을 거르고 빈 배열은 유지한다", () => {
   expect(normalizeIndexSeries(undefined)).toBeUndefined();
