@@ -16,6 +16,7 @@ vi.mock("./contents", () => ({
         return <div data-testid={`probe-${id}`} />;
       },
       overflow: "hidden",
+      preload: () => {},
     },
   },
 }));

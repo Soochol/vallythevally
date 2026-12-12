@@ -12,12 +12,11 @@ import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./chart/settingsHistory";
-import { ScreenDialog } from "./features/screen-dialog/ScreenDialog";
 import { Landing } from "./features/landing/Landing";
 import { needsChoice } from "./stores/setupWizardOpen";
 import { SetupChangedNotice } from "./features/status/SetupChangedNotice";
 import { useAccountStore } from "./stores/account";
-import { SearchDialog } from "./features/search/SearchDialog";
+import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { ShellBanner } from "./features/status/ShellBanner";
 import { StatusBar } from "./features/status/StatusBar";
@@ -47,6 +46,8 @@ applyStoredTheme();
 applyStoredDensity();
 watchChartSettings();
 
+const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
+const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 
 const isAnySoundEnabled = (): boolean => {

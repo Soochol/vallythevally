@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { fetchBarsPage } from "../../api/bars";
-import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
-import { kstIsoDate } from "../../lib/kst";
 import { useLayoutStore } from "../../stores/layout";
 import { useAccountStore } from "../../stores/account";
-import { useSelectionStore } from "../../stores/selection";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
-import { findTargetChartForSimilar } from "./linkedSimilar";
+import { runRecentFiveSearch } from "./recentFiveSearch";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
 import { SimilarLibraryPopover } from "./SimilarLibraryPopover";
@@ -19,36 +15,6 @@ import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import "./similar.css";
-
-const RECENT_BAR_COUNT = 5;
-
-export async function runRecentFiveSearch(winId: WindowId, preferredCellId?: WindowId): Promise<void> {
-  const chart = findTargetChartForSimilar(winId, preferredCellId);
-  if (!chart) {
-    useSelectionStore.getState().showToast("연동된 차트 창이 없습니다");
-    return;
-  }
-  if (chart.symbol.startsWith("IDX:")) {
-    useSelectionStore.getState().showToast("지수는 유사 패턴 기준 종목으로 쓸 수 없어요");
-    return;
-  }
-  try {
-    const page = await fetchBarsPage({ symbol: chart.symbol, venue: "combined", period: "D", limit: 15 });
-    const bars = page.bars;
-    if (bars.length < RECENT_BAR_COUNT) {
-      useSelectionStore.getState().showToast("최근 5봉 일봉 데이터가 부족해요");
-      return;
-    }
-    const startBar = bars[bars.length - RECENT_BAR_COUNT]!;
-    const endBar = bars[bars.length - 1]!;
-    const start = kstIsoDate(startBar.t) as KstDate;
-    const end = kstIsoDate(endBar.t) as KstDate;
-    await useSimilarStore.getState().searchByBars(winId, { code: chart.symbol, start, end });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "최근 5봉을 불러오지 못했습니다";
-    useSelectionStore.getState().showToast(msg);
-  }
-}
 
 export function SimilarWindow({ id }: { id: WindowId }) {
   const entry = useSimilarEntry(id);

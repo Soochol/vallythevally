@@ -2,7 +2,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useSimilarStore } from "../../stores/similar";
 import { useSimilarWindowForCell } from "./linkedSimilar";
-import { runRecentFiveSearch } from "./SimilarWindow";
+import { runRecentFiveSearch } from "./recentFiveSearch";
 import "./similarChart.css";
 
 interface SimilarChartHeadToolsProps {

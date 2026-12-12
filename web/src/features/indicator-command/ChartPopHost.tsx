@@ -1,9 +1,7 @@
-import { type KeyboardEvent, useRef } from "react";
+import { type KeyboardEvent, lazy, Suspense, useRef } from "react";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type ChartPop } from "../../stores/selection";
-import { ChartSettingsSections } from "../chart-settings/ChartSettingsDialog";
-import { IndicatorPopover } from "../indicator-dialog/IndicatorPopover";
 import { Popover } from "../../ui/Popover";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
@@ -17,6 +15,9 @@ function undoKeys(event: KeyboardEvent): void {
   event.preventDefault();
   undoChartSettings({ kind: "open" }, command === "redo");
 }
+
+const ChartSettingsSections = lazy(() => import("../chart-settings/ChartSettingsDialog").then((module) => ({ default: module.ChartSettingsSections })));
+const IndicatorPopover = lazy(() => import("../indicator-dialog/IndicatorPopover").then((module) => ({ default: module.IndicatorPopover })));
 
 export function ChartPopHost() {
   const pop = useSelectionStore((s) => s.chartPop);
@@ -46,14 +47,16 @@ function IndicatorBubble({ pop, onClose }: { pop: Extract<ChartPop, { kind: "ind
     });
   };
   return (
-    <IndicatorPopover
-      cellId={pop.cellId}
-      indicatorId={pop.indicatorId}
-      anchor={pop.anchor}
-      field={pop.field}
-      onSelect={selectIndicator}
-      onClose={onClose}
-    />
+    <Suspense fallback={null}>
+      <IndicatorPopover
+        cellId={pop.cellId}
+        indicatorId={pop.indicatorId}
+        anchor={pop.anchor}
+        field={pop.field}
+        onSelect={selectIndicator}
+        onClose={onClose}
+      />
+    </Suspense>
   );
 }
 
@@ -67,6 +70,8 @@ function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>;
 function SettingsPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "settings" }>; onClose(): void }) {
   const anchor = useRef(pop.anchor);
   return <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="차트 설정" data-chart-control="" className="cs-popover" onKeyDown={undoKeys}>
-    <ChartSettingsSections cellId={pop.cellId} onClose={onClose} />
+    <Suspense fallback={null}>
+      <ChartSettingsSections cellId={pop.cellId} onClose={onClose} />
+    </Suspense>
   </Popover>;
 }

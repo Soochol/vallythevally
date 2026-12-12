@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type ChunkRecord, type ChunkReport, groupTotals, moduleGroup, staticClosure, summarize, trackedPackagePlaces } from "./chunkReport.ts";
+import { type ChunkRecord, type ChunkReport, firstLoadOverBudget, groupTotals, moduleGroup, staticClosure, summarize, trackedPackagePlaces } from "./chunkReport.ts";
 
 const chunk = (file: string, fields: Partial<ChunkRecord>): ChunkRecord => ({
   file,
@@ -92,4 +92,10 @@ test("추적 패키지는 하위 패키지마다 든 청크와 처음·나중을
   expect(text).toContain("| `@codemirror/state` | `assets/backtest.js` | 0.1 | 나중 |");
   expect(text).toContain("| `lightweight-charts` | `assets/shared.js` | 0.6 | 처음 |");
   expect(text).not.toContain("묶음");
+});
+
+test("처음 받는 JS의 gzip 크기가 상한을 넘으면 넘은 양을 알린다", () => {
+  expect(firstLoadOverBudget(REPORT, { entry: "main", maxGzipKb: 2 })).toBeNull();
+  expect(firstLoadOverBudget(REPORT, { entry: "main", maxGzipKb: 1 })).toBe("진입 `main`이 처음 받는 JS가 gzip 1.5 KB로 상한 1.0 KB를 넘었다");
+  expect(firstLoadOverBudget(REPORT, { entry: "phone", maxGzipKb: 1 })).toBe("상한을 건 진입 `phone`이 빌드에 없다");
 });
