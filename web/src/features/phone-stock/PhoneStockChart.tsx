@@ -16,7 +16,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useKeepDateOnPeriodChange, useVenue } from "../../stores/ui";
 import { ChartCellOverlays, type ChartOverlayClassNames } from "../grid/ChartCellOverlays";
 import { attachController } from "../grid/controllers";
-import type { ChartSource } from "../grid/savedSource";
+import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "../grid/useChartCellRuntime";
 import { usePhoneStockStore } from "./store";
 

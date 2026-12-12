@@ -5,7 +5,7 @@ import { useBrowserOffline, useConnectionMoments, useSecondsSince } from "../ses
 import { type ConnectionView, connectionView } from "./connectionView";
 import { sameConnectionView, useConnectionViewStore } from "./connectionViewStore";
 import { countsDownSeconds } from "./linkAction";
-import { useServerMarketClosed } from "./marketClosed";
+import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useServerTime } from "./useServerTime";
 
 function useComputedConnectionView(): ConnectionView {

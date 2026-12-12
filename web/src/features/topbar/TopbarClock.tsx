@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClockSeconds } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
-import { useMarketDayState } from "../status/marketClosed";
+import { useMarketDayState } from "../../stores/marketClosed";
 
 function nextSecondDelayMs(nowMs: number): number {
   const remainder = ((Math.floor(nowMs) % 1000) + 1000) % 1000;

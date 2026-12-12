@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { UnixSeconds } from "../generated/UnixSeconds";
 import type { Outage } from "./upstreamOutage";
 
 interface OutageState {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from "vitest";
-import { useOutageStore } from "../features/status/outageStore";
+import { useOutageStore } from "../api/outage/outageStore";
 import { shownVenue } from "../lib/venue";
 import { RIGHT_OFFSET } from "./initialRange";
 import { toChartTime } from "./time";

@@ -3,8 +3,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
-import { useOutageStore } from "./outageStore";
-import { OUTAGE_PAUSE_CAP_SECONDS } from "./upstreamOutage";
+import { useOutageStore } from "../../api/outage/outageStore";
+import { OUTAGE_PAUSE_CAP_SECONDS } from "../../api/outage/upstreamOutage";
 import { useOutagePausedInterval } from "./useOutagePause";
 
 const T0 = 1_800_000_000;

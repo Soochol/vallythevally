@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { ApiRequestError } from "../../api/http";
-import { UPSTREAM_MAINTENANCE } from "../status/upstreamOutage";
+import { UPSTREAM_MAINTENANCE } from "../../api/outage/upstreamOutage";
 import type { CellStatus, ChartController } from "../../chart/ChartController";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";

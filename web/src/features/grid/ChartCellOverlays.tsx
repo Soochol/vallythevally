@@ -7,7 +7,7 @@ import { VenueFallbackBadge } from "../venue/VenuePicker";
 import type { CellAction, CellErrorView, KeptBarsView, OlderErrorView } from "./cellError";
 import { CellState } from "./CellState";
 import { SavedBadge } from "./SavedBadge";
-import type { ChartSource } from "./savedSource";
+import type { ChartSource } from "../../api/savedSource";
 
 export interface ChartOverlayClassNames {
   readonly keptBars: string;
