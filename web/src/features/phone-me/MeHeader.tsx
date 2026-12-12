@@ -1,4 +1,4 @@
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";

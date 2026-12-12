@@ -1,5 +1,5 @@
 import type { StoredDocument } from "../../api/generated/contract/StoredDocument";
-import { isRecord, itemsOf, revisionOf, SINGLETON_ID } from "../../public-mode/documents";
+import { isRecord, itemsOf, revisionOf, SINGLETON_ID } from "../../session/documents";
 import {
   BUNDLE_FORMAT_VERSION,
   BundleError,

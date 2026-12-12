@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type DeviceSigner, fetchTicket } from "../feed/ticket";
-import { endLease, fetchLease, grantLease, LEASE_DAY_CHOICES, leaseExpiry } from "../public-mode/accumulate";
+import { endLease, fetchLease, grantLease, LEASE_DAY_CHOICES, leaseExpiry } from "../session/accumulate";
 import type { VaultClient } from "./client";
 
 export const LEASE_QUERY_KEY = ["accumulate", "lease"] as const;

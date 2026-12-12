@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { useAccountStore } from "../stores/account";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 import { markSignedOut, reportSignedOut } from "./signedOut";
 
 const SIGNED_IN = { state: "signed_in", provider: "google", accountId: "", signedInAt: 1, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } } as const;

@@ -17,7 +17,7 @@ import type { VaultReply } from "../vault/protocol";
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 
 const VAULT_ORIGIN = "https://vault.tikk.test";
 

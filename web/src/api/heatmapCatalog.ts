@@ -1,5 +1,5 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { isPublicMode } from "../public-mode/serverMode";
+import { isPublicMode } from "./serverMode";
 import type { CatalogConflict } from "./generated/contract/CatalogConflict";
 import type { CatalogTheme } from "./generated/contract/CatalogTheme";
 import type { HeatmapCatalog } from "./generated/contract/HeatmapCatalog";

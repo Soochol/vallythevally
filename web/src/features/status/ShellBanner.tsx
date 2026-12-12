@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { Popover } from "../overlay/Popover";
 import { CloseIcon, WarningIcon } from "../icons";

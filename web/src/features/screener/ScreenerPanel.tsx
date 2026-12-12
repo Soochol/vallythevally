@@ -23,7 +23,7 @@ import {
 } from "../../lib/screener";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { listNameFrom, MAX_WATCHLISTS } from "../../lib/watchlist";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { shownResult, useScreenerStore } from "../../stores/screener";

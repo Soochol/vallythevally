@@ -19,7 +19,7 @@ import {
   todayConfirmed,
   updateBandKind,
 } from "../../lib/screener";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
 import { EmptyBoxIcon, PlusIcon, SpinnerIcon, WarningIcon } from "../icons";
 import { Skeleton } from "../overlay/State";

@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";

@@ -10,7 +10,7 @@ import { useAccountStore } from "../stores/account";
 import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
 import { readVaultLocation } from "../vault-client/config";
 import { fetchBlob } from "../vault-client/sync";
-import { usePublicMode } from "./serverMode";
+import { usePublicMode } from "../api/serverMode";
 
 export const KEY_GATE_TITLE = "주문하려면 증권사 키를 연결하세요";
 export const KEY_GATE_DESCRIPTION = "주문·잔고·미체결은 내 증권사 키로만 읽습니다.";

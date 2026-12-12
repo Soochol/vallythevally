@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { HeatmapFlowSeries } from "../api/generated/HeatmapFlowSeries";
 import { withNotInThemesMissing } from "./flowMissing";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 
 const flow = (patch: Partial<HeatmapFlowSeries>): HeatmapFlowSeries => ({ date: "2026-11-09", bucketMinutes: 5, points: [], used: ["005930"], missing: ["000660"], overLimit: [], limit: 60, ...patch });
 

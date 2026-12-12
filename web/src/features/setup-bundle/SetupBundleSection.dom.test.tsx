@@ -2,7 +2,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PublicSystemSettings } from "../../public-mode/PublicSystemSettings";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";

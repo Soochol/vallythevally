@@ -1,6 +1,6 @@
 import "./styles/index.css";
-import { serverModeProbe } from "./public-mode/modeProbe";
-import { startServerModeMidnightRefresh } from "./public-mode/serverModeLoad";
+import { serverModeProbe } from "./session/modeProbe";
+import { startServerModeMidnightRefresh } from "./session/serverModeLoad";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

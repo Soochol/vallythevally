@@ -10,7 +10,7 @@ import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
-import { isPublicMode } from "../../public-mode/serverMode";
+import { isPublicMode } from "../../api/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { tapeRowHeightPx } from "../../persist/density";
 import { DEFAULT_INVESTOR_VIEW, useLayoutStore } from "../../stores/layout";

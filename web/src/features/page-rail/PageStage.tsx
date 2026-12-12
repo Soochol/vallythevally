@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { useIsOperator } from "../../public-mode/session";
+import { usePublicMode } from "../../api/serverMode";
+import { useIsOperator } from "../../session/session";
 import { ALL_PAGES, isPageShown, type ContentPageId } from "./pages";
 import "./pageRail.css";
 

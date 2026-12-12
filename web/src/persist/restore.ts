@@ -23,7 +23,7 @@ import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInves
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
-import { isPublicMode } from "../public-mode/serverMode";
+import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
 import { DEFAULT_CROSSHAIR_SYNC, parseUiState, withCoachState, type UiExtra, type UiPrefs } from "./uiState";

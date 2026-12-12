@@ -14,7 +14,7 @@ import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import { hasOrderableAccount, isKeyGated, KeyGate, keyGateActionState, nextGatewayUnlocked, useIsKeyGated } from "./KeyGate";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 
 const ACCOUNT_ID = "user-gate-1";
 

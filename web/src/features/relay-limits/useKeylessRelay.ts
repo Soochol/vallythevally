@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { readFeedHubUrl } from "../../feed/config";
 import { gatewayRuntime } from "../../gateway/start";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useDirectUsable } from "../../stores/keyPresence";
 
 let hubEnabled: boolean | undefined;

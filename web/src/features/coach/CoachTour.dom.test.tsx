@@ -6,7 +6,7 @@ import { DESKTOP_QUERY } from "../../lib/media";
 import { DEFAULT_UI_PREFS, readCoachState } from "../../persist/uiState";
 import { pageOfPath } from "../page-rail/pages";
 import { SystemSettingsDialog } from "../system-settings/SystemSettingsDialog";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useServerClock } from "../../stores/serverClock";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "./DataAgeNote";

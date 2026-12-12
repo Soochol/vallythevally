@@ -2,7 +2,7 @@
 import { act, screen } from "@testing-library/react";
 import { beforeAll, expect, test, vi } from "vitest";
 import type { GatewayLink } from "../../gateway/protocol";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useKeyPresenceStore } from "../../stores/keyPresence";

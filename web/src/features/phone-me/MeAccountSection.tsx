@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useOrdersStatus } from "../../api/system";
 import { formatPercent, formatPrice } from "../../lib/format";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { formatFillTime, profitText, profitTone, signedWonText } from "../order/holdingSummary";

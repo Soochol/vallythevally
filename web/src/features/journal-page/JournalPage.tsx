@@ -4,7 +4,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
 import { useHasOrderableAccount } from "../../public-mode/KeyGate";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";

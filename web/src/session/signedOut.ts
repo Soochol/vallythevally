@@ -1,5 +1,5 @@
 import { useAccountStore } from "../stores/account";
-import { isPublicMode } from "./serverMode";
+import { isPublicMode } from "../api/serverMode";
 
 export function markSignedOut(): void {
   const store = useAccountStore.getState();

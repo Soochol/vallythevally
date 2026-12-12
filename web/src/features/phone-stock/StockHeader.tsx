@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
 import { shownVenue } from "../../lib/venue";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useVenue } from "../../stores/ui";
 import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";

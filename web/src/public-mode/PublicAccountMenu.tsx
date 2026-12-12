@@ -7,8 +7,8 @@ import { useReturnFocus } from "../features/account/useReturnFocus";
 import { useCommand } from "../features/system-settings/useCommand";
 import { Field } from "../features/ui/Field";
 import { useAccountStore } from "../stores/account";
-import { deletePublicAccount, logoutPublic } from "./accountActions";
-import { useSessionProfileStore } from "./session";
+import { deletePublicAccount, logoutPublic } from "../session/accountActions";
+import { useSessionProfileStore } from "../session/session";
 
 export const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다.";
 

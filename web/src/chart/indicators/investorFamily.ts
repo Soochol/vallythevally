@@ -8,7 +8,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { fetchInvestorNetShares } from "../../api/investors";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
-import { earliestHistoryDay } from "../../public-mode/sharedLimits";
+import { earliestHistoryDay } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";

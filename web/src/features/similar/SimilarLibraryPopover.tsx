@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { SimilarPattern } from "../../api/generated/SimilarPattern";
 import type { WindowId } from "../../layout/kinds";
-import { isPublicMode } from "../../public-mode/serverMode";
+import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";

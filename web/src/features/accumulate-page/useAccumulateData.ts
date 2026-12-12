@@ -15,7 +15,7 @@ import type { AccumulateRuleInput } from "../../api/generated/AccumulateRuleInpu
 import type { AccumulateRuleModeInput } from "../../api/generated/AccumulateRuleModeInput";
 import type { AccumulateSettingsInput } from "../../api/generated/AccumulateSettingsInput";
 import { fetchQuotes } from "../../api/userData";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { marketSocket } from "../../stores/realtime";
 
 const RUNS_PAGE_SIZE = 50;

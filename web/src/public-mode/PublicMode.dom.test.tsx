@@ -16,7 +16,7 @@ import { getJson } from "../api/http";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { KeyGate } from "./KeyGate";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };

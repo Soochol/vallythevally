@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, test } from "vitest";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
-import { useServerModeStore } from "../../public-mode/serverMode";
+import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";

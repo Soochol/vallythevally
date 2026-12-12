@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { ApiRequestError } from "../api/http";
 import { useAccountStore } from "../stores/account";
-import { useServerModeStore } from "./serverMode";
+import { useServerModeStore } from "../api/serverMode";
 import { isOperator, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;

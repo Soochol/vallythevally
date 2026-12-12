@@ -9,7 +9,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { ApiRequestError } from "../../api/http";
 import { fetchInvestorDays } from "../../api/investors";
 import { KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
-import { earliestHistoryDay } from "../../public-mode/sharedLimits";
+import { earliestHistoryDay } from "../../session/sharedLimits";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { apiUnitOf } from "./columns";

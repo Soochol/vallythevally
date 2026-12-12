@@ -1,4 +1,4 @@
-import { PUBLIC_QUOTES_POLL_MS } from "../../public-mode/restFeeds";
+import { PUBLIC_QUOTES_POLL_MS } from "../../session/restFeeds";
 import type { RelayLimitReason } from "../../stores/relayLimits";
 
 export const RELAY_SYMBOL_LIMIT = 100;

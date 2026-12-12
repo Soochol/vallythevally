@@ -7,7 +7,7 @@ import { ApiRequestError } from "../api/http";
 import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
-import { isPublicMode, usePublicMode } from "./serverMode";
+import { isPublicMode, usePublicMode } from "../api/serverMode";
 
 export const SESSION_PATH = "/v1/session";
 export const LOGOUT_PATH = "/v1/session/logout";

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 
 const LOGIN_MARKER = "vv.login-started";
 

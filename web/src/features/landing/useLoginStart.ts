@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { startLogin } from "../../api/account";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
-import { loginStartPath } from "../../public-mode/session";
-import { isPublicMode } from "../../public-mode/serverMode";
+import { loginStartPath } from "../../session/session";
+import { isPublicMode } from "../../api/serverMode";
 import { beginDesktopLogin, isDesktopApp } from "../../shell";
 import { markLoginStarted } from "../setup-wizard/wizardOpen";
 

@@ -13,7 +13,7 @@ import {
   fetchSimilarPatterns,
   saveSimilarPattern,
 } from "../../api/similarPatterns";
-import { isPublicMode } from "../../public-mode/serverMode";
+import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore, type ToastUndo } from "../../stores/selection";
 import { serverNow, useServerClock } from "../../stores/serverClock";

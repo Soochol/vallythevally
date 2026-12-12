@@ -4,7 +4,7 @@ import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import { fetchEntryContexts, fetchExecutionForensics, fetchTradingExecutionHistory } from "../api/trading";
 import * as gatewayStart from "../gateway/start";
-import { useServerModeStore } from "../public-mode/serverMode";
+import { useServerModeStore } from "../api/serverMode";
 import { combineDayExecutionsWithForensics } from "../features/journal-page/journalNotes";
 import { createForensicsClient, type ForensicsClient, type ForensicsWorkerLike } from "./forensicsClient";
 import type { ForensicsDayInput, FromForensicsWorker, ToForensicsWorker } from "./forensicsProtocol";

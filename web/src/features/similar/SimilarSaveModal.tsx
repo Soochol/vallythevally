@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { WindowId } from "../../layout/kinds";
-import { isPublicMode } from "../../public-mode/serverMode";
+import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, type SearchSession } from "../../stores/similar";

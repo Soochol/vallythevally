@@ -10,7 +10,7 @@ import {
   useServerCalendarStore,
   useServerModeStore,
   type ServerModePayload,
-} from "./serverMode";
+} from "../api/serverMode";
 
 export const SERVER_MODE_TIMEOUT_MS = 5_000;
 const MIDNIGHT_BUFFER_MS = 500;

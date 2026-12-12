@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { AccumulateIcon, BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, MarketIcon, SlidersIcon, WorkspaceIcon } from "../icons";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { useIsOperator } from "../../public-mode/session";
+import { usePublicMode } from "../../api/serverMode";
+import { useIsOperator } from "../../session/session";
 import { railPagesFor, type PageId } from "./pages";
 import "./pageRail.css";
 

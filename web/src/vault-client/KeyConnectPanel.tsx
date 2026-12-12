@@ -11,7 +11,7 @@ import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { LEASE_QUERY_KEY } from "./LeaseControls";
 import { VaultSyncControls } from "./VaultSyncControls";
-import { endLease } from "../public-mode/accumulate";
+import { endLease } from "../session/accumulate";
 import type { VaultLocation } from "./config";
 import { publicWizardFacts } from "./vaultDriver";
 import { useVaultFrame, VAULT_UNAVAILABLE_TEXT, VaultFrame } from "./vaultFrame";

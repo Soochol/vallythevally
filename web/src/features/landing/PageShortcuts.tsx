@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
+import { usePublicMode } from "../../api/serverMode";
 import { SHORTCUT_PAGES, shortcutPagesFor } from "../page-rail/pages";
 import "./pageShortcuts.css";
 
