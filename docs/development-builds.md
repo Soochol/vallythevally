@@ -67,7 +67,17 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 python3 -I scripts/check-test-features.py
 ```
 
-시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `rust` 작업의 배포 묶음별 `cargo check --lib --bins`가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `.github/workflows/ci.yml`의 해당 단계도 함께 바꾼다.
+시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `deploy-check` 작업의 배포 묶음별 `cargo check --lib --bins`가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `.github/workflows/ci.yml`의 해당 단계도 함께 바꾼다.
+
+## 크레이트 층 검사
+
+실행 파일을 가진 워크스페이스 크레이트는 다른 워크스페이스 크레이트의 normal 의존 대상이 되지 않는다. dev·build 의존은 괜찮다. 실행 파일 크레이트를 라이브러리처럼 쓰면 그 크레이트를 쓰는 모든 실행 파일이 전체를 링크하고 빌드 범위가 커지기 때문이다([설계](../handoffs/architecture/design.md) B1, [server 모듈 의존 조사](../handoffs/architecture/server-modules.md)).
+
+```sh
+python3 -I scripts/check-crate-layers.py
+```
+
+`cargo metadata --no-deps`만 읽으므로 컴파일하지 않는다. PR CI의 `clippy` 작업에서 돈다. 지금 있는 위반은 [`scripts/crate-layer-allowlist.txt`](../scripts/crate-layer-allowlist.txt)에 `<쓰는 크레이트> -> <실행 파일 크레이트>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새 위반이 생기거나, 위반을 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 의존을 끊은 PR은 그 줄을 같은 PR에서 지운다.
 
 ## 성능 시험
 
