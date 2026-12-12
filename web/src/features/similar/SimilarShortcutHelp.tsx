@@ -1,6 +1,6 @@
 import { useId } from "react";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 import { Kbd } from "../ui/Kbd";
 import "./similar.css";
 import "./similarLibrary.css";

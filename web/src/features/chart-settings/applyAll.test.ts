@@ -3,7 +3,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../indicator-command/settingsHistory";
+import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;

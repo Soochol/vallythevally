@@ -17,7 +17,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DrawingOverlay, KeepDrawingHud } from "./DrawingOverlay";
-import { switchEditorKind } from "./liveEditor";
+import { switchEditorKind } from "../../chart/drawings/liveEditor";
 
 const CELL_ID = windowId("chart-1");
 

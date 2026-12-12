@@ -1,4 +1,4 @@
-import { decodeHogaSpan, type DecodedSpanPayload } from "./hogaDecode";
+import { decodeHogaSpan, type DecodedSpanPayload } from "../../replay/hogaDecode";
 
 interface WorkerRequest {
   readonly id: number;

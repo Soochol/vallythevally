@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode, useState } from "react";
 import { requestDefaultOpen } from "../../persist/defaultOpen";
 import { BrandWordmark } from "../brand";
-import { BrandIcon } from "../icons";
+import { BrandIcon } from "../../ui/icons";
 import "./shellStates.css";
 
 export const SHELL_ERROR_TITLE = "화면을 그리다 문제가 생겼습니다";

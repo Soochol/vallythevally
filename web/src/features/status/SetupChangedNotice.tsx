@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { DocumentKind } from "../../api/generated/DocumentKind";
-import { CloseIcon, InfoIcon } from "../icons";
+import { CloseIcon, InfoIcon } from "../../ui/icons";
 import { saveBeforeReload } from "./saveBeforeReload";
 import { saveFailureText, useSaveView } from "./SaveStatus";
 import { useSelectionStore } from "../../stores/selection";

@@ -9,7 +9,7 @@ import { CALENDAR_PERIODS, isIndexCode, isMinutePeriod, MINUTE_PERIODS, PERIOD_L
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
-import { ArrowIcon, CloseIcon, DRAWING_ICONS, Icon } from "../icons";
+import { ArrowIcon, CloseIcon, DRAWING_ICONS, Icon } from "../../ui/icons";
 import { groupObjectTreeDrawings, type ObjectTreeItem } from "./objectTreeGroups";
 import { useDrawingTargets } from "./useDrawingTargets";
 

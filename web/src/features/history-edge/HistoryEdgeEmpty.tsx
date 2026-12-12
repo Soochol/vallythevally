@@ -1,5 +1,5 @@
 import { EmptyState } from "../overlay/State";
-import type { HistoryEdge } from "./historyEdge";
+import type { HistoryEdge } from "../../lib/historyEdge";
 
 export interface HistoryEdgeEmptyProps {
   readonly edge: HistoryEdge;

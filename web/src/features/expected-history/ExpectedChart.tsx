@@ -1,6 +1,6 @@
 import { direction as toneOf, formatPrice } from "../../lib/format";
 import { VI_DURATION_SEC, type ViExpectedPoint } from "../../stores/viSession";
-import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import {
   type ActiveExpectedSession,
   type ExpectedSparkDirection,

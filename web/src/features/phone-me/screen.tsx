@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
-import { AccumulateIcon, BacktestIcon, JournalIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, JournalIcon } from "../../ui/icons";
 import type { JournalTrade } from "../journal-page/journalTypes";
 import { isPageShown, type PageId, pathOfPage } from "../page-rail/pages";
 import type { PhoneScreenProps } from "../phone-shell/registry";

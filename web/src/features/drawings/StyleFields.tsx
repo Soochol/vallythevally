@@ -5,7 +5,7 @@ import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { TEXT_SIZE } from "../../chart/drawings/styleKit";
 import type { Dash, TextStyle, Width } from "../../chart/drawings/types";
 import { ColorPicker } from "../color/ColorPicker";
-import { CloseIcon } from "../icons";
+import { CloseIcon } from "../../ui/icons";
 import { Switch } from "../ui/Switch";
 
 export const INPUT = "draw-input";

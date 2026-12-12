@@ -9,8 +9,8 @@ import {
   formatCatalogUpdatedDate,
   previewCatalogImport,
 } from "../../lib/heatmapCatalog";
-import { DialogFrame } from "../dialog/DialogParts";
-import { ChevronIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { ChevronIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { Notice } from "../ui/Notice";
 

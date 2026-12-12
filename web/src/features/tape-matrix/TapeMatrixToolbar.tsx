@@ -6,8 +6,8 @@ import { getJson } from "../../api/http";
 import { symbolInfoQuery, useSymbolSearch } from "../../api/queries";
 import { isIndexCode, isStockCode } from "../../lib/symbol";
 import { useSelectionStore } from "../../stores/selection";
-import { CloseIcon, CogIcon, PenIcon, PlusIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { CloseIcon, CogIcon, PenIcon, PlusIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { Segmented } from "../ui/Segmented";
 import {
   checkTapeMatrixAdd,

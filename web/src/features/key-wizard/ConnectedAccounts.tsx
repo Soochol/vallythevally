@@ -1,5 +1,5 @@
 import { maskedAccount } from "../direct-feed/accountNumber";
-import { seatTotal } from "../direct-feed/copy";
+import { seatTotal } from "../../vault-client/directFeedCopy";
 
 export interface ConnectedAccount {
   readonly id: string;

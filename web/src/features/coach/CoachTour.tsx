@@ -9,7 +9,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useLayoutMenuPresentation } from "../layouts/presentation";
 import type { PageId } from "../page-rail/pages";
-import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 import { measureCoachAnchor, placeCoachCard, type AnchorBox, type CardPlacement, type ViewportSize } from "./anchor";
 import { useCoachStore } from "./coachStore";
 import { COACH_STEPS, currentCoachStep } from "./tour";

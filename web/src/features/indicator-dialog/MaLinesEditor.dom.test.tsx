@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../indicator-command/settingsHistory";
+import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 import { MaLinesEditor } from "./MaLinesEditor";
 
 vi.mock("../../chart/indicators/validate", () => ({

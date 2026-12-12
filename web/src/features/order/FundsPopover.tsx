@@ -3,7 +3,7 @@ import { type RefObject, useId, useState } from "react";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { invalidateOrdersOnStaleError } from "../../api/system";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { type FundsCard, fundsView, MARGIN_CONFIRM_TEXT, MARGIN_LOCKED_TEXT, marginLocked } from "../../gateway/order/funds";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import { putMarginPolicy } from "./orderApi";

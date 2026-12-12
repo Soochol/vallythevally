@@ -1,4 +1,4 @@
-import { CheckIcon } from "../icons";
+import { CheckIcon } from "../../ui/icons";
 import type { PhoneStockContext } from "../phone-shell/registry";
 import { Badge, RateBadge } from "../phone-ui";
 import {

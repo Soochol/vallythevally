@@ -10,11 +10,13 @@ export const LAYER_OF_FOLDER: Readonly<Record<string, number>> = Object.freeze({
   persist: 1,
   stores: 1,
   layout: 1,
+  ui: 1,
   session: 1,
   styles: 1,
   chart: 2,
   journal: 2,
   "accumulate-engine": 2,
+  replay: 2,
   features: 3,
   "public-mode": 4,
 });

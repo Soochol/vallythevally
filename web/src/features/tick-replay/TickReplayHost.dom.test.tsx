@@ -16,8 +16,8 @@ import {
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import type { PlaybackMode, ReplayEngine } from "../replay-core/replayEngine";
-import type { ReplaySession } from "../replay-core/replayModel";
+import type { PlaybackMode, ReplayEngine } from "../../replay/replayEngine";
+import type { ReplaySession } from "../../replay/replayModel";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { TickReplayHost } from "./TickReplayHost";
 

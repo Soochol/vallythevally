@@ -7,11 +7,11 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
-import { CheckIcon, SlidersIcon } from "../icons";
+import { CheckIcon, SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
   tradedMillionWon: 64,

@@ -8,7 +8,7 @@ import { hoverTopbarEnter } from "../../stores/chartHover";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { SearchIcon } from "../icons";
+import { SearchIcon } from "../../ui/icons";
 import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";

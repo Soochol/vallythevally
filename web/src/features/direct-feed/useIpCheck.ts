@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { installedDirectControls } from "../../feed/direct/controls";
-import { IP_CHECK_FAILED_TEXT } from "./copy";
+import { IP_CHECK_FAILED_TEXT } from "../../vault-client/directFeedCopy";
 import type { DirectIpCheck } from "./DirectIpSection";
 
 export function useIpCheck(): DirectIpCheck {

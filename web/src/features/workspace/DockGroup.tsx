@@ -6,7 +6,7 @@ import type { Rect } from "../../layout/placement";
 import { chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
-import { ChevronIcon, CloseIcon, CollapseIcon } from "../icons";
+import { ChevronIcon, CloseIcon, CollapseIcon } from "../../ui/icons";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";

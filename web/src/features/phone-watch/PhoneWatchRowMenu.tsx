@@ -5,7 +5,7 @@ import { MAX_WATCH_GROUPS, type Transfer, type WatchRowRef } from "../../lib/wat
 import { quoteBook } from "../../stores/realtime";
 import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, BellIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../icons";
+import { ArrowIcon, BellIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";

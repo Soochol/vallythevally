@@ -2,7 +2,7 @@ import { PERIOD_PROFILE_LABEL, type PeriodApplyScope } from "../../chart/setting
 import type { WindowId } from "../../layout/kinds";
 import { type PeriodApplyAllResult, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { clearPeriodSettingsHistory, withoutSettingsHistory } from "../indicator-command/settingsHistory";
+import { clearPeriodSettingsHistory, withoutSettingsHistory } from "../../chart/settingsHistory";
 
 const APPLY_ALL_TOAST_MESSAGE: Record<PeriodApplyScope, (label: string, count: number) => string> = {
   all: (label, count) => `${label} 차트 ${count}개에 적용했습니다`,

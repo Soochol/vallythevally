@@ -3,10 +3,10 @@ import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON, type ReplayView } from "../book-replay/replay";
 import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";
-import { formatHistoryEdgeLine, type HistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryEdgeLine, type HistoryEdge } from "../../lib/historyEdge";
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
-import type { ReplayEngineFrame } from "../replay-core/replayEngine";
+import type { ReplayEngineFrame } from "../../replay/replayEngine";
 import type { TradeRow } from "../../feed/tradeTape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;

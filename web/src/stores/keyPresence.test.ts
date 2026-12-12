@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { countsAsSeatKey } from "../features/direct-feed/keyStates";
+import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
 import { accountSignatureOf, directUsable, hasDirectAccount, useKeyPresenceStore } from "./keyPresence";
 

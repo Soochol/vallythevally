@@ -5,7 +5,7 @@ import { installDirectControls, type DirectControls } from "../../feed/direct/co
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { FORBIDDEN_WORDS } from "./copy";
+import { FORBIDDEN_WORDS } from "../../vault-client/directFeedCopy";
 import { DirectIpCard } from "./DirectIpCard";
 
 const enabled = vi.hoisted(() => ({ value: true }));

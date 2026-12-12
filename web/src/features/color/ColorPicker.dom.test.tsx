@@ -6,7 +6,7 @@ import { FALLBACK_PICKED_COLOR, type HexColor } from "../../lib/colors";
 import { windowId } from "../../layout/kinds";
 import { chartWindow, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../indicator-command/settingsHistory";
+import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
 import { useLiveIndicatorDraft } from "../indicator-dialog/liveDraft";
 import { IndicatorSettingsForm } from "../indicator-dialog/IndicatorSettingsForm";
 import { ColorPicker, readRecent } from "./ColorPicker";

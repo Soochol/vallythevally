@@ -3,8 +3,8 @@ import { installedDirectControls } from "../../feed/direct/controls";
 import { readDirectEnabled } from "../../feed/direct/config";
 import type { KeyOwner } from "../../feed/direct/keyOwner";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
-import { DialogFrame } from "../dialog/DialogParts";
-import { OWNER_CLOSE_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_LATER_HINT, OWNER_TAKEOVER_ACTION, OWNER_TITLE, ownerText } from "./copy";
+import { DialogFrame } from "../../ui/DialogParts";
+import { OWNER_CLOSE_ACTION, OWNER_KEEP_OFF_ACTION, OWNER_LATER_HINT, OWNER_TAKEOVER_ACTION, OWNER_TITLE, ownerText } from "../../vault-client/directFeedCopy";
 
 export const ASKED_STORAGE = "tikk.keyOwnerAsked";
 

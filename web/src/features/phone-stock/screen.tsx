@@ -8,7 +8,7 @@ import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
-import { BookIcon, CollapseIcon, PenIcon } from "../icons";
+import { BookIcon, CollapseIcon, PenIcon } from "../../ui/icons";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";

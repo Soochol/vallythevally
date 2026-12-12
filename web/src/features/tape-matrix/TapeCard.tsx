@@ -13,7 +13,7 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
-import { CloseIcon, GripIcon, RetryIcon } from "../icons";
+import { CloseIcon, GripIcon, RetryIcon } from "../../ui/icons";
 import { feedDownText } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";

@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ORDERS_QUERY_KEY } from "../api/system";
-import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flow";
+import { readWizardProgress, resumeStepNumber } from "./keyFlow";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
-import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
+import { openKeyWizard } from "../stores/setupWizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";

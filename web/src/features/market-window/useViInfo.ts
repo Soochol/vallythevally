@@ -6,7 +6,7 @@ import { krxDayOpenQuery, krxReleaseBarsQuery, VI_RETRY_MS } from "../../api/use
 import { formatBarTime } from "../../chart/time";
 import { useViKnown } from "../../stores/symbolVi";
 import type { ViInfo } from "./quoteInfo";
-import type { TickRule } from "./tick";
+import type { TickRule } from "../../lib/tick";
 import { releaseMinuteOpen, viBaseSource, viPricesOf } from "./viPrices";
 
 export interface UseViInfoInput {

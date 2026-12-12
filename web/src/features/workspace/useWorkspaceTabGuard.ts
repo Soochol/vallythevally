@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
-import { ownsWorkspaceTab } from "../overlay/topLayer";
-import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import { ownsWorkspaceTab } from "../../ui/topLayer";
+import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 
 export type WorkspaceTabEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "keyCode">;
 

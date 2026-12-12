@@ -5,9 +5,9 @@ import { isDesktopApp } from "../../shell";
 import type { VaultLocation } from "../../vault-client/config";
 import { useVaultFrame, VAULT_UNAVAILABLE_TEXT, VaultFrame } from "../../vault-client/vaultFrame";
 import { VaultSyncControls } from "../../vault-client/VaultSyncControls";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 import { SecureKeyFrame } from "../key-wizard/SecureKeyFrame";
-import { CLOSE_ACTION, CONNECT_ACCOUNT_ACTION, KEY_MANAGE_ACTION, SYNC_ACTION } from "./copy";
+import { CLOSE_ACTION, CONNECT_ACCOUNT_ACTION, KEY_MANAGE_ACTION, SYNC_ACTION } from "../../vault-client/directFeedCopy";
 
 export type VaultDialogRequest = { readonly kind: "add" } | { readonly kind: "key"; readonly broker: Broker } | { readonly kind: "sync" };
 

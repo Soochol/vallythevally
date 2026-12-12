@@ -3,7 +3,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useTradingExecutionHistory } from "../../api/trading";
 import { usePublicMode } from "../../api/serverMode";
-import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import {
   buildRoundTrips,
   computeHistoryQueryRange,

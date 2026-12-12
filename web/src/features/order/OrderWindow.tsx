@@ -24,7 +24,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
 import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { HoldingSummary } from "./HoldingSummary";
 import { FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
 import { orderEntryKey } from "../../layout/windows/orderEntries";

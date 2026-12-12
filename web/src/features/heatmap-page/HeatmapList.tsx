@@ -8,7 +8,7 @@ import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode } from "../../lib/symbol";
 import { quoteBook } from "../../stores/realtime";
-import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIcon } from "../icons";
+import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";

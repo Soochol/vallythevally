@@ -6,7 +6,7 @@ import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { planWatchFlow } from "./watchColumns";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, visibleWatchRows, type WatchKeyEvent, watchKeyStep } from "./watchKeys";
 

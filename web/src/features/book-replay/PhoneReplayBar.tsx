@@ -4,9 +4,9 @@ import {
   type ReplayPlaybackPrefs,
   useTickReplayStore,
 } from "../../stores/tickReplay";
-import { CloseIcon, PauseIcon, PlayIcon, TargetIcon } from "../icons";
-import type { PlaybackMode, TickEventFilter } from "../replay-core/replayEngine";
-import { formatReplayClock, formatReplayHM } from "../replay-core/replayModel";
+import { CloseIcon, PauseIcon, PlayIcon, TargetIcon } from "../../ui/icons";
+import type { PlaybackMode, TickEventFilter } from "../../replay/replayEngine";
+import { formatReplayClock, formatReplayHM } from "../../replay/replayModel";
 import {
   type ReplayBarState,
   speedChipLabel,

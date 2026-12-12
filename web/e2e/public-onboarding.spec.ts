@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
 import { COACH_STEPS } from "../src/features/coach/tour";
-import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/features/watch/packs";
+import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/lib/watchPacks";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";

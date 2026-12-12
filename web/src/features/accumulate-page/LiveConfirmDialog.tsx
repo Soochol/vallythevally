@@ -4,8 +4,8 @@ import type { AccumulateCycle } from "../../api/generated/AccumulateCycle";
 import type { AccumulateOrderKind } from "../../api/generated/AccumulateOrderKind";
 import type { AccumulateWeekday } from "../../api/generated/AccumulateWeekday";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 import {
   ORDER_KIND_LABEL,
   accountLabel,

@@ -25,9 +25,9 @@ import {
   type WizardRefusal,
   type WizardStepId,
   writeWizardProgress,
-} from "../features/key-wizard/flow";
-import { conditionOfKey } from "../features/direct-feed/keyStates";
-import { useWizardStore } from "../features/setup-wizard/wizardOpen";
+} from "../vault-client/keyFlow";
+import { conditionOfKey } from "../vault-client/keyStates";
+import { useWizardStore } from "../stores/setupWizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
 import { BROKER_GUIDE } from "../lib/brokerGuides";

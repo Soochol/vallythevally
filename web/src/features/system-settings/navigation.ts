@@ -1,4 +1,4 @@
-import { FIRST_MENU, type SystemMenuId } from "./menus";
+import { FIRST_MENU, type SystemMenuId } from "../../lib/settingsMenus";
 
 export interface Navigation {
   selected: SystemMenuId;

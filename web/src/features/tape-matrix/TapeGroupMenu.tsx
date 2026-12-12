@@ -3,8 +3,8 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { isIndexCode, isStockCode } from "../../lib/symbol";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { StarIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { StarIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { MAX_TAPE_MATRIX_SYMBOLS } from "../../layout/windows/tapeMatrixConfig";
 
 export interface TapeGroupEntry {

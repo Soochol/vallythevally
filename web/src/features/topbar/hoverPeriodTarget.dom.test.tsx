@@ -11,7 +11,7 @@ import { chartWindow, chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../..
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { useHotkeys } from "../useHotkeys";
 import { Topbar } from "./Topbar";

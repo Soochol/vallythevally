@@ -3,8 +3,8 @@ import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
 import type { WindowId } from "../layout/kinds";
-import { clearBookReplayPointing } from "../features/book-replay/pointScheduler";
-import type { HistoryEdge } from "../features/history-edge/historyEdge";
+import { clearBookReplayPointing } from "../replay/pointScheduler";
+import type { HistoryEdge } from "../lib/historyEdge";
 import {
   DEFAULT_SKIP_IDLE_MS,
   type PlaybackMode,
@@ -15,8 +15,8 @@ import {
   type TickReplayRate,
   WORKSPACE_TIME_SPEEDS,
   type WorkspaceTimeSpeed,
-} from "../features/replay-core/replayEngine";
-import { kstMidnightUnix, PREMARKET_START_MIN, type ReplaySession } from "../features/replay-core/replayModel";
+} from "../replay/replayEngine";
+import { kstMidnightUnix, PREMARKET_START_MIN, type ReplaySession } from "../replay/replayModel";
 import { useBookReplayStore } from "./bookReplay";
 import { useUiStore } from "./ui";
 

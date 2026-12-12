@@ -1,4 +1,4 @@
-import { GearIcon, UserIcon } from "../icons";
+import { GearIcon, UserIcon } from "../../ui/icons";
 import type { AvatarMark } from "./avatarMark";
 import type { AccountMenuView } from "./accountMenuView";
 import "./account-menu.css";

@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Menu, type MenuItem } from "./Menu";
-import { ChevronIcon } from "../icons";
-import type { Placement } from "../overlay/position";
+import { ChevronIcon } from "../../ui/icons";
+import type { Placement } from "../../ui/position";
 export interface SelectOption<T extends string | number> { value: T; label: string; icon?: ReactNode; group?: string; hint?: string; shortcut?: string; disabled?: boolean }
 export function Select<T extends string | number>({ label, value, options, onChange, className = "", defaultOpen = false, disabled = false, title, placement }: { label: string; value: T; options: readonly SelectOption<T>[]; onChange(value: T): void; className?: string; defaultOpen?: boolean; disabled?: boolean; title?: string; placement?: Placement }) {
   const [open, setOpen] = useState(defaultOpen);

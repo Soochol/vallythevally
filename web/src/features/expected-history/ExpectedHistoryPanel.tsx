@@ -3,7 +3,7 @@ import { direction as toneOf, formatPercent, formatPrice, formatVolume } from ".
 import { densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
-import { ChevronIcon, CloseIcon } from "../icons";
+import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import type { DockPlacement } from "./emptyRowDock";
 import { ExpectedChart } from "./ExpectedChart";
 import {

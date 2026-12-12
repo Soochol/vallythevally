@@ -22,7 +22,7 @@ import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSu
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
-import { ChevronIcon, CloseIcon, Icon, ICON_PATHS, LockIcon, SearchIcon } from "../icons";
+import { ChevronIcon, CloseIcon, Icon, ICON_PATHS, LockIcon, SearchIcon } from "../../ui/icons";
 import { RateBadge, type ChangeDirection } from "../list/listRow";
 import { formatPercent } from "../../lib/format";
 import { Kbd } from "../ui/Kbd";

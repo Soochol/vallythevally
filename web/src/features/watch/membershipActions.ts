@@ -3,7 +3,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { setCollapsed } from "./groupActions";
-import type { WatchPack } from "./packs";
+import type { WatchPack } from "../../lib/watchPacks";
 import { removalUndo } from "./removalUndo";
 
 export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCode, symbolName: string) {

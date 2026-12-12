@@ -7,7 +7,7 @@ import { groupNameProblem, MAX_WATCHLIST_NAME } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../icons";
+import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, stripSignPrefix } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { DeleteGroupDialog } from "../watch/DeleteGroupDialog";

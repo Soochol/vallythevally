@@ -2,7 +2,7 @@ import { installedDirectControls } from "../../feed/direct/controls";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useClipboardCopy } from "../ui/IpCopyChip";
-import { IP_CARD_TEXT, IP_CHECK_ACTION, IP_CHECK_NOTICE, IP_RECONNECT_ACTION } from "./copy";
+import { IP_CARD_TEXT, IP_CHECK_ACTION, IP_CHECK_NOTICE, IP_RECONNECT_ACTION } from "../../vault-client/directFeedCopy";
 import { DirectIpSection } from "./DirectIpSection";
 import { useIpCheck } from "./useIpCheck";
 

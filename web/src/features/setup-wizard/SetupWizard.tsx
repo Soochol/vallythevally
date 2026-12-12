@@ -24,14 +24,14 @@ import {
   stepTitle,
   type WizardStepId,
   writeWizardProgress,
-} from "../key-wizard/flow";
+} from "../../vault-client/keyFlow";
 import { KiwoomKeyForm } from "../system-settings/KiwoomKeyForm";
 import { CONNECT_STEPS, formatRemaining } from "../system-settings/kiwoomPanel";
 import { useKiwoomPanel } from "../system-settings/useKiwoomPanel";
 import { Kbd } from "../ui/Kbd";
 import { SetupStepPanel, SyncNote } from "./SetupStepPanel";
 import { localConnectStageIndex, localIpToRegister, localWizardFacts } from "./localDriver";
-import { needsChoice, useWizardStore } from "./wizardOpen";
+import { needsChoice, useWizardStore } from "../../stores/setupWizardOpen";
 
 const WIZARD_BROKER: Broker = "kiwoom";
 const WIZARD_BROKER_NAME = BROKER_GUIDE[WIZARD_BROKER].shortName;

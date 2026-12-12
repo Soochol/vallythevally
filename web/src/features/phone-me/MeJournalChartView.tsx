@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { ArrowLeftIcon, ChartIcon } from "../icons";
+import { ArrowLeftIcon, ChartIcon } from "../../ui/icons";
 import { JournalCandleChart } from "../journal-page/JournalCandleChart";
 import type { BarFillCluster } from "../journal-page/journalChartOverlay";
 import {

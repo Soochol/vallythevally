@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
-import { ChevronIcon, CloseIcon, PenIcon, PlayIcon, SpinnerIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../icons";
+import { ChevronIcon, CloseIcon, PenIcon, PlayIcon, SpinnerIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
 import { ChangedBadge } from "./ChangedBadge";
 import { ScreenerMenu } from "./ScreenerMenu";
 import { SentenceFields } from "./SentenceFields";

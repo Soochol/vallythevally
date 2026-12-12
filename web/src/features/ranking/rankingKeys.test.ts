@@ -8,7 +8,7 @@ import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { ListKeyEvent } from "../list/listKeys";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { createRankingActiveRowStore, nextRankingRow, rankingKeyAction } from "./rankingKeys";
 
 const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";

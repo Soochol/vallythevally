@@ -16,7 +16,7 @@ import {
   type WindowState,
 } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { swatchIndexAfterKey, swatchLinkAt } from "./linkSwatchKeys";
 
 const CHOICES: readonly (LinkColor | null)[] = [null, ...LINK_COLORS];

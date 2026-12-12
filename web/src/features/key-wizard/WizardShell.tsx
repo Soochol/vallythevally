@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect } from "react";
 import { BrandWordmark } from "../brand";
-import { BrandIcon } from "../icons";
+import { BrandIcon } from "../../ui/icons";
 import { StepRail } from "./StepRail";
-import type { WizardFacts, WizardStep, WizardStepId } from "./flow";
+import type { WizardFacts, WizardStep, WizardStepId } from "../../vault-client/keyFlow";
 
 interface WizardShellProps {
   titleId?: string;

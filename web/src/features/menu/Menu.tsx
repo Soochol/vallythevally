@@ -1,7 +1,7 @@
 import { type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
-import { Popover } from "../overlay/Popover";
-import { menuIndex, type Placement } from "../overlay/position";
-import { CheckIcon } from "../icons";
+import { Popover } from "../../ui/Popover";
+import { menuIndex, type Placement } from "../../ui/position";
+import { CheckIcon } from "../../ui/icons";
 import { Kbd } from "../ui/Kbd";
 import { isGridDirection, nextGridCell } from "./menuGrid";
 

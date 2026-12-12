@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useMemo } from "react";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";

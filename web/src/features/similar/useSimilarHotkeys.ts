@@ -5,7 +5,7 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore, type SimilarWindowState } from "../../stores/layout";
 import { periodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { isChartLinkedToSimilar, useSimilarStore } from "../../stores/similar";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { findSimilarWindowForCell } from "./linkedSimilar";
 import { installSimilarLayoutWatcher, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 

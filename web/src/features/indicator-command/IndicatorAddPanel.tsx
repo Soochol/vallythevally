@@ -12,7 +12,7 @@ import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
-import { ChevronRightIcon, CloseIcon, SearchIcon } from "../icons";
+import { ChevronRightIcon, CloseIcon, SearchIcon } from "../../ui/icons";
 import { addButton } from "../indicator-dialog/compareForm";
 import { checkForm, draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import { useValidator } from "../indicator-dialog/IndicatorSettingsForm";

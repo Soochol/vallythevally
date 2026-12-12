@@ -3,7 +3,7 @@ import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummar
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
-import { ExpandIcon } from "../icons";
+import { ExpandIcon } from "../../ui/icons";
 import { arrange, boardRows } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
 import { dimmedCodesForTheme } from "./search";

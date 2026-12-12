@@ -5,7 +5,7 @@ import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
-import { ClockIcon } from "../icons";
+import { ClockIcon } from "../../ui/icons";
 import { ColHead } from "../ui/ColHead";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";

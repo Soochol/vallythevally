@@ -13,7 +13,7 @@ import {
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { chooseWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon, SearchIcon } from "../icons";
+import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon, SearchIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { confirmAction } from "../overlay/Confirm";
 import { type GroupNaming, startGroup } from "../watch/groupActions";

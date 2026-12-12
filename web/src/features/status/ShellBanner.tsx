@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { useKiwoomStore } from "../../stores/kiwoom";
-import { Popover } from "../overlay/Popover";
-import { CloseIcon, WarningIcon } from "../icons";
+import { Popover } from "../../ui/Popover";
+import { CloseIcon, WarningIcon } from "../../ui/icons";
 import { openSystemSettings } from "../system-settings/open";
 import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";

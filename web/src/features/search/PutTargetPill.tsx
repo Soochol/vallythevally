@@ -4,7 +4,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { groupNameProblem, MAX_WATCH_GROUPS } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ChevronIcon, PlusIcon } from "../icons";
+import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 
 export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: Watchlist; group: WatchGroup; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {

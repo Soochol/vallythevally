@@ -4,7 +4,7 @@ import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
-import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
+import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../../ui/icons";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { RELAY_DOWN_TEXT } from "../relay-limits/copy";
 import { feedDownText, feedRejectionText, type FeedSubject } from "./feedStatus";

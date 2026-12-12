@@ -6,7 +6,7 @@ import { useBookReplayStore } from "../../stores/bookReplay";
 import { useSelectionStore } from "../../stores/selection";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
-import { formatShortDay } from "../replay-core/replayModel";
+import { formatShortDay } from "../../replay/replayModel";
 import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { secondOfDay } from "../../feed/tradeTape";
 

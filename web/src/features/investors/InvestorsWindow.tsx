@@ -15,7 +15,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { tapeRowHeightPx } from "../../persist/density";
 import { DEFAULT_INVESTOR_VIEW, useLayoutStore } from "../../stores/layout";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { formatHistoryStart, NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
+import { formatHistoryStart, NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";

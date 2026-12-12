@@ -4,7 +4,7 @@ import { usePublicMode } from "../../api/serverMode";
 import { isActiveAutoOrder, useAutoOrdersStore } from "../../stores/autoOrders";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 
 export function AutoGuardBadge() {
   const publicMode = usePublicMode();

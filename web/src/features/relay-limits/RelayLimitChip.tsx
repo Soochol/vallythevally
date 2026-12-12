@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { openKeyWizard } from "../setup-wizard/wizardOpen";
-import { Popover } from "../overlay/Popover";
+import { openKeyWizard } from "../../stores/setupWizardOpen";
+import { Popover } from "../../ui/Popover";
 import { STATUS_BUTTON } from "../status/statusButton";
 import { RELAY_CHIP_TEXT, RELAY_EXPLANATION_LINES, RELAY_REGISTER_ACTION, RELAY_REGISTER_PROMPT } from "./copy";
 import { useKeylessRelay } from "./useKeylessRelay";

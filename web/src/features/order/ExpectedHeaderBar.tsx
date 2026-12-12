@@ -17,8 +17,8 @@ import {
 } from "../expected-history/model";
 import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
-import { CloseIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { CloseIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { ColHead } from "../ui/ColHead";
 
 const INLINE_W = 72;

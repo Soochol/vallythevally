@@ -4,7 +4,7 @@ import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { Role } from "../api/generated/contract/Role";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import { ApiRequestError } from "../api/http";
-import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
+import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
 import { isPublicMode, usePublicMode } from "../api/serverMode";

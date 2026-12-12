@@ -7,7 +7,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
-import { PlusIcon, StarIcon } from "../icons";
+import { PlusIcon, StarIcon } from "../../ui/icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";

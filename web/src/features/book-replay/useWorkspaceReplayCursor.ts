@@ -7,7 +7,7 @@ import type { WindowId } from "../../layout/kinds";
 import { type PointedReplay, useBookReplayStore } from "../../stores/bookReplay";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useBookReplayPref } from "../../stores/ui";
-import { kstMidnightUnix } from "../replay-core/replayModel";
+import { kstMidnightUnix } from "../../replay/replayModel";
 import { useTickReplayMatch, useTickReplayPrice } from "../tick-replay/scope";
 import { secondOfDay } from "../../feed/tradeTape";
 import { kstDateOf } from "./replay";

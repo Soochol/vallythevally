@@ -19,7 +19,7 @@ import { noticesOf } from "./orderLive";
 import { ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
-import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
+import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "../../stores/orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
 import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
 import { holdsOrders, settledKey, useUnresolvedStore } from "../../gateway/order/unresolved";

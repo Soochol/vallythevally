@@ -33,9 +33,9 @@ import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore 
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useDensity } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { CloseIcon, InfoIcon, PenIcon, SearchIcon, SpinnerIcon } from "../icons";
+import { CloseIcon, InfoIcon, PenIcon, SearchIcon, SpinnerIcon } from "../../ui/icons";
 import { useFitted } from "../list/useFitted";
-import { OVERLAY_GAP, placeOverlay } from "../overlay/position";
+import { OVERLAY_GAP, placeOverlay } from "../../ui/position";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
 import { LiveStatusLine } from "./LiveControl";

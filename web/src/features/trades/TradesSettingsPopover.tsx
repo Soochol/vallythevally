@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { CogIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
+import { CogIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { TradeHighlightField } from "./TradeHighlightField";
 
 export function TradesSettingsPopover() {

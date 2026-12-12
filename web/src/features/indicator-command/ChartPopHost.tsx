@@ -4,10 +4,10 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type ChartPop } from "../../stores/selection";
 import { ChartSettingsSections } from "../chart-settings/ChartSettingsDialog";
 import { IndicatorPopover } from "../indicator-dialog/IndicatorPopover";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
-import { isUndoKey, undoChartSettings } from "./settingsHistory";
+import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 
 const isTrigger = (target: Node): boolean => target instanceof Element && target.closest(CHART_POP_TRIGGERS) !== null;
 

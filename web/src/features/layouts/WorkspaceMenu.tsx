@@ -3,9 +3,9 @@ import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/pr
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
-import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, PenIcon, PlusIcon, TrashIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
-import { belowTopbar } from "../overlay/position";
+import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, PenIcon, PlusIcon, TrashIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
+import { belowTopbar } from "../../ui/position";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { useLayoutsStore } from "./controller";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tickSize } from "../market-window/tick";
+import { tickSize } from "../../lib/tick";
 import { findCenterPriceIndex, fullRangePrices, hasFullRangeBounds, scrollTopToCenter, visibleRowRange } from "./priceRange";
 
 const BOUNDS = { lower: 49_000, upper: 91_000 };

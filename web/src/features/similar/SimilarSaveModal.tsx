@@ -4,8 +4,8 @@ import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, type SearchSession } from "../../stores/similar";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 import { defaultPatternName, filtersSummaryText } from "../../stores/similarExplain";
 import {
   MAX_PATTERN_MEMO,

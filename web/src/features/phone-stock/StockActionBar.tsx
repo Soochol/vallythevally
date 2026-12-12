@@ -7,7 +7,7 @@ import { exitActiveReplay } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { useReplayToolbarMode } from "../book-replay/ReplayMorph";
-import { BellIcon, ClockIcon, StarIcon, TargetIcon } from "../icons";
+import { BellIcon, ClockIcon, StarIcon, TargetIcon } from "../../ui/icons";
 import { putSymbolWithToast } from "../watch/groupActions";
 
 export interface StockActionBarProps {

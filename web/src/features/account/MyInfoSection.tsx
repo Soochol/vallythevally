@@ -3,7 +3,7 @@ import type { AccountProvider } from "../../api/generated/AccountProvider";
 import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
-import { useLayerEscape } from "../overlay/Popover";
+import { useLayerEscape } from "../../ui/Popover";
 import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
 import { PROVIDER_NAME } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";

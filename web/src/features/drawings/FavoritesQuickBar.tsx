@@ -5,7 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { CloseIcon, DRAWING_ICONS, Icon } from "../icons";
+import { CloseIcon, DRAWING_ICONS, Icon } from "../../ui/icons";
 import { toolTitle } from "./DrawingToolbar";
 
 export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {

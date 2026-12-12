@@ -9,7 +9,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
-import { hasBlockingLayer } from "../overlay/topLayer";
+import { hasBlockingLayer } from "../../ui/topLayer";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { CALENDAR_PERIODS, MINUTE_PERIODS, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 import { Select, type SelectOption } from "../menu/Select";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 
 interface Props {
   label: string;

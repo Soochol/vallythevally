@@ -15,7 +15,7 @@ import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useIpDialog } from "../direct-feed/ipDialog";
 import { LandingBar } from "../landing/LandingBar";
-import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { RouteShell } from "./RouteShell";
 
 const direct = vi.hoisted(() => ({ enabled: false }));

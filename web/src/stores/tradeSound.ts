@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { FeedEvent, FeedRequest } from "../api/socket";
-import { lastOrderSoundAt } from "../features/order/orderSound";
+import { lastOrderSoundAt } from "./orderSound";
 import { activeThresholdWon, isTradeHighlightSoundEnabled, type TradeHighlight } from "../layout/windows/tradeHighlight";
-import { EMPTY_SOUND_GATE, gateTradeSound, TRADE_SOUND_TONES, tradeSoundPreviewSteps, type SoundGate } from "../features/trades/tradeSound";
+import { EMPTY_SOUND_GATE, gateTradeSound, TRADE_SOUND_TONES, tradeSoundPreviewSteps, type SoundGate } from "./tradeSoundGate";
 import { createTonePlayer, type TonePlayer } from "../lib/sound/tonePlayer";
 import { marketSocket } from "./realtime";
 import { useUiStore } from "./ui";

@@ -5,7 +5,7 @@ import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
 import { systemButtonSentence } from "../system-settings/kiwoomKeys";
-import { shortcutMenu, type SystemMenuId } from "../system-settings/menus";
+import { shortcutMenu, type SystemMenuId } from "../../lib/settingsMenus";
 import { avatarMark, type AvatarMark } from "./avatarMark";
 import { linkUserText } from "../status/linkText";
 

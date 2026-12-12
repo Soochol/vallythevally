@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { DialogFrame } from "../dialog/DialogParts";
-import { CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 
 interface DailyLimitDialogProps {
   currentLimitWon: number;

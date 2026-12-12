@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import { Link } from "react-router";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { BrandWordmark } from "../brand";
-import { BrandIcon } from "../icons";
+import { BrandIcon } from "../../ui/icons";
 import { pathOfPage } from "../page-rail/pages";
 
 interface Props {

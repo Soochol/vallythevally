@@ -8,8 +8,8 @@ import { heatmapThemesQuery } from "../../api/heatmapThemes";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { catalogDiff, isCatalogDiffEmpty } from "../../lib/heatmapCatalog";
-import { DialogFrame } from "../dialog/DialogParts";
-import { ChevronIcon, ChevronRightIcon, CloseIcon } from "../icons";
+import { DialogFrame } from "../../ui/DialogParts";
+import { ChevronIcon, ChevronRightIcon, CloseIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { Notice } from "../ui/Notice";
 

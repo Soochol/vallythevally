@@ -18,7 +18,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { ErrorState } from "../overlay/State";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { ownsChartKeyboard } from "../../ui/topLayer";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
 import { boardRows, tradedState } from "./arrange";

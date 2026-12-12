@@ -16,7 +16,7 @@ import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatMonthDay, kstDateOf } from "../brokers/history";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
+import { NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";

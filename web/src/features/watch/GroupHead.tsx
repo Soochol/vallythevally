@@ -4,7 +4,7 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { type DropRefusal, groupNameProblem, MAX_WATCHLIST_NAME } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../icons";
+import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { DeleteGroupDialog } from "./DeleteGroupDialog";
 import { type GroupNaming, setCollapsed } from "./groupActions";

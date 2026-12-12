@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Broker } from "../../api/generated/contract/Broker";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
-import { ExternalLinkIcon } from "../icons";
+import { ExternalLinkIcon } from "../../ui/icons";
 import { useClipboardCopy } from "../ui/IpCopyChip";
-import type { WizardMode, WizardRefusal } from "./flow";
+import type { WizardMode, WizardRefusal } from "../../vault-client/keyFlow";
 
 interface RecoveryCardProps {
   mode: WizardMode;

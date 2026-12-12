@@ -21,7 +21,7 @@ import {
 } from "../../lib/screener";
 import { usePublicMode } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
-import { EmptyBoxIcon, PlusIcon, SpinnerIcon, WarningIcon } from "../icons";
+import { EmptyBoxIcon, PlusIcon, SpinnerIcon, WarningIcon } from "../../ui/icons";
 import { Skeleton } from "../overlay/State";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";

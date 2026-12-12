@@ -1,6 +1,6 @@
 import type { Broker } from "../api/generated/contract/Broker";
-import { conditionOfKey, type KeyCondition } from "../features/direct-feed/keyStates";
-import { brokerNeedsIpRegistration, type WizardFacts, type WizardRefusal, type WizardStoredProgress } from "../features/key-wizard/flow";
+import { conditionOfKey, type KeyCondition } from "./keyStates";
+import { brokerNeedsIpRegistration, type WizardFacts, type WizardRefusal, type WizardStoredProgress } from "./keyFlow";
 import type { EngineState } from "../feed/enginePort";
 import { isBrokerAppOnlyHere, isBrokerDirectHere } from "../shell";
 import type { PresenceKey } from "../stores/keyPresence";

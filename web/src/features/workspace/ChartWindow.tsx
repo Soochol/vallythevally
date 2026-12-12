@@ -5,7 +5,7 @@ import { hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
 import { CHART_RIGHT_PANEL_DOCK_MIN_WIDTH, ChartRightPanel } from "../indicator-command/ChartRightPanel";
-import { hasBlockingLayer } from "../overlay/topLayer";
+import { hasBlockingLayer } from "../../ui/topLayer";
 import { useWindowVisible } from "./windowVisibility";
 
 export function ChartWindow({ id }: { id: WindowId }) {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DialogFrame } from "../dialog/DialogParts";
+import { DialogFrame } from "../../ui/DialogParts";
 interface Request { text: string; detail: readonly string[]; action: string; danger: boolean; complete(confirmed: boolean): void }
 interface ConfirmOptions { action?: string; danger?: boolean; detail?: readonly string[] }
 const useConfirmation = create<{ request: Request | null }>(() => ({ request: null }));

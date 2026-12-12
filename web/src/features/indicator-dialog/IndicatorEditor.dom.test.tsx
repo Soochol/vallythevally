@@ -5,7 +5,7 @@ import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { clearSettingsHistory, watchChartSettings } from "../indicator-command/settingsHistory";
+import { clearSettingsHistory, watchChartSettings } from "../../chart/settingsHistory";
 import { IndicatorEditorBody, useIndicatorEditor } from "./IndicatorEditor";
 
 vi.mock("../../chart/indicators/validate", () => ({

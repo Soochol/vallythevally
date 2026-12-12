@@ -5,9 +5,9 @@ import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import type { VaultLocation } from "../../vault-client/config";
-import { PlusIcon } from "../icons";
+import { PlusIcon } from "../../ui/icons";
 import { EmptyState } from "../overlay/State";
-import { openKeyWizard } from "../setup-wizard/wizardOpen";
+import { openKeyWizard } from "../../stores/setupWizardOpen";
 import { fullAccount, maskedAccount } from "./accountNumber";
 import { isRevealed, useAccountReveal } from "./accountReveal";
 import { type BrokerRow, type RowFix, useBrokerRows } from "./brokerRows";
@@ -25,7 +25,7 @@ import {
   NO_ACCOUNT_TITLE,
   ROW_OK_TEXT,
   rowMenuLabel,
-} from "./copy";
+} from "../../vault-client/directFeedCopy";
 import { useIpDialog } from "./ipDialog";
 import { MoreMenu } from "./MoreMenu";
 import { VaultDialog, type VaultDialogRequest } from "./VaultDialog";

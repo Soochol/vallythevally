@@ -4,7 +4,7 @@ import type { AccountProvider } from "../../api/generated/AccountProvider";
 import { loginStartPath } from "../../session/session";
 import { isPublicMode } from "../../api/serverMode";
 import { beginDesktopLogin, isDesktopApp } from "../../shell";
-import { markLoginStarted } from "../setup-wizard/wizardOpen";
+import { markLoginStarted } from "../../stores/setupWizardOpen";
 
 export function useLoginStart() {
   const [leaving, setLeaving] = useState<AccountProvider | null>(null);

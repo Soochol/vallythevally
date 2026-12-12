@@ -9,7 +9,7 @@ import { installSourceCheck } from "./api/http";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { CollectorPage } from "./features/collector-board/CollectorPage";
-import { takeLoginFailure } from "./features/account/loginFailure";
+import { takeLoginFailure } from "./lib/loginFailure";
 import { ALL_PAGES, JOURNAL_ANALYTICS_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";

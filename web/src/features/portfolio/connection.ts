@@ -3,7 +3,7 @@ import type { EngineState } from "../../feed/enginePort";
 import type { GatewayLink } from "../../gateway/protocol";
 import type { PresenceKey } from "../../stores/keyPresence";
 import type { EnginePoolView } from "../../vault/engine/types";
-import { IP_CARD_TITLE, KEY_STATE_TEXT } from "../direct-feed/copy";
+import { IP_CARD_TITLE, KEY_STATE_TEXT } from "../../vault-client/directFeedCopy";
 
 export type Connection = "connected" | "reconnecting" | "reauth" | "elsewhere" | "ip" | "off" | "lost";
 

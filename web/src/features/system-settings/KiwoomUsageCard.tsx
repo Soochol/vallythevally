@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { useKiwoomUsage } from "../../api/system";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon } from "../../ui/icons";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { HIT_LIMIT_LABEL, RATE_LIMITED_LABEL, USAGE_REFRESH_MS, usageView } from "./kiwoomUsage";
 import { TableHead } from "../ui/ColHead";

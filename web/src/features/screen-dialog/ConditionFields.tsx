@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { Select } from "../menu/Select";
-import { CloseIcon, PlusIcon } from "../icons";
+import { CloseIcon, PlusIcon } from "../../ui/icons";
 import { MINUTE_PERIOD_SELECT_OPTIONS, NumberToken, PERIOD_SELECT_OPTIONS } from "../screener/NumberToken";
 import type { BarField } from "../../api/generated/BarField";
 import type { BollingerBand } from "../../api/generated/BollingerBand";

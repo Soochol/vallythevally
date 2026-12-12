@@ -11,7 +11,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { formatQuantity } from "../market-window/format";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
-import { Popover } from "../overlay/Popover";
+import { Popover } from "../../ui/Popover";
 import { Badge } from "../ui/Badge";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";

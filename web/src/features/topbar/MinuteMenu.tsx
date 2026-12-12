@@ -4,9 +4,9 @@ import { isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { matchHotkey, periodActionId, shortcutOf } from "../../lib/hotkeys";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useActionKeys, useUiStore } from "../../stores/ui";
-import { CheckIcon, ChevronIcon } from "../icons";
-import { Popover } from "../overlay/Popover";
-import { menuIndex } from "../overlay/position";
+import { CheckIcon, ChevronIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
+import { menuIndex } from "../../ui/position";
 import { marketFeatureOn } from "../status/marketFeed";
 
 export const NO_MINUTE_BARS_NOTE = "이 시세 공급원은 분봉을 주지 않습니다";

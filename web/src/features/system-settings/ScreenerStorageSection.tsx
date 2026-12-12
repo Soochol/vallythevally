@@ -14,7 +14,7 @@ import {
 } from "../../lib/screener";
 import { usePublicMode } from "../../api/serverMode";
 import { useScreenerStore } from "../../stores/screener";
-import { SpinnerIcon } from "../icons";
+import { SpinnerIcon } from "../../ui/icons";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "../screener/useScreenerStatusHooks";
 import { useFeedBeforeConnect } from "../status/beforeConnect";

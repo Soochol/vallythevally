@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { BrandLogo, BRAND_WORDMARK } from "./brand";
-import { BrandIcon } from "./icons";
+import { BrandIcon } from "../ui/icons";
 import { BrandLink } from "./page-rail/BrandLink";
 
 describe("BrandLogo", () => {

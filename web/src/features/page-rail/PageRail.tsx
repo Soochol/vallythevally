@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { AccumulateIcon, BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, MarketIcon, SlidersIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, MarketIcon, SlidersIcon, WorkspaceIcon } from "../../ui/icons";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { railPagesFor, type PageId } from "./pages";

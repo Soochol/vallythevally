@@ -6,7 +6,7 @@ import type { ApiErrorReason } from "../generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../generated/KiwoomLinkStatus";
 import { connectionView } from "../../features/status/connectionView";
 import { beforeConnect, NOT_CONNECTED_FALLBACK } from "../../features/status/beforeConnect";
-import { EDGE_LABEL } from "../../features/grid/savedMode";
+import { EDGE_LABEL } from "../../chart/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, isUpstreamPath, keptBarsLine, outageBannerDetail, outageBannerText, realtimeFlowing, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
 const failure = (code: string, reason: ApiErrorReason | null, retryAt: number | null = null) => ({ code, reason, retryAt });
