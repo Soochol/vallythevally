@@ -5,7 +5,8 @@ import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { ConnectionStatus } from "../api/generated/ConnectionStatus";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { Quote } from "../api/generated/Quote";
-import { type Connection, type Connect, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents, type ViEvent } from "./marketSocket";
+import type { Connection } from "../api/connection";
+import { type Connect, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents, type ViEvent } from "./marketSocket";
 
 const LIVE: ConnectionStatus = { realtime: "live", since: 1_000, backfilling: false };
 const key: SeriesKey = { symbol: "005930", venue: "combined", period: "1m" };

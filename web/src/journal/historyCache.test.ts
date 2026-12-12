@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import type { BrokerExecutionHistory } from "./tradingApi";
+import type { BrokerExecutionHistory } from "../api/executionHistory";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import {

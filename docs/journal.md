@@ -56,7 +56,7 @@
 
 ## 공개 모드 자료 흐름과 확정일 캐시
 
-공개 모드에서 `/journal`과 `/journal/analytics`는 운영자 서버 경로(`/api/trading/executions/*`)를 호출하지 않는다. 갈림은 `web/src/api/trading.ts` 한 곳에서 수행하며 `web/src/journal/**`와 `journal-wasm`은 공개 모드 일지 경로에서만 지연 로드된다. 체결 이력만은 전송 런타임이 있으면 운영자 모드에서도 `publicHistory.ts`로 받는다.
+공개 모드에서 `/journal`과 `/journal/analytics`는 운영자 서버 경로(`/api/trading/executions/*`)를 호출하지 않는다. 갈림은 `web/src/journal/tradingApi.ts` 한 곳에서 수행하며, 계산 모듈(`publicHistory`·`publicForensics`·`journalDocuments`)과 `journal-wasm`은 공개 모드 일지 경로에서만 지연 로드된다. 체결 이력만은 전송 런타임이 있으면 운영자 모드에서도 `publicHistory.ts`로 받는다.
 
 1. **체결 이력**: 키가 연결된 계좌가 준비되면 직결·전송 런타임(`orders.executionHistory`)으로 체결 내역을 조회한다. 키가 없으면 중립 안내만 보이고 조회하지 않으며, 오늘만 지원하는 계좌가 지난 기간을 요청하면 `TodayOnlyNotice`로, 증권사가 주지 않는 지난 날이 있으면 첫 제공일을 담아 `PastUnavailableNotice`로 안내한다. 지난 날 조회 규칙은 [직결 주문](direct-trading.md)을 따른다.
 2. **확정일 캐시(IndexedDB `tikk-journal-history-v1`)**:

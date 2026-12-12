@@ -6,7 +6,7 @@ import type { LinkView } from "../../gateway/client";
 import { GatewayRefused } from "../../gateway/orders";
 import * as gatewayStart from "../../gateway/start";
 import { useServerModeStore } from "../../api/serverMode";
-import type { BrokerPast } from "../../journal/tradingApi";
+import type { BrokerPast } from "../../api/executionHistory";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";

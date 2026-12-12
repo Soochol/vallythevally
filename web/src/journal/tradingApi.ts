@@ -9,8 +9,6 @@ import { isPublicMode } from "../api/serverMode";
 import { ApiRequestError, getJson } from "../api/http";
 import type { ExecutionHistory } from "../api/executionHistory";
 
-export type { BrokerExecutionHistory, BrokerPast, ExecutionHistory, PastCoverage } from "../api/executionHistory";
-
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
 

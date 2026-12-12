@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { type Connection, MarketSocket, sameOriginWsUrl } from "../feed/marketSocket";
+import type { Connection } from "../api/connection";
+import { MarketSocket, sameOriginWsUrl } from "../feed/marketSocket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { serverMarketClosedNow } from "./marketClosed";

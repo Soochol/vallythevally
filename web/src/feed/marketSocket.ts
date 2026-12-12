@@ -52,8 +52,6 @@ export interface FeedRequest {
   venue?: Venue;
 }
 
-/** 브라우저↔서버 연결. `open`은 `hello`를 받은 뒤다. */
-export type { Connection };
 
 export interface MarketSocketLike {
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void;

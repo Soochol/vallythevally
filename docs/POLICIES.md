@@ -62,7 +62,7 @@
   - 문서에는 **시세 원문이나 시세에서 파생된 계산값을 저장하지 않습니다**.
   - 모든 문서는 **`revision` 기반 낙관적 동시성 제어**, **삭제 표시(tombstone)**, **문서 크기 상한** 규칙(ADR 0024)을 따릅니다.
   - 문서 변경 이벤트는 `/v1/document-events`(SSE)로 같은 계정의 다른 탭/기기에 실시간 전파됩니다.
-  - 공개 모드 웹은 요청 계층(`web/src/public-mode/documents.ts`)에서 기존 `/api/watchlists`·`/api/layouts`·`/api/drawings` 등을 `/v1/documents`로 투명하게 변환합니다.
+  - 공개 모드 웹은 요청 계층(`web/src/session/documents.ts`)에서 기존 `/api/watchlists`·`/api/layouts`·`/api/drawings` 등을 `/v1/documents`로 투명하게 변환합니다.
 
 ### 3.3 감사 로그 (Audit Hash Chain)
 - 로그인, 기기 키 등록/폐기, 주문 의도/확정 결과 등 중요 사건은 `/v1/audit`에 **해시 체인**으로 기록해 위변조를 탐지할 수 있게 합니다. 미해결 주문 열림·닫힘의 진실은 서버 주문 장부(`order_intents`, [ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md))가 쥡니다.

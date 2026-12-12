@@ -231,42 +231,42 @@ where = "crates/api POST /api/script/assist (ADR 0077)"
 [[route]]
 path = "/api/watchlists"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 path = "/api/screens"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 path = "/api/heatmap/themes"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 path = "/api/ui-state"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 prefix = "/api/layouts"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 prefix = "/api/drawings"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 prefix = "/api/strategies"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 prefix = "/api/setup/similar-patterns"
 class = "front-door"
-where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
 path = "/api/public-usage"

@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useServerModeStore } from "./serverMode";
 import { useAccountStore } from "../stores/account";
 import { useServerClock } from "./serverClock";
-import { ApiRequestError, getJson, resetApiSession } from "./http";
-import { installAppApiSession } from "../session/apiSession";
+import { ApiRequestError, getJson } from "./http";
 
 const SERVER_NOW_MS = Date.parse("2026-11-09T10:00:00+09:00");
 
@@ -11,14 +10,12 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const failure = (code: string, retryAt?: number) => ({ error: { code, message: "실패", ...(retryAt === undefined ? {} : { retryAt }) } });
 
 beforeEach(() => {
-  installAppApiSession(async () => true);
   useServerModeStore.setState({ kind: "public" });
   useAccountStore.setState({ status: { state: "signed_in", provider: "google", accountId: "", signedInAt: 1, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } }, pushes: 0 });
   useServerClock.setState({ serverTimeOrigin: null });
 });
 
 afterEach(() => {
-  resetApiSession();
   vi.unstubAllGlobals();
   useServerModeStore.setState({ kind: "local" });
 });

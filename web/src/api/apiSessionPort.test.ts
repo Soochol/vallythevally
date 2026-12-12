@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useServerModeStore } from "./serverMode";
 import { getJson, installApiSession, resetApiSession, sendJson, type ApiSessionHooks } from "./http";
 
@@ -13,6 +13,8 @@ const hooks = (overrides: Partial<ApiSessionHooks> = {}): ApiSessionHooks => ({
   documents: null,
   ...overrides,
 });
+
+beforeEach(() => resetApiSession());
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -1,6 +1,6 @@
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { Connection } from "../../feed/marketSocket";
+import type { Connection } from "../../api/connection";
 import type { QuoteLink } from "../account-menu/accountMenuView";
 import type { ConnectionTone } from "../status/connectionView";
 import { syncView } from "../status/syncView";

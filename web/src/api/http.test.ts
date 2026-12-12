@@ -1,17 +1,13 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { installAppApiSession } from "../session/apiSession";
+import { afterEach, expect, test, vi } from "vitest";
 import { useKiwoomStore } from "../stores/kiwoom";
 import { useOutageStore } from "./outage/outageStore";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "./serverClock";
 import { resetSourceHealth } from "./outage/sourceHealth";
-import { ApiRequestError, deleteJson, getJson, resetApiSession } from "./http";
-
-beforeEach(() => installAppApiSession(async () => true));
+import { ApiRequestError, deleteJson, getJson } from "./http";
 
 afterEach(() => {
-  resetApiSession();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   useKiwoomStore.setState({ stopped: null, notice: null });

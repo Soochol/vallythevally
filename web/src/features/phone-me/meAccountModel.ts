@@ -1,7 +1,7 @@
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import type { Connection } from "../../feed/marketSocket";
+import type { Connection } from "../../api/connection";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { maskedTail } from "../direct-feed/accountNumber";
 import { newestFirst } from "../order/accountLists";

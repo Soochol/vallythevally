@@ -1,7 +1,7 @@
 import { LINK_FAILED_TEXT } from "./linkText";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { Connection } from "../../feed/marketSocket";
+import type { Connection } from "../../api/connection";
 import { formatKstClock } from "../../lib/time";
 import { describeMarketDay } from "../../lib/marketSession";
 import { linkDotTone } from "../system-settings/linkDot";

@@ -185,7 +185,7 @@ ETF 화면(`web/src/features/etf-page/`)은 목록과 상세 두 칸이다. 목�
 
 ## 겹침 화면 추가하기 (#200·#202)
 
-`features/overlay/Popover.tsx`를 사용한다. `anchor`에 연 버튼의 ref, `onClose`에 닫기 동작을 전달한다. 컨텍스트 메뉴에는 `point`, 이동하는 도구 막대에는 `follow`를 전달할 수 있다. `anchor`는 위치 기준과 실제 여는 버튼이며, 닫은 뒤 돌아갈 대상이 다르면 `focusTarget`을 별도로 전달한다. 좌표로 연 메뉴는 여는 버튼 없이 메뉴 표면만 내부로 보고, 차트는 포커스 복귀 대상으로만 사용한다. 위치를 직접 지정하는 absolute 메뉴나 별도 portal을 만들지 않는다.
+`ui/Popover.tsx`를 사용한다. `anchor`에 연 버튼의 ref, `onClose`에 닫기 동작을 전달한다. 컨텍스트 메뉴에는 `point`, 이동하는 도구 막대에는 `follow`를 전달할 수 있다. `anchor`는 위치 기준과 실제 여는 버튼이며, 닫은 뒤 돌아갈 대상이 다르면 `focusTarget`을 별도로 전달한다. 좌표로 연 메뉴는 여는 버튼 없이 메뉴 표면만 내부로 보고, 차트는 포커스 복귀 대상으로만 사용한다. 위치를 직접 지정하는 absolute 메뉴나 별도 portal을 만들지 않는다.
 
 - HTML Popover API의 맨 위 층에 렌더링한다. `position.ts`가 가장자리에서 반대쪽을 선택하고 화면 안으로 맞춘다. 내용 크기·창 크기·스크롤이 바뀌면 다시 계산한다.
 - Esc와 바깥 누르기는 맨 위의 조작 가능한 화면만 닫고 연 버튼으로 포커스를 돌린다. 배경이 있는 창은 `backdrop`을 전달하며 직접 배경 닫기 핸들러를 달지 않는다. 바깥 pointerdown과 뒤따르는 click은 하나의 입력으로 소비해 부모의 버튼을 함께 실행하지 않는다. 팝오버가 `releasesClick`으로 알린 대상은 예외로, 팝오버를 닫고 click을 그대로 실행한다. 중첩 색상 선택기에서 Esc를 누르면 부모 설정창은 남는다.
@@ -204,7 +204,7 @@ ETF 화면(`web/src/features/etf-page/`)은 목록과 상세 두 칸이다. 목�
 
 ## 공통 아이콘과 치수
 
-`features/icons.tsx`의 `Icon`이 24×24·1.5px·currentColor 규칙을 소유한다. 드로잉도 `Icon`에 `path`를 전달한다. 공통 드로잉 그림은 `DRAWING_ICONS`에 두며 도구가 제공하는 기존 `tool.icon` 문자열도 그대로 전달할 수 있다. 새 도구나 아직 쓰지 않는 아이콘은 미리 추가하지 않는다.
+`ui/icons.tsx`의 `Icon`이 24×24·1.5px·currentColor 규칙을 소유한다. 드로잉도 `Icon`에 `path`를 전달한다. 공통 드로잉 그림은 `DRAWING_ICONS`에 두며 도구가 제공하는 기존 `tool.icon` 문자열도 그대로 전달할 수 있다. 새 도구나 아직 쓰지 않는 아이콘은 미리 추가하지 않는다.
 
 DOM 범례는 `iconMarkup("gear" | "eye" | "eyeOff" | "close" | "up" | "down")`으로 같은 그림을 문자열로 얻는다. 이 결과에는 고정된 아이콘 데이터만 들어가며 사용자 문자열을 HTML에 넣지 않는다. 버튼의 title·aria-label은 버튼에 둔다.
 
@@ -410,7 +410,7 @@ Esc는 팝오버에서는 닫기만 하고, 차트 우측 패널에서는 지표
 
 - 여는 곳은 둘이고 같은 `CollectorBoard`를 그린다. 시스템 설정 창의 "수집 현황판" 메뉴(데이터 · 저장소 아래)와 주소 `/collector`다. 메뉴 항목은 `GET /api/collector/access`가 `allowed`일 때만 `visibleMenus`에 든다. `off`, `denied`, 불러오는 중, 실패는 모두 항목이 없다. `/collector`는 `allowed`가 아니면 아무것도 그리지 않고 `/`로 보낸다. 로그인이 바뀌면 권한을 다시 묻는다(`useCollectorAccess`의 키가 로그인에 달려 있다).
 - 위에서 아래로 데몬 감시 띠, 오늘의 요약, 키별 상태, 종목 목록 변동, 관측일 판단, 경보, 날짜별 커버리지, 디스크 사용량이다. 데몬 꺼짐·응답 없음·형식 버전 불일치는 `role="alert"` 경고 띠이고 마지막으로 받은 상태의 시각(커넥터가 받은 때, KST)을 함께 보인다. 데몬이 꺼져 있어도 마지막 상태를 그대로 그린다.
-- 상태는 5초마다, 커버리지와 디스크는 30초마다 다시 받는다(`api/collector.ts`). 커넥터가 정한 길은 요청 응답이고, WebSocket은 데몬 알림만 싣는다. 커버리지와 디스크는 데몬이 답하지 못하면 503이라 그 구역만 오류를 보이고 다시 시도를 둔다.
+- 상태는 5초마다, 커버리지와 디스크는 30초마다 다시 받는다(`session/collectorApi.ts`). 커넥터가 정한 길은 요청 응답이고, WebSocket은 데몬 알림만 싣는다. 커버리지와 디스크는 데몬이 답하지 못하면 503이라 그 구역만 오류를 보이고 다시 시도를 둔다.
 - 종목 목록이 대체된 까닭은 상태 계약에 따로 필드가 없고 `plan_note` 경보로 온다. 그래서 종목 목록 변동 구역이 `plan_note` 경보를 "종목 목록 안내"로 함께 보인다.
 - `collector_daemon` 프레임은 `receiveCollectorDaemon`이 받는다. `down`과 `unresponsive`일 때만 화면 안 알림(`showToast`)을 띄우고, 브라우저 알림 권한이 `granted`이면 `Notification`도 띄운다. 권한은 사용자가 띠의 "브라우저 알림 허용"을 누를 때만 묻는다. 모르는 판단과 정상 복귀는 알리지 않는다.
 - 모르는 `phase`, 키 `state`, 경보 `kind`, 데몬 `judgment`는 받은 값을 그대로 보인다(계약이 형식 버전을 올리지 않고 값을 늘릴 수 있다고 정했다). 모르는 `judgment` 띠는 경고가 아니다.

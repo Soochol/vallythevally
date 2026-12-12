@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { Connection } from "../../feed/marketSocket";
+import type { Connection } from "../../api/connection";
 import { DEFAULT_ME_SECTION, formatMeHeaderStatus, parseMeSection } from "./meModel";
 
 describe("공개 모드 헤더", () => {
