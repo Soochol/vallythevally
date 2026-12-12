@@ -34,7 +34,15 @@ export interface GroupTotal {
   readonly bytes: number;
 }
 
+export interface PackagePlace {
+  readonly group: string;
+  readonly file: string;
+  readonly bytes: number;
+  readonly firstLoad: boolean;
+}
+
 const PACKAGE_MARK = "node_modules/";
+export const TRACKED_PACKAGES: readonly string[] = ["@codemirror/", "lightweight-charts"];
 const FILE_ROWS = 20;
 const GROUP_ROWS = 40;
 const LAZY_ROWS = 30;
@@ -76,27 +84,41 @@ export function groupTotals(chunks: readonly ChunkRecord[]): GroupTotal[] {
   return [...totals].map(([group, bytes]) => ({ group, bytes })).sort((a, b) => b.bytes - a.bytes || a.group.localeCompare(b.group));
 }
 
+export function trackedPackagePlaces(report: ChunkReport, firstLoadFiles: ReadonlySet<string>): PackagePlace[] {
+  const places: PackagePlace[] = [];
+  for (const chunk of report.chunks) {
+    for (const total of groupTotals([chunk])) {
+      if (TRACKED_PACKAGES.some((name) => total.group.startsWith(name))) {
+        places.push({ group: total.group, file: chunk.file, bytes: total.bytes, firstLoad: firstLoadFiles.has(chunk.file) });
+      }
+    }
+  }
+  return places.sort((a, b) => a.group.localeCompare(b.group) || a.file.localeCompare(b.file));
+}
+
 const kb = (bytes: number): string => (bytes / 1024).toFixed(1);
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 const bySizeDesc = <T extends { readonly bytes: number }>(rows: readonly T[]): T[] => [...rows].sort((a, b) => b.bytes - a.bytes);
 
 export function summarize(report: ChunkReport): string {
-  const lines = ["# 청크 보고", "", "청크 크기는 내보낸 파일 기준이고, 묶음 크기는 minify 전 모듈 크기의 합이다.", ""];
+  const lines = ["# 청크 보고", "", "청크 크기는 내보낸 파일 기준이고, 패키지·폴더 크기는 minify 전 모듈 크기의 합이다.", ""];
   const eager = new Set<string>();
-  for (const entry of report.chunks.filter((chunk) => chunk.entry)) {
-    const closure = bySizeDesc(staticClosure(report, entry.file));
+  for (const entryChunk of report.chunks.filter((chunk) => chunk.entry)) {
+    const closure = bySizeDesc(staticClosure(report, entryChunk.file));
     for (const chunk of closure) eager.add(chunk.file);
-    lines.push(`## 진입 \`${entry.name}\``, "");
+    lines.push(`## 진입 \`${entryChunk.name}\``, "");
     lines.push(`처음 받는 JS: 파일 ${closure.length}개, ${kb(sum(closure.map((chunk) => chunk.bytes)))} KB (gzip ${kb(sum(closure.map((chunk) => chunk.gzipBytes)))} KB)`, "");
     lines.push(`가장 큰 파일 ${Math.min(FILE_ROWS, closure.length)}개:`, "", "| 파일 | KB | gzip KB |", "|---|---:|---:|");
     for (const chunk of closure.slice(0, FILE_ROWS)) lines.push(`| \`${chunk.file}\` | ${kb(chunk.bytes)} | ${kb(chunk.gzipBytes)} |`);
-    lines.push("", `### 처음 받는 JS에 든 것 (상위 ${GROUP_ROWS})`, "", "| 묶음 | KB |", "|---|---:|");
+    lines.push("", `### 처음 받는 JS에 든 것 (상위 ${GROUP_ROWS})`, "", "| 패키지·폴더 | KB |", "|---|---:|");
     for (const total of groupTotals(closure).slice(0, GROUP_ROWS)) lines.push(`| \`${total.group}\` | ${kb(total.bytes)} |`);
     lines.push("");
   }
   const lazy = bySizeDesc(report.chunks.filter((chunk) => !eager.has(chunk.file)));
-  lines.push(`## 나중에 받는 청크 (${lazy.length}개 가운데 상위 ${LAZY_ROWS})`, "", "| 파일 | KB | gzip KB | 가장 큰 묶음 |", "|---|---:|---:|---|");
+  lines.push(`## 나중에 받는 청크 (${lazy.length}개 가운데 상위 ${LAZY_ROWS})`, "", "| 파일 | KB | gzip KB | 가장 큰 패키지·폴더 |", "|---|---:|---:|---|");
   for (const chunk of lazy.slice(0, LAZY_ROWS)) lines.push(`| \`${chunk.file}\` | ${kb(chunk.bytes)} | ${kb(chunk.gzipBytes)} | \`${groupTotals([chunk])[0]?.group ?? ""}\` |`);
+  lines.push("", `## 추적 패키지 위치 (${TRACKED_PACKAGES.join(", ")})`, "", "| 패키지 | 파일 | KB | 받는 때 |", "|---|---|---:|---|");
+  for (const place of trackedPackagePlaces(report, eager)) lines.push(`| \`${place.group}\` | \`${place.file}\` | ${kb(place.bytes)} | ${place.firstLoad ? "처음" : "나중"} |`);
   lines.push("", `## 그 밖의 자산 (상위 ${ASSET_ROWS})`, "", "| 파일 | KB |", "|---|---:|");
   for (const asset of bySizeDesc(report.assets).slice(0, ASSET_ROWS)) lines.push(`| \`${asset.file}\` | ${kb(asset.bytes)} |`);
   return `${lines.join("\n")}\n`;
