@@ -5,7 +5,7 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { EngineSink } from "../../feed/enginePort";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../features/order/unresolved";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../gateway/order/unresolved";
 import { GatewayOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../gateway/orders";
 import { EngineCaller, EngineTransport, type EngineChannel } from "../../gateway/transport";
 import { watchLedger, type LedgerWatch } from "../../gateway/unresolvedWatch";

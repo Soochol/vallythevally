@@ -9,7 +9,7 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/lib/brokerGuides.ts": "key_issue_guide",
   "/src/lib/kiwoomPortal.ts": "key_issue_guide",
   "/src/features/key-wizard/flow.ts": "key_wizard",
-  "/src/features/system-settings/brokers.ts": "broker_picker",
+  "/src/lib/brokers.ts": "broker_picker",
   "/src/features/system-settings/KiwoomKeyFields.tsx": "key_entry",
   "/src/features/system-settings/KiwoomIpHelp.tsx": "key_issue_guide",
   "/src/features/system-settings/kisAccount.ts": "key_entry",

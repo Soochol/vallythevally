@@ -2,7 +2,7 @@ import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomConnectStep } from "../../api/generated/KiwoomConnectStep";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { BROKERS } from "./brokers";
+import { BROKERS } from "../../lib/brokers";
 
 export const ISSUE_INTERVAL_SECONDS = 600;
 

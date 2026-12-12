@@ -1,5 +1,5 @@
 import { SUNSET_TITLE } from "../src/features/sunset/copy";
-import { BROKERS } from "../src/features/system-settings/brokers";
+import { BROKERS } from "../src/lib/brokers";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta, storeVaultKey } from "./fixtures/direct-app";
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";

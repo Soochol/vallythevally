@@ -12,8 +12,8 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { PriceKind } from "../../api/generated/contract/profile/PriceKind";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { endsWithFinalConsonant, toward } from "../../lib/josa";
-import { priceKindSupported } from "../order/orderCapabilities";
-import { BROKERS } from "../system-settings/brokers";
+import { priceKindSupported } from "../../gateway/order/orderCapabilities";
+import { BROKERS } from "../../lib/brokers";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;

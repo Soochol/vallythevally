@@ -4,7 +4,7 @@ import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import { addKiwoomKey, checkOrdersAccount, loadKiwoomLink, storeKiwoomKeys } from "../../api/system";
-import { BROKERS, brokerOrder, takesAccountNumber } from "./brokers";
+import { BROKERS, brokerOrder, takesAccountNumber } from "../../lib/brokers";
 import { type AccountCheck, accountCheckLine, kisListingOf, kisMissingHtsId } from "./kisAccount";
 import { CommandAlert, FormActions, KeyFields, KeyPortalNote, KisAccountFields } from "./KiwoomKeyFields";
 import { SaveNote } from "./KiwoomKeyForm";

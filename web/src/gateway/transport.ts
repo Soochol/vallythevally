@@ -6,7 +6,7 @@ import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
-import { capabilitiesOf } from "../features/order/orderCapabilities";
+import { capabilitiesOf } from "./order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";

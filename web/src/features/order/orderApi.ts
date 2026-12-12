@@ -18,7 +18,7 @@ import type { Broker } from "../../api/generated/Broker";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { type AcceptedCancelInput, batchCommandId, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, goneAmong, type PlaceHandOver } from "../../gateway/orders";
 import { gatewayRuntime } from "../../gateway/start";
-import { capabilitiesOf } from "./orderCapabilities";
+import { capabilitiesOf } from "../../gateway/order/orderCapabilities";
 
 const ORDER_HEADERS = { "X-Vally-Order": "1" };
 const COMMANDS = "/api/trading/commands";

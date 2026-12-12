@@ -6,7 +6,7 @@ import * as accumulateModel from "../features/accumulate-page/accumulateModel";
 import * as directFeedCopy from "../features/direct-feed/copy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
 import * as orderAccount from "../features/order/orderAccount";
-import * as orderCapabilities from "../features/order/orderCapabilities";
+import * as orderCapabilities from "../gateway/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
 import * as unresolvedText from "../features/order/unresolvedText";
 import * as portfolioConnection from "../features/portfolio/connection";
@@ -14,7 +14,7 @@ import * as relayLimitsCopy from "../features/relay-limits/copy";
 import * as linkText from "../features/status/linkText";
 import * as sunsetCopy from "../features/sunset/copy";
 import * as targetText from "../features/system-settings/targetText";
-import { BROKERS } from "../features/system-settings/brokers";
+import { BROKERS } from "./brokers";
 import {
   collectExportedStrings,
   findCopyModuleRegistryGaps,
@@ -56,7 +56,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/portfolio/connection.ts": portfolioConnection,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/order/orderAccount.ts": orderAccount,
-  "/src/features/order/orderCapabilities.ts": orderCapabilities,
+  "/src/gateway/order/orderCapabilities.ts": orderCapabilities,
   "/src/features/accumulate-page/accumulateModel.ts": accumulateModel,
   "/src/features/sunset/copy.ts": sunsetCopy,
   "/src/features/relay-limits/copy.ts": relayLimitsCopy,
@@ -68,7 +68,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
 const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>> = {
   "/src/lib/brokerGuides.ts": "broker_picker_and_key_wizard_guide",
   "/src/lib/kiwoomPortal.ts": "broker_portal_key_setup_steps",
-  "/src/features/system-settings/brokers.ts": "broker_picker_catalog",
+  "/src/lib/brokers.ts": "broker_picker_catalog",
   "/src/features/key-wizard/flow.ts": "key_wizard_step_copy",
   "/src/features/system-settings/kisAccount.ts": "key_settings_account_shape_hint",
   "/src/features/system-settings/kiwoomPanel.ts": "key_settings_broker_panel_notice",

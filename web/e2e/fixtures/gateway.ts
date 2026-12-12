@@ -2,7 +2,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { BrowserContext, Route } from "@playwright/test";
-import { BROKERS } from "../../src/features/system-settings/brokers";
+import { BROKERS } from "../../src/lib/brokers";
 import type { BrokerAccountRef } from "../../src/api/generated/contract/BrokerAccountRef";
 import type { GatewayCall } from "../../src/api/generated/contract/GatewayCall";
 import type { TradingCapabilities } from "../../src/api/generated/contract/profile/TradingCapabilities";

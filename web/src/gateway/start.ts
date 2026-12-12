@@ -9,7 +9,7 @@ import { GatewayHub } from "./hub";
 import { setUserKeyBars } from "../api/bars";
 import { GatewayBars } from "./bars";
 import { readDirectEnabled } from "../feed/direct/config";
-import { createOrderFence } from "../features/order/unresolved";
+import { createOrderFence } from "./order/unresolved";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";

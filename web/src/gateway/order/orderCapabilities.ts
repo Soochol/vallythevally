@@ -4,7 +4,7 @@ import type { PriceKind } from "../../api/generated/contract/profile/PriceKind";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { Venue } from "../../api/generated/Venue";
 import { toward } from "../../lib/josa";
-import { BROKERS } from "../system-settings/brokers";
+import { BROKERS } from "../../lib/brokers";
 import { ORDER_ROUTES, routeLabel } from "../../layout/windows/orderSettings";
 
 export const AMEND_UNSUPPORTED_TEXT = "이 계좌는 정정을 지원하지 않습니다. 주문을 취소한 뒤 새로 내세요";

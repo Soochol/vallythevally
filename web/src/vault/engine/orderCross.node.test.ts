@@ -4,7 +4,7 @@ import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { EngineHandle, initSync } from "../../wasm/engine/engine.js";
-import { linesOf, useUnresolvedStore } from "../../features/order/unresolved";
+import { linesOf, useUnresolvedStore } from "../../gateway/order/unresolved";
 import { CROSS_ACCOUNT, CROSS_REF, CROSS_START_MS, CrossRun, runCross, type CrossDeps } from "./orderCrossRig";
 
 initSync({ module: readFileSync(new URL("../../wasm/engine/engine_bg.wasm", import.meta.url)) });

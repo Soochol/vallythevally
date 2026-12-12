@@ -8,7 +8,7 @@ import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresenc
 import { fetchExecutions, fetchOpenOrders } from "./orderApi";
 import { refreshOrderQueries } from "./orderRefresh";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
-import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "./unresolved";
+import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "../../gateway/order/unresolved";
 import { type OrderCandidate, UnresolvedOrderRow } from "./UnresolvedOrderRow";
 
 async function candidatesOf(accountRef: string, line: UnresolvedLine): Promise<readonly OrderCandidate[]> {

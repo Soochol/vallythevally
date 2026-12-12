@@ -1,7 +1,6 @@
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { formatPrice } from "../../lib/format";
-import { formatShares, formatWon } from "../market-window/format";
+import { formatPrice, formatShares, formatWon } from "../../lib/format";
 
 export const POLICY_LABEL: Readonly<Record<MarginPolicy, string>> = { cash_only: "현금", allow_margin: "미수 허용" };
 

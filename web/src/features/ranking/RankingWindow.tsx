@@ -10,7 +10,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { LiveStatus } from "../ui/LiveStatus";
 import { adaptRanking, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
-import { neutralBrokerName } from "../system-settings/brokers";
+import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { RankingHead } from "./RankingConditions";

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FORBIDDEN_PUBLIC_COPY } from "../../lib/publicCopy";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import type { UnresolvedLine } from "./unresolved";
+import type { UnresolvedLine } from "../../gateway/order/unresolved";
 import { type OrderCandidate, UnresolvedOrderRow } from "./UnresolvedOrderRow";
 import { UNRESOLVED_ABSENT_ARM_MS, UNRESOLVED_FORBIDDEN_WORDS, UNRESOLVED_TEXTS } from "./unresolvedText";
 

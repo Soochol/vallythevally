@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { marketLinkOf } from "../../stores/kiwoomLink";
 import { FEED_CHOICE_TOOLTIP, FEED_UNAVAILABLE_TEXT, SCREENER_REFRESH_TOOLTIP } from "../status/marketFeed";
-import { brokerOrder, brokerTagAmong, neutralBrokerName } from "./brokers";
+import { brokerOrder, brokerTagAmong, neutralBrokerName } from "../../lib/brokers";
 import { targetText } from "./targetText";
 
 const FORBIDDEN = /키움|한투|한국투자|kiwoom|koreainvestment|점검|장애/i;

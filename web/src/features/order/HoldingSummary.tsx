@@ -4,7 +4,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
 import { formatQuantity, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
-import { buyableName, POLICY_LABEL } from "./funds";
+import { buyableName, POLICY_LABEL } from "../../gateway/order/funds";
 import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, remainingToSell, sellableFill } from "./holdingSummary";
 
 interface Props {

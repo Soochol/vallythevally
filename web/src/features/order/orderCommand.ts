@@ -11,7 +11,7 @@ import type { OrderConfirmRequest } from "./OrderConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
-import { AMEND_UNSUPPORTED_TEXT, canAmend } from "./orderCapabilities";
+import { AMEND_UNSUPPORTED_TEXT, canAmend } from "../../gateway/order/orderCapabilities";
 import {
   amendAllBuyProblem,
   buyBlock,

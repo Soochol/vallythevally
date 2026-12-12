@@ -1,4 +1,5 @@
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import type { NotedCommand } from "../../gateway/order/notedCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
@@ -44,8 +45,6 @@ export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   kiwoom_rejected: "주문이 받아들여지지 않았습니다",
   kiwoom_unavailable: "주문 연결이 응답하지 않습니다",
 };
-
-export type NotedCommand = OrderCommand & { readonly note?: string };
 
 export type StatusTone = "info" | "ok" | "error" | "warn";
 

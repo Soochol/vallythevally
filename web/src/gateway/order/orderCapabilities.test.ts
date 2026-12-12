@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
-import { BROKERS } from "../system-settings/brokers";
+import { BROKERS } from "../../lib/brokers";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported, settleRoute, supportedRoutes } from "./orderCapabilities";
 
 const FULL = BROKERS.kiwoom.trading;
