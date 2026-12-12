@@ -71,12 +71,16 @@ python3 -I scripts/check-test-features.py
 
 시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `rust` 작업의 배포 묶음별 `cargo check --lib --bins`가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `.github/workflows/ci.yml`의 해당 단계도 함께 바꾼다.
 
-## 스크리너 성능 시험
+## 성능 시험
 
-`screener_run`의 전 종목 규모(4,000종목) 시간 예산 시험은 `#[ignore]`라서 `cargo test -p server`에 들지 않는다. 같은 판정 흐름의 결과 확인은 요약 쪽 크기(100종목)의 3.5배인 350종목으로 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.
+시간 예산을 재는 시험은 기계 성능과 동시에 도는 시험에 따라 결과가 달라지므로 `#[ignore]`로 두어 `cargo test -p server`와 PR CI에 넣지 않는다. 같은 흐름의 결과 확인은 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.
+
+- `screener_run`의 전 종목 규모(4,000종목) 시간 예산. 결과 확인은 요약 쪽 크기(100종목)의 3.5배인 350종목으로 기본 실행에서 돈다.
+- 업종 RRG 44계열 계산 1ms 예산. 44계열·5점 결과 확인은 기본 실행에서 돈다.
 
 ```sh
 python3 scripts/dev.py cargo test -p server --test integration -- --ignored a_screen_over_4000_stocks_finishes_within_the_time_budget --nocapture
+python3 scripts/dev.py cargo test -p server --test integration -- --ignored sector_rrg_44_series_computes_under_one_millisecond --nocapture
 ```
 
 ## 개발 프로필 디버그 정보
