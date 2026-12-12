@@ -15,8 +15,8 @@ test("받기에 실패하면 다음 미리 받기에서 다시 받는다", async
   const load = vi.fn<() => Promise<{ Body: typeof Body }>>().mockRejectedValueOnce(new Error("네트워크")).mockResolvedValue({ Body });
   const content = lazyWindow(load, "Body");
   content.preload();
-  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
-  await Promise.resolve();
-  content.preload();
-  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => {
+    content.preload();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
 });

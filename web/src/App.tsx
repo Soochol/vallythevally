@@ -3,14 +3,15 @@ import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
 import { PageStage } from "./features/page-rail/PageStage";
-import { RouteShell } from "./features/shell/RouteShell";
+import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
+import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
-import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
+import { ChartPopHost, preloadChartPops } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./chart/settingsHistory";
 import { Landing } from "./features/landing/Landing";
 import { needsChoice } from "./stores/setupWizardOpen";
@@ -63,6 +64,7 @@ export function ChartRoute() {
   useRefetchNamesOnConnect();
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
+  useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs={page !== "home"}>
       {restoring || needsChoice(account) ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}

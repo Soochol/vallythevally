@@ -23,8 +23,14 @@ interface RouteShellProps {
 
 const PublicSetupWizard = lazy(() => import("../../public-mode/PublicSetupWizard").then((module) => ({ default: module.PublicSetupWizard })));
 const SetupWizard = lazy(() => import("../setup-wizard/SetupWizard").then((module) => ({ default: module.SetupWizard })));
-const IpDialog = lazy(() => import("../direct-feed/IpDialog").then((module) => ({ default: module.IpDialog })));
+const loadIpDialog = () => import("../direct-feed/IpDialog");
+const IpDialog = lazy(() => loadIpDialog().then((module) => ({ default: module.IpDialog })));
 const SystemSettingsDialog = lazyDialog("system-settings", () => import("../system-settings/SystemSettingsDialog").then((module) => module.SystemSettingsDialog));
+
+export function preloadShellDialogs(): void {
+  SystemSettingsDialog.preload();
+  void loadIpDialog().catch(() => {});
+}
 
 export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true, accountDialogs = false }: RouteShellProps) {
   const publicMode = usePublicMode();

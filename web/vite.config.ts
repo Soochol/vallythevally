@@ -3,9 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { chunkReport, type FirstLoadBudget } from "./dev/chunkReport.ts";
+import { fakeApi } from "./dev/fakeApi.ts";
 
 const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 891 }];
-import { fakeApi } from "./dev/fakeApi.ts";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");

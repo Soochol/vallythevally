@@ -158,7 +158,7 @@ test("상단 막대 차트 설정 팝오버도 내부 클릭은 유지되고 차
 
   const topbarButton = screen.getByRole("button", { name: "차트 설정" });
   fireEvent.click(topbarButton);
-  const dialog = screen.getByRole("dialog", { name: "차트 설정" });
+  const dialog = await screen.findByRole("dialog", { name: "차트 설정" });
   expect(dialog).toBeTruthy();
 
   const axesTab = await screen.findByRole("tab", { name: "축 · 눈금" });

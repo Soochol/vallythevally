@@ -16,8 +16,15 @@ function undoKeys(event: KeyboardEvent): void {
   undoChartSettings({ kind: "open" }, command === "redo");
 }
 
-const ChartSettingsSections = lazy(() => import("../chart-settings/ChartSettingsDialog").then((module) => ({ default: module.ChartSettingsSections })));
-const IndicatorPopover = lazy(() => import("../indicator-dialog/IndicatorPopover").then((module) => ({ default: module.IndicatorPopover })));
+const loadChartSettings = () => import("../chart-settings/ChartSettingsDialog");
+const loadIndicatorPopover = () => import("../indicator-dialog/IndicatorPopover");
+const ChartSettingsSections = lazy(() => loadChartSettings().then((module) => ({ default: module.ChartSettingsSections })));
+const IndicatorPopover = lazy(() => loadIndicatorPopover().then((module) => ({ default: module.IndicatorPopover })));
+
+export function preloadChartPops(): void {
+  void loadChartSettings().catch(() => {});
+  void loadIndicatorPopover().catch(() => {});
+}
 
 export function ChartPopHost() {
   const pop = useSelectionStore((s) => s.chartPop);
@@ -69,9 +76,9 @@ function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>;
 
 function SettingsPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "settings" }>; onClose(): void }) {
   const anchor = useRef(pop.anchor);
-  return <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="차트 설정" data-chart-control="" className="cs-popover" onKeyDown={undoKeys}>
-    <Suspense fallback={null}>
+  return <Suspense fallback={null}>
+    <Popover anchor={anchor} isInside={isTrigger} solid follow onClose={onClose} role="dialog" aria-label="차트 설정" data-chart-control="" className="cs-popover" onKeyDown={undoKeys}>
       <ChartSettingsSections cellId={pop.cellId} onClose={onClose} />
-    </Suspense>
-  </Popover>;
+    </Popover>
+  </Suspense>;
 }
