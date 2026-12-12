@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 
-spec = importlib.util.spec_from_file_location("check_crate_layers", Path(__file__).with_name("check_crate_layers.py"))
+spec = importlib.util.spec_from_file_location("check_crate_layers", Path(__file__).with_name("check-crate-layers.py"))
 layers = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(layers)
 
@@ -13,7 +13,7 @@ def package(name, kinds=("lib",), dependencies=()):
     return {
         "id": f"path+file:///w/{name}#{name}@0.1.0",
         "name": name,
-        "targets": [{"name": name, "kind": list(kind)} for kind in [kinds]],
+        "targets": [{"name": name, "kind": [kind]} for kind in kinds],
         "dependencies": [{"name": dep, "kind": kind} for dep, kind in dependencies],
     }
 
@@ -66,7 +66,9 @@ class Violations(unittest.TestCase):
 
 class Allowlist(unittest.TestCase):
     def write(self, text):
-        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        scratch = Path(__file__).resolve().parent.parent / "target/crate-layer-tests"
+        scratch.mkdir(parents=True, exist_ok=True)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, dir=scratch, encoding="utf-8")
         handle.write(text)
         handle.close()
         self.addCleanup(Path(handle.name).unlink)

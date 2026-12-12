@@ -6,7 +6,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent.parent
-ALLOWLIST = Path(__file__).with_name("crate_layer_allowlist.txt")
+ALLOWLIST = Path(__file__).with_name("crate-layer-allowlist.txt")
 
 
 def load_metadata(root):

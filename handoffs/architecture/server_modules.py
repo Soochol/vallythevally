@@ -93,7 +93,7 @@ def group_heads(text, opener):
 
 
 def collect_files():
-    top = MOD_DECL.findall((SERVER / "lib.rs").read_text())
+    top = MOD_DECL.findall((SERVER / "lib.rs").read_text(encoding="utf-8"))
     owner, module_path, test_file = {}, {}, set()
 
     def visit(path, top_module, mod_path, is_test):
@@ -102,7 +102,7 @@ def collect_files():
         owner[path], module_path[path] = top_module, mod_path
         if is_test:
             test_file.add(path)
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         directory = path.parent if path.name in ("mod.rs", "lib.rs") else path.with_suffix("")
         spans = test_spans(text)
         for match in re.finditer(r'(#\[path\s*=\s*"([^"]+)"\]\s*)?(?:#\[cfg\(test\)\]\s*)?(?:pub(?:\([a-z]+\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', text):
@@ -135,7 +135,7 @@ def server_graph():
     lines, prod_lines = Counter(), Counter()
     prod, test = Counter(), Counter()
     for path, module in owner.items():
-        raw = path.read_text()
+        raw = path.read_text(encoding="utf-8")
         text = strip_comments_and_strings(raw)
         spans = test_spans(text)
         total = raw.count("\n") + 1
@@ -159,7 +159,6 @@ def tarjan(nodes, edges):
     adjacency = defaultdict(list)
     for a, b in edges:
         adjacency[a].append(b)
-    sys.setrecursionlimit(10000)
 
     def strong(v):
         index[v] = low[v] = counter[0]
@@ -212,7 +211,7 @@ def outside_crates(top):
             for file in root.rglob("*.rs"):
                 if "target" in file.relative_to(root).parts:
                     continue
-                text = strip_comments_and_strings(file.read_text())
+                text = strip_comments_and_strings(file.read_text(encoding="utf-8"))
                 spans = test_spans(text)
                 is_test_file = bool({"tests", "benches"} & set(file.relative_to(root).parts))
                 found = [(m.start(), m.group(1)) for m in SERVER_REF.finditer(text)] + group_heads(text, SERVER_GROUP)
@@ -224,6 +223,7 @@ def outside_crates(top):
 
 
 def main():
+    sys.setrecursionlimit(10000)
     top, lines, prod_lines, prod, test, unmapped = server_graph()
     prod_edges = set(prod)
     components = sorted(tarjan(top, prod_edges), key=len, reverse=True)
@@ -241,8 +241,11 @@ def main():
         "leaves": sorted(m for m in top if not any(a == m for a, _ in prod_edges)),
         "router_free_largest": {"modules": len(router_free[0]), "lines": sum(lines[m] for m in router_free[0])},
         "out_edges": {m: {b: n for (a, b), n in sorted(prod.items()) if a == m} for m in top},
-        "outside": {name: {**use, "reach": len(reach(list(use["prod"]), prod_edges)), "reach_lines": sum(lines[m] for m in reach(list(use["prod"]), prod_edges))} for name, use in users.items()},
+        "outside": {},
     }
+    for name, use in users.items():
+        reached = reach(list(use["prod"]), prod_edges)
+        result["outside"][name] = {**use, "reach": len(reached), "reach_lines": sum(lines[m] for m in reached)}
     json.dump(result, sys.stdout, ensure_ascii=False, indent=1)
 
 
