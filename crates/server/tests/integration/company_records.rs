@@ -35,7 +35,7 @@ fn correction_checkpoints_reopen_without_publishing_a_mixed_generation() {
         disclosures: old.to_vec(), refresh_version: 1, disclosure_version: 1, last_checked_at: Some(100), ..Default::default()
     };
     let mut record = CompanyRecord::new(collection);
-    let now = server::clock::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
+    let now = market_time::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
     record.begin_attempt(AttemptKind::Recent, now);
     record.check_disclosures(Ok(old.into_iter().chain(corrected).collect()), 200);
     record.prepare_reports();
@@ -76,7 +76,7 @@ fn correction_checkpoints_reopen_without_publishing_a_mixed_generation() {
 
 #[test]
 fn attempts_and_disclosure_failures_preserve_the_confirmed_generation_after_reopening() {
-    let now = server::clock::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
+    let now = market_time::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
     let mut record = CompanyRecord::new(Collection::default());
     assert!(record.begin_attempt(AttemptKind::Recent, now));
     assert_eq!(record.stored().refresh_version, 1);
@@ -136,7 +136,7 @@ fn unchanged_reuse_preserves_fetch_provenance_and_validates_absent_dividends_onl
 
 #[test]
 fn resumed_confirmation_retains_pending_requests_until_listing_changes_without_rechecking_absence() {
-    let now = server::clock::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
+    let now = market_time::kst(domain::KstDate::parse_yyyymmdd("20250101").unwrap(), 12, 0, 0);
     let listing = vec![disclosure("20240101000001", "분기보고서 (2024.03)")];
     let mut record = CompanyRecord::new(Collection::default());
     record.begin_attempt(AttemptKind::Recent, now);

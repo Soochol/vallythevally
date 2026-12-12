@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::KstTime;
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::instance::{InstanceLock, LockError};
 use server::kiwoom::auth::{KiwoomAuth, TokenGen};
@@ -148,7 +148,7 @@ mod tests {
 
     use domain::KstDate;
     use futures::future::BoxFuture;
-    use server::clock::kst;
+    use market_time::kst;
     use server::kiwoom::token_file::credential_id;
     use server::kiwoom::transport::{HttpRequest, HttpResponse, TransportError};
     use server::shared_data::Broker;

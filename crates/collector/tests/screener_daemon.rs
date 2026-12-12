@@ -17,7 +17,7 @@ use futures::future::BoxFuture;
 use http_body_util::BodyExt;
 use rest_pool::PoolSettings;
 use serde_json::{Value, json};
-use server::clock::Clock;
+use market_time::Clock;
 use server::instance::InstanceLock;
 use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use domain::{KstDate, KstTime};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::shared_data::{Broker, DataKind, FORMAT_VERSION, FeedWriter, Header, ProbeBody, ProbeItem, SharedData, SharedDataSettings, SourceKey, write_snapshot};
 
 fn date() -> KstDate {

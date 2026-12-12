@@ -284,7 +284,7 @@ mod tests {
     use futures::future::BoxFuture;
     use rest_pool::{LaneSpec, PoolSettings};
     use serde_json::json;
-    use server::clock::{Clock, kst};
+    use market_time::{Clock, kst};
     use server::history::{InvestorSide, InvestorUnit};
     use server::instance::InstanceLock;
     use server::kiwoom::api::ListedMarket;

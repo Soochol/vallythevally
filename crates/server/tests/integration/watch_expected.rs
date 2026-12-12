@@ -6,7 +6,7 @@ use std::time::Duration;
 use domain::{KstDate, KstTime, Market, Price, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Venue, Volume};
 use server::api::{self, ServerMessage};
 use server::bars::BarService;
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};

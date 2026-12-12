@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{KstDate, KstTime};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::{KisCredentials, Secret};
 use server::instance::{InstanceLock, LockError};
 use server::kiwoom::transport::Transport;

@@ -7,7 +7,7 @@ use collector::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScop
 use collector::history::run::{FetchContext, HistoryRuntime, run_daemon};
 use collector::history::status::{HistoryPhase, STALE_AFTER_SECS, is_stale, read_status, render_status_text, status_age_secs};
 use domain::{Feed, Venue};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::history::{DataKind, HistoryWriter, SeriesRead};
 use tokio::sync::watch;
 

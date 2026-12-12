@@ -13,7 +13,7 @@ use server::api::{
     TradeUnit, Venue, Won,
 };
 use server::app::{ApplicationInputs, application};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::http::{AppState, PublicRoute};
 use server::kiwoom::auth::KiwoomAuth;

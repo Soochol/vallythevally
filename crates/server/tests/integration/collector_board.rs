@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use server::account::{AccountServerUrl, AccountState, AccountStateFile, CompleteQuery, ProviderSubject};
 use server::api::{AccountProvider, UnixSeconds};
 use server::app::{ApplicationInputs, application_with_system};
-use server::clock::Clock;
+use market_time::Clock;
 use server::collector::wire::{COVERAGE_REQUEST, CollectorDayState, DISK_REQUEST, Line, Reply, WATCH_REQUEST};
 use server::collector::telegram::Telegram;
 use server::collector::{CollectorBoard, DaemonJudgment, HEARTBEAT_EVERY, MAX_LINE_BYTES, MISSED_HEARTBEATS, RECONNECT_BACKOFF};

@@ -6,7 +6,7 @@ use domain::{Feed, KstDate, Market, Period, SeriesKey, Symbol, SymbolInfo, Symbo
 use support::{APP_KEY, APP_SECRET, ScriptedTransport};
 use serde_json::json;
 use server::bars::BarService;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;

@@ -17,7 +17,7 @@ use collector::supervise::{
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::collector::telegram::Telegram;
 use server::kiwoom::token_file::credential_id;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};

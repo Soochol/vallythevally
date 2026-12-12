@@ -12,7 +12,7 @@ use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use server::api::{Excludes, Ranking, RankingMarket, Venue};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
 use server::kis::auth::KisAuth;

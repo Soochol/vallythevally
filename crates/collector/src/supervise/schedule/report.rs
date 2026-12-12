@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use server::alert::MarketContext;
-use server::clock::Clock;
+use market_time::Clock;
 use tokio::sync::watch;
 
 use crate::supervise::journal::kst_stamp;
@@ -249,7 +249,7 @@ impl Reporter {
 #[cfg(test)]
 mod tests {
     use domain::KstDate;
-    use server::clock::kst;
+    use market_time::kst;
 
     use super::*;
     use crate::shared::SharedJobsOff;

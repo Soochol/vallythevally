@@ -11,7 +11,7 @@ use common::{ScriptedTransport, Server};
 use domain::{KstDate, Weekday};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::clock::kst;
+use market_time::kst;
 use server::kis::api::KisApiId;
 use server::kis::feed::KisFeedParts;
 use server::kis::master::{MasterDownload, MasterError, MasterMarket};

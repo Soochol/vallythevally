@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use domain::KstTime;
-use server::clock::Clock;
+use market_time::Clock;
 use server::kiwoom::api::MarketRequest;
 use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
 use server::kiwoom::transport::Transport;

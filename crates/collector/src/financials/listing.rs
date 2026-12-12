@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use domain::{Market, Symbol, SymbolInfo, SymbolKind};
 use serde::{Deserialize, Serialize};
-use server::clock::Clock;
+use market_time::Clock;
 use tokio::sync::watch;
 
 use crate::universe::{MarketName, StockKind, StoreError, UniverseFile, read_universe, universe_path};

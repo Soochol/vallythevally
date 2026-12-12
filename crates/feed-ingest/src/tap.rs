@@ -14,7 +14,7 @@ pub use hub_tap::{
 use kiwoom_core::realtime::{DayTotals, RealItem, RealTick, parse_real_item};
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use server::clock::Clock;
+use market_time::Clock;
 use server::market_source::stream::StreamEvent;
 use server::market_source::vi::ViSignal;
 use tokio::io::AsyncReadExt;

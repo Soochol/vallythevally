@@ -127,6 +127,7 @@ dependencies = [
  "domain",
  "futures-util",
  "getrandom 0.3.4",
+ "market-time",
  "reqwest",
  "ring",
  "serde",
@@ -713,6 +714,7 @@ dependencies = [
  "hoga-format",
  "http-body-util",
  "hub-tap",
+ "market-time",
  "parquet",
  "reqwest",
  "rest-pool",
@@ -1181,6 +1183,7 @@ dependencies = [
  "domain",
  "feed-ingest",
  "futures-util",
+ "market-time",
  "serde",
  "serde_json",
  "server",
@@ -1200,6 +1203,7 @@ dependencies = [
  "domain",
  "hub-tap",
  "kiwoom-core",
+ "market-time",
  "serde",
  "serde_json",
  "server",
@@ -2117,6 +2121,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "market-time"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "tokio",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2739,6 +2751,7 @@ version = "0.1.0"
 dependencies = [
  "domain",
  "futures",
+ "market-time",
  "serde_json",
  "server",
  "tempfile",
@@ -3094,6 +3107,7 @@ dependencies = [
  "journal-core",
  "kis-core",
  "kiwoom-core",
+ "market-time",
  "openssl",
  "pattern",
  "reqwest",
@@ -3215,6 +3229,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "market-time",
  "serde_json",
  "server",
  "tempfile",

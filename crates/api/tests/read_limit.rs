@@ -37,7 +37,7 @@ async fn front(per_second: u32, burst: u32) -> Front {
     write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![row] }).unwrap();
     let query = QuerySettings { socket, per_second, burst };
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(shared.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
     Front { harness, _shared: shared, _sockets: sockets }

@@ -26,7 +26,7 @@ use futures::future::BoxFuture;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
 use serde_json::json;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::history::{DailyBar, DataKind, FillBound, HistoryReader, HistoryWriter, InvestorSide, InvestorUnit, Series, SeriesRead};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::kiwoom::wire::MillionWon;

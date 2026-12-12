@@ -12,7 +12,7 @@ use domain::{KstDate, Market, Symbol, SymbolInfo, SymbolKind};
 use serde_json::{Value, json};
 use server::api::{Excludes, Ranking, RankingMarket, Venue};
 use server::app::{Adapters, StreamSource};
-use server::clock::kst;
+use market_time::kst;
 use server::config::Config;
 use server::http::AppState;
 use server::kiwoom::rest::Access;
@@ -726,7 +726,7 @@ async fn a_public_listener_adjustment_returns_refetch_required_and_never_starts_
     let mut market = screener_market();
     market.days.push(monday);
     site.fake.set_krx_market(market);
-    let target_now = server::clock::kst(monday, 12, 0, 0).unix();
+    let target_now = market_time::kst(monday, 12, 0, 0).unix();
     let delta = target_now - site.state.clock.now().unix();
     site.state.clock.jump(delta);
     assert_eq!(site.operator_get("/api/screener/status").await.status, 200);

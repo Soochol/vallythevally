@@ -5,7 +5,7 @@ use domain::{KstDate, KstTime, TimeOfDay};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::app::{ApplicationInputs, application};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::screener::store::{DayBar, Store, Write};
 use server::kiwoom::wire::MillionWon;

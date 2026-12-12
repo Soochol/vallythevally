@@ -16,7 +16,7 @@ use collector::probe_tr::{CapturedFixture, ProbeMethod, execute_probe, parse_arg
 use collector::supervise::{kis_base_url, rest_base_url};
 use domain::{KstDate, KstTime};
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::kiwoom::token_file::credential_id;
 use server::shared_data::Broker;
 use tokio::net::TcpListener;

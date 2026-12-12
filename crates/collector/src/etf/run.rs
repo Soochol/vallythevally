@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::args::Arguments;
 use crate::collect::start::{forward_termination_signals, init_logging};
-use server::clock::Clock;
+use market_time::Clock;
 use server::etf::{
     AFTER_CLOSE_COLLECT_AT, KrxClient, NaverClient, PdfSchedule, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, run_pdf_loop, run_shares_loop,
 };
@@ -113,7 +113,7 @@ mod tests {
     use axum::routing::get;
     use domain::{KstDate, ListingRow, StockCode};
     use serde_json::{Value, json};
-    use server::clock::{Clock, kst};
+    use market_time::{Clock, kst};
     use server::etf::{
         EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };

@@ -96,7 +96,7 @@ struct Harness {
     root: tempfile::TempDir,
     pool: Arc<RestPool>,
     kiwoom: Arc<FakeKiwoom>,
-    clock: server::clock::Clock,
+    clock: market_time::Clock,
 }
 
 impl Harness {

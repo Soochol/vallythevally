@@ -5,7 +5,7 @@ use domain::{KstDate, TimeOfDay};
 use futures::future::BoxFuture;
 use serde_json::Value;
 use rest_pool::RestPool;
-use server::clock::Clock;
+use market_time::Clock;
 use server::kiwoom::api::MarketRequest;
 use server::kiwoom::market_source::{KiwoomPages, Paged};
 use server::kiwoom::rest::{KiwoomRest, MergeScope, Priority};

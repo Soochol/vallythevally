@@ -13,7 +13,7 @@ use collector::supervise::{ChildMessage, ChildProcess, Launcher, SharedInjected,
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kis::api::KisApiId;
 use server::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisHttpResponse, Transport as KisTransport, TransportError as KisTransportError};

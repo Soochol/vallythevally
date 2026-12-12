@@ -74,7 +74,7 @@ PR-W2·W3·W4·W6은 파일이 겹치지 않아 병렬이다. 모두 허용 목�
 - verify_cmd: `cd web && VALLY_CHUNK_REPORT=1 pnpm build && node scripts/chunk-report.mjs --check`
 
 **slice R1** — status: pending
-- 하는 일: `crates/market-time`을 만들고 `server/src/clock.rs`를 옮긴다. `server`는 `pub use market_time as clock;`으로 안쪽 호출을 그대로 둔다. (정정: `feed-hub`는 `clock` 말고도 `server`의 여러 모듈을 쓰므로 `server` 의존은 빼지 못한다. verify의 마지막 조건은 폐기.) 바깥 크레이트(`feed-hub` 1곳, `rest-pool` 2, `feed-ingest` 3, `shared-reads` 2, `api` 1, `collector` 46)는 `market_time`을 직접 쓰게 고친다. `feed-hub`가 `server`에서 쓰는 것은 `clock`뿐이므로 `feed-hub/Cargo.toml`에서 `server` 의존을 뺀다(dev-dependency에 남는지 확인). `Cargo.lock`을 갱신해 함께 커밋한다.
+- 하는 일: `crates/market-time`을 만들고 `server/src/clock.rs`를 옮긴다. `server`는 `pub use market_time as clock;`으로 안쪽 호출을 그대로 둔다. (정정: `feed-hub`는 `clock` 말고도 `server`의 여러 모듈을 쓰므로 `server` 의존은 빼지 못한다. verify의 마지막 조건은 폐기.) 바깥 크레이트(`feed-hub` 1곳, `rest-pool` 2, `feed-ingest` 3, `shared-reads` 2, `api` 1, `collector` 46)는 `market_time`을 직접 쓰게 고친다. `Cargo.lock`을 갱신해 함께 커밋한다.
 - owned_files: `crates/market-time/**`, `Cargo.toml`, `Cargo.lock`, `crates/server/src/clock.rs`, `crates/server/src/lib.rs`, `crates/server/Cargo.toml`, 위 여섯 크레이트의 `Cargo.toml`과 `server::clock` 참조 줄
 - forbidden_files: `crates/server/src/calendar.rs`(`shared_data::CollectorPaths`를 써서 이번에 못 옮긴다), `crates/server/src/shared_data/**`, `web/**`
 - dependencies: 없음. 착수 전 `docs/development-builds.md`를 읽는다

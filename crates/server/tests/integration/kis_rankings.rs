@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use server::api::{self, Excludes, MinTradeAmount, NetDirection, Ranking, RankingFigures, RankingInvestor, RankingMarket, SurgeBaseline, SurgeSort, TradeUnit, TradingSession, Venue, ViewSpan};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
 use server::kis::auth::KisAuth;

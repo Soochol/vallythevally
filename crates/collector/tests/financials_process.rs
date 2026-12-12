@@ -16,7 +16,7 @@ use collector::financials::alert::{AlertKind, AlertWatch};
 use collector::financials::listing::watch_listings;
 use collector::universe::{Diff, Entry, MarketName, StockKind, UniverseFile, universe_path};
 use serde_json::{Value, json};
-use server::clock::Clock;
+use market_time::Clock;
 use server::financials::store::Store;
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;

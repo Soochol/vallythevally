@@ -27,6 +27,7 @@ direct-engine = { path = "../direct-engine" }
 kiwoom-core = { path = "../kiwoom-core" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
+market-time = { path = "../market-time" }
 hoga-format = { path = "../hoga-format" }
 indicators = { path = "../indicators" }
 journal-core = { path = "../journal-core" }

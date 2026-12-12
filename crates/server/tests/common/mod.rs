@@ -29,7 +29,7 @@ impl Write for Captured {
 struct Control {
     link: server::kiwoom::link::Link,
     runtime: tokio::runtime::Handle,
-    clock: server::clock::Clock,
+    clock: market_time::Clock,
     keys: Arc<server::kiwoom::keys::KeyRing>,
     screener: Arc<server::screener::Screener>,
 }
@@ -300,7 +300,7 @@ impl Server {
 
     pub fn keys(&self) -> Arc<server::kiwoom::keys::KeyRing> { self.control.get().expect("서버가 아직 준비되지 않았습니다").keys.clone() }
 
-    pub fn clock(&self) -> server::clock::Clock { self.control.get().expect("서버가 아직 준비되지 않았습니다").clock.clone() }
+    pub fn clock(&self) -> market_time::Clock { self.control.get().expect("서버가 아직 준비되지 않았습니다").clock.clone() }
 
     pub fn screener(&self) -> Arc<server::screener::Screener> { self.control.get().expect("서버가 아직 준비되지 않았습니다").screener.clone() }
 

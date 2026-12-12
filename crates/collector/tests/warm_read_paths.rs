@@ -19,7 +19,7 @@ use collector::raw_write::{RawLine, RawWriter};
 use collector::warm::{CACHE_CAPACITY_VARIABLE, CACHE_DIR_VARIABLE, CacheReport, LOCAL_KEEP_DAYS_VARIABLE, R2_CONFIG_VARIABLE, R2Bucket, move_sealed_days, sync_cache, trim_local_days, upload_sealed_days};
 use http_body_util::BodyExt;
 use serde_json::{Map, Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::collected_store::manifest::day_files;
 use server::collected_store::remote::{CACHE_FILE_NAME, CACHE_MARK_FILE_NAME};
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, day_names, warm_root};

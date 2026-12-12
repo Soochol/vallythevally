@@ -6,7 +6,8 @@ use axum::http::Uri;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use domain::{Market, Symbol, SymbolInfo, SymbolKind};
-use server::{clock::Clock, config::Secret, financials::{self, Financials, client::Client, store::Store}, symbols::{Directory, SymbolDirectory}};
+use market_time::Clock;
+use server::{config::Secret, financials::{self, Financials, client::Client, store::Store}, symbols::{Directory, SymbolDirectory}};
 
 #[tokio::main]
 async fn main() {

@@ -8,7 +8,7 @@ use collector::history::client::HistoryClient;
 use collector::history::run::FetchContext;
 use collector::history::schedule::observation_days_back;
 use domain::{Feed, KstDate, Ohlcv, Price, Venue, Volume};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::history::{
     AdjustmentRatio, AdjustmentState, DailyBar, DataKind, FillBound, HistoryWriter, MinuteBar, MinuteDay, MinuteOfDay, SeriesRead,
 };

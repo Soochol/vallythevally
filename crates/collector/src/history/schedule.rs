@@ -135,7 +135,7 @@ pub fn retry_delay_for_attempt(attempt: u32) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use server::clock::kst;
+    use market_time::kst;
     use server::config::Secret;
 
     use super::*;

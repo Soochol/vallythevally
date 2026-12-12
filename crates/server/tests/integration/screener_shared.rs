@@ -8,7 +8,7 @@ use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
 use domain::{KstDate, Weekday};
 use serde_json::{Value, json};
-use server::clock::kst;
+use market_time::kst;
 use server::shared_data::{DataKind, Header, SnapshotBody, SnapshotRow, write_snapshot};
 
 const QUOTE_API: &str = "ka10095";

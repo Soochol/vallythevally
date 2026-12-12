@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use server::clock::Clock;
+use market_time::Clock;
 use server::collector::telegram::{Telegram, default_path as default_telegram_path};
 use server::kiwoom::transport::ReqwestTransport;
 use server::shared_data::Broker;

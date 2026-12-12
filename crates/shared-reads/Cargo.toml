@@ -8,6 +8,7 @@ publish.workspace = true
 axum = "0.8"
 contract = { path = "../contract" }
 domain = { path = "../domain" }
+market-time = { path = "../market-time" }
 server = { path = "../server", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 serde_json = "1"

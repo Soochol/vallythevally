@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use domain::KstTime;
 use serde::{Deserialize, Serialize};
-use server::clock::Clock;
+use market_time::Clock;
 
 use crate::args::Arguments;
 use crate::collect::config::process_variables;
@@ -257,7 +257,7 @@ pub fn run_status(arguments: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use domain::KstDate;
-    use server::clock::kst;
+    use market_time::kst;
 
     use super::*;
 

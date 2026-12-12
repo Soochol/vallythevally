@@ -21,7 +21,7 @@ use domain::KstDate;
 use futures::future::BoxFuture;
 use futures::{Sink, Stream};
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::api::ApiId;
 use server::kiwoom::auth::KiwoomAuth;

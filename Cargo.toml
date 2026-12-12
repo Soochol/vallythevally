@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/indicators", "crates/script", "crates/backtest", "crates/script-wasm", "crates/indicators-wasm", "crates/journal-core", "crates/journal-wasm", "crates/server", "crates/hoga-format", "crates/hub-tap", "crates/collector", "crates/account-server", "crates/setup", "crates/contract", "crates/api", "crates/feed-ingest", "crates/feed-hub", "crates/broker-core", "crates/kiwoom-core", "crates/kis-core", "crates/direct-engine", "crates/engine-wasm", "crates/accumulate-wasm", "crates/shared-reads", "crates/rest-pool", "crates/pattern", "crates/service-env", "crates/accumulate-core", "crates/test-features"]
+members = ["crates/domain", "crates/indicators", "crates/script", "crates/backtest", "crates/script-wasm", "crates/indicators-wasm", "crates/journal-core", "crates/journal-wasm", "crates/server", "crates/market-time", "crates/hoga-format", "crates/hub-tap", "crates/collector", "crates/account-server", "crates/setup", "crates/contract", "crates/api", "crates/feed-ingest", "crates/feed-hub", "crates/broker-core", "crates/kiwoom-core", "crates/kis-core", "crates/direct-engine", "crates/engine-wasm", "crates/accumulate-wasm", "crates/shared-reads", "crates/rest-pool", "crates/pattern", "crates/service-env", "crates/accumulate-core", "crates/test-features"]
 
 [workspace.package]
 edition = "2024"

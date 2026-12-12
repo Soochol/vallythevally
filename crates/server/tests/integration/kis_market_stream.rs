@@ -12,7 +12,7 @@ use futures::{Sink, Stream, StreamExt};
 use serde_json::Value;
 use server::api::{FeedKind, ServerMessage, SubErrorCode};
 use server::bars::BarService;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::auth::KisAuth;
 use server::kis::market_stream::{KisMarketStream, KisSeats};

@@ -14,7 +14,7 @@ use server::alert::MemorySink;
 use server::api::{self, ExcludeKind, OrderCommand, OrderCommandKind, OrderCommandState, OrdersSwitchInput, UnixSeconds};
 use server::app::{ApplicationInputs, application};
 use server::calendar::is_trading_day as calendar_is_trading_day;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::db::AppDb;
 use server::kiwoom::auth::KiwoomAuth;
