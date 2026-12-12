@@ -2,14 +2,16 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+import { chunkReport } from "./dev/chunkReport.ts";
 import { fakeApi } from "./dev/fakeApi.ts";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const useFakeApi = env.VITE_FAKE_API !== "0";
   const backend = env.VITE_API_TARGET || "http://127.0.0.1:8080";
+  const chunkReportDir = process.env.VALLY_CHUNK_REPORT;
   return {
-    plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null],
+    plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir) : null],
     build: { rollupOptions: { input: { main: "index.html", vault: "vault.html" } } },
     server: {
       host: "127.0.0.1",

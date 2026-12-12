@@ -1,0 +1,70 @@
+import { expect, test } from "vitest";
+import { type ChunkRecord, type ChunkReport, groupTotals, moduleGroup, staticClosure, summarize } from "./chunkReport.ts";
+
+const chunk = (file: string, fields: Partial<ChunkRecord>): ChunkRecord => ({
+  file,
+  name: file,
+  entry: false,
+  bytes: 0,
+  gzipBytes: 0,
+  imports: [],
+  dynamicImports: [],
+  modules: [],
+  ...fields,
+});
+
+const REPORT: ChunkReport = {
+  chunks: [
+    chunk("assets/index.js", {
+      name: "main",
+      entry: true,
+      bytes: 4096,
+      gzipBytes: 1024,
+      imports: ["assets/shared.js"],
+      dynamicImports: ["assets/order.js"],
+      modules: [
+        { id: "src/features/grid/ChartCell.tsx", bytes: 300 },
+        { id: "src/features/grid/cellError.ts", bytes: 100 },
+        { id: "src/stores/layout.ts", bytes: 250 },
+      ],
+    }),
+    chunk("assets/shared.js", {
+      bytes: 2048,
+      gzipBytes: 512,
+      imports: ["assets/index.js"],
+      modules: [{ id: "node_modules/.pnpm/react@19.3.1/node_modules/react/index.js", bytes: 900 }],
+    }),
+    chunk("assets/order.js", { bytes: 1024, gzipBytes: 256, imports: ["assets/shared.js"], modules: [{ id: "src/features/order/OrderWindow.tsx", bytes: 700 }] }),
+  ],
+  assets: [{ file: "assets/index.css", bytes: 3072 }],
+};
+
+test("모듈을 패키지·기능 폴더·최상위 폴더로 묶는다", () => {
+  expect(moduleGroup("node_modules/.pnpm/react@19.3.1/node_modules/react/index.js")).toBe("react");
+  expect(moduleGroup("node_modules/.pnpm/@codemirror+view@6.44.2/node_modules/@codemirror/view/dist/index.js")).toBe("@codemirror/view");
+  expect(moduleGroup("src/features/order/ladder/Row.tsx")).toBe("src/features/order");
+  expect(moduleGroup("src/features/icons.tsx")).toBe("src/features");
+  expect(moduleGroup("src/chart/time.ts")).toBe("src/chart");
+  expect(moduleGroup("src/App.tsx")).toBe("src/App.tsx");
+});
+
+test("처음 받는 묶음은 진입 청크와 정적으로 이어진 청크뿐이다", () => {
+  expect(staticClosure(REPORT, "assets/index.js").map((entry) => entry.file).sort()).toEqual(["assets/index.js", "assets/shared.js"]);
+});
+
+test("묶음별 합계를 큰 순서로 낸다", () => {
+  expect(groupTotals(staticClosure(REPORT, "assets/index.js"))).toEqual([
+    { group: "react", bytes: 900 },
+    { group: "src/features/grid", bytes: 400 },
+    { group: "src/stores", bytes: 250 },
+  ]);
+});
+
+test("요약은 처음 받는 크기와 나중에 받는 청크를 가른다", () => {
+  const text = summarize(REPORT);
+  expect(text).toContain("처음 받는 JS: 파일 2개, 6.0 KB (gzip 1.5 KB)");
+  expect(text).toContain("| `src/features/grid` | 0.4 |");
+  expect(text).toContain("## 나중에 받는 청크 (1개 가운데");
+  expect(text).toContain("| `assets/order.js` | 1.0 | 0.3 | `src/features/order` |");
+  expect(text).toContain("| `assets/index.css` | 3.0 |");
+});

@@ -10,6 +10,7 @@
     "test": "pnpm wasm && vitest run",
     "e2e": "playwright test",
     "preview": "vite preview",
+    "chunks": "pnpm wasm && VALLY_CHUNK_REPORT=../target/chunk-report vite build --outDir ../target/chunk-report/dist --emptyOutDir",
     "wasm": "scripts/build-wasm.sh",
     "wasm:smoke": "node scripts/wasm-smoke.mjs"
   },
