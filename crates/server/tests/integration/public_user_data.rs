@@ -499,6 +499,23 @@ async fn layout_body(site: &Site, id: &str, name: &str, revision: i64) -> Value 
     body
 }
 
+fn apart_from_updated_at(mut value: Value) -> Value {
+    match &mut value {
+        Value::Object(fields) => {
+            fields.remove("updatedAt");
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Value::Object(fields) = item {
+                    fields.remove("updatedAt");
+                }
+            }
+        }
+        _ => {}
+    }
+    value
+}
+
 fn drawing_body(id: &str, symbol: &str, z: f64, scope: Value, revision: i64) -> Value {
     json!({"id": id, "symbol": symbol, "tool": "trendline", "text": "목표", "style": {"v": 1}, "locked": false, "hidden": false, "periods": null, "z": z, "group": null, "scope": scope,
            "revision": revision, "points": [{"t": 1_794_100_000, "price": 100.0}, {"t": 1_794_200_000, "price": 110.0}]})
@@ -867,10 +884,17 @@ async fn the_drawing_query_returns_what_the_operator_listener_returns_for_the_sa
     ];
     for drawing in &drawings {
         let id = drawing["id"].as_str().unwrap();
+        let before = site.now();
         let operator = site.operator("PUT", &format!("/api/drawings/{id}"), Some(drawing)).await;
         let public = site.public(&alice, "PUT", &format!("/api/drawings/{id}"), Some(drawing)).await;
+        let after = site.now();
         assert_eq!((operator.status, public.status), (200, 200), "{id}: {} / {}", head(&operator.text()), head(&public.text()));
-        assert_eq!(public.json(), operator.json(), "{id}: 저장 응답도 같다");
+        let (operator, public) = (operator.json(), public.json());
+        for saved in [&operator, &public] {
+            let stamped = saved["updatedAt"].as_i64().unwrap_or_else(|| panic!("{id}: updatedAt이 없다: {saved}"));
+            assert!((before..=after).contains(&stamped), "{id}: 서버 시계가 저장 시각이다 ({before}..={after}): {stamped}");
+        }
+        assert_eq!(apart_from_updated_at(public), apart_from_updated_at(operator), "{id}: 저장 응답도 같다");
     }
     for removed in ["B", "Z"] {
         assert_eq!(site.operator("DELETE", &format!("/api/drawings/{removed}"), None).await.status, 204);
@@ -879,7 +903,7 @@ async fn the_drawing_query_returns_what_the_operator_listener_returns_for_the_sa
     for symbol in ["005930", "000660", "IDX:001", "035720"] {
         let path = format!("/api/drawings?symbol={symbol}");
         let (operator, public) = (site.operator("GET", &path, None).await, site.public(&alice, "GET", &path, None).await);
-        assert_eq!(public.json(), operator.json(), "{symbol}");
+        assert_eq!(apart_from_updated_at(public.json()), apart_from_updated_at(operator.json()), "{symbol}");
     }
     let order: Vec<String> = site.public(&alice, "GET", "/api/drawings?symbol=005930", None).await.json().as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(order, ["Y", "A", "a-tie", "b-tie"], "z 오름차순이고 z가 같으면 id를 바이트 순으로 비교한다(운영자와 같다)");
