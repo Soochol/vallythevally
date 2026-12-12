@@ -153,15 +153,15 @@ test("차트 설정 패널 내부 조작과 포털 색상 창·상단 막대·�
   expect(document.activeElement).toBe(toggle);
 });
 
-test("상단 막대 차트 설정 팝오버도 내부 클릭은 유지되고 차트 캔버스나 다른 창 클릭 시 닫힌다", () => {
+test("상단 막대 차트 설정 팝오버도 내부 클릭은 유지되고 차트 캔버스나 다른 창 클릭 시 닫힌다", async () => {
   renderHarness();
 
   const topbarButton = screen.getByRole("button", { name: "차트 설정" });
   fireEvent.click(topbarButton);
-  const dialog = screen.getByRole("dialog", { name: "차트 설정" });
+  const dialog = await screen.findByRole("dialog", { name: "차트 설정" });
   expect(dialog).toBeTruthy();
 
-  const axesTab = screen.getByRole("tab", { name: "축 · 눈금" });
+  const axesTab = await screen.findByRole("tab", { name: "축 · 눈금" });
   pointerDown(axesTab);
   fireEvent.click(axesTab);
   expect(screen.getByRole("dialog", { name: "차트 설정" })).toBe(dialog);

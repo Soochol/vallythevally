@@ -100,6 +100,20 @@ const kb = (bytes: number): string => (bytes / 1024).toFixed(1);
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 const bySizeDesc = <T extends { readonly bytes: number }>(rows: readonly T[]): T[] => [...rows].sort((a, b) => b.bytes - a.bytes);
 
+export interface FirstLoadBudget {
+  readonly entry: string;
+  readonly maxGzipKb: number;
+}
+
+export function firstLoadOverBudget(report: ChunkReport, budget: FirstLoadBudget): string | null {
+  const entryChunk = report.chunks.find((chunk) => chunk.entry && chunk.name === budget.entry);
+  if (entryChunk === undefined) return `상한을 건 진입 \`${budget.entry}\`이 빌드에 없다`;
+  const gzipBytes = sum(staticClosure(report, entryChunk.file).map((chunk) => chunk.gzipBytes));
+  return gzipBytes > budget.maxGzipKb * 1024
+    ? `진입 \`${budget.entry}\`이 처음 받는 JS가 gzip ${kb(gzipBytes)} KB로 상한 ${budget.maxGzipKb.toFixed(1)} KB를 넘었다`
+    : null;
+}
+
 export function summarize(report: ChunkReport): string {
   const lines = ["# 청크 보고", "", "청크 크기는 내보낸 파일 기준이고, 패키지·폴더 크기는 minify 전 모듈 크기의 합이다.", ""];
   const eager = new Set<string>();
@@ -126,7 +140,7 @@ export function summarize(report: ChunkReport): string {
 
 const moduleId = (id: string, root: string): string => relative(root, id.replace(/^\0/, "").replace(/\?.*$/, "")).replaceAll("\\", "/");
 
-export function chunkReport(outDir: string): Plugin {
+export function chunkReport(outDir: string, budgets: readonly FirstLoadBudget[] = []): Plugin {
   return {
     name: "vally-chunk-report",
     apply: "build",
@@ -154,6 +168,8 @@ export function chunkReport(outDir: string): Plugin {
       mkdirSync(outDir, { recursive: true });
       writeFileSync(join(outDir, "chunks.json"), `${JSON.stringify(report, null, 1)}\n`);
       writeFileSync(join(outDir, "chunks.md"), summarize(report));
+      const failures = budgets.map((budget) => firstLoadOverBudget(report, budget)).filter((failure) => failure !== null);
+      if (failures.length > 0) this.error(failures.join("\n"));
     },
   };
 }

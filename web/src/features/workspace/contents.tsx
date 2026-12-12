@@ -5,16 +5,28 @@ import { WatchPanel } from "../watch/Watchlist";
 import { ChartWindow } from "./ChartWindow";
 
 type WindowBody = ComponentType<{ id: WindowId }>;
-export type WindowContent = { readonly Content: WindowBody; readonly overflow: "auto" | "hidden" };
+export type WindowContent = { readonly Content: WindowBody; readonly overflow: "auto" | "hidden"; readonly preload: () => void };
 
-function lazyWindow<K extends string>(load: () => Promise<Record<K, WindowBody>>, key: K): WindowContent {
-  return { Content: lazy<WindowBody>(() => load().then((module) => ({ default: module[key] }))), overflow: "hidden" };
+export function lazyWindow<K extends string>(load: () => Promise<Record<K, WindowBody>>, key: K): WindowContent {
+  let pending: Promise<Record<K, WindowBody>> | null = null;
+  const loadOnce = () =>
+    (pending ??= load().catch((error: unknown) => {
+      pending = null;
+      throw error;
+    }));
+  return {
+    Content: lazy<WindowBody>(() => loadOnce().then((module) => ({ default: module[key] }))),
+    overflow: "hidden",
+    preload: () => void loadOnce().catch(() => {}),
+  };
 }
 
+const eagerWindow = (Content: WindowBody): WindowContent => ({ Content, overflow: "hidden", preload: () => {} });
+
 export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
-  chart: { Content: ChartWindow, overflow: "hidden" },
-  watchlist: { Content: WatchPanel, overflow: "hidden" },
-  screener: { Content: ScreenerPanel, overflow: "hidden" },
+  chart: eagerWindow(ChartWindow),
+  watchlist: eagerWindow(WatchPanel),
+  screener: eagerWindow(ScreenerPanel),
   indicators: lazyWindow(() => import("../indicator-command/IndicatorAddWindow"), "IndicatorAddWindow"),
   trades: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"),
   book: lazyWindow(() => import("../book/BookWindow"), "BookWindow"),

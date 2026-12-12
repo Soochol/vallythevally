@@ -1,4 +1,4 @@
-import { memo, Suspense, type RefObject, useLayoutEffect, useState } from "react";
+import { memo, Suspense, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
 import { KeyGate, useIsKeyGated } from "../../public-mode/KeyGate";
@@ -23,6 +23,7 @@ export const WindowHost = memo(
       if (destination && host.parentElement !== destination) destination.appendChild(host);
     });
     useLayoutEffect(() => () => host.remove(), [host]);
+    useEffect(() => WINDOW_CONTENT[window.kind].preload(), [window.kind]);
     const gated = useIsKeyGated(window.kind);
     const { Content } = WINDOW_CONTENT[window.kind];
     return createPortal(

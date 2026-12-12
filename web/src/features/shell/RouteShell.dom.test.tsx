@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -76,7 +76,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", () => {
+test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useSelectionStore.setState({ dialog: { kind: "system-settings", menu: null } });
   const ref = createRef<HTMLButtonElement>();
@@ -102,10 +102,10 @@ test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활
   rerender(wrap(true, false));
 
   expect((screen.getByTestId("account-menu-button") as HTMLButtonElement).disabled).toBe(false);
-  expect(screen.getByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("복원 중(restoring) needs_choice 계정에서는 나머지 오버레이가 꺼져 있어도 처음 설정 마법사가 보인다", () => {
+test("복원 중(restoring) needs_choice 계정에서는 나머지 오버레이가 꺼져 있어도 처음 설정 마법사가 보인다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
@@ -121,12 +121,12 @@ test("복원 중(restoring) needs_choice 계정에서는 나머지 오버레이�
     </QueryClientProvider>,
   );
 
-  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
   queryClient.clear();
 });
 
-test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를 보이고 signed_out에서는 홈으로 이동한다", () => {
+test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를 보이고 signed_out에서는 홈으로 이동한다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
@@ -150,7 +150,7 @@ test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를
   );
 
   const { rerender } = render(renderCollector());
-  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
 
   useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
   rerender(renderCollector());
@@ -159,7 +159,7 @@ test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를
   queryClient.clear();
 });
 
-test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마법사 위에는 뜨지 않고 작업 화면에서 뜬다", () => {
+test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마법사 위에는 뜨지 않고 작업 화면에서 뜬다", async () => {
   stubWizardEndpoints();
   direct.enabled = true;
   sessionStorage.clear();
@@ -184,7 +184,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
 
   act(() => useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null }));
   rerender(wrap(true));
-  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
   expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
 
   act(() => useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null }));
@@ -195,7 +195,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
   queryClient.clear();
 });
 
-test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위에 겹치며, 닫으면 다시 저절로 뜨지 않는다", () => {
+test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위에 겹치며, 닫으면 다시 저절로 뜨지 않는다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
@@ -211,7 +211,7 @@ test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위
   const ipDialog = () => screen.queryByRole("dialog", { name: "이 PC IP 확인" });
 
   act(() => useIpDialog.getState().show());
-  expect(ipDialog()).toBeTruthy();
+  await waitFor(() => expect(ipDialog()).toBeTruthy());
   expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
   act(() => useIpDialog.getState().hide());
 

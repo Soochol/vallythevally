@@ -19,6 +19,8 @@ cd web && pnpm chunks
 
 배포용 빌드를 `target/chunk-report/dist`에 만들고 `target/chunk-report/chunks.md`(요약)와 `chunks.json`(청크마다 모듈 목록)을 쓴다. 요약은 진입마다 처음 받는 JS(진입 청크와 정적으로 이어진 청크)의 크기, 그 안의 패키지·폴더별 합계, 나중에 받는 청크를 보인다. 청크 크기는 내보낸 파일 기준이고 폴더별 합계는 minify 전 모듈 크기다. `web/dist`는 건드리지 않는다. 다른 빌드에서는 `VALLY_CHUNK_REPORT=<폴더>`를 줄 때만 보고를 쓴다.
 
+처음 받는 JS에는 gzip 크기 상한이 있다(`web/vite.config.ts`의 `FIRST_LOAD_BUDGETS`). 넘으면 `pnpm chunks`가 넘은 양을 적고 실패한다. PR CI의 `web` 작업이 이것을 돌린다. 화면 코드를 첫 화면에 정적으로 끌어오는 import를 더하면 여기서 걸리므로, 대화상자·페이지·창은 열 때 받도록(`lazy`, `lazyDialog`, `lazyWindow`) 둔다. 상한을 올리려면 그 이유를 PR에 적는다.
+
 ## E2E
 
 ```sh
