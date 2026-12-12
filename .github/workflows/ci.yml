@@ -84,9 +84,9 @@ jobs:
         env:
           TEST_PACKAGES: ${{ matrix.group.packages }}
         run: |
-          sudo --preserve-env unshare --net bash -euc '
+          sudo --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,TEST_PACKAGES unshare --net bash -euc '
             ip link set lo up
-            exec sudo -u "$SUDO_USER" --preserve-env env -u XDG_RUNTIME_DIR python3 scripts/dev.py cargo test $TEST_PACKAGES
+            exec sudo -u "$SUDO_USER" --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,TEST_PACKAGES env -u XDG_RUNTIME_DIR python3 scripts/dev.py cargo test $TEST_PACKAGES
           '
       - name: Check generated TypeScript
         run: git diff --exit-code web/src/api/generated
