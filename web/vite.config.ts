@@ -5,7 +5,7 @@ import { defineConfig, loadEnv } from "vite";
 import { chunkReport, type FirstLoadBudget } from "./dev/chunkReport.ts";
 import { fakeApi } from "./dev/fakeApi.ts";
 
-const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 891 }];
+const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 835 }];
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
