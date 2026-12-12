@@ -42,7 +42,7 @@ desktop/src-tauri/target/debug/tikk-desktop
 python3 desktop/scripts/cargo.py check
 ```
 
-`clippy --locked --all-targets -- -D warnings`와 `cargo test --locked`를 기본 빌드와 `--features bench` 빌드로 차례로 돌고, 성능 문서 대조와 릴리스 도구 시험까지 실행한다. 컴파일은 저장소 공통 잠금과 작업 수 4를 따르고 `VALLY_COMPILE_LANE=gate`이면 `compile-gate.lock`을 잡는다. 시험 실행은 잠금 밖이다. 이 크레이트의 `target`은 `desktop/src-tauri/target`이다.
+`clippy --locked --all-targets -- -D warnings`와 `cargo test --locked`를 기본 빌드와 `--features bench` 빌드로 차례로 돌고, 성능 문서 대조와 릴리스 도구 시험까지 실행한다. 컴파일은 저장소 공통 잠금(`compile.lock`)과 작업 수 4를 따른다. 시험 실행은 잠금 밖이다. 이 크레이트의 `target`은 `desktop/src-tauri/target`이다.
 
 ### 번들
 

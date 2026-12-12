@@ -58,15 +58,6 @@ def acquire_compile_slot(root, common, environment, acquired_queue, acquired_eve
             acquired_event.set()
 
 
-def hold_compile_lock(root, common, environment, acquired_queue, held_event, release_event):
-    with patch.object(dev, "output", return_value=str(common)):
-        with dev.compile_lock(root, environment=environment, poll_interval=0.02) as lock:
-            acquired_queue.put(lock.name)
-            held_event.set()
-            if not release_event.wait(10):
-                raise TimeoutError(f"lock release timed out: {lock.name}")
-
-
 class DevCacheTest(unittest.TestCase):
     def setUp(self):
         temporary = ROOT / "target/dev-build-tests"
@@ -317,21 +308,7 @@ class DevCacheTest(unittest.TestCase):
                 dev.compile_lock_paths(self.root, {dev.COMPILE_SLOTS_ENV: "3"}),
                 [common / "compile-slot-0.lock", common / "compile-slot-1.lock", common / "compile-slot-2.lock"],
             )
-            self.assertEqual(
-                dev.compile_lock_paths(self.root, {dev.COMPILE_LANE_ENV: "gate", dev.COMPILE_SLOTS_ENV: "3"}),
-                [common / "compile-gate.lock"],
-            )
-            self.assertEqual(
-                dev.compile_lock_paths(self.root, {dev.COMPILE_LANE_ENV: "gate", dev.COMPILE_SLOTS_ENV: "0"}),
-                [common / "compile-gate.lock"],
-            )
-            with self.assertRaisesRegex(ValueError, "gate"):
-                dev.compile_lock_paths(self.root, {dev.COMPILE_LANE_ENV: "fast"})
-            for lane, name in (("", "compile.lock"), ("gate", "compile-gate.lock")):
-                with patch.dict(os.environ, {dev.COMPILE_LANE_ENV: lane}):
-                    self.assertEqual(dev.compile_lock_path(self.root), common / name)
-            with patch.dict(os.environ, {dev.COMPILE_LANE_ENV: "fast"}), self.assertRaisesRegex(ValueError, "gate"):
-                dev.compile_lock_path(self.root)
+            self.assertEqual(dev.compile_lock_path(self.root), common / "compile.lock")
 
     def test_worker_falls_back_to_second_slot_when_first_slot_is_held(self):
         with self.held_compile_locks("compile-slot-0.lock") as common:
@@ -386,85 +363,33 @@ class DevCacheTest(unittest.TestCase):
                     process.terminate()
                     process.join(5)
 
-    def test_gate_compile_starts_while_all_worker_slots_are_held(self):
-        with self.held_compile_locks("compile-slot-0.lock", "compile-slot-1.lock") as common:
-            with dev.compile_lock(self.root, environment={dev.COMPILE_LANE_ENV: "gate", dev.COMPILE_SLOTS_ENV: "3"}, poll_interval=0.02) as lock:
-                self.assertEqual(lock, common / "compile-gate.lock")
-                self.assert_lock_held(common / "compile-gate.lock")
-            self.assert_lock_free(common / "compile-gate.lock")
-
-    def test_gate_compiles_wait_for_each_other(self):
-        common = self.root / ".git"
-        common.mkdir(exist_ok=True)
-        context = multiprocessing.get_context("fork")
-        held_queue = context.Queue()
-        held_event = context.Event()
-        release_event = context.Event()
-        acquired_queue = context.Queue()
-        acquired_event = context.Event()
-        gate_env = {dev.COMPILE_LANE_ENV: "gate"}
-        holder = context.Process(
-            target=hold_compile_lock,
-            args=(self.root, common, gate_env, held_queue, held_event, release_event),
-        )
-        waiter = context.Process(
-            target=acquire_compile_slot,
-            args=(self.root, common, gate_env, acquired_queue, acquired_event),
-        )
-        try:
-            holder.start()
-            self.assertTrue(held_event.wait(10))
-            self.assertEqual(held_queue.get(timeout=10), "compile-gate.lock")
-            waiter.start()
-            self.assertFalse(acquired_event.wait(0.25))
-            release_event.set()
-            holder.join(10)
-            self.assertFalse(holder.is_alive())
-            self.assertEqual(holder.exitcode, 0)
-            self.assertTrue(acquired_event.wait(10))
-            self.assertEqual(acquired_queue.get(timeout=10), "compile-gate.lock")
-            waiter.join(10)
-            self.assertFalse(waiter.is_alive())
-            self.assertEqual(waiter.exitcode, 0)
-        finally:
-            release_event.set()
-            for process in (holder, waiter):
-                if process.is_alive():
-                    process.terminate()
-                    process.join(5)
-
-    def test_compile_command_holds_lane_lock_and_releases_on_exception(self):
+    def test_compile_command_holds_slot_lock_and_releases_on_exception(self):
         common = self.root / ".git"
         common.mkdir(exist_ok=True)
         with patch.object(dev, "output", return_value=str(common)):
-            for lane, expected in (("", "compile-slot-0.lock"), ("gate", "compile-gate.lock")):
-                observed = []
-                def run_ok(cmd, root, env):
-                    observed.append(cmd)
-                    self.assert_lock_held(common / expected)
-                with patch.dict(os.environ, {dev.COMPILE_LANE_ENV: lane, dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_ok):
-                    dev.compile_command(self.root, ["cargo", "check"], {})
-                self.assertEqual(observed, [["cargo", "check"]])
-                self.assert_lock_free(common / expected)
+            observed = []
+            def run_ok(cmd, root, env):
+                observed.append(cmd)
+                self.assert_lock_held(common / "compile-slot-0.lock")
+            with patch.dict(os.environ, {dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_ok):
+                dev.compile_command(self.root, ["cargo", "check"], {})
+            self.assertEqual(observed, [["cargo", "check"]])
+            self.assert_lock_free(common / "compile-slot-0.lock")
             def run_fail(cmd, root, env):
                 self.assert_lock_held(common / "compile-slot-0.lock")
                 raise subprocess.CalledProcessError(1, cmd)
-            with patch.dict(os.environ, {dev.COMPILE_LANE_ENV: "", dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_fail):
+            with patch.dict(os.environ, {dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_fail):
                 with self.assertRaises(subprocess.CalledProcessError):
                     dev.compile_command(self.root, ["cargo", "check"], {})
             self.assert_lock_free(common / "compile-slot-0.lock")
 
-    def test_build_jobs_for_scales_by_lane_and_cpu_count(self):
+    def test_build_jobs_for_scales_by_cpu_count(self):
         with patch.object(dev.os, "cpu_count", return_value=32):
-            self.assertEqual(dev.build_jobs_for({}), "8")
-            self.assertEqual(dev.build_jobs_for({dev.COMPILE_LANE_ENV: ""}), "8")
-            self.assertEqual(dev.build_jobs_for({dev.COMPILE_LANE_ENV: "gate"}), "12")
+            self.assertEqual(dev.build_jobs_for(), "8")
         with patch.object(dev.os, "cpu_count", return_value=10):
-            self.assertEqual(dev.build_jobs_for({}), "8")
-            self.assertEqual(dev.build_jobs_for({dev.COMPILE_LANE_ENV: "gate"}), "10")
+            self.assertEqual(dev.build_jobs_for(), "8")
         with patch.object(dev.os, "cpu_count", return_value=2):
-            self.assertEqual(dev.build_jobs_for({}), "4")
-            self.assertEqual(dev.build_jobs_for({dev.COMPILE_LANE_ENV: "gate"}), "4")
+            self.assertEqual(dev.build_jobs_for(), "4")
 
     def test_build_environment_sccache_configuration(self):
         def only_sccache(name):
