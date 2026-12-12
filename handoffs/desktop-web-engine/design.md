@@ -522,7 +522,7 @@ GLOSSARY에 더할 말: **껍데기**(Tauri 창 프로그램. 화면·엔진·�
 
 | 트랙 | PR → step 순서 | 앞 step 의존 | touch-set(파일·glob) | 순차/병렬 |
 |---|---|---|---|---|
-| `adr` | adr-1: 새 ADR, 0041·0045·0048·0052·0082 개정 줄, GLOSSARY, `desktop-engine.md`·`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/desktop-app.md` 대체 표시 | 없음 | `docs/adr/**`, `GLOSSARY.md`, `docs/desktop-engine.md` | 병렬 |
+| `adr` | adr-1: 새 ADR, 0041·0045·0048·0052·0082 개정 줄, GLOSSARY, `desktop-engine.md`·`desktop-app.md` 대체 표시 | 없음 | `docs/adr/**`, `GLOSSARY.md`, `docs/desktop-engine.md` | 병렬 |
 | `shell` | shell-1: 원격 창·이동 가드·연결 안내, 사용자 에이전트 표식, 엔진 자식 삭제, 연기 시험 → shell-2: 로그인 넘겨주기(루프백 리스너·PKCE·기본 브라우저) → shell-3: 한투 다리(REST·WS, 허용 주소, 입장권, `Origin` 검사, 기록 금지 시험)와 `shell_info` → shell-4: 업데이트 순서 단순화, 식별자(Q12), 릴리스 문서 → shell-5: Windows 실측 결과(W1~W10, 사용자 PC) | shell-2 ← login-1 / shell-5 ← web-3 | `desktop/**`, `docs/desktop-builds.md`, `docs/desktop-release.md`, `docs/desktop-performance.md` | 순차(트랙 안), 다른 트랙과 병렬 |
 | `login` | login-1: `/v1/app-login/start`·`finish`, 일회용 코드, 시험 | 없음 | `crates/api/src/app_login.rs`, `crates/api/tests/app_login.rs`, `docs/public-operations.md` + 이음매: `crates/api/src/app.rs` 라우트 등록 한 줄, `crates/api/src/lib.rs` 모듈 한 줄 | 병렬 |
 | `kis-engine` | kis-1: `kis-core`에 토큰·접속키·주문·조회·체결 알림(sans-IO) → kis-2: `direct-engine`이 한투 키를 받음(`HostCapabilities`, `HttpCall` 헤더), `engine-wasm` 노출 → kis-3: 한투 결과 모름 대조·요청 한도 | 없음 | `crates/kis-core/**`, `crates/direct-engine/**`, `crates/engine-wasm/**`, `crates/broker-core/**`, `crates/server/src/engine_host.rs`(`HttpCall` 모양 맞춤만), `docs/engine-core.md` | 순차(트랙 안), 병렬 |
