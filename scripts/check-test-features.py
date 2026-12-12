@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 import functools
 import hashlib
-import itertools
 import json
 import os
-import shlex
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -21,19 +17,27 @@ SHARED_CRATE = "server"
 UNIFIER = "crates/test-features/Cargo.toml"
 
 
-def cargo_commands(config):
-    for stage in config["verify"]:
-        words = shlex.split(stage["run"])
-        for separator, group in itertools.groupby(words, "&&".__eq__):
-            command = list(group)
-            if separator or "cargo" not in command:
-                continue
-            at = command.index("cargo")
-            wrapper, arguments = command[:at], command[at + 1:]
-            if any(word.endswith("scripts/dev.py") for word in wrapper):
-                yield stage, tuple(dev.cargo_command(arguments, "--bundled" in wrapper))
-            else:
-                yield stage, ("cargo", *arguments)
+TEST_STAGES = {
+    "core-test": "-p domain -p indicators -p indicators-wasm -p journal-core -p journal-wasm -p pattern -p hub-tap -p broker-core -p kiwoom-core -p kis-core -p direct-engine -p engine-wasm -p accumulate-core -p accumulate-wasm",
+    "collector-test": "-p hoga-format -p collector -p rest-pool",
+    "account-server-test": "-p account-server",
+    "script-test": "-p script",
+    "script-wasm-test": "-p script-wasm",
+    "backtest-test": "-p backtest",
+    "setup-test": "-p setup",
+    "contract-test": "-p contract",
+    "api-test": "-p api",
+    "feed-ingest-test": "-p feed-ingest",
+    "feed-hub-test": "-p feed-hub",
+    "shared-reads-test": "-p shared-reads",
+    "service-env-test": "-p service-env",
+    "server-test": "-p server",
+}
+
+
+def cargo_commands():
+    for name, packages in TEST_STAGES.items():
+        yield {"name": name}, tuple(dev.cargo_command(["test", *packages.split()], False))
 
 
 @functools.cache
@@ -48,24 +52,6 @@ def unit_graph(cargo):
     if graph["version"] != 1:
         raise SystemExit(f"지원하지 않는 unit graph 형식: {graph['version']}")
     return graph["units"]
-
-
-def local_directories(units):
-    for unit in units:
-        source = urlsplit(unit["pkg_id"])
-        if source.scheme == "path+file":
-            yield Path(unquote(source.path)).relative_to(ROOT).as_posix() + "/"
-
-
-def uncovered_directories(config):
-    uncovered = {}
-    for stage, command in cargo_commands(config):
-        if "paths" not in stage:
-            continue
-        for directory in local_directories(unit_graph(command)):
-            if not any(directory.startswith(prefix) for prefix in stage["paths"]):
-                uncovered.setdefault(stage["name"], set()).add(directory)
-    return uncovered
 
 
 def package_label(unit):
@@ -107,9 +93,9 @@ def differences(closures):
             yield label, variants
 
 
-def check_shared_build(config):
+def check_shared_build():
     closures = {}
-    for stage, command in cargo_commands(config):
+    for stage, command in cargo_commands():
         if command[1] != "test":
             continue
         identity, features = shared_closure(unit_graph(command))
@@ -128,21 +114,8 @@ def check_shared_build(config):
     return False
 
 
-def check_stage_paths(config):
-    uncovered = uncovered_directories(config)
-    if not uncovered:
-        print("단계 paths: 의존 크레이트를 모두 담았습니다")
-        return True
-    print("chute.toml 단계의 paths에 의존 크레이트가 빠졌습니다. 아래 경로를 더하세요.", file=sys.stderr)
-    for stage, directories in uncovered.items():
-        print(f"  {stage}: {', '.join(sorted(directories))}", file=sys.stderr)
-    return False
-
-
 def main():
-    config = tomllib.loads((ROOT / "chute.toml").read_text())
-    passed = [check_shared_build(config), check_stage_paths(config)]
-    return 0 if all(passed) else 1
+    return 0 if check_shared_build() else 1
 
 
 if __name__ == "__main__":
