@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, SymbolKind, TimeOfDay, Venue, Weekday};
 use futures::future::BoxFuture;
 use server::bars::BarService;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
 use server::kis::auth::KisAuth;

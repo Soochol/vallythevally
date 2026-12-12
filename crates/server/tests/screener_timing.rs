@@ -435,7 +435,7 @@ async fn verify_minute_fold_rejudgment_within_50ms(total_stocks: usize, covered:
     use std::sync::Arc;
     use domain::{KstTime, TimeOfDay};
     use server::api::{ExcludeKind, Screen};
-    use server::clock::{Clock, kst};
+    use market_time::{Clock, kst};
     use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
     use server::screener::period::MinutePeriod;
     use server::shared_data::{DataKind, Header, MinuteBar, MinuteInstrument, MinuteVenue, SharedData, SnapshotBody, SnapshotRow, write_snapshot};
@@ -669,7 +669,7 @@ async fn minute_screen_over_2600_stocks_meets_time_budget() {
     use std::sync::Arc;
     use domain::{KstTime, TimeOfDay};
     use server::api::{ExcludeKind, Screen};
-    use server::clock::{Clock, kst};
+    use market_time::{Clock, kst};
     use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
     use server::screener::period::MinutePeriod;
     use server::shared_data::{DataKind, Header, MinuteBar, MinuteInstrument, MinuteVenue, SharedData, SnapshotBody, SnapshotRow, write_snapshot};

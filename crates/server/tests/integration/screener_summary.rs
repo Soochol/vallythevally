@@ -6,7 +6,7 @@ use std::time::Duration;
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Venue};
 use support::{APP_KEY, APP_SECRET, ScriptedTransport, KrxBar, ScriptedReply, summary};
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{KiwoomError, KiwoomRest};

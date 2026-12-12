@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use serde_json::json;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
 use server::kis::auth::KisAuth;

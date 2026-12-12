@@ -9,7 +9,7 @@ use duckdb::Connection;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::app::{ApplicationInputs, application};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::http::router;
 use server::kiwoom::auth::KiwoomAuth;

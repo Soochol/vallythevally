@@ -4,7 +4,7 @@ use axum::{body::Body, http::Request};
 use domain::KstDate;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::clock::kst;
+use market_time::kst;
 use server::collected::kind::{ProgramFlow, TradeTicks};
 use server::config::{KisCredentials, Secret};
 use server::kis::auth::KisAuth;

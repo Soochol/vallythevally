@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::app::{Adapters, ApplicationInputs, StartOptions, StreamSource, application, start_with};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{Config, Secret};
 use server::http::router;
 use server::instance::InstanceLock;

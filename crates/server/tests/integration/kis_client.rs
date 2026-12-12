@@ -9,7 +9,7 @@ use domain::{KstDate, KstTime};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::BoxFuture;
 use futures::{Sink, Stream, StreamExt};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
 use server::kis::auth::{AuthError, Halt, KisAuth};

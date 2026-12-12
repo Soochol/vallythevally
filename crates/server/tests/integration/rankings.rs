@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::api::{self, BalanceSort, ExpectedSort, Excludes, MinTradeAmount, NetDirection, Ranking, RankingInvestor, RankingMarket, SurgeBaseline, SurgeSort, TradeUnit, TradingSession, Venue, ViewSpan};
 use server::app::{ApplicationInputs, application};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::http::{AppState, router};
 use server::kiwoom::auth::KiwoomAuth;

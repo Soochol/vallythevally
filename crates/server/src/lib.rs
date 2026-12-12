@@ -16,7 +16,6 @@ pub mod bars;
 pub mod book_replay;
 pub mod brokers;
 pub mod calendar;
-pub use market_time as clock;
 pub mod collected;
 pub mod collected_host;
 pub mod collected_store;
@@ -80,3 +79,5 @@ pub mod userdata;
 pub mod watchdog;
 pub mod write_guard;
 pub mod ws;
+
+pub(crate) use market_time as clock;

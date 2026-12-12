@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 domain = { path = "../domain" }
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["time", "sync", "macros"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["time", "sync", "macros", "rt", "test-util"] }

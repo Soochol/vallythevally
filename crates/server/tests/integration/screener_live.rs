@@ -11,7 +11,7 @@ use axum::Router;
 use domain::{KstDate, Market, StockCode, Symbol, SymbolInfo, SymbolKind};
 use serde_json::{Value, json};
 use server::app::{Adapters, StreamSource};
-use server::clock::kst;
+use market_time::kst;
 use server::config::Config;
 use server::http::AppState;
 use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};

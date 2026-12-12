@@ -7,7 +7,7 @@ use domain::{Feed, KstDate, Market, Period, SeriesKey, Symbol, SymbolInfo, Symbo
 use futures::future::BoxFuture;
 use serde_json::json;
 use server::bars::BarService;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::api::ApiId;
 use server::kiwoom::auth::KiwoomAuth;

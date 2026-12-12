@@ -3,7 +3,8 @@ use std::sync::Arc;
 use axum::{body::{Body, to_bytes}, http::{Request, StatusCode}};
 use domain::{Market, Symbol, SymbolInfo, SymbolKind};
 use serde_json::{Value, json};
-use server::{clock::Clock, financials::{Financials, model::{Collection, Failure, Security}, routes, store::Store}, symbols::{Directory, SymbolDirectory}};
+use market_time::Clock;
+use server::{financials::{Financials, model::{Collection, Failure, Security}, routes, store::Store}, symbols::{Directory, SymbolDirectory}};
 use tower::ServiceExt;
 
 fn symbols() -> Arc<SymbolDirectory> {

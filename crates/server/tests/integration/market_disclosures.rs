@@ -11,7 +11,7 @@ use axum::routing::get;
 use domain::{KstDate, KstTime, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use serde_json::{Value, json};
 use server::api::Market;
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::financials::Financials;
 use server::financials::client::{Client, MARKET_DISCLOSURE_TYPES};

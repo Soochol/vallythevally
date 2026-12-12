@@ -12,7 +12,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::api::{ExcludeKind, Market};
 use server::app::{ApplicationInputs, application};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::http::{AppState, PublicRoute, router};
 use server::kiwoom::auth::KiwoomAuth;

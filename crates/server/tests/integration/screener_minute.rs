@@ -12,7 +12,7 @@ use common::{ScriptedTransport, Server};
 use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume, Weekday};
 use serde_json::{Value, json};
 use server::api::{ExcludeKind, Market, MinuteSession, Screen, ScreenPeriod};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
 use server::screener::period::MinutePeriod;

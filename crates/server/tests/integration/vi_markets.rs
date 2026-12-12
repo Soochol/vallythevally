@@ -1,7 +1,7 @@
 use domain::{KstDate, KstTime, Price, StockCode, TimeOfDay};
 use serde_json::{Value, json};
 use server::api::{self, ServerMessage, SymbolCode};
-use server::clock::kst;
+use market_time::kst;
 use server::kiwoom::wire::{RealItem, WsFrame, parse_ws_frame};
 use server::market::outbox::Outbox;
 use server::market::vi::{BaseAfterRelease, ViBoard};

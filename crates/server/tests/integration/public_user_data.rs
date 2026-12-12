@@ -10,7 +10,7 @@ use domain::{KstDate, Market, Symbol, SymbolInfo, SymbolKind};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use server::app::{Adapters, StreamSource};
-use server::clock::kst;
+use market_time::kst;
 use server::config::Config;
 use server::http::AppState;
 use server::kiwoom::rest::Access;
