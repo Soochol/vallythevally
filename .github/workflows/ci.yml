@@ -41,8 +41,8 @@ jobs:
         working-directory: web
       - run: python3 scripts/web.py check
 
-  rust:
-    name: rust
+  clippy:
+    name: clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -50,24 +50,56 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Fetch Rust dependencies
-        run: cargo fetch --locked
+        with:
+          key: clippy
+      - name: Clippy with prebuilt DuckDB
+        run: python3 scripts/dev.py cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check shared test build
+        run: python3 -I scripts/check-test-features.py
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+      - name: Build tests with prebuilt DuckDB
+        run: python3 scripts/dev.py cargo test --workspace --no-run
       - name: Test with loopback networking only
         run: |
-          sudo --preserve-env=PATH unshare --net bash -euc '
+          sudo --preserve-env=PATH,HOME unshare --net bash -euc '
             ip link set lo up
-            exec sudo -u "$SUDO_USER" --preserve-env=PATH env -u XDG_RUNTIME_DIR cargo test --workspace --locked
+            exec sudo -u "$SUDO_USER" --preserve-env=PATH,HOME env -u XDG_RUNTIME_DIR python3 scripts/dev.py cargo test --workspace
           '
       - name: Check generated TypeScript
         run: git diff --exit-code web/src/api/generated
-      - name: Check deploy bundle server
-        run: cargo check --locked --lib --bins -p server
-      - name: Check deploy bundle multiuser
-        run: cargo check --locked --lib --bins -p server -p api -p feed-hub
-      - name: Check deploy bundle collector
-        run: cargo check --locked --lib --bins -p collector
+
+  deploy-check:
+    name: deploy-check (${{ matrix.bundle.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bundle:
+          - name: server-build
+            packages: -p server
+          - name: multiuser-build
+            packages: -p server -p api -p feed-hub
+          - name: collector-build
+            packages: -p collector
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: deploy-${{ matrix.bundle.name }}
+      - name: Check deploy bundle
+        run: python3 scripts/dev.py cargo check ${{ matrix.bundle.packages }} --lib --bins
 
   desktop:
     name: desktop
@@ -88,7 +120,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, rust, desktop]
+    needs: [web, clippy, test, deploy-check, desktop]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to pass
