@@ -86,9 +86,11 @@ test("줌아웃하면 비는 만큼 과거 봉을 이어 받아 왼쪽 빈 곳�
   await zoomOutTo(page, ZOOMED_BARS);
   await expect.poll(() => spareScreens(page)).toBeGreaterThanOrEqual(1);
   await expect(page.getByText(LOADING)).toHaveCount(0);
+  await expect
+    .poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count")) - (FIRST_PAGE + olderLimits.reduce((sum, limit) => sum + limit, 0)), { message: "그린 봉 수는 첫 페이지와 지금까지 받은 과거 봉의 합이다" })
+    .toBe(0);
   expect(olderLimits.length).toBeLessThanOrEqual(4);
   expect(olderLimits[0]).toBe(1000);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(FIRST_PAGE + olderLimits.reduce((sum, limit) => sum + limit, 0)));
 });
 
 test("과거 봉 응답이 늦으면 불러오는 중을 알리고 도착한 뒤 빈 곳을 채운다", async ({ page, scenario }) => {
