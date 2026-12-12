@@ -11,6 +11,14 @@ python3 scripts/web.py check src/chart/settings.test.ts
 
 도구는 `pnpm install --frozen-lockfile`, WASM 준비, `tsc -b`, `vitest run`을 순서대로 실행한다. `check` 뒤의 인수는 Vitest로 전달한다. WASM은 입력과 산출물이 일치하면 재사용하고, 준비가 필요할 때 기존 공통 컴파일 잠금과 작업 수 4를 사용한다. 타입 검사와 단위 시험은 잠금 밖에서 실행한다.
 
+## 청크 보고
+
+```sh
+cd web && pnpm chunks
+```
+
+배포용 빌드를 `target/chunk-report/dist`에 만들고 `target/chunk-report/chunks.md`(요약)와 `chunks.json`(청크마다 모듈 목록)을 쓴다. 요약은 진입마다 처음 받는 JS(진입 청크와 정적으로 이어진 청크)의 크기, 그 안의 패키지·폴더별 합계, 나중에 받는 청크를 보인다. 청크 크기는 내보낸 파일 기준이고 폴더별 합계는 minify 전 모듈 크기다. `web/dist`는 건드리지 않는다. 다른 빌드에서는 `VALLY_CHUNK_REPORT=<폴더>`를 줄 때만 보고를 쓴다.
+
 ## E2E
 
 ```sh
