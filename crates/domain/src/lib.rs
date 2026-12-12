@@ -21,4 +21,3 @@ pub use price::{Price, Volume};
 pub use symbol::{Feed, IndexCode, Market, StockCode, Symbol, SymbolError, SymbolInfo, SymbolKind, Venue};
 pub use time::{KstDate, KstTime, TimeOfDay, Weekday};
 pub use trade::{TRADING_OPEN, Trade, TradeTimeError, resolve_trade_time};
-compile_error!("ci-ok 실패 확인용");
