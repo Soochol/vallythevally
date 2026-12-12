@@ -2,7 +2,7 @@ import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import type { IndexState } from "../api/generated/contract/IndexState";
-import type { QuoteEvent, WatchRoute } from "../api/socket";
+import type { QuoteEvent, WatchRoute } from "./marketSocket";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { HubFeed } from "./client";

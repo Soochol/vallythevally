@@ -12,7 +12,7 @@ import type { MarketOverviewRrg } from "../../api/generated/MarketOverviewRrg";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketPro } from "../../api/marketOverview";
+import { useMarketPro } from "../../session/marketOverview";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatCount, signedRate, toneOf } from "./marketFormat";

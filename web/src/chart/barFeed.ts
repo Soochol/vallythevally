@@ -4,9 +4,9 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
-import type { MarketSocketLike, SubEvent } from "../api/socket";
+import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, olderPageLimit } from "./olderCover";
-import { isRegularHours } from "./time";
+import { isRegularHours } from "../lib/time";
 
 /** 칸 하나가 지금 가진 봉. bars는 확정 봉(t 오름차순), current는 진행 중 구간의 봉. */
 export interface History {

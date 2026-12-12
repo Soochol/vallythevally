@@ -1,6 +1,6 @@
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSessionDna } from "../../api/generated/MarketOverviewSessionDna";
-import { useMarketPro } from "../../api/marketOverview";
+import { useMarketPro } from "../../session/marketOverview";
 import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { formatCount, signedEok, toneOf } from "./marketFormat";

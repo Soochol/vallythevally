@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";

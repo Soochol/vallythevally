@@ -6,7 +6,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { WindowId } from "../layout/kinds";
 import { PERIOD_LABEL } from "../lib/symbol";
 import { type BarInterval, barInterval, PERIOD_ORDER } from "./crosshairSync";
-import { formatBarTime, isIntraday } from "./time";
+import { formatBarTime, isIntraday } from "../lib/time";
 
 export interface JumpChart {
   id: WindowId;

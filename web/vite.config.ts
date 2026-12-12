@@ -32,6 +32,6 @@ export default defineConfig(({ mode }) => {
             },
           },
     },
-    test: { environment: "node", include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts"], css: { include: [/\.css\?raw$/] } },
+    test: { environment: "node", include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts"], setupFiles: ["src/test/appApiSession.ts"], css: { include: [/\.css\?raw$/] } },
   };
 });

@@ -1,5 +1,5 @@
 import { ApiRequestError } from "../../api/http";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 
 export function failureText(error: unknown, fallback: string): string {
   if (!(error instanceof ApiRequestError)) return fallback;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ServerMessage } from "../api/generated/ServerMessage";
-import { type Connect, MarketSocket, type TransportEvents } from "../api/socket";
+import { type Connect, MarketSocket, type TransportEvents } from "../feed/marketSocket";
 import { ViBook } from "./viBook";
 
 const HELLO: ServerMessage = { type: "hello", protocol: 1, serverTime: 1_000, status: { realtime: "live", since: 1_000, backfilling: false } };

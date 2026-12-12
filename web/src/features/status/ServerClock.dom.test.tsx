@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { getJson } from "../../api/http";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { ConnectionViewHost } from "./ConnectionViewHost";

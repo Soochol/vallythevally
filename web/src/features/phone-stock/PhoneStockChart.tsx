@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import type { MarketSocketLike } from "../../api/socket";
+import type { MarketSocketLike } from "../../feed/marketSocket";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import type { ChartSettings } from "../../chart/settings";

@@ -6,7 +6,7 @@ import { useServerModeStore } from "../../api/serverMode";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { SetupBundleSection } from "./SetupBundleSection";

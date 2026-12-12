@@ -1,6 +1,6 @@
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketDerived } from "../../api/marketOverview";
+import { useMarketDerived } from "../../session/marketOverview";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatPercent, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
 import { formatCount } from "./marketFormat";

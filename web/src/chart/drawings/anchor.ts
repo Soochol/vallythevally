@@ -2,7 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FineBarsReader, FineSpan } from "./finePeriod";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import type { ToolContext } from "./toolSpec";
 import type { DrawingPoint, ScreenPoint } from "./types";
 

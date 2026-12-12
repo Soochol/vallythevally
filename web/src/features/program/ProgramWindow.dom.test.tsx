@@ -6,7 +6,7 @@ import { windowId } from "../../layout/kinds";
 import { useBookReplayStore } from "../../stores/bookReplay";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";

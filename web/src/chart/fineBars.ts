@@ -1,7 +1,7 @@
 import type { SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import type { MarketSocketLike } from "../api/socket";
+import type { MarketSocketLike } from "../feed/marketSocket";
 import { BarFeed, displayBars, type FetchPage, type History } from "./barFeed";
 import { chooseFinePeriod, type FineBarsRead, type FineBarsReader, type FinePeriod, type FineSpan } from "./drawings/finePeriod";
 

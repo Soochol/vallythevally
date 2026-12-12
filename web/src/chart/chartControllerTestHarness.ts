@@ -4,7 +4,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import type { Period } from "../api/generated/Period";
-import type { MarketSocketLike, SubEvent } from "../api/socket";
+import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { CellStatus, CellView, ChartController } from "./ChartController";

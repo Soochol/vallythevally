@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
-import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
+import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
 import type { SymbolDaySummary } from "../api/generated/SymbolDaySummary";
 import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS, withDirectDayTape } from "../api/userData";

@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Broker } from "../../api/generated/Broker";
 import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
-import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../api/system";
-import { formatKstMinute } from "../../chart/time";
+import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../session/system";
+import { formatKstMinute } from "../../lib/time";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";

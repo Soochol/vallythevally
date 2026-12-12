@@ -12,7 +12,7 @@ import { axisPriceFormat, type AxisGeometry } from "./axisFormat";
 import type { ChartStyle } from "./settings";
 import type { ThemeTokens } from "./theme";
 import { type LastPriceHost, LastPriceTag } from "./lastPriceTag";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 /** 봉 모양마다 시리즈 종류가 다르다. 모양을 바꾸면 지우고 새로 만든다(frontend.md §5.7). */
 export type MainSeries =

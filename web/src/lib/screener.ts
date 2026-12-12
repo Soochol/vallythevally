@@ -31,7 +31,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { KINDS } from "../chart/indicators/kinds";
-import { formatKstClockSeconds } from "../chart/time";
+import { formatKstClockSeconds } from "./time";
 import { MINUS } from "./format";
 import { endsWithFinalConsonant } from "./josa";
 

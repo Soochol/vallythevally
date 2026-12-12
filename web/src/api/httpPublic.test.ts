@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useServerModeStore } from "./serverMode";
 import { useAccountStore } from "../stores/account";
-import { useServerClock } from "../stores/serverClock";
+import { useServerClock } from "./serverClock";
 import { ApiRequestError, getJson } from "./http";
 
 const SERVER_NOW_MS = Date.parse("2026-11-09T10:00:00+09:00");

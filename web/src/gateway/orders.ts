@@ -39,7 +39,7 @@ import type { TradingOrderable } from "../api/generated/TradingOrderable";
 import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
-import type { BrokerExecutionHistory, BrokerPast } from "../api/trading";
+import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import { GatewayNotSent } from "./notSent";

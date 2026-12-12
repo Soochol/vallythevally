@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Quote } from "../api/generated/Quote";
-import type { QuoteEvent } from "../api/socket";
+import type { QuoteEvent } from "../feed/marketSocket";
 import { QuoteBook } from "./quoteBook";
 
 const CODE = "005930";

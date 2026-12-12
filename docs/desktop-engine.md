@@ -77,7 +77,7 @@
 | 지연 p99 | 0.63ms | 0.36ms | 측정: 같은 문서. 시계 해상도가 1ms라 두 값을 가르지 못한다 |
 | 화면 CPU, 초당 1,000건 | 3.2% | 8.1% | 측정: 같은 문서 |
 | 화면 CPU, 초당 3,000건 | 6.2% | 16.7% | 측정: 같은 문서 |
-| 화면 코드 변경 | 없음 | `http.ts`·`socket.ts`를 IPC로 바꾼다 | 코드: 화면의 `fetch` 호출은 `api/http.ts:169` 한 곳이다(`public-mode/session.ts:23`은 `fetcher = fetch` 기본 인자). `new WebSocket`은 `api/socket.ts:59` 한 곳이다 |
+| 화면 코드 변경 | 없음 | `http.ts`·`marketSocket.ts`를 IPC로 바꾼다 | 코드: 화면의 `fetch` 호출은 `api/http.ts` 한 곳이다(`session/session.ts`는 `fetcher = fetch` 기본 인자). `new WebSocket`은 `feed/marketSocket.ts` 한 곳이다 |
 
 IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. 지연은 둘 다 1ms 아래(측정)라 IPC가 얻는 것이 없다. 화면이 IPC에 기대지 않으면 껍데기를 바꾸는 비용도 창 띄우기로 줄어든다.
 
@@ -153,7 +153,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 **정한 것(S6 확정).** ADR 0023의 루프백 흐름과 커넥터 토큰을 그대로 쓴다. 바꾸는 곳은 세 군데다.
 
 1. **시스템 브라우저로 연다.** 지금 화면은 `startLogin`이 준 주소로 `window.location.assign`한다(`web/src/features/landing/useLoginStart.ts:18`). 앱 창에서 그대로 하면 IdP 화면이 앱 WebView 안에 뜬다. 이것은 RFC 8252가 금하는 내장 사용자 에이전트이고, Google은 내장 WebView의 OAuth를 막는다. 껍데기가 창의 이동을 가로챈다(Tauri `on_navigation`). 엔진 출처 밖으로 가는 최상위 이동은 막고 시스템 브라우저로 연다. 화면 코드는 바뀌지 않는다.
-2. **`/auth/complete`의 응답.** 시스템 브라우저가 이 주소에 온다. 지금은 성공하면 `/`로, 실패하면 `/?login=error&reason=<코드>`로 302한다(`account_routes.rs:129-134`). 화면은 실패 이유를 자기 주소의 `reason`에서 읽는다(`web/src/features/account/loginFailure.ts:23`). 시스템 브라우저에는 엔진 쿠키가 없어 그 주소를 열어도 쓸 수 없고, 앱 창의 주소는 바뀌지 않는다. 그래서 앱 모드에서는 두 가지를 한다.
+2. **`/auth/complete`의 응답.** 시스템 브라우저가 이 주소에 온다. 지금은 성공하면 `/`로, 실패하면 `/?login=error&reason=<코드>`로 302한다(`account_routes.rs:129-134`). 화면은 실패 이유를 자기 주소의 `reason`에서 읽는다(`web/src/lib/loginFailure.ts:23`). 시스템 브라우저에는 엔진 쿠키가 없어 그 주소를 열어도 쓸 수 없고, 앱 창의 주소는 바뀌지 않는다. 그래서 앱 모드에서는 두 가지를 한다.
    - 브라우저에는 짧은 정적 문서를 준다. 성공이면 "로그인했습니다. 앱으로 돌아가세요"이고, 실패면 같은 실패 문구와 "앱에서 다시 시도하세요"다.
    - 앱 창에는 `/api/ws`의 `Account` 메시지로 알린다. 성공은 지금처럼 바뀐 계정 상태로 알린다. 실패는 그 메시지에 마지막 로그인 실패 코드 칸(`loginFailure`)을 더해 알리고, `loginFailure.ts`가 주소 대신 이 칸도 읽는다. 껍데기는 성공과 실패 모두에서 창을 앞으로 가져온다.
 3. **포트.** 엔진 포트는 실행마다 바뀐다(`VALLY_BIND`, 껍데기가 고른다). 대기 중인 로그인은 엔진 메모리에 있다. 로그인 도중 엔진이 다시 뜨면 그 로그인은 실패하고 다시 시작해야 한다. 이것을 받아들인다.
@@ -201,7 +201,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 
 **정한 것.** (가)와 (나)를 하고, 엔진의 요청 시각을 `asOf`에 맞춘다. (다)는 하지 않는다. 다시 볼 조건은 둘이다. 장중 요청 수가 공용 서버의 병목으로 측정되거나, 화면이 1초보다 신선한 공용 자료를 요구할 때다.
 
-**키 없이 쓰기(D11).** 공용 자료 중계에는 로그인만 필요하다. 증권사 키는 필요 없다. 키가 없는 사용자도 로그인하면 스크리너, 순위(미리 만든 조건), 시장 개요, 히트맵(키움 테마 포함), ETF, 재무를 쓴다. 로그인하지 않았으면 중계는 지금 공개 리스너의 오류 모양 그대로 `signed_out`을 준다. 화면은 이 모양을 이미 읽는다(`web/src/public-mode/signedOut.ts`).
+**키 없이 쓰기(D11).** 공용 자료 중계에는 로그인만 필요하다. 증권사 키는 필요 없다. 키가 없는 사용자도 로그인하면 스크리너, 순위(미리 만든 조건), 시장 개요, 히트맵(키움 테마 포함), ETF, 재무를 쓴다. 로그인하지 않았으면 중계는 지금 공개 리스너의 오류 모양 그대로 `signed_out`을 준다. 화면은 이 모양을 이미 읽는다(`web/src/session/signedOut.ts`).
 
 **미리 만들 수 없는 요청(D9, 승인 값 "나").** 엔진이 사용자 키로 받는다. 차트 과거 봉, 현재가·당일 요약, 기본 정보, 투자자, 체결·호가·프로그램 첫 화면, 미리 만들지 않은 순위 조건이 그 대상이다. 모두 지금 엔진에 있는 코드다(`bars`, `quotes`, `fundamentals`, `investors`, `intraday_feed`, `rankings/kiwoom.rs`). 키가 없으면 지금처럼 `not_connected`다. 순위는 공용 서버가 `not_prepared`를 주고 사용자 키가 있을 때만 엔진이 직접 받는다.
 
@@ -257,7 +257,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 | 공개 리스너의 공용 자료 라우트, 계정 버킷, 한도, 사용량 계수 | 남긴다. 앱의 공용 자료 중계가 부르는 곳이다 | 바꾸지 않는다 |
 | 공개 리스너의 계정별 셋업 라우트(`public/user_data.rs`) | 남긴다. 히트맵 보드가 계정 셋업의 테마를 읽는 길이다 | 바꾸지 않는다 |
 | 계정 서버의 커넥터 라우트(Bearer) | 공개 리스너에 연다(5절) | `public-bearer` |
-| `signed_out` 오류 모양과 화면의 해석(`public-mode/signedOut.ts`) | 앱용으로 바꾼다. 엔진 중계가 같은 모양을 내므로 화면이 그대로 읽는다. 파일을 `public-mode/` 밖으로 옮기는 일은 아래 걷기와 함께 한다 | `public-mode-retire` |
+| `signed_out` 오류 모양과 화면의 해석(`session/signedOut.ts`) | 앱용으로 바꾼다. 엔진 중계가 같은 모양을 내므로 화면이 그대로 읽는다. 파일을 `public-mode/` 밖으로 옮기는 일은 아래 걷기와 함께 한다 | `public-mode-retire` |
 | 로그인 화면(`features/landing/useLoginStart.ts`) | 앱용으로 바꾼다. 커넥터 모드 분기(`startLogin`)만 남는다. 껍데기가 시스템 브라우저로 연다 | `public-mode-retire` |
 | `retryHold`(429·503의 `retryAt`을 지킨다), `flowMissing`(`notInThemes`를 `missing`에 합친다), `modeProbe`(서버 모드 조회) | 앱용으로 바꾼다. 엔진 중계가 공용 서버의 429와 `notInThemes`를 그대로 넘기므로 앱에서도 필요하다. `isPublicMode()` 조건을 떼고 `public-mode/` 밖으로 옮긴다 | `public-mode-retire` |
 | 공개 모드 화면(`PublicSetupWizard`, `PublicAccountMenu`, `PublicSystemSettings`, `PublicUnavailable`, `serverMode`의 `public` 갈래, `rankingPages`) | 걷는다. 앱은 늘 커넥터 모드 화면으로 뜬다. 5쪽을 넘는 순위는 엔진이 사용자 키로 받으므로 `rankingPages`의 5쪽 상한이 필요 없다. 공용 자료가 없을 때의 안내(`not_prepared`, `notCollected`)는 공통 화면에 이미 있다 | `public-mode-retire` |
@@ -311,7 +311,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 | `engine-keychain` | 껍데기의 키체인 자료 키, `PrivateFile` 봉투(겉의 투자구분, AAD는 파일 이름과 투자구분), 평문 옮기기, `keys_unreadable`, Windows `%LOCALAPPDATA%`(4절) | `crates/server/src/kiwoom/private_file.rs`, `crates/server/src/kiwoom/{key_file,keys}.rs`, `crates/server/src/config.rs`, `crates/server/src/system_routes.rs`, `crates/server/src/api.rs`, `web/src/api/generated/**`, `web/src/features/system-settings/**`, `crates/server/Cargo.toml`, `Cargo.lock`, `desktop/src-tauri/**`, `docs/desktop-builds.md` | `engine-windows-build` | `poteto` | 비밀값 저장 형식과 옮기기다 |
 | `shared-revision` | 공용 자료 라우트의 판 번호(ETag)와 304, 계정 셋업 revision을 넣은 보드·흐름 판 번호, 보드 응답의 압축 크기와 만드는 비용 측정(6절, 10절) | `crates/server/src/shared_data/**`, `crates/server/src/rankings/mod.rs`, `crates/server/src/market_overview/mod.rs`, `crates/server/src/heatmap_board/**`, `crates/server/src/heatmap_flow/**`, `crates/server/src/etf/**`, `crates/server/src/financials/routes.rs`, `crates/server/src/screener/mod.rs`, `crates/server/src/public/**`, `crates/server/tests/public_*.rs`, `docs/collector-shared-data.md` | `public-bearer`, `engine-windows-build` | `poteto` | 여러 공용 자료 모듈에 걸친 캐시 규칙이다 |
 | `engine-relay` | 앱 모드의 공용 자료 중계(캐시, single-flight, `asOf` 맞춤, `signed_out`), 공용 서버 주소 설정(6절) | `crates/server/src/shared_relay/**`, `crates/server/src/http.rs`, `crates/server/src/app.rs`, `crates/server/src/config.rs`, `crates/server/src/lib.rs`, `crates/server/tests/shared_relay.rs` | `engine-keychain`, `shared-revision` | `poteto` | 앱 모드의 라우팅을 바꾸는 여러 모듈 설계다 |
-| `app-login` | 껍데기의 외부 이동 가로채기와 시스템 브라우저, 앱 모드 `/auth/complete` 성공·실패 문서, `Account` 메시지의 `loginFailure`, 로그인 뒤 창 앞으로(5절) | `desktop/src-tauri/src/**`, `crates/server/src/account_routes.rs`, `crates/server/src/account/mod.rs`, `crates/server/src/api.rs`, `web/src/api/generated/**`, `web/src/api/socket.ts`, `web/src/stores/account.ts`, `web/src/features/account/**` | `engine-keychain`, `public-bearer` | `poteto` | 인증 흐름이다 |
+| `app-login` | 껍데기의 외부 이동 가로채기와 시스템 브라우저, 앱 모드 `/auth/complete` 성공·실패 문서, `Account` 메시지의 `loginFailure`, 로그인 뒤 창 앞으로(5절) | `desktop/src-tauri/src/**`, `crates/server/src/account_routes.rs`, `crates/server/src/account/mod.rs`, `crates/server/src/api.rs`, `web/src/api/generated/**`, `web/src/feed/marketSocket.ts`, `web/src/stores/account.ts`, `web/src/features/account/**` | `engine-keychain`, `public-bearer` | `poteto` | 인증 흐름이다 |
 | `engine-no-duckdb` | 앱 모드 빌드에서 일봉 저장소·갱신·재무 자동 갱신·표본기를 끄는 cargo 기능. `duckdb`를 선택 의존으로 바꾸고 `Screener`를 쓰는 곳을 그 기능으로 가른다. 번들 빌드 명령(1절, 10절) | `crates/server/Cargo.toml`, `Cargo.lock`, `crates/server/src/screener/**`, `crates/server/src/app.rs`, `crates/server/src/http.rs`, `crates/server/src/lib.rs`, `crates/server/src/public/mod.rs`, `crates/server/src/etf/ma.rs`, `crates/server/src/kiwoom/link.rs`, `crates/server/src/setup_documents.rs`, `desktop/src-tauri/tauri.bundle.conf.json`, `docs/desktop-builds.md`, `.github/workflows/ci.yml` | `engine-relay`, `app-login` | `poteto` | 빌드 기능과 PR CI 설정을 바꾼다 |
 | `theme-push-now` | 히트맵 테마 문서를 바꾸면 곧바로 밀어 올리고 보드 캐시를 비운다(5절) | `crates/server/src/account/sync.rs`, `crates/server/src/user_routes.rs`, `crates/server/src/shared_relay/**` | `app-login`, `engine-relay` | `poteto` | 동기화 상태와 캐시가 함께 바뀐다 |
 | `engine-lifetime` | 표준 입력 EOF 종료, 다시 띄우기 규칙, 업데이트 전 종료 순서(8절) | `desktop/src-tauri/src/**`, `crates/server/src/app.rs`, `docs/desktop-builds.md`, `docs/desktop-release.md` | `engine-no-duckdb` | `poteto` | 프로세스 수명과 고아 프로세스다 |

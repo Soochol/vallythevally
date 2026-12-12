@@ -2,7 +2,7 @@ import type { ITimeScaleApi, Logical, Time } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { barLength, logicalToT, tToLogical } from "./drawings/anchor";
-import { fromChartTime, toChartTime } from "./time";
+import { fromChartTime, toChartTime } from "../lib/time";
 
 export type ChartTimeScale = Pick<ITimeScaleApi<Time>, "logicalToCoordinate" | "coordinateToTime" | "timeToIndex" | "getVisibleLogicalRange" | "scrollPosition" | "scrollToPosition">;
 export type AnchorBar = { readonly t: UnixSeconds };

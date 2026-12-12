@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useRealtimeStore } from "../../stores/realtime";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { useOutageStore } from "../../api/outage/outageStore";
 import { OUTAGE_PAUSE_CAP_SECONDS } from "../../api/outage/upstreamOutage";
 import { useOutagePausedInterval } from "./useOutagePause";

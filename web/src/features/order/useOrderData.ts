@@ -5,7 +5,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
+import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../session/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";

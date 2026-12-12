@@ -1,6 +1,6 @@
 import type { ITimeScaleApi, Time } from "lightweight-charts";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 export const LOAD_OLDER_MIN = 50;
 export const MAX_HELD_BARS = 20_000;

@@ -3,7 +3,8 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
-import type { Connection, MarketSocketLike, QuoteEvent } from "../api/socket";
+import type { Connection } from "../api/connection";
+import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import { isIndexCode } from "../lib/symbol";
 
 /** 관심종목 한 줄의 값. `limited`는 서버가 실시간 자리를 주지 못한 종목이다. */

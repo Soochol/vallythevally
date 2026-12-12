@@ -1,12 +1,12 @@
-import { useSyncExternalStore } from "react";
+import { useDocumentHidden } from "../lib/documentHidden";
 import { useQuery } from "@tanstack/react-query";
-import { usePublicMode } from "./serverMode";
+import { usePublicMode } from "../api/serverMode";
 import { useAccountStore } from "../stores/account";
-import type { CollectorAccess } from "./generated/CollectorAccess";
-import type { CollectorCoverage } from "./generated/CollectorCoverage";
-import type { CollectorDisk } from "./generated/CollectorDisk";
-import type { CollectorStatusPage } from "./generated/CollectorStatusPage";
-import { ApiRequestError, getJson } from "./http";
+import type { CollectorAccess } from "../api/generated/CollectorAccess";
+import type { CollectorCoverage } from "../api/generated/CollectorCoverage";
+import type { CollectorDisk } from "../api/generated/CollectorDisk";
+import type { CollectorStatusPage } from "../api/generated/CollectorStatusPage";
+import { ApiRequestError, getJson } from "../api/http";
 
 export function isOpsDeniedError(error: unknown): boolean {
   return error instanceof ApiRequestError && error.code === "not_found";
@@ -20,20 +20,6 @@ export const PUBLIC_STATUS_REFRESH_MS = 10_000;
 export const PUBLIC_SLOW_REFRESH_MS = 60_000;
 
 export const collectorBasePath = (publicMode: boolean): string => (publicMode ? PUBLIC_COLLECTOR : LOCAL_COLLECTOR);
-
-function subscribeDocumentVisibility(onChange: () => void): () => void {
-  if (typeof document === "undefined") return () => {};
-  document.addEventListener("visibilitychange", onChange);
-  return () => document.removeEventListener("visibilitychange", onChange);
-}
-
-function readDocumentHidden(): boolean {
-  return typeof document !== "undefined" && document.hidden;
-}
-
-export function useDocumentHidden(): boolean {
-  return useSyncExternalStore(subscribeDocumentVisibility, readDocumentHidden, () => false);
-}
 
 export function loginKey(status: ReturnType<typeof useAccountStore.getState>["status"]): string | null {
   if (!status) return null;

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
 import { cellAt, center, chipAt, CODE, dragChip, openOrder, openOrderWindow, ordersOn, SETTINGS, status, tradingApi, win, writesTo, type Api } from "./order-window";

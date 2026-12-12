@@ -1,7 +1,7 @@
 import type { FinancialPeriod } from "../../api/generated/FinancialPeriod";
 import type { Period } from "../../api/generated/Period";
 import type { ChartSettings, IndicatorConfig, Panel } from "../settings";
-import { isIntraday } from "../time";
+import { isIntraday } from "../../lib/time";
 import { isFinancial, isQuote } from "./kinds";
 
 export interface FinancialRequest {

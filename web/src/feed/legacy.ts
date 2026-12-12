@@ -17,7 +17,7 @@ import type { MinuteBars } from "../api/generated/contract/MinuteBars";
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
-import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
+import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";

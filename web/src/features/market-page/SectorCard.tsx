@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
-import { useMarketSectors, useMarketThemes } from "../../api/marketOverview";
+import { useMarketSectors, useMarketThemes } from "../../session/marketOverview";
 import { legendStops, needsStrongInk, rateFill, rateSide, type ColorRange } from "../../lib/heat/colors";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useMarketSource } from "../../stores/kiwoomLink";

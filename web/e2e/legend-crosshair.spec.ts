@@ -3,7 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Period } from "../src/api/generated/Period";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { fromChartTime, toChartTime } from "../src/chart/time";
+import { fromChartTime, toChartTime } from "../src/lib/time";
 import { formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";

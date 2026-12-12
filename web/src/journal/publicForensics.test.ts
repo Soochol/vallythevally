@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import { fetchEntryContexts, fetchExecutionForensics, fetchTradingExecutionHistory } from "../api/trading";
+import { fetchEntryContexts, fetchExecutionForensics, fetchTradingExecutionHistory } from "./tradingApi";
 import * as gatewayStart from "../gateway/start";
 import { useServerModeStore } from "../api/serverMode";
 import { combineDayExecutionsWithForensics } from "../features/journal-page/journalNotes";

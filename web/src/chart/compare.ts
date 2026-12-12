@@ -5,7 +5,7 @@ import type { Period } from "../api/generated/Period";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
-import type { MarketSocketLike } from "../api/socket";
+import type { MarketSocketLike } from "../feed/marketSocket";
 import { type Direction, direction, formatPercent } from "../lib/format";
 import { isIndexCode } from "../lib/symbol";
 import type { ShownVenue } from "../lib/venue";
@@ -13,7 +13,7 @@ import { BarFeed, displayBars, type FetchPage, type History } from "./barFeed";
 import { TrackedValues } from "./legendShapes";
 import { priceFormat } from "./series";
 import type { ThemeTokens } from "./theme";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 export const MAX_COVER_PAGES = 20;
 

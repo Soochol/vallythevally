@@ -4,7 +4,7 @@ import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
-import { kstDateOf, toChartTime } from "../../chart/time";
+import { kstDateOf, toChartTime } from "../../lib/time";
 
 export { kstDateOf };
 import type { BookView } from "../book/bookModel";

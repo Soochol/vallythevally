@@ -1,6 +1,6 @@
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
-import { formatKstClockSeconds } from "../../chart/time";
+import { formatKstClockSeconds } from "../../lib/time";
 
 const WON_PER_MILLION_WON = 1_000_000;
 const MILLION_WON_PER_EOK = 100;

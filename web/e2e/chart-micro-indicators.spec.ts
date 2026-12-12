@@ -3,7 +3,7 @@ import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { kstDateOf } from "../src/chart/barJump";
 import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
-import { formatBarTime, toChartTime } from "../src/chart/time";
+import { formatBarTime, toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { openAdd } from "./indicator-ui";

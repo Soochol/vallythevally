@@ -1,4 +1,4 @@
-import { useRefetchNamesOnConnect } from "./api/refetchNamesOnConnect";
+import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
@@ -8,7 +8,7 @@ import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
-import { loadKiwoomLink } from "./api/system";
+import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./chart/settingsHistory";

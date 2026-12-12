@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
+import type { Connection } from "../api/connection";
+import { MarketSocket, sameOriginWsUrl } from "../feed/marketSocket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { serverMarketClosedNow } from "./marketClosed";
@@ -20,7 +21,7 @@ import type { DirectEngine } from "../feed/router";
 import { readVaultLocation } from "../vault-client/config";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../session/restFeeds";
 import { useServerModeStore } from "../api/serverMode";
-import { serverNow, useServerClock } from "./serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { receiveAccountPush, useAccountStore } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";

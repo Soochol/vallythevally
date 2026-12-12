@@ -1,9 +1,9 @@
 import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import type { FeedEvent, WhaleSocketEvent } from "../api/socket";
+import type { FeedEvent, WhaleSocketEvent } from "./marketSocket";
 import { kstDayStart } from "../lib/kst";
 import { describeMarketDay, FIRST_SESSION_SECOND } from "../lib/marketSession";
-import { serverNow, useServerClock } from "../stores/serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 
 export type FeedLinkState = "live" | "lost" | "quiet";
 

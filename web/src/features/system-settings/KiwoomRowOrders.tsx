@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { ApiRequestError } from "../../api/http";
-import { checkOrdersAccount, ORDERS_QUERY_KEY, switchOrders } from "../../api/system";
+import { checkOrdersAccount, ORDERS_QUERY_KEY, switchOrders } from "../../session/system";
 import { WarningIcon } from "../../ui/icons";
 import { Switch } from "../ui/Switch";
 import { digitsOnly, kisCanEnableOrders, kisListingOf, NO_ACCOUNT_ORDER_NOTE } from "./kisAccount";

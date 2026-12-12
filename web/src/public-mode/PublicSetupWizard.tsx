@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Broker } from "../api/generated/contract/Broker";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
-import { ORDERS_QUERY_KEY } from "../api/system";
+import { ORDERS_QUERY_KEY } from "../session/system";
 import { PROVIDER_NAME } from "../features/account/provider";
 import { BrokerPickerCard } from "../features/key-wizard/BrokerPickerCard";
 import { ConnectedAccounts } from "../features/key-wizard/ConnectedAccounts";

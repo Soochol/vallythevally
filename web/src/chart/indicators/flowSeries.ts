@@ -6,7 +6,7 @@ import type { ProgramSeriesPoint } from "../../api/generated/ProgramSeriesPoint"
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
 import { kstDateOf } from "../barJump";
-import { isIntraday } from "../time";
+import { isIntraday } from "../../lib/time";
 import type { FlowUnit, InvestorFlowSpec, ProgramFlowSpec } from "./kinds";
 import type { Point } from "./protocol";
 

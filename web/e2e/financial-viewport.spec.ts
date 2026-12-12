@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import { parseChartSettings } from "../src/chart/settings";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { mirror } from "./drawing-probe";
 import { installFinancialViewportProbe } from "./financial-viewport-probe";

@@ -1,7 +1,7 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketTurnover } from "../../api/marketOverview";
+import { useMarketTurnover } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
 import { CardShell, FeedUnavailable, Loaded, MarketBasisBadge, PartView } from "./CardPart";

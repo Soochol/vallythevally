@@ -5,7 +5,7 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewInvestorFlow } from "../../api/generated/MarketOverviewInvestorFlow";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketIndex } from "../../api/marketOverview";
+import { useMarketIndex } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { diagnoseMarket, type HealthAxis, type MarketDiagnosisTone } from "./marketDiagnosis";

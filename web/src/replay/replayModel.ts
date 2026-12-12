@@ -7,7 +7,7 @@ import type { ProgramSeriesPoint } from "../api/generated/ProgramSeriesPoint";
 import type { QuoteTotalPoint } from "../api/generated/QuoteTotalPoint";
 import type { SymbolKind } from "../api/generated/SymbolKind";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { kstDateOf } from "../chart/time";
+import { kstDateOf } from "../lib/time";
 import { tickRuleOf, tickSize } from "../lib/tick";
 
 export type DeltaMode = "tick" | "min" | "off";

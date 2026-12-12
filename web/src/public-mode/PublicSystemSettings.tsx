@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
-import { collectorAllowed, useCollectorAccess } from "../api/collector";
+import { collectorAllowed, useCollectorAccess } from "../session/collectorApi";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { DialogFrame } from "../ui/DialogParts";
 import { useReplayCoachTour } from "../features/coach/useReplayCoachTour";

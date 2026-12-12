@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LiveCadence } from "../../api/generated/LiveCadence";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { PlayIcon, SpinnerIcon } from "../../ui/icons";
 import { isLiveActive, type LivePhase } from "./useScreenerLive";
 

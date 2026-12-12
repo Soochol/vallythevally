@@ -22,7 +22,7 @@ import { DaySeparators } from "../../chart/daySeparators";
 import { JumpableFeed } from "../../chart/jumpFeed";
 import { olderCover } from "../../chart/olderCover";
 import { readThemeTokens, type ThemeTokens } from "../../chart/theme";
-import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime } from "../../chart/time";
+import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime } from "../../lib/time";
 import { PendingScroll } from "../../chart/timeAxis";
 import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import { subscribeTheme } from "../../persist/theme";

@@ -28,7 +28,7 @@ import { microRangeDays } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
-import { isIntraday, isRegularHours } from "../time";
+import { isIntraday, isRegularHours } from "../../lib/time";
 import {
   bucketInclusiveEndDate,
   buildProgramFlowSeries,

@@ -8,7 +8,7 @@ import { registerListWindow, resetActiveWindow, touchWindow } from "../../stores
 import { useBookReplayStore } from "../../stores/bookReplay";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import {
   DEFAULT_PLAYBACK_PREFS,
   useTickReplayStore,

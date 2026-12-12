@@ -11,7 +11,7 @@ import { useServerModeStore } from "../api/serverMode";
 import { startServerModeMidnightRefresh } from "../session/serverModeLoad";
 import { useKiwoomLinkStore } from "./kiwoomLink";
 import { useRealtimeStore } from "./realtime";
-import { useServerClock } from "./serverClock";
+import { useServerClock } from "../api/serverClock";
 import { stubFetch } from "../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "../features/data-age/DataAgeNote";

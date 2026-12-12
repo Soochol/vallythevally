@@ -9,7 +9,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { Screens } from "../../api/generated/Screens";
 import { marketSocket, useRealtimeStore } from "../../stores/realtime";
 import { useScreenerStore } from "../../stores/screener";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";

@@ -4,7 +4,7 @@ import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhas
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MarketOverviewSectorFlow } from "../../api/generated/MarketOverviewSectorFlow";
-import { useMarketPro } from "../../api/marketOverview";
+import { useMarketPro } from "../../session/marketOverview";
 import type { BadgeTone } from "../ui/Badge";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { CardError, EmptyNote, FeedUnavailable } from "./CardPart";

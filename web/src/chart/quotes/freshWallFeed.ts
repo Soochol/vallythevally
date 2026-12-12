@@ -4,7 +4,7 @@ import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstYyyymmdd } from "../../api/microEvents";
-import type { FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../feed/marketSocket";
 import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FRESH_WALL_MAX_CACHED_DATES, FreshWallBook } from "./freshWalls";

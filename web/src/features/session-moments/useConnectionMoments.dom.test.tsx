@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PULSE_MS } from "../../lib/motion";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { type ConnectionTone, type ConnectionView, RECOVERY_SHOW_MS, WORSENED_PULSE_COUNT } from "../status/connectionView";
 import { useConnectionMoments, useSecondsSince } from "./useConnectionMoments";

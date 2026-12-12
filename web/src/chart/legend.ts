@@ -7,7 +7,7 @@ import type { PaneBounds } from "./indicators/legendRows";
 import { denserTier, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
 import type { ChartSettings } from "./settings";
-import { formatBarTime, formatKstClock } from "./time";
+import { formatBarTime, formatKstClock } from "../lib/time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;

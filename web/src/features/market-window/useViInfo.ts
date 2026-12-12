@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViState } from "../../api/generated/ViState";
 import { krxDayOpenQuery, krxReleaseBarsQuery, VI_RETRY_MS } from "../../api/userData";
-import { formatBarTime } from "../../chart/time";
+import { formatBarTime } from "../../lib/time";
 import { useViKnown } from "../../stores/symbolVi";
 import type { ViInfo } from "./quoteInfo";
 import type { TickRule } from "../../lib/tick";

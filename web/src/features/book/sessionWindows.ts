@@ -1,7 +1,7 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
-import { isMarketOpen } from "../../chart/time";
+import { isMarketOpen } from "../../lib/time";
 import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../../feed/tradeTape";
 

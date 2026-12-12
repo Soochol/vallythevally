@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiRequestError, getJson } from "./http";
-import { marketFlowQuery } from "./marketOverview";
+import { marketFlowQuery } from "../session/marketOverview";
 import { screenerCommands, screenerStatusQuery } from "./screener";
 
 const RAW = "저장소를 열지 못했습니다: /run/user/1000/vally/screener-query.sock";

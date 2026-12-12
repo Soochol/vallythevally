@@ -10,7 +10,7 @@ import {
   type PeriodSettingsMap,
   serializeChartSettingsBundle,
 } from "../src/chart/settings";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, saveChartShare, type Scenario, test } from "./harness";
 import { selectMinute } from "./select-option";

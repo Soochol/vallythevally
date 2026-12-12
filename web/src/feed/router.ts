@@ -1,4 +1,4 @@
-import type { FeedRequest, FeedEvent, SubEvent } from "../api/socket";
+import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
 import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";

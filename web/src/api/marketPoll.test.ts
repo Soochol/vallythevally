@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { heatmapBoardQuery, HEATMAP_BOARD_REFRESH_MS } from "./heatmapBoard";
-import { marketIndexQuery, MARKET_REFRESH_MS } from "./marketOverview";
+import { heatmapBoardQuery, HEATMAP_BOARD_REFRESH_MS } from "../session/heatmapBoard";
+import { marketIndexQuery, MARKET_REFRESH_MS } from "../session/marketOverview";
 
 const HOUR_MS = 3_600_000;
 const kst = (iso: string): number => Date.parse(`${iso}+09:00`);

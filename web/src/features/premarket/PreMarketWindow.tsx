@@ -5,7 +5,7 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { resolveHistoryEdge } from "../../lib/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";

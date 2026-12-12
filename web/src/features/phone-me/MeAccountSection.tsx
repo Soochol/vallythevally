@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useOrdersStatus } from "../../api/system";
+import { useOrdersStatus } from "../../session/system";
 import { formatPercent, formatPrice } from "../../lib/format";
 import { usePublicMode } from "../../api/serverMode";
 import type { WatchQuote } from "../../stores/quoteBook";

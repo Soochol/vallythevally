@@ -8,7 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
 import type { ChartExtension, ChartHost } from "../extensions";
 import { chartTimeProjection } from "../timeAxis";
-import { formatBarTime } from "../time";
+import { formatBarTime } from "../../lib/time";
 import { barLength, fromScreen, logicalToT, startAt, tToLogical, timelineOf, toolContext, type Frame } from "./anchor";
 import { reusableStyle } from "./objects";
 import { DrawingLayer, VLinePaneLayer } from "./DrawingLayer";

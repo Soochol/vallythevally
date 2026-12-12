@@ -10,7 +10,7 @@ import {
   useMarketPro,
   useMarketSectors,
   useMarketStreaks,
-} from "../../api/marketOverview";
+} from "../../session/marketOverview";
 import { fetchWatchMicro } from "../../api/microSeries";
 import { useSymbolInfosQuery } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";

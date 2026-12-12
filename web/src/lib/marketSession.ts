@@ -1,5 +1,5 @@
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { isMarketOpen } from "../chart/time";
+import { isMarketOpen } from "./time";
 import { DAY_SECONDS, KST_OFFSET_SECONDS } from "./kst";
 
 export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular" | "closingAuction" | "nxtAfter";

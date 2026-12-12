@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { logout, replaceLocalSetup } from "../../api/account";
+import { logout, replaceLocalSetup } from "../../session/accountApi";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import { useCommand } from "../system-settings/useCommand";
 import { Field } from "../ui/Field";

@@ -7,7 +7,7 @@ import { ApiRequestError } from "../../api/http";
 import { pollScreenLive } from "../../api/screener";
 import { hasPendingRefetch, isUpdating, runBlock } from "../../lib/screener";
 import { screenKey, useScreenerStore } from "../../stores/screener";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const DAY_MS = 86_400_000;

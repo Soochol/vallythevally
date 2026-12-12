@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { toChartTime } from "../../chart/time";
+import { toChartTime } from "../../lib/time";
 import { useVenue } from "../../stores/ui";
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");

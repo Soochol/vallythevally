@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
+import { MARKET_REFRESH_MS, useMarketIndex } from "../../session/marketOverview";
 import { kstIsoDate } from "../../lib/kst";
 import { describeMarketDay, SESSION_LABEL, type MarketSession } from "../../lib/marketSession";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";

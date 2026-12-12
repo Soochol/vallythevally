@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { BarInterval, PointedBar } from "../chart/crosshairSync";
-import { isIntraday } from "../chart/time";
+import { isIntraday } from "../lib/time";
 import type { WindowId } from "../layout/kinds";
 
 export interface PointedReplay {

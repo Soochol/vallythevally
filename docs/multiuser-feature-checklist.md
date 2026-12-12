@@ -11,14 +11,14 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 9개(`watchlists`, `screens`, `layouts`, `drawings`, `settings`, `heatmap_themes`, `accumulate_rules`, `similar_patterns`, `strategies`). 매매 복기 메모·진입 맥락용 `journal` 추가 예정(ADR 0087).
 - `GW` = 주문·계좌 웹 어댑터 `web/src/gateway/orders.ts` → 금고 `engine-wasm` 직결 엔진(게이트웨이 셀은 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역·삭제, `GatewayCall` 이름은 호환용으로만 남음)
 - `HUB` = `crates/feed-hub`(`FeedChannel` 10종: `Trades`·`Book`·`Bars`·`Quote`·`Index`·`Program`·`Brokers`·`AfterHours`·`Vi`·`Whales`), 웹 라우팅 `web/src/feed/legacy.ts`·`quotes.ts`·`vi.ts`·`whale.ts`
-- 웹 어댑터: 공개 모드에서만 `web/src/public-mode/documents.ts`가 `web/src/api/http.ts`의 요청 계층에서 옛 `/api/watchlists`·`/api/screens`·`/api/heatmap/themes`·`/api/ui-state`·`/api/layouts`·`/api/drawings`·`/api/strategies`·`/api/setup/similar-patterns` 호출을 `/v1/documents`로 바꿔 보낸다. 호출처 코드와 응답 모양은 그대로이고 로컬 모드는 옛 경로를 그대로 쓴다. 본문은 `revision`까지 그대로 문서 본문에 저장한다(서버 히트맵 읽기가 `HeatmapThemes` 모양을 읽는다).
+- 웹 어댑터: 공개 모드에서만 `web/src/session/documents.ts`가 `web/src/api/http.ts`의 요청 계층에서 옛 `/api/watchlists`·`/api/screens`·`/api/heatmap/themes`·`/api/ui-state`·`/api/layouts`·`/api/drawings`·`/api/strategies`·`/api/setup/similar-patterns` 호출을 `/v1/documents`로 바꿔 보낸다. 호출처 코드와 응답 모양은 그대로이고 로컬 모드는 옛 경로를 그대로 쓴다. 본문은 `revision`까지 그대로 문서 본문에 저장한다(서버 히트맵 읽기가 `HeatmapThemes` 모양을 읽는다).
 - 확인 필요: 코드를 읽고도 단정하지 못한 행.
 
 ## 1. 로그인·계정·감사
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 로그인(Google/Naver)·세션 | `/api/account`, `/api/account/login`·`logout`·`refresh` | `/v1/auth/{provider}/start`·`callback`, `/v1/session/{provider}/start`, `/v1/session`, `/v1/session/logout` (`crates/api/src/app.rs`), 웹 `web/src/public-mode/session.ts`, `features/landing/useLoginStart.ts` | 연결됨 |
+| 로그인(Google/Naver)·세션 | `/api/account`, `/api/account/login`·`logout`·`refresh` | `/v1/auth/{provider}/start`·`callback`, `/v1/session/{provider}/start`, `/v1/session`, `/v1/session/logout` (`crates/api/src/app.rs`), 웹 `web/src/session/session.ts`, `features/landing/useLoginStart.ts` | 연결됨 |
 | 계정 삭제 | `/api/account/delete` | `DELETE /v1/account` (`app.rs`) | 연결됨 (웹 호출처 확인 필요) |
 | 최초 동기화·로컬 교체 | `/api/account/initial-sync`, `replace-local`, `sync` | 해당 없음(계정이 곧 문서 저장소, 동기화 개념 없음) | 운영자·해당 없음 |
 | 서버 모드 판별 | `/api/server-mode`, `/api/public-usage` | `GET /api/server-mode` (`crates/api/src/app.rs`, 비인증 `{"mode":"public"}`), `/api/public-usage`는 운영자 전용 | 연결됨 |
@@ -173,7 +173,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 화면 결과로 백테스트 | `POST /api/backtest/from-screen` | SR `backtest_from_screen` | 연결됨 |
 | VI 구간 조회 | `GET /api/backtest/vi` | SR `backtest_vi`(수집 저장소 읽기) | 연결됨 |
 | 분봉 백테스트(브라우저 연산) | 클라이언트 + `/api/bars` | 연산은 클라이언트, 봉은 SR `/api/bars` | 연결됨 |
-| 전략 저장 | `/api/strategies`, `/api/strategies/{id}` | DOC `strategies`(ADR 0062) + 공개 모드 웹 어댑터(`web/src/public-mode/documents.ts`) | 연결됨 |
+| 전략 저장 | `/api/strategies`, `/api/strategies/{id}` | DOC `strategies`(ADR 0062) + 공개 모드 웹 어댑터(`web/src/session/documents.ts`) | 연결됨 |
 | 유사 패턴 검색·보관 | `POST /api/patterns/similar`, `/api/setup/similar-patterns*` | SR `similar_patterns` + DOC `similar_patterns`(ADR 0065) + 공개 모드 웹 어댑터 | 연결됨 |
 | 스크립트 도움(LLM) | `/api/script/assist` | `tikk-api`의 `/api/script/assist`(운영자 키·Postgres 원장·전역 예산, ADR 0063·0077) | 연결됨 (사용자 키 BYOK는 다음 단계) |
 | 셋업 내보내기·가져오기 | `/api/setup/export`, `import` | DOC로 대체 가능하나 웹 경로 없음 | 빈 칸 |

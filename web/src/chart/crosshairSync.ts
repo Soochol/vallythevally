@@ -3,7 +3,7 @@ import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 export type BarInterval = Readonly<{ start: UnixSeconds; end: UnixSeconds; period: Period }>;
 export type PointedBar = BarInterval | null;

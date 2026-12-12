@@ -2,7 +2,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { type FeedEvent, MarketSocket } from "../../api/socket";
+import { type FeedEvent, MarketSocket } from "../../feed/marketSocket";
 import { jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useTradeTape } from "../trades/useTradeTape";

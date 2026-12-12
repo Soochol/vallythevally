@@ -1,6 +1,6 @@
 import type { KiwoomUsage } from "../../api/generated/KiwoomUsage";
 import type { KiwoomUsageTr } from "../../api/generated/KiwoomUsageTr";
-import { formatKstClock } from "../../chart/time";
+import { formatKstClock } from "../../lib/time";
 
 export const USAGE_REFRESH_MS = 10_000;
 

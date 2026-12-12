@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { FeedTrade } from "../api/generated/FeedTrade";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { FeedEvent, FeedRequest } from "../api/socket";
+import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
 import { DEFAULT_TRADE_HIGHLIGHT, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { createTonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
 import { createTradeSoundHub, type TradeSoundSocket } from "./tradeSound";

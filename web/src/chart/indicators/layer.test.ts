@@ -9,7 +9,7 @@ import type { History } from "../barFeed";
 import { trackedValuesOf } from "../legendShapes";
 import type { IndicatorConfig, Panel } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import type { PortListener } from "./client";
 import { formatPrice, formatVolume } from "../../lib/format";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";

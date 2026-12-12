@@ -1,7 +1,7 @@
-import type { QuoteDepthPage } from "./generated/QuoteDepthPage";
-import type { QuoteTotalsPage } from "./generated/QuoteTotalsPage";
-import type { QuoteKey, QuoteRange } from "../chart/quotes/feed";
-import { getJson } from "./http";
+import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
+import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
+import type { QuoteKey, QuoteRange } from "./feed";
+import { getJson } from "../../api/http";
 
 export function quoteTotalsUrl(key: QuoteKey, range: QuoteRange): string {
   const params = new URLSearchParams({ period: key.period, venue: key.venue, from: range.from, to: range.to });

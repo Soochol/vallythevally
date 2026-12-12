@@ -7,7 +7,7 @@ import type { FreshWallDisplay } from "../indicators/kinds";
 import { validateNonTechnicalSpec } from "../indicators/validate";
 import { readSpecShape } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { barDates } from "./freshWallFeed";
 import {
   absorbMinutes,

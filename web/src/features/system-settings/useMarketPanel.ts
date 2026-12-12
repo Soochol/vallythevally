@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
-import { connectKiwoomKey, disconnectKiwoomKey, loadKiwoomLink, storeKiwoomKeys } from "../../api/system";
+import { connectKiwoomKey, disconnectKiwoomKey, loadKiwoomLink, storeKiwoomKeys } from "../../session/system";
 import { type Confirmations, NO_CONFIRMATIONS } from "./kiwoomPanel";
 import { useCommand } from "./useCommand";
 import { useConfirmations } from "./useConfirmations";

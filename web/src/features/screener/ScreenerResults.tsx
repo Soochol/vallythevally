@@ -30,7 +30,7 @@ import {
 import { densitySpec } from "../../persist/density";
 import { usePublicMode } from "../../api/serverMode";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { useDensity } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { CloseIcon, InfoIcon, PenIcon, SearchIcon, SpinnerIcon } from "../../ui/icons";

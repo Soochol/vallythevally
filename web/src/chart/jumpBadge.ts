@@ -1,7 +1,7 @@
 import type { KstDate } from "../api/generated/KstDate";
 import type { Period } from "../api/generated/Period";
 import { parseKstDate } from "../lib/kstDate";
-import { isIntraday } from "./time";
+import { isIntraday } from "../lib/time";
 
 export interface JumpBadgeState {
   readonly date: KstDate;

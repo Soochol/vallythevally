@@ -13,7 +13,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import type { VolumeProfileSpec } from "./kinds";
 import {
   buildVolumeProfilePlacements,

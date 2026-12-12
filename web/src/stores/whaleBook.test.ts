@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { ServerMessage } from "../api/generated/ServerMessage";
-import { MarketSocket, type TransportEvents, type WhaleSocketEvent } from "../api/socket";
+import { MarketSocket, type TransportEvents, type WhaleSocketEvent } from "../feed/marketSocket";
 import { createWhaleClearCutoff, isWhaleEventAfterCutoff } from "../features/whale/whaleModel";
 import { WhaleBook } from "./whaleBook";
 

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { WhaleSocketEvent } from "../../api/socket";
+import type { WhaleSocketEvent } from "../../feed/marketSocket";
 import { createWhaleLossGate } from "../../feed/lossGate";
 import type { WindowId } from "../../layout/kinds";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";

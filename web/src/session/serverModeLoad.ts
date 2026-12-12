@@ -1,7 +1,7 @@
 import { getJson } from "../api/http";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import { DAY_SECONDS, kstIsoDate, KST_OFFSET_SECONDS } from "../lib/kst";
-import { serverNow, useServerClock } from "../stores/serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 import {
   extractServerCalendar,
   parseServerModePayload,

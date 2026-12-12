@@ -6,13 +6,13 @@ import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../feed/marketSocket";
 import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FreshWallOverlay } from "../quotes/freshWalls";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { freshWallStateMessage, QuoteIndicatorController, quoteStateMessage } from "./quoteFamily";
 
 const TOKENS = { text2: "text2", up: "#FF6B78", down: "#5B9BFF" } as unknown as ThemeTokens;

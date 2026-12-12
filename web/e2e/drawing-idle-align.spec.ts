@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingPoint } from "../src/api/generated/DrawingPoint";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { mirror } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";

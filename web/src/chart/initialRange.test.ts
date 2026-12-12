@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { InitialRange, initialRangeOf, MAX_FIRST_BARS, minuteBarsFitting, RIGHT_OFFSET, type RangeScale } from "./initialRange";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 const bars = (n: number): Bar[] => Array.from({ length: n }, (_, i) => ({ t: 1_700_000_000 + i * 86_400, o: 1, h: 1, l: 1, c: 1, v: 1 }));
 
