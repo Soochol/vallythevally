@@ -8,7 +8,7 @@ use collector::shared::{JobLoop, JobName, LoopStats, Market, Slice};
 use domain::{KstDate, Symbol};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};

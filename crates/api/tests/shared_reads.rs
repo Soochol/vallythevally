@@ -24,7 +24,7 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
 
@@ -54,7 +54,7 @@ async fn the_heatmap_board_reads_each_accounts_own_theme_document() {
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
 
@@ -78,7 +78,7 @@ async fn operator_key_reads_are_limited_per_account_and_say_when_to_ask_again() 
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
     let quotes = format!("{}/api/quotes?symbols=005930", harness.base);
@@ -116,7 +116,7 @@ async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_stat
     let screener_copy = dir.path().join("screener-copy.duckdb");
     operator.export_copy(&screener_copy).unwrap();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
 
@@ -163,7 +163,7 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
     std::fs::create_dir_all(&cal_dir).unwrap();
     std::fs::write(cal_dir.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
     let config = ReadsConfig { shared_dir, poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: Some(hoga_dir), archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     let holiday_harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
     let mut stranger = holiday_harness.browser();
     assert_eq!(
@@ -185,7 +185,7 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
         query: None,
         latest_reuse: Duration::ZERO,
     };
-    let open_reads = Reads::new(&open_config, server::clock::Clock::frozen(KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let open_reads = Reads::new(&open_config, market_time::Clock::frozen(KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     let open_harness = Harness::start_with(Options { reads: Some(open_reads), ..Options::default() }).await;
     let mut weekend_browser = open_harness.browser();
     assert_eq!(
@@ -199,7 +199,7 @@ fn reads_with_screener_copy(dir: &std::path::Path) -> std::sync::Arc<Reads> {
     let screener_copy = dir.join("screener-copy.duckdb");
     operator.export_copy(&screener_copy).unwrap();
     let config = ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap()
+    Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap()
 }
 
 #[tokio::test]
@@ -259,7 +259,7 @@ async fn harness_with_screener(prefix: &str) -> (Harness, tempfile::TempDir) {
     let screener_copy = dir.path().join("screener-copy.duckdb");
     operator.export_copy(&screener_copy).unwrap();
     let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     (Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await, dir)
 }

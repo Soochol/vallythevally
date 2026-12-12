@@ -123,7 +123,7 @@ async fn symbol_reads(dir: &std::path::Path) -> Arc<Reads> {
     let header = Header::new(DataKind::Symbols, day, 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir, DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자"), listed("009150", "삼성전기")] }).unwrap();
     let config = ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir).await;
     reads
 }

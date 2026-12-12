@@ -11,7 +11,7 @@ const CHANNEL: usize = 4096;
 
 async fn run() -> Result<(), String> {
     let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
-    let clock = server::clock::Clock::system();
+    let clock = market_time::Clock::system();
     let today = clock.clone();
     let (ingest_events, ingest_rx) = mpsc::channel(CHANNEL);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(CHANNEL);

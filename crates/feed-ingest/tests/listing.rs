@@ -5,7 +5,7 @@ use std::time::Duration;
 use domain::{KstDate, KstTime, Market, StockCode, Symbol, SymbolInfo, SymbolKind};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::listing::{DirectorySource, RETRY_DELAYS, spawn_refresh};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::market_source::{Priority, SourceError};
 use server::symbols::Directory;
 use tokio::time::advance;

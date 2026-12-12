@@ -10,7 +10,7 @@ use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::kiwoom::auth::{AuthError, TokenGen};
 use server::kiwoom::error::{Category, CodeKey, WsRejection, classify};

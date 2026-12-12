@@ -9,7 +9,7 @@ use crate::collect::start::{forward_termination_signals, init_logging};
 use crate::financials::config::official_or_loopback;
 use crate::supervise::status_command::{ask, socket_path};
 use crate::supervise::{DaemonStatus, Reply, ReplyBody};
-use server::clock::Clock;
+use market_time::Clock;
 use server::collector::telegram::DEFAULT_API;
 use tokio::sync::watch;
 

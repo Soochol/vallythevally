@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::{KstDate, KstTime, Listing, ListingRow, StockCode, Symbol};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::history::{DataKind, HistoryError, HistoryWriter};
 use server::shared_data::{Board, DataKind as SharedDataKind, SymbolsBody};

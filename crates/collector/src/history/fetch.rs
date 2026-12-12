@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{Feed, KstDate, KstTime};
 use futures::stream::{self, BufferUnordered, StreamExt};
-use server::clock::Clock;
+use market_time::Clock;
 use server::history::{MinuteBar, MinuteDay, MinuteOfDay};
 use tokio::sync::watch;
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use domain::KstDate;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::instance::InstanceLock;
 use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kiwoom::transport::Transport;

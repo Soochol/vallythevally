@@ -2,7 +2,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use domain::{StockCode, Symbol};
-use server::clock::{Clock, next_daily};
+use market_time::{Clock, next_daily};
 use server::market_source::{MarketSource, Priority, SourceError};
 use server::shared_reads::DAILY_RESET_AT;
 use server::symbols::Directory;

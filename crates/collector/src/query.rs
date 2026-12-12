@@ -9,7 +9,7 @@ use server::instance::InstanceLock;
 use server::market_overview::KiwoomOverview;
 use server::shared_reads::OperatorMarket;
 use shared_reads::{Reads, ReadsConfig};
-use server::clock::Clock;
+use market_time::Clock;
 use server::shared_data::Broker;
 use server::kiwoom::transport::{ReqwestTransport, Transport};
 use axum::Router;
@@ -432,7 +432,7 @@ mod tests {
         let (event_sink, event_source) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
         let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), answer: None, commands, events: Events::to(event_sink), shutdown }));
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(matches!(event_source.try_recv().unwrap(), Event::Hello { key, .. } if key == pool_name()));
@@ -455,7 +455,7 @@ mod tests {
         let (event_sink, event_source) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
         let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), answer: None, commands, events: Events::to(event_sink), shutdown }));
         command_sink.send(Ok(Command::Lanes { lanes: vec![only.clone()] })).unwrap();
         tokio::time::sleep(SOURCE_OBSERVE_EVERY * 2).await;
@@ -497,7 +497,7 @@ mod tests {
         let (event_sink, event_source) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir: shared_dir.clone(), answer: None, commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
         let probe = AssignedJob { job: JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::json!({"calls_per_tr": 1}), peers: vec![Broker::Kiwoom] };
@@ -568,7 +568,7 @@ mod tests {
         let (event_sink, _events) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
         let answer = Answer { socket: socket.clone(), hoga_dir: None };
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
@@ -603,7 +603,7 @@ mod tests {
         let (event_sink, _events) = std::sync::mpsc::channel();
         let (commands, incoming) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
         let answer = Answer { socket: socket.clone(), hoga_dir: None };
         let transport = Arc::new(Charts(std::sync::Mutex::default()));
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands: incoming, events: Events::to(event_sink), shutdown };

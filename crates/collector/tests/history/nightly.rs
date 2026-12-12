@@ -16,7 +16,7 @@ use collector::history::wire::{ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER};
 use domain::{Feed, IndexCode, Ohlcv, Price, Venue, Volume};
 use rest_pool::{PoolSettings, RestPool};
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::history::{
     BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryReader, HistoryWriter, ProgramDay, Series, SeriesRead,
 };

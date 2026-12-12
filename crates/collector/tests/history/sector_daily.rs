@@ -11,7 +11,7 @@ use collector::history::status::{
 };
 use domain::{Feed, IndexCode, KstDate};
 use server::api::Market;
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::history::{DataKind, HistoryWriter, Series, SeriesRead};
 use server::kiwoom::wire::WON_PER_MILLION_U64;
 use server::sector_taxonomy::tracked_sector_codes;

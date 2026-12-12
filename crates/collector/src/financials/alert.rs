@@ -6,7 +6,7 @@ use server::alert::{
     AlertCode, AlertEvent, AlertPipeline, AlertRouter, AlertSource, MarketContext, MarketObservation, MarketPhase, StateStore, TelegramSink,
 };
 use server::api::{FinancialUpdatePage, FinancialUpdateStopReason as StopReason};
-use server::clock::Clock;
+use market_time::Clock;
 use server::collector::telegram::Telegram;
 use server::financials::Financials;
 
@@ -211,7 +211,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = StateStore::in_folder(folder.path(), "financials");
         let sink = Arc::new(server::alert::MemorySink::new());
-        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 11, 26).unwrap(), 9, 0, 0));
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 26).unwrap(), 9, 0, 0));
 
         let first = AlertPipeline::spawn(AlertRouter::single(sink.clone()), Some(store.clone()), clock.clone());
         poll_once(&first, &page_with(Some(StopReason::Authentication)), &clock);
@@ -234,14 +234,14 @@ mod tests {
         let store = StateStore::in_folder(folder.path(), "financials");
         let sink = Arc::new(server::alert::MemorySink::new());
         let saturday = domain::KstDate::new(2026, 11, 28).unwrap();
-        let clock = Clock::fake(server::clock::kst(saturday, 10, 0, 0));
+        let clock = Clock::fake(market_time::kst(saturday, 10, 0, 0));
         let pipeline = AlertPipeline::spawn(AlertRouter::single(sink.clone()), Some(store), clock.clone());
 
         poll_once(&pipeline, &page_with(Some(StopReason::RateLimited)), &clock);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(sink.messages().is_empty(), "주말 P2는 즉시 발송되지 않고 지연된다");
 
-        let monday_open = server::clock::kst(domain::KstDate::new(2026, 11, 30).unwrap(), 8, 5, 0);
+        let monday_open = market_time::kst(domain::KstDate::new(2026, 11, 30).unwrap(), 8, 5, 0);
         clock.jump(monday_open.unix() - clock.now().unix());
         poll_once(&pipeline, &page_with(Some(StopReason::RateLimited)), &clock);
         tokio::time::sleep(Duration::from_millis(50)).await;

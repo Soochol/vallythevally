@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{KstDate, KstTime};
-use server::clock::Clock;
+use market_time::Clock;
 use server::instance::LockError;
 use server::kiwoom::transport::Transport;
 use tokio::sync::{mpsc, watch};

@@ -11,7 +11,7 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume, Weekd
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::api::Market;
-use server::clock::Clock;
+use market_time::Clock;
 use server::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::store::{DayBar, Write};
 use server::shared_reads::{BacktestService, ScreenerStore};

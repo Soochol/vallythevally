@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use server::api::Ranking;
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::{KisCredentials, Secret};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;

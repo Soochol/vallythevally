@@ -14,7 +14,7 @@ use domain::{KstDate, StockCode};
 use futures::future::BoxFuture;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
 use serde_json::{Value, json};
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::Secret;
 use server::instance::InstanceLock;
 use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};

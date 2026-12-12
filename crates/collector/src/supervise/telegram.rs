@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use server::alert::{
     AlertCode, AlertEvent, AlertPipeline, AlertRouter, AlertSink, AlertSource, Fingerprint, MarketContext, MarketObservation, MarketPhase, Severity, StateStore, TelegramSink,
 };
-use server::clock::Clock;
+use market_time::Clock;
 use server::collector::telegram::Telegram;
 
 use super::files::{read_coverage, read_disk};
@@ -679,7 +679,7 @@ mod tests {
 
     use domain::KstDate;
     use server::alert::MemorySink;
-    use server::clock::kst;
+    use market_time::kst;
 
     use super::*;
 

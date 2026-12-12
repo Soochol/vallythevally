@@ -427,7 +427,7 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
     let query = QuerySettings { socket, per_second: api::settings::DEFAULT_QUERY_PER_SECOND, burst: api::settings::DEFAULT_QUERY_BURST };
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
     let now = KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap());
-    let reads = Reads::new(&config, server::clock::Clock::frozen(now)).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::frozen(now)).unwrap();
     reads.refresh(shared.path()).await;
     let hub = fake_hub(Duration::ZERO, None).await;
     let mut front = front(&hub, Some(reads), Some(Arc::new(SilentProvider))).await;
@@ -464,7 +464,7 @@ async fn status_reports_an_opened_screener_copy() {
     server::shared_reads::ScreenerStore::open(&shared.path().join("operator.duckdb")).unwrap().export_copy(&copy).unwrap();
     let modified = std::fs::metadata(&copy).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
-    let reads = Reads::new(&config, server::clock::Clock::system()).unwrap();
+    let reads = Reads::new(&config, market_time::Clock::system()).unwrap();
     let hub = fake_hub(Duration::ZERO, None).await;
     let mut front = front(&hub, Some(reads), None).await;
     let status = status_of(&mut front.operator).await;

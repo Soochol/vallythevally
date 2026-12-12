@@ -16,7 +16,7 @@ use collector::supervise::{
 use domain::KstDate;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::token_file::credential_id;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};

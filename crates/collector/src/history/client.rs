@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use domain::KstTime;
 use server::api::{ApiError, ApiErrorCode, ApiErrorReason};
-use server::clock::Clock;
+use market_time::Clock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::watch;

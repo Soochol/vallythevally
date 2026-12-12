@@ -394,7 +394,7 @@ async fn the_real_web_socket_adapter_logs_in_registers_and_stores_a_frame_over_l
         transport: transport(&kiwoom),
         connector: Arc::new(super::ws::WebSocketConnector::new(url)),
         wall_clock: Arc::new(super::session::SystemWallClock),
-        token_clock: server::clock::Clock::system(),
+        token_clock: market_time::Clock::system(),
         timings: timings(),
     };
     let (config, data) = (paths.config(), paths.data());
@@ -639,7 +639,7 @@ fn launch_with_connector(
         transport: transport(kiwoom),
         connector,
         wall_clock: wall.clone(),
-        token_clock: server::clock::Clock::fake(start_clock()),
+        token_clock: market_time::Clock::fake(start_clock()),
         timings,
     };
     let (config, data) = (paths.config(), paths.data());

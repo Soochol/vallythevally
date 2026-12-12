@@ -8,7 +8,7 @@ use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_ingest::tap::{MAX_KEY_NAME_LEN, TapDecoder, TapKind};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
-use server::clock::Clock;
+use market_time::Clock;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, watch};

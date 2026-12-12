@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use domain::KstTime;
 use server::api::KiwoomEnvironment;
-use server::clock::Clock;
+use market_time::Clock;
 use server::kiwoom::auth::{AuthError, KiwoomAuth, TokenGen};
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::token_watch::{FileToken, TokenChange, TokenFileWatch};

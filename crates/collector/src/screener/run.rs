@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use domain::KstDate;
 use server::api::{KstDate as ApiDate, UnixSeconds, UpdateOrigin, UpdatePhase};
 use server::bars::BarError;
-use server::clock::Clock;
+use market_time::Clock;
 use server::screener::acquire_writer_lock;
 use server::screener::feed::{CalendarUse, ScreenerFeed, calendar_need_day, calendar_target};
 use server::screener::refetch_policy::AUTO_REFETCH_MAX_SYMBOLS;

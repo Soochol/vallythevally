@@ -10,7 +10,7 @@ use domain::{KstDate, StockCode};
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use server::api::BrokerDaySource;
-use server::clock::kst;
+use market_time::kst;
 use server::collected::Collected;
 use server::collected_store::CollectedStore;
 use server::config::Secret;

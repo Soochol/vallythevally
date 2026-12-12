@@ -35,7 +35,7 @@ mod tests {
     use crate::protocol::{KeyName, SourcePhase};
     use crate::supervise::{DaemonStatus, DayPhase, KeyState, KeyStatus, ObservationDay, ObservationVerdict, RestProgress};
     use domain::KstDate;
-    use server::clock::{Clock, kst};
+    use market_time::{Clock, kst};
     use tokio::sync::watch;
 
     use super::deliver::{AlertDeliverer, DELIVERY_TIMEOUT, spawn_delivery};

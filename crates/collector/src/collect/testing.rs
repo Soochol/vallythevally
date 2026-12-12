@@ -10,7 +10,7 @@ use domain::KstDate;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::BoxFuture;
 use futures::{Sink, Stream, StreamExt};
-use server::clock::{Clock, kst};
+use market_time::{Clock, kst};
 use server::config::Secret;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use tokio::sync::watch;

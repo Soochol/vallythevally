@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use domain::{KstDate, KstTime};
 use server::api::KiwoomEnvironment;
-use server::clock::Clock;
+use market_time::Clock;
 use server::config::KisCredentials;
 use server::kis::auth::{Halt as KisHalt, KisAuth, TokenGen as KisTokenGen};
 use server::kis::rest::KisRest;

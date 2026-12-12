@@ -6,7 +6,7 @@ use contract::feed::{SourceState, WhaleRow, WhaleSide as FeedWhaleSide, WhaleSum
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
 use domain::KstTime;
 use server::api::{WhaleEvent, WhaleSide, WhaleStockSummary};
-use server::clock::Clock;
+use market_time::Clock;
 use server::market::whale::WhaleBoard;
 use server::market::whale_source::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorWhaleTail, whale_observation_day};
 use server::shared_data::{Board, DataKind, SymbolsBody};

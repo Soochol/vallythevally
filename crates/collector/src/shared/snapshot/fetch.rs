@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use domain::{KstDate, StockCode};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
-use server::clock::Clock;
+use market_time::Clock;
 use server::kiwoom::api::{AllIndices, ListedMarket, StockQuotes};
 use server::kiwoom::wire::{QuoteRow, parse_kst_datetime};
 use server::shared_data::{IndexRow, SnapshotRow};

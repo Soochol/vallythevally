@@ -16,7 +16,7 @@ pub mod bars;
 pub mod book_replay;
 pub mod brokers;
 pub mod calendar;
-pub mod clock;
+pub use market_time as clock;
 pub mod collected;
 pub mod collected_host;
 pub mod collected_store;

@@ -11,6 +11,7 @@ hub-tap = { path = "../hub-tap" }
 kiwoom-core = { path = "../kiwoom-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+market-time = { path = "../market-time" }
 server = { path = "../server", default-features = false }
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
 tracing = "0.1"
