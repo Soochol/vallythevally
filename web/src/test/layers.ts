@@ -38,9 +38,14 @@ function resolveFrom(importer: string, specifier: string): string {
   return parts.join("/");
 }
 
-export function sourceFolders(sources: Readonly<Record<string, string>>): string[] {
+function layerOfPath(path: string, layerOf: Readonly<Record<string, number>>): number | undefined {
+  const folder = folderOf(path);
+  return folder === undefined ? undefined : layerOf[folder];
+}
+
+export function sourceFolders(paths: readonly string[]): string[] {
   const folders = new Set<string>();
-  for (const path of Object.keys(sources)) {
+  for (const path of paths) {
     const folder = folderOf(path);
     if (folder !== undefined) folders.add(folder);
   }
@@ -50,13 +55,12 @@ export function sourceFolders(sources: Readonly<Record<string, string>>): string
 export function upwardImports(sources: Readonly<Record<string, string>>, layerOf: Readonly<Record<string, number>>): string[] {
   const found = new Set<string>();
   for (const [path, text] of Object.entries(sources)) {
-    const folder = folderOf(path);
-    const layer = folder === undefined ? undefined : layerOf[folder];
+    const layer = layerOfPath(path, layerOf);
     if (layer === undefined) continue;
     for (const match of text.matchAll(RELATIVE_IMPORT)) {
-      const target = folderOf(resolveFrom(path, match[1] ?? ""));
-      const targetLayer = target === undefined ? undefined : layerOf[target];
-      if (target !== undefined && targetLayer !== undefined && targetLayer > layer) found.add(`${path.slice(SOURCE_ROOT.length)} -> ${target}`);
+      const targetPath = resolveFrom(path, match[1] ?? "");
+      const targetLayer = layerOfPath(targetPath, layerOf);
+      if (targetLayer !== undefined && targetLayer > layer) found.add(`${path.slice(SOURCE_ROOT.length)} -> ${folderOf(targetPath)}`);
     }
   }
   return [...found].sort();
