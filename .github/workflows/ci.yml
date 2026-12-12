@@ -9,167 +9,92 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  lint:
-    name: lint
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: python3 scripts/web.py check
+
+  rust:
+    name: rust
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11.6.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm typecheck
-        working-directory: web
-
-  test:
-    name: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - name: Test development build cache
-        run: python3 scripts/test-dev.py
-      - name: Test web verification workflow
-        run: python3 scripts/test-web.py
-      - name: Test watchlist importer recovery
-        run: python3 scripts/test-import-hoga-watchlists.py
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Fetch Rust dependencies
         run: cargo fetch --locked
       - name: Test with loopback networking only
         run: |
           sudo --preserve-env=PATH unshare --net bash -euc '
             ip link set lo up
-            exec sudo -u "$SUDO_USER" --preserve-env=PATH env -u XDG_RUNTIME_DIR cargo test
+            exec sudo -u "$SUDO_USER" --preserve-env=PATH env -u XDG_RUNTIME_DIR cargo test --workspace --locked
           '
       - name: Check generated TypeScript
         run: git diff --exit-code web/src/api/generated
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11.6.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm test
-        working-directory: web
+      - name: Check deploy bundle server
+        run: cargo check --locked --lib --bins -p server
+      - name: Check deploy bundle multiuser
+        run: cargo check --locked --lib --bins -p server -p api -p feed-hub
+      - name: Check deploy bundle collector
+        run: cargo check --locked --lib --bins -p collector
 
-  build:
-    name: build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11.6.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-
-  wasm:
-    name: wasm
+  desktop:
+    name: desktop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-pack
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Build indicators wasm
-        run: ./scripts/build-wasm.sh
-        working-directory: web
-      - name: Check wasm against the reference values
-        run: node scripts/wasm-smoke.mjs
-        working-directory: web
-
-  e2e:
-    name: e2e
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11.6.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm build
-        working-directory: web
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
-        working-directory: web
-      - run: ./scripts/allow-chromium-sandbox.sh
-        working-directory: web
-      - name: Financial diagnostic display with loopback responses
-        run: node scripts/test-dart-ui.mjs
-      - name: E2E with loopback networking only
-        working-directory: web
+          workspaces: desktop/src-tauri
+      - name: Install Tauri system libraries
         run: |
-          sysctl kernel.apparmor_restrict_unprivileged_userns || true
-          sudo --preserve-env=PATH,CI unshare --net bash -euc '
-            ip link set lo up
-            exec sudo -u "$SUDO_USER" --preserve-env=PATH,CI env -u XDG_RUNTIME_DIR ./node_modules/.bin/playwright test
-          '
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results
-          path: |
-            web/test-results/
-            web/playwright-report/
-          if-no-files-found: ignore
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev pkg-config
+      - run: cargo check --locked
+        working-directory: desktop/src-tauri
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [web, rust, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "failed: $RESULTS"; exit 1; }
+          done

@@ -7,7 +7,7 @@
 - 키움 시험은 주입한 합성 transport·세션을 사용한다. 실제 키움은 호출하지 않는다.
 - 부하·타이밍 재현은 지연 주입·가짜 시계 같은 결정적 방법이나 그 실행에만 거는 제한으로 한다. 무한 루프, `stress` 도구, 같은 시험을 여러 벌 동시에 돌리는 식으로 PC 전체에 부하를 걸지 않는다. 수단은 [`docs/e2e-tests.md`](docs/e2e-tests.md)와 [`docs/development-builds.md`](docs/development-builds.md)를 따른다.
 - 큰 빌드 출력과 임시 파일은 작업 폴더 안에 둔다.
-- 이 저장소의 PR은 chute로 머지한다. PR을 올리기 전에 `chute --skill`을 실행해 나온 절차를 따르고, `gh pr merge`나 기본 브랜치로의 직접 push는 하지 않는다.
+- PR은 CI(`ci-ok`) 통과 뒤 GitHub에서 머지한다. main에 직접 push하지 않는다.
 - UI·UX 제안은 외부 자원 없이 혼자 열리는 HTML 한 파일(`handoffs/<작업>/proposal.html`)로 만들고, 보고와 답변에는 그 파일을 `file://` 절대 경로 링크로 준다.
 
 ## 개발 문서

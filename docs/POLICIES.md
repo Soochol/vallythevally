@@ -113,12 +113,12 @@
 
 ---
 
-## 7. 개발 · 리뷰 · 머지 파이프라인 (`$BOLT` + `chute`)
+## 7. 개발 · 리뷰 · 머지 파이프라인 (`$BOLT` + PR CI)
 
-- **저장소 규칙 (`AGENTS.md`)**: `GLOSSARY.md`·`docs/adr/` 준수, 새 코드 주석 줄 금지, `cargo fmt` 미실행, 키움 시험은 합성 transport만 사용, 결정적 부하/타이밍 시험, 모든 머지는 `chute` 전용.
+- **저장소 규칙 (`AGENTS.md`)**: `GLOSSARY.md`·`docs/adr/` 준수, 새 코드 주석 줄 금지, `cargo fmt` 미실행, 키움 시험은 합성 transport만 사용, 결정적 부하/타이밍 시험, 머지는 PR CI(`ci-ok`) 통과 뒤 GitHub에서.
 - **`$BOLT` 시리즈 파이프라인 (`land-once` + `pre-land` + `post-merge` 묶음 리뷰)**:
   1. **의존성 분할 & 사전 충돌 차단**: 플래너 PR 묶음 중 순차 의존 묶음은 구현자 1명이 `land-once`(step 1→N)로, 파일이 안 겹치는 독립 묶음은 병렬 구현자(`fan-out`)로 분할합니다. `bolt.py plan --touch` & `overlap`으로 핫 파일 겹침·`git merge-tree` 충돌을 사전 차단(`--land-after`)합니다.
   2. **논스톱 구현**: `bolt.py report --kind step`으로 `step 1→N` 논스톱 커밋·보고 (`rebase`/`amend` 금지, 겹침 시에만 step 경계 `git merge origin/main`). pstack 구현 단계는 `deslop`·`no-comments`만 필수로 수행해 속도를 높입니다.
-  3. **선머지 후 묶음 리뷰 (`mode = "post-merge"`, 기본)**: 개별·시리즈·fan-out PR 모두 구현 검증(Rust/`web.py`/E2E/`deslop`/`no-comments`/`chute preflight`)을 통과하면 사전 리뷰 없이 `bolt.py ready` → `gate.py` → `chute submit`으로 바로 머지합니다. 미리뷰 머지 PR이 10개(`batch_size = 10`) 모이면 `origin/main`에서 `--batch --prs <PR목록> --range <기준커밋>..origin/main`으로 **묶음 리뷰 1회**(`/thermos` + `/interrogate`)를 돌리고 나온 결함만 수정 PR 1개로 해결합니다. 10개 미만이라도 누적 변경량이 `batch_max_changed_lines = 8000`줄 이상이면 오케스트레이터가 조기 묶음 리뷰를 제안합니다(`high_risk_pre_merge = true` 설정 시 고위험 경로만 사전 리뷰 예외).
-  4. **직렬 착지 & 선제 `resync`**: `bolt.py land --next`로 PR 1개씩 `chute` 머지 → 머지 직후 대기열 자동 선제 `resync`(무충돌 시 기존 리뷰 승계).
+  3. **선머지 후 묶음 리뷰 (`mode = "post-merge"`, 기본)**: 개별·시리즈·fan-out PR 모두 구현 검증(Rust/`web.py`/E2E/`deslop`/`no-comments`)을 통과하면 사전 리뷰 없이 `bolt.py ready` → `gate.py` → PR CI 통과 뒤 머지로 바로 머지합니다. 미리뷰 머지 PR이 10개(`batch_size = 10`) 모이면 `origin/main`에서 `--batch --prs <PR목록> --range <기준커밋>..origin/main`으로 **묶음 리뷰 1회**(`/thermos` + `/interrogate`)를 돌리고 나온 결함만 수정 PR 1개로 해결합니다. 10개 미만이라도 누적 변경량이 `batch_max_changed_lines = 8000`줄 이상이면 오케스트레이터가 조기 묶음 리뷰를 제안합니다(`high_risk_pre_merge = true` 설정 시 고위험 경로만 사전 리뷰 예외).
+  4. **직렬 착지 & 선제 `resync`**: `bolt.py land --next`로 PR 1개씩 머지 → 머지 직후 대기열 자동 선제 `resync`(무충돌 시 기존 리뷰 승계).
   5. **자동 범인 탐색**: `post_failed` 시 `bolt.py bisect`가 실패 시험만 step 단위 이진 탐색해 `fix` 지시에 범인 step 자동 첨부.

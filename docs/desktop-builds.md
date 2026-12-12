@@ -36,7 +36,7 @@ desktop/src-tauri/target/debug/tikk-desktop
 
 앱 이름과 식별자는 `tikk` / `trading.tikk.desktop`이다. 첫 배포 뒤에는 식별자와 웹뷰 저장소 경로 설정을 바꾸지 않는다. 창이 여는 주소의 기본값은 `https://tikk.trading/`이다. 디버그 빌드에서만 환경 변수 `TIKK_DESKTOP_APP_URL`로 대상을 바꿀 수 있고, 릴리스 빌드는 이 환경 변수를 읽지 않는다. Linux 개발 환경에서 별도 포트의 금고 iframe을 시험할 때는 디버그 빌드 전용 `TIKK_DESKTOP_VAULT_URL`로 금고 출처를 지정한다.
 
-시험과 검사는 병합 검사 단계 `desktop`과 같은 명령이다.
+시험과 검사는 PR CI의 `desktop` 작업과 같은 검사를 로컬에서 하는 명령이다.
 
 ```sh
 python3 desktop/scripts/cargo.py check
@@ -82,4 +82,4 @@ xvfb-run -a desktop/scripts/smoke.sh
 - 닫힌 포트로 연결이 실패해도 앱이 죽지 않고 창이 연결 안내 화면으로 유지된다.
 - 기본 설정 앱은 원격 앱 주소 밖으로 연결하지 않으며 갱신 확인도 보내지 않는다.
 
-연기 시험은 병합 검사에 넣지 않는다.
+연기 시험은 PR CI에 넣지 않는다.

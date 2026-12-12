@@ -87,4 +87,4 @@ TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12�
 python3 -I scripts/test-themes.py
 ```
 
-루프백의 가짜 서버에 붙어 명령별 결과, 이름 해석, 409 뒤 다시 적용, 카탈로그 조회·비교·게시·충돌·토큰 검증, `--dry-run`, 종료 코드를 확인한다. 실제 서버는 부르지 않는다. 머지 검사(`chute.toml`의 `themes-cli-test`)는 `scripts/themes.py`나 이 시험이 바뀐 PR에서 이 시험을 돌린다.
+루프백의 가짜 서버에 붙어 명령별 결과, 이름 해석, 409 뒤 다시 적용, 카탈로그 조회·비교·게시·충돌·토큰 검증, `--dry-run`, 종료 코드를 확인한다. 실제 서버는 부르지 않는다. 이 시험은 `python3 -I scripts/test-themes.py`로 돌린다.

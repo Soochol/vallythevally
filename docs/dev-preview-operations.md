@@ -117,5 +117,5 @@ scripts/dev-preview.sh --host <서버 PC> --stop
 프리뷰 확인을 마친 변경은 기본 브랜치로 머지한 뒤 실서버 배포 파이프라인으로 올린다.
 
 1. PR을 연다: `gh pr create`
-2. 이 저장소의 머지 큐 도구로 제출한다: `chute submit`
+2. PR CI(`ci-ok`)가 통과하면 GitHub에서 머지한다
 3. `main`에 머지되면 서버 PC 실서버 배포 엔진(`deploy_engine.py`)이 `~/apps/vallythevally`를 갱신하고 `vally-server.service`(`127.0.0.1:8080`, `:443`)를 배포한다.

@@ -314,7 +314,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
    - 웹에서 체결·호가가 실시간으로 흐른다. 수집기를 잠깐 멈추면 해당 키 종목에 끊김 표시가 뜨고 다시 켜면 돌아온다.
    - 웹의 거절(`not_collected`)이 수집 종목이 아닌 종목에만 나온다.
 8. **되돌리기**: 설정만으로는 되돌릴 수 없다.
-   - 이 변경(필요하면 relay-2까지)을 `git revert`하는 PR을 chute로 머지하고 배포한다.
+   - 이 변경(필요하면 relay-2까지)을 `git revert`하는 PR을 머지하고 배포한다.
    - 2번의 env 백업을 되살리고 키를 시세 노드 env로 되돌린다.
 
 ## 원본 서버
