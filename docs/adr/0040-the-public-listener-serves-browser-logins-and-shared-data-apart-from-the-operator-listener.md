@@ -14,7 +14,7 @@
 - 응답에 CSP 같은 보안 헤더가 없고, 압축이 요청마다 brotli 기본 품질로 돈다.
 - 사용자 자료는 한 사람의 로컬 SQLite 하나다. 히트맵 보드도 그 DB의 테마 하나를 읽는다.
 
-이 ADR은 공개 서버의 뼈대를 정한다. 구현은 플랜 `docs/plans/browser-keys-funnel.md`의 작업들이 한다. 브라우저 키 보호와 엔진 방향은 [ADR 0041](0041-browser-keys-are-locked-by-default-and-the-kiwoom-engine-runs-in-the-browser-as-wasm.md)이 다룬다. 스크리너 스냅샷을 비롯해 공용 자료를 수집 데몬이 만드는 설계는 다음 플랜 `collector-shared-data`의 ADR이 정한다.
+이 ADR은 공개 서버의 뼈대를 정한다. 구현은 플랜 `https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/browser-keys-funnel.md`의 작업들이 한다. 브라우저 키 보호와 엔진 방향은 [ADR 0041](0041-browser-keys-are-locked-by-default-and-the-kiwoom-engine-runs-in-the-browser-as-wasm.md)이 다룬다. 스크리너 스냅샷을 비롯해 공용 자료를 수집 데몬이 만드는 설계는 다음 플랜 `collector-shared-data`의 ADR이 정한다.
 
 ## 정한 것
 

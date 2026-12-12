@@ -1,6 +1,6 @@
 # 서버 PC 실서버 운영
 
-실서버(`vally-server`, 키움 실계좌, 포트 8080)를 Tailscale 망의 별도 PC("서버 PC")에서 돌리고, 같은 망의 기기(개발 PC, 폰) 브라우저로 `https://server.<tailnet>.ts.net`에 접속하는 구성의 운영 절차다. 계획과 결정은 [서버 PC 이전 플랜](plans/server-pc.md), 보안 결정은 [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)이다. 개발 PC에서 실서버를 돌리던 때의 배포 설명은 [개발 빌드 문서](development-builds.md)의 "상시 운영"에 있다.
+실서버(`vally-server`, 키움 실계좌, 포트 8080)를 Tailscale 망의 별도 PC("서버 PC")에서 돌리고, 같은 망의 기기(개발 PC, 폰) 브라우저로 `https://server.<tailnet>.ts.net`에 접속하는 구성의 운영 절차다. 계획과 결정은 [서버 PC 이전 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/server-pc.md), 보안 결정은 [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)이다. 개발 PC에서 실서버를 돌리던 때의 배포 설명은 [개발 빌드 문서](development-builds.md)의 "상시 운영"에 있다.
 
 이 문서의 자리표시는 다음과 같다. 실제 값은 저장소에 적지 않는다.
 
@@ -373,7 +373,7 @@ curl -sS --max-time 5 http://<서버 PC의 Tailscale IP>:8080/api/screener/statu
 
 ## 재무 수집 전환
 
-재무 수집을 `vally-server`에서 수집기의 `vally-financials.service`로 옮기는 절차다([플랜](plans/financials-collector.md), [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). 사용자 승인 뒤 서버 PC에서 한다. 2~6단계 사이에는 재무를 모으지 않는다. 서버의 차트 조회는 3단계 동안 계속된다. 디스크는 원본 약 77GB에 압축 사본 약 18GB가 더 든다. 키 값은 화면에 내지 않는다. 아래 명령은 값을 출력하지 않는다.
+재무 수집을 `vally-server`에서 수집기의 `vally-financials.service`로 옮기는 절차다([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/financials-collector.md), [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). 사용자 승인 뒤 서버 PC에서 한다. 2~6단계 사이에는 재무를 모으지 않는다. 서버의 차트 조회는 3단계 동안 계속된다. 디스크는 원본 약 77GB에 압축 사본 약 18GB가 더 든다. 키 값은 화면에 내지 않는다. 아래 명령은 값을 출력하지 않는다.
 
 아래에서 `~/vally-data/server`는 서버 PC의 재무 DB 폴더이고, 서버 주소는 `http://127.0.0.1:8080`이다.
 
@@ -536,7 +536,7 @@ printf 'OPENDART_API_KEY=%s\n' "$(cat ~/.config/vally/opendart-key)" >> ~/.confi
 
 ## 스크리너 수집 전환
 
-스크리너 저장소 갱신과 사본 내보내기를 `vally-server`에서 수집기의 `vally-screener.service`로 옮기는 절차다([플랜](plans/screener-collector.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. 전환 중 갱신이 비는 창은 5단계와 6단계 사이의 몇 분이며, `tikk-api`는 그동안 같은 사본을 무중단으로 읽는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
+스크리너 저장소 갱신과 사본 내보내기를 `vally-server`에서 수집기의 `vally-screener.service`로 옮기는 절차다([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/screener-collector.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. 전환 중 갱신이 비는 창은 5단계와 6단계 사이의 몇 분이며, `tikk-api`는 그동안 같은 사본을 무중단으로 읽는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
 
 아래에서 `~/vally-data/server`는 서버 PC의 스크리너 DB 폴더(`/home/server/vally-data/server`)이고, 서버 주소는 `http://127.0.0.1:8080`이다.
 

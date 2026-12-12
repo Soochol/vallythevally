@@ -1,6 +1,6 @@
 # 공용 자료 파일
 
-수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 배경과 결정은 [플랜](plans/collector-shared-data.md)(확정 1, 결정 A1~A5)에 있다. 형식 타입과 쓰기 함수는 `crates/server/src/shared_data/`에 있고, 수집기는 그 타입으로 쓴다.
+수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 배경과 결정은 [플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md)(확정 1, 결정 A1~A5)에 있다. 형식 타입과 쓰기 함수는 `crates/server/src/shared_data/`에 있고, 수집기는 그 타입으로 쓴다.
 
 ## 서버 설정
 

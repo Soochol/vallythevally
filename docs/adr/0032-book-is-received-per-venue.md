@@ -1,6 +1,6 @@
 # 10호가·호가주문 창의 호가는 거래소 코드로 따로 받는다
 
-[ADR 0028](0028-server-streams-book-program-and-broker-for-the-symbols-new-windows-open.md) "거래소"는 호가를 통합(`_AL`) 하나로만 받고 호가·프로그램·거래원 창에 "통합" 표시를 붙이게 했다. 거래소를 한 번 바꾸면 모든 화면이 그 거래소로 바뀌어야 한다는 [ADR 0020](0020-venue-is-app-wide.md) 때문에, 10호가창·호가주문창의 호가만 이 결정으로 바꾼다. 계획은 [10호가·호가주문 창의 거래소 연동](../plans/venue-link.md)이다. 프로그램 체결 창과 거래원 입체분석 창은 앱 거래소와 상관없이 통합 값이며 표시를 붙이지 않는다(2026-11-24 사용자 결정).
+[ADR 0028](0028-server-streams-book-program-and-broker-for-the-symbols-new-windows-open.md) "거래소"는 호가를 통합(`_AL`) 하나로만 받고 호가·프로그램·거래원 창에 "통합" 표시를 붙이게 했다. 거래소를 한 번 바꾸면 모든 화면이 그 거래소로 바뀌어야 한다는 [ADR 0020](0020-venue-is-app-wide.md) 때문에, 10호가창·호가주문창의 호가만 이 결정으로 바꾼다. 계획은 [10호가·호가주문 창의 거래소 연동](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/venue-link.md)이다. 프로그램 체결 창과 거래원 입체분석 창은 앱 거래소와 상관없이 통합 값이며 표시를 붙이지 않는다(2026-11-24 사용자 결정).
 
 ## 결정
 

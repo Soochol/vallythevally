@@ -1,6 +1,6 @@
 # 장중 시장 표본은 서버가 1분마다 받아 개인 PC에 그날만 저장한다
 
-[ADR 0025](0025-collector-stores-closed-days-for-the-app.md)는 "당일 저장소의 저장 형식과 기능은 그 작업을 할 때 새 ADR로 정한다"고 남겼다. 시장 종합 페이지의 누적선이 그 첫 쓰임새다. 이 ADR은 그 가운데 시장 종합의 장중 수급 표본만 정한다. 경로 계약은 [시장 종합 서버 경로](../market-overview-api.md), 기준 설계는 [페이지 플랜](../plans/pages-etf.md)이다.
+[ADR 0025](0025-collector-stores-closed-days-for-the-app.md)는 "당일 저장소의 저장 형식과 기능은 그 작업을 할 때 새 ADR로 정한다"고 남겼다. 시장 종합 페이지의 누적선이 그 첫 쓰임새다. 이 ADR은 그 가운데 시장 종합의 장중 수급 표본만 정한다. 경로 계약은 [시장 종합 서버 경로](../market-overview-api.md), 기준 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)이다.
 
 ## 정한 것
 

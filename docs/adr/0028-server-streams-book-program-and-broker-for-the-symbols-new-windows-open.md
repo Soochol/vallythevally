@@ -1,6 +1,6 @@
 # 앱 서버는 새 창이 연 종목에 호가·프로그램·거래원 실시간을 더 받고, 체결을 건 단위로 보낸다
 
-체결·10호가·프로그램 체결·거래원 입체분석 창([GLOSSARY](../../GLOSSARY.md) `## 화면`)은 0B 체결과 0J 지수만 받던 서버 세션으로는 그릴 수 없다. [ADR 0003](0003-market-data-is-a-cache.md)의 "실시간 구독"에 새 창 보유자와 받는 종류를 더한다. 계획은 [새 창 다섯 개 플랜](../plans/new-windows.md)이다.
+체결·10호가·프로그램 체결·거래원 입체분석 창([GLOSSARY](../../GLOSSARY.md) `## 화면`)은 0B 체결과 0J 지수만 받던 서버 세션으로는 그릴 수 없다. [ADR 0003](0003-market-data-is-a-cache.md)의 "실시간 구독"에 새 창 보유자와 받는 종류를 더한다. 계획은 [새 창 다섯 개 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/new-windows.md)이다.
 
 ## 결정
 

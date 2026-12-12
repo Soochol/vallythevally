@@ -1,6 +1,6 @@
 # 히트맵 테마는 관심종목과 따로, 셋업 문서 하나로 저장한다
 
-[페이지 플랜](../plans/pages-etf.md) 결정 14는 히트맵 그룹으로 관심종목 그룹을 그대로 쓰고 전용 그룹 모델을 만들지 않기로 했다. 사용자가 이것을 바꿨다(2026-11-22). 히트맵의 묶음을 관심종목과 따로, 자기 방식으로 정하고 싶어 한다. 키움·한국투자의 테마 분류는 쓰지 않고, 종목은 직접 골라 넣는다. 플랜은 [히트맵 테마 플랜](../plans/heatmap-themes.md)이다.
+[페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md) 결정 14는 히트맵 그룹으로 관심종목 그룹을 그대로 쓰고 전용 그룹 모델을 만들지 않기로 했다. 사용자가 이것을 바꿨다(2026-11-22). 히트맵의 묶음을 관심종목과 따로, 자기 방식으로 정하고 싶어 한다. 키움·한국투자의 테마 분류는 쓰지 않고, 종목은 직접 골라 넣는다. 플랜은 [히트맵 테마 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/heatmap-themes.md)이다.
 
 ## 정한 것
 
@@ -24,5 +24,5 @@
 
 ## Consequences
 
-- 이 결정 전 버전의 커넥터는 계정 서버에서 `heatmap_themes` 문서를 받으면 종류를 읽지 못한다. 계정 서버는 아직 운영하지 않으므로([계정 로그인 플랜](../plans/multi-user-oauth.md)) 두 버전이 함께 도는 경우는 없다.
+- 이 결정 전 버전의 커넥터는 계정 서버에서 `heatmap_themes` 문서를 받으면 종류를 읽지 못한다. 계정 서버는 아직 운영하지 않으므로([계정 로그인 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/multi-user-oauth.md)) 두 버전이 함께 도는 경우는 없다.
 - 관심종목의 "히트맵" 목록(hoga-ops에서 옮긴 것)은 테마로 가져온 뒤 지운다. 플랜 결정 7의 운영 단계다.

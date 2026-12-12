@@ -1,6 +1,6 @@
 # 호가 복기 수집기
 
-`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 계획은 [`plans/hoga-replay-prototype.md`](plans/hoga-replay-prototype.md), 구간 파일 형식은 [`hoga-format.md`](hoga-format.md)에 있다. 이 문서는 절마다 채우는 작업이 다르다.
+`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 계획은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md), 구간 파일 형식은 [`hoga-format.md`](hoga-format.md)에 있다. 이 문서는 절마다 채우는 작업이 다르다.
 
 상시 운영(감독 데몬을 systemd 사용자 서비스로 돌리는 것)은 [운영](#운영) 절을 따른다. "실제 수집 절차"는 프로토타입(`collect --items`) 절차로 남긴다.
 
@@ -744,7 +744,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 ## 공용 자료 자식과 일 실행기
 
-공용 자료([플랜](plans/collector-shared-data.md))를 수집 데몬이 정해진 주기에 `rest` 역할 키로 만든다. 서버와 만나는 길은 파일이다([공용 자료 파일](collector-shared-data.md)). 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 코드는 `crates/collector/src/shared/`(일, 배정표, 일 실행기, 사용량, 자식)와 `src/supervise/shared.rs`(데몬 쪽 감독)다.
+공용 자료([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md))를 수집 데몬이 정해진 주기에 `rest` 역할 키로 만든다. 서버와 만나는 길은 파일이다([공용 자료 파일](collector-shared-data.md)). 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 코드는 `crates/collector/src/shared/`(일, 배정표, 일 실행기, 사용량, 자식)와 `src/supervise/shared.rs`(데몬 쪽 감독)다.
 
 ### 데몬이 하는 일
 

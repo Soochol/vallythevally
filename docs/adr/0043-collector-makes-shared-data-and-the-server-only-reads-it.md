@@ -1,6 +1,6 @@
 # 공용 자료는 수집 데몬이 만들고 서버는 읽기만 하며, 키는 일 단위 배정표로 나누고 키별 TR 사용량을 남긴다
 
-[ADR 0038](0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)은 순위, 시장 개요, 스크리너, 히트맵 같은 공용 자료를 운영 서버가 운영자 키로 만들어 모두에게 주기로 했다. 지금은 `vally-server`가 요청마다 키움을 불러 사용자 수와 키움 호출 수가 함께 는다. 이 ADR은 공용 자료를 [감독 데몬](0026-collector-supervisor-collects-common-and-preferred-stocks.md)이 정해진 주기에 한 번 만들게 하고 서버는 읽기만 하게 하는 구조를 정한다. 플랜은 [`docs/plans/collector-shared-data.md`](../plans/collector-shared-data.md)(확정 1·5·6·7, 결정 A1~A5·B1~B7)이고, 이 ADR은 그 가운데 키·배정·실행·사용량의 바닥을 기록한다. 자료별 일(스냅샷, 순위, 시장 개요, 분봉)은 뒤 작업이 더하고 그때 이 ADR을 따른다.
+[ADR 0038](0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)은 순위, 시장 개요, 스크리너, 히트맵 같은 공용 자료를 운영 서버가 운영자 키로 만들어 모두에게 주기로 했다. 지금은 `vally-server`가 요청마다 키움을 불러 사용자 수와 키움 호출 수가 함께 는다. 이 ADR은 공용 자료를 [감독 데몬](0026-collector-supervisor-collects-common-and-preferred-stocks.md)이 정해진 주기에 한 번 만들게 하고 서버는 읽기만 하게 하는 구조를 정한다. 플랜은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md)(확정 1·5·6·7, 결정 A1~A5·B1~B7)이고, 이 ADR은 그 가운데 키·배정·실행·사용량의 바닥을 기록한다. 자료별 일(스냅샷, 순위, 시장 개요, 분봉)은 뒤 작업이 더하고 그때 이 ADR을 따른다.
 
 ## 결정
 

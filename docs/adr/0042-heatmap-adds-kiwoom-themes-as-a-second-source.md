@@ -1,6 +1,6 @@
 # 히트맵은 키움 테마를 두 번째 출처로 더하고, 구성종목은 하루 한 번 저장한다
 
-[히트맵 테마 플랜](../plans/heatmap-themes.md)은 키움·한국투자의 테마 분류를 쓰지 않고 사용자가 직접 고른 **테마**만 쓰기로 했다([ADR 0037](0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md)). 사용자가 이것을 넓혔다(2026-11-22). 키움이 정한 테마로도 히트맵을 보고 싶어 하고, 내 테마는 그대로 두고 탭으로 더하기로 했다. 플랜은 [히트맵 키움 테마 탭 플랜](../plans/heatmap-kiwoom-themes.md)이다.
+[히트맵 테마 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/heatmap-themes.md)은 키움·한국투자의 테마 분류를 쓰지 않고 사용자가 직접 고른 **테마**만 쓰기로 했다([ADR 0037](0037-heatmap-themes-are-a-setup-document-apart-from-watchlists.md)). 사용자가 이것을 넓혔다(2026-11-22). 키움이 정한 테마로도 히트맵을 보고 싶어 하고, 내 테마는 그대로 두고 탭으로 더하기로 했다. 플랜은 [히트맵 키움 테마 탭 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/heatmap-kiwoom-themes.md)이다.
 
 ## 정한 것
 
