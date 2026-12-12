@@ -7,7 +7,7 @@ import type {
   SeriesAttachedParameter,
   Time,
 } from "lightweight-charts";
-import { toChartTime } from "../../chart/time";
+import { toChartTime } from "../../lib/time";
 import { clamp, formatWon, parseDayUtcMs, tfStepMinutes, tradePnl } from "./journalEngine";
 import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "./journalTypes";
 

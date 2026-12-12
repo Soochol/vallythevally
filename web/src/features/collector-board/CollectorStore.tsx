@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { CollectorDayBytes } from "../../api/generated/CollectorDayBytes";
 import type { CollectorDisk } from "../../api/generated/CollectorDisk";
-import { isOpsDeniedError, useCollectorCoverage, useCollectorDisk } from "../../api/collector";
+import { isOpsDeniedError, useCollectorCoverage, useCollectorDisk } from "../../session/collectorApi";
 import { usePublicMode } from "../../api/serverMode";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { bytesText, coverageRatio, dateText, dayStateOf } from "./labels";

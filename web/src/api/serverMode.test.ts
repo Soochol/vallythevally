@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { useServerClock } from "../stores/serverClock";
+import { useServerClock } from "./serverClock";
 import { isPublicMode, parseServerMode, parseServerModePayload, useServerModeStore } from "./serverMode";
 import { loadServerMode, msUntilNextKstMidnight, refreshServerMode, startServerModeMidnightRefresh } from "../session/serverModeLoad";
 

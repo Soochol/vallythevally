@@ -2,7 +2,7 @@ import { formatDecimal, MINUS } from "../../lib/format";
 
 export { formatShares, formatWon } from "../../lib/format";
 
-export { formatKstClockSeconds as formatClock } from "../../chart/time";
+export { formatKstClockSeconds as formatClock } from "../../lib/time";
 
 const whole = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 const twoDecimals = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

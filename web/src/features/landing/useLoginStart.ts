@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { startLogin } from "../../api/account";
+import { startLogin } from "../../session/accountApi";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
 import { loginStartPath } from "../../session/session";
 import { isPublicMode } from "../../api/serverMode";

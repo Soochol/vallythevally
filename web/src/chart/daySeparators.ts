@@ -1,6 +1,6 @@
 import type { IChartApi, IPaneApi, IPanePrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, PaneAttachedParameter, Time } from "lightweight-charts";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { kstDateChanges, kstDay, toChartTime } from "./time";
+import { kstDateChanges, kstDay, toChartTime } from "../lib/time";
 
 type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 type TimedBars = readonly { t: UnixSeconds }[];

@@ -11,8 +11,8 @@ import type { Venue } from "../api/generated/Venue";
 import type { ViMarket } from "../api/generated/ViMarket";
 import type { ViState } from "../api/generated/ViState";
 import { getJson } from "../api/http";
-import type { FeedEvent, FeedRequest, MarketSocket, ViEvent } from "../api/socket";
-import { isMarketOpen } from "../chart/time";
+import type { FeedEvent, FeedRequest, MarketSocket, ViEvent } from "../feed/marketSocket";
+import { isMarketOpen } from "../lib/time";
 import { secondOfDay } from "../feed/tradeTape";
 import { isIndexCode } from "../lib/symbol";
 

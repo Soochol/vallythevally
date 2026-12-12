@@ -1,6 +1,6 @@
 import type { MarketOverviewAttributionRow } from "../../api/generated/MarketOverviewAttributionRow";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketDerived } from "../../api/marketOverview";
+import { useMarketDerived } from "../../session/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView, SnapshotBadge } from "./CardPart";

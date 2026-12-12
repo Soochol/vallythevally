@@ -1,7 +1,7 @@
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { isMarketOpen } from "../../chart/time";
+import { isMarketOpen } from "../../lib/time";
 import { formatPercent, MINUS } from "../../lib/format";
 import { isEtfOrEtn } from "../../lib/symbol";
 import type { WatchQuote } from "../../stores/quoteBook";

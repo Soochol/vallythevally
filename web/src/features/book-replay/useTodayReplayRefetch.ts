@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { TODAY_REFETCH_MS } from "../../api/bookReplay";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { remainingRefreshDelayMs } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 

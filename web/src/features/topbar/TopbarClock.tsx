@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatKstClockSeconds } from "../../chart/time";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { formatKstClockSeconds } from "../../lib/time";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
 import { useMarketDayState } from "../../stores/marketClosed";
 

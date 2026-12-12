@@ -4,7 +4,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutSync } from "../src/api/generated/LayoutSync";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
-import { fromChartTime, toChartTime } from "../src/chart/time";
+import { fromChartTime, toChartTime } from "../src/lib/time";
 import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
 import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";

@@ -2,7 +2,7 @@ import "./phoneAlerts.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useScreens } from "../../api/screener";
 import { useRealtimeStore } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import {

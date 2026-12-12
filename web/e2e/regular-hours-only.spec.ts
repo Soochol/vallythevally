@@ -5,7 +5,7 @@ import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { KINDS } from "../src/chart/indicators/kinds";
 import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { useScreenerStore } from "../../stores/screener";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import {
   clampMinuteOfDay,

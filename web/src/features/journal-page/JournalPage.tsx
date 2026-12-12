@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
-import { useOrdersStatus } from "../../api/system";
-import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
+import { useOrdersStatus } from "../../session/system";
+import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../../public-mode/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";

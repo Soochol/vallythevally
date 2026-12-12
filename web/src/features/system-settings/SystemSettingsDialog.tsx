@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useReducer, useRef } from "react";
 import { PublicSystemSettings } from "../../public-mode/PublicSystemSettings";
 import { usePublicMode } from "../../api/serverMode";
-import { collectorAllowed, useCollectorAccess } from "../../api/collector";
+import { collectorAllowed, useCollectorAccess } from "../../session/collectorApi";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { useKiwoomKeys } from "../../api/system";
+import { useKiwoomKeys } from "../../session/system";
 import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../../ui/DialogParts";

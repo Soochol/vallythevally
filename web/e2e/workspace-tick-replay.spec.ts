@@ -5,7 +5,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { encodeHogaSpan } from "../src/replay/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";

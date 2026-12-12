@@ -2,7 +2,7 @@ import type { IChartApi } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { crosshairVisible, matchingBarTime, type PointedBar } from "./crosshairSync";
-import { formatBarTime, toChartTime } from "./time";
+import { formatBarTime, toChartTime } from "../lib/time";
 
 export class CrosshairMarker {
   private readonly root = document.createElement("div");

@@ -4,7 +4,7 @@ import type { BarsPage } from "../../api/generated/BarsPage";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { accumulateLiveQuote, buildIntradaySeries, formatMonthDay, observationDay, type LiveMinuteBuckets, type SeriesIntradayData } from "./percent";
 import { INDEX_SERIES_META, isIndexSeries } from "../../layout/windows/indexSeries";

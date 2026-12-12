@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 
 const MINUTE_MS = 60_000;
 

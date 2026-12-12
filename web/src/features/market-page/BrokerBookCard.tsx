@@ -2,7 +2,7 @@ import type { MarketOverviewBrokerBook } from "../../api/generated/MarketOvervie
 import type { MarketOverviewFlowLeader } from "../../api/generated/MarketOverviewFlowLeader";
 import type { MarketOverviewOrderbookStock } from "../../api/generated/MarketOverviewOrderbookStock";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketPro } from "../../api/marketOverview";
+import { useMarketPro } from "../../session/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { formatPercent } from "./derivedFormat";

@@ -1,6 +1,6 @@
 import type { ViState } from "../api/generated/ViState";
 import type { ViRow } from "../api/generated/contract/ViRow";
-import type { ViRoute } from "../api/socket";
+import type { ViRoute } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { VI_STREAM_SYMBOL } from "./frame";
 

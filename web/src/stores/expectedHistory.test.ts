@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExpectedHistoryDay } from "../api/generated/ExpectedHistoryDay";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
-import { type Connect, MarketSocket, type TransportEvents } from "../api/socket";
+import { type Connect, MarketSocket, type TransportEvents } from "../feed/marketSocket";
 import {
   activeCallAuction,
   ExpectedHistoryStore,

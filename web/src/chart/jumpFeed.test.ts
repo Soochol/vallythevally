@@ -4,7 +4,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import { ApiRequestError } from "../api/http";
-import type { SubEvent } from "../api/socket";
+import type { SubEvent } from "../feed/marketSocket";
 import { displayBars, type History } from "./barFeed";
 import { JumpableFeed, keepsJumpMode } from "./jumpFeed";
 

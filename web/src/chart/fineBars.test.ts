@@ -3,7 +3,7 @@ import type { BarsQuery, SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { ApiRequestError } from "../api/http";
-import type { SubEvent } from "../api/socket";
+import type { SubEvent } from "../feed/marketSocket";
 import type { FineSpan } from "./drawings/finePeriod";
 import { FineBars, MAX_FINE_PAGES } from "./fineBars";
 

@@ -9,7 +9,7 @@ import { trackedValuesOf } from "../legendShapes";
 import type { QuoteState, QuoteView } from "../quotes/feed";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { IndicatorLayer } from "./layer";
 
 interface Datum {

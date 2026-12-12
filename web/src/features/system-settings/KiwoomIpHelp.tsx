@@ -1,8 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
-import { checkPublicIp } from "../../api/system";
-import { formatKstMinute } from "../../chart/time";
+import { checkPublicIp } from "../../session/system";
+import { formatKstMinute } from "../../lib/time";
 import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ChevronIcon, ExternalLinkIcon } from "../../ui/icons";
 import { IpCopyChip, KiwoomPortalSteps, useClipboardCopy } from "../ui/IpCopyChip";

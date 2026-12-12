@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
-import { MarketSocket, type QuoteEvent, type WatchRoute } from "../api/socket";
+import { MarketSocket, type QuoteEvent, type WatchRoute } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef } from "./protocol";

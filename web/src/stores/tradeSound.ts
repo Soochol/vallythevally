@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { FeedEvent, FeedRequest } from "../api/socket";
+import type { FeedEvent, FeedRequest } from "../feed/marketSocket";
 import { lastOrderSoundAt } from "./orderSound";
 import { activeThresholdWon, isTradeHighlightSoundEnabled, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { EMPTY_SOUND_GATE, gateTradeSound, TRADE_SOUND_TONES, tradeSoundPreviewSteps, type SoundGate } from "./tradeSoundGate";

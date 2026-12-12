@@ -3,7 +3,7 @@ import type { BrokerDay } from "../../api/brokers";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { FeedEvent } from "../../api/socket";
+import type { FeedEvent } from "../../feed/marketSocket";
 import { createFeedLossGate, type FeedLossDeps } from "../../feed/lossGate";
 import { createTodayBrokerFeed, FALLBACK_RECHECK_MS, TODAY_POLL_MS, type TodayBrokerFeedDeps } from "./dayFeed";
 

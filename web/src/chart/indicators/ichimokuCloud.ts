@@ -16,7 +16,7 @@ import type { Bar } from "../../api/generated/Bar";
 import { isLightHex } from "../../lib/colorContrast";
 import type { IchimokuStyle, LineWidth } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { KINDS, type IndicatorColor } from "./kinds";
 import type { Point } from "./protocol";
 

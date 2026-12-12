@@ -5,7 +5,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { TradePrint } from "../api/generated/TradePrint";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError } from "../api/http";
-import type { FeedEvent, QuoteEvent, SubEvent } from "../api/socket";
+import type { FeedEvent, QuoteEvent, SubEvent } from "../feed/marketSocket";
 import type { BarRoute, FeedRoute } from "../feed/legacy";
 import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_QUOTES_POLL_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, restWatchRoute, type PollDeps } from "./restFeeds";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";

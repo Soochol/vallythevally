@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteAccount, logout, syncNow } from "../../api/account";
+import { deleteAccount, logout, syncNow } from "../../session/accountApi";
 import { ApiRequestError } from "../../api/http";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
 import { useAccountStore } from "../../stores/account";

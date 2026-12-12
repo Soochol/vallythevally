@@ -10,7 +10,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { barInterval, type PointedBar } from "./crosshairSync";
 import { SAVED_CHART_BASE_SETTINGS } from "./settings";
 import { readThemeTokens } from "./theme";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 interface CrosshairMoveArg {
   time?: number;

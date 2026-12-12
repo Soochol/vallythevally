@@ -1,14 +1,14 @@
-import { readSession } from "../session/session";
-import { isPublicMode } from "./serverMode";
+import { readSession } from "./session";
+import { isPublicMode } from "../api/serverMode";
 import { useAccountStore } from "../stores/account";
-import type { AccountConfirm } from "./generated/AccountConfirm";
-import type { AccountLoginRequest } from "./generated/AccountLoginRequest";
-import type { AccountLoginStart } from "./generated/AccountLoginStart";
-import type { AccountProvider } from "./generated/AccountProvider";
-import type { AccountStatus } from "./generated/AccountStatus";
-import type { InitialSyncChoice } from "./generated/InitialSyncChoice";
-import type { InitialSyncRequest } from "./generated/InitialSyncRequest";
-import { getJson, sendJson } from "./http";
+import type { AccountConfirm } from "../api/generated/AccountConfirm";
+import type { AccountLoginRequest } from "../api/generated/AccountLoginRequest";
+import type { AccountLoginStart } from "../api/generated/AccountLoginStart";
+import type { AccountProvider } from "../api/generated/AccountProvider";
+import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { InitialSyncChoice } from "../api/generated/InitialSyncChoice";
+import type { InitialSyncRequest } from "../api/generated/InitialSyncRequest";
+import { getJson, sendJson } from "../api/http";
 
 const ACCOUNT = "/api/account";
 

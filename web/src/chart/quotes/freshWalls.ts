@@ -21,7 +21,7 @@ import type { FreshWallDisplay, FreshWallSpec } from "../indicators/kinds";
 import { avgTurnoverPerMinAt, periodMinutes } from "../indicators/quoteTotals";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 
 export const WALL_MATCH_TOLERANCE_MS = 5_000;
 export const MIN_WALL_OPACITY = 0.12;

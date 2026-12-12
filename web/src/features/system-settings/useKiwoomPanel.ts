@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
-import { connectKiwoom, disconnectKiwoom, recheckKiwoomTokenFile, saveRegisteredIp } from "../../api/system";
+import { connectKiwoom, disconnectKiwoom, recheckKiwoomTokenFile, saveRegisteredIp } from "../../session/system";
 import { useKiwoomOnlyLink, useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { type Confirmations, NO_CONFIRMATIONS } from "./kiwoomPanel";
 import { useCommand } from "./useCommand";

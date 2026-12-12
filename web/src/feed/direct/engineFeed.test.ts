@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { BookState } from "../../api/generated/contract/BookState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
-import type { FeedEvent, SubEvent } from "../../api/socket";
+import type { FeedEvent, SubEvent } from "../marketSocket";
 import { barRouteWithFallback } from "../../session/restFeeds";
 import type { HubFeed } from "../client";
 import { hubBarRoute, hubFeedRoute } from "../legacy";

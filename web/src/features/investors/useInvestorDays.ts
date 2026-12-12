@@ -11,7 +11,7 @@ import { fetchInvestorDays } from "../../api/investors";
 import { KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
 import { earliestHistoryDay } from "../../session/sharedLimits";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { apiUnitOf } from "./columns";
 
 export const CHUNK_CALENDAR_DAYS = 90;

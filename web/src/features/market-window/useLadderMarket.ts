@@ -8,7 +8,7 @@ import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import type { ReplayView } from "../book-replay/replay";

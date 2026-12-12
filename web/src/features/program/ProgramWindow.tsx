@@ -10,7 +10,7 @@ import { formatPrice } from "../../lib/format";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";

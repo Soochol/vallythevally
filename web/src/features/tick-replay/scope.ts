@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { isIntraday } from "../../chart/time";
+import { isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
 import type { ShownVenue } from "../../lib/venue";
 import { chartWindows, type EditableLayout, type GroupSymbols, useLayoutStore } from "../../stores/layout";

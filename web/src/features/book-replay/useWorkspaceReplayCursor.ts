@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { barInterval, type BarInterval } from "../../chart/crosshairSync";
 import type { WindowId } from "../../layout/kinds";
 import { type PointedReplay, useBookReplayStore } from "../../stores/bookReplay";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { useBookReplayPref } from "../../stores/ui";
 import { kstMidnightUnix } from "../../replay/replayModel";
 import { useTickReplayMatch, useTickReplayPrice } from "../tick-replay/scope";

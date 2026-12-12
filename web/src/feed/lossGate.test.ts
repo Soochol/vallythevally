@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { WhaleSocketEvent } from "../api/socket";
+import type { WhaleSocketEvent } from "./marketSocket";
 import { createFeedLossGate, createWhaleLossGate, type FeedLossDeps, isRealFeedLoss, recordFeedGap, type ScreenFeedEvent } from "./lossGate";
 
 const at = (day: string, clock: string) => Date.parse(`${day}T${clock}+09:00`) / 1000;

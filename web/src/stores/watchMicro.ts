@@ -8,7 +8,7 @@ import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
 import { retryDelayMs } from "../lib/backoff";
 import { watchMicroChunk } from "../session/sharedLimits";
-import { serverNow, useServerClock } from "./serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 
 export interface WatchMicroEntry {
   readonly programNetMillionWon: number | undefined;

@@ -3,7 +3,7 @@ import type { MarketOrigin } from "./generated/contract/MarketOrigin";
 import type { KstDate } from "./generated/KstDate";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
-import { formatKstClock } from "../chart/time";
+import { formatKstClock } from "../lib/time";
 import { waitPhrase } from "./outage/upstreamOutage";
 
 export interface SavedInfo {

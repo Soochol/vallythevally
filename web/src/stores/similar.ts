@@ -14,7 +14,7 @@ import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "./similarExplain";
 import type { WindowId } from "../layout/kinds";
-import { serverNow, useServerClock } from "./serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { useLayoutStore, type ChartWindowState, type SimilarWindowState } from "./layout";
 import {
   clearSimilarMirror,

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { useOutageStore } from "./outage/outageStore";
 import { resetSourceHealth } from "./outage/sourceHealth";
-import { useServerClock } from "../stores/serverClock";
+import { useServerClock } from "./serverClock";
 import { getJson } from "./http";
 
 afterEach(() => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { initialSync } from "../../api/account";
+import { initialSync } from "../../session/accountApi";
 import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
 import { useCommand } from "../system-settings/useCommand";

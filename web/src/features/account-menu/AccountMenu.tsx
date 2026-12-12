@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { logout } from "../../api/account";
+import { logout } from "../../session/accountApi";
 import { appliedThemeMode, chooseThemeMode, DEFAULT_THEME_MODE, subscribeTheme, type ThemeMode } from "../../persist/theme";
 import { logoutPublic } from "../../session/accountActions";
 import { usePublicMode } from "../../api/serverMode";

@@ -1,19 +1,20 @@
-import type { BarRoute, FeedRoute } from "../feed/legacy";
-import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "../feed/lossGate";
-import type { SeriesKey } from "./bars";
-import type { AccountStatus } from "./generated/AccountStatus";
-import type { ClientMessage } from "./generated/ClientMessage";
-import type { ConnectionStatus } from "./generated/ConnectionStatus";
-import type { DaemonJudgment } from "./generated/DaemonJudgment";
-import type { DocumentKind } from "./generated/DocumentKind";
-import type { FeedCloseReason } from "./generated/contract/FeedCloseReason";
-import type { FeedKind } from "./generated/FeedKind";
-import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
-import type { MarketSourceStatus } from "./generated/MarketSourceStatus";
-import type { ServerMessage } from "./generated/ServerMessage";
-import type { SymbolCode } from "./generated/SymbolCode";
-import type { UnixSeconds } from "./generated/UnixSeconds";
-import type { Venue } from "./generated/Venue";
+import type { BarRoute, FeedRoute } from "./legacy";
+import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
+import type { SeriesKey } from "../api/bars";
+import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { ClientMessage } from "../api/generated/ClientMessage";
+import type { Connection } from "../api/connection";
+import type { ConnectionStatus } from "../api/generated/ConnectionStatus";
+import type { DaemonJudgment } from "../api/generated/DaemonJudgment";
+import type { DocumentKind } from "../api/generated/DocumentKind";
+import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
+import type { FeedKind } from "../api/generated/FeedKind";
+import type { KiwoomLinkStatus } from "../api/generated/KiwoomLinkStatus";
+import type { MarketSourceStatus } from "../api/generated/MarketSourceStatus";
+import type { ServerMessage } from "../api/generated/ServerMessage";
+import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import type { Venue } from "../api/generated/Venue";
 
 /** 구독 하나에 오는 메시지. `resync`는 서버와 다시 연결되어 칸을 처음부터 만들어야 한다는 뜻이다(backend.md §8.3의 6). */
 export type SubEvent =
@@ -52,7 +53,7 @@ export interface FeedRequest {
 }
 
 /** 브라우저↔서버 연결. `open`은 `hello`를 받은 뒤다. */
-export type Connection = { socket: "connecting" | "closed" } | { socket: "open"; status: ConnectionStatus };
+export type { Connection };
 
 export interface MarketSocketLike {
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void;

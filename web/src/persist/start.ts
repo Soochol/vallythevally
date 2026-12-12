@@ -1,4 +1,4 @@
-import { loadAccount } from "../api/account";
+import { loadAccount } from "../session/accountApi";
 import { useAccountStore } from "../stores/account";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import { SAVE_TARGETS } from "../stores/persist";

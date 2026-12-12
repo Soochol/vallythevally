@@ -7,7 +7,7 @@ import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
 import { toolOf } from "../../chart/drawings/tools";
 import type { ScreenPoint } from "../../chart/drawings/types";
-import { formatBarTime, formatKstClock, isIntraday } from "../../chart/time";
+import { formatBarTime, formatKstClock, isIntraday } from "../../lib/time";
 import type { WindowId } from "../../layout/kinds";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
 import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";

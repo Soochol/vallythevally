@@ -2,7 +2,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { History } from "../chart/barFeed";
 import { PERIOD_ORDER } from "../chart/crosshairSync";
-import { isRegularHours, toChartTime } from "../chart/time";
+import { isRegularHours, toChartTime } from "../lib/time";
 import type { MinutePeriod } from "../lib/symbol";
 import type { ReplayEngineFrame } from "./replayEngine";
 import type { ReplayFrame, ReplayMinutePoint, ReplaySession } from "./replayModel";

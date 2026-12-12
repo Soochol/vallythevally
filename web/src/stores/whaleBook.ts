@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { WhaleEvent } from "../api/generated/WhaleEvent";
 import type { WhaleStockSummary } from "../api/generated/WhaleStockSummary";
-import type { MarketSocket, WhaleAvailability, WhaleSocketEvent } from "../api/socket";
+import type { MarketSocket, WhaleAvailability, WhaleSocketEvent } from "../feed/marketSocket";
 
 const MAX_EVENTS = 2_000;
 const RECENT_CAP = 1_000;

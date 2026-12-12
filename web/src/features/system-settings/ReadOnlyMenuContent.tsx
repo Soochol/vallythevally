@@ -1,5 +1,5 @@
 import type { SystemSettings } from "../../api/generated/SystemSettings";
-import { useSystemSettings } from "../../api/system";
+import { useSystemSettings } from "../../session/system";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { targetName } from "./targetText";

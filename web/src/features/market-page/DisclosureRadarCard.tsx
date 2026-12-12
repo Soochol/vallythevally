@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { MarketOverviewDisclosureRadar } from "../../api/generated/MarketOverviewDisclosureRadar";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
-import { useMarketPro } from "../../api/marketOverview";
+import { useMarketPro } from "../../session/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";

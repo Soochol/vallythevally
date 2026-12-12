@@ -2,9 +2,9 @@ import { type JumpQuery, jumpAsBarsPage, type SeriesKey } from "../api/bars";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import type { KstDate } from "../api/generated/KstDate";
 import type { ApiRequestError } from "../api/http";
-import type { MarketSocketLike } from "../api/socket";
+import type { MarketSocketLike } from "../feed/marketSocket";
 import { BarFeed, type FeedListener, type FetchPage, type History } from "./barFeed";
-import { isIntraday } from "./time";
+import { isIntraday } from "../lib/time";
 
 export type FetchJump = (q: JumpQuery, signal: AbortSignal) => Promise<JumpBarsPage>;
 

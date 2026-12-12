@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { FeedEvent, SubEvent } from "../api/socket";
+import type { FeedEvent, SubEvent } from "./marketSocket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { Bar } from "../api/generated/Bar";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";

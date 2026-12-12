@@ -15,7 +15,7 @@ import {
   kstDayOf,
 } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
-import { serverNow, useServerClock } from "./serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 
 export { activeCallAuction, type CallAuctionKind, type CallAuctionWindow };
 

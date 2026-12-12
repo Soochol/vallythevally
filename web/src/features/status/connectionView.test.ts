@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ConnectionStatus } from "../../api/generated/ConnectionStatus";
-import type { Connection } from "../../api/socket";
+import type { Connection } from "../../feed/marketSocket";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { connectionView, OFFLINE_TEXT, RECOVERY_SHOW_MS, recoveredText, SERVER_DOWN_RED_AFTER_SECONDS, WORSENED_PULSE_COUNT, worsenedPulseCount } from "./connectionView";
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KiwoomTheme } from "../../api/generated/KiwoomTheme";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
-import { useMarketThemes } from "../../api/marketOverview";
+import { useMarketThemes } from "../../session/marketOverview";
 import { useSelectionStore } from "../../stores/selection";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { EmptyNote, Loaded, PartView } from "./CardPart";

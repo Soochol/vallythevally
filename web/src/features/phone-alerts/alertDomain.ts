@@ -1,5 +1,5 @@
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
-import type { Connection } from "../../api/socket";
+import type { Connection } from "../../feed/marketSocket";
 import { MINUS } from "../../lib/format";
 import { type ScreenRun, shownResult } from "../../stores/screener";
 import { SPOOFING_COST_WORD } from "../phone-ui/consensusModel";

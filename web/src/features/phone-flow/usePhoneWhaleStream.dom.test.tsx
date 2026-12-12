@@ -2,7 +2,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
-import type { WhaleSocketEvent } from "../../api/socket";
+import type { WhaleSocketEvent } from "../../feed/marketSocket";
 import { marketSocket, whaleBook } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";

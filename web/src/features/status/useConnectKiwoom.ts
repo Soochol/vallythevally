@@ -1,6 +1,6 @@
 import { type QueryClient, QueryClientContext } from "@tanstack/react-query";
 import { useContext } from "react";
-import { connectKiwoom, connectKiwoomKey, loadKiwoomLink, restartRealtime, storeKiwoomKeys } from "../../api/system";
+import { connectKiwoom, connectKiwoomKey, loadKiwoomLink, restartRealtime, storeKiwoomKeys } from "../../session/system";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useCommand } from "../system-settings/useCommand";
 

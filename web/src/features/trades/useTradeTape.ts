@@ -5,7 +5,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
-import type { MarketSocketLike } from "../../api/socket";
+import type { MarketSocketLike } from "../../feed/marketSocket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
 import { recordFeedGap } from "../../feed/lossGate";

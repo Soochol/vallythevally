@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { ViMarket } from "../api/generated/ViMarket";
 import type { ViState } from "../api/generated/ViState";
-import type { Connection, MarketSocket, ViEvent } from "../api/socket";
+import type { Connection, MarketSocket, ViEvent } from "../feed/marketSocket";
 
 const MARKETS: readonly ViMarket[] = ["krx", "nxt"];
 

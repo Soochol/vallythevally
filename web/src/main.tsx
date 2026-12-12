@@ -1,11 +1,11 @@
 import "./styles/index.css";
+import { installAppApiSession } from "./session/apiSession";
 import { serverModeProbe } from "./session/modeProbe";
 import { startServerModeMidnightRefresh } from "./session/serverModeLoad";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
-import { installSourceCheck } from "./api/http";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { CollectorPage } from "./features/collector-board/CollectorPage";
@@ -19,7 +19,7 @@ import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
 import { startRealtime } from "./stores/realtime";
 
-installSourceCheck(scriptCompiles);
+installAppApiSession(scriptCompiles);
 
 const queryClient = new QueryClient({
   defaultOptions: {

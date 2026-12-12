@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { KST_OFFSET_SECONDS } from "../../lib/kst";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { Notice } from "../ui/Notice";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { readBundleFile } from "./codec";

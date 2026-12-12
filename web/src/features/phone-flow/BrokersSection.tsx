@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
 import { isIndexCode } from "../../lib/symbol";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { isForeignBroker } from "../brokers/board";
 import { kstDateOf } from "../brokers/history";
 import { useBrokerDay, useBrokerMinuteBars } from "../brokers/useBrokerDay";

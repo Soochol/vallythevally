@@ -4,7 +4,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import type { IndicatorConfig } from "../src/chart/settings";
-import { formatBarTime, fromChartTime } from "../src/chart/time";
+import { formatBarTime, fromChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 

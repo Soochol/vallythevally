@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 
 export function useWaitingClock(retryAts: readonly (number | null | undefined)[]): number {
   const origin = useServerClock((s) => s.serverTimeOrigin);

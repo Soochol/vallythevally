@@ -8,7 +8,7 @@ import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
 import { viForExpected } from "../../stores/expectedHistory";
 import { quoteBook } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";

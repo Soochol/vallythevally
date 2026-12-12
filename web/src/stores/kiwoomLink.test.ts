@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { KiwoomLinkStatus } from "../api/generated/KiwoomLinkStatus";
 import { linkDotTone } from "../features/system-settings/linkDot";
-import { MarketSocket, type Connect } from "../api/socket";
+import { MarketSocket, type Connect } from "../feed/marketSocket";
 import type { MarketSourceStatus } from "../api/generated/MarketSourceStatus";
 import { marketLinkOf, receiveKiwoomLinkPush, receiveMarketSourcePush, useKiwoomLinkStore } from "./kiwoomLink";
 

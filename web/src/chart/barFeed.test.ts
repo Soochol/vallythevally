@@ -3,7 +3,7 @@ import type { BarsQuery, SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { ApiRequestError } from "../api/http";
-import type { SubEvent } from "../api/socket";
+import type { SubEvent } from "../feed/marketSocket";
 import { BarFeed, displayBars, type FetchedPage, filterRegularHistory, type History, prependOlder } from "./barFeed";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES } from "./olderCover";
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOverviewHistogramBucket";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
-import { useMarketDerived } from "../../api/marketOverview";
+import { useMarketDerived } from "../../session/marketOverview";
 import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { bucketTone, formatPercent } from "./derivedFormat";

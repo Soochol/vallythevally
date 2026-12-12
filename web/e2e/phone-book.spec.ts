@@ -5,7 +5,7 @@ import type { BookReplayTradesDay } from "../src/api/generated/BookReplayTradesD
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";

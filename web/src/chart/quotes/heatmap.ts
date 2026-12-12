@@ -14,7 +14,7 @@ import { normalizeHex } from "../../lib/colors";
 import type { QuoteDepthSpec } from "../indicators/kinds";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { drawDepth } from "./cells";
 import type { QuoteView } from "./feed";
 

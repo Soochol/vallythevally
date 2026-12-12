@@ -1,8 +1,8 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
-import { invalidateOrdersOnStaleError } from "../../api/system";
-import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../api/trading";
+import { invalidateOrdersOnStaleError } from "../../session/system";
+import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../journal/tradingApi";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
 import { noticesOf } from "./orderLive";

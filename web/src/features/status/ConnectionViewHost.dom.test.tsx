@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { SERVER_DOWN_RED_AFTER_SECONDS } from "./connectionView";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";

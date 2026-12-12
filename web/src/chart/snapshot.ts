@@ -4,7 +4,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { ShownVenue } from "../lib/venue";
 import type { LegendParts } from "./legend";
 import type { ThemeTokens } from "./theme";
-import { formatKstMinute } from "./time";
+import { formatKstMinute } from "../lib/time";
 
 export interface SnapshotHead {
   name: string;

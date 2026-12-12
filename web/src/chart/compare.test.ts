@@ -4,12 +4,12 @@ import type { BarsQuery, SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { ApiRequestError } from "../api/http";
-import type { SubEvent } from "../api/socket";
+import type { SubEvent } from "../feed/marketSocket";
 import type { ShownVenue } from "../lib/venue";
 import { alignToMain, COMPARE_NOTE, CompareLayer, compareVenue, MAX_COVER_PAGES } from "./compare";
 import { trackedValuesOf } from "./legendShapes";
 import type { ThemeTokens } from "./theme";
-import { fromChartTime } from "./time";
+import { fromChartTime } from "../lib/time";
 
 const bar = (t: number, c = 100 + t): Bar => ({ t, o: c, h: c, l: c, c, v: 1 });
 const bars = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => bar(from + i));

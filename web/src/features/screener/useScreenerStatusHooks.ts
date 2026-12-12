@@ -2,11 +2,11 @@ import { useEffect, useReducer } from "react";
 import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useScreenerStatus } from "../../api/screener";
-import { formatKstClockSeconds } from "../../chart/time";
+import { formatKstClockSeconds } from "../../lib/time";
 import { type UpdateRetry, updateRetry } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 
 export const STATUS_POLL_MS = 1_000;
 

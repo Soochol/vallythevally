@@ -3,7 +3,7 @@ import type { WhaleStockSummary } from "../api/generated/WhaleStockSummary";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import type { WhaleRow } from "../api/generated/contract/WhaleRow";
 import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
-import type { WhaleRoute } from "../api/socket";
+import type { WhaleRoute } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { WHALE_STREAM_SYMBOL } from "./frame";
 

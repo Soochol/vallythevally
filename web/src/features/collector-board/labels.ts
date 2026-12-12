@@ -1,4 +1,4 @@
-import { formatBarTime, formatKstClockSeconds } from "../../chart/time";
+import { formatBarTime, formatKstClockSeconds } from "../../lib/time";
 import type { CollectorCoverageDay } from "../../api/generated/CollectorCoverageDay";
 import type { CollectorDayState } from "../../api/generated/CollectorDayState";
 import type { CollectorKey } from "../../api/generated/CollectorKey";

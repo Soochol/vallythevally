@@ -1,26 +1,15 @@
 import { queryOptions, type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { EntryContexts } from "./generated/EntryContexts";
-import type { ExecutionForensics } from "./generated/ExecutionForensics";
-import type { TradingExecution } from "./generated/TradingExecution";
-import type { TradingExecutionHistory } from "./generated/TradingExecutionHistory";
-import type { TradingExecutions } from "./generated/TradingExecutions";
+import type { EntryContexts } from "../api/generated/EntryContexts";
+import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
+import type { TradingExecution } from "../api/generated/TradingExecution";
+import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
+import type { TradingExecutions } from "../api/generated/TradingExecutions";
 import { gatewayRuntime } from "../gateway/start";
-import { isPublicMode } from "./serverMode";
-import { ApiRequestError, getJson } from "./http";
+import { isPublicMode } from "../api/serverMode";
+import { ApiRequestError, getJson } from "../api/http";
+import type { ExecutionHistory } from "../api/executionHistory";
 
-export type PastCoverage = { readonly kind: "full" } | { readonly kind: "cut"; readonly before: string };
-
-export interface ExecutionHistory {
-  readonly history: TradingExecutionHistory;
-  readonly past: PastCoverage;
-}
-
-export type BrokerPast = { readonly kind: "full" } | { readonly kind: "served_from" | "refused_day"; readonly day: string };
-
-export interface BrokerExecutionHistory {
-  readonly history: TradingExecutionHistory;
-  readonly past: BrokerPast;
-}
+export type { BrokerExecutionHistory, BrokerPast, ExecutionHistory, PastCoverage } from "../api/executionHistory";
 
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
@@ -66,7 +55,7 @@ export async function fetchTradingExecutionHistory(
   signal?: AbortSignal,
 ): Promise<ExecutionHistory> {
   if (isPublicMode() || gatewayRuntime() !== null) {
-    const { fetchPublicExecutionHistory } = await import("../journal/publicHistory");
+    const { fetchPublicExecutionHistory } = await import("./publicHistory");
     return fetchPublicExecutionHistory(accountRef, range, signal);
   }
   const params = new URLSearchParams();
@@ -115,7 +104,7 @@ export async function fetchExecutionForensics(
   queryClient?: QueryClient,
 ): Promise<ExecutionForensics> {
   if (isPublicMode()) {
-    const { computePublicExecutionForensics } = await import("../journal/publicForensics");
+    const { computePublicExecutionForensics } = await import("./publicForensics");
     return computePublicExecutionForensics(accountRef, date, executions ?? [], queryClient, signal);
   }
   const params = new URLSearchParams();
@@ -164,7 +153,7 @@ export async function fetchEntryContexts(
   queryClient?: QueryClient,
 ): Promise<EntryContexts> {
   if (isPublicMode()) {
-    const { fetchPublicEntryContexts } = await import("../journal/journalDocuments");
+    const { fetchPublicEntryContexts } = await import("./journalDocuments");
     return fetchPublicEntryContexts(accountRef, range, signal, fetch, queryClient);
   }
   const params = new URLSearchParams();

@@ -16,7 +16,7 @@ import {
 import { isPublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore, type ToastUndo } from "../../stores/selection";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { buildSavedSnapshotFromSession, useSimilarStore, type SearchSession } from "../../stores/similar";
 import { caseKeyOf, suggestedTagsOf, type CaseKey } from "../../stores/similarExplain";
 import { isSimilarWindowFilters } from "../../layout/windows/similarShape";

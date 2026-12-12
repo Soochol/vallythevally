@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
-import { type Connect, MarketSocket, type TransportEvents } from "../api/socket";
+import { type Connect, MarketSocket, type TransportEvents } from "../feed/marketSocket";
 import { ViBook } from "./viBook";
 
 const SAMSUNG = "005930";

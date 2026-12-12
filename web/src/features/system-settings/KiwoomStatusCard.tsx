@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { useSystemSettings } from "../../api/system";
-import { formatKstClockSeconds, formatKstMinute } from "../../chart/time";
+import { useSystemSettings } from "../../session/system";
+import { formatKstClockSeconds, formatKstMinute } from "../../lib/time";
 import { linkDotTone } from "./linkDot";
 import { UNREACHABLE_TEXT } from "../../lib/brokers";
 import { CONNECT_STEPS, connectBlockReason, type Confirmations, formatRemaining, IN_USE_ELSEWHERE_NOTICE, type PanelView } from "./kiwoomPanel";

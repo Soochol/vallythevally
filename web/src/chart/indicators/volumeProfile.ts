@@ -2,7 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { VolumeProfilePage } from "../../api/generated/VolumeProfilePage";
-import { isIntraday, kstDay } from "../time";
+import { isIntraday, kstDay } from "../../lib/time";
 import type { VolumeProfileSpec } from "./kinds";
 
 export type VolumeProfileMode = "vrvp" | "session";

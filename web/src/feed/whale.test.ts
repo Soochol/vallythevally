@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { WhaleRow } from "../api/generated/contract/WhaleRow";
 import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
-import { MarketSocket, type WhaleSocketEvent } from "../api/socket";
+import { MarketSocket, type WhaleSocketEvent } from "./marketSocket";
 import { bindPublicWhaleRoute } from "../stores/realtime";
 import { WhaleBook } from "../stores/whaleBook";
 import type { HubFeed } from "./client";

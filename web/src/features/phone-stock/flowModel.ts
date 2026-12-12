@@ -7,7 +7,7 @@ import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
 import { diffForeignBrokerPoints } from "../../chart/indicators/foreignBrokerFlow";
-import { isIntraday } from "../../chart/time";
+import { isIntraday } from "../../lib/time";
 import {
   CONSENSUS_AXIS_META,
   type ConsensusAxisKey,

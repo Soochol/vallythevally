@@ -38,7 +38,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { MicroRange } from "../api/microSeries";
 import { ApiRequestError } from "../api/http";
 import { formatPrice } from "../lib/format";
-import type { Connection, MarketSocketLike } from "../api/socket";
+import type { Connection, MarketSocketLike } from "../feed/marketSocket";
 import { isIndexCode, isMinutePeriod, type MinutePeriod, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { type ShownVenue, venueLabel } from "../lib/venue";
 import type { ReplayEngine, ReplayEngineFrame } from "../replay/replayEngine";
@@ -79,7 +79,7 @@ import { type ChartSettings, type Panel, type PriceScale, shownScale } from "./s
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
 import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
-import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHours, toChartTime } from "./time";
+import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHours, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { InitialRange, minuteBarsFitting, RIGHT_OFFSET, type FitInput } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";

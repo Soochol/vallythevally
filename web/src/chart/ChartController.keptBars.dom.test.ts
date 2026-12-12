@@ -6,7 +6,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import type { Period } from "../api/generated/Period";
-import type { MarketSocketLike, SubEvent } from "../api/socket";
+import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import type { CellStatus, ControllerDeps } from "./ChartController";
 import type { ChartSource } from "../api/savedSource";
 import { useOutageStore } from "../api/outage/outageStore";

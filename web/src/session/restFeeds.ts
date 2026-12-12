@@ -7,7 +7,7 @@ import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { TradeTape } from "../api/generated/TradeTape";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError, getJson } from "../api/http";
-import type { FeedEvent, FeedRequest, QuoteEvent, SubEvent, WatchRoute } from "../api/socket";
+import type { FeedEvent, FeedRequest, QuoteEvent, SubEvent, WatchRoute } from "../feed/marketSocket";
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
@@ -15,7 +15,7 @@ import { QUOTES_MAX_SYMBOLS } from "../api/userData";
 import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
-import { serverNow, useServerClock } from "../stores/serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { BACKOFF_STEPS_MS, retryDelayMs } from "../lib/backoff";
 import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 

@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
-import { useKiwoomKeys } from "../api/system";
+import { useKiwoomKeys } from "../session/system";
 import { writeWizardProgress } from "../vault-client/keyFlow";
 import { useWizardStore } from "../stores/setupWizardOpen";
 import * as ticketModule from "../feed/ticket";

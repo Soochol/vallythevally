@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, useEffect, useMemo, useState } from "react";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
-import { useOrdersStatus } from "../../api/system";
-import { useEntryContexts, useTradingExecutionHistory } from "../../api/trading";
+import { useOrdersStatus } from "../../session/system";
+import { useEntryContexts, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { usePublicMode } from "../../api/serverMode";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import {

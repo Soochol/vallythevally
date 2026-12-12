@@ -12,7 +12,7 @@ import { earliestHistoryDay } from "../../session/sharedLimits";
 import { type DateRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
-import { isIntraday } from "../time";
+import { isIntraday } from "../../lib/time";
 import {
   bucketInclusiveEndDate,
   buildInvestorSeries,

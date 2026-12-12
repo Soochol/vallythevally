@@ -1,7 +1,7 @@
-import { formatKstClockSeconds } from "../../chart/time";
+import { formatKstClockSeconds } from "../../lib/time";
 import { retryFailedSaves } from "../../persist/autosave";
 import { type SaveIndicator, saveIndicator } from "../../persist/saveStatus";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { usePersistStore } from "../../stores/persist";
 import { CheckIcon, WarningIcon } from "../../ui/icons";
 import { useDrawingSave } from "../../chart/drawings/sync";

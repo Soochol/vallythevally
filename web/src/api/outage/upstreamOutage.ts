@@ -1,9 +1,9 @@
 import type { ApiErrorReason } from "../generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../generated/UnixSeconds";
-import type { Connection } from "../socket";
-import { formatKstClock } from "../../chart/time";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import type { Connection } from "../connection";
+import { formatKstClock } from "../../lib/time";
+import { serverNow, useServerClock } from "../serverClock";
 
 export const UPSTREAM_MAINTENANCE = "upstream_maintenance" satisfies ApiErrorReason;
 

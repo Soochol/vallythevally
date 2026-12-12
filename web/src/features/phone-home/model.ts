@@ -5,7 +5,7 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MarketOverviewSectorsCard } from "../../api/generated/MarketOverviewSectorsCard";
-import type { Connection } from "../../api/socket";
+import type { Connection } from "../../feed/marketSocket";
 import { SESSION_LABEL } from "../../lib/marketSession";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
 import { INDEX_SERIES_META } from "../../layout/windows/indexSeries";

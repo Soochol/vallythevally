@@ -1,5 +1,5 @@
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import type { BrokerExecutionHistory, BrokerPast } from "../api/trading";
+import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
 import { isConfirmedDay, type ConfirmedDayBatchEntry, type JournalHistoryStore } from "./historyCache";
 import { enumerateDays } from "./historyPlan";
 

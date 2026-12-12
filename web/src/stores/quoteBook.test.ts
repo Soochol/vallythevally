@@ -3,7 +3,7 @@ import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
-import type { Connection, QuoteEvent } from "../api/socket";
+import type { Connection, QuoteEvent } from "../feed/marketSocket";
 import { liveQuoteOf, QuoteBook } from "./quoteBook";
 
 const quote = (symbol: SymbolCode, price: number, source: Quote["source"] = "realtime"): Quote => ({

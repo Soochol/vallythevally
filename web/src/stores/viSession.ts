@@ -7,7 +7,7 @@ import type { ViDirection } from "../api/generated/ViDirection";
 import type { ViState } from "../api/generated/ViState";
 import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
-import { serverNow, useServerClock } from "./serverClock";
+import { serverNow, useServerClock } from "../api/serverClock";
 
 export { appendExpectedPoint, MAX_EXPECTED_POINTS };
 export type ViExpectedPoint = ExpectedPoint;

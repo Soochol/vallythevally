@@ -10,7 +10,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { barInterval } from "./crosshairSync";
 import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 let fakeTimes: number[] = [];
 let fakeRange: { from: number; to: number } | null = null;

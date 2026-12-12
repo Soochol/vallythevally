@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { ChartSettings } from "../src/chart/settings";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
 import { installLegendSourceProbe } from "./legend-source-probe";

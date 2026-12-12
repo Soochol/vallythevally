@@ -1,6 +1,6 @@
 import type { ApiRequestError } from "../../api/http";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
-import { formatKstMinute } from "../../chart/time";
+import { formatKstMinute } from "../../lib/time";
 import { syncErrorText } from "../status/syncView";
 import { RATE_LIMITED_TEXT } from "../../lib/loginFailure";
 

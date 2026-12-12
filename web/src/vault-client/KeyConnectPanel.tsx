@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { ORDERS_QUERY_KEY } from "../api/system";
+import { ORDERS_QUERY_KEY } from "../session/system";
 import { readWizardProgress, resumeStepNumber } from "./keyFlow";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { openKeyWizard } from "../stores/setupWizardOpen";

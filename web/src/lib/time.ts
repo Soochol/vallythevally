@@ -1,7 +1,7 @@
 import { TickMarkType, type UTCTimestamp } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { kstDay } from "../lib/kst";
+import { kstDay } from "./kst";
 
 // 계약의 t는 진짜 Unix 초다. Lightweight Charts는 UTC로 표시하므로 KST 벽시계로 보이게 9시간을 더한다.
 // 이 변환은 이 파일에만 둔다(frontend.md §5.4).

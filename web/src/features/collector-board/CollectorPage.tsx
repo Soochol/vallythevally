@@ -1,5 +1,5 @@
 import { Link, Navigate } from "react-router";
-import { collectorAllowed, useCollectorAccess } from "../../api/collector";
+import { collectorAllowed, useCollectorAccess } from "../../session/collectorApi";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";

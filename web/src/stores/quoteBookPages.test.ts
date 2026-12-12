@@ -4,7 +4,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import { retryDelay } from "../api/retry";
-import type { QuoteEvent } from "../api/socket";
+import type { QuoteEvent } from "../feed/marketSocket";
 import { QuoteBook } from "./quoteBook";
 
 const PAGE_SIZE = 2;

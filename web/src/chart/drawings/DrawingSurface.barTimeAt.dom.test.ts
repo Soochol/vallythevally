@@ -2,7 +2,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import { kstDateOf } from "../barJump";
-import { toChartTime } from "../time";
+import { toChartTime } from "../../lib/time";
 import { DrawingSurface } from "./DrawingSurface";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 

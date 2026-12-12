@@ -6,7 +6,7 @@ import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Bar } from "../src/api/generated/Bar";
-import { toChartTime } from "../src/chart/time";
+import { toChartTime } from "../src/lib/time";
 import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";

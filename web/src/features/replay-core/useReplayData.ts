@@ -6,10 +6,10 @@ import type { Bar } from "../../api/generated/Bar";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { fetchProgramSeries } from "../../api/microSeries";
 import { useSymbolInfo } from "../../api/queries";
-import { fetchQuoteTotals } from "../../api/quoteMinutes";
+import { fetchQuoteTotals } from "../../chart/quotes/quoteMinutes";
 import { daySummaryQuery } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
-import { serverNow, useServerClock } from "../../stores/serverClock";
+import { serverNow, useServerClock } from "../../api/serverClock";
 import { dayBars, kstDateOf } from "../brokers/history";
 import {
   AFTERMARKET_END_MIN,

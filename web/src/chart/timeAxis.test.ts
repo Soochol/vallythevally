@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { fromScreen, timelineOf, toScreen } from "./drawings/anchor";
 import { InitialRange } from "./initialRange";
 import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange, preserveTimeRange, type ChartTimeScale } from "./timeAxis";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 const year = (n: number) => Date.UTC(n, 0, 1) / 1000 - 32400;
 const logical = (value: number): value is Logical => Number.isFinite(value);

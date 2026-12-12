@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useReducer } from "react";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
-import { deleteKiwoomKey, saveKiwoomKey, useSystemSettings } from "../../api/system";
+import { deleteKiwoomKey, saveKiwoomKey, useSystemSettings } from "../../session/system";
 import { checkKeyPairShape } from "../../lib/keyShape";
 import { confirmAction } from "../overlay/Confirm";
 import { Badge } from "../ui/Badge";

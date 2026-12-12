@@ -1,14 +1,10 @@
-import { useKiwoomStore } from "../stores/kiwoom";
-import { isMockEnvironment } from "../stores/kiwoomLink";
-import { DocumentAdapter, type SourceCheck } from "../session/documents";
 import { isPublicMode } from "./serverMode";
 import { RetryHold } from "./retryHold";
-import { reportSignedOut } from "../session/signedOut";
 import { readableFailure } from "./readableFailure";
 import { useOutageStore } from "./outage/outageStore";
 import { noteSourceHealth, SOURCE_HEALTH_HEADER } from "./outage/sourceHealth";
 import { isUpstreamMaintenance, isUpstreamPath, isVendorFailure, neutralFailureMessage, serverSecondsNow } from "./outage/upstreamOutage";
-import { serverNow, useServerClock } from "../stores/serverClock";
+import { serverNow, useServerClock } from "./serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
 import type { UnixSeconds } from "./generated/UnixSeconds";
@@ -144,7 +140,7 @@ async function parseError(res: Response): Promise<ApiRequestError> {
         const { code, message } = fields;
         if (isApiErrorCode(code) && typeof message === "string") {
           const resume = readResume(fields, code);
-          if (resume.reason === "unsupported" && isMockEnvironment()) return new ApiRequestError(code, MOCK_UNSUPPORTED_TEXT, resume);
+          if (resume.reason === "unsupported" && session.isMockEnvironment()) return new ApiRequestError(code, MOCK_UNSUPPORTED_TEXT, resume);
           return shownError(code, message, resume);
         }
       }
@@ -175,7 +171,7 @@ function flatError(status: number, serverCode: string, message: string, retryAt:
 
 export async function responseError(res: Response): Promise<ApiRequestError> {
   const error = await parseError(res);
-  if (error.code === "signed_out") reportSignedOut();
+  if (error.code === "signed_out") session.signedOut();
   return error;
 }
 
@@ -222,13 +218,38 @@ export async function sendNoContent(method: "POST" | "DELETE", path: string, jso
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
 
-let sourceCheck: SourceCheck = async () => true;
-
-export function installSourceCheck(check: SourceCheck): void {
-  sourceCheck = check;
+export interface DocumentRoute {
+  handles(method: string, path: string): boolean;
+  handle(path: string, init: RequestInit): Promise<Response>;
 }
 
-const documentAdapter = new DocumentAdapter((url, init) => fetch(url, init), (source) => sourceCheck(source));
+export interface ApiSessionHooks {
+  readonly isMockEnvironment: () => boolean;
+  readonly signedOut: () => void;
+  readonly brokerStopped: (message: string) => void;
+  readonly brokerNotice: (message: string) => void;
+  readonly brokerAnswered: () => void;
+  readonly documents: DocumentRoute | null;
+}
+
+const NO_SESSION: ApiSessionHooks = {
+  isMockEnvironment: () => false,
+  signedOut: () => {},
+  brokerStopped: () => {},
+  brokerNotice: () => {},
+  brokerAnswered: () => {},
+  documents: null,
+};
+
+let session: ApiSessionHooks = NO_SESSION;
+
+export function installApiSession(hooks: ApiSessionHooks): void {
+  session = hooks;
+}
+
+export function resetApiSession(): void {
+  session = NO_SESSION;
+}
 
 const retryHold = new RetryHold<ApiRequestError>(() => serverNow(useServerClock.getState().serverTimeOrigin));
 
@@ -239,8 +260,9 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     const method = init.method ?? "GET";
-    res = isPublicMode() && documentAdapter.handles(method, path)
-      ? await documentAdapter.handle(path, init)
+    const documents = isPublicMode() ? session.documents : null;
+    res = documents !== null && documents.handles(method, path)
+      ? await documents.handle(path, init)
       : await fetch(path, { ...init, headers: { Accept: "application/json", ...init.headers } });
   } catch (e) {
     if (init.signal?.aborted) throw e;
@@ -248,17 +270,16 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   }
   useServerClock.getState().observe(res.headers.get("Date"), performance.now());
   noteSourceHealth(res.headers.get(SOURCE_HEALTH_HEADER));
-  const kiwoom = useKiwoomStore.getState();
   if (!res.ok) {
     const error = await parseError(res);
     if (holdKey !== null) retryHold.note(holdKey, res.status, error);
-    if (error.code === "signed_out") reportSignedOut();
-    if (error.manualActionRequired) kiwoom.reportStopped(error.message);
-    if (error.reason === "kiwoom_timeout") kiwoom.reportNotice(error.message);
+    if (error.code === "signed_out") session.signedOut();
+    if (error.manualActionRequired) session.brokerStopped(error.message);
+    if (error.reason === "kiwoom_timeout") session.brokerNotice(error.message);
     if (isUpstreamMaintenance(error)) useOutageStore.getState().reportOutage(serverSecondsNow(), error.retryAt);
     throw error;
   }
-  kiwoom.clearNotice();
+  session.brokerAnswered();
   if (isUpstreamPath(path, init.method ?? "GET")) useOutageStore.getState().noteServed();
   return res;
 }

@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { useOutageStore } from "../api/outage/outageStore";
 import { shownVenue } from "../lib/venue";
 import { RIGHT_OFFSET } from "./initialRange";
-import { toChartTime } from "./time";
+import { toChartTime } from "../lib/time";
 
 vi.mock("lightweight-charts", async (importOriginal) => {
   const { createMockLightweightCharts } = await import("./chartControllerTestHarness");

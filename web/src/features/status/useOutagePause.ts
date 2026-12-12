@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useServerClock } from "../../stores/serverClock";
+import { useServerClock } from "../../api/serverClock";
 import { useOutageStore } from "../../api/outage/outageStore";
 import { pauseDeadline, serverSecondsNow } from "../../api/outage/upstreamOutage";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";

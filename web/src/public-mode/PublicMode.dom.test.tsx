@@ -13,6 +13,7 @@ import { useUiStore } from "../stores/ui";
 import { resetDomAfterEach } from "../test/domSetup";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
+import { installAppApiSession } from "../session/apiSession";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { KeyGate } from "./KeyGate";
@@ -22,6 +23,7 @@ import { useWizardStore } from "../stores/setupWizardOpen";
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };
 
 beforeEach(() => {
+  installAppApiSession(async () => true);
   localStorage.clear();
   applyTheme(DEFAULT_THEME);
   applyDensity(DEFAULT_DENSITY);

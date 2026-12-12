@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { OpsStatus } from "./generated/contract/OpsStatus";
-import { useDocumentHidden } from "./collector";
+import { useDocumentHidden } from "../lib/documentHidden";
 import { ApiRequestError, getJson } from "./http";
 
 export const OPS_STATUS_PATH = "/v1/ops/status";

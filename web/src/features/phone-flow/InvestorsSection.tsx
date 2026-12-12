@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { Market } from "../../api/generated/Market";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useMarketFlow } from "../../api/marketOverview";
+import { useMarketFlow } from "../../session/marketOverview";
 import { useSymbolInfos } from "../../api/queries";
 import { isIndexCode } from "../../lib/symbol";
 import {

@@ -1,7 +1,7 @@
 import type { IRange, ITimeScaleApi, Time } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
-import { isIntraday, kstDay, toChartTime } from "./time";
+import { isIntraday, kstDay, toChartTime } from "../lib/time";
 
 export const RIGHT_OFFSET = 6;
 const SAME_RANGE = 0.001;

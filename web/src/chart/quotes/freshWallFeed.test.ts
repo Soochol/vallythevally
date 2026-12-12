@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { ApiRequestError } from "../../api/http";
-import type { FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../feed/marketSocket";
 import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FreshWallFeed } from "./freshWallFeed";

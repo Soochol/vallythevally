@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { formatKstClockSeconds } from "../../chart/time";
+import { formatKstClockSeconds } from "../../lib/time";
 import { describeMarketDay } from "../../lib/marketSession";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useServerTime } from "../status/useServerTime";
