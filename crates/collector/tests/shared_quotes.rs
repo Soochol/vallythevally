@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use collector::protocol::KeyName;
-use collector::shared::quotes::{Applied, CLOSE_AFTER_SECS, FLUSH_EVERY, LiveQuotes, QuoteFeed, QuoteWorker, read_books, spawn};
+use collector::shared::quotes::{Applied, CLOSE_AFTER_SECS, FLUSH_EVERY, LiveQuotes, QuoteFeed, QuoteStats, QuoteWorker, read_books, spawn};
 use serde_json::{Map, Value, json};
 use server::shared_data::{BookLevel, BookRow, CurrentQuotes, QuoteDay, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -140,19 +140,36 @@ fn started(shared: &Path, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
     spawn(shared.to_owned(), key(), now_ms)
 }
 
-async fn flushed() {
+const FLUSH_WAIT_STEPS: usize = 10_000;
+
+async fn flushed(stats: &QuoteStats) {
     for _ in 0..3 {
         settle().await;
+        let before = stats.flushes();
         tokio::time::advance(FLUSH_EVERY).await;
+        flush_finished_after(stats, before).await;
     }
-    settle().await;
+}
+
+async fn flush_finished_after(stats: &QuoteStats, before: u64) {
+    for _ in 0..FLUSH_WAIT_STEPS {
+        if stats.flushes() > before {
+            return;
+        }
+        settle_step().await;
+    }
+    panic!("분 호가 작업자가 {FLUSH_WAIT_STEPS}번 기다리는 동안 저장 주기를 끝내지 못했다: flushes={}", stats.flushes());
 }
 
 async fn settle() {
     for _ in 0..50 {
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
+        settle_step().await;
     }
+}
+
+async fn settle_step() {
+    tokio::task::yield_now().await;
+    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
 }
 
 fn day(shared: &Path) -> Option<QuoteDay> {
@@ -172,7 +189,7 @@ async fn an_outage_and_a_restart_become_gaps() {
     feed.link_down(ms(9, 1, 20));
     feed.link_down(ms(9, 1, 25));
     feed.link_live(ms(9, 1, 40));
-    flushed().await;
+    flushed(&worker.stats()).await;
     let running = day(&shared).unwrap();
     assert_eq!(running.minutes, [folded(&books[..2]), folded(&books[2..])]);
     assert_eq!(running.gaps, [(sec(9, 1, 20), sec(9, 1, 40))]);
@@ -187,7 +204,7 @@ async fn an_outage_and_a_restart_become_gaps() {
     feed.link_live(ms(9, 1, 56));
     let after = row(sec(9, 1, 58), 40);
     feed.offer(ms(9, 1, 58), &frame(CODE, &after));
-    flushed().await;
+    flushed(&worker.stats()).await;
     let resumed = day(&shared).unwrap();
     assert_eq!(resumed.minutes, [folded(&books[..2]), folded(&[books[2], after])]);
     assert_eq!(resumed.gaps, [(sec(9, 1, 10), sec(9, 1, 56)), (sec(9, 1, 20), sec(9, 1, 40))]);
@@ -205,10 +222,10 @@ async fn a_broken_folder_is_counted_and_does_not_stop_the_worker() {
     for book in &books {
         feed.offer(DAY_START_MS + i64::from(book.sec) * 1000, &frame(CODE, book));
     }
-    flushed().await;
+    flushed(&worker.stats()).await;
     assert!(worker.stats().store_errors() >= 1);
     std::fs::remove_file(&shared).unwrap();
-    flushed().await;
+    flushed(&worker.stats()).await;
     assert_eq!(day(&shared).unwrap().minutes, [folded(&books[..1]), folded(&books[1..2]), folded(&books[2..])]);
     drop(feed);
     worker.finish().await;
