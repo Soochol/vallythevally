@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
-import { OLDER_PAGE_ROWS, type TapeAction } from "./tape";
+import { OLDER_PAGE_ROWS, type TapeAction } from "../../feed/tradeTape";
 
 export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, limit = OLDER_PAGE_ROWS, cursor?: string): string =>
   `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;

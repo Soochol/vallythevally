@@ -40,8 +40,8 @@ import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree
 import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowRef } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
-import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
-import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../features/tape-matrix/tapeMatrixConfig";
+import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
+import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../layout/windows/tapeMatrixConfig";
 import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";

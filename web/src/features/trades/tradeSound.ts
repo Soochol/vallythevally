@@ -1,7 +1,7 @@
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ToneStep } from "../../lib/sound/tonePlayer";
-import { isTradeHighlighted } from "./highlight";
+import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
 
 export type TradeSoundSide = "buy" | "sell";
 

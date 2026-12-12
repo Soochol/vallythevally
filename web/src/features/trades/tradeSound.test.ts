@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { DEFAULT_TRADE_HIGHLIGHT } from "./highlight";
+import { DEFAULT_TRADE_HIGHLIGHT } from "../../layout/windows/tradeHighlight";
 import {
   EMPTY_SOUND_GATE,
   gateTradeSound,

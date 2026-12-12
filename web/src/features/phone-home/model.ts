@@ -8,7 +8,7 @@ import type { MarketOverviewSectorsCard } from "../../api/generated/MarketOvervi
 import type { Connection } from "../../api/socket";
 import { SESSION_LABEL } from "../../lib/marketSession";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
-import { INDEX_SERIES_META } from "../index-intraday/series";
+import { INDEX_SERIES_META } from "../../layout/windows/indexSeries";
 import { SUBJECT_LABEL, type Subject } from "../market-page/cumulativeLines";
 import { investorTotals } from "../market-page/investorTotals";
 import { formatLevel, signedEok, signedRate, toneOf } from "../market-page/marketFormat";

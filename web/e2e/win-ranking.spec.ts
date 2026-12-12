@@ -6,7 +6,7 @@ import type { RankingPage } from "../src/api/generated/RankingPage";
 import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { RANKING_CATEGORIES } from "../src/features/ranking/rankingChoices";
-import { RANKING_NAME } from "../src/features/ranking/rankingKinds";
+import { RANKING_NAME } from "../src/layout/windows/rankingKinds";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test } from "./harness";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";

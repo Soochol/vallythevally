@@ -8,7 +8,7 @@ import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
-import { DEFAULT_SIMILAR_FILTERS } from "./explain";
+import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
 import { findTargetChartForSimilar } from "./linkedSimilar";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";

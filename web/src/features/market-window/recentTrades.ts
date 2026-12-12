@@ -1,5 +1,5 @@
 import type { Venue } from "../../api/generated/Venue";
-import { type TapeState, type TradeRow, visibleEntries } from "../trades/tape";
+import { type TapeState, type TradeRow, visibleEntries } from "../../feed/tradeTape";
 
 export const scrollAction = (scrollTop: number): "hold" | "release" => (scrollTop > 0 ? "hold" : "release");
 

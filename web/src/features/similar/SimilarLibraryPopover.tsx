@@ -6,7 +6,7 @@ import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
 import { Popover } from "../overlay/Popover";
-import { caseKeyOf, filtersSummaryText, formatShortDate } from "./explain";
+import { caseKeyOf, filtersSummaryText, formatShortDate } from "../../stores/similarExplain";
 import {
   sortLibraryEntries,
   useSimilarLibraryStore,

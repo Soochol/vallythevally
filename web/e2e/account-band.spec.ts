@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
-import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
 import { type Scenario, expect, test } from "./harness";
 import { ACCOUNT, BASE, CODE, openOrderWindow, ordersOn, otherAccount, tradingApi, win } from "./order-window";

@@ -13,7 +13,7 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import type { ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
-import type { LastTrade, TradeRow } from "../trades/tape";
+import type { LastTrade, TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";

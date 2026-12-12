@@ -10,11 +10,11 @@ import { DEFAULT_DRAWING_PREFS, parseDrawingPrefs, type DrawingPrefs } from "../
 import { parseChartPeriodTemplates, type PeriodSettingsMap } from "../chart/settings";
 
 import type { LayoutMode } from "../layout/modes";
-import { DEFAULT_BROKER_PREFS, parseBrokerPrefs, type BrokerPrefs } from "../features/brokers/prefs";
-import { NO_ORDER_ENTRIES, parseOrderEntries, type OrderEntries } from "../features/order/orderEntries";
-import { DEFAULT_ORDER_SETTINGS, parseOrderSettings, type OrderSettings } from "../features/order/orderSettings";
-import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
-import { isMinAmountKey, type MinAmountKey } from "../features/trades/tape";
+import { DEFAULT_BROKER_PREFS, parseBrokerPrefs, type BrokerPrefs } from "../layout/windows/brokerPrefs";
+import { NO_ORDER_ENTRIES, parseOrderEntries, type OrderEntries } from "../layout/windows/orderEntries";
+import { DEFAULT_ORDER_SETTINGS, parseOrderSettings, type OrderSettings } from "../layout/windows/orderSettings";
+import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
+import { isMinAmountKey, type MinAmountKey } from "../feed/tradeTape";
 import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
 
 export type Theme = UiState["theme"];

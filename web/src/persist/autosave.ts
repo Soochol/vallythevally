@@ -8,7 +8,7 @@ import { chartWindows, type EditableLayout, useLayoutStore } from "../stores/lay
 import { type SaveTarget, usePersistStore } from "../stores/persist";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
-import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../features/tape-matrix/tapeMatrixConfig";
+import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../layout/windows/tapeMatrixConfig";
 import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
 import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions } from "./saver";

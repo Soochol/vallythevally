@@ -12,7 +12,7 @@ import type { SimilarPattern } from "../api/generated/SimilarPattern";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
-import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
+import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "./similarExplain";
 import type { WindowId } from "../layout/kinds";
 import { serverNow, useServerClock } from "./serverClock";
 import { useLayoutStore, type ChartWindowState, type SimilarWindowState } from "./layout";

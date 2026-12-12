@@ -10,7 +10,7 @@ import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingOrderable } from "../src/api/generated/TradingOrderable";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { Venue } from "../src/api/generated/Venue";
-import type { LadderSpacing } from "../src/features/order/orderSettings";
+import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
 import { daySummaryOf } from "./fixtures/scenario";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect } from "./harness";

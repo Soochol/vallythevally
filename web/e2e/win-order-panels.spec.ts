@@ -4,7 +4,7 @@ import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
-import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import type { Density } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";

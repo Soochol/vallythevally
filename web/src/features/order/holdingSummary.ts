@@ -6,7 +6,7 @@ import { formatPercent, MINUS } from "../../lib/format";
 import { isEtfOrEtn } from "../../lib/symbol";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { formatWon } from "../market-window/format";
-import { secondOfDay } from "../trades/tape";
+import { secondOfDay } from "../../feed/tradeTape";
 import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 

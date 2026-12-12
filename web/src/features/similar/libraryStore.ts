@@ -18,8 +18,8 @@ import { useAccountStore } from "../../stores/account";
 import { useSelectionStore, type ToastUndo } from "../../stores/selection";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { buildSavedSnapshotFromSession, useSimilarStore, type SearchSession } from "../../stores/similar";
-import { caseKeyOf, suggestedTagsOf, type CaseKey } from "./explain";
-import { isSimilarWindowFilters } from "./similarShape";
+import { caseKeyOf, suggestedTagsOf, type CaseKey } from "../../stores/similarExplain";
+import { isSimilarWindowFilters } from "../../layout/windows/similarShape";
 
 export { buildSavedSnapshotFromSession };
 

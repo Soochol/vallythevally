@@ -27,10 +27,10 @@ import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSe
 import { ChevronIcon } from "../icons";
 import { HoldingSummary } from "./HoldingSummary";
 import { FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
-import { orderEntryKey } from "./orderEntries";
+import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { type ExplorerSource, type HoverCell, type LadderActions, OrderLadder, OrderReplayBanner } from "./OrderLadder";
 import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } from "./orderRules";
-import { ladderRowHeightPx, type PresetMode } from "./orderSettings";
+import { ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";

@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { barInterval } from "../../chart/crosshairSync";
 import { kstDayBounds } from "../brokers/history";
-import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../trades/tape";
+import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../../feed/tradeTape";
 import { REPLAY_REASON } from "./replay";
 import { projectTradesReplay, todayTradesRefreshDelayMs } from "./tradesReplay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";

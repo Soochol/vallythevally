@@ -5,7 +5,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { gapContaining, kstDayBounds } from "../brokers/history";
 import { resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
-import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../trades/tape";
+import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../../feed/tradeTape";
 import { kstDateOf, remainingRefreshDelayMs, REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 

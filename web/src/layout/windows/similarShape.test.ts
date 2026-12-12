@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canCreateWindow, CREATABLE_WINDOW_KINDS, WINDOW_KINDS, windowId } from "../../layout/kinds";
+import { canCreateWindow, CREATABLE_WINDOW_KINDS, WINDOW_KINDS, windowId } from "../kinds";
 import { isPublicUnavailable, PUBLIC_UNAVAILABLE_KINDS } from "../../public-mode/PublicUnavailable";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { isSymbolDropKind } from "../../stores/symbolDrag";

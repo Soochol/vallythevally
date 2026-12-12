@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import { orderLedger } from "../features/order/commandLedger";
-import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
+import { orderEntryKey, type OrderEntry } from "../layout/windows/orderEntries";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { DEFAULT_LAYOUT, useLayoutStore } from "./layout";

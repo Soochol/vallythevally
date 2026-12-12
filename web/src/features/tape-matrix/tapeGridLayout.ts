@@ -1,4 +1,4 @@
-import { type GridCols, MAX_TAPE_MATRIX_SYMBOLS, type TapeDepth } from "./tapeMatrixConfig";
+import { type GridCols, MAX_TAPE_MATRIX_SYMBOLS, type TapeDepth } from "../../layout/windows/tapeMatrixConfig";
 
 export const GRID_PAD = 6;
 export const GRID_GAP = 6;

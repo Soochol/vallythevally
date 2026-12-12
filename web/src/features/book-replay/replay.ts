@@ -8,7 +8,7 @@ import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
 import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
-import type { TradeRow } from "../trades/tape";
+import type { TradeRow } from "../../feed/tradeTape";
 
 export type ReplayView =
   | { readonly kind: "live" }

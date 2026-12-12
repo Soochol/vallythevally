@@ -21,7 +21,7 @@ import {
   normalizeIndexSeries,
   sameIndexIntradayView,
   sameIndexSeries,
-} from "../features/index-intraday/series";
+} from "../layout/windows/indexSeries";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { GroupSymbols } from "../persist/groupSymbols";
 import {

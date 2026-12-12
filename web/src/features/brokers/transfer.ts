@@ -4,10 +4,8 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { isForeignBroker } from "./board";
 import { priceAt } from "./history";
+import type { TransferMode, TransferRangePreset } from "../../layout/windows/brokerPrefs";
 
-export type TransferMode = "net" | "gross";
-export const TRANSFER_RANGE_PRESETS = ["all", "last60", "last30", "last10", "peak"] as const;
-export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 export type BrokerGroupKind = "foreign" | "retail" | "domestic" | "other";
 export type TransferConfidence = "high" | "medium" | "low";
 

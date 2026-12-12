@@ -3,7 +3,7 @@ import type { BookReplayMinuteCheckpoint } from "../../api/generated/BookReplayM
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { bookReplaySpanUrl } from "../../api/bookReplay";
 import { FLASH } from "../../lib/motion";
-import { minAmountWon } from "../trades/tape";
+import { minAmountWon } from "../../feed/tradeTape";
 import {
   EVENT_KIND_BOOK,
   EVENT_KIND_PROGRAM,

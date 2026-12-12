@@ -9,7 +9,7 @@ import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
 import { recordFeedGap } from "../../feed/lossGate";
-import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
+import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "../../feed/tradeTape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
 

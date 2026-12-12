@@ -1,5 +1,5 @@
 import type { SearchSession } from "../../stores/similar";
-import { alignmentLabel, describeFlow, formatDateRange, positionLabel, slope20Label } from "./explain";
+import { alignmentLabel, describeFlow, formatDateRange, positionLabel, slope20Label } from "../../stores/similarExplain";
 import { MiniCandles } from "./MiniCandles";
 
 interface SimilarRefCardProps {

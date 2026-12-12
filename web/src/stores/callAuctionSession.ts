@@ -4,7 +4,7 @@ import type { FeedExpected } from "../api/generated/FeedExpected";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
-import { secondOfDay } from "../features/trades/tape";
+import { secondOfDay } from "../feed/tradeTape";
 import {
   activeCallAuction,
   type CallAuctionKind,

@@ -9,7 +9,7 @@ import { useUiStore } from "../../stores/ui";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { OrderWindow } from "./OrderWindow";
-import { ORDER_SOUND_LABEL } from "./orderSettings";
+import { ORDER_SOUND_LABEL } from "../../layout/windows/orderSettings";
 import { ACCOUNT, BASE, CODE, setupOrderEnv } from "./orderTestHarness";
 
 function stubAudio() {

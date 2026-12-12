@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Ranking } from "../../api/generated/Ranking";
-import { startRanking } from "./rankingChoices";
+import { startRanking } from "../../features/ranking/rankingChoices";
 import { RANKING_KINDS } from "./rankingKinds";
 import { isRanking } from "./rankingShape";
 

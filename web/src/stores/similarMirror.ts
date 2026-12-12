@@ -1,4 +1,4 @@
-import { isSimilarWindowFilters } from "../features/similar/similarShape";
+import { isSimilarWindowFilters } from "../layout/windows/similarShape";
 import type { WindowId } from "../layout/kinds";
 import { isRecord } from "../lib/shape";
 import { MAX_SIMILAR_HISTORY, type SearchSession, type SimilarNav, type SimilarWindowEntry } from "./similarTypes";

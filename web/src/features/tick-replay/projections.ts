@@ -7,7 +7,7 @@ import { formatHistoryEdgeLine, type HistoryEdge } from "../history-edge/history
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import type { ReplayEngineFrame } from "../replay-core/replayEngine";
-import type { TradeRow } from "../trades/tape";
+import type { TradeRow } from "../../feed/tradeTape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_ORDER_SETTINGS } from "../order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { applyDensity } from "../../persist/density";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";

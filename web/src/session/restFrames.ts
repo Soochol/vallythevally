@@ -7,7 +7,7 @@ import type { OrderBook } from "../api/generated/OrderBook";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";
 import type { TradePrint } from "../api/generated/TradePrint";
 import type { Venue } from "../api/generated/Venue";
-import { parseClockSecond } from "../features/trades/tape";
+import { parseClockSecond } from "../feed/tradeTape";
 
 interface PrintMark {
   readonly second: number;

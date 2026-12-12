@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { PatternBar } from "../../api/generated/PatternBar";
-import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
-import type { PatternReferenceSummary } from "../../api/generated/PatternReferenceSummary";
+import type { PatternBar } from "../api/generated/PatternBar";
+import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
+import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
 import {
   alignmentLabel,
   buildFactChips,
@@ -16,7 +16,7 @@ import {
   relaxationActions,
   stripSizeModifier,
   toMiniBars,
-} from "./explain";
+} from "./similarExplain";
 
 function makeBar(overrides: Partial<PatternBar> = {}): PatternBar {
   return {

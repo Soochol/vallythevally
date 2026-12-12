@@ -5,7 +5,7 @@ import type { SimilarScopeFilter } from "../../api/generated/SimilarScopeFilter"
 import type { SimilarSlopeFilter } from "../../api/generated/SimilarSlopeFilter";
 import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilter";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
-import { countNonDefaultDetailFilters } from "./explain";
+import { countNonDefaultDetailFilters } from "../../stores/similarExplain";
 
 interface SimilarFiltersProps {
   filters: SimilarWindowFilters;

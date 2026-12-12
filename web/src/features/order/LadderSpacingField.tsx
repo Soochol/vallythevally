@@ -3,7 +3,7 @@ import { densityLabel, densitySpec, type Density } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { Segmented } from "../market-window/parts";
 import { DensitySlider } from "../ui/DensitySlider";
-import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveLadderDensity, type LadderSpacing } from "./orderSettings";
+import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
 
 interface Props {
   readonly value: LadderSpacing;

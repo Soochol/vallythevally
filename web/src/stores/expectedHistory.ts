@@ -13,7 +13,7 @@ import type { ViState } from "../api/generated/ViState";
 import { getJson } from "../api/http";
 import type { FeedEvent, FeedRequest, MarketSocket, ViEvent } from "../api/socket";
 import { isMarketOpen } from "../chart/time";
-import { secondOfDay } from "../features/trades/tape";
+import { secondOfDay } from "../feed/tradeTape";
 import { isIndexCode } from "../lib/symbol";
 
 export const MAX_CALL_AUCTION_POINTS = 1_800;

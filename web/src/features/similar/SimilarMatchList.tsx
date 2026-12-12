@@ -8,7 +8,7 @@ import {
   formatShortDate,
   relaxationActions,
   type CaseKey,
-} from "./explain";
+} from "../../stores/similarExplain";
 import { computeSharedAtrScale, MiniCandles } from "./MiniCandles";
 
 interface SimilarMatchListProps {

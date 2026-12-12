@@ -10,7 +10,7 @@ import { readDensityCssPx } from "../../styles/cssDensity";
 import { CLOSING_AUCTION_START, clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap, type NumericRange } from "./axis";
 import { placeEndTags } from "./endTags";
 import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
-import { INDEX_SERIES_META, type IndexLineWidth, type IndexSeriesColor } from "./series";
+import { INDEX_SERIES_META, type IndexLineWidth, type IndexSeriesColor } from "../../layout/windows/indexSeries";
 
 export interface PlotSeriesEntry {
   readonly id: IndexSeries;

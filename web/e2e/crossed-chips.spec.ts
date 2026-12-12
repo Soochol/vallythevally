@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { type Api, BASE, center, CODE, dragChip, FUNDAMENTAL_FIGURES, openOrder, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi, win, writesTo } from "./order-window";
 

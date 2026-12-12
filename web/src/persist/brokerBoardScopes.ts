@@ -1,4 +1,4 @@
-import { isBrokerBoardScope, type BrokerBoardScope } from "../features/brokers/prefs";
+import { isBrokerBoardScope, type BrokerBoardScope } from "../layout/windows/brokerPrefs";
 import type { EditableLayout } from "../stores/layout";
 
 type StoredBrokerBoardScopes = { v: 1; scopes: Record<string, BrokerBoardScope> };

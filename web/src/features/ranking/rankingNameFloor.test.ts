@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { LIST_COLUMN_GAP } from "../list/listRow";
 import { columnsFor, fitRankingColumns, rankingFixedWidth } from "./rankingColumns";
 import { startRanking } from "./rankingChoices";
-import { RANKING_KINDS } from "./rankingKinds";
+import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
 const common = { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } as const;
 const NAME_FLOOR = 64;

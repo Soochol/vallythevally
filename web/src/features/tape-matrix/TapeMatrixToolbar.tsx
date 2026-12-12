@@ -17,7 +17,7 @@ import {
   type TapeDepth,
   type TapeMatrixConfig,
   type TapeMatrixShow,
-} from "./tapeMatrixConfig";
+} from "../../layout/windows/tapeMatrixConfig";
 
 export const DEPTH_PRESETS: readonly { readonly id: TapeDepth; readonly label: string }[] = [
   { id: "fit", label: "맞춤" },

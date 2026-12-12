@@ -10,7 +10,7 @@ import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
 import { type Column, RANK_WIDTH, columnsFor, fitRankingColumns, placesOf } from "./rankingColumns";
 import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
-import { RANKING_NAME } from "./rankingKinds";
+import { RANKING_NAME } from "../../layout/windows/rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { TableHead } from "../ui/ColHead";

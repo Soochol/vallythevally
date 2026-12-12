@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TradeRow, TradeSide } from "./tape";
+import type { TradeRow, TradeSide } from "../../feed/tradeTape";
 import {
   activeThresholdWon,
   DEFAULT_TRADE_HIGHLIGHT,
@@ -10,7 +10,7 @@ import {
   parseTradeHighlight,
   presetOf,
   sameTradeHighlight,
-} from "./highlight";
+} from "./tradeHighlight";
 import { parseWonInput } from "../../lib/won";
 
 const trade = (price: number, quantity: number, side: TradeSide = "buy"): TradeRow => ({
