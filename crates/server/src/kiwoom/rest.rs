@@ -650,6 +650,30 @@ impl DispatchMetrics {
 }
 
 #[derive(Default)]
+struct RateWindows {
+    last_send_by_endpoint: HashMap<Endpoint, Instant>,
+    windows: HashMap<Endpoint, SendWindow>,
+    total: Option<SendWindow>,
+}
+
+impl RateWindows {
+    fn window(&mut self, endpoint: Endpoint, default_limit: u32) -> &mut SendWindow {
+        self.windows.entry(endpoint).or_insert_with(|| SendWindow::new(default_limit))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SlotReady {
+    at: Option<Instant>,
+    by_tr: bool,
+}
+
+struct StepScan {
+    first_ready: Option<(usize, usize)>,
+    soonest: Option<Instant>,
+}
+
+#[derive(Default)]
 struct Queue {
     #[cfg(test)]
     held: bool,
@@ -662,9 +686,7 @@ struct Queue {
     by_key: HashMap<DedupeKey, u64>,
     issue_waiters: Vec<(u64, oneshot::Sender<Result<TokenGen, KiwoomError>>)>,
     last_send: Option<Instant>,
-    last_send_by_endpoint: HashMap<Endpoint, Instant>,
-    windows: HashMap<Endpoint, SendWindow>,
-    total: Option<SendWindow>,
+    rate_windows: RateWindows,
     counters: HashMap<Endpoint, TrCounter>,
     key_sends: VecDeque<Instant>,
     key_max_per_second: u32,
@@ -688,15 +710,14 @@ impl Queue {
     }
 
     fn has_dispatchable_market_work(&self) -> bool {
+        if !self.path_gates.values().any(|g| matches!(g, Gate::Probing { .. })) {
+            return self.has_market_work();
+        }
         self.lanes.iter().flatten().any(|id| {
             #[cfg(test)]
             self.metrics.record_job_visit();
             !self.path_gate_probing(self.jobs[id].key.api_id)
         })
-    }
-
-    fn window(&mut self, endpoint: Endpoint, default_limit: u32) -> &mut SendWindow {
-        self.windows.entry(endpoint).or_insert_with(|| SendWindow::new(default_limit))
     }
 
     fn requeue_front(&mut self, id: u64) {
@@ -753,7 +774,7 @@ impl Queue {
     }
 
     fn drop_abandoned(&mut self) {
-        let abandoned: Vec<u64> = self
+        let abandoned: HashSet<u64> = self
             .lanes
             .iter()
             .flatten()
@@ -782,6 +803,27 @@ impl Queue {
         let ids: Vec<u64> = self.lanes.iter_mut().flat_map(|l| l.drain(..)).collect();
         for id in ids {
             self.finish(id, Err(err.clone()));
+        }
+    }
+
+    fn fail_endpoints_queued(&mut self, closed: &HashMap<Endpoint, KiwoomError>) {
+        if closed.is_empty() {
+            return;
+        }
+        let jobs = &self.jobs;
+        let mut ids = Vec::new();
+        for lane in &mut self.lanes {
+            lane.retain(|id| {
+                let hit = jobs.get(id).is_some_and(|j| closed.contains_key(&j.key.api_id));
+                if hit {
+                    ids.push(*id);
+                }
+                !hit
+            });
+        }
+        for id in ids {
+            let api_id = self.jobs[&id].key.api_id;
+            self.finish(id, Err(closed[&api_id].clone()));
         }
     }
 
@@ -952,7 +994,8 @@ impl KiwoomRest {
     }
 
     fn start(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, pacing: Pacing, environment: KiwoomEnvironment, total_limit: Option<u32>) -> Self {
-        let inner = Arc::new(Inner { transport, auth, clock, pacing, environment, total_limit, queue: Mutex::new(Queue { total: total_limit.map(SendWindow::new), ..Queue::default() }), wake: Notify::new(), path_stopped: Notify::new(), access: watch::channel(Access::Open).0 });
+        let rate_windows = RateWindows { total: total_limit.map(SendWindow::new), ..RateWindows::default() };
+        let inner = Arc::new(Inner { transport, auth, clock, pacing, environment, total_limit, queue: Mutex::new(Queue { rate_windows, ..Queue::default() }), wake: Notify::new(), path_stopped: Notify::new(), access: watch::channel(Access::Open).0 });
         let workers = Workers(vec![tokio::spawn(run(inner.clone())), tokio::spawn(report_counters(inner.clone())), tokio::spawn(tick_upstream(inner.clone()))]);
         KiwoomRest { inner, _workers: Arc::new(workers) }
     }
@@ -1377,7 +1420,7 @@ impl Inner {
             }
         }
         if has_market {
-            let closed_paths: Vec<(Endpoint, KiwoomError)> = q
+            let closed_paths: HashMap<Endpoint, KiwoomError> = q
                 .path_gates
                 .iter()
                 .filter_map(|(&api_id, gate)| match gate {
@@ -1385,9 +1428,7 @@ impl Inner {
                     _ => None,
                 })
                 .collect();
-            for (api_id, err) in closed_paths {
-                q.fail_endpoint_queued(api_id, &err);
-            }
+            q.fail_endpoints_queued(&closed_paths);
             has_market = q.has_dispatchable_market_work();
         }
         let wants_issue = !q.issue_waiters.is_empty() || (has_market && !token_usable);
@@ -1403,7 +1444,7 @@ impl Inner {
         if wants_issue && !running {
             if let Some(gate) = q.pause_issue.as_ref().filter(|gate| !gate.is_released()) {
                 gate.arrive();
-            } else if let Some(r) = self.endpoint_ready_at(&q, Endpoint::ISSUE, Priority::Order, now) {
+            } else if let Some(r) = self.slot_ready(&q.rate_windows, #[cfg(test)] &q.metrics, Endpoint::ISSUE, Priority::Order, now).at {
                 issue_wait = Some(r);
             } else {
                 q.last_send = Some(now);
@@ -1415,48 +1456,9 @@ impl Inner {
         if !(has_market && token_usable && !matches!(q.issue, IssueRun::OnWire { .. })) {
             return issue_wait.map_or(Step::Idle, Step::Wait);
         }
-        let blocked: Vec<(u64, bool)> = q
-            .lanes
-            .iter()
-            .flatten()
-            .copied()
-            .filter_map(|id| {
-                #[cfg(test)]
-                q.metrics.record_job_visit();
-                let (endpoint, priority) = q.jobs[&id].slot();
-                if q.path_gate_probing(endpoint) {
-                    return None;
-                }
-                self.endpoint_ready_at(&q, endpoint, priority, now).map(|_| (id, self.tr_ready_at(&q, endpoint, priority, now).is_some()))
-            })
-            .collect();
-        for (id, by_tr) in blocked {
-            let job = q.jobs.get_mut(&id).expect("대기열의 id는 jobs에 있다");
-            if by_tr { &mut job.window_blocked_since } else { &mut job.total_blocked_since }.get_or_insert(now);
-        }
-        let ready_job = q.lanes.iter().enumerate().find_map(|(lane, ids)| {
-            ids.iter()
-                .position(|id| {
-                    #[cfg(test)]
-                    q.metrics.record_job_visit();
-                    !q.path_gate_probing(q.jobs[id].key.api_id) && self.job_ready_at(&q, &q.jobs[id], now).is_none()
-                })
-                .map(|position| (lane, position))
-        });
-        let Some((lane, position)) = ready_job else {
-            let soonest = q
-                .lanes
-                .iter()
-                .flatten()
-                .filter(|id| {
-                    #[cfg(test)]
-                    q.metrics.record_job_visit();
-                    !q.path_gate_probing(q.jobs[id].key.api_id)
-                })
-                .filter_map(|id| self.job_ready_at(&q, &q.jobs[id], now))
-                .chain(issue_wait)
-                .min();
-            return soonest.map_or(Step::Idle, Step::Wait);
+        let scan = self.scan(&mut q, now);
+        let Some((lane, position)) = scan.first_ready else {
+            return scan.soonest.into_iter().chain(issue_wait).min().map_or(Step::Idle, Step::Wait);
         };
         q.last_send = Some(now);
         let id = q.lanes[lane].remove(position).expect("찾은 자리는 대기열에 있다");
@@ -1523,7 +1525,7 @@ impl Inner {
                 let totals = q.totals.get(&endpoint).copied().unwrap_or_default();
                 TrUsage {
                     api_id: endpoint.as_str(),
-                    limit: q.windows.get(&endpoint).map_or_else(|| self.default_limit(), |w| w.limit),
+                    limit: q.rate_windows.windows.get(&endpoint).map_or_else(|| self.default_limit(), |w| w.limit),
                     last_minute: MinuteUsage { sent: minute.sent, max_per_second: minute.max_per_second, max_wait: minute.max_wait, rate_limited: minute.rate_limited, resent: minute.resent },
                     total_sent: totals.sent,
                     total_rate_limited: totals.rate_limited,
@@ -1540,35 +1542,67 @@ impl Inner {
         }
     }
 
-    fn job_ready_at(&self, q: &Queue, job: &Job, now: Instant) -> Option<Instant> {
-        let (endpoint, priority) = job.slot();
-        self.endpoint_ready_at(q, endpoint, priority, now)
+    fn slot_ready(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> SlotReady {
+        let tr_at = self.tr_ready_at(rate_windows, #[cfg(test)] metrics, endpoint, priority, now);
+        let total_at = self.total_ready_at(rate_windows, #[cfg(test)] metrics, endpoint, priority, now);
+        SlotReady { at: tr_at.into_iter().chain(total_at).max(), by_tr: tr_at.is_some() }
     }
 
-    fn endpoint_ready_at(&self, q: &Queue, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
-        self.tr_ready_at(q, endpoint, priority, now).into_iter().chain(self.total_ready_at(q, endpoint, priority, now)).max()
+    fn scan(&self, q: &mut Queue, now: Instant) -> StepScan {
+        let Queue { lanes, jobs, path_gates, rate_windows, #[cfg(test)] metrics, .. } = &mut *q;
+        let mut slots: HashMap<(Endpoint, Priority), SlotReady> = HashMap::new();
+        let mut first_ready = None;
+        let mut soonest: Option<Instant> = None;
+        for (lane, ids) in lanes.iter().enumerate() {
+            for (position, id) in ids.iter().enumerate() {
+                #[cfg(test)]
+                metrics.record_job_visit();
+                let job = jobs.get_mut(id).expect("대기열의 id는 jobs에 있다");
+                let (endpoint, priority) = job.slot();
+                if matches!(path_gates.get(&endpoint), Some(Gate::Probing { .. })) {
+                    continue;
+                }
+                let ready = *slots.entry((endpoint, priority)).or_insert_with(|| {
+                    self.slot_ready(
+                        rate_windows,
+                        #[cfg(test)]
+                        metrics,
+                        endpoint,
+                        priority,
+                        now,
+                    )
+                });
+                if let Some(at) = ready.at {
+                    if ready.by_tr { &mut job.window_blocked_since } else { &mut job.total_blocked_since }.get_or_insert(now);
+                    soonest = Some(soonest.map_or(at, |s| s.min(at)));
+                } else if first_ready.is_none() {
+                    first_ready = Some((lane, position));
+                }
+            }
+        }
+        StepScan { first_ready, soonest }
     }
 
-    fn total_ready_at(&self, q: &Queue, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
+    fn total_ready_at(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
         if endpoint == Endpoint::ISSUE || !matches!(self.pacing, Pacing::PerTr) {
             return None;
         }
-        q.total.as_ref().and_then(|total| {
+        rate_windows.total.as_ref().and_then(|total| {
             #[cfg(test)]
-            q.metrics.record_window_eval();
+            metrics.record_window_eval();
             total.ready_at(now, true, priority)
         })
     }
 
-    fn tr_ready_at(&self, q: &Queue, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
-        let window = q.windows.get(&endpoint);
+    fn tr_ready_at(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
+        let window = rate_windows.windows.get(&endpoint);
         let held = window.and_then(|w| {
             #[cfg(test)]
-            q.metrics.record_window_eval();
+            metrics.record_window_eval();
             w.ready_at(now, matches!(self.pacing, Pacing::PerTr), priority)
         });
         let same_tr = match (&self.pacing, self.environment) {
-            (Pacing::SharedSpacing(_), KiwoomEnvironment::Mock) => q.last_send_by_endpoint.get(&endpoint).map(|sent| *sent + MOCK_SAME_TR_SPACING).filter(|&r| r > now),
+            (Pacing::SharedSpacing(_), KiwoomEnvironment::Mock) => rate_windows.last_send_by_endpoint.get(&endpoint).map(|sent| *sent + MOCK_SAME_TR_SPACING).filter(|&r| r > now),
             _ => None,
         };
         held.into_iter().chain(same_tr).max()
@@ -1576,13 +1610,13 @@ impl Inner {
 
     fn record_send(&self, q: &mut Queue, endpoint: Endpoint, serves_screen: bool, now: Instant, waited: (Option<Duration>, Option<Duration>), resent: bool) -> Instant {
         if matches!(self.pacing, Pacing::SharedSpacing(_)) && self.environment == KiwoomEnvironment::Mock {
-            q.last_send_by_endpoint.insert(endpoint, now);
+            q.rate_windows.last_send_by_endpoint.insert(endpoint, now);
         }
-        let window = q.window(endpoint, self.default_limit());
+        let window = q.rate_windows.window(endpoint, self.default_limit());
         let oldest_in_window = window.record(now, serves_screen);
         let sent_in_window = window.sent_in_window();
         if endpoint != Endpoint::ISSUE
-            && let Some(total) = q.total.as_mut()
+            && let Some(total) = q.rate_windows.total.as_mut()
         {
             total.record(now, serves_screen);
         }
@@ -1607,7 +1641,7 @@ impl Inner {
         let endpoint = failure.api_id();
         q.counters.entry(endpoint).or_default().rate_limited += 1;
         q.totals.entry(endpoint).or_default().rate_limited += 1;
-        let window = q.window(endpoint, self.default_limit());
+        let window = q.rate_windows.window(endpoint, self.default_limit());
         if let Some(limit) = failure.rate_allowance()
             && window.set_limit(limit)
         {
@@ -4951,7 +4985,7 @@ mod tests {
         }
         assert_eq!(fake.market_sent().len(), 200);
         let (job_visits, window_evals) = rest.dispatch_metrics();
-        assert_eq!((job_visits, window_evals), (51427, 31946));
+        assert_eq!((job_visits, window_evals), (45600, 892));
     }
 
     #[tokio::test(start_paused = true)]
