@@ -1,4 +1,4 @@
-use super::sqlite::{SqliteStore, account_id, encode_error};
+use super::sqlite::{SqliteStore, encode_error};
 use super::sqlite_writer::Verdict;
 use super::{AccountChange, DocumentOutcome, KIND_FULL, page, resync_page, stored};
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
@@ -124,22 +124,6 @@ impl SqliteStore {
         let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND NOT deleted ORDER BY id");
         let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(account.as_bytes().as_slice()).bind(kind.wire_name()).fetch_all(&self.readers).await?;
         Ok(rows.iter().filter_map(loaded).map(|document| document.stored()).collect())
-    }
-
-    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
-        let query = format!("SELECT account_id, {DOCUMENT_COLUMNS} FROM documents WHERE kind = $1 AND NOT deleted AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = documents.account_id) ORDER BY account_id, id");
-        let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(kind.wire_name()).fetch_all(&self.readers).await?;
-        Ok(rows
-            .iter()
-            .filter_map(|row| {
-                let id: String = row.get("id");
-                let document = account_id(row.get("account_id")).zip(loaded(row));
-                if document.is_none() {
-                    tracing::error!(kind = kind.wire_name(), id, "읽지 못하는 문서 행이라 예약 실행에서 뺐다");
-                }
-                document.map(|(owner, row)| (owner, row.stored()))
-            })
-            .collect())
     }
 
     pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {

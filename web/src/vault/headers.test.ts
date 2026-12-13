@@ -33,14 +33,11 @@ describe("운영 원본 헤더", () => {
   test("금고 문서·워커 × 웹·앱 네 변형 CSP가 Caddyfile과 바이트로 일치하고 웹 변형에는 127.0.0.1이 없다", () => {
     const directWeb = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "web");
     const directApp = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "app");
-    const gatewayWeb = vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading", undefined, "web");
     const workerWeb = vaultWorkerContentSecurityPolicy("https://tikk.trading", undefined, "web");
     const workerApp = vaultWorkerContentSecurityPolicy("https://tikk.trading", undefined, "app");
 
     expect(directWeb).not.toContain("gw.tikk.trading");
     expect(directWeb).not.toContain("127.0.0.1");
-    expect(gatewayWeb).toContain("https://gw.tikk.trading");
-    expect(gatewayWeb).not.toContain("127.0.0.1");
     expect(workerWeb).not.toContain("127.0.0.1");
     expect(directApp).toContain(APP_LOOPBACK_CONNECT_SOURCES);
     expect(workerApp).toContain(APP_LOOPBACK_CONNECT_SOURCES);
@@ -63,7 +60,7 @@ describe("운영 원본 헤더", () => {
 
     expect(headerIn("(vault-csp-direct)", "Content-Security-Policy")).toEqual([directWeb]);
     expect(headerIn("(vault-csp-direct-app)", "Content-Security-Policy")).toEqual([directApp]);
-    expect(headerIn("(vault-csp-gateway)", "Content-Security-Policy")).toEqual([gatewayWeb]);
+    expect(CADDYFILE).not.toContain("vault-csp-gateway");
     expect(headerIn("(vault-worker-csp-app)", "Content-Security-Policy")).toEqual([workerApp]);
 
     const vaultBlock = blockOf("(vault-site)");

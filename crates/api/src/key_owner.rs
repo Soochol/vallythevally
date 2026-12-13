@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use contract::audit::AuditEvent;
 use contract::device::{DeviceKeyFingerprint, check_signed_at};
-use contract::key_owner::{GatewayKeyOwnerBeat, GatewayKeyOwnerClaim, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerView};
+use contract::key_owner::{KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerView};
 use contract::ticket::AccountId;
 
 use crate::app::{AppState, Shared, parse_body};
@@ -23,9 +23,6 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/key-owners/claim", post(claim))
         .route("/v1/key-owners/beat", post(beat))
         .route("/v1/key-owners/release", post(release))
-        .route("/internal/v1/key-owners/claim", post(gateway_claim))
-        .route("/internal/v1/key-owners/beat", post(gateway_beat))
-        .route("/internal/v1/key-owners/release", post(gateway_release))
         .layer(DefaultBodyLimit::max(KEY_OWNER_BODY_LIMIT))
 }
 
@@ -116,35 +113,4 @@ async fn release(State(state): Shared, headers: HeaderMap, body: Bytes) -> Resul
 async fn list(State(state): Shared, headers: HeaderMap) -> Result<Json<Vec<KeyOwnerView>>, ApiError> {
     let (_, record) = state.session(&headers).await?;
     Ok(Json(state.store.key_owners(record.account).await?))
-}
-
-fn unknown_account_or_internal(error: sqlx::Error) -> ApiError {
-    match &error {
-        sqlx::Error::Database(database) if database.is_foreign_key_violation() => ApiError::not_found(),
-        _ => ApiError::from(error),
-    }
-}
-
-async fn gateway_claim(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
-    state.require_internal(&headers)?;
-    let claim: GatewayKeyOwnerClaim = parse_body(&body)?;
-    if claim.place != KeyOwnerPlace::Gateway {
-        return Err(ApiError::invalid_request("게이트웨이 자리만 요청할 수 있습니다"));
-    }
-    let request = KeyOwnerRequest { account: claim.account, broker: claim.broker, key_fingerprint: claim.key_fingerprint, place: claim.place, holder: claim.holder, takeover: claim.takeover, device_key: None };
-    let now_ms = state.clock.now_ms();
-    let outcome = state.store.claim_key_owner(request.clone(), now_ms).await.map_err(unknown_account_or_internal)?;
-    finish_claim(&state, &request, now_ms, outcome).await
-}
-
-async fn gateway_beat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
-    state.require_internal(&headers)?;
-    let beat: GatewayKeyOwnerBeat = parse_body(&body)?;
-    beat_key(&state, beat.account, &KeyOwnerBeat { broker: beat.broker, key_fingerprint: beat.key_fingerprint, holder: beat.holder }, |_| StatusCode::NO_CONTENT.into_response()).await
-}
-
-async fn gateway_release(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
-    state.require_internal(&headers)?;
-    let release: GatewayKeyOwnerBeat = parse_body(&body)?;
-    release_key(&state, release.account, None, &KeyOwnerBeat { broker: release.broker, key_fingerprint: release.key_fingerprint, holder: release.holder }).await
 }

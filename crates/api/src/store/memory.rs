@@ -2,8 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ClaimStep, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
-use crate::config::CellPlan;
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ClaimStep, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, session_expired};
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::AccumulateRunRecord;
@@ -12,7 +11,7 @@ use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
 use contract::session::LoginProvider;
-use contract::ticket::{AccountId, CellId};
+use contract::ticket::AccountId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
@@ -66,11 +65,9 @@ struct Tables {
     identities: HashMap<(LoginProvider, String), AccountId>,
     accounts: HashMap<AccountId, AccountRow>,
     sessions: HashMap<Vec<u8>, SessionRow>,
-    cells: HashMap<AccountId, CellId>,
     documents: HashMap<DocumentKey, DocumentRecord>,
     audit: HashMap<AccountId, Vec<AuditRecord>>,
     device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
-    leases: HashMap<AccountId, StoredLease>,
     vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
     runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
     claims: HashMap<(AccountId, String, String), AccumulateClaim>,
@@ -241,13 +238,6 @@ impl MemoryStore {
         self.tables().device_keys.get(&(account, fingerprint)).copied()
     }
 
-    pub fn put_lease(&self, account: AccountId, lease: StoredLease) {
-        let mut tables = self.tables();
-        if tables.accounts.contains_key(&account) {
-            tables.leases.insert(account, lease);
-        }
-    }
-
     pub fn vault_blob(&self, account: AccountId) -> Option<contract::vault_blob::VaultBlobView> {
         self.tables().vault_blobs.get(&account).cloned()
     }
@@ -282,18 +272,6 @@ impl MemoryStore {
 
     pub fn vault_blob_rows(&self) -> i64 {
         i64::try_from(self.tables().vault_blobs.len()).unwrap_or(i64::MAX)
-    }
-
-    pub fn lease(&self, account: AccountId) -> Option<StoredLease> {
-        self.tables().leases.get(&account).cloned()
-    }
-
-    pub fn leases(&self) -> Vec<(AccountId, StoredLease)> {
-        self.tables().leases.iter().map(|(account, lease)| (*account, lease.clone())).collect()
-    }
-
-    pub fn delete_lease(&self, account: AccountId) -> bool {
-        self.tables().leases.remove(&account).is_some()
     }
 
     pub fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> bool {
@@ -350,18 +328,6 @@ impl MemoryStore {
         runs
     }
 
-    pub fn documents_of_kind(&self, kind: DocumentKind) -> Vec<(AccountId, StoredDocument)> {
-        let tables = self.tables();
-        let mut documents: Vec<(AccountId, StoredDocument)> = tables
-            .documents
-            .iter()
-            .filter(|((_, owner_kind, _), record)| *owner_kind == kind && !record.row.deleted)
-            .map(|((owner, _, id), record)| (*owner, stored(kind, id, &record.row, record.updated_at_ms)))
-            .collect();
-        documents.sort_by(|a, b| (a.0.as_bytes(), &a.1.id).cmp(&(b.0.as_bytes(), &b.1.id)));
-        documents
-    }
-
     pub fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> bool {
         let mut tables = self.tables();
         let Some(row) = tables.sessions.get_mut(&sha256(session)) else { return false };
@@ -387,11 +353,9 @@ impl MemoryStore {
         tables.accounts.remove(&account);
         tables.identities.retain(|_, owner| *owner != account);
         tables.sessions.retain(|_, row| row.account != account);
-        tables.cells.remove(&account);
         tables.documents.retain(|(owner, _, _), _| *owner != account);
         tables.audit.remove(&account);
         tables.device_keys.retain(|(owner, _), _| *owner != account);
-        tables.leases.remove(&account);
         tables.vault_blobs.remove(&account);
         tables.runs.retain(|(owner, _, _), _| *owner != account);
         tables.claims.retain(|(owner, _, _), _| *owner != account);
@@ -405,21 +369,6 @@ impl MemoryStore {
                 row.published_by = None;
             }
         }
-    }
-
-    pub fn assigned_cell(&self, account: AccountId) -> Option<CellId> {
-        self.tables().cells.get(&account).copied()
-    }
-
-    pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
-        let mut tables = self.tables();
-        if let Some(cell) = tables.cells.get(&account).filter(|cell| cell.0 < plan.cells()) {
-            return CellSlot::Assigned(*cell);
-        }
-        let load = |cell: CellId| tables.cells.iter().filter(|(owner, assigned)| **owner != account && **assigned == cell).count() as u32;
-        let Some(cell) = least_loaded_cell(plan, load) else { return CellSlot::Full };
-        tables.cells.insert(account, cell);
-        CellSlot::Assigned(cell)
     }
 
     pub fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Option<StoredDocument> {
@@ -560,20 +509,6 @@ impl MemoryStore {
         let records = log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect();
         let (head_seq, head_hash) = log.last().map_or((0, AuditHash::GENESIS), |last| (last.seq, last.hash));
         audit_page_of(records, after, limit, head_seq, head_hash)
-    }
-
-    pub(super) fn gateway_audit_since(&self, since_ms: i64) -> (u64, Option<i64>) {
-        let tables = self.tables();
-        let mut events = 0;
-        let mut last: Option<i64> = None;
-        for record in tables.audit.values().flatten() {
-            let Ok(entry) = record.entry() else { continue };
-            if entry.at_ms >= since_ms && super::gateway_drain::is_gateway_event(&entry.event) {
-                events += 1;
-                last = last.max(Some(entry.at_ms));
-            }
-        }
-        (events, last)
     }
 
     pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {

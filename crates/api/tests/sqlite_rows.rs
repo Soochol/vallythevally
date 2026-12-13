@@ -1,7 +1,7 @@
 mod common;
 
 use api::documents::Mutation;
-use api::store::{AccumulateClaim, CatalogPublisher, ClaimOrigin, IdentityEntry, KeyOwnerRequest, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease, TermsVersion};
+use api::store::{AccumulateClaim, CatalogPublisher, ClaimOrigin, IdentityEntry, KeyOwnerRequest, NewOrderIntent, OrderSendStartOutcome, Store, TermsVersion};
 use contract::SymbolCode;
 use contract::accumulate::{AccumulatePlan, AccumulateRuleId, AccumulateRunRecord, AccumulateRunReply, AccumulateSkip};
 use contract::audit::{AuditEvent, AuditHash, OrderAuditOrigin};
@@ -49,15 +49,21 @@ async fn deleting_an_account_cascades_through_the_append_only_triggers() {
     let store = common::sqlite_store().await;
     let account = account(&store, "leaving").await;
     store.insert_session("session-token", account, 1).await.unwrap();
-    store.put_lease(account, StoredLease { device_key: DeviceKeyFingerprint::from_bytes([3; 32]), envelope: "x".to_owned(), expires_at_ms: 9, granted_at_ms: 1 }).await.unwrap();
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, 0)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, 'x', 9, 1)")
+        .bind(account.as_bytes().as_slice())
+        .bind([3u8; 32].as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
     store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
     store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web }, 3).await.unwrap();
     store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
 
-    let pool = outside(&store.database.sqlite_path().unwrap()).await;
     let before = rows_of(&pool, account).await;
-    for table in ["identities", "sessions", "accumulate_leases", "documents", "audit_log", "order_intents"] {
+    for table in ["identities", "sessions", "account_cells", "accumulate_leases", "documents", "audit_log", "order_intents"] {
         assert!(before.iter().any(|(name, count)| name == table && *count > 0), "{table}: {before:?}");
     }
 
@@ -97,19 +103,7 @@ async fn corrupt_sqlite_rows_surface_as_errors_instead_of_disappearing() {
     sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, 'x', 1, 0)").bind(id).bind([1u8; 3].as_slice()).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO accumulate_runs (account_id, rule_id, run_date, at_ms, reply) VALUES ($1, 'bad id!', '20270101', 0, '{}')").bind(id).execute(&pool).await.unwrap();
     assert!(store.device_key(account, DeviceKeyFingerprint::from_bytes([9; 32])).await.is_err());
-    assert!(store.lease(account).await.is_err());
     assert!(store.accumulate_runs(account, 10).await.is_err());
-}
-
-#[tokio::test]
-async fn a_gateway_audit_whose_chain_append_fails_leaves_no_mirrored_order_row_in_the_file() {
-    let store = common::sqlite_store().await;
-    let account = account(&store, "mirror").await;
-    let pool = outside(&store.database.sqlite_path().unwrap()).await;
-    sqlx::query("UPDATE accounts SET audit_head = $1 WHERE id = $2").bind([1u8; 3].as_slice()).bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
-    let event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("gateway-intent-0000001").unwrap(), command: place_order() };
-    assert!(store.record_gateway_audit(account, 20, None, event).await.is_err());
-    assert_eq!(store.order_rows_of(account).await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -272,15 +266,12 @@ async fn writes_for_an_account_mid_closure_are_refused_and_leave_no_rows() {
     assert_eq!(store.delete_vault_blob(leaving, 1).await.unwrap(), api::store::VaultBlobWrite::AccountNotFound);
     assert!(store.update_profile(leaving, api::store::ProfileUpdate { nickname: api::store::FieldUpdate::Set("nope".to_owned()), email: api::store::FieldUpdate::Keep }).await.is_err());
     assert!(store.append_audit(leaving, 104, None, AuditEvent::Login { provider: LoginProvider::Google }).await.is_err());
-    let gw_event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("closing-gw-0000000001").unwrap(), command: place_order() };
-    assert!(store.record_gateway_audit(leaving, 105, None, gw_event).await.is_err());
     let plan = AccumulatePlan { quantity: 1, price: OrderPrice::Limit { price: 70_000 }, reference_price_won: 70_000, venue: OrderVenue::Krx };
     assert!(store.claim_accumulate_run(leaving, "rule-0001", "20270118", AccumulateClaim { plan, origin: ClaimOrigin::App, claimant: None }, None, 106).await.is_err());
     assert!(store.claim_accumulate_run(leaving, "rule-0001", "20270118", AccumulateClaim { plan, origin: ClaimOrigin::Server, claimant: None }, None, 106).await.is_err());
     assert!(store.record_accumulate_run(leaving, AccumulateRunRecord { rule_id: AccumulateRuleId::parse("rule-0001").unwrap(), run_date: "20270118".to_owned(), at_ms: 107, reply: AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease } }).await.is_err());
     assert_eq!(store.accumulate_claim(leaving, "rule-0001", "20270118").await.unwrap(), None);
     assert!(!store.release_app_accumulate_claim(leaving, "rule-0001", "20270118").await.unwrap());
-    assert!(store.documents_of_kind(DocumentKind::Layouts).await.unwrap().is_empty());
 
     assert_eq!(count(&pool, "key_owners", leaving).await, 0);
     assert_eq!(count(&pool, "order_intents", leaving).await, 0);

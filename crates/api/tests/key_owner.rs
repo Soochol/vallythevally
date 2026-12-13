@@ -1,7 +1,7 @@
 mod common;
 
 use api::store::{KeyOwnerClaimOutcome, KeyOwnerRequest};
-use common::{Browser, Device, Harness, INTERNAL_TOKEN};
+use common::{Browser, Device, Harness};
 use contract::Broker;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::key_owner::{KEY_OWNER_STALE_AFTER_MS, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
@@ -92,18 +92,6 @@ async fn conflict(response: reqwest::Response) -> (u16, KeyOwnerConflict) {
 async fn owned(response: reqwest::Response) {
     assert_eq!(response.status(), 200);
     assert_eq!(response.json::<KeyOwnerClaimed>().await.unwrap(), KeyOwnerClaimed::owned());
-}
-
-async fn internal(harness: &Harness, path: &str, token: Option<&str>, body: Value) -> reqwest::Response {
-    let mut request = reqwest::Client::new().post(format!("{}{path}", harness.base)).json(&body);
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
-    }
-    request.send().await.unwrap()
-}
-
-fn gateway_body(account: AccountId, place: &str, holder: &KeyOwnerHolder) -> Value {
-    json!({ "account": account.to_base64url(), "broker": "kiwoom", "keyFingerprint": KEY, "place": place, "holder": holder.as_str(), "takeover": false })
 }
 
 #[tokio::test]
@@ -245,42 +233,6 @@ async fn a_malformed_fingerprint_or_holder_or_a_gateway_seat_is_a_bad_request() 
     assert_eq!(error_code(seat.browser.post("/v1/key-owners/claim", &gateway).await).await, (400, "invalid_request".to_owned()));
     let short_holder = json!({ "broker": "kiwoom", "keyFingerprint": KEY, "holder": "abc" }).to_string();
     assert_eq!(error_code(seat.browser.post("/v1/key-owners/beat", &short_holder).await).await, (400, "invalid_request".to_owned()));
-}
-
-#[tokio::test]
-async fn the_internal_routes_need_the_token_and_only_take_the_gateway_seat() {
-    let harness = Harness::start().await;
-    let mut seat = seat(&harness, "gateway-conflict").await;
-    let mut other = self::seat(&harness, "gateway-other").await;
-    let gateway_holder = holder('c');
-
-    let no_token = internal(&harness, "/internal/v1/key-owners/claim", None, gateway_body(seat.account, "gateway", &gateway_holder)).await;
-    assert_eq!(no_token.status(), 401);
-    let wrong = internal(&harness, "/internal/v1/key-owners/claim", Some("wrong-token"), gateway_body(seat.account, "gateway", &gateway_holder)).await;
-    assert_eq!(wrong.status(), 401);
-    let web = internal(&harness, "/internal/v1/key-owners/claim", Some(INTERNAL_TOKEN), gateway_body(seat.account, "web", &gateway_holder)).await;
-    assert_eq!(error_code(web).await, (400, "invalid_request".to_owned()));
-    let app = internal(&harness, "/internal/v1/key-owners/claim", Some(INTERNAL_TOKEN), gateway_body(seat.account, "app", &gateway_holder)).await;
-    assert_eq!(app.status(), 400);
-
-    owned(seat.claim(&harness, claim_for(holder('a'))).await).await;
-    let refused = internal(&harness, "/internal/v1/key-owners/claim", Some(INTERNAL_TOKEN), gateway_body(seat.account, "gateway", &gateway_holder)).await;
-    assert_eq!(conflict(refused).await.1.place, Some(KeyOwnerPlace::Web));
-    let other_account = internal(&harness, "/internal/v1/key-owners/claim", Some(INTERNAL_TOKEN), gateway_body(other.account, "gateway", &gateway_holder)).await;
-    assert_eq!(conflict(other_account).await, (409, KeyOwnerConflict { code: KeyOwnerErrorCode::KeyInUse, place: None, since_ms: None }));
-
-    let release = internal(&harness, "/internal/v1/key-owners/release", Some(INTERNAL_TOKEN), json!({ "account": seat.account.to_base64url(), "broker": "kiwoom", "keyFingerprint": KEY, "holder": holder('a').as_str() })).await;
-    assert_eq!(release.status(), 204);
-    let mut claim = gateway_body(seat.account, "gateway", &gateway_holder);
-    claim["takeover"] = json!(false);
-    owned(internal(&harness, "/internal/v1/key-owners/claim", Some(INTERNAL_TOKEN), claim).await).await;
-    let beat = json!({ "account": seat.account.to_base64url(), "broker": "kiwoom", "keyFingerprint": KEY, "holder": gateway_holder.as_str() });
-    assert_eq!(internal(&harness, "/internal/v1/key-owners/beat", Some(INTERNAL_TOKEN), beat.clone()).await.status(), 204);
-    let web_claim = other.claim(&harness, claim_for(holder('d'))).await;
-    assert_eq!(web_claim.status(), 409);
-    assert_eq!(seat.owners().await[0].place, KeyOwnerPlace::Gateway);
-    assert_eq!(internal(&harness, "/internal/v1/key-owners/release", Some(INTERNAL_TOKEN), beat).await.status(), 204);
-    assert!(seat.owners().await.is_empty());
 }
 
 #[tokio::test]

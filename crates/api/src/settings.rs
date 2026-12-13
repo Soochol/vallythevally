@@ -11,12 +11,6 @@ pub enum StoreSetting {
     Memory,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScheduledRuns {
-    On,
-    Off,
-}
-
 pub struct Settings {
     pub bind: SocketAddr,
     pub store: StoreSetting,
@@ -24,8 +18,6 @@ pub struct Settings {
     pub config: ApiConfig,
     pub shared_reads: Option<shared_reads::ReadsConfig>,
     pub operator_kiwoom: Option<OperatorKiwoomKey>,
-    pub gateway_internal_url: Option<String>,
-    pub scheduled_runs: ScheduledRuns,
     pub account_server: Option<crate::connector::AccountServerUrl>,
     pub assist: crate::script_assist::config::AssistConfig,
     pub guard: crate::admission::GuardSettings,
@@ -127,8 +119,6 @@ impl Settings {
         if google.is_none() && naver.is_none() {
             return Err(ConfigError("로그인 공급자를 하나 이상 설정해야 합니다(TIKK_API_GOOGLE_CLIENT_ID 또는 TIKK_API_NAVER_CLIENT_ID)".into()));
         }
-        let cell_count = u16::try_from(number("TIKK_API_GW_CELLS", 1)?).map_err(|_| ConfigError("TIKK_API_GW_CELLS가 너무 큽니다".into()))?;
-        let cells = CellPlan::new(cell_count, number("TIKK_API_GW_CELL_CAPACITY", DEFAULT_CELL_CAPACITY)?)?;
         let internal_token = get("TIKK_API_INTERNAL_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?;
         let catalog_token = get("TIKK_API_CATALOG_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?;
         if let (Some(internal), Some(catalog)) = (internal_token.as_ref(), catalog_token.as_ref())
@@ -151,21 +141,10 @@ impl Settings {
             feed_health_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_health_url(value)).transpose()?,
             collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
         };
-        let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
-            None | Some("off") => ScheduledRuns::Off,
-            Some("on") => ScheduledRuns::On,
-            Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
-        };
-        let gateway_tickets = match get("TIKK_API_GATEWAY").map(String::as_str) {
-            None | Some("off") => GatewayTickets::Off,
-            Some("on") => GatewayTickets::On,
-            Some(_) => return Err(ConfigError("TIKK_API_GATEWAY는 on 또는 off여야 합니다".into())),
-        };
         let config = ApiConfig {
             public_url,
             google,
             naver,
-            cells,
             max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
             pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
             internal_token,
@@ -173,8 +152,6 @@ impl Settings {
             catalog_editors,
             operator,
             catalog_token,
-            accumulate: scheduled_runs,
-            gateway_tickets,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
@@ -237,13 +214,6 @@ impl Settings {
             }
         };
         let operator_kiwoom = optional_pair("TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET")?.map(|(app_key, app_secret)| OperatorKiwoomKey { app_key: Secret::new(app_key), app_secret });
-        let gateway_internal_url = get("TIKK_API_GATEWAY_INTERNAL_URL").cloned();
-        if gateway_internal_url.is_some() && (config.internal_token.is_none() || shared_reads.is_none()) {
-            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 TIKK_API_INTERNAL_TOKEN·TIKK_API_SHARED_DIR와 함께 줍니다".into()));
-        }
-        if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
-            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
-        }
         let account_server = get("TIKK_API_ACCOUNT_SERVER_URL").map(|value| crate::connector::AccountServerUrl::parse(value).map_err(|why| ConfigError(format!("TIKK_API_ACCOUNT_SERVER_URL: {why}")))).transpose()?;
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
         let guard = crate::admission::GuardSettings::from_values(values, bind)?;
@@ -253,7 +223,7 @@ impl Settings {
                 crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
             )));
         }
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, account_server, assist, guard })
     }
 
     pub async fn check_stored_signup(&self, store: &crate::store::Store) -> Result<(), ConfigError> {

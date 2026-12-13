@@ -339,28 +339,6 @@ impl MemoryStore {
         OrderDiagnosticOutcome::Recorded
     }
 
-    pub fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
-        self.mirror_gateway_order_event(account, at_ms, &event);
-        self.append_audit(account, at_ms, device_key, event);
-    }
-
-    fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) {
-        let mut table = self.order_rows();
-        table.lapse(account, at_ms);
-        match event {
-            AuditEvent::OrderIntent { idempotency_key, command } => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = table.rows.entry((account, idempotency_key.as_str().to_owned())) {
-                    slot.insert(IntentRow { send_started_at_ms: Some(at_ms), ..IntentRow::new(idempotency_key.clone(), OrderAuditOrigin::Gateway, command.clone(), at_ms) });
-                    table.bump(account);
-                }
-            }
-            AuditEvent::OrderResult { idempotency_key, result } => {
-                table.settle(account, idempotency_key, result, at_ms);
-            }
-            _ => {}
-        }
-    }
-
     pub fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> OrderLedgerRead {
         self.order_rows().read(account, asked, now_ms)
     }
@@ -369,10 +347,6 @@ impl MemoryStore {
         let mut table = self.order_rows();
         table.lapse(account, now_ms);
         table.version_of(account)
-    }
-
-    pub(super) fn open_gateway_intents_since(&self, since_ms: i64) -> u64 {
-        self.order_rows().rows.values().filter(|row| row.origin == OrderAuditOrigin::Gateway && row.result.is_none() && row.at_ms >= since_ms).count() as u64
     }
 
     pub fn open_order_rows_of(&self, account: AccountId) -> usize {

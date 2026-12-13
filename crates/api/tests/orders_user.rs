@@ -1,15 +1,14 @@
 mod common;
 
-use api::settings::ScheduledRuns;
-use common::{Browser, Device, Harness, INTERNAL_TOKEN, Options};
-use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy, OrderUnresolvedList};
+use api::store::NewOrderIntent;
+use common::{Browser, Device, Harness, INTERNAL_TOKEN};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy, OrderUnresolvedList};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution, SignedOrderSwitch};
 use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderAuditResultRequest, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState};
 use contract::session::{ApiErrorBody, SessionView};
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
 use reqwest::Method;
-use serde_json::json;
 
 struct Seat {
     browser: Browser,
@@ -97,11 +96,6 @@ async fn recorded(response: reqwest::Response, expected: OrderIntentState) {
 
 fn user_intents(events: &[AuditEvent]) -> usize {
     events.iter().filter(|event| matches!(event, AuditEvent::UserOrderIntent { .. })).count()
-}
-
-async fn post_gateway_audit(harness: &Harness, record: &GatewayAuditRecord) {
-    let response = reqwest::Client::new().post(format!("{}/internal/v1/audit", harness.base)).bearer_auth(INTERNAL_TOKEN).json(record).send().await.unwrap();
-    assert_eq!(response.status(), 204);
 }
 
 #[tokio::test]
@@ -225,10 +219,9 @@ async fn a_gateway_cancel_unknown_does_not_fence_user_places() {
     let mut seat = seat(&harness, "gw-cancel-unknown").await;
     let now = harness.now_ms();
     let account = seat.account;
-    let from_gateway = |event: AuditEvent| GatewayAuditRecord { account, device_key: None, at_ms: now, event };
-    post_gateway_audit(&harness, &from_gateway(AuditEvent::OrderIntent { idempotency_key: key("order-key-000000010"), command: cancel() })).await;
+    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000010"), command: cancel(), origin: OrderAuditOrigin::Gateway }, now).await.unwrap();
     assert!(seat.open().await.orders.is_empty());
-    post_gateway_audit(&harness, &from_gateway(AuditEvent::OrderResult { idempotency_key: key("order-key-000000010"), result: OrderAuditResult::Unknown })).await;
+    harness.store.record_order_result(account, None, &key("order-key-000000010"), OrderAuditResult::Unknown, now).await.unwrap();
     assert_eq!(harness.store.open_order_rows_of(account).await.unwrap(), 0);
     recorded(seat.intent(&harness, place(1), "order-key-000000011").await, OrderIntentState::Recorded).await;
 }
@@ -384,15 +377,14 @@ async fn a_gateway_origin_open_intent_fences_the_user_path_and_shows_its_origin(
     let mut seat = seat(&harness, "gateway-fence").await;
     let now = harness.now_ms();
     let account = seat.account;
-    let from_gateway = |event: AuditEvent| GatewayAuditRecord { account, device_key: None, at_ms: now, event };
-    post_gateway_audit(&harness, &from_gateway(AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) })).await;
+    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, now).await.unwrap();
     assert_eq!(harness.store.open_order_rows_of(seat.account).await.unwrap(), 1);
     harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS);
     assert_eq!(code(seat.intent(&harness, place(1), "order-key-000000001").await).await, (409, "unknown_pending".to_owned()));
     let open = seat.open().await;
     assert_eq!(open.orders.iter().map(|order| (order.idempotency_key.as_str().to_owned(), order.origin)).collect::<Vec<_>>(), vec![("order-key-000000009".to_owned(), OrderAuditOrigin::Gateway)]);
 
-    post_gateway_audit(&harness, &from_gateway(AuditEvent::OrderResult { idempotency_key: key("order-key-000000009"), result: OrderAuditResult::Accepted { order_no: OrderNo::parse("5").unwrap() } })).await;
+    harness.store.record_order_result(account, None, &key("order-key-000000009"), OrderAuditResult::Accepted { order_no: OrderNo::parse("5").unwrap() }, now).await.unwrap();
     assert_eq!(harness.store.open_order_rows_of(seat.account).await.unwrap(), 0);
     recorded(seat.intent(&harness, place(1), "order-key-000000001").await, OrderIntentState::Recorded).await;
     let internal: OrderUnresolvedList = reqwest::Client::new()
@@ -534,18 +526,4 @@ async fn an_intent_older_than_the_ledger_window_no_longer_fences() {
     harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
     recorded(seat.intent(&harness, place(2), "order-key-000000002").await, OrderIntentState::Recorded).await;
     assert_eq!(harness.store.order_rows_of(seat.account).await.unwrap(), 1);
-}
-
-#[tokio::test]
-async fn the_accumulate_lease_is_refused_while_scheduled_runs_are_off() {
-    let off = Harness::start_with(Options { accumulate: ScheduledRuns::Off, ..Options::default() }).await;
-    let mut seat = seat(&off, "accumulate-off").await;
-    let refused = seat.browser.send(Method::PUT, "/v1/accumulate/lease", &json!({}).to_string()).await;
-    assert_eq!(code(refused).await, (503, "accumulate_off".to_owned()));
-    assert_eq!(seat.browser.get(&format!("{}/v1/accumulate/lease", seat.browser.base)).await.status(), 404);
-
-    let on = Harness::start().await;
-    let mut seat = self::seat(&on, "accumulate-on").await;
-    let passes_the_gate = seat.browser.send(Method::PUT, "/v1/accumulate/lease", &json!({}).to_string()).await;
-    assert_eq!(passes_the_gate.status(), 400);
 }

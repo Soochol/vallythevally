@@ -203,7 +203,7 @@ target/release/examples/store_measure paced --backends on0 --rates 117,1000 --re
 1. 복제본을 임시 폴더에 파일로 되살린다(암호화한 백업이면 개인키를 꺼내 오는 단계까지 포함한다).
 2. `tikk-api-restore check <되살린 파일>`
 3. `tikk-api-restore restore <되살린 파일> <임시 폴더>/drill/api.db`
-4. 임시 포트로 띄운다. **운영 env 파일을 주지 않는다.** 게이트웨이 주소가 있으면 모으기 임대 회수나 예약 주문이, 공용 자료 설정이 있으면 증권사 조회가 임시 사본에서 실제로 나간다. 아래 값만 준다.
+4. 임시 포트로 띄운다. **운영 env 파일을 주지 않는다.** 공용 자료 설정이 있으면 증권사 조회가 임시 사본에서 실제로 나간다. 아래 값만 준다.
 
 ```sh
 env -i PATH="$PATH" \

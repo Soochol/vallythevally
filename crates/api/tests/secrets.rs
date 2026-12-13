@@ -66,11 +66,9 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
         secrets.extend(browser.set_cookies.iter().filter_map(|line| line.split(';').next()?.split_once('=').map(|(_, value)| value.to_owned())).filter(|value| !value.is_empty()));
     }
     assert_eq!(google.post("/v1/device-key", &device.binding(harness.now_ms())).await.status(), 200);
-    for (offset, audience) in [(1, Audience::Rt), (2, Audience::Gw)] {
-        let response = google.post("/v1/tickets", &device.ticket_request(audience, harness.now_ms() + offset)).await;
-        let grant: TicketGrant = response.json().await.unwrap();
-        secrets.push(grant.ticket.expose().to_owned());
-    }
+    let response = google.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms() + 1)).await;
+    let grant: TicketGrant = response.json().await.unwrap();
+    secrets.push(grant.ticket.expose().to_owned());
     assert_eq!(google.post("/v1/tickets", &Device::new().ticket_request(Audience::Rt, harness.now_ms() + 3)).await.status(), 401);
     let write = google.send(Method::PUT, "/v1/documents/settings/main", &json!({"readVersion": 0, "body": {"theme": "dark"}}).to_string()).await;
     assert_eq!(write.status(), 200);

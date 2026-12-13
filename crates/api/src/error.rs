@@ -109,10 +109,6 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "device_key_bound", "세션에 다른 기기 서명 키가 묶여 있습니다")
     }
 
-    pub const fn gateway_unavailable() -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable", "게이트웨이에 닿지 못했습니다. 다시 시도해 주세요")
-    }
-
     pub const fn idempotency_conflict() -> Self {
         Self::new(StatusCode::CONFLICT, "idempotency_conflict", "같은 주문 키로 다른 주문이 이미 기록되어 있습니다")
     }
@@ -161,20 +157,8 @@ impl ApiError {
         Self { retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)), ..Self::too_many_requests() }
     }
 
-    pub const fn gateway_off() -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_off", "지금은 이 연결을 열 수 없습니다")
-    }
-
-    pub const fn accumulate_off() -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "accumulate_off", "지금은 모으기를 쓸 수 없습니다")
-    }
-
     pub const fn vault_reads_exhausted() -> Self {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "vault_reads_exhausted", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
-    }
-
-    pub const fn cells_full() -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "cells_full", "게이트웨이 셀에 자리가 없습니다")
     }
 
     pub const fn document_not_found() -> Self {
