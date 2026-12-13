@@ -624,10 +624,37 @@ struct ProbeTurn {
     another_tr_waited: bool,
 }
 
+#[cfg(test)]
+#[derive(Default)]
+struct DispatchMetrics {
+    job_visits: std::sync::atomic::AtomicUsize,
+    window_evals: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+impl DispatchMetrics {
+    fn record_job_visit(&self) {
+        self.job_visits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn record_window_eval(&self) {
+        self.window_evals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> (usize, usize) {
+        (
+            self.job_visits.load(std::sync::atomic::Ordering::Relaxed),
+            self.window_evals.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+}
+
 #[derive(Default)]
 struct Queue {
     #[cfg(test)]
     held: bool,
+    #[cfg(test)]
+    metrics: DispatchMetrics,
     issue: IssueRun,
     pause_issue: Option<Arc<PauseGate>>,
     lanes: [VecDeque<u64>; 5],
@@ -661,7 +688,11 @@ impl Queue {
     }
 
     fn has_dispatchable_market_work(&self) -> bool {
-        self.lanes.iter().flatten().any(|id| !self.path_gate_probing(self.jobs[id].key.api_id))
+        self.lanes.iter().flatten().any(|id| {
+            #[cfg(test)]
+            self.metrics.record_job_visit();
+            !self.path_gate_probing(self.jobs[id].key.api_id)
+        })
     }
 
     fn window(&mut self, endpoint: Endpoint, default_limit: u32) -> &mut SendWindow {
@@ -722,7 +753,17 @@ impl Queue {
     }
 
     fn drop_abandoned(&mut self) {
-        let abandoned: Vec<u64> = self.lanes.iter().flatten().copied().filter(|id| self.jobs[id].is_abandoned()).collect();
+        let abandoned: Vec<u64> = self
+            .lanes
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|id| {
+                #[cfg(test)]
+                self.metrics.record_job_visit();
+                self.jobs[id].is_abandoned()
+            })
+            .collect();
         if abandoned.is_empty() {
             return;
         }
@@ -932,6 +973,11 @@ impl KiwoomRest {
     pub(crate) fn hold_queue(&self) -> QueueHold {
         self.inner.lock().held = true;
         QueueHold(self.inner.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dispatch_metrics(&self) -> (usize, usize) {
+        self.inner.lock().metrics.snapshot()
     }
 
     pub(crate) fn pause_next_issue(&self) -> IssuePause {
@@ -1375,6 +1421,8 @@ impl Inner {
             .flatten()
             .copied()
             .filter_map(|id| {
+                #[cfg(test)]
+                q.metrics.record_job_visit();
                 let (endpoint, priority) = q.jobs[&id].slot();
                 if q.path_gate_probing(endpoint) {
                     return None;
@@ -1388,7 +1436,11 @@ impl Inner {
         }
         let ready_job = q.lanes.iter().enumerate().find_map(|(lane, ids)| {
             ids.iter()
-                .position(|id| !q.path_gate_probing(q.jobs[id].key.api_id) && self.job_ready_at(&q, &q.jobs[id], now).is_none())
+                .position(|id| {
+                    #[cfg(test)]
+                    q.metrics.record_job_visit();
+                    !q.path_gate_probing(q.jobs[id].key.api_id) && self.job_ready_at(&q, &q.jobs[id], now).is_none()
+                })
                 .map(|position| (lane, position))
         });
         let Some((lane, position)) = ready_job else {
@@ -1396,7 +1448,11 @@ impl Inner {
                 .lanes
                 .iter()
                 .flatten()
-                .filter(|id| !q.path_gate_probing(q.jobs[id].key.api_id))
+                .filter(|id| {
+                    #[cfg(test)]
+                    q.metrics.record_job_visit();
+                    !q.path_gate_probing(q.jobs[id].key.api_id)
+                })
                 .filter_map(|id| self.job_ready_at(&q, &q.jobs[id], now))
                 .chain(issue_wait)
                 .min();
@@ -1497,12 +1553,20 @@ impl Inner {
         if endpoint == Endpoint::ISSUE || !matches!(self.pacing, Pacing::PerTr) {
             return None;
         }
-        q.total.as_ref().and_then(|total| total.ready_at(now, true, priority))
+        q.total.as_ref().and_then(|total| {
+            #[cfg(test)]
+            q.metrics.record_window_eval();
+            total.ready_at(now, true, priority)
+        })
     }
 
     fn tr_ready_at(&self, q: &Queue, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
         let window = q.windows.get(&endpoint);
-        let held = window.and_then(|w| w.ready_at(now, matches!(self.pacing, Pacing::PerTr), priority));
+        let held = window.and_then(|w| {
+            #[cfg(test)]
+            q.metrics.record_window_eval();
+            w.ready_at(now, matches!(self.pacing, Pacing::PerTr), priority)
+        });
         let same_tr = match (&self.pacing, self.environment) {
             (Pacing::SharedSpacing(_), KiwoomEnvironment::Mock) => q.last_send_by_endpoint.get(&endpoint).map(|sent| *sent + MOCK_SAME_TR_SPACING).filter(|&r| r > now),
             _ => None,
@@ -4862,5 +4926,120 @@ mod tests {
         assert!(rest.inner.lock().issue == IssueRun::Idle);
         assert!(matches!(rx.try_recv(), Ok(Err(KiwoomError::Stopped(f))) if f.category() == Category::AuthBlocked));
         drop(hold);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn background_burst_across_four_trs_measures_dispatch_work() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let trs = [ApiId::Ka10080, ApiId::Ka10081, ApiId::Ka10099, ApiId::Ka10001];
+        let hold = rest.hold_queue();
+        let mut calls = Vec::with_capacity(200);
+        for i in 0..50 {
+            for &api in &trs {
+                let rest = rest.clone();
+                calls.push(tokio::spawn(async move { tr_call(&rest, api, &format!("b-{i:02}"), Priority::Background).await }));
+            }
+        }
+        while trs.iter().any(|&tr| rest.queue_depth(tr).queued < 50) {
+            tokio::task::yield_now().await;
+        }
+        drop(hold);
+        for call in calls {
+            call.await.unwrap().unwrap();
+        }
+        assert_eq!(fake.market_sent().len(), 200);
+        let (job_visits, window_evals) = rest.dispatch_metrics();
+        assert_eq!((job_visits, window_evals), (51427, 31946));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mixed_priority_tr_rate_limit_and_abandoned_script_preserves_sent_order() {
+        let tokens = token_counter();
+        let limited = AtomicUsize::new(0);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| {
+                if s.body == "k80-s1" && limited.fetch_add(1, Ordering::SeqCst) == 0 {
+                    rate_limited()
+                } else {
+                    list_ok()
+                }
+            })
+        }));
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let hold = rest.hold_queue();
+        let spec = [
+            (ApiId::Ka10080, "k80-bg0", Priority::Background, false),
+            (ApiId::Ka10081, "k81-bg0", Priority::Background, false),
+            (ApiId::Ka10080, "k80-ab0", Priority::Screen, true),
+            (ApiId::Ka10080, "k80-s0", Priority::Screen, false),
+            (ApiId::Ka10080, "k80-s1", Priority::Screen, false),
+            (ApiId::Ka10080, "k80-s2", Priority::Screen, false),
+            (ApiId::Ka10080, "k80-s3", Priority::Screen, false),
+            (ApiId::Ka10080, "k80-s4", Priority::Screen, false),
+            (ApiId::Ka10080, "k80-s5", Priority::Screen, false),
+            (ApiId::Ka10099, "k99-ord0", Priority::Order, false),
+            (ApiId::Ka10001, "k01-sb0", Priority::ScreenBulk, false),
+            (ApiId::Ka10081, "k81-ab0", Priority::Recovery, true),
+            (ApiId::Ka10081, "k81-rec0", Priority::Recovery, false),
+            (ApiId::Ka10080, "k80-rec0", Priority::Recovery, false),
+            (ApiId::Ka10099, "k99-ab0", Priority::Background, true),
+            (ApiId::Ka10099, "k99-bg0", Priority::Background, false),
+            (ApiId::Ka10001, "k01-bg0", Priority::Background, false),
+            (ApiId::Ka10080, "k80-bg1", Priority::Background, false),
+        ];
+        let mut live = Vec::new();
+        let mut abandoned = Vec::new();
+        for (api, body, priority, drop_it) in spec {
+            let rest = rest.clone();
+            let handle = tokio::spawn(async move { tr_call(&rest, api, body, priority).await });
+            if drop_it {
+                abandoned.push(handle);
+            } else {
+                live.push(handle);
+            }
+        }
+        let expected_queued = [(ApiId::Ka10080, 10), (ApiId::Ka10081, 3), (ApiId::Ka10099, 3), (ApiId::Ka10001, 2)];
+        while expected_queued.iter().any(|&(tr, n)| rest.queue_depth(tr).queued < n) {
+            tokio::task::yield_now().await;
+        }
+        for handle in abandoned {
+            handle.abort();
+            let _ = handle.await;
+        }
+        while rest.queue_depth(ApiId::Ka10080).abandoned
+            + rest.queue_depth(ApiId::Ka10081).abandoned
+            + rest.queue_depth(ApiId::Ka10099).abandoned
+            + rest.queue_depth(ApiId::Ka10001).abandoned
+            < 3
+        {
+            tokio::task::yield_now().await;
+        }
+        drop(hold);
+        for handle in live {
+            handle.await.unwrap().unwrap();
+        }
+        let sent = fake.market_sent();
+        let sent_order: Vec<(ApiId, &str)> = sent.iter().map(|s| (s.api_id.market().unwrap(), s.body.as_str())).collect();
+        let expected = [
+            (ApiId::Ka10099, "k99-ord0"),
+            (ApiId::Ka10080, "k80-s0"),
+            (ApiId::Ka10080, "k80-s1"),
+            (ApiId::Ka10080, "k80-s2"),
+            (ApiId::Ka10080, "k80-s3"),
+            (ApiId::Ka10080, "k80-s4"),
+            (ApiId::Ka10001, "k01-sb0"),
+            (ApiId::Ka10081, "k81-rec0"),
+            (ApiId::Ka10081, "k81-bg0"),
+            (ApiId::Ka10099, "k99-bg0"),
+            (ApiId::Ka10001, "k01-bg0"),
+            (ApiId::Ka10080, "k80-s1"),
+            (ApiId::Ka10080, "k80-s5"),
+            (ApiId::Ka10080, "k80-rec0"),
+            (ApiId::Ka10080, "k80-bg0"),
+            (ApiId::Ka10080, "k80-bg1"),
+        ];
+        assert_eq!(sent_order, expected);
     }
 }
