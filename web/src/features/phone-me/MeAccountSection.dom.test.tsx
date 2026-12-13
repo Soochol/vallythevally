@@ -3,11 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { useServerModeStore } from "../../api/serverMode";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ORDER_QUERY_KEY } from "../order/useOrderWrites";
 import { PhoneLiveProvider } from "../phone-shell/usePhoneVisibility";
+import * as gatewayStart from "../../gateway/start";
 import { MeAccountSection } from "./MeAccountSection";
 
 resetDomAfterEach();
@@ -172,4 +174,47 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
     expect(screen.getByTestId("phone-me-account-section").getAttribute("data-leased-quotes")).toBe("2");
   });
   spy.mockRestore();
+});
+
+test("M4: 공개 모드이면 게이트웨이가 있어도 계좌 구획이 이 기기에서 볼 수 없다는 막힘을 보인다", () => {
+  useRealtimeStore.setState({
+    connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
+  });
+  useServerModeStore.setState({ kind: "public" });
+  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({} as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  stubFetch(() => undefined);
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <PhoneLiveProvider active visible resumeCount={0}>
+          <MeAccountSection active liveActive onOpenStock={() => {}} />
+        </PhoneLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText("이 기기에서는 계좌를 볼 수 없습니다")).toBeTruthy();
+  useServerModeStore.setState({ kind: "local" });
+});
+
+test("M4: 게이트웨이가 없는 로컬 모드는 연결 안 됨 빈 상태를 보인다", () => {
+  useRealtimeStore.setState({
+    connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
+  });
+  useServerModeStore.setState({ kind: "local" });
+  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  stubFetch(() => undefined);
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <PhoneLiveProvider active visible resumeCount={0}>
+          <MeAccountSection active liveActive onOpenStock={() => {}} />
+        </PhoneLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText("연결 안 됨")).toBeTruthy();
 });

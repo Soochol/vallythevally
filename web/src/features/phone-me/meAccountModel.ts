@@ -17,8 +17,8 @@ export interface AccountReachabilityInput {
   readonly hasGateway?: boolean;
 }
 
-export function isPersonalEngineReachable({ connection, hasGateway = gatewayRuntime() !== null }: AccountReachabilityInput): boolean {
-  if (!hasGateway) return false;
+export function isPersonalEngineReachable({ publicMode, connection, hasGateway = gatewayRuntime() !== null }: AccountReachabilityInput): boolean {
+  if (publicMode || !hasGateway) return false;
   if (connection.socket === "closed") return false;
   return true;
 }

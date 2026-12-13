@@ -71,7 +71,7 @@ export function MeJournalSection({
   onViewStateChange,
 }: MeJournalSectionProps) {
   const publicMode = usePublicMode();
-  if (publicMode && gatewayRuntime() === null) {
+  if (publicMode || gatewayRuntime() === null) {
     return (
       <div className="phone-me-section-body" data-testid="phone-me-journal-section">
         <EmptyState kind="none" title="이 기기에서는 일지를 볼 수 없습니다">

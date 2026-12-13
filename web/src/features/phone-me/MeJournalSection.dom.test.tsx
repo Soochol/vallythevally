@@ -40,7 +40,7 @@ const ORDERS_BODY = {
 };
 
 function installGateway(getStatus = () => ORDERS_BODY) {
-  useServerModeStore.setState({ kind: "public" });
+  useServerModeStore.setState({ kind: "local" });
   return vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
     client: {
       watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
@@ -479,4 +479,22 @@ test("F23: 계좌 전환 시 직전 계좌의 과거 월 범위로 새 계좌 �
   });
   expect(acc2ToDates.length).toBeGreaterThan(0);
   expect(acc2ToDates.some((to) => to.startsWith("2026-10"))).toBe(false);
+});
+
+test("M4: 공개 모드이면 게이트웨이가 있어도 일지 구획이 이 기기에서 볼 수 없다는 막힘을 보인다", async () => {
+  installGateway();
+  useServerModeStore.setState({ kind: "public" });
+
+  renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
+
+  expect(screen.getByText("이 기기에서는 일지를 볼 수 없습니다")).toBeTruthy();
+});
+
+test("M4: 게이트웨이가 없는 로컬 모드도 같은 막힘을 보인다", async () => {
+  useServerModeStore.setState({ kind: "local" });
+  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+
+  renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
+
+  expect(screen.getByText("이 기기에서는 일지를 볼 수 없습니다")).toBeTruthy();
 });

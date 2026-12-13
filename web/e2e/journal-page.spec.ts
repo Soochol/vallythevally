@@ -1,11 +1,12 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { installChartProbe } from "./chart-probe";
 import { showDirectMeta, test } from "./fixtures/direct-app";
 import { fillDaysAsked, openDirectJournal } from "./fixtures/journal-direct";
 import type { ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import type { SyntheticGateway } from "./fixtures/vault";
-import { expect, type Scenario } from "./harness";
-import { PHONE, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
+import { expect, fixedWait, type Scenario } from "./harness";
+import { PATTERN_AXES } from "../src/features/journal-page/journalPatternConditions";
+import { PHONE, PHONE_LANDSCAPE, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -844,3 +845,80 @@ test("일지 차트도 줌아웃하면 비는 만큼 과거 봉을 이어 받는
     return range.from / (range.to - range.from);
   })).toBeGreaterThanOrEqual(1);
 });
+
+const PATTERN_AXIS_COUNT = PATTERN_AXES.length;
+const JOURNAL_DOCUMENT_PATH = /^\/v1\/documents\/journal\/(\d{4}-\d{2})$/;
+const journalMonthReads = (scenario: Scenario, month?: string) =>
+  scenario.requests.filter((request) => {
+    if (request.method() !== "GET") return false;
+    const match = JOURNAL_DOCUMENT_PATH.exec(new URL(request.url()).pathname);
+    return match !== null && (month === undefined || match[1] === month);
+  }).length;
+const journalDocumentFailure = { status: 500, body: { code: "internal", message: "일지 문서를 읽지 못했습니다" } };
+
+test("직결 일지의 매매패턴 분석은 화면에 들어올 때 일지 문서에서 진입 자리를 받아 축 카드를 그린다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  const section = page.getByTestId("journal-pattern-section");
+  await section.scrollIntoViewIfNeeded();
+  await expect(page.locator("[data-testid^='journal-pattern-axis-']")).toHaveCount(PATTERN_AXIS_COUNT);
+  await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  await expect(page.getByTestId("journal-pattern-state")).toHaveCount(0);
+  expect(journalMonthReads(scenario, "2026-11")).toBeGreaterThan(0);
+  expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading"))).toEqual([]);
+});
+
+test("직결 일지에서 기간을 바꾸면 새 기간의 일지 문서를 한 번만 읽는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  expect(journalMonthReads(scenario, "2026-09")).toBe(0);
+
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+  await page.getByRole("button", { name: "이전 기간" }).first().click();
+  await page.getByRole("button", { name: "이전 기간" }).first().click();
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026년 9월");
+  await expect.poll(() => journalMonthReads(scenario, "2026-09")).toBe(1);
+  await fixedWait(page, 1_000, "기간을 바꾼 뒤 같은 범위로 일지 문서를 다시 읽지 않음을 본다");
+  expect(journalMonthReads(scenario, "2026-09")).toBe(1);
+});
+
+test("직결 일지의 진입 자리를 받지 못하면 섹션에 다시 시도를 띄우고 다시 시도하면 축 카드가 나온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  let failing = true;
+  scenario.on(
+    (url) => JOURNAL_DOCUMENT_PATH.test(url.pathname),
+    () => (failing ? journalDocumentFailure : { status: 404, body: { code: "document_not_found", message: "문서가 없습니다" } }),
+  );
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway);
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+
+  failing = false;
+  await page.getByTestId("journal-pattern-state").getByRole("button", { name: "다시 시도" }).click();
+  await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  await expect(page.getByTestId("journal-pattern-state")).toHaveCount(0);
+});
+
+for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LANDSCAPE]] as const) {
+  test.describe(`직결 휴대폰 ${name} 매매패턴 분석`, () => {
+    test.use(device);
+
+    test(`${name}에서 축 카드와 겹쳐 보기 선택이 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+      await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
+      const expectPhoneRulesAt = async (target: Locator) => {
+        await target.scrollIntoViewIfNeeded();
+        await expect(target).toBeInViewport();
+        await expectTouchTargets(page);
+        await expectNoHorizontalScroll(page);
+        await expectInputsReadable(page);
+      };
+      await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+      const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
+      await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k));
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
+    });
+  });
+}

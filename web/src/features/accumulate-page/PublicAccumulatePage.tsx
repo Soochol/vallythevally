@@ -13,7 +13,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { userAccountTail } from "../../vault/brokerKeys";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
-import { formatWon, MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, SKIP_REASON_LABEL, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
+import { basisText, cycleText, formatWon, MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, minuteText, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, SKIP_REASON_LABEL, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
 
 const RULES_QUERY_KEY = ["accumulate", "rules"] as const;
 const RUNS_QUERY_KEY = ["accumulate", "runs"] as const;
@@ -23,21 +23,6 @@ export const MAX_RULE_AMOUNT_WON = 100_000_000;
 export const MAX_RULE_SHARES = 100_000;
 const KIS_ACCOUNT = /^\d{8}-\d{2}$/;
 const KIWOOM_ACCOUNT = /^\d{8,11}$/;
-
-const minuteText = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-
-function cycleText(cycle: AccumulateCycle): string {
-  switch (cycle.kind) {
-    case "daily":
-      return "매일";
-    case "weekly":
-      return `매주 ${WEEKDAY_LABELS.filter((_, index) => (cycle.weekdays & (1 << index)) !== 0).join("·")}`;
-    case "monthly":
-      return cycle.day === null ? "매월 말일" : `매월 ${cycle.day}일`;
-  }
-}
-
-const basisText = (rule: AccumulateRule) => (rule.basis.kind === "amount" ? `${rule.basis.won.toLocaleString("ko-KR")}원` : `${rule.basis.shares}주`);
 
 const dateText = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 
