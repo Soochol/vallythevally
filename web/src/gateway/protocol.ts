@@ -27,9 +27,3 @@ export type GatewayWorkerMessage =
 export const targetId = (target: BrokerAccountRef): string => `${target.broker}|${target.brokerAccount}`;
 
 export const TAB_HEARTBEAT_MS = 10_000;
-export const TAB_SILENCE_MS = 150_000;
-export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
-export const NO_KEYS_RETRY_MS = 30_000;
-export const TICKET_WAIT_MS = 10_000;
-export const UNSENT_CALL_WAIT_MS = 15_000;
-export const NOT_CONNECTED_CLOSE = 4404;

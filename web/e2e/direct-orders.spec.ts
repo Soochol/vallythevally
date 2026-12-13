@@ -17,15 +17,13 @@ async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWind
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
-test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이로 가는 요청이 0건이다", async ({ page, context, scenario, kiwoom, gateway, orderGateway, owners }) => {
+test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이로 가는 요청이 0건이다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   void owners;
   await showDirectMeta(context, gateway);
   await openWithKey(page, scenario, kiwoom);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00018")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00011")).toBe(true);
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
   expect(gateway.gatewayRequests).toEqual([]);
 });
 
@@ -45,7 +43,7 @@ async function readyWith(page: Page, scenario: Parameters<typeof openOrderWindow
   await openWithKey(page, scenario, kiwoom);
 }
 
-test("키를 넣으면 아무것도 켜지 않아도 주문이 나가며, 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
+test("키를 넣으면 아무것도 켜지 않아도 주문이 나가며, 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, gateway }) => {
   let intentsWhenOrdered = -1;
   let marksWhenOrdered = -1;
   answering(kiwoom, (request) => {
@@ -64,12 +62,10 @@ test("키를 넣으면 아무것도 켜지 않아도 주문이 나가며, 의도
   await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
   expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["intent", "send-started", "result"]);
   expect(audits.of("send-started")[0]?.body).toEqual({ idempotencyKey: (audits.of("intent")[0]?.body as { order: { idempotencyKey: string } }).order.idempotencyKey });
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
-test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않고 거절로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
-  void orderGateway;
+test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않고 거절로 보인다", async ({ page, context, scenario, kiwoom, audits }) => {
   answering(kiwoom, () => undefined);
   audits.overrides.intent = { status: 409, body: { code: "unknown_pending", message: "결과를 모르는 주문이 있습니다" } };
   await readyWith(page, scenario, context, kiwoom);
@@ -79,8 +75,7 @@ test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않�
   expect(audits.of("intent")).toHaveLength(1);
 });
 
-test("증권사가 주문 불가 종목으로 거절하면 중립 문구만 보이고 원문과 번호는 화면에 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("증권사가 주문 불가 종목으로 거절하면 중립 문구만 보이고 원문과 번호는 화면에 없다", async ({ page, context, scenario, kiwoom }) => {
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? { body: NXT_UNORDERABLE } : undefined));
   await readyWith(page, scenario, context, kiwoom);
   await cellAt(page, "buy", BASE).dblclick();
@@ -92,8 +87,7 @@ test("증권사가 주문 불가 종목으로 거절하면 중립 문구만 보�
   expect(screen).not.toContain("종목코드=");
 });
 
-test("주문 응답이 끊겨 결과를 모르면 확인하지 못했다고 보이고, 미체결 조회에 그 주문이 나타나면 확인된다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("주문 응답이 끊겨 결과를 모르면 확인하지 못했다고 보이고, 미체결 조회에 그 주문이 나타나면 확인된다", async ({ page, context, scenario, kiwoom }) => {
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? "reset" : undefined));
   await readyWith(page, scenario, context, kiwoom);
   await cellAt(page, "buy", BASE).dblclick();
@@ -102,8 +96,7 @@ test("주문 응답이 끊겨 결과를 모르면 확인하지 못했다고 보�
   await expect(page.getByTestId("order-chip")).toHaveCount(1, { timeout: 30_000 });
 });
 
-test("계좌 소켓의 체결 통지가 오면 주문창이 기다리지 않고 잔고와 미체결을 다시 읽는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("계좌 소켓의 체결 통지가 오면 주문창이 기다리지 않고 잔고와 미체결을 다시 읽는다", async ({ page, context, scenario, kiwoom }) => {
   await readyWith(page, scenario, context, kiwoom);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
   const reads = () => kiwoom.apiRequests.filter((request) => request.apiId === "ka10075").length;

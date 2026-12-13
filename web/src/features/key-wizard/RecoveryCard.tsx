@@ -10,7 +10,6 @@ interface RecoveryCardProps {
   broker?: Broker;
   refusal: WizardRefusal;
   ips?: readonly string[];
-  direct?: boolean;
   detail?: string | null;
   remainingSeconds?: number;
   busy?: boolean;
@@ -34,7 +33,6 @@ export function RecoveryCard({
   broker = "kiwoom",
   refusal,
   ips = [],
-  direct = false,
   detail = null,
   remainingSeconds = 0,
   busy = false,
@@ -59,9 +57,7 @@ export function RecoveryCard({
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
         <h3 className="text-m font-semibold text-text">증권사가 이 IP를 거절했습니다</h3>
         <p className="text-s text-text-2">
-          {mode === "public" && !direct
-            ? "증권사 포털의 허용 IP에 서버 출구 IP가 등록되지 않았습니다."
-            : "증권사 포털의 허용 IP에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
+          증권사 포털의 허용 IP에 이 PC의 공인 IP가 등록되지 않았습니다.{" "}
           거절이 반복되면 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +66,7 @@ export function RecoveryCard({
               {ip}
             </span>
           ))}
-          {(mode === "local" || direct) && onCheckLocalIp && (
+          {onCheckLocalIp && (
             <button type="button" className="btn" disabled={checkingIp} onClick={onCheckLocalIp}>
               내 공인 IP 확인
             </button>
@@ -129,22 +125,6 @@ export function RecoveryCard({
     );
   }
 
-  if (refusal === "gateway_unavailable") {
-    return (
-      <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
-        <h3 className="text-m font-semibold text-text">지금 연결할 수 없습니다</h3>
-        <p className="text-s text-text-2">
-          {detail ?? "지금 연결할 수 없습니다. 잠시 뒤 다시 시도하세요."}
-        </p>
-        {onRetry && (
-          <button type="button" className="btn-primary self-start" disabled={busy || waiting} onClick={() => onRetry(false)}>
-            {waiting ? `${formatWait(remainingSeconds)} 뒤 다시 시도` : "다시 시도"}
-          </button>
-        )}
-      </section>
-    );
-  }
-
   if (refusal === "broker_unavailable") {
     return (
       <section role="status" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
@@ -167,42 +147,12 @@ export function RecoveryCard({
         <h3 className="text-m font-semibold text-text">이 키를 다른 곳에서 쓰고 있습니다</h3>
         <p className="text-s text-text-2">
           {mode === "public"
-            ? direct
-              ? "다른 탭이나 기기에서 같은 키로 연결돼 있습니다. 이 기기로 가져오면 그쪽 연결은 끊깁니다."
-              : "다른 탭이나 기기에서 같은 키로 연결돼 있습니다. 다른 기기라면 그쪽 연결이 끊긴 뒤 유예 2분이 지나면 풀립니다."
+            ? "다른 탭이나 기기에서 같은 키로 연결돼 있습니다. 이 기기로 가져오면 그쪽 연결은 끊깁니다."
             : "다른 프로그램이 이 키로 실시간을 쓰고 있습니다. 그 프로그램을 끈 뒤 다시 연결하세요."}
         </p>
         {onRetry && (
           <button type="button" className="btn-primary self-start" disabled={busy} onClick={() => onRetry(false)}>
             {mode === "public" ? "이 기기로 가져오기" : "다시 연결"}
-          </button>
-        )}
-      </section>
-    );
-  }
-
-  if (refusal === "busy") {
-    return (
-      <section role="status" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
-        <h3 className="text-m font-semibold text-text">다른 탭에서 연결하고 있습니다</h3>
-        <p className="text-s text-text-2">같은 계정의 연결 요청이 이미 진행 중입니다. 몇 초 뒤 다시 시도하세요.</p>
-        {onRetry && (
-          <button type="button" className="btn-primary self-start" disabled={busy} onClick={() => onRetry(false)}>
-            다시 시도
-          </button>
-        )}
-      </section>
-    );
-  }
-
-  if (refusal === "cell_full") {
-    return (
-      <section role="status" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
-        <h3 className="text-m font-semibold text-text">지금 연결 자리가 없습니다</h3>
-        <p className="text-s text-text-2">연결 자리가 가득 찼습니다. 잠시 뒤 다시 시도하세요.</p>
-        {onRetry && (
-          <button type="button" className="btn-primary self-start" disabled={busy} onClick={() => onRetry(false)}>
-            다시 시도
           </button>
         )}
       </section>

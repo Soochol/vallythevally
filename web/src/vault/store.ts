@@ -28,15 +28,6 @@ export function validAccountNo(broker: VaultBroker, accountNo: string): boolean 
   return accountNo === "" || (takesKeyField(broker, "account_no") && accountNo.length <= ACCOUNT_NO_MAX && /^[0-9-]+$/.test(accountNo) && accountNo.replace(/-/g, "").length === 10);
 }
 
-export interface StoredToken {
-  readonly broker: VaultBroker;
-  readonly keyFingerprint: string;
-  readonly accessToken: string;
-  readonly approvalKey?: string;
-  readonly expiresAt: number;
-  readonly proof: string;
-}
-
 interface Sealed {
   readonly iv: Uint8Array;
   readonly data: Uint8Array;
@@ -57,8 +48,6 @@ export class VaultStore {
   private constructor(
     private readonly db: IDBDatabase,
     private readonly wrap: CryptoKey,
-    readonly returnKey: CryptoKeyPair,
-    readonly returnPublic: Uint8Array,
   ) {}
 
   static async open(): Promise<VaultStore> {
@@ -68,18 +57,15 @@ export class VaultStore {
       const db = await request(opening);
       const read = <T>(id: string) => request(db.transaction(STORE, "readonly").objectStore(STORE).get(id)) as Promise<T | undefined>;
       const write = (id: string, value: unknown) => request(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, id));
+      const remove = (id: string) => request(db.transaction(STORE, "readwrite").objectStore(STORE).delete(id));
       let wrap = await read<CryptoKey>("wrap");
       if (!wrap) {
         wrap = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
         await write("wrap", wrap);
       }
-      let returnKey = await read<{ pair: CryptoKeyPair; public: Uint8Array }>("return");
-      if (!returnKey) {
-        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-        returnKey = { pair, public: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)) };
-        await write("return", returnKey);
-      }
-      return new VaultStore(db, wrap, returnKey.pair, returnKey.public);
+      await remove("return");
+      await remove("tokens");
+      return new VaultStore(db, wrap);
     };
     return typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("tikk-vault-init", init) : init();
   }
@@ -131,13 +117,5 @@ export class VaultStore {
 
   async dropOrderSwitch(): Promise<void> {
     await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).delete("engineOrderSwitch"));
-  }
-
-  tokens(): Promise<StoredToken[]> {
-    return this.load<StoredToken[]>("tokens", []);
-  }
-
-  saveTokens(tokens: readonly StoredToken[]): Promise<void> {
-    return this.save("tokens", tokens);
   }
 }

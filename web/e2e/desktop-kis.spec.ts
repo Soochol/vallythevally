@@ -2,7 +2,6 @@ import type { BrowserContext, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { SUNSET_TITLE } from "../src/features/sunset/copy";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
-import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { mountVault, vault, userTail } from "./fixtures/vault-engine";
@@ -23,7 +22,6 @@ const test = base.extend<{
   vaultGateway: SyntheticGateway;
   audits: OrderAuditDesk;
   owners: KeyOwnerDesk;
-  orderGateway: FakeGateway;
 }>({
   kisBridge: async ({ context }, use) => {
     const bridge = await SyntheticKisBridge.start(VAULT_ORIGIN);
@@ -52,13 +50,6 @@ const test = base.extend<{
       auditUrl: audits.url,
     };
     await use(gateway);
-  },
-  orderGateway: async ({ context }, use) => {
-    const fake = await FakeGateway.start();
-    fake.rejectNoKeys = true;
-    await showGatewayMeta(context, fake.url);
-    await use(fake);
-    await fake.close();
   },
 });
 
@@ -114,7 +105,6 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   vaultGateway,
   audits,
   owners,
-  orderGateway,
 }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await installDesktopShell(context, kisBridge);
@@ -167,8 +157,6 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   await expect.poll(() => audits.of("result").length).toBe(1);
   expect((audits.of("intent")[0]?.body as { origin?: string }).origin).toBe("app");
   expect(owners.of("claim").some((call) => call.body.place === "app")).toBe(true);
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
   expect(vaultGateway.gatewayRequests).toEqual([]);
 });
 

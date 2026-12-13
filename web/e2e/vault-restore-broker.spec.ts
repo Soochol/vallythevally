@@ -33,16 +33,6 @@ async function chooseKiwoomThenRestoreKisVault(page: Page, gateway: SyntheticGat
   return wizard;
 }
 
-test("게이트웨이에서 키움을 고른 뒤 한투만 든 금고를 되살리면 연결 전에는 중립 제목이고 연결 뒤 한투를 말한다", async ({ page, gateway }) => {
-  const wizard = await chooseKiwoomThenRestoreKisVault(page, gateway);
-  await expect(wizard.getByRole("heading", { name: "증권사에 연결해 계좌를 확인합니다" })).toBeVisible();
-
-  await wizard.getByRole("button", { name: "주문 서버에 연결" }).click();
-
-  await expect(wizard.getByRole("heading", { name: "한국투자에 연결했습니다" })).toBeVisible();
-  expect(gateway.received.at(-1)!.bundle.keys.map((key) => key.broker)).toEqual(["kis"]);
-});
-
 test("직결에서 키움을 고른 뒤 한투만 든 금고를 되살리면 한투로 완료까지 간다", async ({ page, context, gateway }) => {
   await showDirectMeta(context, gateway);
   const wizard = await chooseKiwoomThenRestoreKisVault(page, gateway);

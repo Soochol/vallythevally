@@ -9,7 +9,6 @@ import { answerLedgerHttp, FakeLedgerServer, type FakeHttpPath } from "../../src
 import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
 import type { PublicSession } from "./public-mode-data";
 import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
-import { FakeGateway, showGatewayMeta } from "./gateway";
 import { localTlsCredentials } from "./local-tls";
 import { SyntheticKiwoom, type SyntheticSocket } from "./kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./vault";
@@ -225,19 +224,6 @@ export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub)
   });
 }
 
-export async function routeGatewayTickets(context: BrowserContext, gateway: FakeGateway): Promise<void> {
-  await context.route(/\/v1\/tickets$/, async (route) => {
-    const body = route.request().postDataJSON() as { audience?: string };
-    if (body.audience !== "gw") return route.fallback();
-    const ticket = `gw-ticket-${gateway.issued.length + 1}`;
-    gateway.issued.push(ticket);
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket, audience: "gw", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: "cell-a" }) });
-  });
-  await context.routeWebSocket((url) => url.href.startsWith(gateway.url), (ws) => {
-    ws.connectToServer();
-  });
-}
-
 export async function storeVaultKey(page: Page, key: { broker?: "kiwoom" | "kis"; label: string; appKey: string; appSecret: string; accountNo?: string }): Promise<void> {
   await mountVault(page);
   await saveVaultKey(page, key);
@@ -321,7 +307,7 @@ export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
   });
 }
 
-export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk; audits: OrderAuditDesk; orderGateway: FakeGateway }>({
+export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk; audits: OrderAuditDesk }>({
   kiwoom: async ({}, use) => {
     const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
     await use(kiwoom);
@@ -359,13 +345,4 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
     },
     { auto: true },
   ],
-  orderGateway: async ({ context, gateway }, use) => {
-    void gateway;
-    const fake = await FakeGateway.start();
-    fake.rejectNoKeys = true;
-    await showGatewayMeta(context, fake.url);
-    await routeGatewayTickets(context, fake);
-    await use(fake);
-    await fake.close();
-  },
 });

@@ -1,6 +1,6 @@
 import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
 
-type Answer = Extract<VaultReply, { type: "result" | "failed" | "leased" | "sync_sealed" }>;
+type Answer = Extract<VaultReply, { type: "result" | "failed" | "sync_sealed" }>;
 
 type IpAnswer = Extract<VaultReply, { type: "public_ip" | "failed" }>;
 
@@ -48,7 +48,7 @@ export class VaultClient {
       }
       return;
     }
-    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed" && reply.type !== "public_ip") return;
+    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "sync_sealed" && reply.type !== "public_ip") return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     this.pending.delete(reply.id);

@@ -1,4 +1,3 @@
-import type { AccumulateLeaseView } from "../api/generated/contract/AccumulateLeaseView";
 import type { AccumulateRule } from "../api/generated/contract/AccumulateRule";
 import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRunRecord";
 import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
@@ -8,12 +7,8 @@ import { ApiRequestError, getJson, putJson, responseError, sendNoContent } from 
 import { bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { signAccumulateRule } from "../gateway/signing";
 
-export const LEASE_DAY_CHOICES = [7, 30, 90] as const;
 export const RULE_DAY_CHOICES = [30, 90, 180, 365] as const;
 export const RUNS_POLL_MS = 60_000;
-const DAY_MS = 86_400_000;
-
-const json = { "Content-Type": "application/json" };
 
 async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) throw await responseError(response);
@@ -46,26 +41,9 @@ export async function deleteRule(rule: StoredRule): Promise<void> {
   await sendNoContent("DELETE", `/v1/documents/accumulate_rules/${encodeURIComponent(rule.signed.rule.id)}`, JSON.stringify({ readVersion: rule.version }));
 }
 
-export async function fetchLease(fetcher: typeof fetch = fetch): Promise<AccumulateLeaseView | null> {
-  const response = await fetcher("/v1/accumulate/lease", { credentials: "include" });
-  if (response.status === 404) return null;
-  return readJson<AccumulateLeaseView>(response);
-}
-
-export async function grantLease(envelope: string, expiresAtMs: number, fetcher: typeof fetch = fetch): Promise<AccumulateLeaseView> {
-  return readJson<AccumulateLeaseView>(await fetcher("/v1/accumulate/lease", { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ envelope, expiresAtMs }) }));
-}
-
-export async function endLease(fetcher: typeof fetch = fetch): Promise<void> {
-  const response = await fetcher("/v1/accumulate/lease", { method: "DELETE", credentials: "include", headers: json, body: "{}" });
-  if (!response.ok) throw await responseError(response);
-}
-
 export async function fetchRuns(fetcher: typeof fetch = fetch): Promise<AccumulateRunRecord[]> {
   return readJson<AccumulateRunRecord[]>(await fetcher("/v1/accumulate/runs", { credentials: "include" }));
 }
-
-export const leaseExpiry = (nowMs: number, days: number): number => Math.floor((nowMs + days * DAY_MS) / 1000);
 
 export function newRuleId(random: () => number = Math.random): string {
   return `rule-${Math.floor(random() * 36 ** 8).toString(36).padStart(8, "0")}`;

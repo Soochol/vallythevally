@@ -1,17 +1,37 @@
 import type { Locator, Page } from "@playwright/test";
+import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
+import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { submitVaultPrompt, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, test as base } from "./harness";
 import { openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
-const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
 const APP_KEY = "SYNTH-APPKEY-wizard-e2e";
 const SECRET = "SYNTH-SECRET-wizard-e2e";
 
-const test = base.extend<{ gateway: SyntheticGateway }>({
-  gateway: async ({ context, scenario }, use) => {
-    scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 });
-    await use(await SyntheticGateway.install(context, APP_ORIGIN));
+const test = base.extend<{ kiwoom: SyntheticKiwoom; audits: OrderAuditDesk; owners: KeyOwnerDesk; gateway: SyntheticGateway }>({
+  kiwoom: async ({}, use) => {
+    const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
+    kiwoom.accounts = { [APP_KEY]: ACCOUNT };
+    await use(kiwoom);
+    await kiwoom.stop();
+  },
+  audits: async ({ context }, use) => {
+    const desk = await OrderAuditDesk.install(context, VAULT_ORIGIN);
+    await use(desk);
+    await desk.stop();
+  },
+  owners: async ({ context }, use) => {
+    await use(await KeyOwnerDesk.install(context));
+  },
+  gateway: async ({ context, scenario, kiwoom, audits, owners }, use) => {
+    void owners;
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
+    gateway.brokerEndpoints = { restUrl: kiwoom.restUrl, wsUrl: kiwoom.wsUrl, connectSources: `${kiwoom.connectSources} https://api.ipify.org`, auditUrl: audits.url };
+    await showDirectMeta(context, gateway);
+    await use(gateway);
   },
 });
 
@@ -28,7 +48,7 @@ async function openWizard(page: Page) {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
-  await page.getByTestId("public-wizard-callout").getByRole("button").click();
+  await page.getByRole("button", { name: "계좌 연결" }).click();
   return page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
 }
 
@@ -87,8 +107,11 @@ test("마법사는 증권사·준비·키 입력·연결 네 단계이고, 로�
   await saveKey(page, APP_KEY);
   await wizard.getByRole("button", { name: "다음" }).click();
   await expect(steps.nth(3)).toHaveAttribute("aria-current", "step");
-  await expect(wizard.getByRole("button", { name: "주문 서버에 연결" })).toBeVisible();
+  await expect(wizard.getByRole("button", { name: "주문 서버에 연결" })).toHaveCount(0);
+  await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
+  expect(await wizard.innerText()).not.toContain("게이트웨이");
   expect(gateway.received).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
 test("연결한 뒤의 다른 기기에서도 쓰기는 보안 칸에 비밀번호 창을 열어 올린다", async ({ page, gateway }) => {
@@ -96,7 +119,6 @@ test("연결한 뒤의 다른 기기에서도 쓰기는 보안 칸에 비밀번�
   await toKeyStep(wizard);
   await saveKey(page, APP_KEY);
   await wizard.getByRole("button", { name: "다음" }).click();
-  await wizard.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
   await expect(wizard.getByTestId("vault-sync")).toHaveCount(0);
 
@@ -118,7 +140,7 @@ test.describe("휴대폰", () => {
   test("단계 표시는 지금 단계 한 줄이다", async ({ page, gateway }) => {
     await page.goto("/?tab=me");
     await openPhoneMoreItem(page, "증권사 · 계좌");
-    await page.getByTestId("public-wizard-callout").getByRole("button").click();
+    await page.getByRole("button", { name: "계좌 연결" }).click();
     const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
     await toKeyStep(wizard);
     await expect(wizard.getByText("3 / 4 · 키 입력")).toBeVisible();
@@ -128,7 +150,7 @@ test.describe("휴대폰", () => {
   test("금고 입력 칸은 가로로 넘치지 않고 누를 것이 모두 44px 이상이다", async ({ page, gateway }) => {
     await page.goto("/?tab=me");
     await openPhoneMoreItem(page, "증권사 · 계좌");
-    await page.getByTestId("public-wizard-callout").getByRole("button").click();
+    await page.getByRole("button", { name: "계좌 연결" }).click();
     await toKeyStep(page.getByRole("dialog", { name: "처음 설정 · 증권사 키" }));
     const frame = vault(page);
     await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();

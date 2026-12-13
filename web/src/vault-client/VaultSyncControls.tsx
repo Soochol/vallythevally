@@ -8,7 +8,7 @@ import { readSession } from "../session/session";
 import { useAccountStore } from "../stores/account";
 import type { VaultStatus } from "../vault/protocol";
 import type { VaultClient } from "./client";
-import { FAILURE_TEXT } from "./KeyConnectPanel";
+import { FAILURE_TEXT } from "./failures";
 import { SyncResetDialog } from "./SyncResetDialog";
 import { fetchBlob, putBlob, rememberedVersion, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "./sync";
 

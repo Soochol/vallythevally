@@ -803,7 +803,7 @@ class E2ESelectorTests(unittest.TestCase):
             "e2e/chart-readability.spec.ts",
             "e2e/phone-home.spec.ts",
             "e2e/control-density.spec.ts",
-            "e2e/gateway-orders.spec.ts",
+            "e2e/direct-orders.spec.ts",
             "e2e/direct-full.spec.ts",
         )
         for spec in extra:
@@ -813,7 +813,7 @@ class E2ESelectorTests(unittest.TestCase):
             ("web/src/features/grid/useChartCellRuntime.ts", "e2e/chart-readability.spec.ts"),
             ("web/src/features/phone-ui/Sheet.tsx", "e2e/phone-home.spec.ts"),
             ("web/src/features/ui/Button.tsx", "e2e/control-density.spec.ts"),
-            ("web/src/gateway/bars.ts", "e2e/gateway-orders.spec.ts"),
+            ("web/src/gateway/orders.ts", "e2e/direct-orders.spec.ts"),
             ("crates/engine-wasm/src/lib.rs", "e2e/direct-full.spec.ts"),
         ):
             with self.subTest(changed_path):

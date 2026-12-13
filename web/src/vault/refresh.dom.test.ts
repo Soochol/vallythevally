@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
-import type { VaultConfig } from "./connect";
+import type { VaultConfig } from "./config";
 import { Vault } from "./main";
 import type { StoredKey, VaultStore } from "./store";
 

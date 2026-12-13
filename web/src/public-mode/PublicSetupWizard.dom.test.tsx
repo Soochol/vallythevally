@@ -39,13 +39,13 @@ function installVaultMetas() {
   const vaultMeta = document.createElement("meta");
   vaultMeta.name = "tikk-vault";
   vaultMeta.content = `${VAULT_ORIGIN}/vault.html`;
-  const gwMeta = document.createElement("meta");
-  gwMeta.name = "tikk-gw";
-  gwMeta.content = "wss://gw.tikk.test/v1/gateway";
-  document.head.append(vaultMeta, gwMeta);
+  const directMeta = document.createElement("meta");
+  directMeta.name = "tikk-direct";
+  directMeta.content = "on";
+  document.head.append(vaultMeta, directMeta);
   return () => {
     vaultMeta.remove();
-    gwMeta.remove();
+    directMeta.remove();
   };
 }
 
@@ -92,12 +92,12 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("key_rejected 뒤 키를 다시 저장하면 마지막 단계에서 주문 서버에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
+test("token_rejected 뒤 키를 다시 저장하고 ready 상태가 되면 회복 카드가 사라지고 완료할 수 있다", async () => {
   const cleanupMetas = installVaultMetas();
+  const keyId = "A".repeat(43);
+  useKeyPresenceStore.getState().setEngine("off");
   try {
     stubFetch(({ pathname }) => {
-      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
-      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
       if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
       return { body: {} };
     });
@@ -108,46 +108,46 @@ test("key_rejected 뒤 키를 다시 저장하면 마지막 단계에서 주문 
 
     fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } });
+    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
-    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
-    const firstConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
-    vault.deliver({ type: "failed", id: firstConnect.id, code: "key_rejected", status: { keys: 1, brokers: [], connected: false } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
+      useKeyPresenceStore.getState().setOwner(keyId, "owned");
+      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "blocked", reason: "token_rejected", sinceMs: Date.now() } });
+    });
 
     expect(await screen.findByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
-
-    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } });
-    fireEvent.click(screen.getByRole("button", { name: "다음" }));
-
-    const reconnect = screen.getByRole("button", { name: "주문 서버에 연결" });
-    expect(reconnect).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeNull();
-
-    fireEvent.click(reconnect);
-    await waitFor(() => expect(vault.sent.filter((m) => m.type === "connect")).toHaveLength(2));
-    const secondConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
-    vault.deliver({ type: "failed", id: secondConnect.id, code: "gateway_key_untrusted", status: { keys: 1, brokers: [], connected: false } });
-
-    expect(await screen.findByRole("heading", { name: "지금 연결할 수 없습니다" })).toBeTruthy();
     const stages = screen.getByRole("list", { name: "연결 단계" }).querySelectorAll("li");
     expect(stages[1]!.getAttribute("data-stage-state")).toBe("fail");
-    expect(stages[3]!.getAttribute("data-stage-state")).toBe("idle");
+    fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
+
+    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    act(() => {
+      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
+    });
+
+    expect(await screen.findByRole("button", { name: "완료" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeNull();
 
     client.clear();
   } finally {
+    useKeyPresenceStore.getState().setEngine("off");
     cleanupMetas();
   }
 });
 
 test("완료 화면의 다른 기기에서도 쓰기는 금고를 비밀번호 창으로 바꿔 올리고, 대기 중 접으면 비밀번호 창을 취소한다", async () => {
   const cleanupMetas = installVaultMetas();
+  const keyId = "C".repeat(43);
+  useKeyPresenceStore.getState().setEngine("off");
   try {
     const api = stubFetch(({ pathname, method }) => {
       if (pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "user-pub-1" } };
@@ -159,6 +159,12 @@ test("완료 화면의 다른 기기에서도 쓰기는 금고를 비밀번호 �
     const vault = attachFakeVault(document.querySelector("iframe")!);
     const stored = { keys: 1, brokers: ["kiwoom" as const], connected: true };
     vault.deliver({ type: "ready", status: stored });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
+      useKeyPresenceStore.getState().setOwner(keyId, "owned");
+      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
+    });
 
     const toggle = await screen.findByRole("button", { name: "다른 기기에서도 쓰기" });
     expect(screen.queryByTestId("vault-sync")).toBeNull();
@@ -184,6 +190,7 @@ test("완료 화면의 다른 기기에서도 쓰기는 금고를 비밀번호 �
     expect(api.callsTo("PUT", "/v1/vault-blob")).toHaveLength(1);
     client.clear();
   } finally {
+    useKeyPresenceStore.getState().setEngine("off");
     cleanupMetas();
   }
 });
@@ -194,7 +201,6 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
     const deleteVersions: number[] = [];
     let deleteAttempt = 0;
     const api = stubFetch(({ pathname, method, rawBody }) => {
-      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
       if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
       if (pathname === "/v1/vault-blob" && method === "DELETE") {
         deleteVersions.push((JSON.parse(rawBody ?? "{}") as { readVersion: number }).readVersion);
@@ -202,7 +208,6 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
         if (deleteAttempt <= 2) return { status: 409, body: { code: "version_conflict", latest: SAMPLE_VIEW(5) } };
         return { status: 204, body: "" };
       }
-      if (pathname === "/v1/accumulate/lease" && method === "DELETE") return { status: 204, body: "" };
       return { body: {} };
     });
 
@@ -212,7 +217,7 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
 
     fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
@@ -240,21 +245,19 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(deleteVersions).toEqual([2, 5, 5]);
 
-    vault.deliver({ type: "changed", reason: "key_removed", status: { keys: 0, brokers: [], connected: false } });
-    await waitFor(() => expect(api.callsTo("DELETE", "/v1/accumulate/lease")).toHaveLength(1));
     client.clear();
   } finally {
     cleanupMetas();
   }
 });
 
-test("되살리기 성공 뒤에는 키 입력으로 돌아갔다 와도 연결할 수 있고, 완료 시 계정 진행 기록을 지운다", async () => {
+test("되살리기 성공 뒤에는 키 입력으로 돌아갔다 와도 완료할 수 있고, 완료 시 계정 진행 기록을 지운다", async () => {
   const cleanupMetas = installVaultMetas();
+  const keyId = "D".repeat(43);
+  useKeyPresenceStore.getState().setEngine("off");
   try {
     stubFetch(({ pathname, method }) => {
-      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
       if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
-      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
       return { body: {} };
     });
 
@@ -264,28 +267,32 @@ test("되살리기 성공 뒤에는 키 입력으로 돌아갔다 와도 연결�
 
     fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
     expect(await screen.findByText("동기화한 금고가 있습니다")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "비밀번호로 되살리기" }));
     await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
-    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kiwoom"], connected: false } });
 
-    expect(await screen.findByRole("button", { name: "주문 서버에 연결" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "연결 단계" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "이전" }));
-    expect(screen.queryByRole("button", { name: "주문 서버에 연결" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "연결 단계" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
-    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
-    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kiwoom"], connected: true } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
+      useKeyPresenceStore.getState().setOwner(keyId, "owned");
+      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
+    });
 
     fireEvent.click(await screen.findByRole("button", { name: "완료" }));
     expect(readWizardProgress("user-pub-1")).toEqual({ broker: null, ipConfirmedAt: null });
     client.clear();
   } finally {
+    useKeyPresenceStore.getState().setEngine("off");
     cleanupMetas();
   }
 });
@@ -489,19 +496,9 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
   }
 });
 
-function installDirectMeta() {
-  const direct = document.createElement("meta");
-  direct.name = "tikk-direct";
-  direct.content = "on";
-  document.head.append(direct);
-  return () => direct.remove();
-}
-
 function stubRestorableVault() {
   stubFetch(({ pathname, method }) => {
-    if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
     if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
-    if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
     return { body: {} };
   });
 }
@@ -517,12 +514,6 @@ async function chooseKiwoomThenRestore(vault: ReturnType<typeof attachFakeVault>
   vault.deliver({ type: "result", id: vault.sent.findLast((m) => m.type === "sync_open")!.id, status: { keys: 1, brokers: [], connected: false } });
 }
 
-async function connectToGateway(vault: ReturnType<typeof attachFakeVault>) {
-  fireEvent.click(await screen.findByRole("button", { name: "주문 서버에 연결" }));
-  await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
-  vault.deliver({ type: "result", id: vault.sent.findLast((m) => m.type === "connect")!.id, status: { keys: 1, brokers: ["kis"], connected: true } });
-}
-
 function receiveKisAppOnlyKey() {
   act(() => {
     useKeyPresenceStore.getState().setEngine("ready");
@@ -530,45 +521,8 @@ function receiveKisAppOnlyKey() {
   });
 }
 
-test("키움을 고른 뒤 동기화 금고를 되살리면 연결 전에는 증권사를 모르고, 연결 응답의 증권사를 따른다", async () => {
-  const cleanupMetas = installVaultMetas();
-  try {
-    stubRestorableVault();
-    const { client } = renderWithProviders(<PublicSetupWizard />);
-    const vault = attachFakeVault(document.querySelector("iframe")!);
-    await chooseKiwoomThenRestore(vault);
-
-    expect(await screen.findByText("증권사에 연결해 계좌를 확인합니다")).toBeTruthy();
-    expect(readWizardProgress("user-pub-1").broker).toBeNull();
-    await connectToGateway(vault);
-
-    expect(await screen.findByText("한국투자에 연결했습니다")).toBeTruthy();
-    client.clear();
-  } finally {
-    cleanupMetas();
-  }
-});
-
-test("저장된 진행의 증권사와 금고의 키가 다르면 연결 완료 제목은 연결 응답의 증권사를 따른다", async () => {
-  const cleanupMetas = installVaultMetas();
-  writeWizardProgress("user-pub-1", { broker: "kiwoom", ipConfirmedAt: 1 });
-  try {
-    stubRestorableVault();
-    const { client } = renderWithProviders(<PublicSetupWizard />);
-    const vault = attachFakeVault(document.querySelector("iframe")!);
-    vault.deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
-    await connectToGateway(vault);
-
-    expect(await screen.findByText("한국투자에 연결했습니다")).toBeTruthy();
-    client.clear();
-  } finally {
-    cleanupMetas();
-  }
-});
-
 test("직결 모드에서 키움을 고른 뒤 한투만 든 동기화 금고를 되살리면 한투로 완료까지 간다", async () => {
   const cleanupMetas = installVaultMetas();
-  const cleanupDirect = installDirectMeta();
   useKeyPresenceStore.getState().setEngine("off");
   try {
     stubRestorableVault();
@@ -581,14 +535,12 @@ test("직결 모드에서 키움을 고른 뒤 한투만 든 동기화 금고를
     client.clear();
   } finally {
     useKeyPresenceStore.getState().setEngine("off");
-    cleanupDirect();
     cleanupMetas();
   }
 });
 
 test.each([null, "kiwoom" as const])("직결 모드에서 한투 키만 있으면 저장된 진행의 증권사가 %s여도 재진입이 한투로 완료된다", async (stored) => {
   const cleanupMetas = installVaultMetas();
-  const cleanupDirect = installDirectMeta();
   writeWizardProgress("user-pub-1", { broker: stored, ipConfirmedAt: 1 });
   useKeyPresenceStore.getState().setEngine("off");
   try {
@@ -602,7 +554,6 @@ test.each([null, "kiwoom" as const])("직결 모드에서 한투 키만 있으�
     client.clear();
   } finally {
     useKeyPresenceStore.getState().setEngine("off");
-    cleanupDirect();
     cleanupMetas();
   }
 });

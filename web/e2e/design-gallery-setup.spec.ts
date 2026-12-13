@@ -1,10 +1,10 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
-import { showGatewayMeta } from "./fixtures/gateway";
+import { KeyOwnerDesk, showDirectMeta } from "./fixtures/direct-app";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { GATEWAY_ORIGIN, SyntheticGateway } from "./fixtures/vault";
-import { cell, expect, test } from "./harness";
+import { SyntheticGateway } from "./fixtures/vault";
+import { cell, expect, test, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109100000" });
@@ -19,17 +19,11 @@ const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스�
 const keyWizard = (page: Page) => page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
 const vaultFrame = (page: Page) => page.frameLocator('iframe[title="증권사 키 금고"]');
 
-async function installVault(context: BrowserContext): Promise<void> {
-  await SyntheticGateway.install(context, APP_ORIGIN);
-  await showGatewayMeta(context, `wss://${new URL(GATEWAY_ORIGIN).host}/v1/gateway`);
-  await context.route(`${GATEWAY_ORIGIN}/v1/gateway-egress`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ ips: ["203.0.113.24"], assignment: "register_all" }),
-      headers: { "access-control-allow-origin": APP_ORIGIN, vary: "Origin" },
-    }),
-  );
+async function installVault(context: BrowserContext, scenario: Scenario): Promise<void> {
+  scenario.on("/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
+  await KeyOwnerDesk.install(context);
+  const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
+  await showDirectMeta(context, gateway);
 }
 
 async function stubDesktopShell(page: Page): Promise<void> {
@@ -71,7 +65,7 @@ test("s02 키 없음 설정 @measure", async ({ page, scenario }) => {
 
 test("s03 공개 모드 계정 메뉴와 시스템 설정 @measure", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
-  await installVault(context);
+  await installVault(context, scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await accountMenuButton(page).click();
@@ -85,13 +79,14 @@ test("s03 공개 모드 계정 메뉴와 시스템 설정 @measure", async ({ pa
 for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", button: /^한국투자증권/ }] as const) {
   test(`s04 키 등록 마법사와 금고 칸 ${broker.id} @measure`, async ({ page, context, scenario }) => {
     scenario.publicMode.enable(SESSION);
-    await installVault(context);
+    await installVault(context, scenario);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
+    await expect(settingsDialog(page).getByRole("button", { name: "계좌 연결" })).toBeVisible();
     await shot(page, `s04-${broker.id}-0-settings`);
-    await settingsDialog(page).getByRole("button", { name: "키 등록 마법사 열기" }).click();
+    await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
     const wizard = keyWizard(page);
     await wizard.getByRole("button", { name: broker.button }).click();
     await shot(page, `s04-${broker.id}-1-broker`);
@@ -117,12 +112,12 @@ for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", bu
 
 test("s05 휴대폰 폭 마법사 @measure", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
-  await installVault(context);
+  await installVault(context, scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await settingsDialog(page).getByRole("button", { name: "키 등록 마법사 열기" }).click();
+  await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
   const wizard = keyWizard(page);
   await wizard.getByRole("button", { name: /^키움증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
@@ -149,13 +144,13 @@ test.describe("데스크톱 앱", () => {
   test("s07 데스크톱 증권사 설정과 마법사 @measure", async ({ page, context, scenario }) => {
     scenario.publicMode.enable(SESSION);
     await stubDesktopShell(page);
-    await installVault(context);
+    await installVault(context, scenario);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await shot(page, "s07-desktop-settings");
-    await settingsDialog(page).getByRole("button", { name: "키 등록 마법사 열기" }).click();
+    await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
     await expect(keyWizard(page)).toBeVisible();
     await shot(page, "s07-desktop-wizard");
   });

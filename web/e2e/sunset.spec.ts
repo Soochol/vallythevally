@@ -13,7 +13,7 @@ async function openApp(page: import("@playwright/test").Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-test("앱 전용 계좌가 있는 첫 접속에 알림이 한 번 뜨고 확인하면 새로고침 뒤에도 뜨지 않는다", async ({ page, context, orderGateway }) => {
+test("앱 전용 계좌가 있는 첫 접속에 알림이 한 번 뜨고 확인하면 새로고침 뒤에도 뜨지 않는다", async ({ page, context, gateway }) => {
   await showDirectMeta(context);
   await openApp(page);
   await storeVaultKey(page, KIS_KEY);
@@ -31,16 +31,15 @@ test("앱 전용 계좌가 있는 첫 접속에 알림이 한 번 뜨고 확인�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await fixedWait(page, 1_000, "재접속 뒤 금고 키가 다시 올라와도 이미 본 알림이 뜨지 않음을 확인한다");
   await expect(page.getByTestId("sunset-notice")).toHaveCount(0);
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
-test("직결 표시가 없으면 앱 전용 계좌가 있어도 알림이 뜨지 않는다", async ({ page, orderGateway }) => {
+test("직결 표시가 없으면 앱 전용 계좌가 있어도 알림이 뜨지 않는다", async ({ page, gateway }) => {
   await openApp(page);
   await storeVaultKey(page, KIS_KEY);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await fixedWait(page, 1_500, "알림이 나타나지 않음을 보려면 나타날 시간을 줘야 한다");
   await expect(page.getByTestId("sunset-notice")).toHaveCount(0);
-  expect(orderGateway.calls("accounts")).toHaveLength(0);
+  expect(gateway.gatewayRequests).toEqual([]);
 });

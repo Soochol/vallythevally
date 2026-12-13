@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
-import type { FakeGateway } from "./fixtures/gateway";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
@@ -63,20 +62,38 @@ const placedAt = (price: number) => ({ ...OPEN_ROW("0000999", 10, 10), ord_pric:
 
 function suite(withGateway: boolean): void {
   test.describe(withGateway ? "tikk-gw 있음" : "tikk-gw 없음", () => {
-    let fake: FakeGateway | null = null;
-    if (withGateway) {
-      test.beforeEach(({ orderGateway }) => {
-        fake = orderGateway;
-      });
-    }
-    test.beforeEach(({ kiwoom, gateway }) => {
+    const gwTickets: string[] = [];
+    test.beforeEach(async ({ context, kiwoom, gateway }) => {
+      gwTickets.length = 0;
       gateway.direct = true;
       answering(kiwoom);
+      if (!withGateway) return;
+      await context.addInitScript(() => {
+        const add = () => {
+          if (!document.head) return false;
+          if (document.querySelector('meta[name="tikk-gw"]')) return true;
+          const meta = document.createElement("meta");
+          meta.name = "tikk-gw";
+          meta.content = "wss://gw.tikk.test/v1/gateway";
+          document.head.append(meta);
+          return true;
+        };
+        if (!add()) {
+          const observer = new MutationObserver(() => {
+            if (add()) observer.disconnect();
+          });
+          observer.observe(document, { childList: true, subtree: true });
+        }
+      });
+      await context.route(/\/v1\/tickets$/, async (route) => {
+        const body = route.request().postDataJSON() as { audience?: string };
+        if (body.audience === "gw") gwTickets.push("gw");
+        return route.fallback();
+      });
     });
     test.afterEach(({ gateway }) => {
       expect(gateway.gatewayRequests).toEqual([]);
-      expect(fake?.seen ?? []).toEqual([]);
-      expect(fake?.issued ?? []).toEqual([]);
+      expect(gwTickets).toEqual([]);
     });
 
     test("키 주인이 되어 토큰 1회로 호가가 직결로 오고 허브 구독이 없으며 자리 칩은 계좌 1개 · 198이다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
@@ -111,7 +128,6 @@ function suite(withGateway: boolean): void {
       sendTo(kiwoom, KEY_ONE.appKey, timedTrade(CODE, 71_600, "09:31:05", 4));
       await expect(chart).toHaveAttribute("data-last-bar-t", String(kstMs("09:31:00") / 1000));
       expect(served.length).toBeGreaterThan(0);
-      expect(fake?.seen.filter((entry) => entry.call.type === "bars") ?? []).toEqual([]);
     });
 
     test("주문은 의도 감사, 합성 증권사 주문, 결과 감사 순으로 나가고 정정 한 번과 취소 한 번이 이어진다", async ({ page, context, scenario, kiwoom, audits }) => {
@@ -148,7 +164,6 @@ function suite(withGateway: boolean): void {
       await expect.poll(() => count(kiwoom, "kt10003")).toBe(1);
       expect(count(kiwoom, "kt10000")).toBe(1);
       expect(count(kiwoom, "kt10002")).toBe(1);
-      expect(fake?.calls("order") ?? []).toEqual([]);
     });
 
     test("응답이 끊긴 주문은 결과 확인 중이 되고 대조에서 주문번호가 나오면 저절로 주문됨으로 확정된다", async ({ page, context, scenario, kiwoom }) => {
