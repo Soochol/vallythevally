@@ -1308,6 +1308,9 @@ export class IndicatorLayer {
     const h = this.history;
     if (!h || configs.length === 0) return;
     const gen = ++this.gen;
+    if (this.broken && configs.some(usesWorker) && this.port.recover?.()) {
+      this.broken = false;
+    }
     for (const c of configs) {
       const s = this.shown.get(c.id);
       if (!s) continue;
@@ -1321,6 +1324,7 @@ export class IndicatorLayer {
         }
         s.status = { kind: "ready" };
       } else if (this.broken) s.status = { kind: "error", error: "calc", message: "" };
+      else if (s.status.kind === "error") s.status = { kind: "pending" };
     }
     configs = configs.filter(usesWorker);
     if (this.broken || configs.length === 0) return;
@@ -1342,6 +1346,7 @@ export class IndicatorLayer {
   }
 
   private onMessage(m: Exclude<FromWorker, { type: "fatal" }>): void {
+    this.broken = false;
     const run = () => {
       if (m.type === "created") for (const r of m.results) this.accept(r, r.ok ? r.lines : null);
       else for (const r of m.results) this.accept(r, null);

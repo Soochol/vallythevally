@@ -112,3 +112,42 @@ test("워커를 만들지 못해도 칸은 계산 오류만 한 번 받는다", 
   expect(one.broken).toHaveBeenCalledOnce();
   expect(one.broken).toHaveBeenCalledWith("Worker 없음");
 });
+
+test("B10: 워커가 한 번 깨진 뒤 다음 create 요청에서는 한 번 다시 띄워 복구하고 연속 실패는 횟수로 막는다", async () => {
+  const emptyCols = {
+    t: new Float64Array(0),
+    o: new Float64Array(0),
+    h: new Float64Array(0),
+    l: new Float64Array(0),
+    c: new Float64Array(0),
+    v: new Float64Array(0),
+  };
+  const first = fakeWorker();
+  const second = fakeWorker();
+  const third = fakeWorker();
+  const workers = [first.w, second.w, third.w];
+  const make = vi.fn(() => workers.shift()!);
+  const open = createHub(make);
+  const c1 = { message: vi.fn(), broken: vi.fn() };
+  const p1 = open(c1);
+  p1.post({ type: "create", chart: p1.chart, gen: 1, period: "1m", cols: emptyCols, current: null, engines: [] });
+  first.reply({ type: "fatal", message: "일시적 실패" });
+  expect(c1.broken).toHaveBeenCalledWith("일시적 실패");
+
+  const c2 = { message: vi.fn(), broken: vi.fn() };
+  const p2 = open(c2);
+  p2.post({ type: "create", chart: p2.chart, gen: 1, period: "1m", cols: emptyCols, current: null, engines: [] });
+  expect(make).toHaveBeenCalledTimes(2);
+  expect(second.sent).toHaveLength(1);
+
+  second.reply({ type: "created", chart: p2.chart, results: [] });
+  expect(c2.message).toHaveBeenCalledOnce();
+
+  second.reply({ type: "fatal", message: "두 번째 실패" });
+  p2.post({ type: "create", chart: p2.chart, gen: 2, period: "1m", cols: emptyCols, current: null, engines: [] });
+  expect(make).toHaveBeenCalledTimes(3);
+
+  third.reply({ type: "fatal", message: "연속 실패" });
+  p2.post({ type: "create", chart: p2.chart, gen: 3, period: "1m", cols: emptyCols, current: null, engines: [] });
+  expect(make).toHaveBeenCalledTimes(3);
+});

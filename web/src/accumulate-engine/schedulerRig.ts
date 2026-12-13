@@ -7,6 +7,7 @@ import type { AccumulateHost } from "../vault/engine/accumulateHook";
 import type { EngineKeyListing, EnginePlace } from "../vault/protocol";
 import { AccumulateAppBridge, type AccumulatePortChannel } from "./appBridge";
 import { AccumulateScheduler } from "./scheduler";
+import type { AccumulateCoreBindings } from "./wasmCore";
 
 export const KST_2027_01_18_10_00 = Date.parse("2027-01-18T10:00:00+09:00");
 export const KST_2027_01_18_15_20 = Date.parse("2027-01-18T15:20:00+09:00");
@@ -58,6 +59,7 @@ export function makeConnectedRig(options: {
   claimFails?: () => boolean;
   marketFails?: () => boolean;
   extraKeys?: readonly EngineKeyListing[];
+  core?: AccumulateCoreBindings;
 }) {
   let currentNow = options.nowMs ?? KST_2027_01_18_10_00;
   let place: EnginePlace = options.place ?? "app";
@@ -184,7 +186,7 @@ export function makeConnectedRig(options: {
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
 
-  scheduler = new AccumulateScheduler(host, { fetch: fakeFetch });
+  scheduler = new AccumulateScheduler(host, { fetch: fakeFetch, ...(options.core ? { core: options.core } : {}) });
   const bridge = new AccumulateAppBridge(port, {
     fetchRules: async () => options.rules ?? [SAMPLE_RULE],
     fetchMarketContext: async () => {

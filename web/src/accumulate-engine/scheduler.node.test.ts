@@ -7,6 +7,7 @@ import type { EngineReply } from "../feed/enginePort";
 import type { AccumulateHost } from "../vault/engine/accumulateHook";
 import { attachDesktopAccumulateBridge, defaultFetchMarketContext, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
 import { createAccumulateHook } from "./register";
+import { wasmAccumulateCore } from "./wasmCore";
 
 import { flush, KST_2027_01_18_10_00, KST_2027_01_18_15_20, KST_2027_01_18_15_45, makeConnectedRig, SAMPLE_RULE } from "./schedulerRig";
 
@@ -546,6 +547,40 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
 
     expect(rig.recordedServerRuns.map((record) => record.reply)).toEqual([{ type: "skipped", reason: "order_switch_off" }]);
     expect(rig.placedOrders).toHaveLength(0);
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("B7: tick 중 예외가 나도 멈추지 않고 백오프 타이머를 잡아 다음 깨우기에서 정상 실행한다", async () => {
+    let planCalls = 0;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const rig = makeConnectedRig({
+      nowMs: KST_2027_01_18_10_00,
+      core: {
+        ...wasmAccumulateCore,
+        planDay: (input) => {
+          planCalls += 1;
+          if (planCalls === 1) throw new Error("planDay transient failure");
+          return wasmAccumulateCore.planDay(input);
+        },
+      },
+    });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await flush();
+    expect(planCalls).toBe(1);
+    expect(rig.timers.size).toBe(1);
+    expect(warnSpy).toHaveBeenCalled();
+
+    const [timerId, timer] = [...rig.timers.entries()][0]!;
+    rig.timers.delete(timerId);
+    rig.setNow(KST_2027_01_18_10_00 + timer.ms);
+    timer.run();
+
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.placedOrders).toHaveLength(1);
     rig.bridge.stop();
     rig.scheduler.dispose();
   });
