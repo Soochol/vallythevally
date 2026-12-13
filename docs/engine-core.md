@@ -1,6 +1,6 @@
 # 직결 엔진 코어
 
-`crates/direct-engine`은 증권사 직결 규칙을 한 벌로 둔 sans-IO 엔진이다. 웹은 `crates/engine-wasm`으로 금고 엔진 워커에서, 앱은 `server`의 엔진 호스트에서 같은 코어를 돌린다. 설계 이유는 [ADR 0080](adr/)과 직결 계획을 따른다.
+`crates/direct-engine`은 증권사 직결 규칙을 한 벌로 둔 sans-IO 엔진이다. 웹은 `crates/engine-wasm`으로 금고 엔진 워커에서, 앱은 `server`의 엔진 호스트에서 같은 코어를 돌린다. 설계 이유는 [ADR 0080](adr/0080-brokers-are-added-as-a-closed-enum-with-adapter-modules-accounts-announce-capabilities-and-unknown-orders-are-reconciled-by-the-gateway.md)을 따른다.
 
 ## 규칙
 

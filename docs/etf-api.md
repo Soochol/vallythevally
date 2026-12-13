@@ -1,7 +1,6 @@
 # ETF 자료 서버 경로 `/api/etf/*`
 
-ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포함한 hoga-ops 동결 스냅샷(ETF 119개, 종목 896개, 편입 4,937건, 구성 기준일 2026-10-30)을 검증해 싣는다. 키움을 부르지 않는다. 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)의 결정 9와 스스로 정한 결정 5·7이다.
-
+ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포함한 hoga-ops 동결 스냅샷(ETF 119개, 종목 896개, 편입 4,937건, 구성 기준일 2026-10-30)을 검증해 싣는다. 키움을 부르지 않는다. 
 응답 모양은 뒤 작업이 웹을 고치지 않도록 처음부터 넓게 정했다. 종목의 이평선 칸은 서버가 일봉 저장소로 채우고, 자료 출처 칸은 스냅샷 값이고, 서버가 수집한 날짜가 있으면 그 값이다([일별 구성내역 수집](#일별-구성내역-수집)). 타입은 `crates/server/src/etf/mod.rs`의 `Etf*`이고 `web/src/api/generated/Etf*.ts`로 생성된다. 필드는 camelCase, 열거 값은 snake_case다.
 
 ## 경로
@@ -53,13 +52,13 @@ ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포�
 
 ## 일별 구성내역 수집
 
-ETF 원자료(구성내역 PDF와 상장좌수)를 쓰는 주체는 둘 가운데 하나를 고른다. 앱과 개발 PC의 `vally-server`는 기본값(`VALLY_ETF_COLLECT=on`)으로 직접 모으고, 서버 PC에서는 `VALLY_ETF_COLLECT=off`로 서버 수집을 끈 뒤 수집기의 별도 유닛 `vally-etf.service`(`collector etf run`)가 같은 폴더에 같은 형식으로 쓴다([ETF 수집 전환](server-operations.md#etf-수집-전환)). `tikk-api`는 어느 쪽이 쓰든 `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`을 30분마다 읽기만 한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록 `vally-etf.service`를 켜기 전에 서버 PC의 `VALLY_ETF_COLLECT=off`를 먼저 적용한다.
+ETF 원자료(구성내역 PDF와 상장좌수)를 쓰는 주체는 둘 가운데 하나를 고른다. 앱과 개발 PC의 `vally-server`는 기본값(`VALLY_ETF_COLLECT=on`)으로 직접 모으고, 서버 PC에서는 `VALLY_ETF_COLLECT=off`로 서버 수집을 끈 뒤 수집기의 별도 유닛 `vally-etf.service`(`collector etf run`)가 같은 폴더에 같은 형식으로 쓴다([ETF 유닛 첫 설치](server-operations.md#etf-유닛-첫-설치)). `tikk-api`는 어느 쪽이 쓰든 `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`을 30분마다 읽기만 한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록 `vally-etf.service`를 켜기 전에 서버 PC의 `VALLY_ETF_COLLECT=off`를 먼저 적용한다.
 
 - **수집기 실행**: `collector etf run --pdf-dir <PDF 폴더> --shares-dir <좌수 폴더> [--data <수집 데이터 폴더>] [--shared <공용 자료 폴더>] [--krx-key <거래소 자료 키 파일>] [--backfill-days <일수>]`. 종목 사전은 수집기 공용 자료 `symbols`에서 읽고, 거래소 자료 키는 권한 600 파일로만 받는다. 구성내역은 장 마감 뒤(16:00 KST), 좌수는 장 마감 뒤 슬롯(19:10·20:30 KST와 장 전 08:15 KST)에 모으며 장중에는 시작하지 않는다. 모든 쓰기는 같은 폴더의 임시 파일(`.이름.tmp-<pid>`)에 기록하고 `fsync`한 뒤 원자적으로 이름을 바꾼다.
 
 서버가 직접 수집할 때(`VALLY_ETF_COLLECT=on`)는 하루 한 번 서버 종목 목록의 ETF 전부의 구성내역(PDF)을 받아 날짜별로 저장한다. 결정과 근거는 [ADR 0035](adr/0035-etf-holdings-are-collected-from-an-external-web-endpoint.md)다. 키움을 부르지 않는다.
 
-- **출처**: `GET {VALLY_NAVER_BASE_URL}/api/domestic/detail/{ETF 코드}/ETFComponent`. 기본 주소는 `https://stock.naver.com`이다. 오늘 구성만 주고 모든 운용사를 한 형식으로 준다. 공식 OpenAPI가 아니다. 응답 필드는 hoga-ops의 `docs/research/2026-10-30-etf-components-api/README.md`에 있다. `VALLY_NAVER_BASE_URL`은 공식 주소이거나 가짜 응답용 `http` 루프백이어야 한다.
+- **출처**: `GET {VALLY_NAVER_BASE_URL}/api/domestic/detail/{ETF 코드}/ETFComponent`. 기본 주소는 `https://stock.naver.com`이다. 오늘 구성만 주고 모든 운용사를 한 형식으로 준다. 공식 OpenAPI가 아니다. `VALLY_NAVER_BASE_URL`은 공식 주소이거나 가짜 응답용 `http` 루프백이어야 한다.
 - **시각**: 매일 12:10(KST)이다. 근거는 hoga-ops 조사다. 2026-10-30 12:06(KST)에 38개 ETF를 받았을 때 구성 기준일이 모두 그날이었다. 더 이른 시각은 확인하지 못했다. 주말과 휴장일에도 돌고, 그때 응답의 기준일은 직전 영업일이라 같은 날짜 자료를 다시 쓴다. 시각은 `crates/server/src/etf/collect.rs`의 `COLLECT_AT`이다.
 - **호출**: ETF를 코드 순서로 하나씩 부른다. 한 호출이 끝난 뒤 0.5초 이상 지나서 다음을 시작한다. 한 호출의 제한 시간은 30초이고 응답은 4MiB까지 받는다. 재시도하지 않는다.
 - **하루 한 번**: ETF마다 마지막 시도 시각이 오늘이면 오늘은 다시 부르지 않는다. 서버를 다시 켜도 같다. 시각이 지난 뒤 켜지면 아직 오늘 시도하지 않은 ETF만 바로 받는다. 서버 종목 목록을 아직 못 받았으면 받을 때까지 기다린다.
@@ -86,8 +85,7 @@ etf-pdf/
 
 ## 편입 변경 계산
 
-[일별 구성내역 수집](#일별-구성내역-수집)이 저장한 날짜별 구성(`etf-pdf/pdf/YYYYMMDD/<ETF 코드>.json`)의 CU당 수량(`cuQuantity`)을 이웃한 두 수집일끼리 비교한다. 요청마다 그 ETF의 저장 파일을 읽는다. 날짜의 출처(네이버 수집, 나중의 운용사 API 채우기)는 상관없고 저장돼 있으면 쓴다. 설계는 [페이지 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/pages-etf.md)의 결정 13이다.
-
+[일별 구성내역 수집](#일별-구성내역-수집)이 저장한 날짜별 구성(`etf-pdf/pdf/YYYYMMDD/<ETF 코드>.json`)의 CU당 수량(`cuQuantity`)을 이웃한 두 수집일끼리 비교한다. 요청마다 그 ETF의 저장 파일을 읽는다. 날짜의 출처(네이버 수집, 나중의 운용사 API 채우기)는 상관없고 저장돼 있으면 쓴다.
 액티브 ETF는 CU 크기가 바뀌면 종목을 하나도 안 바꿔도 모든 수량이 같은 비율로 변한다. 그래서 수량을 그대로 비교하지 않고 공통 배율을 나눈다.
 
 1. 두 날짜에 모두 있는 종목마다 수량비 = 뒤 수량 ÷ 앞 수량을 구한다.
@@ -147,8 +145,7 @@ etf-pdf/
 python3 scripts/build-etf-snapshot.py /home/dev/code/hoga-ops/frontend/public/etf-explorer/snapshot.json
 ```
 
-출력 경로를 둘째 인자로 줄 수 있다. 같은 입력은 같은 바이트를 낸다. 원 자료의 출처와 구성은 hoga-ops의 `docs/research/2026-10-30-etf-explorer/README.md`에 있다.
-
+출력 경로를 둘째 인자로 줄 수 있다. 같은 입력은 같은 바이트를 낸다.
 형식:
 
 ```json

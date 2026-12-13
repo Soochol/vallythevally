@@ -2,7 +2,7 @@
 
 전략 코드의 원본 명세다. 파서·검사기(`crates/script`), 시뮬레이터(`crates/backtest`), 언어 서비스(`crates/script-wasm`), 0층 해석기, LLM 지시문이 이 문서를 따른다. 결정의 이유는 [ADR 0061](adr/0061-backtest-reads-the-screener-memory-edition-and-results-are-a-cache.md), [ADR 0062](adr/0062-strategy-is-python-subset-code-stored-as-a-setup-document.md), [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md)에 있다.
 
-각 항목의 "PR"은 그 기능이 들어오는 PR 번호다. 아직 들어오지 않은 기능을 쓰면 "아직 지원하지 않는 기능입니다" 오류가 난다.
+각 항목의 "PR"은 기능이 들어온 순서를 뜻하는 번호다. 서버의 `LANDED_PR`(`crates/server/src/script_assist/prompt.rs`)보다 큰 번호의 줄과 소절은 LLM 지시문에서 뺀다. 아직 지원하지 않는 기능을 쓰면 "아직 지원하지 않는 기능입니다" 오류가 난다.
 
 ## 1. 한 장 예시
 

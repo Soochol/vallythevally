@@ -1,6 +1,6 @@
 # 공용 자료 파일
 
-수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 배경과 결정은 [플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md)(확정 1, 결정 A1~A5)에 있다. 형식 타입과 쓰기 함수는 `crates/server/src/shared_data/`에 있고, 수집기는 그 타입으로 쓴다.
+수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 형식 타입과 쓰기 함수는 `crates/server/src/shared_data/`에 있고, 수집기는 그 타입으로 쓴다.
 
 ## 서버 설정
 
@@ -60,7 +60,7 @@
 - `keys.<이름>.total_per_second`(선택)를 적으면 그 키의 `KiwoomRest` 합계 창을 그 값으로 켜서 모든 TR의 1초 전송 합계가 그 값을 넘지 않게 한다. 적지 않으면 TR별 창(5)만 지킨다.
 - 모르는 칸, 모르는 일 이름, `rest`가 아닌 키, 키 목록에 없는 키, 0인 주기·한도, 일이 받지 않는 선택값은 읽기 오류다.
 - 데몬은 배정표에 든 `rest` 키마다 공용 자료 자식(`collector shared --child`) 하나를 띄운다. 어느 일에도 든 적 없는 `rest` 키는 띄우지 않는다.
-- `keys`에 `"pool"`만 적으면 그 일은 조회 풀(`collector supervise --query-pool`이 띄운 `collector query --child`)에서 키움 수집 키의 차선들로 돈다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md) 2026-12-02 개정). 조각은 하나이고 `rest` 키와 섞어 적을 수 없다. 키움을 받는 일은 모두 받는다(키움을 받지 않는 일에 적으면 읽기 오류다). 순위의 연속조회는 다음 키를 준 차선에서만 잇는다. 데몬은 07:55에 그날 일을 조회 풀에 넘긴다. 그날 배정에 `"pool"` 일이 없으면 빈 배정을 넘겨 전날 일을 멈춘다. `--query-pool`이 꺼져 있으면 그 일은 돌지 않고 `stage_failed` 경보가 난다. 자료 머리말의 키 이름은 `query-pool`이다. 조회 풀이 받는 원천의 상태는 `query.sock` 응답 머리말 `x-tikk-source-health: kiwoom=<up|suspect|outage|probing|recovering>`로 알린다. 상태를 모르는 동안은 머리말이 없고, 읽는 쪽은 없음을 모름으로 본다.
+- `keys`에 `"pool"`만 적으면 그 일은 조회 풀(`collector supervise --query-pool`이 띄운 `collector query --child`)에서 키움 수집 키의 차선들로 돈다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 조각은 하나이고 `rest` 키와 섞어 적을 수 없다. 키움을 받는 일은 모두 받는다(키움을 받지 않는 일에 적으면 읽기 오류다). 순위의 연속조회는 다음 키를 준 차선에서만 잇는다. 데몬은 07:55에 그날 일을 조회 풀에 넘긴다. 그날 배정에 `"pool"` 일이 없으면 빈 배정을 넘겨 전날 일을 멈춘다. `--query-pool`이 꺼져 있으면 그 일은 돌지 않고 `stage_failed` 경보가 난다. 자료 머리말의 키 이름은 `query-pool`이다. 조회 풀이 받는 원천의 상태는 `query.sock` 응답 머리말 `x-tikk-source-health: kiwoom=<up|suspect|outage|probing|recovering>`로 알린다. 상태를 모르는 동안은 머리말이 없고, 읽는 쪽은 없음을 모름으로 본다.
 
 ```json
 {"version": 1,
@@ -86,14 +86,14 @@ TR 줄:
 
 - `sent`는 보낸 요청 수(다시 보낸 것 포함), `rate_limited`는 제한 응답(429 등)을 받은 수, `resent`는 제한 응답 뒤 다시 보낸 수, `max_wait_ms`는 TR 창이 비기를 기다린 가장 긴 시간, `max_per_second`는 최근 1초(창 길이 1.05초) 전송 수의 최댓값이다.
 - 키 줄의 `max_per_second`는 모든 TR(토큰 발급 제외)의 최근 1초 전송 합계의 최댓값이다. 합계 창이 꺼져 있어도 센다.
-- **한도 확인(플랜 결정 B5)**: ADR 0035의 미확인 사항("초당 5회"가 키 하나의 TR 합계인지)은 `total_per_second` 없이 한 키에 TR이 다른 일 둘을 함께 배정한 관측일 하루의 줄로 가린다.
+- **한도 확인**: ADR 0035의 미확인 사항("초당 5회"가 키 하나의 TR 합계인지)은 `total_per_second` 없이 한 키에 TR이 다른 일 둘을 함께 배정한 관측일 하루의 줄로 가린다.
   - 키 줄 `max_per_second`가 5를 넘은 분에 TR마다 `max_per_second`가 5 이하인데 `rate_limited`가 나면 합계 한도다. 그때는 `rest` 키마다 `total_per_second: 5`를 켜고 일을 키마다 하나씩 둔다.
   - 키 줄이 5를 넘었는데 `rate_limited`가 0이면 TR이 독립이다. 한 키에 TR이 다른 일 여럿을 둘 수 있다.
   - `crates/collector/src/shared/usage.rs`의 `judge_limit`이 이 규칙이다. 확인하기 전에는 `total_per_second: 5`를 켠 배정으로 돈다.
 
 ## 오늘 시세 스냅샷 (`snapshot`)
 
-플랜 결정 C1이다. 전 종목 오늘 시세를 거래소마다 한 판씩 받아 최신 하나만 덮어쓴다.
+전 종목 오늘 시세를 거래소마다 한 판씩 받아 최신 하나만 덮어쓴다.
 
 - 시각: 관측일 08:00부터 KST :00·:30에 한 판씩 받는다. 20:00 이전 마지막 판은 19:59:30이다. 20:00 뒤 20:00:30에 한 번 더 받아 마감 시세(`closing: true`)로 두고, 다음 관측일 첫 판까지 그대로 둔다. 일은 데몬이 관측일 자식에게 배정할 때만 돌아서 휴장일·주말에는 받지 않는다. 새 관측일의 첫 판을 쓴 뒤 지난 관측일 파일을 지운다.
 - 대상: 그날 데몬이 받은 `ka10099`의 모든 행(ETF·ETN 포함, 서버 종목 목록과 같은 분류). 데몬이 아침 목록을 받을 때 `<--data>/listing/<YYYYMMDD>.json`에 종목 코드와 NXT 거래 여부(`nxtEnable == "Y"`)를 남기고 최근 3일 것만 둔다. 일은 그날 파일을 읽고, 없으면 가장 가까운 이전 날 것을 읽는다. 이전 날 것을 쓰는 동안에도 판마다 그날 파일이 생겼는지 보고, 생기면 그 목록으로 바꾼다. 둘 다 없으면 호출 없이 실패한다. 이 파일은 공용 자료 폴더가 데이터 폴더 바로 아래 `shared`일 때(기본값) 찾는다.
@@ -130,7 +130,7 @@ TR 줄:
 
 ## 1분봉
 
-`collect` 자식이 받은 실시간 `0B`(종목 체결)와 `0J`(업종 지수)로 1분봉을 만들어 5초마다 `<공용 자료 폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다(플랜 결정 C6). 데몬은 자식을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더>`로 띄운다. `--shared`가 없으면 집계하지 않는다. 형식과 합치기 함수는 `crates/server/src/shared_data/minute.rs`, 집계는 `crates/collector/src/shared/minute/`에 있다.
+`collect` 자식이 받은 실시간 `0B`(종목 체결)와 `0J`(업종 지수)로 1분봉을 만들어 5초마다 `<공용 자료 폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다. 데몬은 자식을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더>`로 띄운다. `--shared`가 없으면 집계하지 않는다. 형식과 합치기 함수는 `crates/server/src/shared_data/minute.rs`, 집계는 `crates/collector/src/shared/minute/`에 있다.
 
 줄(camelCase, 첫 줄은 `kind: "minute"` 머리):
 
@@ -254,7 +254,7 @@ TR 줄:
 - 일의 `keys` 순서가 우선순위다. 칸 `u`(시장·칸 순서의 번호)는 키 `u % 키 수`가 맡고, 그 키의 증권사가 받을 수 없는 칸(한투의 연속 매매)은 순서상 다음에 그 칸을 받을 수 있는 키가 맡는다. 받을 수 있는 키가 없으면 처음 키가 그 칸을 `unsupported_by_source` 실패로 쓴다.
 - 키마다 `market-overview-parts/<관측일>.<키>.json`에 자기 칸을 쓰고, 잠금을 잡은 채 모든 조각을 합쳐 `market-overview/<관측일>.json`을 쓴다. 같은 칸이 둘이면 더 늦게 만든 것을 쓴다. 머리의 `asOf`는 합친 뒤 남은 칸 가운데 가장 오래된 것이고, `sources`는 그 칸을 만든 키만이다.
 - 연속 매매의 ETF·ETN 제외는 그날 종목 행 파일(`<데이터 폴더>/listing/`)의 `exchange_traded: true` 종목을 가리는 것이다(서버는 종목 사전의 종류로 같은 종목을 가린다). 이 칸은 없으면 거짓이라 쓰지 않는다. 파일이 없으면 그 칸이 `collector_unavailable` 실패다.
-- 한투 키의 공용 자료 자식은 아직 한투 세션(앱키·시크릿)을 받지 못한다. 그 키는 이 일에서 자기 칸을 `이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다` 오류로 못 만든다. 데몬이 한투 자격을 자식에게 넘기는 작업이 있어야 한다.
+- 한투 키의 자식은 데몬이 넘긴 한투 전송과 토큰으로 `KisRest`를 만든다. 한투 연결이 없는 자식에서는 그 키가 이 일의 자기 칸을 `이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다` 오류로 쓴다.
 
 일 `intraday_samples`(08:45~16:11, 매 분)는 ADR 0034 줄 형식 그대로 `market-samples/<관측일>.jsonl`에 장중 표본을 덧붙인다. 형식은 서버의 `market_overview::Sample`이다. 정규장(09:00~15:30)에는 시장마다 투자자·프로그램을 한 줄씩 쓰고(한 분 4줄), 한투 키가 배정된 경우 08:45~16:10에 코스피200 지수선물 수급 표본(`kind: "futures"`)을 한 줄씩 같은 파일에 함께 쓴다. 16:10(선물 투자자 집계 마감) 이후 다음 관측일 07:45 롤오버 전 틱에서는 그날 원장 줄이 아직 기록되지 않았을 때 15:45(선물 거래 종료) 이후의 마지막 선물 표본으로 `market-futures-days/days.jsonl`에 확정 일별 원장 한 줄을 멱등하게 기록한다(지수별 최근 120거래일 보관, [ADR 0073](adr/0073-index-futures-day-ledger.md)). 일의 이름은 `overview`, `intraday_samples`이고 키움·한투 키를 받는다.
 
@@ -280,7 +280,7 @@ TR 줄:
 
 조각 본문(`RankingsPartBody`, camelCase): `periodSecs`, `pages`, `conditions`(배열). 항목: `key`(조건 키), `state`(`ready`·`failed`(`at`, `message`)·`unavailable`), `last`(없을 수 있다. `rows`, `pages`(받은 쪽 수), `pageRows`(쪽마다 받은 행 수. 서버가 요청 쪽 수만큼 앞에서 자르는 데 쓴다. 없는 옛 조각은 빈 목록), `end`, `limited`, `receivedAt`(Unix 초), `broker`). 행은 `code`, `name`, `price`, `changeRate`, `figures`이고 순번·상장 여부·제외 거름은 서버가 읽을 때 정한다. 머리 `asOf`는 그 키가 마지막으로 돈 시각이고 `sources`에 그 키와 증권사가 하나 든다. 조각이 낡았는지는 지금 − `asOf`가 `periodSecs`의 두 배를 넘는지로 본다(`MergedCondition::is_stale`).
 
-한투 키의 자식은 아직 순위를 받을 `KisRest` 연결이 없다(`Market::Kis(None)`). 그 키가 맡은 일은 오류로 남고 파일을 쓰지 않는다. 한투 키 자격증명을 자식에 건네는 길은 이 일 다음에 더한다.
+한투 키의 자식은 `KisRest` 연결이 있을 때만 순위를 받는다. 연결이 없으면(`Market::Kis(None)`) 그 키가 맡은 일은 오류로 남고 파일을 쓰지 않는다.
 
 | 종류 | 폴더 | 한 파일(`.json`) | 본문 |
 |---|---|---|---|

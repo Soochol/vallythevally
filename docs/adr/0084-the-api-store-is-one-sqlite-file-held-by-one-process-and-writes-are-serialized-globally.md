@@ -1,6 +1,6 @@
 # api 저장소는 프로세스 하나가 쥔 SQLite 파일이고 쓰기는 전역 직렬화다
 
-사용자가 2026-12-07 "누구나 가입, api DB는 SQLite로 단순화" 설계를 승인했다(설계: `handoffs/public-open-sqlite/design.md`). `api` DB를 읽고 쓰는 프로세스는 `tikk-api` 하나다. 게이트웨이와 테마 CLI는 HTTP로 들어오고, 수집기·`vally-server`·`account-server`는 각자 파일을 쓴다. 따로 띄우는 DB 서버가 사 주는 것이 없으므로 [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)의 "저장은 Postgres"와 [ADR 0077](0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)의 "원장(Postgres)"을 이 결정으로 바꾼다. 서버가 한 대일 때 SQLite를 쓴다는 [ADR 0006](0006-user-data-in-sqlite.md)의 근거를 계정 서비스에도 적용한다.
+`api` DB를 읽고 쓰는 프로세스는 `tikk-api` 하나다. 테마 CLI는 HTTP로 들어오고, 수집기·`vally-server`·`account-server`는 각자 파일을 쓴다. 따로 띄우는 DB 서버가 사 주는 것이 없으므로 계정·문서·주문 장부·AI 원장([ADR 0077](0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md))은 SQLite 파일 하나에 둔다.
 
 ## 정한 것
 
@@ -31,4 +31,4 @@
 
 - 쓰기 처리량은 코어 수로 늘지 않는다. 묶음 확정으로 `fsync` 수를 줄인다.
 - 사람이 DB 파일을 직접 고치면 서버의 쓰기가 그 잠금을 기다리고, 5초를 넘으면 오류가 된다. 운영 중에 바꾸는 값은 내부 라우트로 바꾼다.
-- 옮겨 가는 동안에는 Postgres 저장소가 함께 있다. 운영 전환과 안정 확인이 끝나면 지운다.
+- 코드에는 Postgres 저장소(`TIKK_API_DATABASE_URL`)와 SQLite로 옮기는 도구(`crates/api/src/store/pg_to_sqlite.rs`)가 남아 있다. 설정은 `TIKK_API_DATABASE_URL`, `TIKK_API_DB_PATH`, 개발용 메모리 저장소(`TIKK_API_DEV_MEMORY_STORE=1`) 가운데 하나만 받는다.

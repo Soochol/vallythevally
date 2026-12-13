@@ -1,6 +1,6 @@
 # DART 재무 원자료 수집
 
-`financials` 모듈은 #159의 회사별 원자료 저장소다. #160의 지표 계산은 여기서 하지 않는다. 수집은 서버가 아니라 수집기의 `collector financials`가 한다([수집기 문서](hoga-collector.md)의 재무 프로세스 절, [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). `vally-server`는 `VALLY_FINANCIAL_DB_PATH`의 재무 저장소를 읽기 전용으로 열고 OpenDART를 부르지 않는다. DB 파일이 없으면 조회 상태는 `not_configured`(이 서버에 재무자료가 없음)이며 파일을 만들지 않는다. 파일을 열지 못하면 재무 응답만 `failed`와 `storage` 실패를 표시하고 가격 API는 계속 동작한다. 서버 설정의 `OPENDART_API_KEY`·`VALLY_FINANCIAL_AUTOMATIC`·`VALLY_DART_BASE_URL`·`VALLY_KIND_BASE_URL`은 걷혔다. 환경이나 env 파일에 남아 있으면 서버는 시작하고 무시하며 경고 한 줄을 남긴다.
+`financials` 모듈은 회사별 원자료 저장소다. 지표 계산은 여기서 하지 않는다. 수집은 서버가 아니라 수집기의 `collector financials`가 한다([수집기 문서](hoga-collector.md)의 재무 프로세스 절, [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). `vally-server`는 `VALLY_FINANCIAL_DB_PATH`의 재무 저장소를 읽기 전용으로 열고 OpenDART를 부르지 않는다. DB 파일이 없으면 조회 상태는 `not_configured`(이 서버에 재무자료가 없음)이며 파일을 만들지 않는다. 파일을 열지 못하면 재무 응답만 `failed`와 `storage` 실패를 표시하고 가격 API는 계속 동작한다. 서버 설정의 `OPENDART_API_KEY`·`VALLY_FINANCIAL_AUTOMATIC`·`VALLY_DART_BASE_URL`·`VALLY_KIND_BASE_URL`은 걷혔다. 환경이나 env 파일에 남아 있으면 서버는 시작하고 무시하며 경고 한 줄을 남긴다.
 
 ## 접근과 수명
 
@@ -26,7 +26,7 @@
 
 명시적인 재개는 `checking`으로 표시하며 같은 작업에서 확인 요청 하나만 전송한다. 인증 설정을 수정한 뒤 재개하며, 키를 바꾼 경우 서버를 재시작해 적용한다. 키가 유지되는 IP 허용 설정 수정도 있으므로 키 변경 자체로 복구를 판단하지 않는다. 확인 응답이 성공해야 정지를 해제한다. 확인 중 중복 시작·재개는 같은 작업으로 합치고, 확인 요청에는 자동 재시도를 적용하지 않는다. 계속 제한되거나 다른 원천 오류로 확인에 실패하면 정지를 유지한다. 성공한 확인 응답은 작업별 기록에서 재사용하여 같은 요청을 다시 전송하지 않는다.
 
-호출 한도의 `nextCheckAt`은 서버 시계에서 다음에 오는 한국 시각 오전 7시이며, 확인 실패 시 다시 계산한다. 원천 한도의 초기화 시각을 가정하지 않는다. #231의 자동 일정은 이 시각에 확인 요청 하나를 보낸다. 사용자 정지와 인증 정지는 자동으로 해제하지 않는다. `stopped`의 `stopReason`은 `authentication/rate_limited`, 미설정의 사유는 `not_configured`다. `canResume`으로 현재 가능한 재개를 제공한다. 저장 실패는 별도 `failed/storage` 상태가 우선한다.
+호출 한도의 `nextCheckAt`은 서버 시계에서 다음에 오는 한국 시각 오전 7시이며, 확인 실패 시 다시 계산한다. 원천 한도의 초기화 시각을 가정하지 않는다. 자동 일정은 이 시각에 확인 요청 하나를 보낸다. 사용자 정지와 인증 정지는 자동으로 해제하지 않는다. `stopped`의 `stopReason`은 `authentication/rate_limited`, 미설정의 사유는 `not_configured`다. `canResume`으로 현재 가능한 재개를 제공한다. 저장 실패는 별도 `failed/storage` 상태가 우선한다.
 
 일반 `network/remote` 오류는 요청당 총 3회까지 전송하며 재시도 전 250ms·500ms를 기다린다. 모든 DART 전송은 기존 공유 간격 250ms도 지킨다. 예산 소진 후 회사·보고서 실패를 기록하고 다른 회사를 진행한다. 읽기만으로 재시도하지 않으며 기존 성공 자료와 성공 시각을 유지한다. 실패 원문의 메시지나 인증키는 정지 기록·제품 응답·로그에 포함하지 않는다.
 
@@ -50,16 +50,7 @@
 
 [공식 고유번호 목록](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019018)의 `stock_code` 정확 일치로 회사를 찾고 [기업개황](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019002)으로 회사와 현재 결산월을 확인한다. 정확 일치가 없으면 [KRX KIND 종합정보](https://kind.krx.co.kr/corpdetail/totalinfo.do?method=loadInitPage)가 사용하는 `/common/searchcorpname.do?method=searchCorpNameJson`의 명시적 `repisusrtcd2`·`fssunqno` 연결을 확인한다. 여러 후보이거나 정확 일치가 없으면 `company_mapping_unverified`다. 종목명 유사도나 코드 끝자리를 사용하지 않는다.
 
-관측일은 2026-11-11이다. 공개 공식 조회 결과는 다음과 같다.
-
-| 요청 | 실제 관측 |
-|---|---|
-| [KIND 보통주 `005930` 조회](https://kind.krx.co.kr/common/searchcorpname.do?method=searchCorpNameJson&searchCodeType=number&searchCorpName=005930) | `repisusrtcd2=005930`, `fssunqno=00126380` |
-| [KIND 우선주 `005935` 조회](https://kind.krx.co.kr/common/searchcorpname.do?method=searchCorpNameJson&searchCodeType=number&searchCorpName=005935) | 빈 목록 |
-| [KIND 우선주 전체 검색](https://kind.krx.co.kr/common/searchcorpnameall.do?method=searchCorpNameAllJson&searchCodeType=number&searchCorpName=005935) | 빈 목록 |
-| [KIND 우선주 자동완성](https://kind.krx.co.kr/common/akc.jsp?q=005935&s=1) | 빈 목록 |
-
-이 코드 검색만으로는 `005935` 연결을 검증하지 못했다. KIND가 요청과 다른 대표 보통주를 반환해도 연결하지 않는다. 회사 매핑 미확인은 해당 종목에만 적용하며, 이미 검증된 회사·기간의 저장 자료를 비우지 않는다. 합성 fixture의 연결 성공은 응답 형식과 분기 처리를 검증하며 실제 우선주 지원을 실증하지 않는다. 추가 자격증명을 요구하는 KRX 서비스는 사용하지 않는다. 이후 #167에서 삼성전자 변경상장 공시에 명시된 `005935`·`005930`의 같은 발행인 연결과 KIND의 정확 `005930` 회사번호를 확인했다. resolver는 이 공시 한 건을 제한된 근거 목록으로 두고 발행인·종류별 단축/표준코드·회사번호를 실제 대조한다. [관측·재현 방법과 실패 계약](dart-preferred-company-mapping.md)을 따른다. 전체 우선주의 자동 발견과 적용 범위 확대는 [후속 작업 #179](https://github.com/Soochol/vallythevally/issues/179)이며, 목록 밖 종목은 계속 미확인이다.
+KIND가 요청과 다른 대표 보통주를 반환해도 연결하지 않는다. 회사 매핑 미확인은 해당 종목에만 적용하며, 이미 검증된 회사·기간의 저장 자료를 비우지 않는다. 추가 자격증명을 요구하는 KRX 서비스는 사용하지 않는다. 우선주는 삼성전자 변경상장 공시에 명시된 `005935`·`005930`의 같은 발행인 연결과 KIND의 정확 `005930` 회사번호를 근거로만 연결한다. resolver는 이 공시 한 건을 제한된 근거 목록으로 두고 발행인·종류별 단축/표준코드·회사번호를 실제 대조한다. 목록 밖 종목은 미확인이다.
 
 회사 재무는 회사코드로 공유한다. 배당 원문의 `stock_knd`와 종목의 주식 종류는 별도로 보존한다. 회사 연결만 확인된 우선주는 세부 배당 종류가 확인된 것으로 간주하지 않고 `preferred_issue_class_unverified`를 남긴다. 종류를 확인하지 못한 DPS를 보통주 값으로 채우면 안 된다.
 

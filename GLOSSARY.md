@@ -261,15 +261,15 @@ _Avoid_: 회원, 유저, 방문자, 고객, 운영자
 _Avoid_: 회원, 프로필, 아이디
 
 **공개 모드**:
-서버가 **공개 리스너**를 더 열어 여러 **사용자**가 웹 화면만 열어 쓰게 하는 운영. `VALLY_PUBLIC_BIND`와 `VALLY_PUBLIC_ORIGIN`이 둘 다 있을 때만 켜지고, 없으면 지금과 같다. 사용자는 브라우저로 **계정 서버** 기능에 직접 로그인하고, 키움 키는 자기 브라우저에만 둔다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)). 웹 공개판은 운영하지 않기로 했다([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)).
+서버가 **공개 리스너**를 더 열어 여러 **사용자**가 웹 화면만 열어 쓰게 하는 운영. `VALLY_PUBLIC_BIND`와 `VALLY_PUBLIC_ORIGIN`이 둘 다 있을 때만 켜지고, 없으면 지금과 같다. 사용자는 브라우저로 **계정 서버** 기능에 직접 로그인하고, 키움 키는 자기 브라우저에만 둔다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)).
 _Avoid_: 서비스 모드, 호스팅 모드
 
 **공개 리스너**:
-**공개 모드**에서 인터넷(Cloudflare Tunnel, [ADR 0059](docs/adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md))에 여는 두 번째 리스너. 라우터를 허용 목록으로 만들어 화면 파일, 로그인, **공용 자료** 읽기, **계정**별 **셋업**만 받는다. 주문·시스템·`/api/ws` 라우트는 없다.
+**공개 모드**에서 인터넷으로 나가는 입구([`docs/cloud-entry.md`](docs/cloud-entry.md)) 뒤에 두는 두 번째 리스너. 라우터를 허용 목록으로 만들어 화면 파일, 로그인, **공용 자료** 읽기, **계정**별 **셋업**만 받는다. 주문·시스템·`/api/ws` 라우트는 없다.
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
-운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다. 운영자도 정문만 쓰기로 결정해 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 퇴역 예정이다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다. 운영자도 정문을 쓰므로 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 내린다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 내부 서버, 관리자 서버
 
 **운영 라우트**:
@@ -285,7 +285,7 @@ _Avoid_: 관리자 등급, 어드민 권한
 _Avoid_: 백도어, 운영자 뒷문, 관리자 포털
 
 **공용 자료**:
-운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)). 서버가 읽는 길이 켜지기 전에는(`VALLY_SHARED_DATA_DIR`이 없으면) 지금처럼 서버가 운영자 시세 키로 받는다([ADR 0038](docs/adr/0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)).
+운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)).
 _Avoid_: 공유 데이터, 공통 시세
 
 **키 배정표**:
@@ -330,31 +330,12 @@ _Avoid_: 프록시, 한투 게이트웨이, 한투 서버
 **데스크톱 앱**이 웹뷰 안에서 OAuth를 하지 않고 기본 브라우저와 루프백 PKCE(RFC 8252)로 로그인한 뒤, `api`의 60초 일회용 코드로 웹 **세션** 쿠키를 앱 창에 넘기는 흐름([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 커넥터 로그인, 웹뷰 로그인
 
-**개인 엔진**:
-(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 **데스크톱 앱** 계획([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md))에서 앱 안 자식 프로세스(`vally-server`)로 돌리려던 네이티브 Rust 엔진. 새 앱은 금고 출처의 WASM **엔진 워커**를 그대로 쓴다.
-_Avoid_: 로컬 서버, 에이전트
-
 **공용 서버**:
 운영자가 한 곳에서 돌리며 로그인, **계정**별 **셋업**, **공용 자료**만 맡는 서버. 사용자 키를 받지 않는다. **계정 서버**와 **공개 리스너**가 그 입구다.
 _Avoid_: 백엔드, 중계 서버
 
-**엔진 입장권**:
-(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 계획([ADR 0048](docs/adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md))에서 **개인 엔진**의 루프백 API 보호를 위해 표준 입력으로 넘기려던 일회용 난수. `api`가 서명하는 **입장권**과 다르다.
-_Avoid_: 입장권, API 키, 세션
-
-**자료 키**:
-OS 키체인에 설치마다 하나 두는 32바이트 키. **개인 엔진**의 키 목록, 토큰 파일, 계정 상태를 이 키로 암호화한다. 증권사 키와 다르다.
-_Avoid_: 마스터 키, 앱키
-
-**공용 자료 중계**:
-**개인 엔진**이 **공용 자료** 라우트를 **공용 서버**의 같은 경로로 넘기고 응답을 캐시해 화면에 지금 모양 그대로 주는 일. 같은 자료를 여는 창이 여럿이어도 공용 서버에는 한 번만 묻는다.
-
-**보조 프로세스**:
-COM·OCX 증권사를 위해 **개인 엔진**이 띄우는 Windows 32비트 자식 프로세스. 증권사 객체만 다루고 표준 입출력의 줄 JSON으로 엔진과 이야기한다.
-_Avoid_: 브리지, 플러그인
-
 **커넥터**:
-사용자 PC에서 도는 `vally-server`. 키움 키와 시세를 다루고 화면을 서빙한다. **계정 서버** 주소가 없으면 로컬 전용 모드로 돈다. **공개 모드**에서는 사용자가 커넥터 없이 브라우저만 쓴다. 새 방향에서는 **데스크톱 앱** 안의 **개인 엔진**으로 돌아온다([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)).
+사용자 PC에서 도는 `vally-server`. 키움 키와 시세를 다루고 화면을 서빙한다. **계정 서버** 주소가 없으면 로컬 전용 모드로 돈다. **공개 모드**에서는 사용자가 커넥터 없이 브라우저만 쓴다.
 _Avoid_: 에이전트, 클라이언트, 로컬 서버, 연결
 
 **계정 서버**:
@@ -370,7 +351,7 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 _Avoid_: 백업, 업로드, 복제
 
 **공용 시세 평면**:
-수집기가 받은 실시간을 **수집 탭**으로 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 수집 키 수를 따른다. 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 운영자 키 풀로 허브가 직접 받던 방식에서 바뀌었다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+수집기가 받은 실시간을 **수집 탭**으로 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 수집 키 수를 따른다. 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 근거는 [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)다.
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
@@ -414,15 +395,15 @@ _Avoid_: 읽기 전용 계좌
 _Avoid_: 키 끄기, 시세 키 고르기
 
 **입장권**:
-`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt`), **계정** ID, **기기 서명 키** 지문을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**는 `api`의 공개키로만 검증한다. **엔진 입장권**과 다르다.
-_Avoid_: 세션, 접근토큰, API 키, 엔진 입장권
+`api`가 Ed25519로 서명해 주는 수명 60초 토큰. 대상(`rt`), **계정** ID, **기기 서명 키** 지문을 싣는다. 발급 요청에는 기기 서명이 있어야 하고, **시세 허브**는 `api`의 공개키로만 검증한다.
+_Avoid_: 세션, 접근토큰, API 키
 
 **기기 서명 키**:
 브라우저가 만든 꺼낼 수 없는(`extractable: false`) ECDSA P-256 키. 공개키를 **세션**에 묶고, **입장권** 발급 요청과 주문에 서명한다. 증권사 키와 다르다.
 _Avoid_: 기기 키, 인증서, 패스키
 
 **금고 출처**:
-증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
+증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 _Avoid_: 키 보관소, 지갑, 키체인
 
 **키 등록 마법사**:
@@ -1055,7 +1036,7 @@ _Avoid_: 뉴스, 이벤트, 이슈
 **호가 복기**:
 모아 둔 호가·체결·프로그램매매·거래원으로 한 종목의 어느 날 어느 시각의 호가창을 작업 영역 안에서 다시 보거나 재생하는 기능. 상단 **복기** 버튼 하나로 켜고 끄며, 기본 **포인터 탐색**(차트에서 가리킨 분봉 종가 스냅샷 연동)과 **틱 복기 재생**을 하단 적응형 바·`Space`·분봉 우클릭으로 끊김 없이 오간다. 별도 `/replay` 페이지는 두지 않는다.
 _Avoid_: 호가 리플레이, 호가 재생기
-수집 범위와 키 규칙은 [ADR 0022](docs/adr/0022-hoga-replay-collects-quotes-on-disk.md).
+수집 범위와 키 규칙은 [`docs/hoga-collector.md`](docs/hoga-collector.md).
 
 **틱 복기 재생**:
 작업 영역 **호가 복기** 안에서 포인터로 가리킨 분봉에 `Space`를 누르거나 하단 적응형 바의 `여기서 틱 재생`, 또는 분봉 차트 우클릭으로 진입해 09:00 장 시작 또는 선택한 봉 시각부터 틱 단위로 실시간처럼 재생하는 방식. 재생 중 분봉 차트는 현재 재생 시각까지만 봉을 그리며 진행 중인 봉이 체결에 따라 자라고, 분봉 주기를 바꿔도 현재 재생 시각을 유지한다. 같은 연동 색(미연동 시 같은 종목)의 10호가창·호가주문창·체결창·프로그램 체결창·거래원 입체분석창이 함께 동기화되며, 호가주문창은 관찰 전용으로 주문이 잠긴다. 하단 바에서 `포인터 탐색`으로 바꾸면 실시간으로 튕기지 않고 현재 재생 시각의 분봉 스냅샷 탐색으로 이어지며, `실시간 복귀`·`Esc`·상단 **복기** 버튼 해제로 모든 창이 실시간 상태로 돌아온다.
