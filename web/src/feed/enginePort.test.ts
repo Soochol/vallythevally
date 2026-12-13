@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
-import { useUnresolvedStore } from "../gateway/order/unresolved";
+import { STAGE_SHOW_AFTER_MS } from "../gateway/order/orderStage";
+import { linesOf, useUnresolvedStore } from "../gateway/order/unresolved";
 import { installLedgerWatch, installedLedgerWatch } from "../gateway/unresolvedWatch";
 import { encodeMarketBatch } from "../vault/engine/marketWire";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
@@ -404,6 +405,81 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       expect(docListeners.get("visibilitychange")?.size ?? 0).toBe(0);
     } finally {
       useUnresolvedStore.getState().setEngineUp(false);
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("#1713 회귀: startEnginePort의 시계 인자가 뒤로 점프해도 미해결 주문 장부 감시가 멈추지 않는다", async () => {
+    vi.useFakeTimers();
+    const initialNow = Date.parse("2026-12-13T11:00:00Z");
+    vi.setSystemTime(initialNow);
+    let clockOffsetMs = 0;
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      querySelector: () => null,
+      createElement: () => ({ hidden: false, setAttribute: () => {}, tabIndex: 0, src: "", contentWindow: { postMessage: () => {} }, remove: () => {} }),
+      body: { append: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("window", {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            open: [
+              {
+                origin: "web",
+                idempotencyKey: "k-backwards-clock",
+                command: {
+                  type: "place",
+                  target: { broker: "kiwoom", brokerAccount: "5000000100" },
+                  symbol: "005930",
+                  side: "buy",
+                  venue: "krx",
+                  price: { kind: "limit", price: 70_000 },
+                  quantity: 10,
+                },
+                atMs: initialNow - 25_000,
+                sendStarted: true,
+                unknownReported: false,
+              },
+            ],
+            claimed: [],
+            results: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    try {
+      useUnresolvedStore.getState().reset();
+      installEngineCaller(null);
+      installDirectControls(null);
+      installLedgerWatch(null);
+      const runtime = startEnginePort({ url: URL, origin: ORIGIN }, () => Date.now() + clockOffsetMs);
+      await vi.advanceTimersByTimeAsync(0);
+      clockOffsetMs = -34 * 86_400_000;
+      await vi.advanceTimersByTimeAsync(STAGE_SHOW_AFTER_MS);
+      expect(linesOf(useUnresolvedStore.getState(), "kiwoom:5000000100")).toHaveLength(1);
+      runtime.stop();
+    } finally {
+      useUnresolvedStore.getState().reset();
+      installEngineCaller(null);
+      installDirectControls(null);
+      installLedgerWatch(null);
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }

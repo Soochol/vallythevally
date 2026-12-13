@@ -1,9 +1,9 @@
 import type { FrameLocator, Page } from "@playwright/test";
+import { APP_ORIGIN, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticGateway } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
-const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
 const APP_KEY = "SYNTH-APPKEY-picker-e2e";
 const SECRET = "SYNTH-SECRET-picker-e2e";
 const KIWOOM_PORTAL = "https://openapi.kiwoom.com";
@@ -12,7 +12,10 @@ const KIS_PORTAL = "https://apiportal.koreainvestment.com";
 const test = base.extend<{ gateway: SyntheticGateway }>({
   gateway: async ({ context, scenario }, use) => {
     scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 });
-    await use(await SyntheticGateway.install(context, APP_ORIGIN));
+    scenario.on("/v1/orders/ledger", () => ({ body: { version: 0, open: [], claimed: [], results: [] } }));
+    const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
+    await showDirectMeta(context, gateway);
+    await use(gateway);
   },
 });
 
@@ -23,8 +26,7 @@ async function openWizard(page: Page) {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
-  if ((await page.getByTestId("key-connect").count()) === 0) await page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await page.getByTestId("public-wizard-callout").getByRole("button").click();
+  await page.getByRole("button", { name: "계좌 연결" }).click();
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(wizard).toBeVisible();
   return wizard;
@@ -100,7 +102,7 @@ test("한국투자를 고르면 금고가 HTS ID·계좌번호 칸을 그리고 
   expect(gateway.received).toEqual([]);
 });
 
-test("키움은 이 PC의 공인 IP 확인이 누를 때만 외부 서비스를 한 번 부르고, 한국투자는 앱 주문 안내만 보인다", async ({ page, context, gateway }) => {
+test("키움은 이 PC의 공인 IP 확인이 누를 때만 외부 서비스를 한 번 부르고, 한국투자는 앱 주문 안내와 데스크톱 앱 IP 경로를 보인다", async ({ page, context, gateway }) => {
   void gateway;
   const asked: string[] = [];
   let answer: { status: number; body: string } = { status: 200, body: "203.0.113.7\n" };
@@ -132,5 +134,5 @@ test("키움은 이 PC의 공인 IP 확인이 누를 때만 외부 서비스를 
   await wizard.getByRole("button", { name: /^한국투자증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
   await expect(wizard.getByRole("list", { name: "한국투자 안내" })).toContainText("데스크톱 앱에서 주문할 수 있습니다");
-  await expect(wizard.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toHaveCount(0);
+  await expect(wizard.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toContainText("데스크톱 앱");
 });

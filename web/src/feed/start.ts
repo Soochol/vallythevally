@@ -72,7 +72,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       events: (handler) => transport.onEvent(handler),
       audit: browserLedgerAudit(),
       heard: (version) => transport.heard(version),
-      now,
+      now: () => Date.now(),
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (handle) => clearTimeout(handle as number),
     });
