@@ -1,11 +1,10 @@
-import {
-  formatBasis,
-  formatCycle,
-  formatNextRunDateTime,
-  formatWon,
-} from "../accumulate-page/accumulateModel";
-import { useAccumulateOverview } from "../accumulate-page/useAccumulateData";
-import { Badge, EmptyState, ErrorState, Skeleton } from "../phone-ui";
+import { useQuery } from "@tanstack/react-query";
+import { gatewayRuntime } from "../../gateway/start";
+import { fetchRules } from "../../session/accumulate";
+import { basisText, cycleText, minuteText } from "../accumulate-page/accumulateModel";
+import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
+
+export const ACCUMULATE_RULES_QUERY_KEY = ["accumulate", "rules"] as const;
 
 export interface MeAccumulateSectionProps {
   readonly active: boolean;
@@ -13,9 +12,31 @@ export interface MeAccumulateSectionProps {
 }
 
 export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumulateSectionProps) {
-  const overviewQuery = useAccumulateOverview(active);
+  const connected = gatewayRuntime() !== null;
+  const rulesQuery = useQuery({
+    queryKey: ACCUMULATE_RULES_QUERY_KEY,
+    queryFn: () => fetchRules(),
+    retry: false,
+    enabled: active && connected,
+  });
+  const editButton = (
+    <button type="button" className="phone-me-action-btn" onClick={onOpenAccumulatePage}>
+      모으기 페이지에서 편집
+    </button>
+  );
 
-  if (overviewQuery.isPending && overviewQuery.data === undefined) {
+  if (!connected) {
+    return (
+      <div className="phone-me-section-body" data-testid="phone-me-accumulate-section">
+        <EmptyState kind="none" title="모으기 규칙을 지금 읽을 수 없습니다">
+          모으기 페이지에서 규칙을 확인합니다.
+        </EmptyState>
+        {editButton}
+      </div>
+    );
+  }
+
+  if (rulesQuery.isPending) {
     return (
       <div className="phone-me-section-body" data-testid="phone-me-accumulate-section">
         <Skeleton shape="row" rows={3} />
@@ -23,17 +44,16 @@ export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumula
     );
   }
 
-  if (overviewQuery.isError && overviewQuery.data === undefined) {
+  if (rulesQuery.isError) {
     return (
       <div className="phone-me-section-body" data-testid="phone-me-accumulate-section">
-        <ErrorState message="모으기 규칙을 불러오지 못했습니다" retry={() => void overviewQuery.refetch()} />
+        <ErrorState message="모으기 규칙을 지금 읽을 수 없습니다" retry={() => void rulesQuery.refetch()} />
+        {editButton}
       </div>
     );
   }
 
-  const rules = overviewQuery.data?.rules ?? [];
-  const paused = overviewQuery.data?.settings.paused ?? false;
-
+  const rules = rulesQuery.data;
   return (
     <div className="phone-me-section-body" data-testid="phone-me-accumulate-section">
       {rules.length === 0 ? (
@@ -47,29 +67,23 @@ export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumula
             <span className="phone-me-block-sub">{rules.length}건 · 읽기 전용</span>
           </div>
           <ul className="phone-me-list">
-            {rules.map((rule) => (
+            {rules.map(({ signed: { rule } }) => (
               <li key={rule.id} className="phone-me-list-row phone-me-list-row-static" data-row={rule.id}>
                 <span className="phone-me-row-main">
-                  <b className="phone-me-row-name">{rule.symbolName ?? rule.code}</b>
+                  <b className="phone-me-row-name">{rule.symbol}</b>
                   <span className="phone-me-row-sub">
-                    {formatCycle(rule)} · 다음 {formatNextRunDateTime(rule.nextRunAt, paused)}
+                    {cycleText(rule.cycle)} {minuteText(rule.atMinute)}
                   </span>
                 </span>
                 <span className="phone-me-row-right num">
-                  <span className="phone-me-row-val">{formatBasis(rule)}</span>
-                  <span className="phone-me-row-sub">
-                    누적 {formatWon(rule.totalQuantity)}주 ·{" "}
-                    <Badge tone={rule.enabled ? "success" : "neutral"}>{rule.enabled ? "켜짐" : "멈춤"}</Badge>
-                  </span>
+                  <span className="phone-me-row-val">{basisText(rule)}</span>
                 </span>
               </li>
             ))}
           </ul>
         </section>
       )}
-      <button type="button" className="phone-me-action-btn" onClick={onOpenAccumulatePage}>
-        모으기 페이지에서 편집
-      </button>
+      {editButton}
     </div>
   );
 }

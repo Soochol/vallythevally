@@ -344,15 +344,13 @@ test("8050 확인 체크 2개와 대기 시간, 공인 IP 불일치 경고, 저�
   client.clear();
 });
 
-test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 공급원 변경 확인 및 주문 사용 스위치", async () => {
+test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑 및 시세 공급원 표시", async () => {
   const renameCalls: unknown[] = [];
-  const orderCalls: unknown[] = [];
   const deleteCalls: string[] = [];
   const disableCalls: unknown[] = [];
 
   const env = setupApi({
     keys: twoKeys(),
-    orders: twoOrders("off"),
     handlers: {
       "POST /api/system/kiwoom/keys": () => ({ status: 400, body: { error: { code: "bad_request", message: "이미 등록한 앱키입니다", reason: null, retryAt: null, manualActionRequired: false } } }),
       "PUT /api/system/kiwoom/keys/k2/alias": (req) => {
@@ -365,13 +363,6 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 
         disableCalls.push(req.json());
         const next = listOf(keyEntry("k1", "주계좌", CONNECTED, { market: true }), keyEntry("k2", "이름바꿈", { ...CONNECTED, appKeyTail: "5678" }, { disabled: true }));
         env.setKeys(next);
-        return { body: next };
-      },
-      "POST /api/system/orders/check-account": () => ({ body: { accountTail: "47" } }),
-      "PUT /api/system/orders": (req) => {
-        orderCalls.push(req.json());
-        const next = twoOrders("on");
-        env.setOrders(next);
         return { body: next };
       },
       "DELETE /api/system/kiwoom/keys/k1": () => {
@@ -411,15 +402,8 @@ test("복수 키, 별칭 변경 vs 재입력, 필드 오류 ARIA 매핑, 시세 
   fireEvent.change(within(editForm).getByLabelText("별칭"), { target: { value: "이름바꿈" } });
   fireEvent.submit(editForm);
   await waitFor(() => expect(renameCalls).toEqual([{ alias: "이름바꿈" }]));
+  await within(accounts).findByText("이름바꿈");
   expect(env.api.callsTo("PUT", "/api/system/kiwoom/keys/k2/key")).toHaveLength(0);
-
-  const rowOrders = within(accounts).getByTestId("key-orders");
-  fireEvent.click(within(rowOrders).getByRole("switch", { name: "주문 사용" }));
-  const enableBtn = await within(rowOrders).findByRole("button", { name: "실전 주문 켜기" });
-  expect((enableBtn as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(within(rowOrders).getByRole("checkbox", { name: "이 계좌가 맞습니다" }));
-  fireEvent.click(enableBtn);
-  await waitFor(() => expect(orderCalls).toEqual([{ enabled: true, confirmAccountTail: "47", keyId: "k2" }]));
 
   expect(screen.queryByRole("combobox", { name: "시세 키" })).toBeNull();
   expect(screen.getByTestId("market-key-line").textContent).toContain("주계좌");
@@ -530,7 +514,6 @@ test("KIS 계좌 제약 안내, HTS ID 없음 경고, OPSP8996 다른 프로그�
   expect(await within(accounts).findByTestId("kis-hts-note")).toBeTruthy();
 
   fireEvent.click(within(accounts).getByRole("button", { name: /한투 보조/ }));
-  expect(await within(accounts).findByTestId("kis-no-account-note")).toBeTruthy();
   expect(within(accounts).getByTestId("in-use-elsewhere").textContent).toContain("다른 프로그램");
   client.clear();
 });
@@ -636,61 +619,6 @@ test("호출 한도 카드, 읽기 전용 일반/데이터/정보 탭, 네이티
   expect(container.querySelectorAll("select")).toHaveLength(0);
   fireEvent.click(screen.getByRole("tab", { name: "데이터 · 저장소" }));
   expect(await screen.findByRole("region", { name: "데이터 저장소" })).toBeTruthy();
-  client.clear();
-});
-
-test("키움 연결 상태 변경 푸시와 연결 끊기 시 주문 상태 캐시를 무효화해 설정창 표시를 갱신한다", async () => {
-  const env = setupApi({
-    keys: twoKeys(),
-    orders: twoOrders("off"),
-    handlers: {
-      "POST /api/system/kiwoom/disconnect": () => {
-        env.setOrders({
-          state: "off",
-          accountRef: null,
-          accountTail: null,
-          message: "주문 사용이 꺼져 있습니다",
-          accounts: [
-            { keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "off", accountRef: null, accountTail: null },
-            { keyId: "k2", broker: "kiwoom", alias: "보조", market: false, state: "off", accountRef: null, accountTail: null },
-          ],
-        });
-        env.setLink(DISCONNECTED);
-        return { body: DISCONNECTED };
-      },
-    },
-  });
-
-  const { client } = renderSettings("kiwoom");
-  const accounts = await screen.findByRole("region", { name: "계좌 목록" });
-  await within(accounts).findByText("2 / 5");
-  fireEvent.click(within(accounts).getByRole("button", { name: /주계좌/ }));
-  const rowOrders = within(accounts).getByTestId("key-orders");
-  expect((within(rowOrders).getByRole("switch", { name: "주문 사용" }) as HTMLInputElement).getAttribute("aria-checked")).toBe("true");
-
-  const callsBeforePush = env.api.callsTo("GET", "/api/system/orders").length;
-  env.setOrders({
-    state: "account_changed",
-    accountRef: null,
-    accountTail: null,
-    message: "주문을 켠 뒤 계좌가 바뀌었습니다",
-    accounts: [
-      { keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "account_changed", accountRef: null, accountTail: null },
-      { keyId: "k2", broker: "kiwoom", alias: "보조", market: false, state: "off", accountRef: null, accountTail: null },
-    ],
-  });
-  await act(async () => {
-    env.setLink({ ...CONNECTED, message: "다시 연결됨" });
-  });
-
-  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders").length).toBeGreaterThan(callsBeforePush));
-  await waitFor(() => expect(within(rowOrders).getByRole("switch", { name: "주문 사용" }).getAttribute("aria-checked")).toBe("false"));
-  expect(within(rowOrders).getByRole("button", { name: "주문 끄기" })).toBeTruthy();
-
-  const callsBeforeDisconnect = env.api.callsTo("GET", "/api/system/orders").length;
-  fireEvent.click(screen.getByRole("button", { name: "연결 끊기" }));
-  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders").length).toBeGreaterThan(callsBeforeDisconnect));
-  await waitFor(() => expect(within(rowOrders).queryByRole("button", { name: "주문 끄기" })).toBeNull());
   client.clear();
 });
 

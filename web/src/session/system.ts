@@ -13,9 +13,7 @@ import type { KiwoomKeyInput } from "../api/generated/KiwoomKeyInput";
 import type { KiwoomKeyList } from "../api/generated/KiwoomKeyList";
 import type { KiwoomKeyDisabledInput } from "../api/generated/KiwoomKeyDisabledInput";
 import type { KiwoomUsage } from "../api/generated/KiwoomUsage";
-import type { OrdersAccountCheck } from "../api/generated/OrdersAccountCheck";
 import type { OrdersStatus } from "../api/generated/OrdersStatus";
-import type { OrdersSwitchInput } from "../api/generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "../api/generated/PublicIpCheck";
 import type { RegisteredIpInput } from "../api/generated/RegisteredIpInput";
 import { gatewayRuntime } from "../gateway/start";
@@ -100,8 +98,15 @@ export const setKeyDisabled = (keyId: string, input: KiwoomKeyDisabledInput) => 
 export const connectKiwoomKey = (keyId: string, input: KiwoomConnectInput) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/connect"), JSON.stringify(input));
 export const disconnectKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/disconnect"), "{}");
 
-const ORDERS = "/api/system/orders";
 export const ORDERS_QUERY_KEY = ["system", "orders"] as const;
+
+const DISCONNECTED_ORDERS_STATUS: OrdersStatus = {
+  state: "off",
+  accountRef: null,
+  accountTail: null,
+  message: "",
+  accounts: [],
+};
 
 export function isOrdersStatusStaleError(error: unknown): boolean {
   return error instanceof ApiRequestError && (error.reason === "account_changed" || error.reason === "orders_off");
@@ -131,10 +136,14 @@ export function useOrdersStatus() {
       previous = view.link;
     });
   }, [queryClient]);
-  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
+  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: () => gatewayOrders()?.status() ?? Promise.resolve(DISCONNECTED_ORDERS_STATUS), staleTime: Infinity });
 }
-export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
-export const switchOrders = (input: OrdersSwitchInput) => putJson<OrdersStatus>(ORDERS, input);
+
+export const checkOrdersAccount = (keyId: string) => {
+  const orders = gatewayOrders();
+  if (orders === null) return Promise.reject(new ApiRequestError("not_prepared", "연결 안 됨", { reason: "not_connected" }));
+  return orders.checkAccount(keyId);
+};
 
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });

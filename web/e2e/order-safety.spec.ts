@@ -329,3 +329,15 @@ test("주문 응답 전에 다른 종목으로 전환해도 이전 종목의 거
   await bar.getByRole("button", { name: "닫기" }).click();
   await expect(bar).toHaveCount(0);
 });
+
+test("정정 고액 확인 상자의 주문 경로는 창의 경로가 아니라 원주문의 거래소를 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario, [openOrder("0000007", "buy", 70_000, 1500)]);
+  await openOrderWindow(page, scenario);
+  expect(await win(page).getAttribute("data-venue")).toBe("combined");
+  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_900)));
+  const where = page.getByRole("dialog").getByTestId("order-confirm-where");
+  await expect(where).toContainText("주문 경로 KRX");
+  await expect(where).not.toContainText("SOR");
+  await expect(page.getByRole("dialog").getByTestId("order-confirm")).toContainText("정정");
+});

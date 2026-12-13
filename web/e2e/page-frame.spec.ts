@@ -15,7 +15,6 @@ const ALL_CONTENT_PAGES = [
   ["ETF", "/etf"],
   ["매매 복기", "/journal"],
   ["백테스트", "/backtest"],
-  ["모으기", "/accumulate"],
 ] as const;
 const CONTENT_SLICES = [
   { name: "시세 페이지", pages: ALL_CONTENT_PAGES.slice(0, 3) },
@@ -67,7 +66,7 @@ for (const [label, path] of PAGES) {
   });
 }
 
-test("상단 막대 정렬 묶음은 6개 콘텐츠 페이지를 빠짐없이 담는다", () => {
+test("상단 막대 정렬 묶음은 5개 콘텐츠 페이지를 빠짐없이 담는다", () => {
   expect(CONTENT_SLICES.every((slice) => slice.pages.length <= 4)).toBe(true);
   expect(CONTENT_SLICES.flatMap((slice) => slice.pages)).toEqual(ALL_CONTENT_PAGES);
 });

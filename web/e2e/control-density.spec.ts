@@ -622,9 +622,9 @@ test("boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다
   });
 });
 
-test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 수량 바가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호가주문창 빈 상태가 가로로 넘치지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
-  await openOrderWindow(page, scenario);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (w) => w, false);
   await page.evaluate(() => {
     document.documentElement.dataset.density = "normal";
   });
@@ -634,11 +634,12 @@ test("데스크톱에서 /market .mk-tabs가 0 패딩을 유지하고 362px 호�
   await orderHost.evaluate((el) => {
     (el as HTMLElement).style.width = "362px";
   });
-  const qtyOverflow = await orderWin(page).locator(".od-qty").evaluate((bar) => ({
-    scrollWidth: bar.scrollWidth,
-    clientWidth: bar.clientWidth,
+  await expect(orderWin(page)).toContainText("연결 안 됨");
+  const winOverflow = await orderWin(page).evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
   }));
-  expect(qtyOverflow.scrollWidth).toBeLessThanOrEqual(qtyOverflow.clientWidth);
+  expect(winOverflow.scrollWidth).toBeLessThanOrEqual(winOverflow.clientWidth);
 
   await page.goto("/market");
   const mkTabs = page.locator(".mk-tabs");

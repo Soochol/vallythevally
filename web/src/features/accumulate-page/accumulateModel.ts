@@ -3,6 +3,8 @@ import type { AccumulateCycle } from "../../api/generated/AccumulateCycle";
 import type { AccumulateOrderKind } from "../../api/generated/AccumulateOrderKind";
 import type { AccumulateOutcome } from "../../api/generated/AccumulateOutcome";
 import type { AccumulateRule } from "../../api/generated/AccumulateRule";
+import type { AccumulateCycle as ContractCycle } from "../../api/generated/contract/AccumulateCycle";
+import type { AccumulateRule as ContractRule } from "../../api/generated/contract/AccumulateRule";
 import type { AccumulateRuleInput } from "../../api/generated/AccumulateRuleInput";
 import type { AccumulateRuleMode } from "../../api/generated/AccumulateRuleMode";
 import type { AccumulateRun } from "../../api/generated/AccumulateRun";
@@ -397,3 +399,18 @@ export function buildRulePreview(draft: RuleDraft, currentPriceWon: number | nul
   const verb = draft.mode === "live" ? "삽니다." : "사는 것으로 모의 기록합니다.";
   return `${cycle}에 ${targetName}${objParticle} ${per}씩 ${order} ${verb}`;
 }
+
+export const minuteText = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+export function cycleText(cycle: ContractCycle): string {
+  switch (cycle.kind) {
+    case "daily":
+      return "매일";
+    case "weekly":
+      return `매주 ${WEEKDAY_ORDER.map((day) => WEEKDAY_LABEL[day]).filter((_, index) => (cycle.weekdays & (1 << index)) !== 0).join("·")}`;
+    case "monthly":
+      return cycle.day === null ? "매월 말일" : `매월 ${cycle.day}일`;
+  }
+}
+
+export const basisText = (rule: ContractRule) => (rule.basis.kind === "amount" ? `${rule.basis.won.toLocaleString("ko-KR")}원` : `${rule.basis.shares}주`);

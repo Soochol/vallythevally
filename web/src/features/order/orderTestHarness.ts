@@ -1,3 +1,13 @@
+import { vi } from "vitest";
+import { ApiRequestError } from "../../api/http";
+import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
+import type { OrderCancelInput } from "../../api/generated/OrderCancelInput";
+import type { OrderModifyInput } from "../../api/generated/OrderModifyInput";
+import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
+import type { OrderSide } from "../../api/generated/OrderSide";
+import type { Broker } from "../../api/generated/Broker";
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
+import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { ExecutionForensics } from "../../api/generated/ExecutionForensics";
 import type { ExpectedHistoryDay } from "../../api/generated/ExpectedHistoryDay";
@@ -15,6 +25,8 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import * as gatewayStart from "../../gateway/start";
+import { capabilitiesOf } from "../../gateway/order/orderCapabilities";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -27,7 +39,7 @@ import { installMockWebSocket, stubFetch, type MockSocketController } from "../.
 import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { pendingWrites } from "./pendingWrites";
 
-export const ACCOUNT = "ref-k1";
+export const ACCOUNT = "kiwoom:12345678";
 export const CODE = "005930";
 export const BASE = 70_000;
 export const SETTINGS_CHART = SAVED_CHART_BASE_SETTINGS;
@@ -117,10 +129,14 @@ export interface OrderTestEnv {
   customModifyHandler: (() => Promise<{ status?: number; body?: unknown }>) | null;
   expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
+  seenAccounts: () => readonly string[];
+  statusCalls: () => number;
+  commandCalls: (kind: "place" | "modify" | "cancel") => number;
   forensicsCalls: () => number;
   daySummaryCalls: (venue?: string) => number;
   placedBodies: () => Record<string, unknown>[];
   policyWrites: () => { policy: MarginPolicy; account?: string }[];
+  emitAccountUpdate: (notice?: AccountUpdate) => void;
 }
 
 export function resetOrderStores(envType: "real" | "mock" = "real", accounts?: OrdersAccount[]) {
@@ -180,7 +196,7 @@ export function setupOrderEnv(opts: {
   const policies: { policy: MarginPolicy; account?: string }[] = [];
   let seq = 1;
 
-  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "forensicsCalls" | "daySummaryCalls" | "placedBodies" | "policyWrites"> = {
+  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
     holdings: opts.holdings ?? [],
     creditHoldings: opts.creditHoldings ?? [],
     openOrders: opts.openOrders ?? [],
@@ -227,112 +243,10 @@ export function setupOrderEnv(opts: {
     serverVersion: "0.0.0",
   };
 
-  const api = stubFetch(({ method, pathname, url, json }) => {
+  const api = stubFetch(({ pathname, url }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     if (pathname === "/api/system/settings") return { body: sysSettings };
     if (pathname === "/api/system/kiwoom/keys") return { body: keys };
-    if (pathname === "/api/system/orders") return { body: state.ordersStatus };
-    if (pathname === "/api/system/orders/margin" && method === "PUT") {
-      if (state.policyFailMessage) {
-        return { status: 400, body: { error: { code: "bad_request", message: state.policyFailMessage, reason: null, retryAt: null, manualActionRequired: false } } };
-      }
-      const req = json() as { policy: MarginPolicy; account?: string };
-      policies.push(req);
-      state.policy = req.policy;
-      return { body: { accountRef: req.account ?? ACCOUNT, policy: state.policy } };
-    }
-    if (pathname === "/api/trading/account-number") {
-      if (state.accountNumberText === null) {
-        return { status: 500, body: { error: { code: "internal", message: "계좌번호 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } };
-      }
-      return { body: { accountRef: ACCOUNT, accountNumber: state.accountNumberText } };
-    }
-    if (pathname === "/api/trading/balance") {
-      if (state.customBalanceHandler) return state.customBalanceHandler();
-      return { body: { accountRef: ACCOUNT, holdings: state.holdings, creditHoldings: state.creditHoldings, totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 } satisfies TradingBalance };
-    }
-    if (pathname === "/api/trading/open-orders") {
-      if (state.customOpenOrdersHandler) return state.customOpenOrdersHandler();
-      return { body: { accountRef: ACCOUNT, orders: state.openOrders } };
-    }
-    if (pathname === "/api/trading/executions") return { body: { accountRef: ACCOUNT, executions: state.executions } };
-    if (pathname === "/api/trading/executions/forensics") {
-      return { body: state.forensics ?? { date: "20261109", account: ACCOUNT, items: [] } };
-    }
-    if (pathname === "/api/trading/commands" && method === "GET") return { body: { accountRef: ACCOUNT, blocked: state.blocked, commands: [] } };
-    if (pathname === "/api/trading/commands/place" && method === "POST") {
-      const req = json() as Record<string, unknown>;
-      placed.push(req);
-      if (state.customPlaceHandler) return state.customPlaceHandler(req);
-      const reply: OrderCommand = {
-        commandId: `cmd-${seq++}`,
-        accountRef: ACCOUNT,
-        kind: (req.side as "buy" | "sell") ?? "buy",
-        code: String(req.code ?? CODE),
-        venue: (req.venue as OrderCommand["venue"]) ?? "krx",
-        quantity: Number(req.quantity ?? 10),
-        price: Number(req.price ?? BASE),
-        targetOrderNo: null,
-        state: "accepted",
-        reason: null,
-        orderNo: `ord-${seq}`,
-        reconciled: false,
-        createdAt: 1_794_186_000,
-        updatedAt: 1_794_186_000,
-        ...state.placeReply,
-      };
-      return { body: reply };
-    }
-    if (pathname === "/api/trading/commands/modify" && method === "POST" && state.customModifyHandler) return state.customModifyHandler();
-    if (pathname === "/api/trading/commands/cancel" && method === "POST") {
-      const req = json() as { targetOrderNo: string };
-      return {
-        body: {
-          commandId: `cmd-${seq++}`,
-          accountRef: ACCOUNT,
-          kind: "cancel",
-          code: CODE,
-          venue: "krx",
-          quantity: 1,
-          price: BASE,
-          targetOrderNo: req.targetOrderNo,
-          state: "accepted",
-          reason: null,
-          orderNo: null,
-          reconciled: false,
-          createdAt: 1_794_186_000,
-          updatedAt: 1_794_186_000,
-        } satisfies OrderCommand,
-      };
-    }
-    if (pathname === "/api/trading/orderable") {
-      if (state.buyableFailMessage) {
-        return { status: 503, body: { error: { code: "internal", message: state.buyableFailMessage, reason: null, retryAt: null, manualActionRequired: false } } };
-      }
-      const price = Number(url.searchParams.get("price") ?? BASE);
-      const cashAmount = state.orderable.cashAmount ?? 500_000_000;
-      const marginAmount = state.orderable.marginAmount === undefined ? 1_500_000_000 : state.orderable.marginAmount;
-      const body: TradingOrderable = {
-        accountRef: ACCOUNT,
-        code: url.searchParams.get("code") ?? CODE,
-        side: "buy",
-        price,
-        amount: state.policy === "allow_margin" && marginAmount !== null ? marginAmount : cashAmount,
-        quantity: Math.floor((state.policy === "allow_margin" && marginAmount !== null ? marginAmount : cashAmount) / Math.max(1, price)),
-        policy: state.policy,
-        cashAmount,
-        cashQuantity: Math.floor(cashAmount / Math.max(1, price)),
-        marginAmount,
-        marginQuantity: marginAmount === null ? null : Math.floor(marginAmount / Math.max(1, price)),
-        deposit: 520_000_000,
-        unpaid: 0,
-        stockRate: 100,
-        accountRate: 40,
-        appliedRate: 100,
-        ...state.orderable,
-      };
-      return { body };
-    }
     if (pathname.endsWith("/expected-history")) {
       const symbol = decodeURIComponent(pathname.split("/")[3] ?? CODE);
       return {
@@ -383,16 +297,208 @@ export function setupOrderEnv(opts: {
     return { body: {} };
   });
 
+  const resolveReply = async <T,>(raw: Response | { status?: number; body?: unknown }): Promise<T> => {
+    const extractError = (value: unknown): Partial<ApiErrorBody> | undefined => {
+      if (!value || typeof value !== "object") return undefined;
+      const nested = (value as { readonly error?: Partial<ApiErrorBody> }).error;
+      return nested ?? (value as Partial<ApiErrorBody>);
+    };
+    if (raw instanceof Response) {
+      const body = await raw.json().catch(() => ({})) as unknown;
+      if (!raw.ok) {
+        const err = extractError(body);
+        throw new ApiRequestError(err?.code ?? "internal", err?.message ?? "오류", { reason: err?.reason ?? null });
+      }
+      return body as T;
+    }
+    const status = raw.status ?? 200;
+    if (status >= 400) {
+      const err = extractError(raw.body);
+      throw new ApiRequestError(err?.code ?? "internal", err?.message ?? "오류", { reason: err?.reason ?? null });
+    }
+    return raw.body as T;
+  };
+
+  let balanceCount = 0;
+  let statusCount = 0;
+  const cmdCounts = { place: 0, modify: 0, cancel: 0 };
+  const seenAccounts: string[] = [];
+  const accountWatchers = new Set<(update?: AccountUpdate) => void>();
+
+  const runtime = {
+    client: {
+      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+      watch: (_target: BrokerAccountRef, handler: (update?: AccountUpdate) => void) => {
+        accountWatchers.add(handler);
+        return () => void accountWatchers.delete(handler);
+      },
+      watchEvents: () => () => {},
+    },
+    orders: {
+      capabilitiesOf: (accountRef: string) => {
+        const broker: Broker = state.ordersStatus.accounts.find((a) => a.accountRef === accountRef)?.broker ?? "kiwoom";
+        return capabilitiesOf(broker);
+      },
+      status: async () => {
+        statusCount += 1;
+        return state.ordersStatus;
+      },
+      accountNumber: async () => {
+        if (state.accountNumberText === null) throw new ApiRequestError("internal", "계좌번호 조회 실패");
+        return { accountRef: ACCOUNT, accountNumber: state.accountNumberText };
+      },
+      balance: async (account: string | null) => {
+        balanceCount += 1;
+        seenAccounts.push(account ?? ACCOUNT);
+        if (state.customBalanceHandler) return resolveReply<TradingBalance>(await state.customBalanceHandler());
+        return { accountRef: account ?? ACCOUNT, holdings: state.holdings, creditHoldings: state.creditHoldings, totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 };
+      },
+      openOrders: async (account: string | null) => {
+        seenAccounts.push(account ?? ACCOUNT);
+        if (state.customOpenOrdersHandler) return resolveReply(await state.customOpenOrdersHandler());
+        return { accountRef: account ?? ACCOUNT, orders: state.openOrders };
+      },
+      executions: async (account: string | null) => ({ accountRef: account ?? ACCOUNT, executions: state.executions }),
+      commands: async (account: string | null) => ({ accountRef: account ?? ACCOUNT, blocked: state.blocked, commands: [] }),
+      orderable: async (account: string | null, code: string, side: OrderSide, price: number): Promise<TradingOrderable> => {
+        if (state.buyableFailMessage) throw new ApiRequestError("internal", state.buyableFailMessage);
+        const cashAmount = state.orderable.cashAmount ?? 500_000_000;
+        const marginAmount = state.orderable.marginAmount === undefined ? 1_500_000_000 : state.orderable.marginAmount;
+        const margined = state.policy === "allow_margin" && marginAmount !== null;
+        return {
+          accountRef: account ?? ACCOUNT,
+          code,
+          side,
+          price,
+          amount: margined ? marginAmount : cashAmount,
+          quantity: Math.floor((margined ? marginAmount : cashAmount) / Math.max(1, price)),
+          policy: state.policy,
+          cashAmount,
+          cashQuantity: Math.floor(cashAmount / Math.max(1, price)),
+          marginAmount,
+          marginQuantity: marginAmount === null ? null : Math.floor(marginAmount / Math.max(1, price)),
+          deposit: 520_000_000,
+          unpaid: 0,
+          stockRate: 100,
+          accountRate: 40,
+          appliedRate: 100,
+          ...state.orderable,
+        };
+      },
+      setMarginPolicy: async (policy: MarginPolicy, account: string | null) => {
+        if (state.policyFailMessage) throw new ApiRequestError("bad_request", state.policyFailMessage);
+        policies.push(account === null ? { policy } : { policy, account });
+        state.policy = policy;
+        return { accountRef: account ?? ACCOUNT, policy: state.policy };
+      },
+      place: async (req: OrderPlaceInput) => {
+        cmdCounts.place += 1;
+        const rawReq = req as unknown as Record<string, unknown>;
+        placed.push(rawReq);
+        if (state.customPlaceHandler) return resolveReply<OrderCommand>(await state.customPlaceHandler(rawReq));
+        return {
+          commandId: req.commandId ?? `cmd-${seq++}`,
+          accountRef: req.account ?? ACCOUNT,
+          kind: req.side,
+          code: req.code,
+          venue: req.venue,
+          quantity: req.quantity,
+          price: req.price,
+          targetOrderNo: null,
+          state: "accepted",
+          reason: null,
+          orderNo: `ord-${seq}`,
+          reconciled: false,
+          createdAt: 1_794_186_000,
+          updatedAt: 1_794_186_000,
+          ...state.placeReply,
+        };
+      },
+      modify: async (req: OrderModifyInput) => {
+        cmdCounts.modify += 1;
+        if (state.customModifyHandler) return resolveReply<OrderCommand>(await state.customModifyHandler());
+        return {
+          commandId: req.commandId,
+          accountRef: req.account ?? ACCOUNT,
+          kind: "modify",
+          code: CODE,
+          venue: "krx",
+          quantity: 1,
+          price: req.price,
+          targetOrderNo: req.orderNo,
+          state: "accepted",
+          reason: null,
+          orderNo: null,
+          reconciled: false,
+          createdAt: 1_794_186_000,
+          updatedAt: 1_794_186_000,
+        };
+      },
+      cancel: async (req: OrderCancelInput) => {
+        cmdCounts.cancel += 1;
+        return {
+          commandId: req.commandId,
+          accountRef: req.account ?? ACCOUNT,
+          kind: "cancel",
+          code: CODE,
+          venue: "krx",
+          quantity: 1,
+          price: BASE,
+          targetOrderNo: req.orderNo,
+          state: "accepted",
+          reason: null,
+          orderNo: null,
+          reconciled: false,
+          createdAt: 1_794_186_000,
+          updatedAt: 1_794_186_000,
+        };
+      },
+      cancelAccepted: async (input: { readonly account?: string; readonly batchId: string; readonly orderNo: string }) => {
+        cmdCounts.cancel += 1;
+        const command: OrderCommand = {
+          commandId: `${input.batchId}|${input.orderNo}`,
+          accountRef: input.account ?? ACCOUNT,
+          kind: "cancel",
+          code: CODE,
+          venue: "krx",
+          quantity: 1,
+          price: BASE,
+          targetOrderNo: input.orderNo,
+          state: "accepted",
+          reason: null,
+          orderNo: null,
+          reconciled: false,
+          createdAt: 1_794_186_000,
+          updatedAt: 1_794_186_000,
+        };
+        return { accountRef: command.accountRef, blocked: false, commands: [command], alreadyDone: [] };
+      },
+      cancelBatch: async (input: { readonly account?: string }) => ({ accountRef: input.account ?? ACCOUNT, blocked: false, commands: [], alreadyDone: [] }),
+      reconcile: async (account: string | null) => ({ accountRef: account ?? ACCOUNT, cleared: 1, openOrders: state.openOrders, executions: [] }),
+    },
+  } as unknown as gatewayStart.GatewayRuntime;
+
+  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(runtime);
+
   const socket = installMockWebSocket(marketSocket);
 
   return Object.assign(state, {
     socket,
     api,
-    balanceCalls: () => api.callsTo("GET", "/api/trading/balance").length,
-    forensicsCalls: () => api.callsTo("GET", "/api/trading/executions/forensics").length,
+    balanceCalls: () => balanceCount,
+    seenAccounts: () => seenAccounts,
+    statusCalls: () => statusCount,
+    commandCalls: (kind: "place" | "modify" | "cancel") => cmdCounts[kind],
+    forensicsCalls: () => 0,
     daySummaryCalls: (venue?: string) =>
       api.calls.filter((c) => c.pathname.endsWith("/day-summary") && (venue === undefined || c.url.searchParams.get("venue") === venue)).length,
     placedBodies: () => placed,
     policyWrites: () => policies,
+    emitAccountUpdate: (notice?: AccountUpdate) => {
+      for (const listener of [...accountWatchers]) listener(notice);
+    },
   });
 }

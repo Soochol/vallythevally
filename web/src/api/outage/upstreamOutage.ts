@@ -171,12 +171,9 @@ export function keptBarsLine(error: Failure, now: UnixSeconds, retrying = true):
 export const OUTAGE_PAUSE_CAP_SECONDS = 300;
 export const OUTAGE_PAUSE_DEFAULT_SECONDS = 30;
 
-const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/trading/", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
+const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
 
-const LOCAL_TRADING_READ_PREFIXES: readonly string[] = ["/api/trading/commands", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/trading/executions/forensics", "/api/trading/executions/context"];
-
-export function isUpstreamPath(path: string, method = "GET"): boolean {
-  if (method === "GET" && LOCAL_TRADING_READ_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
+export function isUpstreamPath(path: string, _method = "GET"): boolean {
   return UPSTREAM_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 

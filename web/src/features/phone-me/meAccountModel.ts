@@ -2,6 +2,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Connection } from "../../api/connection";
+import { gatewayRuntime } from "../../gateway/start";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { maskedTail } from "../direct-feed/accountNumber";
 import { newestFirst } from "../order/accountLists";
@@ -13,10 +14,11 @@ export const ACCOUNT_UNAVAILABLE_TEXT = "이 기기에서는 계좌를 볼 수 �
 export interface AccountReachabilityInput {
   readonly publicMode: boolean;
   readonly connection: Connection;
+  readonly hasGateway?: boolean;
 }
 
-export function isPersonalEngineReachable({ publicMode, connection }: AccountReachabilityInput): boolean {
-  if (publicMode) return false;
+export function isPersonalEngineReachable({ publicMode, connection, hasGateway = gatewayRuntime() !== null }: AccountReachabilityInput): boolean {
+  if (publicMode || !hasGateway) return false;
   if (connection.socket === "closed") return false;
   return true;
 }

@@ -113,7 +113,7 @@ test("호가 잔량 히트맵 설정에서 허수 취소·아이스버그 흡수
 });
 
 test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 남은 매도가능 수량 채우기, 설정 프리셋·계좌 전환을 검증한다", async () => {
-  const SECOND = "ref-k2";
+  const SECOND = "kiwoom:87654321";
   const env = setupOrderEnv({
     openOrders: [openOrder("0000001", "sell", BASE + 500, 50)],
     holdings: [{ code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 120, averagePrice: BASE, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 }],
@@ -141,7 +141,7 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
   fireEvent.click(screen.getByTestId("account-tab-open"));
   const openRow = await screen.findByTestId("account-open-order");
   fireEvent.click(within(openRow).getByRole("button", { name: "취소" }));
-  await waitFor(() => expect(env.api.callsTo("POST", "/api/trading/commands/cancel")).toHaveLength(1));
+  await waitFor(() => expect(env.commandCalls("cancel")).toBe(1));
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
   const settingsPop = await screen.findByTestId("order-settings");
@@ -165,7 +165,7 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
   fireEvent.click(screen.getByTestId("account-label"));
   const picker = await screen.findByTestId("account-menu");
   fireEvent.click(within(picker).getByRole("radio", { name: /34/ }));
-  await waitFor(() => expect(env.api.calls.some((c) => c.url.searchParams.get("account") === SECOND)).toBe(true));
+  await waitFor(() => expect(env.seenAccounts()).toContain(SECOND));
   client.clear();
 });
 
@@ -246,7 +246,7 @@ test("호가주문창 하나를 닫아도 다른 호가주문창의 낙관적 �
 });
 
 test("다시 보내기를 연속 2회 클릭해도 같은 commandId로 한 번만 재전송하고 계좌 전환 시 일반 주문 상태는 초기화된다", async () => {
-  const SECOND = "ref-k2";
+  const SECOND = "kiwoom:87654321";
   const env = setupOrderEnv({
     ordersStatus: {
       state: "on",
@@ -322,7 +322,7 @@ test("주문 조회·잔고·쓰기에서 409 account_changed/orders_off가 오�
   const env = setupOrderEnv();
   const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
-  expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(1);
+  expect(env.statusCalls()).toBe(1);
 
   env.ordersStatus = {
     state: "account_changed",
@@ -340,7 +340,7 @@ test("주문 조회·잔고·쓰기에서 409 account_changed/orders_off가 오�
     await client.invalidateQueries({ queryKey: ["order"] });
   });
 
-  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(2));
+  await waitFor(() => expect(env.statusCalls()).toBe(2));
   await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("확인한 계좌와 지금 계좌가 다릅니다"));
   expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(false);
   expect(screen.queryByTestId("order-status")).toBeNull();
@@ -367,7 +367,7 @@ test("주문 쓰기 409 orders_off 및 200 거절 account_changed와 잔고 409 
   });
 
   fireEvent.dblClick(document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!);
-  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(2));
+  await waitFor(() => expect(env.statusCalls()).toBe(2));
   await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("주문 사용이 꺼져 있습니다"));
 
   env.ordersStatus = {

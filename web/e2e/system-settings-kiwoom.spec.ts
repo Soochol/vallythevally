@@ -1,12 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import type { KisAccountListing } from "../src/api/generated/KisAccountListing";
 import type { KiwoomConnectInput } from "../src/api/generated/KiwoomConnectInput";
-import type { KiwoomKey } from "../src/api/generated/KiwoomKey";
 import type { KiwoomKeyAdd } from "../src/api/generated/KiwoomKeyAdd";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
-import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
 import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
@@ -111,38 +108,6 @@ test.describe("1440×900", () => {
     await expect(callout).toBeVisible();
     await callout.getByRole("button", { name: "키 등록 마법사 열기" }).click();
     await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
-  });
-
-  test("한투 계좌 추가 시 잔고 확인과 주문 사용 켜기로 바로 이동", async ({ page, scenario }) => {
-    const kiwoomKey = () => keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true });
-    const kisKey = (patch: Partial<KiwoomKey> = {}, link: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, appKeyTail: "KIS1" }) => keyEntry("kis1", "한투 1", link, { broker: "kis", ...patch });
-    const ACCOUNT_NO = "50012356-01";
-    const listingOf = (patch: Partial<KisAccountListing> = {}): KisAccountListing => ({ accountTail: "34", accountMasked: "****-**34", htsIdSet: true, source: "file", ...patch });
-
-    scenario.live.kiwoomKeys = keyListOf(kiwoomKey());
-    scenario.live.ordersAccountTails["kis1"] = "56";
-    scenario.on(route("POST", KEYS), (request) => {
-      const input: KiwoomKeyAdd = request.postDataJSON();
-      scenario.live.kiwoomKeys = keyListOf(kiwoomKey(), kisKey({ alias: input.alias, kisAccount: listingOf({ accountTail: "56", accountMasked: "****-**56", htsIdSet: false }) }, { ...CONNECTED_KIWOOM, appKeyTail: input.appKey.slice(-4) }));
-      scenario.live.orders = {
-        state: "on", accountRef: "ref-k1", accountTail: "12", message: "주문 사용이 켜져 있습니다", accounts: [
-          { keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: "ref-k1", accountTail: "12" },
-          { keyId: "kis1", broker: "kis", alias: "한투 1", market: false, state: "off", accountRef: null, accountTail: "56" } satisfies OrdersAccount,
-        ],
-      };
-      return { body: scenario.live.kiwoomKeys };
-    });
-
-    await openKiwoom(page);
-    await accounts(page).getByRole("button", { name: "＋ 계좌 연결 더하기" }).click();
-    await chooseBroker(page, "한국투자증권");
-    await page.getByLabel("앱키", { exact: true }).fill(FAKE_APP_KEY);
-    await page.getByLabel("시크릿", { exact: true }).fill(FAKE_APP_SECRET);
-    await page.getByLabel("계좌번호", { exact: true }).fill(ACCOUNT_NO);
-    await page.getByRole("button", { name: "저장하고 연결" }).click();
-    await expect(accounts(page).getByTestId("kis-account-check")).toHaveText("계좌 ****-**56 잔고 조회가 됐습니다");
-    await accounts(page).getByRole("button", { name: "주문 사용 켜기로" }).click();
-    await expect(keyRows(page).filter({ hasText: "한투 1" }).getByTestId("key-orders").getByRole("switch", { name: "주문 사용" })).toBeEnabled();
   });
 });
 

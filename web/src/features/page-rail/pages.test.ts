@@ -32,11 +32,12 @@ test("바로가기 목록은 작업 영역과 운영을 제외한다", () => {
   expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("ops");
 });
 
-test("로컬 모드에서는 모으기가 보이고 운영 페이지는 숨긴다", () => {
-  expect(railPagesFor(false).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops"));
-  expect(railPagesFor(false, { operator: true }).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops"));
-  expect(shortcutPagesFor(false)).toEqual(SHORTCUT_PAGES);
-  expect(isPageShown("accumulate", false)).toBe(true);
+test("로컬 모드에서는 모으기와 운영 페이지를 모두 숨긴다", () => {
+  expect(railPagesFor(false).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "accumulate" && id !== "ops"));
+  expect(railPagesFor(false, { operator: true }).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "accumulate" && id !== "ops"));
+  expect(shortcutPagesFor(false)).toEqual(SHORTCUT_PAGES.filter((page) => page.id !== "accumulate"));
+  expect(isPageShown("accumulate", false)).toBe(false);
+  expect(isPageShown("accumulate", false, { desktopApp: true })).toBe(true);
   expect(isPageShown("ops", false, { operator: false })).toBe(false);
   expect(isPageShown("ops", false, { operator: true })).toBe(false);
 });

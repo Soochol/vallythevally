@@ -203,7 +203,7 @@ describe("journalDocuments persistence", () => {
 });
 
 describe("trading.ts mode branching", () => {
-  test("calls operator server routes in local mode and never calls them in public mode", async () => {
+  test("never calls removed /api/trading/executions server routes in local or public mode", async () => {
     const requestedPaths: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -211,18 +211,14 @@ describe("trading.ts mode branching", () => {
       if (url.includes("/v1/documents/journal/")) {
         return new Response(JSON.stringify({ code: "document_not_found" }), { status: 404 });
       }
-      return Response.json({ accountRef: "acc", today: "2026-11-09", from: "2026-11-06", to: "2026-11-06", days: [], pendingDays: 0, date: "20261106", account: "acc", items: [] });
+      return Response.json({});
     });
 
     useServerModeStore.setState({ kind: "local" });
-    await fetchTradingExecutionHistory("acc", ["2026-11-06", "2026-11-06"]);
-    await fetchExecutionForensics("acc", "20261106");
-    await fetchEntryContexts("acc", ["2026-11-06", "2026-11-06"]);
-    expect(requestedPaths).toEqual([
-      "/api/trading/executions/history",
-      "/api/trading/executions/forensics",
-      "/api/trading/executions/context",
-    ]);
+    await expect(fetchTradingExecutionHistory("acc", ["2026-11-06", "2026-11-06"])).rejects.toMatchObject({ reason: "not_connected" });
+    await expect(fetchExecutionForensics("acc", "20261106")).resolves.toEqual({ date: "20261106", account: "acc", items: [] });
+    await expect(fetchEntryContexts("acc", ["2026-11-06", "2026-11-06"])).resolves.toEqual({ accountRef: "acc", from: "2026-11-06", to: "2026-11-06", items: [], pendingDays: 0 });
+    expect(requestedPaths).toEqual([]);
 
     requestedPaths.length = 0;
     useServerModeStore.setState({ kind: "public" });

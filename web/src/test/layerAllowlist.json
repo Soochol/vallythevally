@@ -13,7 +13,6 @@
   "persist/layoutWire.ts -> chart",
   "persist/restore.ts -> chart",
   "persist/uiState.ts -> chart",
-  "session/documents.ts -> journal",
   "session/restFeeds.ts -> features",
   "stores/bookReplay.ts -> chart",
   "stores/chartPointer.ts -> chart",

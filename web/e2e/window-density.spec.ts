@@ -13,7 +13,7 @@ import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, tes
 import { serveRankings } from "./fixtures/ranking-data";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { BASE, CODE, pickLadderSpacing, snapshot } from "./order-window";
+import { BASE, CODE, snapshot } from "./order-window";
 import { openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
@@ -483,7 +483,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   expect(await readCount()).toBe(0);
 });
 
-test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주문 요약 바 클리핑 없음(F4)을 유지한다", async ({ page, scenario }) => {
+test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 유지한다", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = NO_KEY;
   registerTrades(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
@@ -544,40 +544,6 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
     expect(tdLast.paddingRight).toBe(thLast.paddingRight);
   }
   expect(scrHeadH).toEqual([20, 22, 32]);
-
-  await activateWindowById(page, "order");
-  const odWin = page.locator(".od").first();
-  await expect(odWin).toBeVisible();
-  await odWin.locator(".od-gear").click();
-  const odPop = page.locator(".od-settings-pop");
-  await expect(odPop).toBeVisible();
-  await pickLadderSpacing(odPop, "micro");
-  await page.keyboard.press("Escape");
-  await expect(odPop).toHaveCount(0);
-  await applyDensity(page, "max");
-  await expect(odWin).toHaveAttribute("data-ladder-density", "micro");
-  await expect(page.locator("html")).toHaveAttribute("data-density", "max");
-  const summaryH = (await metricsOf(odWin.locator(".od-summary"))).height;
-  const kvH = (await metricsOf(odWin.locator(".od-kv").first())).height;
-  expect(summaryH).toBeGreaterThanOrEqual(kvH);
-  const footerH = (await metricsOf(odWin.locator(".mw-footer"))).height;
-  const ratioBtnH = (await metricsOf(odWin.locator(".mw-strip-ratio-btn"))).height;
-  expect(footerH).toBeGreaterThanOrEqual(ratioBtnH + 3);
-  const statusH = (await metricsOf(odWin.locator(".mw-status-slot"))).height;
-  expect(statusH).toBeGreaterThanOrEqual(24);
-  const accountH = (await metricsOf(odWin.locator(".od-account"))).height;
-  const tabH = (await metricsOf(odWin.locator(".od-tab").first())).height;
-  expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
-  const colheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
-  const explorerH = (await metricsOf(odWin.locator(".od-colhead-explorer"))).height;
-  expect(colheadInnerH).toBeGreaterThanOrEqual(explorerH);
-  await applyDensity(page, "micro");
-  const microColheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
-  const microExplorerH = (await metricsOf(odWin.locator(".od-colhead-explorer"))).height;
-  expect(microColheadInnerH).toBeGreaterThanOrEqual(microExplorerH);
-  expect((await metricsOf(odWin.locator(".od-total").first())).height).toBeGreaterThanOrEqual(24);
-  expect((await metricsOf(odWin.locator(".od-qty .od-preset").first())).height).toBeGreaterThanOrEqual(24);
-  expect((await metricsOf(odWin.locator(".od-qty .od-preset-cycle, .od-qty .ui-seg-item").locator("visible=true").first())).height).toBeGreaterThanOrEqual(24);
 
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");

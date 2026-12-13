@@ -185,7 +185,7 @@ test("같은 주문의 앞 쓰기를 기다리던 취소가 보내기 직전 gua
   env.customModifyHandler = () => gate.promise;
   const open: OrderWriteGuard = { blocked: false, onBlocked: () => ({ tone: "error", text: "막힘" }) };
   const view = mount("order-guard", open);
-  const sent = (name: string) => env.api.callsTo("POST", `/api/trading/commands/${name}`).length;
+  const sent = (name: "place" | "modify" | "cancel") => env.commandCalls(name);
 
   act(() => {
     view.writes().modifyAll([openOrder("0000401", "sell", BASE, 2)], BASE + 100);

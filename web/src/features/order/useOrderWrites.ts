@@ -12,7 +12,7 @@ import { type CancelBatchResult } from "../../gateway/orders";
 import { GatewayNotSent } from "../../gateway/notSent";
 import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
-import { cancelAccepted, cancelOrder, cancelOrdersAtPrice, type CancelRoute, cancelRoute, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { cancelAccepted, cancelOrder, type CancelRoute, cancelRoute, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { cancelHolds, createOrderLanes } from "./orderLanes";
 import { type CancelSweep, createCancelSweep, type PlaceFlight, placeFlights, type SweepOutcome, type SweepRetry } from "./orderLanesSweep";
 import { noticesOf } from "./orderLive";
@@ -507,44 +507,7 @@ export function useOrderWrites(
     });
   }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
-  const cancelAtPrice: (group: PriceGroup, sweep: CancelSweep | null) => void = useCallback((group: PriceGroup, sweep: CancelSweep | null) => {
-    const { side, price, orders } = group;
-    const free = orders.filter((order) => !cancelHolds.held(holdKeyOf(order.orderNo)));
-    if (free.length === 0) return;
-    if (free.length < orders.length) {
-      sweep?.expect(free.length);
-      for (const order of free) cancelListed(sweep, order.orderNo, order.openQuantity, "gone");
-      return;
-    }
-    const action = cancelBatchAction(code, side, price);
-    const orderNos = orders.map((order) => order.orderNo);
-    sweep?.expect(orderNos.length);
-    enqueue<CancelBatchResult>({
-      action,
-      symbolCode: code,
-      symbolName,
-      coalesce: false,
-      lanes: orderNos,
-      holds: orderNos.map(holdKeyOf),
-      ...(sweep === null ? {} : { sweepShare: { sweep, units: orderNos.length } }),
-      mark: { kind: "canceling-price", key: action, code, side, price },
-      starting: sweep?.status() ?? statusOfCanceling({ side, price }),
-      call: (batchId) => cancelOrdersAtPrice({ ...accountField(accountRef), batchId, code, side, price }),
-      describe: (result) => sweep?.status() ?? statusOfBatch(result, result.alreadyDone),
-      settled: (result) => result.commands.flatMap((command) => command.state === "accepted" && command.targetOrderNo !== null ? [{ kind: "gone", code, orderNo: command.targetOrderNo } satisfies PendingDraft] : []),
-      onResult: (result) => {
-        sweep?.settle(orderNos.length, cancelOutcomes(result, result.alreadyDone, "gone"));
-        if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
-      },
-      failed: (error) => {
-        if (sweep === null) return null;
-        sweep.settle(orderNos.length, failedCancelShare(error, (renewed) => cancelAtPrice(group, renewed)));
-        return sweep.status();
-      },
-    });
-  }, [code, symbolName, enqueue, accountRef, holdKeyOf, queryClient, cancelListed]);
-
-  const cancelAsBatch: (targets: readonly PriceGroup[], sweep: CancelSweep | null, cancelPrices: Extract<CancelRoute, { kind: "engine" }>["cancelPrices"]) => void = useCallback((targets: readonly PriceGroup[], sweep: CancelSweep | null, cancelPrices: Extract<CancelRoute, { kind: "engine" }>["cancelPrices"]) => {
+  const cancelAsBatch: (targets: readonly PriceGroup[], sweep: CancelSweep | null, cancelPrices: CancelRoute["cancelPrices"]) => void = useCallback((targets: readonly PriceGroup[], sweep: CancelSweep | null, cancelPrices: CancelRoute["cancelPrices"]) => {
     const mine = targets.flatMap((group) => group.orders.map((order) => order.orderNo)).filter((orderNo) => !cancelHolds.held(holdKeyOf(orderNo)));
     if (mine.length === 0) return;
     sweep?.expect(mine.length);
@@ -609,12 +572,7 @@ export function useOrderWrites(
   const cancelPrices = useCallback((targets: readonly PriceGroup[]) => {
     const flying = guardRef.current?.blocked ? [] : placeFlights.unswept(accountRef, code, targets);
     const route = cancelRoute();
-    const partlyHeld = (group: PriceGroup) => {
-      const free = group.orders.filter((order) => !cancelHolds.held(holdKeyOf(order.orderNo))).length;
-      return free > 0 && free < group.orders.length;
-    };
-    const needsSweep = flying.length > 0 || (route.kind === "server" && targets.some(partlyHeld));
-    const sweep = !needsSweep ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
+    const sweep = flying.length === 0 ? null : createCancelSweep(newIdFor("batch|"), retryLabelOf(accountText), (renewed) => {
       followSweep(renewed);
       setStatusEntry({ status: renewed.status(), symbolCode: code, symbolName, sweep: renewed });
     });
@@ -622,15 +580,14 @@ export function useOrderWrites(
       sweep.expect(flying.length);
       followSweep(sweep);
     }
-    if (route.kind === "engine") cancelAsBatch(targets, sweep, route.cancelPrices);
-    else for (const group of targets) cancelAtPrice(group, sweep);
+    if (route !== null) cancelAsBatch(targets, sweep, route.cancelPrices);
     if (sweep === null) {
       if (guardRef.current?.blocked) say(guardRef.current.onBlocked());
       return;
     }
     for (const flight of flying) flight.ask(sweep);
     setStatusEntry({ status: sweep.status(), symbolCode: code, symbolName, sweep });
-  }, [accountRef, accountText, code, symbolName, cancelAsBatch, cancelAtPrice, followSweep, holdKeyOf, say]);
+  }, [accountRef, accountText, code, symbolName, cancelAsBatch, followSweep, say]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;
