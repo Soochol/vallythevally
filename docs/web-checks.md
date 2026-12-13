@@ -139,7 +139,7 @@ python3 scripts/test-live.py
 node scripts/test-dart-ui.mjs
 ```
 
-`test-dart-ui.mjs`는 현재 `web/dist`를 열어 loopback 재무 응답이 진단 화면에 실제로 표시되는지 검증한다. 웹 빌드가 먼저 필요하며 외부 원천을 호출하지 않는다. 별도 산출물 경로는 첫 인수로 지정한다.
+`test-dart-ui.mjs`는 현재 `web/dist`를 열어 loopback 재무 응답이 진단 화면에 실제로 표시되는지 검증한다. 웹 빌드가 먼저 필요하며 외부 원천을 호출하지 않는다. 별도 산출물 경로는 첫 인수로 지정한다. 이 진단은 로컬 전용이고 GitHub 러너에서는 돌리지 않는다.
 
 ## 실행 근거 확인
 
