@@ -202,43 +202,44 @@ export const periodMinutes = (period: Period): number | null => MINUTE_PERIODS[p
 
 const bucketOf = (startMs: number, minutes: number): number => startMs - (startMs % (minutes * 60_000));
 
-function merged(bars: readonly MinuteBar[], bucketMs: number): Bar | null {
-  const inside = bars.filter((bar) => bar.startMs >= bucketMs).sort((a, b) => a.startMs - b.startMs);
-  const first = inside[0];
-  const last = inside.at(-1);
-  if (!first || !last) return null;
-  return {
-    t: seconds(bucketMs),
-    o: first.open,
-    h: Math.max(...inside.map((bar) => bar.high)),
-    l: Math.min(...inside.map((bar) => bar.low)),
-    c: last.close,
-    v: inside.reduce((sum, bar) => sum + bar.volume, 0),
-  };
+export interface MinuteApplyResult {
+  readonly change: MinuteChange;
+  readonly evicted: readonly MinuteBar[];
 }
-
-export type MinuteChange = "data" | "restart";
 
 export class MinuteStore {
   readonly minutes = new Map<number, MinuteBar>();
   coveredFromMs: number | null = null;
+  private latestStartMs: number | null = null;
 
-  apply(kind: HubFrameKind, data: MinuteBars): MinuteChange {
+  apply(kind: HubFrameKind, data: MinuteBars): MinuteApplyResult {
     const known = this.coveredFromMs !== null;
     const reset = kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs;
     const restart = known && reset;
-    if (reset) this.minutes.clear();
+    if (reset) {
+      this.minutes.clear();
+      this.latestStartMs = null;
+    }
     this.coveredFromMs = data.coveredFromMs;
-    for (const bar of data.bars) this.minutes.set(bar.startMs, bar);
-    const latest = this.latest();
-    if (latest !== null) for (const start of [...this.minutes.keys()]) if (start < latest - MINUTES_KEPT * 60_000) this.minutes.delete(start);
-    return restart ? "restart" : "data";
+    for (const bar of data.bars) {
+      this.minutes.set(bar.startMs, bar);
+      if (this.latestStartMs === null || bar.startMs > this.latestStartMs) this.latestStartMs = bar.startMs;
+    }
+    const evicted: MinuteBar[] = [];
+    if (this.latestStartMs !== null) {
+      const cutoff = this.latestStartMs - MINUTES_KEPT * 60_000;
+      for (const [start, bar] of this.minutes) {
+        if (start < cutoff) {
+          this.minutes.delete(start);
+          evicted.push(bar);
+        }
+      }
+    }
+    return { change: restart ? "restart" : "data", evicted };
   }
 
   latest(): number | null {
-    let latest: number | null = null;
-    for (const start of this.minutes.keys()) if (latest === null || start > latest) latest = start;
-    return latest;
+    return this.latestStartMs;
   }
 
   complete(bucketMs: number): boolean {
@@ -246,9 +247,26 @@ export class MinuteStore {
   }
 
   bar(bucketMs: number, minutes: number): Bar | null {
-    return merged([...this.minutes.values()].filter((bar) => bar.startMs < bucketMs + minutes * 60_000), bucketMs);
+    const endMs = bucketMs + minutes * 60_000;
+    let first: MinuteBar | null = null;
+    let last: MinuteBar | null = null;
+    let high = -Infinity;
+    let low = Infinity;
+    let volume = 0;
+    for (const bar of this.minutes.values()) {
+      if (bar.startMs < bucketMs || bar.startMs >= endMs) continue;
+      if (first === null || bar.startMs < first.startMs) first = bar;
+      if (last === null || bar.startMs > last.startMs) last = bar;
+      if (bar.high > high) high = bar.high;
+      if (bar.low < low) low = bar.low;
+      volume += bar.volume;
+    }
+    if (first === null || last === null) return null;
+    return { t: seconds(bucketMs), o: first.open, h: high, l: low, c: last.close, v: volume };
   }
 }
+
+export type MinuteChange = "data" | "restart";
 
 const MINUTES_KEPT = 120;
 
@@ -382,28 +400,60 @@ interface Seed {
   readonly bar: Bar | null;
 }
 
-function joined(period: DayPeriod, seed: Seed, minutes: readonly MinuteBar[]): Bar | null {
-  const inside = [...minutes].sort((a, b) => a.startMs - b.startMs);
-  const first = inside[0];
-  const last = inside.at(-1);
+interface OhlcvFold {
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume: number;
+}
+
+function combinePeriodBar(period: DayPeriod, seed: Seed, closed: OhlcvFold | null, tail: MinuteBar | null): Bar | null {
   const base = seed.bar;
-  if (!base && (!first || !last)) return null;
-  const highs = inside.map((bar) => bar.high);
-  const lows = inside.map((bar) => bar.low);
+  if (base === null && closed === null && tail === null) return null;
+  let high = base !== null ? base.h : -Infinity;
+  let low = base !== null ? base.l : Infinity;
+  if (closed !== null) {
+    if (closed.high > high) high = closed.high;
+    if (closed.low < low) low = closed.low;
+  }
+  if (tail !== null) {
+    if (tail.high > high) high = tail.high;
+    if (tail.low < low) low = tail.low;
+  }
   return {
     t: seconds(periodStartMs(period, seed.anchorMs)),
-    o: base?.o ?? first!.open,
-    h: Math.max(...(base ? [base.h] : []), ...highs),
-    l: Math.min(...(base ? [base.l] : []), ...lows),
-    c: last?.close ?? base!.c,
-    v: (base?.v ?? 0) + inside.reduce((sum, bar) => sum + bar.volume, 0),
+    o: base?.o ?? closed?.open ?? tail!.open,
+    h: high,
+    l: low,
+    c: tail?.close ?? closed?.close ?? base!.c,
+    v: (base?.v ?? 0) + (closed?.volume ?? 0) + (tail?.volume ?? 0),
   };
+}
+
+function foldOhlcv(acc: OhlcvFold | null, bar: MinuteBar): OhlcvFold {
+  return acc === null
+    ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume }
+    : {
+        open: acc.open,
+        high: Math.max(acc.high, bar.high),
+        low: Math.min(acc.low, bar.low),
+        close: bar.close,
+        volume: acc.volume + bar.volume,
+      };
+}
+function isAscendingMinutes(bars: readonly MinuteBar[]): boolean {
+  for (let i = 1; i < bars.length; i++) {
+    if (bars[i]!.startMs < bars[i - 1]!.startMs) return false;
+  }
+  return true;
 }
 
 const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v);
 
 export class HubPeriodEvents {
   private seed: Seed | null = null;
+  private foldedSeed: Seed | null = null;
   private fetching = false;
   private retryAtMs = 0;
   private subscribed = false;
@@ -412,7 +462,11 @@ export class HubPeriodEvents {
   private store: MinuteStore | null = null;
   private release: (() => void) | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly minutes = new Map<number, MinuteBar>();
+  private frozenMinutes: OhlcvFold | null = null;
+  private frozenUntilMs = -1;
+  private closedMinutes: OhlcvFold | null = null;
+  private closedUntilMs = -1;
+  private tail: MinuteBar | null = null;
 
   constructor(
     private readonly sub: string,
@@ -434,7 +488,7 @@ export class HubPeriodEvents {
     this.retryTimer = null;
   }
 
-  update(store: MinuteStore, change: MinuteChange): void {
+  update(store: MinuteStore, change: MinuteChange, incomingBars?: readonly MinuteBar[], evictedBars?: readonly MinuteBar[]): void {
     this.store = store;
     if (change === "restart") this.restart();
     if (store.coveredFromMs === null) return;
@@ -445,9 +499,37 @@ export class HubPeriodEvents {
       return this.requestSeed();
     }
     const anchorMinute = seed.anchorMs - (seed.anchorMs % 60_000);
-    for (const bar of store.minutes.values()) if (bar.startMs >= anchorMinute) this.minutes.set(bar.startMs, bar);
-    this.rollDays();
-    const bar = joined(this.key.period, this.seed!, [...this.minutes.values()]);
+    if (evictedBars && evictedBars.length > 0 && this.foldedSeed === seed) {
+      const orderedEvicted = evictedBars.length > 1 && !isAscendingMinutes(evictedBars)
+        ? [...evictedBars].sort((a, b) => a.startMs - b.startMs)
+        : evictedBars;
+      const seedDay = kstDayIndex(seed.anchorMs);
+      for (const bar of orderedEvicted) {
+        if (bar.startMs >= anchorMinute && bar.startMs > this.frozenUntilMs && kstDayIndex(bar.startMs) === seedDay) {
+          this.frozenMinutes = foldOhlcv(this.frozenMinutes, bar);
+          this.frozenUntilMs = bar.startMs;
+        }
+      }
+    }
+    if (this.foldedSeed !== seed || incomingBars === undefined) {
+      this.refoldFromStore(store, anchorMinute);
+    } else if (incomingBars.length === 1) {
+      const incoming = incomingBars[0]!;
+      if (incoming.startMs >= anchorMinute && incoming.startMs <= this.closedUntilMs && incoming.startMs > this.frozenUntilMs) {
+        this.refoldFromStore(store, anchorMinute);
+      } else {
+        this.foldMinute(incoming, anchorMinute);
+      }
+    } else if (incomingBars.length > 1) {
+      const ordered = isAscendingMinutes(incomingBars) ? incomingBars : [...incomingBars].sort((a, b) => a.startMs - b.startMs);
+      const needsRefold = ordered.some((b) => b.startMs >= anchorMinute && b.startMs <= this.closedUntilMs && b.startMs > this.frozenUntilMs);
+      if (needsRefold) {
+        this.refoldFromStore(store, anchorMinute);
+      } else {
+        for (const incoming of ordered) this.foldMinute(incoming, anchorMinute);
+      }
+    }
+    const bar = combinePeriodBar(this.key.period, this.seed!, this.closedMinutes, this.tail);
     if (!this.subscribed) {
       this.subscribed = true;
       this.sent = bar;
@@ -460,33 +542,73 @@ export class HubPeriodEvents {
     }
   }
 
-  private rollDays(): void {
+  private refoldFromStore(store: MinuteStore, anchorMinute: number): void {
+    this.closedMinutes = this.frozenMinutes;
+    this.closedUntilMs = this.frozenUntilMs;
+    this.tail = null;
+    this.foldedSeed = this.seed;
+    const minStart = Math.max(anchorMinute, this.frozenUntilMs + 1);
+    const initial: MinuteBar[] = [];
+    for (const bar of store.minutes.values()) {
+      if (bar.startMs >= minStart) initial.push(bar);
+    }
+    initial.sort((a, b) => a.startMs - b.startMs);
+    for (const bar of initial) this.foldMinute(bar, anchorMinute);
+  }
+
+  private foldMinute(bar: MinuteBar, anchorMinute: number): void {
+    if (bar.startMs < anchorMinute || bar.startMs <= this.closedUntilMs) return;
+    const barDay = kstDayIndex(bar.startMs);
+    if (barDay > kstDayIndex(this.seed!.anchorMs)) {
+      this.advanceToDay(barDay);
+    }
+    if (this.tail === null) {
+      this.tail = bar;
+      return;
+    }
+    if (bar.startMs === this.tail.startMs) {
+      this.tail = bar;
+      return;
+    }
+    const prev = this.tail;
+    this.closedMinutes = foldOhlcv(this.closedMinutes, prev);
+    this.closedUntilMs = prev.startMs;
+    this.tail = bar;
+  }
+
+  private advanceToDay(targetDay: number): void {
     let seed = this.seed!;
-    const latest = this.store?.latest() ?? null;
-    if (latest === null || kstDayIndex(latest) <= kstDayIndex(seed.anchorMs)) return;
-    for (;;) {
+    while (kstDayIndex(seed.anchorMs) < targetDay) {
       const seedDay = kstDayIndex(seed.anchorMs);
-      const later = [...this.minutes.keys()].filter((start) => kstDayIndex(start) > seedDay);
-      if (later.length === 0) break;
       const nextDayMs = (seedDay + 1) * DAY_MS - KST_OFFSET_MS;
-      const finished = joined(this.key.period, seed, [...this.minutes.values()].filter((bar) => bar.startMs < nextDayMs));
-      for (const start of [...this.minutes.keys()]) if (start < nextDayMs) this.minutes.delete(start);
+      const finished = combinePeriodBar(this.key.period, seed, this.closedMinutes, this.tail);
       const samePeriod = periodStartMs(this.key.period, nextDayMs) === periodStartMs(this.key.period, seed.anchorMs);
       if (!samePeriod && finished) {
         this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: finished });
         this.sent = null;
       }
       seed = { anchorMs: nextDayMs, bar: samePeriod ? finished : null };
+      this.frozenMinutes = null;
+      this.frozenUntilMs = -1;
+      this.closedMinutes = null;
+      this.closedUntilMs = -1;
+      this.tail = null;
     }
     this.seed = seed;
+    this.foldedSeed = seed;
   }
 
   private restart(): void {
     if (this.subscribed) this.deliver({ type: "resync" });
     this.subscribed = false;
     this.seed = null;
+    this.foldedSeed = null;
     this.sent = null;
-    this.minutes.clear();
+    this.frozenMinutes = null;
+    this.frozenUntilMs = -1;
+    this.closedMinutes = null;
+    this.closedUntilMs = -1;
+    this.tail = null;
   }
 
   private requestSeed(): void {
@@ -526,7 +648,7 @@ export class HubPeriodEvents {
 }
 
 interface BarView {
-  update(store: MinuteStore, change: MinuteChange): void;
+  update(store: MinuteStore, change: MinuteChange, incomingBars?: readonly MinuteBar[], evictedBars?: readonly MinuteBar[]): void;
   rejected(reason: FeedRejectReason): void;
   close?(): void;
 }
@@ -555,8 +677,8 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
         const stop = feed.subscribe(ref, (event) => {
           if (event.type === "rejected") for (const view of [...views]) view.rejected(event.reason);
           if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
-          const change = store.apply(event.frame.kind, event.frame.body.data);
-          for (const view of [...views]) view.update(store, change);
+          const { change, evicted } = store.apply(event.frame.kind, event.frame.body.data);
+          for (const view of [...views]) view.update(store, change, event.frame.body.data.bars, evicted);
         });
         entry = { store, views, stop };
         shared.set(id, entry);

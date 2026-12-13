@@ -28,6 +28,7 @@ export type HubEvent =
 
 export type TabMessage =
   | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[] }
+  | { readonly type: "replay"; readonly stream: StreamRef }
   | { readonly type: "ticket"; readonly grant: TicketReply | null }
   | { readonly type: "bye" };
 

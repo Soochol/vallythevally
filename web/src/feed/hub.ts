@@ -5,9 +5,13 @@ import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason"
 import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { IndexState } from "../api/generated/contract/IndexState";
+import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
+import type { ProgramRow } from "../api/generated/contract/ProgramRow";
+import type { TradePrint } from "../api/generated/contract/TradePrint";
 import type { ViFrame } from "../api/generated/contract/ViFrame";
 import type { ViRow } from "../api/generated/contract/ViRow";
+import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
@@ -56,7 +60,7 @@ interface Upstream {
   epoch: number | null;
   rejected: FeedRejectReason | null;
   cursor: Cursor | null;
-  cache: FeedBody | null;
+  cache: StreamCache | null;
   symbolId: number | null;
 }
 
@@ -76,14 +80,101 @@ const sameCursor = (a: Cursor | undefined, b: Cursor): boolean => a !== undefine
 
 function cachedFrame(stream: Upstream, kind: "snapshot" | "cache"): HubFrame | null {
   if (!stream.cache || !stream.cursor || stream.symbolId === null) return null;
-  return { kind, venue: stream.ref.venue, symbol: stream.symbolId, sequence: stream.cursor.sequence, body: stream.cache };
+  const body = stream.cache.materialize();
+  if (body === null) return null;
+  return { kind, venue: stream.ref.venue, symbol: stream.symbolId, sequence: stream.cursor.sequence, body };
+}
+
+export class RingCache<T> {
+  private readonly buffer: (T | undefined)[];
+  private head = 0;
+  private count = 0;
+
+  constructor(readonly capacity: number) {
+    this.buffer = new Array<T | undefined>(capacity);
+  }
+
+  clear(): void {
+    this.buffer.fill(undefined);
+    this.head = 0;
+    this.count = 0;
+  }
+
+  push(item: T): void {
+    if (this.capacity === 0) return;
+    if (this.count < this.capacity) {
+      this.buffer[(this.head + this.count) % this.capacity] = item;
+      this.count += 1;
+    } else {
+      this.buffer[this.head] = item;
+      this.head = (this.head + 1) % this.capacity;
+    }
+  }
+
+  pushMany(items: readonly T[]): void {
+    if (items.length >= this.capacity) {
+      this.clear();
+      const start = items.length - this.capacity;
+      for (let i = start; i < items.length; i++) this.push(items[i]!);
+      return;
+    }
+    for (let i = 0; i < items.length; i++) this.push(items[i]!);
+  }
+
+  toArray(): T[] {
+    const out = new Array<T>(this.count);
+    for (let i = 0; i < this.count; i++) {
+      out[i] = this.buffer[(this.head + i) % this.capacity]!;
+    }
+    return out;
+  }
+}
+
+function upsertMinuteBar(bars: MinuteBar[], incoming: MinuteBar): void {
+  const len = bars.length;
+  if (len === 0) {
+    bars.push(incoming);
+    return;
+  }
+  const last = bars[len - 1]!;
+  if (incoming.startMs === last.startMs) {
+    bars[len - 1] = incoming;
+    return;
+  }
+  if (incoming.startMs > last.startMs) {
+    bars.push(incoming);
+    if (bars.length > MAX_MINUTE_BARS) bars.shift();
+    return;
+  }
+  let lo = 0;
+  let hi = len;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (bars[mid]!.startMs < incoming.startMs) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo < len && bars[lo]!.startMs === incoming.startMs) {
+    bars[lo] = incoming;
+  } else {
+    bars.splice(lo, 0, incoming);
+    if (bars.length > MAX_MINUTE_BARS) bars.shift();
+  }
+}
+
+function applyBarsCache(existing: MinuteBars | null, reset: boolean, delta: MinuteBars): MinuteBars {
+  if (reset || existing === null || existing.coveredFromMs !== delta.coveredFromMs) {
+    const bars: MinuteBar[] = [];
+    for (const bar of delta.bars) upsertMinuteBar(bars, bar);
+    return { coveredFromMs: delta.coveredFromMs, bars };
+  }
+  for (const bar of delta.bars) upsertMinuteBar(existing.bars, bar);
+  return existing;
 }
 
 function nextBars(cache: MinuteBars, delta: MinuteBars): MinuteBars {
   const kept = cache.coveredFromMs === delta.coveredFromMs ? cache.bars : [];
-  const byStart = new Map(kept.map((bar) => [bar.startMs, bar] as const));
-  for (const bar of delta.bars) byStart.set(bar.startMs, bar);
-  const bars = [...byStart.values()].sort((a, b) => a.startMs - b.startMs).slice(-MAX_MINUTE_BARS);
+  const bars = kept.slice();
+  for (const bar of delta.bars) upsertMinuteBar(bars, bar);
   return { coveredFromMs: delta.coveredFromMs, bars };
 }
 
@@ -106,6 +197,102 @@ function nextIndex(cache: IndexState | null, kind: HubFrameKind, incoming: Index
   if (kstDay(Math.floor(cache.atMs / 1000)) !== kstDay(Math.floor(incoming.atMs / 1000))) return incoming;
   const baseCenti = indexBaseCenti(cache);
   return baseCenti === null ? incoming : { ...incoming, changeCenti: incoming.levelCenti - baseCenti };
+}
+
+type StoredStreamState =
+  | { readonly channel: "trades"; readonly ring: RingCache<TradePrint> }
+  | { readonly channel: "program"; readonly ring: RingCache<ProgramRow> }
+  | { readonly channel: "bars"; data: MinuteBars }
+  | { readonly channel: "vi"; readonly rows: Map<string, ViRow> }
+  | { readonly channel: "whales"; data: WhaleFrame }
+  | { readonly channel: "single"; body: FeedBody };
+
+export class StreamCache {
+  private state: StoredStreamState | null = null;
+
+  apply(frame: { kind: HubFrameKind; body: FeedBody }): void {
+    const { body } = frame;
+    const reset = frame.kind !== "delta";
+    switch (body.channel) {
+      case "trades": {
+        let state = this.state?.channel === "trades" ? this.state : null;
+        if (state === null) {
+          state = { channel: "trades", ring: new RingCache<TradePrint>(RECENT_PRINTS) };
+          this.state = state;
+        } else if (reset) {
+          state.ring.clear();
+        }
+        state.ring.pushMany(body.data);
+        return;
+      }
+      case "program": {
+        let state = this.state?.channel === "program" ? this.state : null;
+        if (state === null) {
+          state = { channel: "program", ring: new RingCache<ProgramRow>(RECENT_PROGRAM_ROWS) };
+          this.state = state;
+        } else if (reset) {
+          state.ring.clear();
+        }
+        state.ring.pushMany(body.data);
+        return;
+      }
+      case "bars": {
+        const current = this.state?.channel === "bars" ? this.state.data : null;
+        this.state = { channel: "bars", data: applyBarsCache(current, reset, body.data) };
+        return;
+      }
+      case "vi": {
+        let state = this.state?.channel === "vi" ? this.state : null;
+        if (state === null) {
+          state = { channel: "vi", rows: new Map<string, ViRow>() };
+          this.state = state;
+        } else if (body.data.reset) {
+          state.rows.clear();
+        }
+        for (const row of body.data.rows) state.rows.set(`${row.code}|${row.market}`, row);
+        return;
+      }
+      case "whales": {
+        const current = this.state?.channel === "whales" ? this.state.data : null;
+        this.state = { channel: "whales", data: mergeWhaleFrame(current, body.data) };
+        return;
+      }
+      case "index": {
+        const current = this.state?.channel === "single" && this.state.body.channel === "index" ? this.state.body.data : null;
+        this.state = { channel: "single", body: { channel: "index", data: nextIndex(current, frame.kind, body.data) } };
+        return;
+      }
+      case "book":
+      case "quote":
+      case "brokers":
+      case "after_hours":
+        this.state = { channel: "single", body };
+        return;
+      default: {
+        const exhaustive: never = body;
+        return exhaustive;
+      }
+    }
+  }
+
+  materialize(): FeedBody | null {
+    const state = this.state;
+    if (state === null) return null;
+    switch (state.channel) {
+      case "trades":
+        return { channel: "trades", data: state.ring.toArray() };
+      case "program":
+        return { channel: "program", data: state.ring.toArray() };
+      case "bars":
+        return { channel: "bars", data: { coveredFromMs: state.data.coveredFromMs, bars: state.data.bars.slice() } };
+      case "vi":
+        return { channel: "vi", data: { reset: true, rows: [...state.rows.values()] } };
+      case "whales":
+        return { channel: "whales", data: state.data };
+      case "single":
+        return state.body;
+    }
+  }
 }
 
 export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKind; body: FeedBody }): FeedBody {
@@ -153,10 +340,21 @@ export class FeedHub {
     switch (message.type) {
       case "state":
         return this.applyState(port, message.visible, message.wants);
+      case "replay":
+        return this.replayToTab(port, message.stream);
       case "ticket":
         return this.onTicket(port, message.grant);
       case "bye":
         return this.detach(port);
+    }
+  }
+
+  private replayToTab(port: TabPort, ref: StreamRef): void {
+    const tab = this.tabs.get(port);
+    const id = streamId(ref);
+    const stream = this.streams.get(id);
+    if (tab && tab.visible && tab.wants.has(id) && stream && stream.epoch !== null) {
+      this.deliverCached(port, tab, id, stream);
     }
   }
 
@@ -537,7 +735,7 @@ export class FeedHub {
     if (stale) return;
     const cursor: Cursor = { epoch: stream.epoch, sequence: frame.sequence };
     stream.cursor = cursor;
-    stream.cache = nextFeedCache(stream.cache, frame);
+    (stream.cache ??= new StreamCache()).apply(frame);
     for (const [port, tab] of this.tabs) {
       if (!tab.visible || !tab.wants.has(id)) continue;
       tab.delivered.set(id, cursor);

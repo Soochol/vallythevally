@@ -818,3 +818,55 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(lateEvents.filter((event) => event.type === "feed_book")).toHaveLength(1);
   });
 });
+
+describe("허브 분봉 증분 접기 성능·정확성", () => {
+  test("180개 분봉 델타를 받을 때 정렬 0회·O(1) 증분 접기로 누적 OHLCV를 계산하고, 과거 분봉 역순 보정도 반영한다", async () => {
+    let highReads = 0;
+    const trackedMinute = (n: number, high = 70_100 + n): MinuteBar =>
+      new Proxy(
+        { startMs: BASE + n * 60_000, open: 70_000 + n, high, low: 69_900 + n, close: 70_050 + n, volume: 10 },
+        {
+          get(target, prop) {
+            if (prop === "high") highReads += 1;
+            return Reflect.get(target, prop);
+          },
+        },
+      );
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000 };
+    const route = hubBarRoute(feed, async () => seed, () => BASE);
+    const stop = route.subscribe({ symbol: "005930", venue: "combined", period: "D" }, "d-inc", (event) => got.push(event));
+    const push = (kind: "snapshot" | "delta", bars: MinuteBar[]) =>
+      subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: BASE, bars } } } });
+
+    push("snapshot", Array.from({ length: 60 }, (_, i) => trackedMinute(i)));
+    await flush();
+
+    highReads = 0;
+    const sortSpy = vi.spyOn(Array.prototype, "sort");
+    for (let i = 60; i < 240; i++) {
+      push("delta", [trackedMinute(i)]);
+    }
+    expect(sortSpy).not.toHaveBeenCalled();
+    expect(highReads).toBe(420);
+    sortSpy.mockRestore();
+
+    const latest = got.at(-1);
+    expect(latest).toEqual({
+      type: "bar",
+      sub: "d-inc",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_050 + 239, v: 1_000 + 181 * 10 },
+    });
+
+    push("delta", [trackedMinute(200, 80_000)]);
+    expect(got.at(-1)).toEqual({
+      type: "bar",
+      sub: "d-inc",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: KST_DAY / 1000, o: 69_000, h: 80_000, l: 68_800, c: 70_050 + 239, v: 1_000 + 181 * 10 },
+    });
+    stop();
+  });
+});

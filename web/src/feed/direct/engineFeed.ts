@@ -2,7 +2,7 @@ import type { FeedBody } from "../../api/generated/contract/FeedBody";
 import type { FrameKind } from "../../api/generated/contract/FrameKind";
 import type { EngineMarketData } from "../../vault/engine/types";
 import type { HubFeed } from "../client";
-import { nextFeedCache } from "../hub";
+import { StreamCache } from "../hub";
 import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId } from "../protocol";
 import type { PastBars } from "./pastBars";
 import { TradeMinutes } from "./tradeMinutes";
@@ -24,7 +24,7 @@ interface Stream {
   up: boolean;
   fresh: boolean;
   sequence: number;
-  cache: FeedBody | null;
+  cache: StreamCache | null;
   producer: TradeMinutes | null;
 }
 
@@ -121,7 +121,8 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
 
   private catchUp(stream: Stream, handler: (event: HubEvent) => void): void {
     handler({ type: "subscribed", stream: stream.ref });
-    if (stream.cache !== null) handler({ type: "frame", stream: stream.ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: stream.sequence, body: stream.cache } });
+    const body = stream.cache?.materialize() ?? null;
+    if (body !== null) handler({ type: "frame", stream: stream.ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: stream.sequence, body } });
   }
 
   private deliver(symbol: string, channel: EngineFeedChannel, body: FeedBody): void {
@@ -134,7 +135,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
     stream.fresh = false;
     stream.sequence += 1;
     const frame: HubFrame = { kind, venue: "combined", symbol: 0, sequence: stream.sequence, body };
-    stream.cache = nextFeedCache(stream.cache, frame);
+    (stream.cache ??= new StreamCache()).apply(frame);
     this.broadcast(stream, { type: "frame", stream: stream.ref, frame });
   }
 

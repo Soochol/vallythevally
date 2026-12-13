@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
-import { ACCOUNT_SYMBOL_QUOTA, FeedHub, type HubSocketEvents, type TabPort } from "./hub";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
+import { ACCOUNT_SYMBOL_QUOTA, FeedHub, RingCache, type HubSocketEvents, type TabPort } from "./hub";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -790,5 +790,41 @@ describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 2);
     expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
+  });
+});
+
+describe("허브 고리 버퍼 캐시", () => {
+  test("RingCache는 용량을 넘겨도 시간 순서대로 최근 항목만 유지한다", () => {
+    const ring = new RingCache<number>(4);
+    ring.pushMany([1, 2, 3, 4, 5, 6]);
+    expect(ring.toArray()).toEqual([3, 4, 5, 6]);
+    ring.push(7);
+    expect(ring.toArray()).toEqual([4, 5, 6, 7]);
+  });
+
+  test("체결 델타 100건은 배열 slice 없이 고리 버퍼에만 쓰고 늦게 붙은 탭에 최근 500건 스냅샷을 낸다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    const initial = Array.from({ length: RECENT_PRINTS }, (_, i) => ({ atMs: 1_000 + i, price: 70_000 + i, quantity: 1, side: "buy" as const, venue: "krx" as const }));
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 3, sequence: 1, body: { channel: "trades", data: initial } });
+
+    const sliceSpy = vi.spyOn(Array.prototype, "slice");
+    for (let i = 0; i < 100; i++) {
+      socket().frame(trades(i + 2, 71_000 + i));
+    }
+    expect(sliceSpy).not.toHaveBeenCalled();
+    sliceSpy.mockRestore();
+
+    const b = new Tab();
+    state(b, true, [TRADES]);
+    const snap = b.events()[1];
+    expect(snap?.type).toBe("frame");
+    if (snap?.type === "frame" && snap.frame.body.channel === "trades") {
+      expect(snap.frame.body.data).toHaveLength(RECENT_PRINTS);
+      expect(snap.frame.body.data[0]?.price).toBe(70_100);
+      expect(snap.frame.body.data.at(-1)?.price).toBe(71_099);
+    }
   });
 });
