@@ -9,7 +9,7 @@
 - **쓰는 쪽은 하나다(E3).** `collector screener run`은 시작할 때 `<DB 경로>.writer.lock`(`server::instance::InstanceLock`)을 배타로 쥐고 못 쥐면 종료 코드 2(`RestartPreventExitStatus=2`)로 끝난다. 그다음 DuckDB를 읽기·쓰기로 열어 파일 잠금을 이중 방어로 둔다. `vally-server`는 `VALLY_SCREENER_MODE`로 갈린다.
   - `writer`(기본, 개발 PC): 첫 갱신을 띄울 때 `.writer.lock`을 쥐고 프로세스가 끝날 때까지 놓지 않는다. 못 쥐면 갱신을 띄우지 않고 `writer_elsewhere`로 거절한다.
   - `copy`(운영 서버): `screener.duckdb`를 열지 않는다. `VALLY_SCREENER_COPY_PATH`만 읽기 전용으로 열고, 키움 링크 연결 시 `start_screener_update`, `/api/screener/update`·`/api/screener/cancel`, 실행 중 자동 재조회를 끈다. 수동 제어는 운영자가 `collector screener` CLI로 한다.
-- **읽는 쪽은 사본 감시 루프로 무중단 추종한다(E4).** 쓰는 쪽은 갱신 성공, 재조회 완료, `daily_micro` 적재 뒤에만 `Store::export_copy`(`staging`에 `COPY FROM DATABASE`로 쓴 뒤 `rename`)로 사본을 원자적으로 바꾼다. 사본 크기·수정 시각을 60초마다 감시해 다시 여는 루프를 `server::screener`로 옮겨 `vally-server`(`copy` 모드)와 `tikk-api`(`shared-reads`)가 같은 코드를 쓴다. 두 프로세스는 읽기 전용 공유 잠금으로 같은 사본(`/home/server/vally-data/server/screener-copy.duckdb`)을 함께 읽는다. 사본이 없을 때 `copy` 모드는 스크리너만 `not_configured`로 두고 서버는 띄운다. 백테스트([ADR 0061](0061-backtest-reads-the-screener-memory-edition-and-results-are-a-cache.md))는 사본에서 올린 같은 메모리 판을 읽으므로 그대로 동작한다.
+- **읽는 쪽은 사본 감시 루프로 무중단 추종한다(E4).** 쓰는 쪽은 갱신 성공, 재조회 완료, `daily_micro` 적재 뒤에만 `Store::export_copy`(`staging`에 `COPY FROM DATABASE`로 쓴 뒤 남은 `.wal`이 없는지 확인하고 `sync_all`·`rename`·대상 폴더 동기화)로 사본을 원자적으로 바꾼다. 사본 크기·수정 시각을 60초마다 감시해 다시 여는 루프를 `server::screener`로 옮겨 `vally-server`(`copy` 모드)와 `tikk-api`(`shared-reads`)가 같은 코드를 쓴다. 두 프로세스는 읽기 전용 공유 잠금으로 같은 사본(`/home/server/vally-data/server/screener-copy.duckdb`)을 함께 읽는다. 사본이 없을 때 `copy` 모드는 스크리너만 `not_configured`로 두고 서버는 띄운다. 백테스트([ADR 0061](0061-backtest-reads-the-screener-memory-edition-and-results-are-a-cache.md))는 사본에서 올린 같은 메모리 판을 읽으므로 그대로 동작한다.
 - **수정주가 감지와 재조회는 데몬이 맡는다(E5).** 장중 공용 `snapshot-krx` 판이 바뀔 때마다 데몬이 `engine::adjustments`로 기준가 30% 규칙을 대조해 걸린 종목을 `require_refetch`하고 `RefetchOnly`를 돌린다. 기존 한도(회당 20종목, 60초 쿨다운, 하루 3회 백오프)를 그대로 따른다. 읽는 쪽은 수정주가를 감지해도 저장소에 쓰지 않고 `refetch_required`만 답한다.
 - **갱신 스케줄은 마감 판 즉시 실행을 중심으로 둔다(E6).** 데몬은 네 시점에 움직인다.
   1. 시작 시 `fill_lost_listing`과 `update_if_behind`를 확인한다.
@@ -17,7 +17,7 @@
   3. 매일 07:50(07:45 종목 목록 갱신 뒤)에 한 번 더 확인한다.
   4. 공용 `daily_micro` 판 지문이 바뀌면 적재하고 사본을 내보낸다.
 - **운영자는 CLI와 텔레그램으로 제어하고, 읽는 쪽 UI는 상태 파일로 상태를 보인다(E7).** `collector screener status|start [--full]|cancel|pause|resume`이 유닉스 소켓(`<state>/screener.sock`, 권한 600)으로 데몬과 통신한다. 갱신 실패, 관측일 21:00 목표일 미달, 내보내기 실패, 조회 풀 10분 이상 단절은 상태 전이 때 한 번 텔레그램으로 알리고, 비정상 종료는 유닛 `ExecStopPost`로 경보한다. 데몬은 사본 옆 `screener-copy.status.json`을 단계가 바뀔 때와 30초 심장박동마다 원자적으로 쓴다. 읽는 쪽 `GET /api/screener/status`는 이 파일을 읽어 `writer`(`ready`·`stale`·`updating`·`failed`·`not_running`, 심장박동 2분 초과 시 `not_running`)를 싣고, 사본 모드 웹 패널은 갱신 단추 자리에 이 상태를 표시한다.
-- **읽는 쪽은 `SCHEMA_VERSION` 직전 판도 연다(E8).** `vally-server`는 배포 즉시 재시작되고 `collector`는 수집 시간 중 `.next`에 머물다 마감 뒤 교체되므로 두 바이너리 사이에 스키마 버전이 한 판 어긋나는 창이 생긴다. `SCHEMA_VERSION`을 올리는 변경은 읽는 쪽(`connect_read_only`)이 현재 판과 직전 판(`SCHEMA_VERSION - 1`)을 함께 열 수 있게 유지한다.
+- **읽는 쪽은 `SCHEMA_VERSION` 직전 판도 열고, 쓰는 쪽은 상위 판을 지우지 않고 멈춘다(E8).** `vally-server`는 배포 즉시 재시작되고 `collector`는 수집 시간 중 `.next`에 머물다 마감 뒤 교체되므로 두 바이너리 사이에 스키마 버전이 한 판 어긋나는 창이 생긴다. `SCHEMA_VERSION`을 올리는 변경은 읽는 쪽(`connect_read_only`)이 현재 판과 직전 판(`SCHEMA_VERSION - 1`)을 함께 열 수 있게 유지한다. 쓰는 쪽(`Store::open_with_threads`)은 자신보다 높은 스키마 판이나 음수 등 잘못된 판을 만나면 파일을 지우지 않고 오류로 멈추며, 이주 경로가 없는 옛 판은 `<파일명>.old-v<판>`(및 `.wal`)으로 이름을 바꿔 남긴 뒤 빈 저장소로 새로 연다.
 
 ## Considered Options
 

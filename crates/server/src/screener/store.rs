@@ -266,16 +266,23 @@ impl Store {
                 tracing::info!(path = %path.display(), from = BEFORE_LISTED_MARKET_AND_SHARES, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 종목 목록 표만 다시 만들고 일봉·이력 상태·관측일 달력·저장소 상태는 그대로 둡니다");
                 rebuild_listed(conn)?
             }
-            Some(other) => {
-                tracing::warn!(path = %path.display(), stored = other, expected = SCHEMA_VERSION, "스크리너 저장소의 스키마 버전이 달라 지우고 빈 저장소로 시작합니다");
+            Some(other) if other > SCHEMA_VERSION => {
+                return Err(StoreError(format!(
+                    "{}의 스키마 버전({other})이 현재 지원하는 판({SCHEMA_VERSION})보다 높아 열지 않습니다",
+                    path.display()
+                )));
+            }
+            Some(other) if other >= 0 => {
                 drop(conn);
-                for file in [path.to_path_buf(), path.with_extension(wal_extension(path))] {
-                    match std::fs::remove_file(&file) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(StoreError(format!("{}를 지울 수 없습니다: {e}", file.display()))),
-                        _ => {}
-                    }
-                }
+                let backup = rename_old_store(path, other)?;
+                tracing::warn!(path = %path.display(), backup = %backup.display(), stored = other, expected = SCHEMA_VERSION, "스크리너 저장소의 옛 스키마 판을 이름 바꿔 남기고 빈 저장소로 시작합니다");
                 create(connect(path, duckdb_threads)?)?
+            }
+            Some(other) => {
+                return Err(StoreError(format!(
+                    "{}의 스키마 버전({other})이 올바르지 않아 열지 않습니다",
+                    path.display()
+                )));
             }
             None if table_count(&conn)? == 0 => create(conn)?,
             None => return Err(StoreError(format!("{}는 스크리너 저장소가 아닌 DuckDB 파일입니다. VALLY_SCREENER_DB_PATH를 다른 경로로 주세요", path.display()))),
@@ -328,6 +335,15 @@ impl Store {
     }
 
     pub fn export_copy(&self, target: &Path) -> Result<(), StoreError> {
+        self.export_copy_with(target, |file| std::fs::File::open(file)?.sync_all(), sync_directory)
+    }
+
+    fn export_copy_with(
+        &self,
+        target: &Path,
+        sync_file: impl FnOnce(&Path) -> std::io::Result<()>,
+        sync_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<(), StoreError> {
         let staging = target.with_extension("staging");
         let wal = staging.with_extension(wal_extension(&staging));
         for file in [&staging, &wal] {
@@ -342,7 +358,7 @@ impl Store {
             let source: String = conn.query_row("SELECT current_database()", [], |row| row.get(0))?;
             conn.execute_batch(&format!("ATTACH '{quoted}' AS screener_copy; COPY FROM DATABASE \"{}\" TO screener_copy; DETACH screener_copy;", source.replace('"', "\"\"")))?;
         }
-        std::fs::rename(&staging, target).map_err(|e| StoreError(format!("{}를 {}로 옮길 수 없습니다: {e}", staging.display(), target.display())))
+        finalize_staged_copy(&staging, &wal, target, sync_file, sync_dir)
     }
 
     fn open_conn(&self) -> Result<ConnGuard<'_>, StoreError> {
@@ -1225,6 +1241,64 @@ fn connect(path: &Path, duckdb_threads: usize) -> Result<Connection, StoreError>
     Connection::open_with_flags(path, config).map_err(|e| StoreError(format!("{}를 DuckDB로 열 수 없습니다: {e}", path.display())))
 }
 
+fn finalize_staged_copy(
+    staging: &Path,
+    wal: &Path,
+    target: &Path,
+    sync_file: impl FnOnce(&Path) -> std::io::Result<()>,
+    sync_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), StoreError> {
+    if wal.try_exists().map_err(|e| StoreError(format!("{}를 확인할 수 없습니다: {e}", wal.display())))? {
+        return Err(StoreError(format!("사본 내보내기 뒤 WAL 파일({})이 남아 있어 옮기지 않습니다", wal.display())));
+    }
+    sync_file(staging).map_err(|e| StoreError(format!("{}를 동기화할 수 없습니다: {e}", staging.display())))?;
+    std::fs::rename(staging, target).map_err(|e| StoreError(format!("{}를 {}로 옮길 수 없습니다: {e}", staging.display(), target.display())))?;
+    let folder = target.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    sync_dir(folder).map_err(|e| StoreError(format!("{} 폴더를 동기화할 수 없습니다: {e}", folder.display())))
+}
+
+fn backup_path(path: &Path, version: i32, attempt: u32) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    if attempt == 0 {
+        name.push(format!(".old-v{version}"));
+    } else {
+        name.push(format!(".old-v{version}-{attempt}"));
+    }
+    PathBuf::from(name)
+}
+
+fn rename_old_store(path: &Path, version: i32) -> Result<PathBuf, StoreError> {
+    let wal = path.with_extension(wal_extension(path));
+    for attempt in 0u32.. {
+        let backup = backup_path(path, version, attempt);
+        let backup_wal = backup.with_extension(wal_extension(&backup));
+        if backup.exists() || backup_wal.exists() {
+            continue;
+        }
+        std::fs::rename(path, &backup).map_err(|e| StoreError(format!("{}의 이름을 {}로 바꿀 수 없습니다: {e}", path.display(), backup.display())))?;
+        match std::fs::rename(&wal, &backup_wal) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(StoreError(format!("{}의 이름을 {}로 바꿀 수 없습니다: {e}", wal.display(), backup_wal.display())));
+            }
+            _ => {}
+        }
+        return Ok(backup);
+    }
+    unreachable!()
+}
+
+fn sync_directory(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+    }
+    Ok(())
+}
+
 fn wal_extension(path: &Path) -> String {
     match path.extension() {
         Some(ext) => format!("{}.wal", ext.to_string_lossy()),
@@ -1955,5 +2029,116 @@ mod read_only_copy_tests {
 
         store.conn().execute("UPDATE store_meta SET full_refetch = true", []).unwrap();
         assert!(store.complete_clean_codes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn opening_a_newer_schema_version_returns_an_error_and_preserves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screener.duckdb");
+        let (store, code, bar) = filled(&path);
+        store.conn().execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION + 1]).unwrap();
+        drop(store);
+
+        let err = Store::open(&path).err().expect("자기보다 새 스키마 판은 오류로 멈춰야 한다");
+        assert!(!err.0.is_empty());
+        assert!(path.is_file());
+
+        let conn = connect(&path, 1).unwrap();
+        assert_eq!(stored_version(&conn).unwrap(), Some(SCHEMA_VERSION + 1));
+        let count: i64 = conn.query_row("SELECT count(*) FROM daily WHERE code = ?", params![code.as_str()], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "새 판 저장소의 일봉 데이터는 지우지 않는다: {:?}", bar.day);
+    }
+
+    #[test]
+    fn opening_an_old_unmigratable_schema_version_renames_the_old_file_and_starts_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screener.duckdb");
+        let (store, code, _bar) = filled(&path);
+        store.conn().execute("UPDATE store_meta SET schema_version = 3", []).unwrap();
+        drop(store);
+
+        let wal = path.with_extension(wal_extension(&path));
+        std::fs::write(&wal, b"old-wal-marker").unwrap();
+
+        let reopened = Store::open(&path).unwrap();
+        assert!(reopened.bars_from(code, KstDate::new(2026, 11, 6).unwrap()).unwrap().is_empty());
+
+        let entries: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        let backup = entries.iter().find(|name| name.starts_with("screener.duckdb.old-v3") && !name.ends_with(".wal")).expect("옛 판 파일을 이름 바꿔 남겨야 한다");
+        let backup_wal = format!("{backup}.wal");
+        assert!(entries.contains(&backup_wal), "함께 있던 WAL 파일도 이름 바꿔 남겨야 한다: {entries:?}");
+        assert_eq!(std::fs::read(dir.path().join(&backup_wal)).unwrap(), b"old-wal-marker");
+    }
+
+    #[test]
+    fn export_copy_syncs_staging_before_rename_and_folder_after_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, _code, _bar) = filled(&dir.path().join("screener.duckdb"));
+        let copy = dir.path().join("copy.duckdb");
+        std::fs::write(&copy, b"previous-copy").unwrap();
+
+        let events = std::cell::RefCell::new(Vec::new());
+        operator
+            .export_copy_with(
+                &copy,
+                |staging| {
+                    assert!(staging.ends_with("copy.staging"));
+                    assert!(staging.is_file());
+                    assert_eq!(std::fs::read(&copy).unwrap(), b"previous-copy", "rename 전에 staging을 sync해야 한다");
+                    events.borrow_mut().push("sync_file".to_owned());
+                    Ok(())
+                },
+                |folder| {
+                    assert_eq!(folder, dir.path());
+                    assert!(!dir.path().join("copy.staging").exists(), "rename 뒤에 폴더를 sync해야 한다");
+                    events.borrow_mut().push("sync_dir".to_owned());
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(events.into_inner(), ["sync_file", "sync_dir"]);
+    }
+
+    #[test]
+    fn export_copy_aborts_before_rename_when_staging_sync_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, _code, _bar) = filled(&dir.path().join("screener.duckdb"));
+        let copy = dir.path().join("copy.duckdb");
+        std::fs::write(&copy, b"previous-copy").unwrap();
+
+        let result = operator.export_copy_with(
+            &copy,
+            |_| Err(std::io::Error::other("injected sync failure")),
+            |_| panic!("staging sync 실패 뒤에는 폴더 sync를 부르지 않아야 한다"),
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&copy).unwrap(), b"previous-copy");
+    }
+
+    #[test]
+    fn finalize_staged_copy_refuses_rename_when_staging_wal_remains() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("copy.staging");
+        let wal = staging.with_extension(wal_extension(&staging));
+        let target = dir.path().join("copy.duckdb");
+        std::fs::write(&staging, b"new-staging").unwrap();
+        std::fs::write(&wal, b"leftover-wal").unwrap();
+        std::fs::write(&target, b"previous-copy").unwrap();
+
+        let err = finalize_staged_copy(
+            &staging,
+            &wal,
+            &target,
+            |_| panic!("WAL이 남아 있으면 staging sync로 넘어가지 않아야 한다"),
+            |_| panic!("WAL이 남아 있으면 폴더 sync로 넘어가지 않아야 한다"),
+        )
+        .unwrap_err();
+        assert!(!err.0.is_empty());
+        assert_eq!(std::fs::read(&target).unwrap(), b"previous-copy");
+        assert!(staging.is_file());
+        assert!(wal.is_file());
     }
 }
