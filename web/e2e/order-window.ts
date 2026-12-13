@@ -60,6 +60,7 @@ export interface Api {
   writes: Write[];
   placeReply: Partial<OrderCommand>;
   batchFailures: number;
+  onModify?: (request: { orderNo: string; price: number; quantity: number }) => Partial<OrderCommand> | void;
   holdings: TradingHolding[];
   balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number };
   orderableQueries: string[];
@@ -360,7 +361,11 @@ export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
     async ({ context, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
       await showDirectMeta(context, gateway);
       await context.addInitScript(() => {
-        if (localStorage.getItem("tikk.directLight") === null) localStorage.setItem("tikk.directLight", "on");
+        try {
+          if (localStorage.getItem("tikk.directLight") === null) localStorage.setItem("tikk.directLight", "on");
+        } catch {
+          return;
+        }
       });
       const rig: DirectRig = {
         context,
@@ -473,16 +478,41 @@ function toKiwoomFillRow(execution: TradingExecution) {
 
 function toKiwoomOrderAnswer(reply: { readonly status?: number; readonly body: unknown }): ApiAnswer {
   if (reply.status !== undefined && reply.status >= 500) {
-    return { status: reply.status, body: JSON.stringify(reply.body) };
+    return { status: 200, body: JSON.stringify({ return_code: 99, return_msg: "처리를 확인하지 못했습니다" }) };
   }
   const body = reply.body as Partial<OrderCommand> | null;
+  if (body && body.state === "unknown") {
+    return { status: 200, body: JSON.stringify({ return_code: 0 }) };
+  }
   if (body && body.state === "rejected") {
+    if (body.reason === "buy_over_buying_power") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "매수 가능 금액을 넘습니다[2000:매수 가능 금액을 넘습니다]" }) };
+    }
+    if (body.reason === "order_not_found") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "정정·취소할 주문을 찾지 못했습니다[2000:정정·취소할 주문을 찾지 못했습니다]" }) };
+    }
+    if (body.reason === "invalid_order") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "주문 내용이 올바르지 않습니다[2000:주문 내용이 올바르지 않습니다]" }) };
+    }
     return { body: NXT_UNORDERABLE };
   }
   return { body: ACK_OK(body?.orderNo ?? "0000099") };
 }
 
-function createHold(queue: PendingKiwoomHold[]): HeldOrderAction {
+function toKiwoomOpenOrdersAnswer(reply: { readonly status?: number; readonly body: unknown }): ApiAnswer {
+  if (reply.status !== undefined && reply.status >= 500) {
+    return { status: reply.status, body: JSON.stringify(reply.body) };
+  }
+  const body = reply.body as { readonly orders?: readonly TradingOpenOrder[]; readonly oso?: unknown[] } | null;
+  if (body && Array.isArray(body.oso)) return { body: JSON.stringify(body) };
+  const orders = body?.orders ?? [];
+  return { body: JSON.stringify({ oso: orders.map(toKiwoomOpenRow), return_code: 0, return_msg: "정상" }) };
+}
+
+function createHold(
+  queue: PendingKiwoomHold[],
+  toAnswer: (response: { readonly status?: number; readonly body: unknown }) => ApiAnswer = toKiwoomOrderAnswer,
+): HeldOrderAction {
   let resolveReceived!: () => void;
   let resolveReply!: (answer: ApiAnswer) => void;
   const received = new Promise<void>((resolve) => {
@@ -495,7 +525,7 @@ function createHold(queue: PendingKiwoomHold[]): HeldOrderAction {
   return {
     received,
     reply(response) {
-      resolveReply(toKiwoomOrderAnswer(response));
+      resolveReply(toAnswer(response));
     },
   };
 }
@@ -511,7 +541,7 @@ export function holdOrderWrite(scenario: Scenario, name: "place" | "modify" | "c
 export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
   const rig = directRigs.get(scenario);
   if (!rig) return scenario.hold((url) => url.pathname === "/api/trading/open-orders");
-  return createHold(rig.heldOpenOrders);
+  return createHold(rig.heldOpenOrders, toKiwoomOpenOrdersAnswer);
 }
 
 export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: number, cumulativeQuantity: number): void {
@@ -675,7 +705,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
         return held.replyPromise;
       }
       if (api.placeReply.state === "rejected") return { body: NXT_UNORDERABLE };
-      if (api.placeReply.state === "unknown") return "reset";
+      if (api.placeReply.state === "unknown") return { status: 200, body: JSON.stringify({ return_code: 0 }) };
       return { body: ACK_OK(api.placeReply.orderNo ?? "0000099") };
     }
     if (request.apiId === "kt10002") {
@@ -688,6 +718,10 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
         quantity: Number(request.body.mdfy_qty ?? 0),
       };
       api.writes.push({ path: "/api/trading/commands/modify", body: writeBody, header: "1", account: ref });
+      if (api.onModify) {
+        const custom = api.onModify({ orderNo: writeBody.orderNo, price: writeBody.price, quantity: writeBody.quantity });
+        if (custom) return toKiwoomOrderAnswer({ body: custom });
+      }
       const held = rig.heldWrites.get("modify")?.shift();
       if (held) {
         held.resolveReceived();
@@ -715,7 +749,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       }
       if (api.batchFailures > 0) {
         api.batchFailures -= 1;
-        return { status: 503, body: "" };
+        return { status: 200, body: JSON.stringify({ return_code: 99, return_msg: "처리를 확인하지 못했습니다" }) };
       }
       return { body: ACK_OK(request.body.orig_ord_no ?? "0000099") };
     }
