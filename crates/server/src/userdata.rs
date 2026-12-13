@@ -2008,4 +2008,144 @@ mod tests {
             assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-tm', 'bad2', 91, 'tape_matrix', 'not-json')").execute(&mut *tx).await.is_err());
         }
     }
+
+    async fn query_plan_details(pool: &sqlx::SqlitePool, sql: &'static str) -> Vec<String> {
+        sqlx::query(sql)
+            .fetch_all(pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.get::<String, _>("detail"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn migration_0048_adds_fk_child_indexes_and_eliminates_autosave_scans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        let queries = [
+            (
+                "EXPLAIN QUERY PLAN DELETE FROM layout_windows WHERE layout_id = ?",
+                "drawings_by_window",
+                "SCAN drawings",
+            ),
+            (
+                "EXPLAIN QUERY PLAN UPDATE drawings SET scope = 'layout', window_id = NULL, updated_at = 2
+                 WHERE scope = 'cell' AND layout_id = ?
+                   AND window_id NOT IN (SELECT id FROM layout_windows WHERE layout_id = ? AND kind = 'chart')",
+                "drawings_by_window",
+                "SCAN drawings",
+            ),
+            (
+                "EXPLAIN QUERY PLAN DELETE FROM layouts WHERE id = ?",
+                "drawings_by_window",
+                "SCAN drawings",
+            ),
+            (
+                "EXPLAIN QUERY PLAN DELETE FROM watchlist_items WHERE list_id = ?",
+                "watch_group_items_by_item",
+                "SCAN watch_group_items",
+            ),
+        ];
+
+        {
+            let pool = SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true))
+                .await
+                .unwrap();
+            sqlx::migrate!("./migrations").run_to(47, &pool).await.unwrap();
+
+            sqlx::query("INSERT INTO layouts (id, name, sync, placement, position, updated_at, revision) VALUES ('L48', '사팔', '{}', '{}', 1, 1, 1)")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L48', 'c1', 0, 'chart', '005930', 'krx', 'D', '{}')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO drawings (id, symbol, tool, points, style, z, scope, layout_id, window_id, updated_at, revision)
+                 VALUES ('d1', '005930', 'trendline', '[]', '{}', 0.0, 'cell', 'L48', 'c1', 1, 1),
+                        ('d2', '005930', 'hline', '[]', '{}', 1.0, 'layout', 'L48', NULL, 1, 1)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO watchlist_items (list_id, symbol, position) VALUES (?, '005930', 0)")
+                .bind(FIRST_LIST_ID)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, position) VALUES ('G1', ?, '가', 0), ('G2', ?, '나', 1)")
+                .bind(FIRST_LIST_ID)
+                .bind(FIRST_LIST_ID)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO watch_group_items (group_id, list_id, symbol, position) VALUES ('G1', ?, '005930', 0), ('G2', ?, '005930', 0)")
+                .bind(FIRST_LIST_ID)
+                .bind(FIRST_LIST_ID)
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            for (sql, _, expected_scan) in queries {
+                let details = query_plan_details(&pool, sql).await;
+                assert!(details.iter().any(|d| d.contains(expected_scan)), "0048 전에는 {expected_scan} 이어야 한다: {details:?}");
+            }
+            pool.close().await;
+        }
+
+        let db = AppDb::open(&path).await.expect("겹치는 그룹 항목과 드로잉이 있는 기존 DB가 0048을 통과한다");
+
+        let index_names: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('drawings_by_window', 'watch_group_items_by_item') ORDER BY name",
+        )
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+        assert_eq!(index_names, vec!["drawings_by_window", "watch_group_items_by_item"]);
+
+        let dropped_table_indexes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name IN (
+                'order_command_audit', 'order_commands', 'order_batches',
+                'auto_order_events', 'auto_order_rules', 'auto_order_settings',
+                'trading_executions', 'trading_execution_days',
+                'accumulate_runs', 'accumulate_rules', 'accumulate_settings',
+                'accumulate_closed_days', 'trading_entry_contexts'
+            )",
+        )
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+        assert_eq!(dropped_table_indexes, 0);
+
+        let is_unique: i64 = sqlx::query_scalar("SELECT \"unique\" FROM pragma_index_list('watch_group_items') WHERE name = 'watch_group_items_by_item'")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+        assert_eq!(is_unique, 0, "ADR 0018 겹침 허용을 위해 비고유 인덱스여야 한다");
+
+        for (sql, expected_index, forbidden_scan) in queries {
+            let details = query_plan_details(db.read(), sql).await;
+            assert!(
+                details.iter().any(|d| d.contains("SEARCH") && d.contains(expected_index)),
+                "0048 뒤에는 {expected_index} 인덱스를 써야 한다: {details:?}"
+            );
+            assert!(
+                details.iter().all(|d| !d.contains(forbidden_scan)),
+                "0048 뒤에는 {forbidden_scan} 이 사라져야 한다: {details:?}"
+            );
+        }
+
+        let mut list_one = list(FIRST_LIST_ID, "기본", &["005930"]);
+        list_one.groups = vec![group("G1", "가", &["005930"]), group("G2", "나", &["005930"])];
+        assert_eq!(get_watchlists(&db).await.unwrap(), watch(vec![list_one.clone()], 0));
+        put_watchlists(&db, &watch(vec![list_one], 1)).await.unwrap();
+        put_layout(&db, &layout_at("L48", "사팔", vec![side(WindowContent::Watchlist { list: None, view: None })], 2), UnixSeconds(10))
+            .await
+            .unwrap();
+        let widened_scope: String = sqlx::query_scalar("SELECT scope FROM drawings WHERE id = 'd1'").fetch_one(db.read()).await.unwrap();
+        assert_eq!(widened_scope, "layout");
+    }
 }
