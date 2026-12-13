@@ -224,6 +224,22 @@ impl DerefMut for ConnGuard<'_> {
     }
 }
 
+enum ReadConn<'a> {
+    Guarded(ConnGuard<'a>),
+    Owned(Connection),
+}
+
+impl Deref for ReadConn<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        match self {
+            ReadConn::Guarded(guard) => guard,
+            ReadConn::Owned(conn) => conn,
+        }
+    }
+}
+
 fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, StoreError> {
     if !path.is_file() {
         return Err(StoreError(format!("{}에 스크리너 저장소 사본이 없습니다", path.display())));
@@ -369,12 +385,29 @@ impl Store {
         Ok(ConnGuard(guard))
     }
 
+    fn read_conn(&self) -> Result<ReadConn<'_>, StoreError> {
+        if self.read_only {
+            let cloned = {
+                let guard = self.conn.lock().expect("스크리너 저장소 잠금");
+                let Some(inner) = guard.as_ref() else {
+                    return Err(StoreError("스크리너 저장소가 아직 열리지 않았습니다".into()));
+                };
+                inner.try_clone()?
+            };
+            return Ok(ReadConn::Owned(cloned));
+        }
+        Ok(ReadConn::Guarded(self.open_conn()?))
+    }
+
     #[cfg(test)]
     fn conn(&self) -> ConnGuard<'_> {
         self.open_conn().expect("스크리너 저장소 연결")
     }
 
     pub fn generation(&self) -> u64 {
+        if self.read_only {
+            return self.generation.load(Ordering::SeqCst);
+        }
         let _conn = self.conn.lock().expect("스크리너 저장소 잠금");
         self.generation.load(Ordering::SeqCst)
     }
@@ -384,7 +417,7 @@ impl Store {
     }
 
     pub(super) fn collection_targets(&self) -> Result<(u64, Vec<StockCode>), StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare("SELECT code FROM listed ORDER BY code")?;
         let codes = stmt.query_map([], |row| row.get::<_, String>(0))?.map(|row| stock_code(&row?)).collect::<Result<Vec<_>, _>>()?;
         Ok((self.generation.load(Ordering::SeqCst), codes))
@@ -396,7 +429,7 @@ impl Store {
     }
 
     pub fn summary(&self) -> Result<Summary, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let last_day = conn.query_row("SELECT last_day FROM store_meta", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of);
         let (listed, complete, unconfirmed) = conn.query_row(
             &format!(
@@ -425,7 +458,7 @@ impl Store {
     }
 
     pub fn listing_lost(&self) -> Result<bool, StoreError> {
-        Ok(self.open_conn()?.query_row(&format!("SELECT {LISTING_LOST}"), [], |row| row.get(0))?)
+        Ok(self.read_conn()?.query_row(&format!("SELECT {LISTING_LOST}"), [], |row| row.get(0))?)
     }
 
     pub fn fill_lost_listing(&self, listing: &[ScreenerListing]) -> Result<Listed, StoreError> {
@@ -449,7 +482,7 @@ impl Store {
     }
 
     pub fn tails(&self) -> Result<Vec<Tail>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare(
             "SELECT listed.code, listed.listed_on, last.day, last.close FROM listed
              LEFT JOIN (SELECT code, max(day) AS day, arg_max(close, day) AS close FROM daily GROUP BY code) AS last USING (code)
@@ -468,7 +501,7 @@ impl Store {
     }
 
     pub fn listed_meta(&self) -> Result<Vec<ListedMeta>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let etf_etn_mask = exclusion_mask(&[ExcludeKind::Etf, ExcludeKind::Etn]);
         let mut stmt = conn.prepare("SELECT code, name, market, listed_shares, excludable_as FROM listed ORDER BY code")?;
         let rows = stmt.query_map([], |row| {
@@ -488,14 +521,14 @@ impl Store {
     }
 
     pub fn daily_codes(&self) -> Result<Vec<StockCode>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare("SELECT DISTINCT code FROM daily ORDER BY code")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|row| stock_code(&row?)).collect()
     }
 
     pub fn complete_clean_codes(&self) -> Result<HashSet<StockCode>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let full_refetch: bool = conn.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
         if full_refetch {
             return Ok(HashSet::new());
@@ -515,7 +548,7 @@ impl Store {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let Some(latest_day) = anchored_latest_day(&conn)? else {
             return Ok(Vec::new());
         };
@@ -527,78 +560,61 @@ impl Store {
     }
 
     pub fn recent_closes(&self, codes: &[StockCode], count: usize) -> Result<RecentCloses, StoreError> {
-        let conn = self.open_conn()?;
-        let latest_day = anchored_latest_day(&conn)?;
-        let mut closes = HashMap::new();
-        let Some(latest_day) = latest_day else { return Ok(RecentCloses { latest_day, closes }) };
-        if codes.is_empty() || count == 0 {
-            return Ok(RecentCloses { latest_day: Some(latest_day), closes });
-        }
-        let wanted: HashSet<&str> = codes.iter().map(StockCode::as_str).collect();
-        let mut stmt = conn.prepare(
-            "SELECT code, day, close FROM (SELECT code, day, close, row_number() OVER (PARTITION BY code ORDER BY day DESC) AS rn FROM daily WHERE day <= ?) WHERE rn <= ? ORDER BY code, day DESC",
-        )?;
-        let rows = stmt.query_map(params![date_value(latest_day), count as u64], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, u64>(2)?)))?;
-        let mut current: Option<(String, bool, Vec<Price>)> = None;
-        for row in rows {
-            let (code, day, close) = row?;
-            if !wanted.contains(code.as_str()) {
-                continue;
-            }
-            let same = current.as_ref().is_some_and(|(prev, _, _)| *prev == code);
-            if !same {
-                if let Some((prev_code, matches_latest, prices)) = current.take()
-                    && matches_latest
-                {
-                    closes.insert(stock_code(&prev_code)?, prices);
-                }
-                let matches_latest = date_of(day) == latest_day;
-                let mut prices = Vec::new();
-                if matches_latest {
-                    prices.push(price_of(close)?);
-                }
-                current = Some((code, matches_latest, prices));
-            } else if let Some((_, true, prices)) = current.as_mut() {
-                prices.push(price_of(close)?);
-            }
-        }
-        if let Some((prev_code, true, prices)) = current {
-            closes.insert(stock_code(&prev_code)?, prices);
-        }
-        Ok(RecentCloses { latest_day: Some(latest_day), closes })
+        let dated = self.fetch_recent_dated_closes(codes, count, true)?;
+        let closes = dated
+            .closes
+            .into_iter()
+            .map(|(code, pairs)| (code, pairs.into_iter().map(|(_, close)| close).collect()))
+            .collect();
+        Ok(RecentCloses { latest_day: dated.latest_day, closes })
     }
 
     pub fn recent_dated_closes(&self, codes: &[StockCode], count: usize) -> Result<RecentDatedCloses, StoreError> {
-        let conn = self.open_conn()?;
-        let latest_day = anchored_latest_day(&conn)?;
-        let mut closes = HashMap::new();
-        let Some(latest_day) = latest_day else { return Ok(RecentDatedCloses { latest_day, closes }) };
+        self.fetch_recent_dated_closes(codes, count, false)
+    }
+
+    fn fetch_recent_dated_closes(
+        &self,
+        codes: &[StockCode],
+        count: usize,
+        require_latest_day: bool,
+    ) -> Result<RecentDatedCloses, StoreError> {
+        let conn = self.read_conn()?;
+        let Some(latest_day) = anchored_latest_day(&conn)? else {
+            return Ok(RecentDatedCloses { latest_day: None, closes: HashMap::new() });
+        };
         if codes.is_empty() || count == 0 {
-            return Ok(RecentDatedCloses { latest_day: Some(latest_day), closes });
+            return Ok(RecentDatedCloses { latest_day: Some(latest_day), closes: HashMap::new() });
         }
-        let wanted: HashSet<&str> = codes.iter().map(StockCode::as_str).collect();
-        let mut stmt = conn.prepare(
-            "SELECT code, day, close FROM (SELECT code, day, close, row_number() OVER (PARTITION BY code ORDER BY day DESC) AS rn FROM daily WHERE day <= ?) WHERE rn <= ? ORDER BY code, day DESC",
+        let cutoff_raw: Option<i32> = conn.query_row(
+            "SELECT min(day) FROM (SELECT DISTINCT day FROM daily WHERE day <= ? ORDER BY day DESC LIMIT ?)",
+            params![date_value(latest_day), count as u64],
+            |row| row.get(0),
         )?;
-        let rows = stmt.query_map(params![date_value(latest_day), count as u64], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, u64>(2)?)))?;
-        let mut current: Option<(String, Vec<(KstDate, Price)>)> = None;
-        for row in rows {
-            let (code, day, close) = row?;
-            if !wanted.contains(code.as_str()) {
-                continue;
-            }
-            let same = current.as_ref().is_some_and(|(prev, _)| *prev == code);
-            if !same {
-                if let Some((prev_code, prices)) = current.take() {
-                    closes.insert(stock_code(&prev_code)?, prices);
-                }
-                current = Some((code, vec![(date_of(day), price_of(close)?)]));
-            } else if let Some((_, prices)) = current.as_mut() {
-                prices.push((date_of(day), price_of(close)?));
-            }
+        let Some(cutoff_raw) = cutoff_raw else {
+            return Ok(RecentDatedCloses { latest_day: Some(latest_day), closes: HashMap::new() });
+        };
+        let cutoff_day = date_of(cutoff_raw);
+        let unique = unique_code_list(codes);
+        let mut closes = query_recent_dated_window(&conn, &unique, Some(cutoff_day), latest_day, true, count)?;
+        if require_latest_day {
+            closes.retain(|_, list| list.first().is_some_and(|(day, _)| *day == latest_day));
         }
-        if let Some((prev_code, prices)) = current {
-            closes.insert(stock_code(&prev_code)?, prices);
+        let incomplete: Vec<StockCode> = if require_latest_day {
+            closes.iter().filter(|(_, list)| list.len() < count).map(|(code, _)| *code).collect()
+        } else {
+            unique.iter().copied().filter(|code| closes.get(code).map_or(0, Vec::len) < count).collect()
+        };
+        if !incomplete.is_empty() {
+            let has_older: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM daily WHERE day < ?)", params![date_value(cutoff_day)], |row| row.get(0))?;
+            if has_older {
+                let older = query_recent_dated_window(&conn, &incomplete, None, cutoff_day, false, count)?;
+                for (code, extra) in older {
+                    let entry = closes.entry(code).or_default();
+                    let need = count.saturating_sub(entry.len());
+                    entry.extend(extra.into_iter().take(need));
+                }
+            }
         }
         Ok(RecentDatedCloses { latest_day: Some(latest_day), closes })
     }
@@ -608,7 +624,7 @@ impl Store {
     }
 
     pub fn bars_between(&self, code: StockCode, from: KstDate, to: KstDate) -> Result<Vec<DayBar>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare("SELECT day, open, high, low, close, volume, traded_million_won FROM daily WHERE code = ? AND day >= ? AND day <= ? ORDER BY day")?;
         let rows = stmt.query_map(params![code.as_str(), date_value(from), date_value(to)], |row| {
             Ok((row.get::<_, i32>(0)?, [row.get::<_, u64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?], row.get::<_, u64>(5)?, row.get::<_, u64>(6)?))
@@ -622,7 +638,7 @@ impl Store {
     }
 
     pub fn last_bar_day(&self, code: StockCode) -> Result<Option<KstDate>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let day: Option<i32> = conn.query_row("SELECT max(day) FROM daily WHERE code = ?", params![code.as_str()], |row| row.get(0))?;
         Ok(day.map(date_of))
     }
@@ -663,7 +679,7 @@ impl Store {
     }
 
     pub fn calendar_last_day(&self) -> Result<Option<KstDate>, StoreError> {
-        Ok(self.open_conn()?.query_row("SELECT max(day) FROM calendar", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of))
+        Ok(self.read_conn()?.query_row("SELECT max(day) FROM calendar", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of))
     }
 
     pub fn extend_calendar(&self, days: &[KstDate]) -> Result<(), StoreError> {
@@ -682,7 +698,7 @@ impl Store {
     }
 
     pub fn index_last_day(&self, index_code: &str) -> Result<Option<KstDate>, StoreError> {
-        let day: Option<i32> = self.open_conn()?.query_row("SELECT max(day) FROM index_daily WHERE index_code = ?", params![index_code], |row| row.get(0))?;
+        let day: Option<i32> = self.read_conn()?.query_row("SELECT max(day) FROM index_daily WHERE index_code = ?", params![index_code], |row| row.get(0))?;
         Ok(day.map(date_of))
     }
 
@@ -847,7 +863,7 @@ impl Store {
     }
 
     pub(super) fn refetch_queue(&self, include_mismatches: bool) -> Result<Vec<RefetchTarget>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let sql = if include_mismatches {
             "SELECT code, observed_day, base_centi FROM (
                  SELECT rc.code, rc.observed_day, rc.base_centi FROM refetch_checks AS rc JOIN listed USING (code)
@@ -867,7 +883,7 @@ impl Store {
     }
 
     pub fn refetch_summary(&self) -> Result<RefetchSummary, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let full_refetch: bool = conn.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
         let pending_codes = {
             let mut stmt = conn.prepare("SELECT rc.code FROM refetch_checks AS rc JOIN listed USING (code) ORDER BY rc.code")?;
@@ -879,7 +895,7 @@ impl Store {
     }
 
     pub fn backfill_queue(&self, target: KstDate) -> Result<Vec<StockCode>, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare(
             "SELECT listed.code FROM listed LEFT JOIN history USING (code)
              WHERE NOT coalesce(listed.listed_on > ?, false)
@@ -964,7 +980,7 @@ impl Store {
             return Ok(days_list.iter().map(|&days| (days, HashMap::new())).collect());
         }
         let as_of_date = yyyymmdd(as_of);
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let (ignored_db_dates, changed_parquets) = if self.read_only
             && let Some(dir) = shared_dir
         {
@@ -1116,7 +1132,7 @@ impl Store {
         }
         let from_int = from.map_or(i32::MIN, yyyymmdd);
         let to_int = to.map_or(i32::MAX, yyyymmdd);
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         let mut stmt = conn.prepare(
             "SELECT date, COALESCE(program_net_won, 0), COALESCE(program_share_bps, 0)
              FROM daily_micro
@@ -1138,12 +1154,90 @@ impl Store {
     }
 
     pub fn has_daily_micro_for_symbol(&self, code: StockCode) -> Result<bool, StoreError> {
-        let conn = self.open_conn()?;
+        let conn = self.read_conn()?;
         Ok(conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM daily_micro WHERE symbol = ?)",
             params![code.as_str()],
             |row| row.get(0),
         )?)
+    }
+}
+
+fn unique_code_list(codes: &[StockCode]) -> Vec<StockCode> {
+    let mut unique = codes.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    unique
+}
+
+fn sql_code_list(codes: &[StockCode]) -> String {
+    let mut out = String::with_capacity(codes.len().saturating_mul(9));
+    for (index, code) in codes.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('\'');
+        out.push_str(code.as_str());
+        out.push('\'');
+    }
+    out
+}
+
+fn collect_close_rows<I>(rows: I) -> Result<HashMap<StockCode, Vec<(KstDate, Price)>>, StoreError>
+where
+    I: Iterator<Item = Result<(String, i32, u64), duckdb::Error>>,
+{
+    let mut result: HashMap<StockCode, Vec<(KstDate, Price)>> = HashMap::new();
+    let mut current: Option<(StockCode, Vec<(KstDate, Price)>)> = None;
+    for row in rows {
+        let (code_str, day, close) = row?;
+        let code = stock_code(&code_str)?;
+        let item = (date_of(day), price_of(close)?);
+        match current.as_mut() {
+            Some((prev_code, list)) if *prev_code == code => list.push(item),
+            _ => {
+                if let Some((prev_code, list)) = current.replace((code, vec![item])) {
+                    result.insert(prev_code, list);
+                }
+            }
+        }
+    }
+    if let Some((prev_code, list)) = current {
+        result.insert(prev_code, list);
+    }
+    Ok(result)
+}
+
+fn query_recent_dated_window(
+    conn: &Connection,
+    codes: &[StockCode],
+    min_day_inclusive: Option<KstDate>,
+    max_day: KstDate,
+    inclusive_max: bool,
+    count: usize,
+) -> Result<HashMap<StockCode, Vec<(KstDate, Price)>>, StoreError> {
+    if codes.is_empty() || count == 0 {
+        return Ok(HashMap::new());
+    }
+    let op = if inclusive_max { "<=" } else { "<" };
+    let min_clause = if min_day_inclusive.is_some() { " AND day >= ?" } else { "" };
+    let code_list = sql_code_list(codes);
+    let sql = format!(
+        "SELECT code, day, close FROM daily WHERE code IN ({code_list}) AND day {op} ?{min_clause} QUALIFY row_number() OVER (PARTITION BY code ORDER BY day DESC) <= ? ORDER BY code, day DESC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let max_val = date_value(max_day);
+    let limit = count as u64;
+    let map_row = |row: &duckdb::Row<'_>| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, u64>(2)?));
+    match min_day_inclusive {
+        Some(min_day) => {
+            let rows = stmt.query_map(params![max_val, date_value(min_day), limit], map_row)?;
+            collect_close_rows(rows)
+        }
+        None => {
+            let rows = stmt.query_map(params![max_val, limit], map_row)?;
+            collect_close_rows(rows)
+        }
     }
 }
 
@@ -2140,5 +2234,223 @@ mod read_only_copy_tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"previous-copy");
         assert!(staging.is_file());
         assert!(wal.is_file());
+    }
+
+    fn seed_large_store(path: &Path, stocks: usize, days: usize) -> (Store, Vec<StockCode>, KstDate) {
+        let store = Store::open_with_threads(path, 2).unwrap();
+        let base_day = KstDate::new(2024, 1, 2).unwrap();
+        let trading_days: Vec<KstDate> = (0..days).map(|i| base_day.add_days(i as i64)).collect();
+        let latest_day = *trading_days.last().unwrap();
+        let mut codes = Vec::with_capacity(stocks);
+        let mut listing = Vec::with_capacity(stocks);
+        for i in 0..stocks {
+            let code = StockCode::parse(&format!("{:06}", 100_000 + i)).unwrap();
+            codes.push(code);
+            listing.push(ScreenerListing {
+                code,
+                name: format!("종목{i}"),
+                listed_on: Some(base_day),
+                excludable_as: if i < 30 { vec![ExcludeKind::Etf] } else { vec![] },
+                market: Market::Kospi,
+                listed_shares: NonZeroU64::new(1_000_000),
+            });
+        }
+        store.replace_listing(&listing).unwrap();
+        store.extend_calendar(&trading_days).unwrap();
+        let mut conn = store.open_conn().unwrap();
+        let tx = conn.transaction().unwrap();
+        {
+            let mut appender = tx.appender("daily").unwrap();
+            for code in &codes {
+                for (d_idx, day) in trading_days.iter().enumerate() {
+                    let c = 10_000 + (d_idx as u64 * 10);
+                    appender.append_row(params![code.as_str(), date_value(*day), c, c + 100, c - 100, c, 10_000_u64, 100_u64]).unwrap();
+                }
+            }
+            appender.flush().unwrap();
+        }
+        tx.commit().unwrap();
+        drop(conn);
+        store.set_last_day(latest_day).unwrap();
+        (store, codes, latest_day)
+    }
+
+    #[test]
+    #[ignore]
+    fn measure_read_only_concurrent_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let copy = dir.path().join("screener-copy.duckdb");
+        let (writer, codes, latest_day) = seed_large_store(&db, 500, 200);
+        writer.export_copy(&copy).unwrap();
+        let reader = std::sync::Arc::new(Store::open_read_only_with_threads(&copy, 2).unwrap());
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let holder_store = std::sync::Arc::clone(&reader);
+        let holder = std::thread::spawn(move || {
+            let _conn = holder_store.read_conn().unwrap();
+            entered_tx.send(()).unwrap();
+            let _ = done_rx.recv_timeout(std::time::Duration::from_millis(250));
+        });
+        entered_rx.recv().unwrap();
+        let waiter_store = std::sync::Arc::clone(&reader);
+        let probe = std::thread::spawn(move || {
+            let _ = waiter_store.listed_meta().unwrap();
+            let _ = done_tx.send(());
+        });
+        let waiter_start = std::time::Instant::now();
+        holder.join().unwrap();
+        let overlap_ok = waiter_start.elapsed() < std::time::Duration::from_millis(200);
+        probe.join().unwrap();
+
+        let from = latest_day.add_days(-60);
+        let subset: Vec<StockCode> = codes[..20].to_vec();
+        let t0 = std::time::Instant::now();
+        let mut workers = Vec::new();
+        for w in 0..4 {
+            let store = std::sync::Arc::clone(&reader);
+            let sub = subset.clone();
+            workers.push(std::thread::spawn(move || {
+                for i in 0..10 {
+                    let _ = store.bars_between(sub[(w * 5 + i) % sub.len()], from, latest_day).unwrap();
+                    let _ = store.listed_meta().unwrap();
+                    let _ = store.recent_closes(&sub[..10], 60).unwrap();
+                    let _ = store.generation();
+                }
+            }));
+        }
+        for w in workers {
+            w.join().unwrap();
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        println!("screener_read_concurrency: overlap_ok={overlap_ok} workers_4x10_ms={elapsed_ms:.2}");
+    }
+
+    #[test]
+    #[ignore]
+    fn measure_recent_closes_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let copy = dir.path().join("screener-copy.duckdb");
+        let (writer, codes, _) = seed_large_store(&db, 2000, 500);
+        writer.export_copy(&copy).unwrap();
+        let reader = Store::open_read_only_with_threads(&copy, 2).unwrap();
+
+        let etf_codes: Vec<StockCode> = codes[..30].to_vec();
+        let stock_codes: Vec<StockCode> = codes[30..1530].to_vec();
+
+        let t0 = std::time::Instant::now();
+        let mut etf_rows = 0usize;
+        for _ in 0..5 {
+            let res = reader.recent_closes(&etf_codes, 120).unwrap();
+            etf_rows += res.closes.values().map(Vec::len).sum::<usize>();
+        }
+        let etf_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t1 = std::time::Instant::now();
+        let dated = reader.recent_dated_closes(&stock_codes, 220).unwrap();
+        let dated_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        let dated_rows: usize = dated.closes.values().map(Vec::len).sum();
+
+        println!("screener_recent_closes: etf_30x5_ms={etf_ms:.2} etf_rows={etf_rows} dated_1500x1_ms={dated_ms:.2} dated_rows={dated_rows}");
+    }
+
+    #[test]
+    fn read_only_concurrent_readers_do_not_block_each_other_or_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let copy = dir.path().join("screener-copy.duckdb");
+        let (writer, code, bar) = filled(&db);
+        writer.export_copy(&copy).unwrap();
+        let reader = std::sync::Arc::new(Store::open_read_only_with_threads(&copy, 2).unwrap());
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let holder_store = std::sync::Arc::clone(&reader);
+        let holder = std::thread::spawn(move || {
+            let conn = holder_store.read_conn().unwrap();
+            let count: i64 = conn.query_row("SELECT count(*) FROM daily", [], |row| row.get(0)).unwrap();
+            assert_eq!(count, 1);
+            entered_tx.send(()).unwrap();
+            done_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("다른 읽기 스레드가 막히지 않아야 한다");
+        });
+        entered_rx.recv().unwrap();
+        let initial_gen = reader.generation();
+        assert_eq!(reader.listed_meta().unwrap().len(), 1);
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar]);
+        assert_eq!(reader.generation(), initial_gen);
+        done_tx.send(()).unwrap();
+        holder.join().unwrap();
+    }
+
+    #[test]
+    fn recent_closes_and_dated_closes_filter_by_codes_and_preserve_suspended_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let base = KstDate::new(2026, 10, 1).unwrap();
+        let days: Vec<KstDate> = (0..10).map(|i| base.add_days(i)).collect();
+        let latest = days[9];
+        let liquid = StockCode::parse("100001").unwrap();
+        let gapped = StockCode::parse("100002").unwrap();
+        let stale = StockCode::parse("100003").unwrap();
+        let unrequested = StockCode::parse("100004").unwrap();
+        let make_bar = |day: KstDate, won: u64| {
+            let price = Price::from_centi(won * 100).unwrap();
+            DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(100)).unwrap(), traded: MillionWon(1) }
+        };
+        store.write(&[
+            Write::Replace {
+                code: liquid,
+                bars: days.iter().enumerate().map(|(i, d)| make_bar(*d, 100 + i as u64)).collect(),
+            },
+            Write::Replace {
+                code: gapped,
+                bars: vec![make_bar(days[0], 200), make_bar(days[1], 201), make_bar(days[2], 202), make_bar(days[9], 209)],
+            },
+            Write::Replace {
+                code: stale,
+                bars: vec![make_bar(days[5], 305), make_bar(days[6], 306)],
+            },
+            Write::Replace {
+                code: unrequested,
+                bars: days.iter().map(|d| make_bar(*d, 400)).collect(),
+            },
+        ]).unwrap();
+        store.set_last_day(latest).unwrap();
+
+        let requested = [liquid, gapped, stale, gapped];
+        let closes = store.recent_closes(&requested, 3).unwrap();
+        assert_eq!(closes.latest_day, Some(latest));
+        assert_eq!(closes.closes.keys().collect::<HashSet<_>>(), HashSet::from([&liquid, &gapped]));
+        assert_eq!(
+            closes.closes[&liquid].iter().map(|p| p.centi()).collect::<Vec<_>>(),
+            vec![10900, 10800, 10700]
+        );
+        assert_eq!(
+            closes.closes[&gapped].iter().map(|p| p.centi()).collect::<Vec<_>>(),
+            vec![20900, 20200, 20100]
+        );
+
+        let dated = store.recent_dated_closes(&requested, 3).unwrap();
+        assert_eq!(dated.latest_day, Some(latest));
+        assert_eq!(dated.closes.keys().collect::<HashSet<_>>(), HashSet::from([&liquid, &gapped, &stale]));
+        assert_eq!(
+            dated.closes[&gapped],
+            vec![
+                (days[9], Price::from_centi(20900).unwrap()),
+                (days[2], Price::from_centi(20200).unwrap()),
+                (days[1], Price::from_centi(20100).unwrap()),
+            ]
+        );
+        assert_eq!(
+            dated.closes[&stale],
+            vec![
+                (days[6], Price::from_centi(30600).unwrap()),
+                (days[5], Price::from_centi(30500).unwrap()),
+            ]
+        );
+        assert!(store.recent_closes(&requested, 0).unwrap().closes.is_empty());
+        assert!(store.recent_dated_closes(&[], 3).unwrap().closes.is_empty());
     }
 }
