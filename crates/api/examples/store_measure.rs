@@ -6,7 +6,7 @@ use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
-use sqlx::{Connection, PgPool};
+use sqlx::Connection;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +15,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ACCOUNTS: usize = 200;
 const BEATS_PER_SECOND: f64 = 67.0;
-const PG_URL_VARIABLE: &str = "TIKK_API_MEASURE_DATABASE_URL";
 const M3_DOCUMENTS: i64 = 5_000;
 const M3_AUDIT_ROWS: i64 = 100_000;
 const M3_EXPIRED_ROWS: i64 = 10_000;
@@ -24,7 +23,6 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Clone, Copy)]
 enum Backend {
-    Postgres,
     Sqlite(GroupCommit),
 }
 
@@ -32,7 +30,6 @@ impl Backend {
     fn parse(name: &str) -> Result<Backend, Failure> {
         let waiting = |millis| Backend::Sqlite(GroupCommit::On { wait: Duration::from_millis(millis) });
         match name {
-            "pg" => Ok(Backend::Postgres),
             "off" => Ok(Backend::Sqlite(GroupCommit::Off)),
             "on0" => Ok(waiting(0)),
             "on1" => Ok(waiting(1)),
@@ -43,7 +40,6 @@ impl Backend {
 
     fn label(self) -> String {
         match self {
-            Backend::Postgres => "postgres".to_owned(),
             Backend::Sqlite(GroupCommit::Off) => "sqlite 끔".to_owned(),
             Backend::Sqlite(GroupCommit::On { wait }) => format!("sqlite 켬 {}ms", wait.as_millis()),
         }
@@ -52,49 +48,20 @@ impl Backend {
 
 struct Opened {
     store: Store,
-    cleanup: Cleanup,
-}
-
-enum Cleanup {
-    Folder(PathBuf),
-    Database { admin: PgPool, name: String },
+    folder: PathBuf,
 }
 
 impl Opened {
     async fn new(backend: Backend, folder: &Path, run: usize) -> Result<Opened, Failure> {
-        match backend {
-            Backend::Sqlite(group_commit) => {
-                let run_folder = folder.join(format!("run-{}-{run}", std::process::id()));
-                let store = Store::sqlite(&run_folder.join("api.db"), group_commit).await?;
-                Ok(Opened { store, cleanup: Cleanup::Folder(run_folder) })
-            }
-            Backend::Postgres => {
-                let url = std::env::var(PG_URL_VARIABLE).map_err(|_| format!("{PG_URL_VARIABLE}가 필요합니다"))?;
-                let admin = PgPool::connect(&url).await?;
-                let name = format!("tikk_api_measure_{}_{run}", std::process::id());
-                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&admin).await?;
-                let mut target = url::Url::parse(&url)?;
-                target.set_path(&name);
-                let store = Store::postgres(target.as_str()).await?;
-                Ok(Opened { store, cleanup: Cleanup::Database { admin, name } })
-            }
-        }
-    }
-
-    async fn syncs(&self) -> Result<Option<i64>, Failure> {
-        let Cleanup::Database { admin, .. } = &self.cleanup else { return Ok(None) };
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        Ok(Some(sqlx::query_scalar("SELECT wal_sync FROM pg_stat_wal").fetch_one(admin).await?))
+        let Backend::Sqlite(group_commit) = backend;
+        let run_folder = folder.join(format!("run-{}-{run}", std::process::id()));
+        let store = Store::sqlite(&run_folder.join("api.db"), group_commit).await?;
+        Ok(Opened { store, folder: run_folder })
     }
 
     async fn close(self) -> Result<(), Failure> {
         drop(self.store);
-        match self.cleanup {
-            Cleanup::Folder(folder) => std::fs::remove_dir_all(folder)?,
-            Cleanup::Database { admin, name } => {
-                sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)"))).execute(&admin).await?;
-            }
-        }
+        std::fs::remove_dir_all(self.folder)?;
         Ok(())
     }
 }
@@ -204,7 +171,6 @@ struct Measured {
     elapsed: Duration,
     before: Option<StorageStats>,
     after: Option<StorageStats>,
-    syncs: Option<i64>,
 }
 
 struct Row {
@@ -241,7 +207,7 @@ impl Measured {
                 let batches = after.batches - before.batches;
                 (format!("{:.1}", (after.jobs - before.jobs) as f64 / batches.max(1) as f64), (after.synced_batches - before.synced_batches).to_string())
             }
-            _ => ("-".to_owned(), self.syncs.map_or_else(|| "-".to_owned(), |count| count.to_string())),
+            _ => ("-".to_owned(), "-".to_owned()),
         };
         let figures = [
             pairs * 2.0 / self.elapsed.as_secs_f64(),
@@ -326,7 +292,6 @@ async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Res
     let opened = Opened::new(backend, folder, run).await?;
     let accounts = create_accounts(&opened.store, ACCOUNTS).await?;
     let seats = claim_seats(&opened.store, &accounts).await?;
-    let syncs_before = opened.syncs().await?;
     let beats = Beats::start(opened.store.clone(), seats);
     let before = opened.store.storage_stats();
     let started = Instant::now();
@@ -337,9 +302,8 @@ async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Res
     let elapsed = started.elapsed();
     let after = opened.store.storage_stats();
     beats.stop().await?;
-    let syncs = opened.syncs().await?.zip(syncs_before).map(|(after, before)| after - before);
     opened.close().await?;
-    Ok(Measured { latencies, elapsed, before, after, syncs }.row())
+    Ok(Measured { latencies, elapsed, before, after }.row())
 }
 
 async fn timed(label: &str, path: &Path, work: impl AsyncFnOnce(&Store) -> Result<(), sqlx::Error>) -> Result<(), Failure> {
@@ -399,7 +363,7 @@ fn numbers(text: &str) -> Result<Vec<usize>, Failure> {
 #[tokio::main]
 async fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
-    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends pg,off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n] [--repeat n]")?;
+    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n] [--repeat n]")?;
     let mut folder = PathBuf::from("target/tmp/store-measure");
     let mut backends = "off,on0".to_owned();
     let mut pairs = 20_000;

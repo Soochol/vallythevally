@@ -8,7 +8,6 @@ use std::sync::Arc;
 async fn run() -> Result<(), String> {
     let settings = Settings::from_values(&service_env::load_values("TIKK_API_ENV_FILE", "TIKK_API_")?).map_err(|error| error.to_string())?;
     let store = match &settings.store {
-        StoreSetting::Postgres(url) => Store::postgres(url.expose()).await.map_err(|error| format!("Postgres에 붙지 못했다: {error}"))?,
         StoreSetting::Sqlite { path, group_commit } => Store::sqlite(path, *group_commit).await.map_err(|error| format!("{}를 열지 못했다: {error}", path.display()))?,
         StoreSetting::Memory => Store::memory(),
     };

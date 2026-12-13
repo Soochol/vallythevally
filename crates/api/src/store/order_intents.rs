@@ -247,7 +247,6 @@ impl Store {
     pub async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(store.record_order_intents(account, device_key, intents, at_ms)),
-            Store::Postgres(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
             Store::Sqlite(store) => store.record_order_intents(account, device_key, intents, at_ms).await,
         }
     }
@@ -255,7 +254,6 @@ impl Store {
     pub async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(store.record_order_results(account, device_key, results, at_ms)),
-            Store::Postgres(store) => store.record_order_results(account, device_key, results, at_ms).await,
             Store::Sqlite(store) => store.record_order_results(account, device_key, results, at_ms).await,
         }
     }

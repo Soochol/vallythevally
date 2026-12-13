@@ -17,7 +17,7 @@
 
 | 단계 | 스크립트 | 하는 일 |
 |---|---|---|
-| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`(복구·이전 도구 포함)·`feed-hub` release 빌드(컴파일 잠금 공유). `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다 |
+| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`(복구 도구 포함)·`feed-hub` release 빌드(컴파일 잠금 공유). `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다 |
 | `multiuser-install` | `deploy/multiuser-install` | `web/dist`를 복사해 `index.html`에 `tikk-vault`·`tikk-rt-feed`·`tikk-direct` meta를 넣고(`TIKK_DIRECT`는 `on`만 받는다) 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞춘 뒤 `tikk-api`·`tikk-feed` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 남아 있는 `tikk-gw` 사용자 유닛을 중지·비활성화하고 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)) |
 
 `multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`, 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돈다)로 Caddy를 다시 읽히고, 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 모두 되돌리고 실패한다(이전 파일이 없던 첫 롤아웃은 `import vault-csp-direct` 파일을 남긴다). 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다. `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
@@ -44,7 +44,7 @@
 
 ## api DB 백업과 복구
 
-`api` 저장소가 SQLite 파일(`TIKK_API_DB_PATH`)일 때의 절차다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md)). 저장소 자체의 설정, Postgres에서 옮기기, 복구 도구는 [api 저장소](api-store.md)에 있다. 서버 PC의 변경은 배포 담당이 사용자 승인 뒤에 한다.
+`api` 저장소는 SQLite 파일(`TIKK_API_DB_PATH`)이다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md)). 저장소 자체의 설정과 복구 도구는 [api 저장소](api-store.md)에 있다. 서버 PC의 변경은 배포 담당이 사용자 승인 뒤에 한다.
 
 백업은 두 겹이다.
 
@@ -65,7 +65,7 @@
 | 서버 PC(사용자 서비스) | `/home/server/vally-data/tikk-api/api.db`. 폴더 700, 파일 600 |
 | `deploy/multiuser/tikk-api.service`(`DynamicUser`) | `/var/lib/tikk-api/api.db`. 유닛의 `StateDirectory=tikk-api`가 폴더를 700으로 만든다 |
 
-`api`의 값은 `api`가 읽는 env 파일에 적고 `tikk-api` 유닛의 `Environment=`에는 적지 않는다. 프로세스 환경 변수가 env 파일보다 앞서므로, 유닛에 적으면 env 파일의 `TIKK_API_DATABASE_URL`과 겹쳐 시작을 거부하고 Postgres로 되돌릴 수 없게 된다.
+`api`의 값은 `api`가 읽는 env 파일에 적고 `tikk-api` 유닛의 `Environment=`에는 적지 않는다. 프로세스 환경 변수가 env 파일보다 앞선다.
 
 백업·복제·감시 유닛은 `api`의 env 파일을 읽지 않는다. 기본 경로(`~/vally-data/tikk-api/api.db`, 복제본 `~/vally-data/backups/tikk-api/replica`)와 다르게 둘 때만 `~/.config/vally/tikk-ops.env`(600)에 적는다.
 
@@ -75,7 +75,7 @@ TIKK_LITESTREAM_DIR=<복제본 폴더의 절대 경로>
 VALLY_DATA_DIR=<로컬 스냅샷을 둘 데이터 폴더>
 ```
 
-`DynamicUser` 배치에서 root로 `tikk-api-migrate`나 `tikk-api-restore`를 돌려 만든 `api.db`는 root 소유다. systemd는 상태 폴더의 소유자가 이미 맞으면 안의 파일 소유자를 바꾸지 않으므로, `api`를 띄우기 전에 폴더와 같은 소유자로 맞추고 확인한다.
+`DynamicUser` 배치에서 root로 `tikk-api-restore`를 돌려 만든 `api.db`는 root 소유다. systemd는 상태 폴더의 소유자가 이미 맞으면 안의 파일 소유자를 바꾸지 않으므로, `api`를 띄우기 전에 폴더와 같은 소유자로 맞추고 확인한다.
 
 ```sh
 sudo chown --reference="$(sudo readlink -f /var/lib/tikk-api)" /var/lib/tikk-api/api.db
@@ -133,7 +133,7 @@ tar -xzf litestream-0.5.19-linux-x86_64.tar.gz litestream && install -m 755 lite
 
 ### 서버 PC에 설치
 
-SQLite로 전환한 뒤(`api.db`가 생긴 뒤) 한 번 한다. 이후의 유닛·드롭인 변경은 `deploy/multiuser-install`이 **설치돼 있는 파일에만** 반영하고, `tikk-litestream`이 설치돼 있으면 설정을 다시 읽게 재시작한다. 같은 스크립트가 서비스 응답을 확인한 뒤 `tikk-api-restore`와 `tikk-api-migrate`를 `~/.local/bin`(`TIKK_TOOLS_DIR`)에 놓는다.
+초기 배치 때(`api.db`가 생긴 뒤) 한 번 한다. 이후의 유닛·드롭인 변경은 `deploy/multiuser-install`이 **설치돼 있는 파일에만** 반영하고, `tikk-litestream`이 설치돼 있으면 설정을 다시 읽게 재시작한다. 같은 스크립트가 서비스 응답을 확인한 뒤 `tikk-api-restore`를 `~/.local/bin`(`TIKK_TOOLS_DIR`)에 놓는다.
 
 1. 텔레그램 설정(`~/.config/vally/telegram`, 600)과 `~/.local/bin/vally-collector-alert-telegram`이 있는지 본다. 위의 Litestream 실행 파일을 놓는다.
 2. `tikk-watch`가 읽을 `api` 설정을 정한다. 기본은 `~/.config/vally/tikk-api.env`다. 다른 곳이면 `tikk-ops.env`의 `TIKK_WATCH_API_ENV`에 경로를 적는다. `api`가 읽는 파일을 이 사용자가 열 수 없으면 `TIKK_API_BIND`·`TIKK_API_INTERNAL_TOKEN`·`TIKK_API_DB_PATH` 세 줄만 담은 600 파일을 따로 둔다. 토큰을 바꾸면 이 파일도 바꾼다.
@@ -194,7 +194,7 @@ SQLite로 전환한 뒤(`api.db`가 생긴 뒤) 한 번 한다. 이후의 유닛
      ```
 
 4. `~/.local/bin/tikk-api-restore restore "$aside/source.db" "$db"`. 검사(무결성·외래 키·감사 해시 사슬)에 실패하면 대상 파일을 남기지 않는다. 다음 원본으로 간다.
-5. `tikk-api`를 띄우고 [api 저장소](api-store.md#전환)의 확인 항목을 본다. 그다음 `systemctl --user start tikk-litestream tikk-backup.service`, `systemctl --user start tikk-backup.timer tikk-watch.timer`.
+5. `tikk-api`를 띄우고 [api 저장소](api-store.md#복구)의 확인 항목(`/internal/v1/health`의 `storage`, 로그인, 문서·감사·주문 장부 읽기)을 본다. 그다음 `systemctl --user start tikk-litestream tikk-backup.service`, `systemctl --user start tikk-backup.timer tikk-watch.timer`.
 6. 사용자에게 알릴 것: 원본 시각 뒤에 낸 주문은 장부에 없다. 열린 주문은 증권사에서 확인해야 한다. 그 구간의 로그아웃·탈퇴·가입 설정·AI 한도 변경도 되돌아온다.
 
 옮겨 둔 폴더에는 사용자 자료가 있다. 복구를 확인한 뒤 지운다. 복구 연습은 개시 전에 한 번, 그 뒤 분기마다 [api 저장소의 복구 연습](api-store.md#복구-연습)대로 하고, ①과 ② 원본을 둘 다 써 본다(②는 개인키를 꺼내 오는 단계부터).
@@ -243,8 +243,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 ## 배포 되돌리기
 
-- Postgres 마이그레이션 `0025`가 한 번 적용된 DB에는 그 앞의 `tikk-api` 바이너리가 뜨지 않는다(sqlx가 적용된 마이그레이션이 없다며 거절한다). 이전 커밋을 그대로 다시 배포해 되돌릴 수 없다. 마이그레이션 파일은 남기고 문제의 코드만 `git revert`하는 PR을 머지해 배포한다.
-- `TIKK_API_DATABASE_URL`과 `TIKK_API_DB_PATH` 사이를 env로 바꾸면 그 뒤에 쌓인 쓰기는 넘어가지 않는다.
+- 새 마이그레이션이 적용된 DB에는 그 앞의 `tikk-api` 바이너리가 뜨지 않는다(sqlx가 적용된 마이그레이션이 없다며 거절한다). 이전 커밋을 그대로 다시 배포해 되돌릴 수 없다. 마이그레이션 파일은 남기고 문제의 코드만 `git revert`하는 PR을 머지해 배포한다.
 
 ## 시세 노드
 

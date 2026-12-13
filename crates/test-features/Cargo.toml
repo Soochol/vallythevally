@@ -12,7 +12,7 @@ path = "src/lib.rs"
 account-server = { path = "../account-server", features = ["fake-idp"] }
 futures-util = "0.3"
 rustix = { version = "1", features = ["process", "fs", "net"] }
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "migrate", "macros"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 subtle = "2"
 tokio = { version = "1", features = ["test-util", "process", "io-util"] }
 tracing-log = "0.2"

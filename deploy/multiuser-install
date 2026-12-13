@@ -35,7 +35,7 @@ done
 tools_dir="${TIKK_TOOLS_DIR:-$HOME/.local/bin}"
 install_tools() {
     mkdir -p "$tools_dir" || return 1
-    for tool in tikk-api-restore tikk-api-migrate; do
+    for tool in tikk-api-restore; do
         [ -x "$root/target/release/$tool" ] || continue
         cp "$root/target/release/$tool" "$tools_dir/$tool.part" && chmod 755 "$tools_dir/$tool.part" && mv -f "$tools_dir/$tool.part" "$tools_dir/$tool" || return 1
     done

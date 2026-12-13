@@ -31,4 +31,4 @@
 
 - 쓰기 처리량은 코어 수로 늘지 않는다. 묶음 확정으로 `fsync` 수를 줄인다.
 - 사람이 DB 파일을 직접 고치면 서버의 쓰기가 그 잠금을 기다리고, 5초를 넘으면 오류가 된다. 운영 중에 바꾸는 값은 내부 라우트로 바꾼다.
-- 코드에는 Postgres 저장소(`TIKK_API_DATABASE_URL`)와 SQLite로 옮기는 도구(`crates/api/src/store/pg_to_sqlite.rs`)가 남아 있다. 설정은 `TIKK_API_DATABASE_URL`, `TIKK_API_DB_PATH`, 개발용 메모리 저장소(`TIKK_API_DEV_MEMORY_STORE=1`) 가운데 하나만 받는다.
+- ~~코드에는 Postgres 저장소(`TIKK_API_DATABASE_URL`)와 SQLite로 옮기는 도구(`crates/api/src/store/pg_to_sqlite.rs`)가 남아 있다. 설정은 `TIKK_API_DATABASE_URL`, `TIKK_API_DB_PATH`, 개발용 메모리 저장소(`TIKK_API_DEV_MEMORY_STORE=1`) 가운데 하나만 받는다.~~ (**완료 · 대체됨**: 운영 전환 완료 뒤 Postgres 저장소·이전 도구·`TIKK_API_DATABASE_URL`을 제거했다. 설정은 `TIKK_API_DB_PATH`와 개발용 메모리 저장소(`TIKK_API_DEV_MEMORY_STORE=1`) 가운데 하나만 받는다.)

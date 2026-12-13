@@ -34,17 +34,6 @@ fn captured_logs() -> &'static Captured {
     })
 }
 
-async fn postgres_rows(url: &str) -> String {
-    let pool = sqlx::PgPool::connect(url).await.unwrap();
-    let tables: Vec<String> = sqlx::query_scalar("SELECT tablename::text FROM pg_tables WHERE schemaname = 'public'").fetch_all(&pool).await.unwrap();
-    let mut dump = String::new();
-    for table in tables {
-        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT row_to_json(t)::text FROM \"{table}\" t"))).fetch_all(&pool).await.unwrap();
-        dump.push_str(&rows.join("\n"));
-    }
-    dump
-}
-
 async fn sqlite_rows(path: &std::path::Path) -> String {
     let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(path)).await.unwrap();
     let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetch_all(&pool).await.unwrap();
@@ -103,7 +92,6 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     assert!(audit_text.contains("ticket_refused"));
     assert_eq!(naver.post("/v1/session/logout", "{}").await.status(), 204);
     let database = match &harness.database {
-        common::TestDatabase::Postgres(url) => postgres_rows(url).await,
         common::TestDatabase::Sqlite(_) => sqlite_rows(&harness.database.sqlite_path().unwrap()).await,
         common::TestDatabase::Memory => panic!("비밀값 시험은 행이 남는 저장소에서 돈다"),
     };

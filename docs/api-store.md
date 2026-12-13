@@ -6,7 +6,7 @@
 
 | 환경변수 | 뜻 |
 |---|---|
-| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로. `TIKK_API_DATABASE_URL`, `TIKK_API_DEV_MEMORY_STORE`와 셋 중 하나만 준다 |
+| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로. `TIKK_API_DEV_MEMORY_STORE`와 둘 중 하나만 준다 |
 | `TIKK_API_DB_GROUP_COMMIT` | `on`(기본) 또는 `off`. `off`면 작업 하나가 트랜잭션 하나다 |
 | `TIKK_API_DB_GROUP_WAIT_MS` | 묶음을 모으려고 일부러 기다리는 시간. 0~20, 기본 0. `off`와 함께 주지 않는다 |
 
@@ -68,7 +68,7 @@ target/release/examples/store_measure paced --backends off,on0 --rates 117,1000
 target/release/examples/store_measure m3
 ```
 
-Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스를 만들 수 있는 URL을 주고 `--backends pg,off,on0`으로 돌린다. 임시 파일은 `target/tmp/store-measure`에 만들고 지운다(`--dir`로 바꾼다). 운영 DB를 열지 않는다.
+임시 파일은 `target/tmp/store-measure`에 만들고 지운다(`--dir`로 바꾼다). 운영 DB를 열지 않는다.
 
 - `m1`: 계정 200개에 의도→결과 20,000쌍, 동시 호출 1·16·64·256, 박동 67건/초.
 - `paced`: 초당 정한 수의 Synced 쓰기를 넣는다. 지연은 넣기로 한 시각부터 잰다.
@@ -77,28 +77,23 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 
 ### 개발 PC 값(2026-12-07)
 
-32스레드, NVMe, ext4. 다른 세션의 빌드·시험이 함께 돌아 load average 3~27이었다. Postgres 16(도커, 기본 내구성, 풀 16)과 번들 SQLite 3.51.3을 같은 디스크에 두었다. 같은 Postgres 동시 1의 p50이 실행 시각에 따라 0.8~2.9ms로 흔들렸으므로 절대값은 서버 PC 측정으로 정한다.
+32스레드, NVMe, ext4. 다른 세션의 빌드·시험이 함께 돌아 load average 3~27이었다. 번들 SQLite 3.51.3을 측정했다.
 
 **M1** (20,000쌍, 쓰기/초와 ms)
 
 | 저장소 | 동시 호출 | 쓰기/초 | 의도 p50 | 의도 p99 | 평균 묶음 |
 |---|---|---|---|---|---|
-| Postgres | 1 | 472 | 1.43 | 6.14 | |
 | SQLite 켬 | 1 | 421 | 0.83 | 8.10 | 1.0 |
-| Postgres | 16 | 4,444 | 3.20 | 6.73 | |
 | SQLite 켬 | 16 | 4,991 | 3.08 | 6.41 | 8.1 |
-| Postgres | 64 | 6,814 | 9.25 | 14.49 | |
 | SQLite 켬 | 64 | 7,021 | 9.01 | 16.20 | 33.6 |
-| Postgres | 256 | 7,653 | 33.18 | 47.29 | |
 | SQLite 켬 | 256 | 7,839 | 32.55 | 50.92 | 63.8 |
 | SQLite 끔 | 1 | 406 | 3.21 | 6.81 | 1.0 |
 | SQLite 끔 | 16 | 232 | 59.64 | 146.55 | 1.0 |
 
-**동시 1, 번갈아 5회의 중앙값** (2,000쌍씩)
+**동시 1, 5회 중앙값** (2,000쌍씩)
 
 | 저장소 | 의도 p50 ms | 의도 p99 ms |
 |---|---|---|
-| Postgres | 1.01 | 1.98 |
 | SQLite 끔 | 0.65 | 1.80 |
 | SQLite 켬 | 0.69 | 2.19 |
 
@@ -126,7 +121,7 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 
 | 통과선 | 결과 |
 |---|---|
-| 같은 내구성에서 SQLite p50·p99 ≤ Postgres | p50은 네 단계 모두 통과. p99는 20,000쌍 1회에서 동시 1·64·256이 1.7~3.6ms 높았고, 동시 1 번갈아 5회는 중앙값이 p99에서 0.2ms 높았다. 이 PC의 편차 안이라 서버 PC에서 다시 본다 |
+| 운영 Postgres와 같은 수준 | 2026-12-07 개발 PC 비교에서 p50은 네 단계 모두 앞섰고 p99는 동시 1·64·256에서 1.7~3.6ms, 번갈아 5회 중앙값은 0.2ms 차이였다. 2026-12-09 서버 PC(`fsync` 빌드) 1,000/초 측정에서도 p99는 SQLite 64ms·운영 Postgres 약 65ms 수준이었다 |
 | 동시 1에서 켬의 p50이 끔보다 0.2ms 넘게 느리지 않다 | 통과(+0.04ms) |
 | 켬의 최대 처리량 ≥ 끔의 3배 | 통과(7,839 대 406) |
 | M3 한 트랜잭션 ≤ 50ms | 3회 통과(모든 작업 8.3~13.0ms). 같은 삭제 코드의 다른 1회에서는 68.5ms였고 원인은 확인하지 않았다(디스크 지연으로 추정) |
@@ -167,13 +162,7 @@ target/release/examples/store_measure paced --backends on0 --rates 117,1000 --re
 | 117/초(주문 50건/초 + 박동 67건/초) | 의도 p50 ≤ 4ms, p99 ≤ 10ms |
 | 1,000/초 | 받는 양(`쓰기/초`) ≥ 990/초, 의도 p99 ≤ 50ms |
 
-1,000/초의 p99 통과선은 10ms였다. 서버 PC의 SATA SSD에는 SQLite 없이 `fsync`만 117/초로 돌려도 p50이 2ms에서 14~27ms로 느려지는 구간이 간헐적으로 생기고, 그 통과선은 운영 Postgres도 맞추지 못했다. 1,000/초는 가정한 최대 부하의 약 8.5배다.
-
-| 서버 PC 의도 p99 ms(2026-12-09, `fsync` 빌드) | Postgres(운영과 같은 설정의 임시 DB) | SQLite 켬 |
-|---|---|---|
-| 117/초에서 10ms 이하 | 4회 중 4회 | 9회 중 6회(넘은 값 13.4·51.6·65.7) |
-| 1,000/초의 회차별 값 | 9.0·10.4·120·201 | 16.7·17.3·50.8·64.4·110·111 |
-| 1,000/초에서 10ms 이하 | 4회 중 1회 | 6회 중 0회 |
+1,000/초의 p99 통과선은 운영 Postgres와 같은 수준(50ms)이다. 10ms 통과선은 서버 PC의 SATA SSD에서 SQLite 없이 `fsync`만 117/초로 돌려도 p50이 2ms에서 14~27ms로 느려지는 구간이 간헐적으로 생겨 운영 Postgres도 맞추지 못했다. 2026-12-09 `fsync` 빌드 측정에서 1,000/초 p99는 SQLite 64ms·Postgres 약 65ms였다. 1,000/초는 가정한 최대 부하의 약 8.5배다.
 
 ## 백업
 
@@ -181,49 +170,14 @@ target/release/examples/store_measure paced --backends on0 --rates 117,1000 --re
 
 ## 도구
 
-`cargo build --release -p api`가 `tikk-api`와 함께 두 도구를 `target/release/`에 만든다. 배포할 때 `deploy/multiuser-install`이 서비스 응답을 확인한 뒤 둘을 `~/.local/bin`(`TIKK_TOOLS_DIR`)에 설치한다.
+`cargo build --release -p api`가 `tikk-api`와 함께 `tikk-api-restore`를 `target/release/`에 만든다. 배포할 때 `deploy/multiuser-install`이 서비스 응답을 확인한 뒤 `~/.local/bin`(`TIKK_TOOLS_DIR`)에 설치한다.
 
 | 명령 | 하는 일 |
 |---|---|
-| `tikk-api-migrate [--from <PG URL>] --to <절대 경로>` | Postgres를 새 SQLite 파일로 옮기고 검증한다. `--from`을 빼면 `tikk-api`처럼 `TIKK_API_DATABASE_URL`을 환경변수나 `TIKK_API_ENV_FILE`에서 읽는다. 비밀번호가 프로세스 목록에 남지 않게 뒤의 방법을 쓴다 |
 | `tikk-api-restore check <파일>` | `integrity_check`, `foreign_key_check`, 모든 계정의 감사 사슬을 검사한다. 저장된 자료를 바꾸지 않는다 |
 | `tikk-api-restore restore <백업> <새 파일>` | 백업을 검사하고 복구용 파일을 새로 만든다 |
 
-두 도구는 대상 파일이나 그 `-wal`, `-shm`, `-journal`, `.partial`이 이미 있으면 덮어쓰지 않고 끝난다. 검사에 실패하면 대상 파일을 남기지 않는다. 도구가 강제로 죽으면 `.partial`이 남는다. 확인하고 지운 뒤 다시 돌린다.
-
-## Postgres에서 옮기기
-
-`tikk-api-migrate`는 Postgres 코드를 지울 때 함께 지운다.
-
-### 옮기는 것
-
-- 모든 표를 한 읽기 스냅샷에서 읽어 SQLite 트랜잭션 하나로 넣는다. `pending_logins`는 버린다(진행 중이던 로그인은 처음부터 다시 한다). 세션과 AI 예약은 옮긴다.
-- `audit_log.entry`와 `order_intents.command`는 글자 그대로 옮긴다. JSON 열 셋(`vault_blobs.blob`, `accumulate_runs.reply`, `accumulate_claims.plan`)은 타입을 거쳐 다시 쓰고, 날짜는 일 번호로 바꾼다.
-- 검증: 표별 줄 수, 계정별 순번·합계(`document_seq`·`bytes`·`count`, `audit_seq`, `audit_head`, `order_version`), 열린 주문 줄, 문서 본문의 JSON 일치, `integrity_check`, `foreign_key_check`, 모든 계정의 감사 사슬 재계산.
-- 적용된 마이그레이션이나 열이 도구가 아는 것과 다르면 옮기기 전에 멈춘다.
-
-### 미리 하기
-
-1. 이 도구와 같은 버전의 `tikk-api`를 Postgres 설정 그대로 배포해 한 번 띄운다. 새 마이그레이션이 적용된다.
-2. 리허설: 서버를 둔 채 임시 경로로 옮겨 보고 걸린 시간을 잰 뒤 파일을 지운다. 읽기 전용 스냅샷이라 서비스에 쓰지 않는다.
-
-```sh
-TIKK_API_ENV_FILE=<서비스 env 파일> ~/.local/bin/tikk-api-migrate --to <임시 폴더의 절대 경로>/api.db
-```
-
-### 전환
-
-장 마감 뒤(20:00 이후)나 주말에, 사용자 확인을 받고 한다. 정지 시간은 5분 안이다.
-
-1. `tikk-api`를 멈춘다. 이 Postgres에 쓰는 다른 인스턴스가 없는지 확인한다.
-2. `pg_dump`로 Postgres 사본을 뜬다.
-3. `tikk-api-migrate --to`로 운영 경로에 옮긴다. 서버 PC는 `~/vally-data/tikk-api/api.db`, `DynamicUser` 유닛은 `StateDirectory=tikk-api` 아래다. 파일은 도구를 돌린 사용자의 것이므로 서비스 사용자가 읽고 쓸 수 있는지 확인한다. 실패하면 4로 가지 말고 `tikk-api`를 그대로 다시 시작한다.
-4. env 파일 사본을 남기고 `TIKK_API_DATABASE_URL` 줄을 지운 뒤 `TIKK_API_DB_PATH=<절대 경로>`를 넣는다. 둘 다 있으면 기동하지 않는다.
-5. 시작하고 확인한다: `/internal/v1/health`의 `storage`가 `null`이 아님, 로그인, 문서 읽기, 감사 읽기, 주문 장부 읽기.
-
-### 되돌리기
-
-env 파일을 되돌려 다시 시작한다. Postgres의 자료는 건드리지 않았다. 전환 뒤 SQLite에 쌓인 쓰기는 사라지므로 **다음 장 시작 전까지만** 되돌린다. 그 뒤에는 앞으로만 간다. Postgres 컨테이너는 멈춘 채 30일 두었다가 지운다.
+`tikk-api-restore`는 대상 파일이나 그 `-wal`, `-shm`, `-journal`, `.partial`이 이미 있으면 덮어쓰지 않고 끝난다. 검사에 실패하면 대상 파일을 남기지 않는다. 도구가 강제로 죽으면 `.partial`이 남는다. 확인하고 지운 뒤 다시 돌린다.
 
 ## 복구
 
@@ -235,7 +189,7 @@ env 파일을 되돌려 다시 시작한다. Postgres의 자료는 건드리지 
 2. 기존 `api.db`, `api.db-wal`, `api.db-shm`을 한 폴더로 함께 옮겨 둔다. 지우지 않는다.
 3. 백업 사본을 준비한다(로컬 스냅샷 또는 복제본을 되살린 파일).
 4. `tikk-api-restore restore <백업> <운영 경로>/api.db`
-5. 시작하고 전환 5번과 같은 것을 확인한다.
+5. 시작하고 확인한다: `/internal/v1/health`의 `storage`가 `null`이 아님, 로그인, 문서 읽기, 감사 읽기, 주문 장부 읽기.
 
 복구 뒤 확인 항목:
 

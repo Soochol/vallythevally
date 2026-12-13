@@ -1,6 +1,6 @@
 [Unit]
 Description=tikk 계정·문서·감사 API (api)
-After=network-online.target postgresql.service
+After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=1h
 StartLimitBurst=5

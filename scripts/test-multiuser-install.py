@@ -72,7 +72,7 @@ class MultiuserInstallTest(unittest.TestCase):
         shutil.copy(DEPLOY / "multiuser-install", self.root / "deploy" / "multiuser-install")
         release = self.root / "target" / "release"
         release.mkdir(parents=True)
-        for name in ("tikk-api", "tikk-api-restore", "tikk-api-migrate", "feed-hub"):
+        for name in ("tikk-api", "tikk-api-restore", "feed-hub"):
             stub(release, name, "exit 0\n")
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
@@ -299,8 +299,7 @@ class MultiuserInstallTest(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user try-restart tikk-litestream.service"))
 
-    def test_api_tools_are_installed_after_the_services_answer_and_a_removed_migrate_tool_is_not_required(self):
-        (self.root / "target" / "release" / "tikk-api-migrate").unlink()
+    def test_api_tools_are_installed_after_the_services_answer(self):
         tools_dir = Path(self.temp.name) / ".local" / "bin"
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)

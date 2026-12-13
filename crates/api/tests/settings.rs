@@ -32,9 +32,8 @@ fn database(extra: &[(&str, &str)]) -> Result<StoreSetting, String> {
 fn exactly_one_store_is_chosen_and_the_database_file_is_absolute() {
     let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
     assert!(matches!(database(&[path]), Ok(StoreSetting::Sqlite { path, .. }) if path == std::path::Path::new("/var/lib/tikk-api/api.db")));
-    assert!(matches!(database(&[("TIKK_API_DATABASE_URL", "postgres://db")]), Ok(StoreSetting::Postgres(_))));
     assert!(matches!(database(&[("TIKK_API_DEV_MEMORY_STORE", "1")]), Ok(StoreSetting::Memory)));
-    for both in [&[path, ("TIKK_API_DATABASE_URL", "postgres://db")][..], &[path, ("TIKK_API_DEV_MEMORY_STORE", "1")], &[]] {
+    for both in [&[path, ("TIKK_API_DEV_MEMORY_STORE", "1")][..], &[]] {
         assert!(database(both).err().expect("하나가 아니면 거절한다").contains("TIKK_API_DB_PATH"), "{both:?}");
     }
     assert!(database(&[("TIKK_API_DB_PATH", "api.db")]).err().expect("상대 경로").contains("절대 경로"));
