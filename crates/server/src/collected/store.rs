@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use domain::KstDate;
 use duckdb::params;
 
-use crate::collected_store::{CollectedStore, bucket_file_name, file_exists, path_str};
+use crate::collected_store::{CollectedStore, bucket_file_name, files_exist, path_str};
 use crate::clock::kst;
 
 use super::kind::{CollectedKind, FidValues};
@@ -14,28 +14,49 @@ pub(super) struct StoreDay<V> {
     pub gaps: Vec<[i64; 2]>,
 }
 
-pub(super) fn read_day<K: CollectedKind>(
-    store: &CollectedStore,
+pub(super) struct PreparedDay {
+    pub targets: Vec<(String, PathBuf)>,
+    pub gaps: Vec<[i64; 2]>,
+}
+
+pub(super) fn prepare_day<K: CollectedKind>(
     day_dir: &Path,
-    date: KstDate,
     stock_code: &str,
     buckets: u64,
     gaps_ms: &[(i64, i64)],
-) -> Result<StoreDay<K::View>, String> {
+) -> Result<PreparedDay, String> {
     let symbols = K::store_symbols(stock_code);
     let gaps = gaps_to_seconds(gaps_ms);
-    let mut targets: Vec<(String, PathBuf)> = Vec::with_capacity(symbols.len());
-    for symbol in symbols {
-        let bucket_file = bucket_file_name(&symbol, buckets);
-        let path = day_dir.join(K::TYPE_CODE).join(&bucket_file);
-        if file_exists(&path)? {
+    let candidates: Vec<(String, PathBuf)> = symbols
+        .into_iter()
+        .map(|symbol| {
+            let bucket_file = bucket_file_name(&symbol, buckets);
+            let path = day_dir.join(K::TYPE_CODE).join(&bucket_file);
+            (symbol, path)
+        })
+        .collect();
+    let candidate_refs: Vec<&Path> = candidates.iter().map(|(_, path)| path.as_path()).collect();
+    let exists_results = files_exist(&candidate_refs);
+    let mut targets: Vec<(String, PathBuf)> = Vec::with_capacity(candidates.len());
+    for ((symbol, path), exists) in candidates.into_iter().zip(exists_results) {
+        if exists? {
             targets.push((symbol, path));
         }
     }
-    if targets.is_empty() {
+    Ok(PreparedDay { targets, gaps })
+}
+
+pub(super) fn query_prepared_day<K: CollectedKind>(
+    store: &CollectedStore,
+    prepared: &PreparedDay,
+    date: KstDate,
+    stock_code: &str,
+) -> Result<StoreDay<K::View>, String> {
+    let gaps = prepared.gaps.clone();
+    if prepared.targets.is_empty() {
         return Ok(StoreDay { snapshots: Vec::new(), gaps });
     }
-    let snapshots = store.read(|conn| query_snapshots::<K>(conn, &targets, date, stock_code))?;
+    let snapshots = store.read(|conn| query_snapshots::<K>(conn, &prepared.targets, date, stock_code))?;
     Ok(StoreDay { snapshots, gaps })
 }
 

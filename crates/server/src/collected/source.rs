@@ -16,7 +16,7 @@ use super::kind::{
     Brokers, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, FreshWallChanges, MicroEvents, ProgramFlow,
     TradeTicks, ViEvents,
 };
-use super::store::{StoreDay, read_day};
+use super::store::{PreparedDay, StoreDay, prepare_day, query_prepared_day};
 
 const MAX_FALLBACK_DAYS: usize = 5;
 const MAX_TRADE_STRENGTH: f64 = 500.0;
@@ -689,17 +689,7 @@ impl Collected {
                     return Ok(slice_store(&stamp, &day, after));
                 }
                 StoreLookup::Miss => {
-                    let permit = self.store.acquire_permit().await.map_err(|e| format!("수집 저장소 조회 허가를 얻지 못했습니다: {e}"))?;
-                    let collected = Arc::clone(self);
-                    let dir_load = dir.clone();
-                    let date_owned = date_str.to_owned();
-                    let stock_str = stock.as_str().to_owned();
-                    let loaded = tokio::task::spawn_blocking(move || {
-                        let _permit = permit;
-                        load_store_day(&collected, select(&collected), &dir_load, date, &date_owned, &stock_str, &cache_key)
-                    })
-                    .await
-                    .map_err(|e| format!("수집 저장소 조회 작업이 멈췄습니다: {e}"))??;
+                    let loaded = self.load_store_day_async(select, &dir, date, date_str, stock.as_str(), &cache_key).await?;
                     match loaded {
                         StoreLoad::Loaded(loaded) => return Ok(slice_store(&loaded.stamp, &loaded.day, after)),
                         StoreLoad::SymbolNotCollected => return Ok(DaySlice::none(api::BookReplayCoverage::SymbolNotCollected)),
@@ -789,17 +779,7 @@ impl Collected {
                         .map_err(|e| format!("수집 저장소 집계 작업이 멈췄습니다: {e}"));
                 }
                 StoreLookup::Miss => {
-                    let permit = self.store.acquire_permit().await.map_err(|e| format!("수집 저장소 조회 허가를 얻지 못했습니다: {e}"))?;
-                    let collected = Arc::clone(self);
-                    let dir_load = dir.clone();
-                    let date_owned = date_str.clone();
-                    let stock_str = stock.as_str().to_owned();
-                    let loaded = tokio::task::spawn_blocking(move || {
-                        let _permit = permit;
-                        load_store_day(&collected, select(&collected), &dir_load, date, &date_owned, &stock_str, &cache_key)
-                    })
-                    .await
-                    .map_err(|e| format!("수집 저장소 조회 작업이 멈췄습니다: {e}"))??;
+                    let loaded = self.load_store_day_async(select, &dir, date, &date_str, stock.as_str(), &cache_key).await?;
                     match loaded {
                         StoreLoad::Loaded(loaded) => {
                             return tokio::task::spawn_blocking(move || on_store(&loaded.day))
@@ -862,6 +842,43 @@ impl Collected {
             }
         }
         Ok((date_str.to_owned(), primary))
+    }
+
+    async fn load_store_day_async<K: CollectedKind>(
+        self: &Arc<Self>,
+        select: fn(&Self) -> &KindSource<K>,
+        dir: &Path,
+        date: KstDate,
+        date_str: &str,
+        stock_str: &str,
+        cache_key: &(String, String),
+    ) -> Result<StoreLoad<K::View>, String> {
+        let prepared = {
+            let collected = Arc::clone(self);
+            let dir_prepare = dir.to_path_buf();
+            let date_prepare = date_str.to_owned();
+            let stock_prepare = stock_str.to_owned();
+            let key_prepare = cache_key.clone();
+            tokio::task::spawn_blocking(move || {
+                prepare_store_day(&collected, select(&collected), &dir_prepare, &date_prepare, &stock_prepare, &key_prepare)
+            })
+            .await
+            .map_err(|e| format!("수집 저장소 파일 준비 작업이 멈췄습니다: {e}"))??
+        };
+        let (stamp, prepared) = match prepared {
+            PreparedStoreDay::Done(done) => return Ok(done),
+            PreparedStoreDay::Query { stamp, prepared } => (stamp, prepared),
+        };
+        let permit = self.store.acquire_permit().await.map_err(|e| format!("수집 저장소 조회 허가를 얻지 못했습니다: {e}"))?;
+        let collected = Arc::clone(self);
+        let key_query = cache_key.clone();
+        let stock_query = stock_str.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            query_prepared_store_day(&collected, select(&collected), date, &stock_query, &key_query, stamp, prepared)
+        })
+        .await
+        .map_err(|e| format!("수집 저장소 조회 작업이 멈췄습니다: {e}"))?
     }
 }
 
@@ -1108,40 +1125,65 @@ fn check_store_cache<K: CollectedKind>(
     }
 }
 
-fn load_store_day<K: CollectedKind>(
+enum PreparedStoreDay<V> {
+    Done(StoreLoad<V>),
+    Query { stamp: FileStamp, prepared: PreparedDay },
+}
+
+fn prepare_store_day<K: CollectedKind>(
     collected: &Collected,
     kind: &KindSource<K>,
     dir: &Path,
-    date: KstDate,
     date_str: &str,
     stock_str: &str,
     cache_key: &(String, String),
-) -> Result<StoreLoad<K::View>, String> {
+) -> Result<PreparedStoreDay<K::View>, String> {
     let (stamp, state) = match collected.store.load_day_index(dir, date_str) {
         Ok(loaded) => loaded,
         Err(reason) => {
             tracing::warn!(type_code = K::TYPE_CODE, date = %date_str, reason = %reason, "complete.json을 읽지 못해 저장소 조회를 건너뜁니다");
-            return Ok(StoreLoad::NoClosedDay);
+            return Ok(PreparedStoreDay::Done(StoreLoad::NoClosedDay));
         }
     };
     let Some(stamp) = stamp else {
-        return Ok(StoreLoad::NoClosedDay);
+        return Ok(PreparedStoreDay::Done(StoreLoad::NoClosedDay));
     };
     if let Some(day) = kind.store_cache.lock().expect("collected store cache").get(cache_key, &stamp) {
-        return Ok(StoreLoad::Loaded(LoadedStoreDay { stamp, day }));
+        return Ok(PreparedStoreDay::Done(StoreLoad::Loaded(LoadedStoreDay { stamp, day })));
     }
     let DayIndexState::Ready(index) = state else {
-        return Ok(match state {
+        return Ok(PreparedStoreDay::Done(match state {
             DayIndexState::Missing => StoreLoad::NoClosedDay,
             DayIndexState::UnsupportedVersion => StoreLoad::DayNotCollected,
             DayIndexState::Ready(_) => unreachable!(),
-        });
+        }));
     };
     let Some(coverage) = index.stocks.get(stock_str) else {
-        return Ok(StoreLoad::SymbolNotCollected);
+        return Ok(PreparedStoreDay::Done(StoreLoad::SymbolNotCollected));
     };
     let day_dir = crate::collected_store::warm::day_dir(dir, date_str);
-    let day = Arc::new(read_day::<K>(&collected.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
+    let prepared = prepare_day::<K>(&day_dir, stock_str, index.buckets, &coverage.gaps)?;
+    if prepared.targets.is_empty() {
+        let day = Arc::new(query_prepared_day::<K>(&collected.store, &prepared, KstDate::new(2000, 1, 1).expect("고정 날짜"), stock_str)?);
+        kind.store_cache.lock().expect("collected store cache").insert(cache_key.clone(), stamp.clone(), Arc::clone(&day));
+        return Ok(PreparedStoreDay::Done(StoreLoad::Loaded(LoadedStoreDay { stamp, day })));
+    }
+    Ok(PreparedStoreDay::Query { stamp, prepared })
+}
+
+fn query_prepared_store_day<K: CollectedKind>(
+    collected: &Collected,
+    kind: &KindSource<K>,
+    date: KstDate,
+    stock_str: &str,
+    cache_key: &(String, String),
+    stamp: FileStamp,
+    prepared: PreparedDay,
+) -> Result<StoreLoad<K::View>, String> {
+    if let Some(day) = kind.store_cache.lock().expect("collected store cache").get(cache_key, &stamp) {
+        return Ok(StoreLoad::Loaded(LoadedStoreDay { stamp, day }));
+    }
+    let day = Arc::new(query_prepared_day::<K>(&collected.store, &prepared, date, stock_str)?);
     kind.store_cache.lock().expect("collected store cache").insert(cache_key.clone(), stamp.clone(), Arc::clone(&day));
     Ok(StoreLoad::Loaded(LoadedStoreDay { stamp, day }))
 }
@@ -1226,4 +1268,112 @@ fn parse_flow_cursor(after: Option<&str>) -> Option<(u64, usize)> {
 
 fn format_yyyymmdd(date: KstDate) -> String {
     format!("{:04}{:02}{:02}", date.year(), date.month(), date.day())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collected_store::remote::tests::Cache;
+    use crate::collected_store::fnv1a_bucket;
+    use crate::clock::kst;
+
+    fn sample_program_parquet_bytes(date: KstDate) -> Vec<u8> {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("sample.parquet");
+        let recv_ms = kst(date, 9, 5, 0).unix() * 1000;
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let path_text = file.to_str().unwrap().replace('\'', "''");
+        conn.execute_batch(&format!(
+            "SET threads = 1; COPY (SELECT '005930_AL' AS symbol, {recv_ms}::BIGINT AS recv_ms, '090500' AS f20, 70000::BIGINT AS f10, 10::BIGINT AS f202, 5::BIGINT AS f204, 20::BIGINT AS f206, 10::BIGINT AS f208, 10::BIGINT AS f210, 1::BIGINT AS f211, 2::BIGINT AS f212, 3::BIGINT AS f213) TO '{path_text}' (FORMAT parquet)"
+        ))
+        .unwrap();
+        std::fs::read(&file).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn measure_permits_held_during_remote_fetch() {
+        let date = KstDate::new(2026, 11, 16).unwrap();
+        let date_str = "20261116";
+        let stock = StockCode::parse("005930").unwrap();
+        let bucket = format!("0w/{:03}.parquet", fnv1a_bucket("005930_AL", 64));
+        let parquet_bytes = sample_program_parquet_bytes(date);
+        let cache = Cache::holding_bytes(&[(bucket.as_str(), parquet_bytes.as_slice())]);
+        let complete = serde_json::json!({
+            "format_version": 1,
+            "verify": {"passed": true, "buckets": 64},
+            "raw_files": {"k1/0900-000.jsonl.zst": 1},
+            "stocks": [{"code": "005930", "key": "k1", "registered": true, "received": true, "gaps": [], "handoff": null}],
+        });
+        std::fs::write(cache.day().join("complete.json"), complete.to_string()).unwrap();
+
+        let (mut entered, release) = cache.pause_requests();
+        let store = CollectedStore::new();
+        let held_other = store.acquire_permit().await.unwrap();
+        let available_before = store.available_permits();
+        let collected = Collected::new(Arc::clone(&store));
+        let paths = CollectorPaths::hoga_only(cache.root().to_path_buf());
+        let now = kst(date, 10, 0, 0);
+
+        let reader = tokio::spawn({
+            let collected = Arc::clone(&collected);
+            async move { collected.program_day(paths, stock, date, date_str, None, now).await }
+        });
+        let key = entered.recv().await.unwrap();
+        assert_eq!(key, format!("store/v1/{date_str}/{bucket}"));
+        let available_during_fetch = store.available_permits();
+        let concurrent_permit_acquired = tokio::time::timeout(std::time::Duration::from_millis(50), store.acquire_permit()).await.is_ok();
+
+        cache.clear_pause();
+        release.notify_waiters();
+        let slice = reader.await.unwrap().unwrap();
+        drop(held_other);
+        assert_eq!(slice.snapshots.len(), 1);
+        println!(
+            "collected_source_remote_fetch: permits_before={available_before} permits_during_fetch={available_during_fetch} concurrent_permit_acquired={concurrent_permit_acquired}"
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_fetch_does_not_hold_duckdb_permit() {
+        let date = KstDate::new(2026, 11, 16).unwrap();
+        let date_str = "20261116";
+        let stock = StockCode::parse("005930").unwrap();
+        let bucket = format!("0w/{:03}.parquet", fnv1a_bucket("005930_AL", 64));
+        let parquet_bytes = sample_program_parquet_bytes(date);
+        let cache = Cache::holding_bytes(&[(bucket.as_str(), parquet_bytes.as_slice())]);
+        let complete = serde_json::json!({
+            "format_version": 1,
+            "verify": {"passed": true, "buckets": 64},
+            "raw_files": {"k1/0900-000.jsonl.zst": 1},
+            "stocks": [{"code": "005930", "key": "k1", "registered": true, "received": true, "gaps": [], "handoff": null}],
+        });
+        std::fs::write(cache.day().join("complete.json"), complete.to_string()).unwrap();
+
+        let (mut entered, release) = cache.pause_requests();
+        let store = CollectedStore::new();
+        let held_other = store.acquire_permit().await.unwrap();
+        let collected = Collected::new(Arc::clone(&store));
+        let paths = CollectorPaths::hoga_only(cache.root().to_path_buf());
+        let now = kst(date, 10, 0, 0);
+
+        let reader = tokio::spawn({
+            let collected = Arc::clone(&collected);
+            async move { collected.program_day(paths, stock, date, date_str, None, now).await }
+        });
+        let key = entered.recv().await.unwrap();
+        assert_eq!(key, format!("store/v1/{date_str}/{bucket}"));
+        assert_eq!(store.available_permits(), 1);
+        let concurrent = tokio::time::timeout(std::time::Duration::from_millis(50), store.acquire_permit())
+            .await
+            .expect("remote fetch must not block concurrent DuckDB permit")
+            .unwrap();
+        drop(concurrent);
+
+        cache.clear_pause();
+        release.notify_waiters();
+        let slice = reader.await.unwrap().unwrap();
+        drop(held_other);
+        assert_eq!(slice.snapshots.len(), 1);
+    }
 }
