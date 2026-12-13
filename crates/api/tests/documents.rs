@@ -631,3 +631,56 @@ async fn journal_documents_validate_id_body_conflicts_deletes_events_and_account
     let listed: Vec<StoredDocument> = get(&mut after_erase, "/v1/documents/journal").await.json().await.unwrap();
     assert!(listed.is_empty());
 }
+
+#[tokio::test]
+async fn writing_for_one_account_delivers_only_to_that_accounts_streams() {
+    let harness = Harness::start().await;
+    let mut alice_writer = harness.login("google", "hub-alice").await;
+    let mut alice_stream = get(&mut harness.login("google", "hub-alice").await, "/v1/document-events").await;
+    let mut bob_stream = get(&mut harness.login("google", "hub-bob").await, "/v1/document-events").await;
+    let mut carol_stream = get(&mut harness.login("google", "hub-carol").await, "/v1/document-events").await;
+    assert_eq!((alice_stream.status().as_u16(), bob_stream.status().as_u16(), carol_stream.status().as_u16()), (200, 200, 200));
+
+    let before = harness.store.change_deliveries();
+    for seq in 1..=10 {
+        written(put(&mut alice_writer, &format!("/v1/documents/layouts/doc-{seq}"), 0, json!({"seq": seq})).await).await;
+    }
+    let delivered = harness.store.change_deliveries() - before;
+    assert_eq!(delivered, 10);
+
+    let mut alice_buf = String::new();
+    for seq in 1..=10 {
+        assert_eq!(next_change(&mut alice_stream, &mut alice_buf).await.seq, seq);
+    }
+    let _ = (&mut bob_stream, &mut carol_stream);
+}
+
+#[tokio::test]
+async fn a_write_reaches_both_connections_of_the_same_account_without_waking_another_account() {
+    let harness = Harness::start().await;
+    let mut alice_a = harness.login("google", "two-conn-alice").await;
+    let mut alice_b = harness.login("google", "two-conn-alice").await;
+    let mut bob = harness.login("naver", "two-conn-bob").await;
+
+    let mut stream_a = get(&mut alice_a, "/v1/document-events").await;
+    let mut stream_b = get(&mut alice_b, "/v1/document-events").await;
+    let mut stream_bob = get(&mut bob, "/v1/document-events").await;
+    assert_eq!((stream_a.status().as_u16(), stream_b.status().as_u16(), stream_bob.status().as_u16()), (200, 200, 200));
+
+    let before = harness.store.change_deliveries();
+    for seq in 1..=5 {
+        written(put(&mut alice_a, &format!("/v1/documents/layouts/item-{seq}"), 0, json!({"n": seq})).await).await;
+    }
+    assert_eq!(harness.store.change_deliveries() - before, 10);
+
+    let (mut buf_a, mut buf_b) = (String::new(), String::new());
+    for seq in 1..=5 {
+        assert_eq!(next_change(&mut stream_a, &mut buf_a).await.seq, seq);
+        assert_eq!(next_change(&mut stream_b, &mut buf_b).await.seq, seq);
+    }
+
+    written(put(&mut bob, "/v1/documents/settings/main", 0, json!({"owner": "bob"})).await).await;
+    let mut buf_bob = String::new();
+    let bob_first = next_change(&mut stream_bob, &mut buf_bob).await;
+    assert_eq!((bob_first.kind, bob_first.id.as_str(), bob_first.seq), (DocumentKind::Settings, "main", 1));
+}

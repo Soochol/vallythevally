@@ -13,6 +13,8 @@ use futures_util::future::BoxFuture;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -28,6 +30,7 @@ pub struct SqliteStore {
     pub(super) readers: SqlitePool,
     writer: Writer,
     changes: broadcast::Sender<ChangeSignal>,
+    change_deliveries: Arc<AtomicU64>,
 }
 
 pub(super) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -103,9 +106,10 @@ impl SqliteStore {
         let checkpointer = SqliteConnection::connect_with(&shared).await?;
         let readers = SqlitePoolOptions::new().max_connections(READERS).connect_with(shared.read_only(true)).await?;
         let changes = broadcast::channel(CHANGE_CHANNEL_CAPACITY).0;
-        let writer = Writer::start(writer, writing, group_commit, changes.clone());
+        let change_deliveries = Arc::new(AtomicU64::new(0));
+        let writer = Writer::start(writer, writing, group_commit, changes.clone(), change_deliveries.clone());
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes };
+        let store = SqliteStore { readers, writer, changes, change_deliveries };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -144,6 +148,10 @@ impl SqliteStore {
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
+    }
+
+    pub fn change_deliveries(&self) -> u64 {
+        self.change_deliveries.load(Ordering::Relaxed)
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
