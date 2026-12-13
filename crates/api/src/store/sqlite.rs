@@ -31,6 +31,7 @@ pub struct SqliteStore {
     writer: Writer,
     changes: ChangeHub,
     change_deliveries: Arc<AtomicU64>,
+    pub(super) document_body_reads: Arc<AtomicU64>,
 }
 
 pub(super) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -109,7 +110,7 @@ impl SqliteStore {
         let change_deliveries = Arc::new(AtomicU64::new(0));
         let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default() };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -156,6 +157,10 @@ impl SqliteStore {
 
     pub fn change_deliveries(&self) -> u64 {
         self.change_deliveries.load(Ordering::Relaxed)
+    }
+
+    pub fn document_body_reads(&self) -> u64 {
+        self.document_body_reads.load(Ordering::Relaxed)
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {

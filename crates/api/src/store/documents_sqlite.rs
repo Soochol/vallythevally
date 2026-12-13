@@ -6,6 +6,8 @@ use contract::documents::{ACCOUNT_DOCUMENT_BYTES, DocumentChange, DocumentChange
 use contract::ticket::AccountId;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const DOCUMENT_COLUMNS: &str = "kind, id, version, deleted, body, size, seq, updated_at_ms";
 
@@ -17,9 +19,12 @@ struct LoadedDocument {
     updated_at_ms: i64,
 }
 
-fn loaded(row: &SqliteRow) -> Option<LoadedDocument> {
+fn loaded(row: &SqliteRow, body_reads: &AtomicU64) -> Option<LoadedDocument> {
     let body = match row.get::<Option<String>, _>("body") {
-        Some(text) => Some(serde_json::from_str(&text).ok()?),
+        Some(text) => {
+            body_reads.fetch_add(1, Ordering::Relaxed);
+            Some(serde_json::from_str(&text).ok()?)
+        }
         None => None,
     };
     Some(LoadedDocument {
@@ -41,18 +46,18 @@ impl LoadedDocument {
     }
 }
 
-async fn document_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], kind: DocumentKind, id: &str) -> Result<Option<LoadedDocument>, sqlx::Error> {
+async fn document_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], kind: DocumentKind, id: &str, body_reads: &AtomicU64) -> Result<Option<LoadedDocument>, sqlx::Error> {
     let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND id = $3");
     let row = sqlx::query(sqlx::AssertSqlSafe(query)).bind(owner).bind(kind.wire_name()).bind(id).fetch_optional(executor).await?;
-    Ok(row.as_ref().and_then(loaded))
+    Ok(row.as_ref().and_then(|row| loaded(row, body_reads)))
 }
 
-async fn mutate_in(connection: &mut SqliteConnection, account: AccountId, kind: DocumentKind, id: String, mutation: Mutation, now_ms: i64) -> Result<Verdict<DocumentOutcome>, sqlx::Error> {
+async fn mutate_in(connection: &mut SqliteConnection, account: AccountId, kind: DocumentKind, id: String, mutation: Mutation, now_ms: i64, body_reads: Arc<AtomicU64>) -> Result<Verdict<DocumentOutcome>, sqlx::Error> {
     let owner = account.as_bytes().as_slice();
     let counters = sqlx::query("SELECT document_seq, document_bytes, document_count, purged_through_seq FROM accounts WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = id)").bind(owner).fetch_optional(&mut *connection).await?;
     let Some(counters) = counters else { return Ok(Verdict::Rollback(DocumentOutcome::NotFound)) };
     let (document_seq, document_bytes, document_count, known_purged_through): (i64, i64, i64, i64) = (counters.get("document_seq"), counters.get("document_bytes"), counters.get("document_count"), counters.get("purged_through_seq"));
-    let current = document_in(&mut *connection, owner, kind, &id).await?;
+    let current = document_in(&mut *connection, owner, kind, &id, &body_reads).await?;
     let row = match decide(kind, current.as_ref().map(|document| &document.row), mutation) {
         Decision::Write(row) => row,
         Decision::Conflict if current.is_none() => return Ok(Verdict::Rollback(DocumentOutcome::Gone)),
@@ -117,18 +122,19 @@ async fn mutate_in(connection: &mut SqliteConnection, account: AccountId, kind: 
 
 impl SqliteStore {
     pub async fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Result<Option<StoredDocument>, sqlx::Error> {
-        Ok(document_in(&self.readers, account.as_bytes().as_slice(), kind, id).await?.map(|document| document.stored()))
+        Ok(document_in(&self.readers, account.as_bytes().as_slice(), kind, id, &self.document_body_reads).await?.map(|document| document.stored()))
     }
 
     pub async fn documents(&self, account: AccountId, kind: DocumentKind) -> Result<Vec<StoredDocument>, sqlx::Error> {
         let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND NOT deleted ORDER BY id");
         let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(account.as_bytes().as_slice()).bind(kind.wire_name()).fetch_all(&self.readers).await?;
-        Ok(rows.iter().filter_map(loaded).map(|document| document.stored()).collect())
+        Ok(rows.iter().filter_map(|row| loaded(row, &self.document_body_reads)).map(|document| document.stored()).collect())
     }
 
     pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {
         let id = id.to_owned();
-        self.synced(move |connection| Box::pin(mutate_in(connection, account, kind, id, mutation, now_ms))).await
+        let body_reads = Arc::clone(&self.document_body_reads);
+        self.synced(move |connection| Box::pin(mutate_in(connection, account, kind, id, mutation, now_ms, body_reads))).await
     }
 
     pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
@@ -146,6 +152,6 @@ impl SqliteStore {
         if after < purged_through {
             return Ok(resync_page(head));
         }
-        Ok(page(rows.iter().filter_map(loaded).map(|document| document.change()).collect(), after, limit, head))
+        Ok(page(rows.iter().filter_map(|row| loaded(row, &self.document_body_reads)).map(|document| document.change()).collect(), after, limit, head))
     }
 }

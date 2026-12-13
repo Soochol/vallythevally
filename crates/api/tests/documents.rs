@@ -722,3 +722,26 @@ async fn a_lagging_stream_catches_up_without_missing_any_sequence() {
         assert_eq!(next_change(&mut stream, &mut buffer).await.seq, seq);
     }
 }
+
+#[tokio::test]
+async fn change_feed_and_put_mutations_do_not_read_existing_bodies() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "skip-body").await;
+    for index in 0..10 {
+        written(put(&mut browser, &format!("/v1/documents/layouts/doc-{index}"), 0, json!({"n": index})).await).await;
+    }
+
+    let before_writes = harness.store.document_body_reads();
+    for version in 1..=5 {
+        written(put(&mut browser, "/v1/documents/layouts/doc-0", version, json!({"n": version * 10})).await).await;
+    }
+    assert_eq!(browser.send(Method::DELETE, "/v1/documents/layouts/doc-1", r#"{"readVersion":1}"#).await.status(), 200);
+    let writes_body_reads = harness.store.document_body_reads() - before_writes;
+
+    let before_feed = harness.store.document_body_reads();
+    let feed = changes(&mut browser, "").await;
+    assert_eq!(feed.changes.len(), 10);
+    let feed_body_reads = harness.store.document_body_reads() - before_feed;
+
+    assert_eq!((writes_body_reads, feed_body_reads), (0, 0));
+}
