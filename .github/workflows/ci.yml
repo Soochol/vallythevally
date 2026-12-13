@@ -43,6 +43,8 @@ jobs:
       - name: Check first-load budget
         working-directory: web
         run: pnpm chunks
+      - name: Test desktop shell scripts
+        run: node --test desktop/scripts/ui.test.mjs
 
   clippy:
     name: clippy
