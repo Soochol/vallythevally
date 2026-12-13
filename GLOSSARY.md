@@ -443,7 +443,7 @@ _Avoid_: 아틀라스, 전체 트리맵, 올인원 지도
 _Avoid_: 증권사 테마, 기본 테마
 
 **추천 테마**:
-운영자가 정리해 `tikk-api` Postgres의 버전 붙은 싱글톤 `heatmap_catalog`에 게시하는 공용 **테마** 묶음([ADR 0074](docs/adr/0074-heatmap-catalog.md)). 로그인한 사용자가 자기 `heatmap_themes/main` 문서로 복사해 가져오며, 가져온 뒤에는 카탈로그 갱신이 개인 테마를 바꾸지 않는다.
+운영자가 정리해 `tikk-api` 저장소(SQLite)의 버전 붙은 싱글톤 `heatmap_catalog`에 게시하는 공용 **테마** 묶음([ADR 0074](docs/adr/0074-heatmap-catalog.md)). 로그인한 사용자가 자기 `heatmap_themes/main` 문서로 복사해 가져오며, 가져온 뒤에는 카탈로그 갱신이 개인 테마를 바꾸지 않는다.
 _Avoid_: 기본 테마, 공용 히트맵, 템플릿 테마
 
 **종목 기본 정보**:

@@ -6,7 +6,7 @@ use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
-use sqlx::{Connection, PgPool};
+use sqlx::Connection;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,86 +15,45 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ACCOUNTS: usize = 200;
 const BEATS_PER_SECOND: f64 = 67.0;
-const PG_URL_VARIABLE: &str = "TIKK_API_MEASURE_DATABASE_URL";
 const M3_DOCUMENTS: i64 = 5_000;
 const M3_AUDIT_ROWS: i64 = 100_000;
 const M3_EXPIRED_ROWS: i64 = 10_000;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-#[derive(Clone, Copy)]
-enum Backend {
-    Postgres,
-    Sqlite(GroupCommit),
+fn parse_backend(name: &str) -> Result<GroupCommit, Failure> {
+    let waiting = |millis| GroupCommit::On { wait: Duration::from_millis(millis) };
+    match name {
+        "off" => Ok(GroupCommit::Off),
+        "on0" => Ok(waiting(0)),
+        "on1" => Ok(waiting(1)),
+        "on2" => Ok(waiting(2)),
+        other => Err(format!("알 수 없는 저장소: {other}").into()),
+    }
 }
 
-impl Backend {
-    fn parse(name: &str) -> Result<Backend, Failure> {
-        let waiting = |millis| Backend::Sqlite(GroupCommit::On { wait: Duration::from_millis(millis) });
-        match name {
-            "pg" => Ok(Backend::Postgres),
-            "off" => Ok(Backend::Sqlite(GroupCommit::Off)),
-            "on0" => Ok(waiting(0)),
-            "on1" => Ok(waiting(1)),
-            "on2" => Ok(waiting(2)),
-            other => Err(format!("알 수 없는 저장소: {other}").into()),
-        }
-    }
-
-    fn label(self) -> String {
-        match self {
-            Backend::Postgres => "postgres".to_owned(),
-            Backend::Sqlite(GroupCommit::Off) => "sqlite 끔".to_owned(),
-            Backend::Sqlite(GroupCommit::On { wait }) => format!("sqlite 켬 {}ms", wait.as_millis()),
-        }
+fn backend_label(group_commit: GroupCommit) -> String {
+    match group_commit {
+        GroupCommit::Off => "sqlite 끔".to_owned(),
+        GroupCommit::On { wait } => format!("sqlite 켬 {}ms", wait.as_millis()),
     }
 }
 
 struct Opened {
     store: Store,
-    cleanup: Cleanup,
-}
-
-enum Cleanup {
-    Folder(PathBuf),
-    Database { admin: PgPool, name: String },
+    folder: PathBuf,
 }
 
 impl Opened {
-    async fn new(backend: Backend, folder: &Path, run: usize) -> Result<Opened, Failure> {
-        match backend {
-            Backend::Sqlite(group_commit) => {
-                let run_folder = folder.join(format!("run-{}-{run}", std::process::id()));
-                let store = Store::sqlite(&run_folder.join("api.db"), group_commit).await?;
-                Ok(Opened { store, cleanup: Cleanup::Folder(run_folder) })
-            }
-            Backend::Postgres => {
-                let url = std::env::var(PG_URL_VARIABLE).map_err(|_| format!("{PG_URL_VARIABLE}가 필요합니다"))?;
-                let admin = PgPool::connect(&url).await?;
-                let name = format!("tikk_api_measure_{}_{run}", std::process::id());
-                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&admin).await?;
-                let mut target = url::Url::parse(&url)?;
-                target.set_path(&name);
-                let store = Store::postgres(target.as_str()).await?;
-                Ok(Opened { store, cleanup: Cleanup::Database { admin, name } })
-            }
-        }
-    }
-
-    async fn syncs(&self) -> Result<Option<i64>, Failure> {
-        let Cleanup::Database { admin, .. } = &self.cleanup else { return Ok(None) };
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        Ok(Some(sqlx::query_scalar("SELECT wal_sync FROM pg_stat_wal").fetch_one(admin).await?))
+    async fn new(group_commit: GroupCommit, folder: &Path, run: usize) -> Result<Opened, Failure> {
+        let run_folder = folder.join(format!("run-{}-{run}", std::process::id()));
+        let store = Store::sqlite(&run_folder.join("api.db"), group_commit).await?;
+        Ok(Opened { store, folder: run_folder })
     }
 
     async fn close(self) -> Result<(), Failure> {
         drop(self.store);
-        match self.cleanup {
-            Cleanup::Folder(folder) => std::fs::remove_dir_all(folder)?,
-            Cleanup::Database { admin, name } => {
-                sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)"))).execute(&admin).await?;
-            }
-        }
+        std::fs::remove_dir_all(self.folder)?;
         Ok(())
     }
 }
@@ -202,9 +161,8 @@ fn percentile_ms(sorted: &[Duration], percent: usize) -> f64 {
 struct Measured {
     latencies: Latencies,
     elapsed: Duration,
-    before: Option<StorageStats>,
-    after: Option<StorageStats>,
-    syncs: Option<i64>,
+    before: StorageStats,
+    after: StorageStats,
 }
 
 struct Row {
@@ -236,13 +194,9 @@ impl Measured {
         self.latencies.intent.sort_unstable();
         self.latencies.result.sort_unstable();
         let pairs = self.latencies.result.len() as f64;
-        let (batch, syncs) = match (&self.before, &self.after) {
-            (Some(before), Some(after)) => {
-                let batches = after.batches - before.batches;
-                (format!("{:.1}", (after.jobs - before.jobs) as f64 / batches.max(1) as f64), (after.synced_batches - before.synced_batches).to_string())
-            }
-            _ => ("-".to_owned(), self.syncs.map_or_else(|| "-".to_owned(), |count| count.to_string())),
-        };
+        let batches = self.after.batches - self.before.batches;
+        let batch = format!("{:.1}", (self.after.jobs - self.before.jobs) as f64 / batches.max(1) as f64);
+        let syncs = (self.after.synced_batches - self.before.synced_batches).to_string();
         let figures = [
             pairs * 2.0 / self.elapsed.as_secs_f64(),
             percentile_ms(&self.latencies.intent, 50),
@@ -322,24 +276,22 @@ async fn paced(store: &Store, accounts: &Arc<Vec<AccountId>>, writes_per_second:
     Ok(all)
 }
 
-async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Result<Row, Failure> {
-    let opened = Opened::new(backend, folder, run).await?;
+async fn measure(group_commit: GroupCommit, folder: &Path, run: usize, load: Load) -> Result<Row, Failure> {
+    let opened = Opened::new(group_commit, folder, run).await?;
     let accounts = create_accounts(&opened.store, ACCOUNTS).await?;
     let seats = claim_seats(&opened.store, &accounts).await?;
-    let syncs_before = opened.syncs().await?;
     let beats = Beats::start(opened.store.clone(), seats);
-    let before = opened.store.storage_stats();
+    let before = opened.store.storage_stats().ok_or("SQLite 통계가 없습니다")?;
     let started = Instant::now();
     let latencies = match load {
         Load::Closed { concurrency, pairs } => closed(&opened.store, &accounts, concurrency, pairs).await?,
         Load::Paced { writes_per_second, seconds } => paced(&opened.store, &accounts, writes_per_second, seconds).await?,
     };
     let elapsed = started.elapsed();
-    let after = opened.store.storage_stats();
+    let after = opened.store.storage_stats().ok_or("SQLite 통계가 없습니다")?;
     beats.stop().await?;
-    let syncs = opened.syncs().await?.zip(syncs_before).map(|(after, before)| after - before);
     opened.close().await?;
-    Ok(Measured { latencies, elapsed, before, after, syncs }.row())
+    Ok(Measured { latencies, elapsed, before, after }.row())
 }
 
 async fn timed(label: &str, path: &Path, work: impl AsyncFnOnce(&Store) -> Result<(), sqlx::Error>) -> Result<(), Failure> {
@@ -399,7 +351,7 @@ fn numbers(text: &str) -> Result<Vec<usize>, Failure> {
 #[tokio::main]
 async fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
-    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends pg,off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n] [--repeat n]")?;
+    let scenario = args.next().ok_or("쓰는 법: store_measure <m1|paced|m3> [--dir 폴더] [--backends off,on0,on1,on2] [--pairs n] [--concurrency 1,16] [--rates 117,1000] [--seconds n] [--repeat n]")?;
     let mut folder = PathBuf::from("target/tmp/store-measure");
     let mut backends = "off,on0".to_owned();
     let mut pairs = 20_000;
@@ -422,7 +374,7 @@ async fn main() -> Result<(), Failure> {
     }
     std::fs::create_dir_all(&folder)?;
     let folder = folder.canonicalize()?;
-    let backends: Vec<Backend> = backends.split(',').map(Backend::parse).collect::<Result<_, _>>()?;
+    let backends: Vec<GroupCommit> = backends.split(',').map(parse_backend).collect::<Result<_, _>>()?;
     let loads: Vec<Load> = match scenario.as_str() {
         "m1" => concurrency.into_iter().map(|concurrency| Load::Closed { concurrency, pairs }).collect(),
         "paced" => rates.into_iter().map(|writes_per_second| Load::Paced { writes_per_second, seconds }).collect(),
@@ -437,13 +389,13 @@ async fn main() -> Result<(), Failure> {
             for (backend, measured) in backends.iter().zip(&mut rows) {
                 run += 1;
                 let row = measure(*backend, &folder, run, *load).await?;
-                println!("{}", row.line(&backend.label(), &load.label()));
+                println!("{}", row.line(&backend_label(*backend), &load.label()));
                 measured.push(row);
             }
         }
         if repeat.get() > 1 {
             for (backend, measured) in backends.iter().zip(&rows) {
-                println!("{}", Row::median(measured).line(&format!("{} 중앙값({repeat}회)", backend.label()), &load.label()));
+                println!("{}", Row::median(measured).line(&format!("{} 중앙값({repeat}회)", backend_label(*backend)), &load.label()));
             }
         }
     }

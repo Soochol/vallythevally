@@ -1,20 +1,15 @@
 pub mod ai;
 mod account_closure_sqlite;
 mod ai_memory;
-mod ai_pg;
 mod ai_sqlite;
 mod audit_sqlite;
 mod documents_sqlite;
 mod gateway_drain;
 mod key_owner;
-mod key_owner_pg;
 mod key_owner_sqlite;
 mod memory;
 mod order_intents;
-mod order_intents_pg;
 mod order_intents_sqlite;
-mod pg_to_sqlite;
-mod postgres;
 mod sqlite;
 mod sqlite_check;
 mod sqlite_new_file;
@@ -47,9 +42,7 @@ pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
-pub use postgres::PgStore;
 pub use sqlite::SqliteStore;
-pub use pg_to_sqlite::{MigrateError, Migrated, migrate_postgres, verify_copy};
 pub use sqlite_check::{CheckError, Verified, verify_database};
 pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
 pub use sqlite_stats::{Histogram, StorageStats};
@@ -496,7 +489,6 @@ fn least_loaded_cell(plan: CellPlan, load: impl Fn(CellId) -> u32) -> Option<Cel
 #[derive(Clone)]
 pub enum Store {
     Memory(MemoryStore),
-    Postgres(PgStore),
     Sqlite(SqliteStore),
 }
 
@@ -504,7 +496,6 @@ macro_rules! dispatch {
     ($self:ident.$method:ident($($arg:expr),*)) => {
         match $self {
             Store::Memory(store) => Ok(store.$method($($arg),*)),
-            Store::Postgres(store) => store.$method($($arg),*).await,
             Store::Sqlite(store) => store.$method($($arg),*).await,
         }
     };
@@ -515,17 +506,13 @@ impl Store {
         Store::Memory(MemoryStore::default())
     }
 
-    pub async fn postgres(url: &str) -> Result<Store, sqlx::Error> {
-        PgStore::connect(url).await.map(Store::Postgres)
-    }
-
     pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
         SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
     }
 
     pub fn storage_stats(&self) -> Option<StorageStats> {
         match self {
-            Store::Memory(_) | Store::Postgres(_) => None,
+            Store::Memory(_) => None,
             Store::Sqlite(store) => Some(store.stats()),
         }
     }
@@ -722,7 +709,6 @@ impl Store {
                 store.ai_set_limits(key, limits);
                 Ok(())
             }
-            Store::Postgres(store) => store.ai_set_limits(key, limits, now_ms).await,
             Store::Sqlite(store) => store.ai_set_limits(key, limits, now_ms).await,
         }
     }
@@ -738,7 +724,6 @@ impl Store {
     pub async fn ai_settle(&self, reservation: i64, spend: Spend, now_ms: i64) -> Result<bool, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(store.ai_settle(reservation, spend)),
-            Store::Postgres(store) => store.ai_settle(reservation, spend, now_ms).await,
             Store::Sqlite(store) => store.ai_settle(reservation, spend, now_ms).await,
         }
     }
@@ -778,7 +763,6 @@ impl Store {
     pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Postgres(store) => store.key_owner_rows_of(account).await,
             Store::Sqlite(store) => store.key_owner_rows_of(account).await,
         }
     }
@@ -814,7 +798,6 @@ impl Store {
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Postgres(store) => store.open_order_rows_of(account).await,
             Store::Sqlite(store) => store.open_order_rows_of(account).await,
         }
     }
@@ -822,7 +805,6 @@ impl Store {
     pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Postgres(store) => store.order_rows_of(account).await,
             Store::Sqlite(store) => store.order_rows_of(account).await,
         }
     }
@@ -830,7 +812,6 @@ impl Store {
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         match self {
             Store::Memory(store) => store.subscribe_changes(),
-            Store::Postgres(store) => store.subscribe_changes(),
             Store::Sqlite(store) => store.subscribe_changes(),
         }
     }

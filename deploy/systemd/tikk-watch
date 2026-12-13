@@ -380,6 +380,10 @@ def collect(state, now, act):
         except (OSError, ValueError) as error:
             report.add("signup", WARNING, f"가입 상태를 읽지 못했습니다({error}). 내부 토큰을 확인하세요")
     configured = values.get("TIKK_API_DB_PATH")
+    if env_readable and not configured:
+        report.add("api-db-path", OUTAGE, f"{env_path}에 TIKK_API_DB_PATH가 없습니다")
+    if health_ok and storage is None:
+        report.add("storage-missing", OUTAGE, "api health 응답에 storage가 없습니다. TIKK_API_DB_PATH 설정을 확인하세요")
     ops_path = os.environ.get("TIKK_API_DB_PATH")
     db = Path(configured or ops_path or home_path("VALLY_DATA_DIR", "vally-data") / "tikk-api/api.db")
     run_check(report, "disk", lambda: check_disk(report, [db.parent, home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")], api, signup, act))
@@ -387,10 +391,6 @@ def collect(state, now, act):
         run_check(report, "accounts", lambda: check_accounts(report, signup))
     run_check(report, "connections", lambda: check_connections(report))
     run_check(report, "assist-budget", lambda: check_assist_budget(report, api))
-    uses_sqlite = storage is not None or bool(configured) or (not env_readable and not health_ok and bool(ops_path) and Path(ops_path).is_file())
-    if not uses_sqlite:
-        report.note("api가 SQLite를 쓰지 않아 DB·백업·복제 점검을 건너뜁니다")
-        return report
     if configured and ops_path and Path(configured) != Path(ops_path):
         report.add("db-path", OUTAGE, f"api의 DB 경로({configured})와 백업·복제가 보는 경로({ops_path})가 다릅니다")
     run_check(report, "sqlite-units", lambda: check_units(report, setting("TIKK_WATCH_SQLITE_UNITS", SQLITE_UNITS)))

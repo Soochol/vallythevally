@@ -22,21 +22,13 @@ pub const GROUP_COMMIT: GroupCommit = GroupCommit::On { wait: std::time::Duratio
 
 pub enum TestDatabase {
     Memory,
-    Postgres(String),
     Sqlite(tempfile::TempDir),
 }
 
 impl TestDatabase {
-    pub fn postgres_url(&self) -> Option<&str> {
-        match self {
-            TestDatabase::Postgres(url) => Some(url),
-            TestDatabase::Memory | TestDatabase::Sqlite(_) => None,
-        }
-    }
-
     pub fn sqlite_path(&self) -> Option<PathBuf> {
         match self {
-            TestDatabase::Memory | TestDatabase::Postgres(_) => None,
+            TestDatabase::Memory => None,
             TestDatabase::Sqlite(folder) => Some(folder.path().join("api.db")),
         }
     }
@@ -67,16 +59,7 @@ pub async fn sqlite_store() -> TestStore {
 }
 
 pub async fn fresh_store() -> TestStore {
-    let Ok(admin) = std::env::var("TIKK_API_TEST_DATABASE_URL") else { return sqlite_store().await };
-    let mut suffix = [0u8; 8];
-    getrandom::fill(&mut suffix).unwrap();
-    let name = format!("tikk_api_test_{}", suffix.iter().map(|b| format!("{b:02x}")).collect::<String>());
-    let pool = sqlx::PgPool::connect(&admin).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
-    pool.close().await;
-    let mut url = Url::parse(&admin).unwrap();
-    url.set_path(&name);
-    TestStore { store: Store::postgres(url.as_str()).await.unwrap(), database: TestDatabase::Postgres(url.to_string()) }
+    sqlite_store().await
 }
 
 pub struct Harness {
@@ -190,10 +173,7 @@ impl Harness {
     }
 
     pub async fn second_instance_through(&self, gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>>, mutate: impl FnOnce(&mut ApiConfig)) -> String {
-        let store = match self.database.postgres_url() {
-            Some(url) => Store::postgres(url).await.unwrap(),
-            None => self.store.clone(),
-        };
+        let store = self.store.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let mut config = self.config.clone();

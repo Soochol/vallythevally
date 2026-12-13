@@ -1,1 +1,0 @@
-ALTER TABLE accounts ADD COLUMN purged_through_seq BIGINT NOT NULL DEFAULT 0;

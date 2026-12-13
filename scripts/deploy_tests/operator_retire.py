@@ -600,7 +600,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         (dist / "index.html").write_text("<html><head></head><body></body></html>", encoding="utf-8")
         rel = self.root / "target" / "release"
         rel.mkdir(parents=True)
-        for name in ("tikk-api", "tikk-api-restore", "tikk-api-migrate", "feed-hub"):
+        for name in ("tikk-api", "tikk-api-restore", "feed-hub"):
             bin_path = rel / name
             bin_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             bin_path.chmod(0o755)

@@ -333,11 +333,3 @@ async fn the_quota_key_follows_the_identity_across_account_deletion_and_rejoinin
     let api::store::IdentityEntry::Created(stranger) = stranger else { panic!("새 계정이어야 한다") };
     assert_ne!(store.ai_quota_key_of(stranger).await.unwrap().unwrap(), first_key);
 }
-
-#[tokio::test]
-async fn the_identity_hash_matches_what_the_migration_backfills() {
-    let Ok(admin) = std::env::var("TIKK_API_TEST_DATABASE_URL") else { return };
-    let pool = sqlx::PgPool::connect(&admin).await.unwrap();
-    let sql: Vec<u8> = sqlx::query_scalar("SELECT sha256(convert_to('tikk-ai-quota:' || $1::text || ':' || $2::text, 'UTF8'))").bind("google").bind("한글-subject").fetch_one(&pool).await.unwrap();
-    assert_eq!(sql.as_slice(), AiQuotaKey::derive(LoginProvider::Google, "한글-subject").as_bytes().as_slice());
-}

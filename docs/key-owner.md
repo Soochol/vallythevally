@@ -32,7 +32,7 @@ JSON 칸 이름은 저장소 계약 규칙에 따라 camelCase다.
 
 ## 저장
 
-`key_owners` 표(마이그레이션 `0016_key_owners.sql`)의 기본 키는 `(broker, key_fingerprint)`이고 계정 삭제는 `ON DELETE CASCADE`다. 메모리 저장소도 계정 삭제에서 같은 행을 지운다.
+`key_owners` 표(SQLite 마이그레이션 `0001_baseline.sql`)의 기본 키는 `(broker, key_fingerprint)`이고 계정 삭제는 `ON DELETE CASCADE`다. 메모리 저장소도 계정 삭제에서 같은 행을 지운다.
 
 ## 감사 사건
 

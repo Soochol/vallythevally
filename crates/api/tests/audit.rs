@@ -65,22 +65,6 @@ async fn the_audit_log_needs_a_session() {
 }
 
 #[tokio::test]
-async fn postgres_refuses_to_rewrite_or_remove_audit_rows_while_the_account_exists() {
-    let harness = Harness::start().await;
-    let Some(url) = harness.database.postgres_url() else { return };
-    let mut browser = harness.login("google", "immutable").await;
-    let pool = sqlx::PgPool::connect(url).await.unwrap();
-    let update = sqlx::query("UPDATE audit_log SET entry = '{}'").execute(&pool).await;
-    assert!(update.unwrap_err().to_string().contains("덧붙이기만"));
-    let delete = sqlx::query("DELETE FROM audit_log").execute(&pool).await;
-    assert!(delete.unwrap_err().to_string().contains("지우지 않는다"));
-    assert_eq!(page(&mut browser, "").await.records.len(), 1);
-    assert_eq!(browser.send(reqwest::Method::DELETE, "/v1/account", "{}").await.status(), 204);
-    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log").fetch_one(&pool).await.unwrap();
-    assert_eq!(left, 0);
-}
-
-#[tokio::test]
 async fn refused_ticket_signatures_are_recorded_once_per_window() {
     let harness = Harness::start().await;
     let device = Device::new();

@@ -102,7 +102,7 @@
 
 ## AI 도우미 `/api/script/assist`
 
-자연어 1층(서버 프록시, [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md), 다중 사용자 키·원장 [ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md))이다. 화면은 0층 해석기가 못 읽은 말이 있을 때만 보낸다. 같은 계약을 단일 사용자 서버(`crates/server`, SQLite 원장)와 다중 사용자 `tikk-api`(`crates/api/src/script_assist`, Postgres 원장)가 낸다.
+자연어 1층(서버 프록시, [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md), 다중 사용자 키·원장 [ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md))이다. 화면은 0층 해석기가 못 읽은 말이 있을 때만 보낸다. 같은 계약을 단일 사용자 서버(`crates/server`, SQLite 원장)와 다중 사용자 `tikk-api`(`crates/api/src/script_assist`, SQLite 원장)가 낸다.
 
 - `GET`: `ScriptAssistStatus { availability, usage, dayResetAt, monthResetAt, retryAt }`.
   - `availability`: `ready` · `disabled`(키 없음) · `budgetExhausted`(전역 예산) · `upstreamPaused`(공급자 장애 차단기).
@@ -151,7 +151,7 @@
 ### 저장
 
 - 단일 사용자 서버: 사용자 자료 DB의 `llm_usage(user_id, day, calls, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_micros)`(마이그레이션 0044)와 계정별 한도 `llm_limits`.
-- `tikk-api`(Postgres, 마이그레이션 `0013_ai_usage.sql`): `accounts.ai_quota_key`(로그인 공급자·주체의 해시 `sha256("tikk-ai-quota:{provider}:{subject}")`, 계정을 지웠다 다시 가입해도 같다), `ai_usage_days`(계정·KST 날짜별 호출·토큰·비용·잡아 둔 값), `ai_budget_days`(날짜별 전역 비용·잡아 둔 값·경고 시각), `ai_reservations`, `ai_limits`(계정별 등급 `free`·`plus`·`blocked`와 한도 덮어쓰기), `ai_events`(시도별 결과·토큰·비용·지연, 말·코드·응답 본문은 없다). 날짜는 주입한 시계의 KST 날짜이고 DB `now()`를 쓰지 않는다.
+- `tikk-api`(SQLite, 마이그레이션 `0001_baseline.sql`): `accounts.ai_quota_key`(로그인 공급자·주체의 해시 `sha256("tikk-ai-quota:{provider}:{subject}")`, 계정을 지웠다 다시 가입해도 같다), `ai_usage_days`(계정·KST 날짜별 호출·토큰·비용·잡아 둔 값), `ai_budget_days`(날짜별 전역 비용·잡아 둔 값·경고 시각), `ai_reservations`, `ai_limits`(계정별 등급 `free`·`plus`·`blocked`와 한도 덮어쓰기), `ai_events`(시도별 결과·토큰·비용·지연, 말·코드·응답 본문은 없다). 날짜는 주입한 시계의 KST 날짜이고 DB `now()`를 쓰지 않는다.
 - 보관: 사용량 줄은 지난달 1일부터, 사건은 90일, 전역 예산 줄은 13개월이다(`ai_expire`가 1분마다 치운다).
 - 운영 요약 도구는 없다. `ai_events`를 SQL로 직접 집계한다. 사용자 식별 정보는 없다.
 
