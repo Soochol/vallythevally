@@ -65,7 +65,7 @@ fn failure_of(error: &KisError) -> LinkFailure {
         KisError::PathClosed { failure, until } => (of_category(failure.category()), Some(*until)),
         KisError::TokenFile(_) => (Problem::TokenFileUnusable, None),
         KisError::TokenNotSupplied | KisError::BadTokenResponse => (Problem::AuthUncertain, None),
-        KisError::Transport(_) | KisError::QueueGone | KisError::NotAdmitted => (Problem::Network, None),
+        KisError::Transport(_) | KisError::QueueGone => (Problem::Network, None),
     };
     LinkFailure { problem, retry_at, message: error.to_string() }
 }

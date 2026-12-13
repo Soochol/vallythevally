@@ -12,10 +12,9 @@ use futures::{Sink, Stream, StreamExt};
 use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
-use server::kis::api::KisTradingApiId;
 use server::kis::auth::{AuthError, Halt, KisAuth};
 use server::kis::error::Category;
-use server::kis::rest::{KIS_PER_SECOND_LIMIT, KisError, KisRequest, KisRest, Priority, SendOnce};
+use server::kis::rest::{KIS_PER_SECOND_LIMIT, KisError, KisRequest, KisRest, Priority};
 use server::kis::stream::{Connector, End, KIS_REALTIME_LIMIT, KisStream, Socket, StreamEvent, StreamStatus, Subscription};
 use server::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kis::transport::{HttpRequest, HttpResponse, Method, Transport, TransportError};
@@ -745,21 +744,6 @@ async fn only_one_probe_is_in_flight_and_a_probe_lost_in_transport_lets_the_next
     assert_eq!(transport.sent_to(PRICE_PATH).len(), 3, "확인 중에는 다른 요청을 보내지 않는다");
 
     rest.call(price_request("000660", Priority::Screen)).await.expect("끝내지 못한 확인은 다음 요청이 다시 한다");
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_order_write_is_never_resent_and_does_not_gate_its_path() {
-    let home = Home::new();
-    home.holding_file_token(3600);
-    let transport = serving(|_, _| bad_gateway());
-    let rest = home.rest(&transport);
-    for sent in 1..=2 {
-        let request = KisRequest::write_once(KisTradingApiId::CashBuy, Secret::new("{}".into()), SendOnce::new(Arc::new(|| true)));
-        let error = rest.call(request).await.expect_err("502다");
-        assert!(matches!(&error, KisError::Failed(f) if f.category() == Category::Transient), "{error:?}");
-        assert_eq!(transport.sent().len(), sent);
-    }
-    assert!(rest.gated(KisTradingApiId::CashBuy).is_none());
 }
 
 #[tokio::test(start_paused = true)]

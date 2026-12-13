@@ -1048,7 +1048,7 @@ pub(crate) fn failure_of(error: &KisError) -> SourceError {
         KisError::TokenNotSupplied => unavailable(ApiErrorReason::TokenInvalid),
         KisError::Transport(transport) => unavailable(if transport.timed_out { ApiErrorReason::KiwoomTimeout } else { ApiErrorReason::KiwoomUnreachable }),
         KisError::BadTokenResponse => unavailable(ApiErrorReason::Protocol),
-        KisError::QueueGone | KisError::NotAdmitted => unavailable(ApiErrorReason::KiwoomUnreachable),
+        KisError::QueueGone => unavailable(ApiErrorReason::KiwoomUnreachable),
     };
     SourceError::Failed(failure)
 }
