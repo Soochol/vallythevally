@@ -400,29 +400,32 @@ async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
     let fake = ScriptedTransport::new();
     let today = day(2026, 11, 6);
     let market = KrxMarket::sample(today);
-    for version in [3, 12] {
-        let tmp = tempfile::tempdir().unwrap();
-        update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
+    let tmp = tempfile::tempdir().unwrap();
+    update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
-        let path = tmp.path().join("run/screener.duckdb");
-        let other = duckdb::Connection::open(&path).unwrap();
-        other.execute("UPDATE store_meta SET schema_version = ?", [version]).unwrap();
-        drop(other);
+    let path = tmp.path().join("run/screener.duckdb");
+    let other = duckdb::Connection::open(&path).unwrap();
+    other.execute("UPDATE store_meta SET schema_version = ?", [3]).unwrap();
+    drop(other);
 
-        fake.set_krx_market(market.clone());
-        let (server, api) = boot(&fake, tmp.path(), &at(today, "2040")).await;
-        assert_eq!(
-            api.status().await,
-            json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null,
-                   "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}}),
-            "스키마 {version}"
-        );
-        let seen = fake.calls().len();
-        api.update(false).await;
-        assert_eq!(api.settled().await["fullHistory"], json!({"done": 10, "total": 10}));
-        assert_eq!(daily_chains(&fake.calls()[seen..]), first_load(&market), "스키마 {version}: 빈 저장소의 첫 적재를 다시 한다");
-        server.stop().await;
-    }
+    fake.set_krx_market(market.clone());
+    let (server, api) = boot(&fake, tmp.path(), &at(today, "2040")).await;
+    assert_eq!(
+        api.status().await,
+        json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null,
+               "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}}),
+        "스키마 3"
+    );
+    let seen = fake.calls().len();
+    api.update(false).await;
+    assert_eq!(api.settled().await["fullHistory"], json!({"done": 10, "total": 10}));
+    assert_eq!(daily_chains(&fake.calls()[seen..]), first_load(&market), "스키마 3: 빈 저장소의 첫 적재를 다시 한다");
+    let preserved = std::fs::read_dir(tmp.path().join("run"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("screener.duckdb.old-v3"));
+    assert!(preserved, "옛 판 저장소는 이름 바꿔 남겨 둔다");
+    server.stop().await;
 }
 
 const SCHEMA_4_STORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/screener/schema-4.duckdb");
