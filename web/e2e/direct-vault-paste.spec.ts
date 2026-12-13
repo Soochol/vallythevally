@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { APP_ORIGIN, showDirectMeta } from "./fixtures/direct-app";
-import { SyntheticGateway } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
@@ -31,7 +31,8 @@ async function openKeyStep(page: Page) {
   await wizard.getByRole("button", { name: "다음" }).click();
   await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
   await wizard.getByRole("button", { name: "다음" }).click();
-  await expect(vault(page).locator("#vault")).toHaveAttribute("data-view", "keys");
+  const frame = await waitVaultFrame(page, "keys");
+  await expect(frame.locator("#vault")).toHaveAttribute("data-view", "keys");
   return wizard;
 }
 
@@ -39,13 +40,12 @@ test("마법사 금고 칸의 붙여넣기 버튼은 클립보드 값을 앞뒤 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openKeyStep(page);
   const frame = vault(page);
-  const paste = frame.getByRole("button", { name: "붙여넣기" });
 
   await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${APP_KEY}\n`);
-  await paste.first().click();
+  await clickVaultButton(page, "keys", "붙여넣기", { pick: "first" });
   await expect(frame.getByRole("textbox", { name: "앱키" })).toHaveValue(APP_KEY);
   await page.evaluate((text) => navigator.clipboard.writeText(text), SECRET);
-  await paste.last().click();
+  await clickVaultButton(page, "keys", "붙여넣기", { pick: "last" });
   await expect(frame.getByLabel("시크릿")).toHaveValue(SECRET);
   await expect(frame.getByText(BLOCKED)).toHaveCount(0);
   expect(gateway.received).toEqual([]);
@@ -59,7 +59,7 @@ test("클립보드 읽기가 거부되면 칸 아래에 직접 붙여 넣으라�
     navigator.clipboard.readText = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
   });
 
-  await frame.getByRole("button", { name: "붙여넣기" }).first().click();
+  await clickVaultButton(page, "keys", "붙여넣기", { pick: "first" });
   await expect(frame.getByRole("alert")).toHaveText(BLOCKED);
   await expect(appKey).toBeFocused();
   await expect(appKey).toHaveValue("");

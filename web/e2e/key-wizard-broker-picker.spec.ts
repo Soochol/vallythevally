@@ -1,6 +1,6 @@
-import type { FrameLocator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { APP_ORIGIN, showDirectMeta } from "./fixtures/direct-app";
-import { SyntheticGateway } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
@@ -18,8 +18,6 @@ const test = base.extend<{ gateway: SyntheticGateway }>({
     await use(gateway);
   },
 });
-
-const vault = (page: Page): FrameLocator => page.frameLocator('iframe[title="증권사 키 금고"]');
 
 async function openWizard(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -72,11 +70,11 @@ test("증권사를 고르면 그 증권사의 포털 링크와 단계 제목이 
 
 test("한국투자를 고르면 금고가 HTS ID·계좌번호 칸을 그리고 키움을 고르면 그 칸이 없다", async ({ page, gateway }) => {
   const wizard = await openWizard(page);
-  const frame = vault(page);
 
   await wizard.getByRole("button", { name: /^한국투자증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
+  const frame = await waitVaultFrame(page, "keys");
   await expect(frame.locator("#vault")).toHaveAttribute("data-view", "keys");
   await expect(frame.getByText("한국투자증권 키를 넣습니다.")).toBeVisible();
   await expect(frame.getByLabel("HTS ID")).toBeVisible();
@@ -87,7 +85,7 @@ test("한국투자를 고르면 금고가 HTS ID·계좌번호 칸을 그리고 
   await frame.getByLabel("시크릿").fill(SECRET);
   await frame.getByLabel("HTS ID").fill("synthhts01");
   await frame.getByLabel("계좌번호").fill("12345678-01");
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByText("한국투자 · 한투 1")).toBeVisible();
 
   await wizard.getByRole("button", { name: "이전" }).click();

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { toBase64url } from "../src/vault/bytes";
 import { sealKeys } from "../src/vault/sync";
 import { showDirectMeta, test } from "./fixtures/direct-app";
-import type { SyntheticGateway } from "./fixtures/vault";
+import { clickVaultButton, type SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
@@ -27,9 +27,9 @@ async function chooseKiwoomThenRestoreKisVault(page: Page, gateway: SyntheticGat
   await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
   await wizard.getByRole("button", { name: "다음" }).click();
   await wizard.getByRole("button", { name: "비밀번호로 되살리기" }).click();
-  const frame = wizard.frameLocator('iframe[title="증권사 키 금고"]');
+  const frame = await waitVaultFrame(wizard, "keys");
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(PASSWORD);
-  await frame.getByRole("button", { name: "풀어서 되살리기" }).click();
+  await clickVaultButton(wizard, "keys", "풀어서 되살리기", { waitHidden: true });
   return wizard;
 }
 

@@ -3,7 +3,7 @@ import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import { KeyOwnerDesk, showDirectMeta } from "./fixtures/direct-app";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { SyntheticGateway } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
@@ -17,7 +17,6 @@ const DESKTOP_SIZE = { width: 1280, height: 800 };
 const shot = (page: Page, name: string): Promise<Buffer> => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: "disabled", caret: "hide" });
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const keyWizard = (page: Page) => page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
-const vaultFrame = (page: Page) => page.frameLocator('iframe[title="증권사 키 금고"]');
 
 async function installVault(context: BrowserContext, scenario: Scenario): Promise<void> {
   scenario.on("/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
@@ -95,7 +94,7 @@ for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", bu
     await shot(page, `s04-${broker.id}-2-ip`);
     if (broker.id === "kiwoom") await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
     await wizard.getByRole("button", { name: "다음" }).click();
-    const frame = vaultFrame(page);
+    const frame = await waitVaultFrame(page, "keys");
     await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();
     await shot(page, `s04-${broker.id}-3-vault`);
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-GALLERY-APPKEY-01");
@@ -104,7 +103,7 @@ for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", bu
       await frame.getByLabel("HTS ID").fill("synthhts01");
       await frame.getByLabel("계좌번호").fill("12345678-01");
     }
-    await frame.getByRole("button", { name: "키 저장" }).click();
+    await clickVaultButton(page, "keys", "키 저장");
     await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
     await shot(page, `s04-${broker.id}-4-saved`);
   });
@@ -123,7 +122,8 @@ test("s05 휴대폰 폭 마법사 @measure", async ({ page, context, scenario })
   await wizard.getByRole("button", { name: "다음" }).click();
   await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
   await wizard.getByRole("button", { name: "다음" }).click();
-  await expect(vaultFrame(page).getByRole("textbox", { name: "앱키" })).toBeVisible();
+  const frame = await waitVaultFrame(page, "keys");
+  await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await shot(page, "s05-phone-vault");
 });

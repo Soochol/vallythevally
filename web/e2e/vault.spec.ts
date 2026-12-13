@@ -2,7 +2,7 @@ import type { FrameLocator, Page } from "@playwright/test";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { submitVaultPrompt, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, test as base } from "./harness";
 import { openSystemSettings } from "./system-menu";
@@ -94,11 +94,11 @@ async function openWizardKeysStep(page: Page) {
 
 async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SECRET) {
   const wizard = await openWizardKeysStep(page);
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "keys");
   await frame.getByRole("textbox", { name: "키 이름" }).fill(label);
   await frame.getByRole("textbox", { name: "앱키" }).fill(appKey);
   await frame.getByLabel("시크릿").fill(secret);
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByText(`키움 · ${label}`)).toBeVisible();
   await wizard.getByRole("button", { name: "나중에 하기" }).click();
   await expect(wizard).toHaveCount(0);
@@ -120,21 +120,14 @@ async function iframeMetrics(page: Page) {
   }));
 }
 
-async function waitVaultFrameStable(page: Page) {
-  await expect(page.locator('iframe[title="증권사 키 금고"]')).toBeVisible();
-  await expect.poll(async () => (await iframeMetrics(page)).height).toBeGreaterThanOrEqual(280);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await vault(page).locator(":root").evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-}
-
 test("금고에 저장한 키는 게이트웨이 요청과 네트워크 원문 유출 없이 직결 연결된다", async ({ page, gateway, sentBodies }) => {
   await startDirectSettings(page);
   const wizard = await openWizardKeysStep(page);
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "keys");
   await frame.getByRole("textbox", { name: "키 이름" }).fill("주계좌");
   await frame.getByRole("textbox", { name: "앱키" }).fill(APP_KEY);
   await frame.getByLabel("시크릿").fill(SECRET);
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await wizard.getByRole("button", { name: "다음" }).click();
   await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
   await wizard.getByRole("button", { name: "완료" }).click();
@@ -151,13 +144,13 @@ test("앱 화면의 스크립트는 금고의 입력 값과 저장소를 읽지 
   expect(gateway.received).toEqual([]);
   await startDirectSettings(page);
   await openWizardKeysStep(page);
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "keys");
   await frame.getByRole("textbox", { name: "키 이름" }).fill("보조");
   await frame.getByRole("textbox", { name: "앱키" }).fill(APP_KEY);
   await frame.getByLabel("시크릿").fill(SECRET);
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByText("키움 · 보조")).toBeVisible();
-  await frame.getByRole("button", { name: "키 하나 더 추가" }).click();
+  await clickVaultButton(page, "keys", "키 하나 더 추가");
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-typed-only");
 
   const reach = await page.evaluate(() => {
@@ -211,7 +204,7 @@ test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 연결 �
   await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
   await page.getByRole("button", { name: "주계좌 더 보기" }).click();
   await page.getByRole("menuitem", { name: "키 교체 · 삭제" }).click();
-  await vault(page).getByRole("button", { name: "삭제" }).click();
+  await clickVaultButton(page, "keys", "삭제", { waitHidden: true });
   await page.getByRole("dialog", { name: "키 교체 · 삭제" }).getByRole("button", { name: "닫기" }).click();
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
   expect(gateway.gatewayRequests).toEqual([]);
@@ -226,17 +219,16 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   const sync = page.getByTestId("vault-sync");
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("미사용");
   await sync.getByRole("button", { name: "서버에 저장" }).click();
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "sync");
   await expect(frame.getByRole("heading", { name: "키 암호화 서버 저장" })).toBeVisible();
   await expect(frame.getByText("비밀번호를 잊으면 서버에서도 복구할 수 없으며, 금고를 초기화하고 증권사 키를 다시 입력해야 합니다.")).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill("짧은비번");
   await frame.getByLabel("동기화 비밀번호 확인").fill("짧은비번");
-  await waitVaultFrameStable(page);
-  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await clickVaultButton(page, "sync", "암호화해 올리기");
   await expect(frame.getByRole("alert")).toContainText("10자");
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
-  await submitVaultPrompt(frame, "암호화해 올리기");
+  await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
   await expect(sync.getByTestId("vault-sync-other-device")).toContainText("암호화된 키를 불러왔습니다.");
   const puts = gateway.blobRequests.filter((request) => request.method === "PUT");
@@ -249,7 +241,7 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(`${password}-틀림`);
-  await submitVaultPrompt(frame, "풀어서 되살리기");
+  await clickVaultButton(page, "sync", "풀어서 되살리기", { waitHidden: true });
   await expect(sync.getByRole("alert")).toContainText("비밀번호가 맞지 않습니다");
   const afterWrong = gateway.blobRequests.length;
   expect(gateway.blobRequests.at(-1)!.method).toBe("GET");
@@ -257,7 +249,7 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
-  await submitVaultPrompt(frame, "풀어서 되살리기");
+  await clickVaultButton(page, "sync", "풀어서 되살리기", { waitHidden: true });
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeHidden();
   expect(gateway.blobRequests.slice(afterWrong).map((request) => request.method)).toEqual(["GET"]);
 
@@ -278,7 +270,7 @@ test("다른 창에서 마지막 키가 지워지면 동기화 대화상자가 �
   await startDirectSettings(other);
   await other.getByRole("button", { name: "주계좌 더 보기" }).click();
   await other.getByRole("menuitem", { name: "키 교체 · 삭제" }).click();
-  await vault(other).getByRole("button", { name: "삭제" }).click();
+  await clickVaultButton(other, "keys", "삭제", { waitHidden: true });
   await expect(vault(other).getByRole("button", { name: "삭제" })).toHaveCount(0);
   await other.close();
 
@@ -351,19 +343,19 @@ test("마법사의 금고 view 명령과 형식 경고·이름표 떼기·기본
   await expect(frame.getByRole("heading", { name: "증권사 키 금고" })).toBeHidden();
   await frame.getByRole("textbox", { name: "앱키" }).fill(`appkey: ${APP_KEY}`);
   await expect(frame.getByText("이름표(appkey: 등)가 함께 붙었습니다. 값만 남기세요")).toBeVisible();
-  await frame.getByRole("button", { name: "이름표 떼기" }).click();
+  await clickVaultButton(page, "keys", "이름표 떼기");
   await expect(frame.getByRole("textbox", { name: "앱키" })).toHaveValue(APP_KEY);
   await frame.getByLabel("시크릿").fill(SECRET);
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByRole("button", { name: "삭제" })).toBeVisible();
 
   await expect(frame.getByRole("textbox", { name: "앱키" })).toBeHidden();
-  await frame.getByRole("button", { name: "키 교체" }).click();
+  await clickVaultButton(page, "keys", "키 교체");
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-KEY-REPLACED-2");
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-REPLACED-2");
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
   await expect(frame.getByText("SYNT••••")).toBeVisible();
-  await frame.getByRole("button", { name: "삭제" }).click();
+  await clickVaultButton(page, "keys", "삭제", { waitHidden: true });
   await expect(frame.getByRole("button", { name: "삭제" })).toHaveCount(0);
 });
 
@@ -374,18 +366,15 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await openSyncDialog(page);
   const sync = page.getByTestId("vault-sync");
   await sync.getByRole("button", { name: "서버에 저장" }).click();
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "sync");
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
-  await submitVaultPrompt(frame, "암호화해 올리기");
+  await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
 
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
   await expect(frame.getByRole("heading", { name: "저장된 키 불러오기" })).toBeVisible();
-  await waitVaultFrameStable(page);
-  const forgot = frame.getByRole("button", { name: /서버 저장 초기화/ });
-  await forgot.scrollIntoViewIfNeeded();
-  await forgot.click();
+  await clickVaultButton(page, "sync", /서버 저장 초기화/, { waitHidden: true });
   const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
   await expect(resetDialog).toBeVisible();
   await expect(resetDialog).toContainText("남는 것");
