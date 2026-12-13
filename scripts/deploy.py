@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+import argparse
+import datetime
+import json
+import shlex
+import subprocess
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = "Soochol/vallythevally"
+CONFIG_PATH = Path.home() / ".config/vally/deploy.json"
+E2E_RUNS = ROOT / "target/web-runs"
+LOGS = ROOT / "target/deploy-logs"
+SUBSET_FLAGS = ("--quick", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
+VALUE_OPTIONS = ("--workers", "-j")
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+CHECK_WAIT_SECONDS = 30
+EXIT_STOPPED = 1
+
+
+@dataclass(frozen=True)
+class DeployConfig:
+    host: str
+    cwd: str
+    env: dict = field(default_factory=dict)
+    check_url: str = ""
+
+
+@dataclass(frozen=True)
+class Ran:
+    code: int
+    out: str
+    err: str
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    argv: tuple
+    timeout: int
+
+
+class DeployStopped(Exception):
+    pass
+
+
+def plan_steps():
+    return [
+        Step("multiuser-build", ("deploy/multiuser-build",), 5400),
+        Step("web-build", ("deploy/web-build",), 1800),
+        Step("backup", ("deploy/backup",), 600),
+        Step("collector-build", ("deploy/collector-build",), 5400),
+        Step("collector-install", ("deploy/collector-install",), 120),
+        Step("multiuser-install", ("deploy/multiuser-install",), 600),
+        Step("collector-restart", ("deploy/collector-restart",), 400),
+    ]
+
+
+def load_config(path):
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise DeployStopped(f"배포 설정 {path}이 없습니다. docs/server-operations.md의 \"배포\" 절대로 host·cwd·env·check_url을 적어 만드세요") from None
+    except json.JSONDecodeError as error:
+        raise DeployStopped(f"배포 설정 {path}을 JSON으로 읽지 못했습니다: {error}") from None
+    missing = [key for key in ("host", "cwd", "check_url") if not raw.get(key)]
+    if missing:
+        raise DeployStopped(f"배포 설정 {path}에 {', '.join(missing)}이 없습니다")
+    env = raw.get("env") or {}
+    if not isinstance(env, dict) or not all(isinstance(value, str) for value in env.values()):
+        raise DeployStopped(f"배포 설정 {path}의 env는 문자열 값의 객체여야 합니다")
+    return DeployConfig(host=raw["host"], cwd=raw["cwd"], env=env, check_url=raw["check_url"])
+
+
+def remote_command(config, sha, argv):
+    env = {**config.env, "VALLY_DEPLOY_SHA": sha, "VALLY_DEPLOY_OPERATOR_SERVER": "off"}
+    assignments = " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items())
+    return f"cd {shlex.quote(config.cwd)} && env {assignments} {' '.join(shlex.quote(part) for part in argv)}"
+
+
+def ssh_argv(config, command):
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", config.host, command]
+
+
+def in_checkout(config, command):
+    return f"cd {shlex.quote(config.cwd)} && {command}"
+
+
+def run_captured(argv, timeout):
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return Ran(124, "", f"{timeout}초 안에 끝나지 않았습니다")
+    return Ran(done.returncode, done.stdout, done.stderr)
+
+
+def full_e2e_pass(runs_dir, sha):
+    for path in sorted(Path(runs_dir).glob("e2e-*/manifest.json"), reverse=True):
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        command = manifest.get("command") or []
+        clean_at = [manifest.get(key) or {} for key in ("source", "source_after")]
+        same_clean_tree = all(source.get("head") == sha and source.get("dirty") is False for source in clean_at)
+        if manifest.get("status") == "passed" and same_clean_tree and command[:2] == ["web.py", "e2e"] and only_tuning_options(command[2:]):
+            return path
+    return None
+
+
+def only_tuning_options(options):
+    pending_value = False
+    for option in options:
+        if pending_value:
+            pending_value = False
+            continue
+        if not option.startswith("-") or option.startswith(SUBSET_FLAGS):
+            return False
+        pending_value = option in VALUE_OPTIONS
+    return not pending_value
+
+
+def ci_ok_passed(check_runs):
+    return any(run.get("name") == "ci-ok" and run.get("conclusion") == "success" for run in check_runs)
+
+
+def ci_check_runs(sha):
+    ran = run_captured(["gh", "api", f"repos/{REPO}/commits/{sha}/check-runs", "--paginate", "--jq", ".check_runs[] | {name, conclusion}"], 60)
+    if ran.code != 0:
+        raise DeployStopped(f"CI 결과를 읽지 못했습니다: {ran.err.strip()}")
+    return [json.loads(line) for line in ran.out.splitlines() if line.strip()]
+
+
+def confirmed(given, sha):
+    return bool(given) and len(given) >= 7 and sha.startswith(given)
+
+
+def target_sha():
+    fetched = run_captured(["git", "-C", str(ROOT), "fetch", "--quiet", "origin", "main"], 120)
+    if fetched.code != 0:
+        raise DeployStopped(f"origin/main을 받지 못했습니다: {fetched.err.strip()}")
+    resolved = run_captured(["git", "-C", str(ROOT), "rev-parse", "origin/main"], 30)
+    sha = resolved.out.strip()
+    if resolved.code != 0 or not FULL_SHA.match(sha):
+        raise DeployStopped(f"origin/main 커밋을 읽지 못했습니다: {resolved.err.strip() or sha}")
+    return sha
+
+
+def check_server(config, sha, runner, say):
+    reach = runner(ssh_argv(config, "true"), 30)
+    if reach.code != 0:
+        raise DeployStopped(f"서버 {config.host}에 ssh로 닿지 못했습니다: {reach.err.strip()}. Tailscale SSH 재인증이 필요한지 확인하세요")
+    dirty = runner(ssh_argv(config, in_checkout(config, "git status --porcelain --untracked-files=no")), 30)
+    if dirty.code != 0 or dirty.out.strip():
+        raise DeployStopped(f"서버 checkout {config.cwd}에 커밋하지 않은 변경이 있습니다. 서버에서 확인한 뒤 정리하세요:\n{dirty.out.strip() or dirty.err.strip()}")
+    head = runner(ssh_argv(config, in_checkout(config, "git rev-parse HEAD")), 30)
+    if head.code != 0:
+        raise DeployStopped(f"서버 checkout의 HEAD를 읽지 못했습니다: {head.err.strip()}")
+    current = head.out.strip()
+    forward = runner(ssh_argv(config, in_checkout(config, f"git fetch --quiet origin main && git merge-base --is-ancestor HEAD {sha}")), 120)
+    if forward.code != 0:
+        raise DeployStopped(f"서버 checkout {current[:9]}에서 대상 {sha[:9]}로 앞으로만 갈 수 없습니다(되돌리기는 revert PR을 머지해 배포합니다)")
+    say(f"서버 지금: {current[:9]} → 대상: {sha[:9]}")
+    return current
+
+
+def align_server(config, sha, runner):
+    command = in_checkout(config, f"git checkout --quiet main && git merge --quiet --ff-only {sha} && test \"$(git rev-parse HEAD)\" = {sha}")
+    ran = runner(ssh_argv(config, command), 300)
+    if ran.code != 0:
+        raise DeployStopped(f"서버 checkout을 {sha[:9]}로 맞추지 못했습니다: {ran.err.strip()}")
+
+
+def stream_step(argv, timeout, say):
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def relay():
+        for line in process.stdout:
+            say("  │ " + line.rstrip("\n"))
+
+    reader = threading.Thread(target=relay, daemon=True)
+    reader.start()
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        code = 124
+    reader.join(timeout=5)
+    return code
+
+
+def wait_for_url(url, wait):
+    deadline = time.monotonic() + wait
+    last = "응답 없음"
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                if response.status == 200:
+                    return True, "200"
+                last = str(response.status)
+        except urllib.error.HTTPError as error:
+            last = str(error.code)
+        except (urllib.error.URLError, OSError) as error:
+            last = str(error)
+        time.sleep(2)
+    return False, last
+
+
+def changed_commits(current, sha):
+    ran = run_captured(["git", "-C", str(ROOT), "log", "--oneline", "--first-parent", f"{current}..{sha}"], 30)
+    return [line for line in ran.out.splitlines() if line.strip()]
+
+
+def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs):
+    config = load_config(arguments.config)
+    sha = resolve()
+    say(f"배포 대상: origin/main {sha[:9]}")
+    if not ci_ok_passed(check_runs(sha)):
+        raise DeployStopped(f"{sha[:9]}의 CI(ci-ok)가 초록이 아닙니다. CI가 통과한 커밋만 배포합니다")
+    say("확인: CI(ci-ok) 초록")
+    e2e = full_e2e_pass(arguments.e2e_runs, sha)
+    if e2e is None:
+        raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·spec 지정 실행은 세지 않습니다)")
+    say(f"확인: 전체 e2e 통과 ({e2e.parent.name})")
+    current = check_server(config, sha, runner, say)
+    commits = changed_commits(current, sha)
+    say(f"바뀌는 커밋(main 기준 {len(commits)}건):")
+    for line in commits[:30]:
+        say(f"  {line}")
+    if len(commits) > 30:
+        say(f"  … {len(commits) - 30}건 더")
+    say("할 일:")
+    say(f"  1. 서버 checkout을 {sha[:9]}로 맞춤 (main 앞으로만)")
+    for number, step in enumerate(plan_steps(), start=2):
+        say(f"  {number}. {step.name}  ({' '.join(step.argv)}, 제한 {step.timeout}초)")
+    say(f"  {len(plan_steps()) + 2}. 상태 확인: {config.check_url} 가 200")
+    say("건너뜀: vally-server(퇴역, VALLY_DEPLOY_OPERATOR_SERVER=off)")
+    if arguments.dry_run:
+        say("미리보기라 아무것도 바꾸지 않았습니다. 실제 배포: python3 scripts/deploy.py --confirm " + sha[:9])
+        return 0
+    if not confirmed(arguments.confirm, sha):
+        raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
+    align_server(config, sha, runner)
+    say(f"서버 checkout: {sha[:9]}")
+    for step in plan_steps():
+        say(f"▶ {step.name}")
+        code = stream(ssh_argv(config, remote_command(config, sha, step.argv)), step.timeout, say)
+        if code != 0:
+            raise DeployStopped(failure_guidance(step, code, sha))
+        say(f"✔ {step.name}")
+    reachable, status = wait_for_url(config.check_url, CHECK_WAIT_SECONDS)
+    if not reachable:
+        raise DeployStopped(f"{config.check_url}이 {CHECK_WAIT_SECONDS}초 안에 200을 내지 않았습니다(마지막: {status})")
+    say(f"상태 확인: {config.check_url} 200")
+    say(f"배포 끝: {sha[:9]}")
+    return 0
+
+
+def failure_guidance(step, code, sha):
+    names = [item.name for item in plan_steps()]
+    later = names[names.index(step.name) + 1:]
+    lines = [f"{step.name}이 실패했습니다(종료 {code}{', 제한 시간 넘음. 서버에서 그 단계가 아직 돌 수 있다' if code == 124 else ''}). 서버 checkout은 {sha[:9]}에 있습니다."]
+    if later:
+        lines.append(f"돌지 않은 단계: {', '.join(later)}.")
+    if "collector-install" in names[: names.index(step.name)] and "collector-restart" in later:
+        lines.append("수집기 실행 파일은 이미 바뀌었을 수 있습니다. 고친 뒤 다시 배포하거나 서버에서 deploy/collector-restart를 돌리세요.")
+    lines.append("원인을 고친 뒤 같은 커밋으로 다시 배포하면 됩니다(빌드는 이어서 재사용됩니다).")
+    return " ".join(lines)
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="deploy.py", description="origin/main을 서버 PC에 배포한다. CI 초록과 같은 커밋의 전체 e2e 통과가 조건이다")
+    top.add_argument("--dry-run", action="store_true", help="확인과 계획만 보이고 아무것도 바꾸지 않는다")
+    top.add_argument("--confirm", help="실제 배포할 대상 커밋 앞 7자 이상")
+    top.add_argument("--config", default=str(CONFIG_PATH))
+    top.add_argument("--e2e-runs", default=str(E2E_RUNS))
+    return top
+
+
+def main(argv=None):
+    arguments = parser().parse_args(argv)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    mode = "dry-run" if arguments.dry_run else "deploy"
+    log_path = LOGS / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{mode}.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        def say(line):
+            print(line, flush=True)
+            log.write(line + "\n")
+            log.flush()
+
+        try:
+            code = deploy(arguments, say)
+        except DeployStopped as stopped:
+            say(f"멈춤: {stopped}")
+            code = EXIT_STOPPED
+        say(f"기록: {log_path.relative_to(ROOT)}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -102,7 +102,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 다중 사용자 `tikk-api`의 env 파일에는 `TIKK_API_ANTHROPIC_API_KEY`를 둔다(예: `deploy/multiuser/api.env.example`). 이 키도 서버 PC 환경에만 있다.
 
-`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
+`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `scripts/deploy.py`로 반영한다.
 
 ## 공개 입구
 
