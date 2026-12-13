@@ -42,6 +42,12 @@ impl WallClock for SystemWallClock {
     }
 }
 
+impl WallClock for Clock {
+    fn now_ms(&self) -> i64 {
+        Clock::now_ms(self)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Timings {
     pub control: Duration,

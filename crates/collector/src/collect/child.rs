@@ -20,6 +20,7 @@ use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, ProtocolError, S
 use crate::shared::{HubTapSetting, LiveTapConfig, spawn_live_tap};
 
 pub const WS_URL_VARIABLE: &str = "VALLY_COLLECTOR_WS_URL";
+pub const CLOCK_START_VARIABLE: &str = "VALLY_CLOCK_START";
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 pub struct ChildParts {
@@ -209,6 +210,18 @@ pub fn is_loopback_ws(url: &str) -> bool {
     port_ok && LOOPBACK_HOSTS.contains(&host.as_str())
 }
 
+pub fn clock_start(variables: &Variables) -> Result<Option<domain::KstTime>, String> {
+    let Some(text) = variables.get(CLOCK_START_VARIABLE).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if !variables.get(WS_URL_VARIABLE).filter(|url| !url.is_empty()).is_some_and(|url| is_loopback_ws(url)) {
+        return Err(format!("{CLOCK_START_VARIABLE}는 루프백 {WS_URL_VARIABLE}와만 쓸 수 있습니다"));
+    }
+    server::kiwoom::wire::parse_kst_datetime(text)
+        .map(Some)
+        .ok_or_else(|| format!("{CLOCK_START_VARIABLE}는 KST YYYYMMDDHHMMSS입니다: {text}"))
+}
+
 pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap_dir: Option<PathBuf>) -> ExitCode {
     init_logging();
     match die_with_parent() {
@@ -222,8 +235,16 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
             return ExitCode::FAILURE;
         }
     }
-    let connector = match connector(&process_variables()) {
+    let variables = process_variables();
+    let connector = match connector(&variables) {
         Ok(connector) => connector,
+        Err(message) => {
+            eprintln!("collect: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let clock_start = match clock_start(&variables) {
+        Ok(start) => start,
         Err(message) => {
             eprintln!("collect: {message}");
             return ExitCode::from(2);
@@ -245,6 +266,13 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
     let (stop, shutdown) = watch::channel(false);
     let finish = runtime.block_on(async {
         tokio::spawn(forward_termination_signals(stop));
+        let wall_clock: Arc<dyn WallClock> = match clock_start {
+            None => Arc::new(SystemWallClock),
+            Some(start) => {
+                tracing::warn!(%start, "시험용 시계로 켭니다({CLOCK_START_VARIABLE})");
+                Arc::new(market_time::Clock::fake(start))
+            }
+        };
         let tap = shared_dir
             .map_or_else(LiveTapConfig::none, |dir| LiveTapConfig::for_shared_dir(dir, &key))
             .with_hub(hub_tap_dir.map(|dir| HubTapSetting { dir, events: events.clone() }));
@@ -252,7 +280,7 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
             key,
             data_dir,
             connector: Arc::new(connector),
-            wall_clock: Arc::new(SystemWallClock),
+            wall_clock,
             timings: Timings::default(),
             commands,
             events: events.clone(),
