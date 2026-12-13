@@ -105,8 +105,6 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     let (sink, mut incoming) = socket.split();
     let mut writer = tokio::spawn(write(sink, outbox.clone(), st.ws_write_hook()));
     let mut link_changes = st.link.subscribe();
-    let mut account_changes = st.system.account().subscribe();
-    let mut setup_changes = st.system.account().subscribe_setup_changes();
     let mut collector_notices = st.system.collector().map(|board| board.subscribe_notices());
     let mut trading_changes = st.accounts.subscribe_changes();
     let mut auto_order_changes = st.auto_orders.subscribe();
@@ -114,22 +112,10 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     hub.send_to(conn, ServerMessage::KiwoomLink { status: kiwoom_status(&st) });
     let mut market_source_changes = st.market_control.subscribe();
     let mut market_source_sent = st.market_control.snapshot();
-    send_account(&st, &hub, conn).await;
     hub.send_to(conn, ServerMessage::MarketSource { status: market_source_sent.clone() });
     let exit = loop {
         tokio::select! {
             _ = wait_for_shutdown(&mut shutdown) => break LoopExit::DrainPeer,
-            changed = account_changes.changed() => {
-                if changed.is_err() {
-                    break LoopExit::DrainPeer;
-                }
-                send_account(&st, &hub, conn).await;
-            }
-            changed = setup_changes.recv() => match changed {
-                Ok(kinds) => hub.send_to(conn, ServerMessage::SetupChanged { kinds }),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => hub.send_to(conn, ServerMessage::SetupChanged { kinds: setup::DocumentKind::ALL.to_vec() }),
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
-            },
             notice = next_collector_notice(&mut collector_notices) => match notice {
                 Ok(notice) => send_collector_notice(&st, &hub, conn, notice),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -221,16 +207,8 @@ async fn next_collector_notice(notices: &mut Option<tokio::sync::broadcast::Rece
 }
 
 fn send_collector_notice(st: &AppState, hub: &HubHandle, conn: ConnId, notice: DaemonNotice) {
-    let allowed = st.system.collector().is_some_and(|board| board.allows(st.system.account().signed_in_identity().as_ref()));
-    if allowed {
+    if st.system.collector().is_some() {
         hub.send_to(conn, ServerMessage::CollectorDaemon { judgment: notice.judgment, at: notice.at });
-    }
-}
-
-async fn send_account(st: &AppState, hub: &HubHandle, conn: ConnId) {
-    match st.system.account().status(&st.db).await {
-        Ok(status) => hub.send_to(conn, ServerMessage::Account { status }),
-        Err(e) => tracing::warn!(error = %e, "계정 상태를 읽지 못해 브라우저에 알리지 못했습니다"),
     }
 }
 

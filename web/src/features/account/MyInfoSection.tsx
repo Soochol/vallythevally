@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
-import type { AccountProvider } from "../../api/generated/AccountProvider";
+import type { AccountProvider } from "../../api/accountTypes";
 import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../session/session";
 import { useUiStore } from "../../stores/ui";

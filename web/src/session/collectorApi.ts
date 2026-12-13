@@ -23,7 +23,7 @@ export const collectorBasePath = (publicMode: boolean): string => (publicMode ? 
 
 export function loginKey(status: ReturnType<typeof useAccountStore.getState>["status"]): string | null {
   if (!status) return null;
-  return status.state === "signed_in" || status.state === "owner_mismatch" ? `${status.provider}:${status.accountId}` : status.state;
+  return status.state === "signed_in" ? `${status.provider}:${status.accountId}` : status.state;
 }
 
 export function useCollectorAccess() {

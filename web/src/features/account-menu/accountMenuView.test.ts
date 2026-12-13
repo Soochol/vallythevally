@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { accountMenuView } from "./accountMenuView";
 
@@ -46,8 +46,8 @@ describe("accountMenuView", () => {
   });
 
   it("설정 단축키 힌트는 단축키가 여는 첫 설정 항목에만 붙는다", () => {
-    const local = accountMenuView({ status: signedIn, link: null, publicMode: false, displayName: null, settingsKey: "Alt+," })!;
-    expect(local.items.map((item) => [item.id, item.hint])).toEqual([["account", null], ["kiwoom", "Alt+,"], ["general", null]]);
+    const local = accountMenuView({ status: { state: "local_only" }, link: null, publicMode: false, displayName: null, settingsKey: "Alt+," })!;
+    expect(local.items.map((item) => [item.id, item.hint])).toEqual([["kiwoom", "Alt+,"], ["general", null]]);
     const withKey = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, settingsKey: "Alt+," })!;
     expect(withKey.items.map((item) => [item.id, item.hint])).toEqual([["account", null], ["kiwoom", null], ["general", "Alt+,"]]);
     expect(view(signedIn, null)!.items.every((item) => item.hint === null)).toBe(true);

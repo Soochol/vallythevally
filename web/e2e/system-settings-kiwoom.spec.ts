@@ -104,8 +104,7 @@ test.describe("1440×900", () => {
     await shot(page, "kiwoom-1440x900-connected.png");
   });
 
-  test("로그인 상태에서 키가 없으면 설정 창에서 키 등록 마법사를 열 수 있다", async ({ page, scenario }) => {
-    scenario.live.account = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: 1_762_650_000, sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
+  test("키가 없으면 설정 창에서 키 등록 마법사를 열 수 있다", async ({ page, scenario }) => {
     scenario.live.kiwoomLink = NO_KEY;
     await openKiwoom(page);
     const callout = panel(page).getByTestId("kiwoom-wizard-callout");

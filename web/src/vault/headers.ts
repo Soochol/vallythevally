@@ -1,5 +1,7 @@
 export const BROKER_CONNECT_SOURCES = "https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org";
 export const APP_LOOPBACK_CONNECT_SOURCES = "http://127.0.0.1:* ws://127.0.0.1:*";
+export const PUBLIC_APP_BASE_POLICY =
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export type VaultHeaderVariant = "web" | "app";
 

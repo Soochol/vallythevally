@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::State;
 use axum::routing::post;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use pattern::PatternIndex;
 
 use crate::api;
 use crate::compute_gate::{DetachedInitError, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, resolve_owner};
-use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::http::{ApiFailure, AppState};
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
 
@@ -275,17 +275,10 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 async fn run_similar(
     State(st): State<Arc<AppState>>,
-    public: Option<Extension<PublicRoute>>,
-    principal: Option<Extension<crate::public::Principal>>,
     body: Body,
 ) -> Result<Json<PatternSimilarResponse>, ApiFailure> {
     let request: PatternSimilarRequest = read_json(body, BODY_LIMIT, "유사 패턴 검색 본문").await?;
-    let owner = resolve_owner(
-        public,
-        principal,
-        request.session.as_deref(),
-        "로그인한 뒤 유사 패턴을 검색할 수 있습니다",
-    )?;
+    let owner = resolve_owner(request.session.as_deref());
     let screener_gen = st.screener.clone();
     let screener_load = st.screener.clone();
     Ok(Json(

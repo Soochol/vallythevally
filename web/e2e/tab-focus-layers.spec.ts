@@ -1,16 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
-import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
+import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, expect, pollSaved, test, windowHeader } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const LOGIN_MARKER = "vv.login-started";
 const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKeyTail: null, state: "noKey", message: "키움 키가 없습니다", realtimeRegistered: null, symbolCount: null };
-const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: 1_762_650_000, sync: SYNCED };
-const SIGNED_OUT: AccountStatus = { state: "signed_out" };
 
 async function keepsFocus(page: Page, target: Locator) {
   await target.focus();
@@ -61,10 +57,10 @@ test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }
 });
 
 test("설정 마법사 안에서는 Tab이 초점을 옮긴다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
   scenario.live.kiwoomLink = NO_KEY;
-  await page.addInitScript((key) => sessionStorage.setItem(key, "1"), LOGIN_MARKER);
   await page.goto("/");
+  await page.getByTestId("account-menu-button").click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
   const wizard = page.getByRole("dialog", { name: "처음 설정", exact: true });
   const later = wizard.getByRole("button", { name: "나중에 하기", exact: true });
   await expect(later).toBeVisible();
@@ -76,7 +72,7 @@ test("설정 마법사 안에서는 Tab이 초점을 옮긴다", async ({ page, 
 });
 
 test("로그인 창 안에서는 Tab이 초점을 옮긴다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_OUT;
+  scenario.publicMode.enable(null);
   await page.goto("/");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인", exact: true });

@@ -269,11 +269,6 @@ class = "front-door"
 where = "crates/api /v1/documents + web/src/session/documents.ts"
 
 [[route]]
-path = "/api/public-usage"
-class = "front-door"
-where = "crates/api GET /v1/ops/status 사용량 칸"
-
-[[route]]
 path = "/api/system/settings"
 class = "front-door"
 where = "crates/api GET /v1/ops/status 읽기 부분(설정 변경은 관리 채널)"
@@ -417,13 +412,3 @@ where = "운영자 리스너 404 폴백(crates/api는 자체 404 처리)"
 path = "/api/{*rest}"
 class = "retired"
 where = "운영자 리스너 404 폴백(crates/api는 자체 404 처리)"
-
-[[route]]
-prefix = "/api/account"
-class = "retired"
-where = "커넥터 계정 동기화(정문은 계정이 곧 문서 저장소)"
-
-[[route]]
-path = "/auth/complete"
-class = "retired"
-where = "커넥터 루프백 로그인 완료(정문은 /v1/auth/{provider}/callback)"

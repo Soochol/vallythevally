@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Json, Response};
+use axum::response::{IntoResponse, Response};
 use domain::{KstDate, KstTime, Period};
 
 use super::Observation;
@@ -12,9 +9,7 @@ use super::minute::{
 use super::period::MinutePeriod;
 use super::shared::SnapshotId;
 use super::summary::{CollectionBasis, CollectionId};
-use crate::api::{
-    ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, LiveCadence, LiveToken, MinuteBarMode, MinuteSession, ScreenPeriod, ScreenerResult, UnixSeconds,
-};
+use crate::api::{LiveCadence, LiveToken, MinuteBarMode, MinuteSession, ScreenPeriod, ScreenerResult, UnixSeconds};
 use crate::http::ApiFailure;
 use crate::shared_data::MicroLiveVersion;
 
@@ -27,26 +22,8 @@ pub(super) const LOCAL_COLLECT_INTERVAL_SECS: i64 = 60;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LiveOutcomeKind {
-    Unchanged,
-    Judged,
-    Shared,
-    Rejected,
-}
-
-pub(crate) trait LiveAdmit: Send + Sync {
-    fn admit_screen(&self, screen_hash: u64, now: i64) -> Result<(), i64>;
-    fn admit_judge(&self, now: i64) -> Result<(), i64>;
-    fn record(&self, outcome: LiveOutcomeKind);
-}
-
-#[derive(Clone)]
-pub(crate) struct LiveGuard(pub(crate) Arc<dyn LiveAdmit>);
-
 pub(super) enum LiveFailure {
     Api(ApiFailure),
-    TooMany { now: i64, retry_at: i64, message: &'static str },
 }
 
 impl From<ApiFailure> for LiveFailure {
@@ -71,24 +48,6 @@ impl IntoResponse for LiveFailure {
     fn into_response(self) -> Response {
         match self {
             LiveFailure::Api(failure) => failure.into_response(),
-            LiveFailure::TooMany { now, retry_at, message } => {
-                let body = ApiError {
-                    error: ApiErrorBody {
-                        code: ApiErrorCode::KiwoomUnavailable,
-                        message: message.to_owned(),
-                        reason: Some(ApiErrorReason::RateLimited),
-                        retry_at: Some(UnixSeconds(retry_at)),
-                        manual_action_required: false,
-                        link_closure: LinkClosure::NotClosed,
-                    },
-                };
-                let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
-                let wait = (retry_at - now).max(1);
-                if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
-                    response.headers_mut().insert(header::RETRY_AFTER, value);
-                }
-                response
-            }
         }
     }
 }
@@ -318,13 +277,6 @@ pub(super) fn parse_token(token: &LiveToken) -> Option<ParsedToken> {
     let data = u64::from_str_radix(data_hex, 16).ok()?;
     let rows = u64::from_str_radix(rows_hex, 16).ok()?;
     Some(ParsedToken { data, rows })
-}
-
-pub(super) fn screen_hash(screen_key: &str) -> u64 {
-    let mut h = Hasher::new();
-    h.bytes(b"screener-key-v1");
-    h.str(screen_key);
-    h.finish()
 }
 
 pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
@@ -570,6 +522,8 @@ impl Hasher {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::api::{KstDate as ApiKstDate, ScreenerExcluded, ScreenerRow, SymbolCode};
     use crate::clock::kst;

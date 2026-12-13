@@ -225,7 +225,7 @@ test("e06 시장 종합 화이트 @measure", async ({ page, scenario }) => {
 });
 
 test("d09 소개와 로그인 @measure", async ({ page, scenario }) => {
-  scenario.live.account = { state: "signed_out" } as never;
+  scenario.publicMode.enable(null);
   await page.goto("/");
   const login = page.getByRole("button", { name: "로그인", exact: true }).first();
   await expect(login).toBeVisible();

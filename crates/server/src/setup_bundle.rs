@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::Router;
@@ -13,16 +12,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, SINGLETON_ID};
 
-use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, UnixSeconds, Watchlists};
+use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, Watchlists};
 use crate::db::AppDb;
-use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
+use crate::drawing_api::{Drawing, DrawingInput};
 use crate::drawings::{self, DrawingError};
 use crate::http::{ApiFailure, AppState};
 use crate::similar_patterns::{self, SimilarPattern, check_similar_pattern};
 use crate::strategies::{self, Strategy, check_strategy};
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
 use crate::user_routes::read_json;
-use crate::sync_log::{self, Direction};
 use crate::userdata::{self, StoreError};
 
 pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
@@ -283,43 +281,18 @@ impl From<DrawingError> for StoreFault {
     }
 }
 
-async fn replace_all(db: &AppDb, setup: &Setup, now: UnixSeconds) -> Result<(), ApiFailure> {
+async fn replace_all(db: &AppDb, setup: &Setup) -> Result<(), ApiFailure> {
     let internal = |e: sqlx::Error| ApiFailure::from(StoreError::from(e));
     let mut tx = db.begin_write().await.map_err(internal)?;
-    let newest_known: Option<i64> = sqlx::query_scalar("SELECT MAX(revision) FROM sync_documents").fetch_one(&mut *tx).await.map_err(internal)?;
-    replace_all_in(&mut tx, setup, now).await?;
-    let owned: Option<i64> = sqlx::query_scalar("SELECT 1 FROM local_owner WHERE singleton = 1").fetch_optional(&mut *tx).await.map_err(internal)?;
-    if owned.is_some() {
-        sync_log::raise_revisions(&mut tx, now.millis().max(newest_known.map_or(0, |newest| newest.saturating_add(1)))).await.map_err(internal)?;
-    }
+    replace_all_in(&mut tx, setup).await?;
     tx.commit().await.map_err(internal)?;
     Ok(())
 }
 
-async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup: &Setup, now: UnixSeconds) -> Result<(), ApiFailure> {
+async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup: &Setup) -> Result<(), ApiFailure> {
     let internal = |e: sqlx::Error| ApiFailure::from(StoreError::from(e));
-    let kept_drawings: HashSet<&str> = setup.drawings.iter().map(|d| d.id.as_str()).collect();
-    let kept_layouts: HashSet<&str> = setup.layouts.iter().map(|l| l.id.as_str()).collect();
-    let kept_strategies: HashSet<&str> = setup.strategies.iter().map(|s| s.id.as_str()).collect();
-    let kept_similar_patterns: HashSet<&str> = setup.similar_patterns.iter().map(|p| p.id.as_str()).collect();
-    let removed_strategies: Vec<String> = sqlx::query_scalar("SELECT id FROM strategies").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_strategies.contains(id.as_str())).collect();
-    for id in &removed_strategies {
-        sync_log::deleted(tx, DocumentKind::Strategy, id, now.millis()).await.map_err(internal)?;
-    }
     sqlx::query("DELETE FROM strategies").execute(&mut **tx).await.map_err(internal)?;
-    let removed_similar_patterns: Vec<String> = sqlx::query_scalar("SELECT id FROM similar_patterns").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_similar_patterns.contains(id.as_str())).collect();
-    for id in &removed_similar_patterns {
-        sync_log::deleted(tx, DocumentKind::SimilarPattern, id, now.millis()).await.map_err(internal)?;
-    }
     sqlx::query("DELETE FROM similar_patterns").execute(&mut **tx).await.map_err(internal)?;
-    let removed_drawings: Vec<String> = sqlx::query_scalar("SELECT id FROM drawings").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_drawings.contains(id.as_str())).collect();
-    let removed_layouts: Vec<String> = sqlx::query_scalar("SELECT id FROM layouts").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_layouts.contains(id.as_str())).collect();
-    for id in &removed_drawings {
-        sync_log::deleted(tx, DocumentKind::Drawing, id, now.millis()).await.map_err(internal)?;
-    }
-    for id in &removed_layouts {
-        sync_log::deleted(tx, DocumentKind::Layout, id, now.millis()).await.map_err(internal)?;
-    }
     sqlx::query("DELETE FROM drawings").execute(&mut **tx).await.map_err(internal)?;
     sqlx::query("DELETE FROM layouts").execute(&mut **tx).await.map_err(internal)?;
     userdata::store_watchlists(tx, &setup.watchlists).await.map_err(|e| store_failure(DocumentKind::Watchlists, SINGLETON_ID, e))?;
@@ -341,20 +314,6 @@ async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup
     Ok(())
 }
 
-pub(crate) async fn reset_to_default(db: &AppDb, owner: &str) -> Result<(), ApiFailure> {
-    let internal = |e: sqlx::Error| ApiFailure::from(StoreError::from(e));
-    let scratch = tempfile::tempdir().map_err(|e| ApiFailure::new(ApiErrorCode::Internal, format!("기본 셋업을 만들 임시 폴더를 만들지 못했습니다: {e}")))?;
-    let fresh = AppDb::open(&scratch.path().join("default.db")).await.map_err(|e| ApiFailure::new(ApiErrorCode::Internal, format!("기본 셋업을 만들지 못했습니다: {e}")))?;
-    let defaults = Setup::read(&fresh).await?;
-    let mut tx = db.begin_write().await.map_err(internal)?;
-    replace_all_in(&mut tx, &defaults, UnixSeconds(0)).await?;
-    sync_log::forget_account(&mut tx).await.map_err(internal)?;
-    sync_log::set_initial_done(&mut tx).await.map_err(internal)?;
-    crate::account::owner::set_in(&mut tx, owner).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
-    Ok(())
-}
-
 async fn import(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Value>, ApiFailure> {
     let mut raw: Value = read_json(body, BUNDLE_LIMIT, "셋업 묶음").await?;
     if let Some(documents) = raw.get_mut("documents").and_then(Value::as_array_mut) {
@@ -363,169 +322,7 @@ async fn import(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Valu
     let bundle: Bundle = serde_json::from_value(raw).map_err(|e| ApiFailure::bad_request(format!("셋업 묶음 형식이 맞지 않습니다: {e}")))?;
     let Checked { setup, nxt } = check_bundle(&bundle)?;
     check_nxt_traded(&st, &nxt).await??;
-    replace_all(&st.db, &setup, UnixSeconds(st.clock.now().unix())).await?;
+    replace_all(&st.db, &setup).await?;
     tracing::info!(documents = bundle.documents.len(), "셋업 묶음을 가져왔습니다");
     Ok(Json(json!({ "documents": bundle.documents.len() })))
-}
-
-pub(crate) async fn live_documents_in(conn: &mut sqlx::SqliteConnection) -> Result<Vec<Document>, StoreError> {
-    Ok(Setup::read_in(conn).await?.into_bundle().documents)
-}
-
-pub(crate) async fn is_default(db: &AppDb) -> Result<bool, ApiFailure> {
-    let scratch = tempfile::tempdir().map_err(|e| ApiFailure::new(ApiErrorCode::Internal, format!("기본 셋업을 비교할 임시 폴더를 만들지 못했습니다: {e}")))?;
-    let fresh = AppDb::open(&scratch.path().join("default.db")).await.map_err(|e| ApiFailure::new(ApiErrorCode::Internal, format!("기본 셋업을 만들지 못했습니다: {e}")))?;
-    let defaults = Setup::read(&fresh).await?.into_bundle();
-    let mut conn = db.read().acquire().await.map_err(|e| ApiFailure::from(StoreError::from(e)))?;
-    let local = Setup::read_in(&mut conn).await?.into_bundle();
-    let tombstones = sync_log::tombstone_count(&mut conn).await.map_err(|e| ApiFailure::from(StoreError::from(e)))?;
-    Ok(local == defaults && tombstones == 0)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Received {
-    Applied,
-    Discarded,
-    Refused(String),
-}
-
-fn application_order(document: &Document) -> u8 {
-    match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
-        (DocumentKind::Layout, true) => 2,
-        _ => 1,
-    }
-}
-
-pub(crate) fn in_application_order(documents: &mut [Document]) {
-    documents.sort_by_key(application_order);
-}
-
-pub(crate) fn in_push_order(documents: &mut [Document]) {
-    documents.sort_by_key(|document| match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
-        (DocumentKind::Drawing, true) => 2,
-        (DocumentKind::Layout, true) => 3,
-        _ => 1,
-    });
-}
-
-async fn widened_drawing(tx: &mut sqlx::SqliteConnection, drawing: &Drawing) -> Result<Option<DrawingInput>, StoreError> {
-    let DrawingScope::Cell { layout_id, .. } = &drawing.scope else { return Ok(None) };
-    let layout: Option<i64> = sqlx::query_scalar("SELECT 1 FROM layouts WHERE id = ?").bind(layout_id).fetch_optional(&mut *tx).await?;
-    Ok(layout.map(|_| DrawingInput { scope: DrawingScope::Layout { layout_id: layout_id.clone() }, ..drawing_input(drawing) }))
-}
-
-enum Outcome {
-    Applied,
-    Refused(String),
-}
-
-async fn apply_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, document: &Document, parsed: Option<Parsed>) -> Result<Outcome, StoreError> {
-    let refuse = |why: String| Ok(Outcome::Refused(why));
-    match parsed {
-        None => match document.kind {
-            DocumentKind::Layout => {
-                let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM layouts WHERE id = ?").bind(&document.id).fetch_optional(&mut **tx).await?;
-                if exists.is_some() {
-                    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts").fetch_one(&mut **tx).await?;
-                    if count <= 1 {
-                        return refuse("마지막 레이아웃은 지울 수 없습니다".into());
-                    }
-                    if let Err(e) = sqlx::query("DELETE FROM layouts WHERE id = ?").bind(&document.id).execute(&mut **tx).await {
-                        return refuse(format!("레이아웃을 지우지 못했습니다: {e}"));
-                    }
-                }
-            }
-            DocumentKind::Drawing => {
-                sqlx::query("DELETE FROM drawings WHERE id = ?").bind(&document.id).execute(&mut **tx).await?;
-            }
-            DocumentKind::Strategy => {
-                sqlx::query("DELETE FROM strategies WHERE id = ?").bind(&document.id).execute(&mut **tx).await?;
-            }
-            DocumentKind::SimilarPattern => {
-                sqlx::query("DELETE FROM similar_patterns WHERE id = ?").bind(&document.id).execute(&mut **tx).await?;
-            }
-            kind => return refuse(format!("{} 문서는 지울 수 없습니다", kind.wire_name())),
-        },
-        Some(Parsed::Watchlists(watchlists)) => userdata::store_watchlists(tx, &watchlists).await?,
-        Some(Parsed::Screens(screens)) => userdata::store_screens(tx, &screens).await?,
-        Some(Parsed::UiState(state, revision)) => userdata::store_ui_state(tx, &state, revision).await?,
-        Some(Parsed::HeatmapThemes(themes)) => userdata::store_heatmap_themes(tx, &themes).await?,
-        Some(Parsed::Strategy(strategy)) => strategies::store_strategy(tx, &strategy.input(), strategy.updated_at).await?,
-        Some(Parsed::SimilarPattern(pattern)) => {
-            similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await?;
-        }
-        Some(Parsed::Layout(layout, _)) => match userdata::store_layout(tx, &layout_input(&layout), layout.updated_at).await {
-            Ok(()) => {}
-            Err(StoreError::Conflict(why)) => return refuse(why),
-            Err(other) => return Err(other),
-        },
-        Some(Parsed::Drawing(drawing)) => {
-            let first = drawings::store_drawing(tx, &drawing_input(&drawing), drawing.updated_at).await;
-            let stored = match first {
-                Err(DrawingError::MissingScope(why)) => match widened_drawing(tx, &drawing).await? {
-                    Some(widened) => drawings::store_drawing(tx, &widened, drawing.updated_at).await,
-                    None => Err(DrawingError::MissingScope(why)),
-                },
-                other => other,
-            };
-            match stored {
-                Ok(()) => {}
-                Err(DrawingError::MissingScope(why)) => return refuse(why),
-                Err(DrawingError::Store(other)) => return Err(other),
-            }
-        }
-    }
-    sync_log::received(tx, document).await?;
-    Ok(Outcome::Applied)
-}
-
-pub(crate) async fn apply_received(st: &AppState, document: &Document, over_equal: bool) -> Result<Received, StoreError> {
-    if let Err(e) = document.check() {
-        return finish_refused(&st.db, document, e.to_string(), over_equal).await;
-    }
-    let parsed = if document.deleted {
-        None
-    } else {
-        match parse_document(document) {
-            Ok(parsed) => Some(parsed),
-            Err(e) => return finish_refused(&st.db, document, e.message().to_owned(), over_equal).await,
-        }
-    };
-    if let Some(Parsed::Layout(_, nxt)) = &parsed
-        && let Ok(Err(refusal)) = check_nxt_traded(st, nxt).await
-    {
-        return finish_refused(&st.db, document, refusal.reason(), over_equal).await;
-    }
-    let mut tx = st.db.begin_write().await?;
-    let known = sync_log::recorded_revision(&mut tx, document.kind, &document.id).await?;
-    if known.is_some_and(|known| superseded(document.revision, known, over_equal)) {
-        return Ok(Received::Discarded);
-    }
-    match apply_in(&mut tx, document, parsed).await? {
-        Outcome::Applied => {
-            tx.commit().await?;
-            Ok(Received::Applied)
-        }
-        Outcome::Refused(why) => {
-            drop(tx);
-            finish_refused(&st.db, document, why, over_equal).await
-        }
-    }
-}
-
-fn superseded(received: i64, known: i64, over_equal: bool) -> bool {
-    received < known || (received == known && !over_equal)
-}
-
-async fn finish_refused(db: &AppDb, document: &Document, why: String, over_equal: bool) -> Result<Received, StoreError> {
-    let mut tx = db.begin_write().await?;
-    let known = sync_log::recorded_revision(&mut tx, document.kind, &document.id).await?;
-    if known.is_some_and(|known| superseded(document.revision, known, over_equal)) {
-        return Ok(Received::Discarded);
-    }
-    sync_log::refuse(&mut tx, document.kind, &document.id, document.revision, Direction::Pull, &why).await?;
-    tx.commit().await?;
-    Ok(Received::Refused(why))
 }

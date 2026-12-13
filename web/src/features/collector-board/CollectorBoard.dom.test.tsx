@@ -103,7 +103,6 @@ function serveCollector(
         },
       };
     }
-    if (pathname === "/api/account") return { body: { state: "local_only" } };
     return { body: {} };
   });
   return {
@@ -158,14 +157,14 @@ test("권한이 꺼짐·없음이면 메뉴 항목이 없고 다시 열면 바�
   const api = serveCollector("off");
   useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
   const offView = renderWithProviders(<SystemSettingsDialog />);
-  await screen.findByRole("tab", { name: "계정" });
+  await screen.findByRole("tab", { name: "일반" });
   expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
   offView.client.clear();
   offView.unmount();
 
   api.setAccess("denied");
   const deniedView = renderWithProviders(<SystemSettingsDialog />);
-  await screen.findByRole("tab", { name: "계정" });
+  await screen.findByRole("tab", { name: "일반" });
   expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
   deniedView.client.clear();
   deniedView.unmount();

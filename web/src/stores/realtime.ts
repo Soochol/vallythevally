@@ -14,7 +14,7 @@ import { hubWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountStatus } from "../api/accountTypes";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import type { HubFeed } from "../feed/client";
 import type { DirectEngine } from "../feed/router";
@@ -22,10 +22,9 @@ import { readVaultLocation } from "../vault-client/config";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../session/restFeeds";
 import { useServerModeStore } from "../api/serverMode";
 import { serverNow, useServerClock } from "../api/serverClock";
-import { receiveAccountPush, useAccountStore } from "./account";
+import { useAccountStore } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
-import { receiveSetupChanged } from "./setupChange";
 import { useUiStore } from "./ui";
 import { ExpectedHistoryStore } from "./expectedHistory";
 import { ViBook } from "./viBook";
@@ -42,7 +41,7 @@ const feedLossDeps: FeedLossDeps = {
   },
 };
 
-export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
+export const marketSocket = new MarketSocket({ feedLoss: feedLossDeps, url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onCollectorDaemon: receiveCollectorDaemon });
 
 const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;

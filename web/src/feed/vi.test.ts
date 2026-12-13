@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountStatus } from "../api/accountTypes";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { MarketSocket, type ViEvent } from "./marketSocket";
 import { bindPublicViRoute } from "../stores/realtime";

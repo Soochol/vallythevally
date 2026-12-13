@@ -1,4 +1,4 @@
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { resolveNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
@@ -99,7 +99,7 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, d
   if (status.state === "local_only") {
     return {
       trigger: { label: `설정${sentence}`, mark, dot },
-      head: { local: true, title: "이 PC 전용", sub: "계정 서버를 쓰지 않습니다" },
+      head: { local: true, title: "이 PC 전용", sub: "이 PC에 저장합니다" },
       key,
       items: settingsItems,
       canLogout: false,
@@ -112,7 +112,7 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, d
     trigger: { label: `${title} 계정 메뉴${sentence}`, mark, dot },
     head: { local: false, title, sub: `${provider} 로그인${accountNumber}` },
     key,
-    items: withSettingsKey([ITEMS.account, ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode),
-    canLogout: true,
+    items: withSettingsKey(publicMode ? [ITEMS.account, ITEMS.kiwoom, ITEMS.general] : [ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode),
+    canLogout: publicMode,
   };
 }

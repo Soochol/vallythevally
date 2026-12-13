@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { cell, expect, pollSaved, test } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
@@ -7,7 +6,6 @@ import { expectNoHorizontalScroll, PHONE } from "./phone";
 test.use({ clockStart: "20261109100000" });
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
-const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "naver", accountId: "0123456789abcdef0123", signedInAt: SESSION.createdAt, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
 
 const avatar = (page: Page) => page.getByTestId("account-menu-button");
 const menu = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" });
@@ -58,7 +56,7 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
 });
 
 test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌고 셋업에 저장된다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
+  scenario.publicMode.enable(SESSION);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await avatar(page).click();
@@ -71,7 +69,7 @@ test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌�
   await expect(myInfo(page).getByRole("button", { name: "바꾸기" })).toBeVisible();
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
   await expect(avatar(page)).toHaveAccessibleName(/수진 계정 메뉴/);
-  await pollSaved(() => (scenario.documents.uiState() as { profile?: { displayName: string | null } }).profile?.displayName).toBe("수진");
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBe("수진");
 });
 
 test("local_only는 같은 자리 톱니 단추가 같은 메뉴를 열고 로그아웃·계정 설정이 없다", async ({ page }) => {

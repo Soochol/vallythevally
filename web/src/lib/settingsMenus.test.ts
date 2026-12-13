@@ -6,10 +6,9 @@ describe("세로 탭 키보드", () => {
     expect(menuAfterKey("kiwoom", "ArrowDown")).toBe("general");
     expect(menuAfterKey("general", "ArrowDown")).toBe("hotkeys");
     expect(menuAfterKey("hotkeys", "ArrowDown")).toBe("data");
-    expect(menuAfterKey("data", "ArrowDown")).toBe("account");
-    expect(menuAfterKey("account", "ArrowDown")).toBe("about");
+    expect(menuAfterKey("data", "ArrowDown")).toBe("about");
     expect(menuAfterKey("about", "ArrowDown")).toBe("about");
-    expect(menuAfterKey("about", "ArrowUp")).toBe("account");
+    expect(menuAfterKey("about", "ArrowUp")).toBe("data");
     expect(menuAfterKey("kiwoom", "ArrowUp")).toBe("kiwoom");
   });
 
@@ -26,10 +25,10 @@ describe("세로 탭 키보드", () => {
   test("수집 현황판은 권한이 허용일 때만 메뉴에 들고 키보드 이동에 낀다", () => {
     expect(visibleMenus(false).map((m) => m.id)).not.toContain("collector");
     expect(visibleMenus(true).map((m) => m.id)).toContain("collector");
-    expect(menuAfterKey("data", "ArrowDown")).toBe("account");
+    expect(menuAfterKey("data", "ArrowDown")).toBe("about");
     expect(menuAfterKey("data", "ArrowDown", visibleMenus(true))).toBe("collector");
-    expect(menuAfterKey("collector", "ArrowDown", visibleMenus(true))).toBe("account");
-    expect(menuAfterKey("account", "ArrowUp", visibleMenus(true))).toBe("collector");
+    expect(menuAfterKey("collector", "ArrowDown", visibleMenus(true))).toBe("about");
+    expect(menuAfterKey("about", "ArrowUp", visibleMenus(true))).toBe("collector");
   });
 });
 
@@ -38,7 +37,7 @@ describe("메뉴 묶음", () => {
     expect(groupedMenus(visibleMenus(true)).map((entry) => [entry.group, entry.menus.map((m) => m.id)])).toEqual([
       ["연결", ["kiwoom"]],
       ["화면", ["general", "hotkeys"]],
-      ["서버·계정", ["data", "collector", "account", "about"]],
+      ["서버·계정", ["data", "collector", "about"]],
       ["준비 중", ["telegram"]],
     ]);
   });

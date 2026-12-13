@@ -45,7 +45,6 @@ use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
 use setup::JSON_LIMIT;
 use memory::{Edition, Memory};
-pub(crate) use live::{LiveAdmit, LiveGuard, LiveOutcomeKind};
 use live::{DataVersion, LOCAL_COLLECT_INTERVAL_SECS, LiveFailure};
 use micro::MicroRule;
 use minute::{
@@ -195,7 +194,6 @@ struct SharedLiveRun {
     observation: Observation,
     known: Option<LiveToken>,
     parsed_known: Option<live::ParsedToken>,
-    guard: Option<Arc<dyn LiveAdmit>>,
 }
 
 struct SharedJudging {
@@ -1076,18 +1074,11 @@ impl Screener {
         keys: ScreenKeys,
         known: Option<LiveToken>,
         from_shared_data_only: bool,
-        guard: Option<Arc<dyn LiveAdmit>>,
     ) -> Result<ScreenerLive, LiveFailure> {
         if !self.is_configured() {
             return Err(self.not_configured().into());
         }
         let now = self.clock.now();
-        if let Some(ref admit) = guard
-            && let Err(retry_at) = admit.admit_screen(live::screen_hash(&keys.full), now.unix())
-        {
-            admit.record(LiveOutcomeKind::Rejected);
-            return Err(LiveFailure::TooMany { now: now.unix(), retry_at, message: "자동 갱신 조건식이 너무 많습니다. 잠시 뒤 다시 시도하세요" });
-        }
         let calendar = if from_shared_data_only {
             self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
         } else {
@@ -1118,7 +1109,6 @@ impl Screener {
                         observation,
                         known,
                         parsed_known,
-                        guard,
                     },
                 )
                 .await;
@@ -1127,7 +1117,7 @@ impl Screener {
     }
 
     async fn live_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SharedLiveRun) -> Result<ScreenerLive, LiveFailure> {
-        let SharedLiveRun { snapshot_run, daily_micro_stamp, observation, known, parsed_known, guard } = run;
+        let SharedLiveRun { snapshot_run, daily_micro_stamp, observation, known, parsed_known } = run;
         let SnapshotRun { screen, keys, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live } = snapshot_run;
         let Some(snapshot) = shared.snapshot(observation, now.kst_date(), need_day) else {
             return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 수집 데몬이 오늘 첫 스냅샷을 쓴 뒤 다시 실행하세요").into());
@@ -1152,9 +1142,6 @@ impl Screener {
         if let Some(parsed) = parsed_known
             && parsed.data == hint_version.fingerprint()
         {
-            if let Some(ref admit) = guard {
-                admit.record(LiveOutcomeKind::Unchanged);
-            }
             return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
         }
         if !from_shared_data_only && !self.is_copy_mode() {
@@ -1178,12 +1165,6 @@ impl Screener {
         let slot_micro_live = uses_micro.then(|| micro_live.clone()).flatten();
         let shared_result = slot
             .get_or_try_init(|| async {
-                if let Some(ref admit) = guard
-                    && let Err(retry_at) = admit.admit_judge(now.unix())
-                {
-                    admit.record(LiveOutcomeKind::Rejected);
-                    return Err(LiveFailure::TooMany { now: now.unix(), retry_at, message: "자동 갱신 판정 한도를 넘었습니다. 잠시 뒤 다시 시도하세요" });
-                }
                 judged_here = true;
                 let judged = self
                     .judge_shared_stages(
@@ -1196,13 +1177,10 @@ impl Screener {
                     .await?;
                 let wrapped = SharedResult::new(judged);
                 shared.record_result_bytes(&result_key, wrapped.bytes);
-                Ok(wrapped)
+                Ok::<_, LiveFailure>(wrapped)
             })
             .await?;
         shared.count(judged_here);
-        if let Some(ref admit) = guard {
-            admit.record(if judged_here { LiveOutcomeKind::Judged } else { LiveOutcomeKind::Shared });
-        }
         if uses_micro {
             let token = live::format_token(data_fp, shared_result.rows_hash);
             let result = parsed_known.is_none_or(|parsed| parsed.rows != shared_result.rows_hash).then(|| ScreenerResult::clone(&shared_result.result));
@@ -1652,7 +1630,6 @@ async fn run_screen(State(st): State<Arc<AppState>>, public: Option<Extension<Pu
 async fn live_screen(
     State(st): State<Arc<AppState>>,
     public: Option<Extension<PublicRoute>>,
-    guard: Option<Extension<LiveGuard>>,
     body: Body,
 ) -> Response {
     let request: ScreenerLiveRequest = match read_json(body, JSON_LIMIT, "자동 갱신 본문").await {
@@ -1663,7 +1640,7 @@ async fn live_screen(
         Ok(runnable) => runnable,
         Err(failure) => return ApiFailure::from(failure).into_response(),
     };
-    match st.screener.live_screen(runnable, screen_keys(&request.screen), request.known, public.is_some(), guard.map(|Extension(g)| g.0)).await {
+    match st.screener.live_screen(runnable, screen_keys(&request.screen), request.known, public.is_some()).await {
         Ok(reply) => Json(reply).into_response(),
         Err(failure) => failure.into_response(),
     }
@@ -1706,10 +1683,9 @@ impl Screener {
 
     pub async fn live_shared(self: &Arc<Self>, request: &ScreenerLiveRequest) -> Result<ScreenerLive, ApiFailure> {
         let runnable = parse_stored_screen(&request.screen)?;
-        match self.live_screen(runnable, screen_keys(&request.screen), request.known.clone(), true, None).await {
+        match self.live_screen(runnable, screen_keys(&request.screen), request.known.clone(), true).await {
             Ok(reply) => Ok(reply),
             Err(LiveFailure::Api(failure)) => Err(failure),
-            Err(LiveFailure::TooMany { retry_at, message, .. }) => Err(ApiFailure::screener_not_ready_with(ApiErrorReason::RateLimited, message, Some(KstTime::from_unix(retry_at)), false)),
         }
     }
 

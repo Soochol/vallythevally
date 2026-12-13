@@ -1,13 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { Broker } from "../../api/generated/Broker";
-import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
 import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../session/system";
 import { formatKstMinute } from "../../lib/time";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
-import { useSetupChangeStore } from "../../stores/setupChange";
-import { PROVIDER_NAME } from "../account/provider";
 import { maskedTail } from "../direct-feed/accountNumber";
 import { IpRegisterCard } from "../key-wizard/IpRegisterCard";
 import { RecoveryCard } from "../key-wizard/RecoveryCard";
@@ -29,9 +26,8 @@ import { KiwoomKeyForm } from "../system-settings/KiwoomKeyForm";
 import { CONNECT_STEPS, formatRemaining } from "../system-settings/kiwoomPanel";
 import { useKiwoomPanel } from "../system-settings/useKiwoomPanel";
 import { Kbd } from "../ui/Kbd";
-import { SetupStepPanel, SyncNote } from "./SetupStepPanel";
 import { localConnectStageIndex, localIpToRegister, localWizardFacts } from "./localDriver";
-import { needsChoice, useWizardStore } from "../../stores/setupWizardOpen";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 
 const WIZARD_BROKER: Broker = "kiwoom";
 const WIZARD_BROKER_NAME = BROKER_GUIDE[WIZARD_BROKER].shortName;
@@ -39,13 +35,12 @@ const WIZARD_BROKER_NAME = BROKER_GUIDE[WIZARD_BROKER].shortName;
 const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
   { title: "종목 찾기", body: <><Kbd>/</Kbd> 키로 종목을 검색해 차트에 엽니다</> },
   { title: "관심종목", body: "차트 옆 목록에 자주 보는 종목을 모읍니다" },
-  { title: "계정 셋업", body: "시스템 설정의 계정에서 다른 PC와 맞추는 상태를 봅니다" },
+  { title: "이 PC 저장", body: "관심종목·차트·전략은 이 PC에 저장됩니다" },
 ];
 
 export function SetupWizard() {
   const account = useAccountStore((s) => s.status);
   const link = useKiwoomOnlyLink();
-  const choosing = needsChoice(account);
   const hide = useWizardStore((s) => s.hide);
   useEffect(() => {
     const load = new AbortController();
@@ -64,39 +59,28 @@ export function SetupWizard() {
     );
   }
 
-  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const accountId = account?.state === "signed_in" ? account.accountId : account?.state === "local_only" ? "local" : null;
   const savedProgress = readWizardProgress(accountId);
-  const initial = resumeStep("local", localWizardFacts(link, savedProgress.ipConfirmedAt !== null, choosing));
+  const initial = resumeStep("local", localWizardFacts(link, savedProgress.ipConfirmedAt !== null, false));
   return <WizardBody key={accountId ?? ""} initial={initial} initialIpConfirmed={savedProgress.ipConfirmedAt !== null || link.registeredIp !== null} onClose={hide} />;
 }
 
 function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardStepId; initialIpConfirmed: boolean; onClose(): void }) {
   const account = useAccountStore((s) => s.status);
-  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const accountId = account?.state === "signed_in" ? account.accountId : account?.state === "local_only" ? "local" : null;
   const panel = useKiwoomPanel(true);
   const orders = useOrdersStatus();
   const [step, setStep] = useState<WizardStepId>(initial);
-  const [chosen, setChosen] = useState<InitialSyncChoice | null>(null);
   const [editingKey, setEditingKey] = useState(false);
   const [ipConfirmed, setIpConfirmed] = useState(initialIpConfirmed);
-  const choosing = needsChoice(account);
-  const [withChoice, setWithChoice] = useState(choosing);
-  if (choosing && !withChoice) setWithChoice(true);
 
   const connected = panel.status?.state === "connected";
-  const wasConnected = useRef(connected);
-  useEffect(() => {
-    if (step === "connect" && !wasConnected.current && connected && withChoice && choosing) {
-      setStep("setup");
-    }
-    wasConnected.current = connected;
-  }, [connected, step, withChoice, choosing]);
 
-  if (account?.state !== "signed_in" || !panel.status) return null;
+  if ((account?.state !== "local_only" && account?.state !== "signed_in") || !panel.status) return null;
 
   const status = panel.status;
-  const steps = stepsFor("local", withChoice);
-  const facts = { ...localWizardFacts(status, ipConfirmed, choosing), ipConfirmed: ipConfirmed || connected };
+  const steps = stepsFor("local", false);
+  const facts = { ...localWizardFacts(status, ipConfirmed, false), ipConfirmed: ipConfirmed || connected };
   const ipInfo = localIpToRegister(panel.checkedIp, status);
   const localIps = [panel.checkedIp?.ip, status.registeredIp?.ip].filter((ip): ip is string => Boolean(ip));
   const uniqueLocalIps = [...new Set(localIps)];
@@ -119,13 +103,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
     onClose();
   };
 
-  const handleLater = () => {
-    if (choosing) setStep("setup");
-    else onClose();
-  };
-
-  const showLater = step !== "setup";
-  const canGoPrev = step !== "prepare" && !(step === "setup" && choosing);
+  const canGoPrev = step !== "prepare";
 
   const title = step === "connect" && connected ? `${WIZARD_BROKER_NAME}에 연결했습니다` : stepTitle(step, WIZARD_BROKER);
 
@@ -143,17 +121,6 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
       </button>
     );
   } else if (step === "connect" && connected) {
-    footerActions =
-      withChoice && choosing ? (
-        <button type="button" className="btn-primary" onClick={() => setStep("setup")}>
-          다음
-        </button>
-      ) : (
-        <button type="button" className="btn-primary" onClick={handleFinish}>
-          차트 보기
-        </button>
-      );
-  } else if (step === "setup" && !choosing) {
     footerActions = (
       <button type="button" className="btn-primary" onClick={handleFinish}>
         차트 보기
@@ -165,13 +132,13 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
     <WizardShell
       kicker="처음 설정"
       title={title}
-      subtitle={`${PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. ${WIZARD_BROKER_NAME} 연결과 셋업을 차례로 맞춥니다.`}
+      subtitle={`이 PC에서 바로 쓰는 설정입니다. ${WIZARD_BROKER_NAME} 연결을 차례로 맞춥니다.`}
       steps={steps}
       current={step}
       facts={facts}
-      allowClose={!choosing}
+      allowClose={true}
       onClose={onClose}
-      onLater={showLater ? handleLater : undefined}
+      onLater={onClose}
       onPrev={canGoPrev ? () => setStep(prevWizardStep(steps, step)) : undefined}
       footerActions={footerActions}
     >
@@ -192,7 +159,7 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
       {step === "keys" && (
         <>
           <p className="text-m text-text-2">
-            {WIZARD_BROKER_NAME} Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장되고 계정 서버에는 올라가지 않습니다.
+            {WIZARD_BROKER_NAME} Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장됩니다.
           </p>
           <KiwoomKeyForm
             status={status}
@@ -286,7 +253,6 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
                   ))}
                 </ul>
               )}
-              <SyncNote sync={account.sync} chosen={chosen} />
               <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
                 {NEXT_THINGS.map((thing) => (
                   <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
@@ -300,29 +266,6 @@ function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardS
 
           {panel.command.error && <p role="alert" className="text-m text-danger">{panel.command.error}</p>}
         </div>
-      )}
-
-      {step === "setup" && (
-        <>
-          <SetupStepPanel
-            sync={account.sync}
-            chosen={chosen}
-            onChosen={(choice) => {
-              setChosen(choice);
-              useSetupChangeStore.getState().settleChoice();
-            }}
-          />
-          {!choosing && (
-            <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
-              {NEXT_THINGS.map((thing) => (
-                <li key={thing.title} className="flex flex-col gap-1 rounded-m bg-raised p-3">
-                  <span className="text-m font-semibold">{thing.title}</span>
-                  <span className="text-s text-text-2">{thing.body}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
       )}
     </WizardShell>
   );

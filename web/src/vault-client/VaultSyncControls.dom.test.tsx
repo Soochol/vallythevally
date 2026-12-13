@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountStatus } from "../api/accountTypes";
 import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";

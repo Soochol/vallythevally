@@ -218,11 +218,6 @@ impl Server {
                 state.link.subscribe().wait_for(|state| matches!(state, LinkState::NoKey | LinkState::Connected | LinkState::Failed(_) | LinkState::Connecting(ConnectStep::IssueInterval(_) | ConnectStep::Symbols | ConnectStep::Realtime))).await.unwrap();
             }
             address.send_replace(Some(started.listener.local_addr().unwrap()));
-            if let Some(public) = started.public {
-                let router = public.router();
-                let public_listener = public.listener;
-                background.spawn(async move { axum::serve(public_listener, router).await.unwrap(); });
-            }
             let listener = started.listener;
             let app = started.router;
             axum::serve(listener, app).await.unwrap();

@@ -1,5 +1,5 @@
 use super::*;
-use super::tests::{vars, lock, token, key, account, KEY, SECRET, REAL};
+use super::tests::{vars, lock, token, key, KEY, SECRET, REAL};
 
 const MOCK_KEY: &str = "FAKE-MOCK-APPKEY-cfg-3333";
 const MOCK_SECRET: &str = "FAKE-MOCK-SECRET-cfg-4444";
@@ -7,7 +7,7 @@ const MOCK_KEYS: [(&str, &str); 3] = [("VALLY_KIWOOM_ENV", "mock"), ("VALLY_KIWO
 const MOCK_HOSTS: [(&str, &str); 2] = [("VALLY_KIWOOM_BASE_URL", "https://mockapi.kiwoom.com"), ("VALLY_KIWOOM_WS_URL", "wss://mockapi.kiwoom.com:10000/api/dostk/websocket")];
 
 fn start(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
-    Config::from_vars(vars(&[]), vars(pairs), lock, token, key, account).map(|(config, _)| config)
+    Config::from_vars(vars(&[]), vars(pairs), lock, token, key).map(|(config, _)| config)
 }
 
 #[test]
@@ -25,7 +25,6 @@ fn mock_env_uses_mock_hosts_and_mock_state_paths() {
     assert_eq!(config.financial_db_path, PathBuf::from("data/mock/financials.db"));
     assert_eq!(config.bind.socket_addr(), "127.0.0.1:8081".parse().unwrap());
     assert!(!config.screener_update_on_start);
-    assert_eq!(config.account_state_path, None, "모의에서는 기본 계정 상태 파일을 쓰지 않는다");
 
     let mut explicit = MOCK_KEYS.to_vec();
     explicit.extend([("VALLY_BIND", "127.0.0.1:9"), ("VALLY_DB_PATH", "elsewhere/user.db"), ("VALLY_TOKEN_PATH", "/x/token.json"), ("VALLY_SCREENER_UPDATE_ON_START", "on")]);
@@ -53,9 +52,9 @@ fn mock_env_refuses_real_keys_and_real_hosts() {
         let error = start(&pairs).expect_err(real_key).to_string();
         assert!(error.contains(real_key) && !error.contains("FAKE-"), "{error}");
     }
-    let mut file_and_process = Config::from_vars(vars(&[("VALLY_KIWOOM_APP_KEY", KEY)]), vars(&MOCK_KEYS), lock, token, key, account);
+    let mut file_and_process = Config::from_vars(vars(&[("VALLY_KIWOOM_APP_KEY", KEY)]), vars(&MOCK_KEYS), lock, token, key);
     assert!(file_and_process.is_err(), "설정 파일의 실전 키도 거절한다");
-    file_and_process = Config::from_vars(vars(&[("VALLY_KIWOOM_APP_KEY", "")]), vars(&MOCK_KEYS), lock, token, key, account);
+    file_and_process = Config::from_vars(vars(&[("VALLY_KIWOOM_APP_KEY", "")]), vars(&MOCK_KEYS), lock, token, key);
     assert!(file_and_process.is_ok(), "빈 실전 키 변수는 없는 것과 같다");
 
     let mut with_real_hosts = MOCK_KEYS.to_vec();
@@ -110,20 +109,6 @@ fn only_exact_kiwoom_hosts_are_accepted() {
 }
 
 #[test]
-fn mock_env_refuses_the_account_server() {
-    let mut pairs = MOCK_KEYS.to_vec();
-    pairs.push(("VALLY_ACCOUNT_SERVER_URL", "https://account.example.com"));
-    let error = start(&pairs).expect_err("모의 + 계정 서버").to_string();
-    assert!(error.contains("VALLY_ACCOUNT_SERVER_URL"), "{error}");
-    pairs.push(("VALLY_ACCOUNT_STATE_PATH", "/x/account.json"));
-    assert!(start(&pairs).is_err());
-    assert!(start(&[("VALLY_ACCOUNT_SERVER_URL", "https://account.example.com")]).is_ok(), "실전은 그대로다");
-    let mut empty = MOCK_KEYS.to_vec();
-    empty.push(("VALLY_ACCOUNT_SERVER_URL", ""));
-    assert!(start(&empty).is_ok());
-}
-
-#[test]
 fn an_unknown_kiwoom_environment_stops_the_start() {
     for bad in ["", "Mock", "paper", "demo", "REAL", "mock "] {
         let error = start(&[("VALLY_KIWOOM_ENV", bad)]).expect_err(bad).to_string();
@@ -133,7 +118,7 @@ fn an_unknown_kiwoom_environment_stops_the_start() {
 
 #[test]
 fn the_mock_keys_and_the_environment_are_known_settings() {
-    let (_, warnings) = Config::from_vars(vars(&[]), vars(&MOCK_KEYS), lock, token, key, account).unwrap();
+    let (_, warnings) = Config::from_vars(vars(&[]), vars(&MOCK_KEYS), lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -143,7 +128,7 @@ const KIS_KEYS: [(&str, &str); 2] = [("VALLY_KIS_APP_KEY", KIS_APP_KEY), ("VALLY
 const KIS_LOOPBACK: [(&str, &str); 2] = [("VALLY_KIS_BASE_URL", "http://127.0.0.1:5"), ("VALLY_KIS_WS_URL", "ws://127.0.0.1:6")];
 
 fn start_kis(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
-    Config::from_vars(vars(&[]), vars(pairs), lock, token, key, account).map(|(config, _)| config)
+    Config::from_vars(vars(&[]), vars(pairs), lock, token, key).map(|(config, _)| config)
 }
 
 #[test]
@@ -177,7 +162,7 @@ fn kis_variables_are_known_settings() {
     let mut pairs = KIS_KEYS.to_vec();
     pairs.extend([("VALLY_KIS_TOKEN_PATH", "/x/kis-token.json")]);
     pairs.extend(KIS_LOOPBACK);
-    let (_, warnings) = Config::from_vars(vars(&[]), vars(&pairs), lock, token, key, account).unwrap();
+    let (_, warnings) = Config::from_vars(vars(&[]), vars(&pairs), lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -261,7 +246,7 @@ fn the_kis_token_file_defaults_beside_the_kiwoom_token_file_and_cannot_be_anothe
     let mut explicit = KIS_KEYS.to_vec();
     explicit.push(("VALLY_KIS_TOKEN_PATH", "/x/kis.json"));
     assert_eq!(start_kis(&explicit).unwrap().kis_token_path, Some(PathBuf::from("/x/kis.json")));
-    for other in ["VALLY_TOKEN_PATH", "VALLY_KIWOOM_KEY_PATH", "VALLY_LOCK_PATH", "VALLY_DB_PATH", "VALLY_ACCOUNT_STATE_PATH"] {
+    for other in ["VALLY_TOKEN_PATH", "VALLY_KIWOOM_KEY_PATH", "VALLY_LOCK_PATH", "VALLY_DB_PATH"] {
         let mut same = KIS_KEYS.to_vec();
         same.extend([("VALLY_KIS_TOKEN_PATH", "/x/shared.json"), (other, "/x/shared.json")]);
         let error = start_kis(&same).expect_err(other).to_string();
@@ -272,7 +257,7 @@ fn the_kis_token_file_defaults_beside_the_kiwoom_token_file_and_cannot_be_anothe
 #[test]
 fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_warnings() {
     let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
-    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         config.watchdog,
@@ -292,7 +277,7 @@ fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_w
         ("VALLY_WATCHDOG_INTERVAL_SECS", "3"),
         ("VALLY_WATCHDOG_DUMP_DIR", "/tmp/custom-dumps"),
     ]));
-    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         config.watchdog,
@@ -309,7 +294,7 @@ fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_w
     for disabled in ["0", "off"] {
         let mut off = vars(&REAL);
         off.insert("VALLY_WATCHDOG_TIMEOUT_SECS".into(), disabled.into());
-        let (config, warnings) = Config::from_vars(file.clone(), off, lock, token, key, account).unwrap();
+        let (config, warnings) = Config::from_vars(file.clone(), off, lock, token, key).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(config.watchdog, None, "{disabled}");
     }
@@ -330,7 +315,7 @@ fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_w
     ] {
         let mut bad = vars(&REAL);
         bad.insert(name.into(), value.into());
-        let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(&format!("{name}={value}"));
+        let err = Config::from_vars(file.clone(), bad, lock, token, key).expect_err(&format!("{name}={value}"));
         assert!(err.0.contains("1~3600"), "{name}={value}: {}", err.0);
     }
 
@@ -341,7 +326,7 @@ fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_w
         ("VALLY_WATCHDOG_TIMEOUT_SECS", max_timeout.as_str()),
         ("VALLY_WATCHDOG_INTERVAL_SECS", max_interval.as_str()),
     ]));
-    let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         config.watchdog,
@@ -360,26 +345,26 @@ fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_w
         ("VALLY_WATCHDOG_TIMEOUT_SECS", "off"),
         ("VALLY_WATCHDOG_INTERVAL_SECS", "0"),
     ]));
-    assert!(Config::from_vars(file, off_with_bad_interval, lock, token, key, account).is_err());
+    assert!(Config::from_vars(file, off_with_bad_interval, lock, token, key).is_err());
 }
 
 #[test]
 fn duckdb_threads_defaults_overrides_and_rejects_out_of_range_values() {
     let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
-    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.duckdb_threads, DEFAULT_DUCKDB_THREADS);
 
     let mut custom = vars(&REAL);
     custom.insert("VALLY_DUCKDB_THREADS".into(), "2".into());
-    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.duckdb_threads, 2);
 
     for invalid in ["0", "-2", "65", "abc"] {
         let mut bad = vars(&REAL);
         bad.insert("VALLY_DUCKDB_THREADS".into(), invalid.into());
-        let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(invalid);
+        let err = Config::from_vars(file.clone(), bad, lock, token, key).expect_err(invalid);
         assert!(err.0.contains("VALLY_DUCKDB_THREADS"), "{invalid}: {}", err.0);
     }
 }
@@ -387,26 +372,26 @@ fn duckdb_threads_defaults_overrides_and_rejects_out_of_range_values() {
 #[test]
 fn http_log_settings_default_override_and_validate_without_unknown_key_warnings() {
     let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
-    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.http_log, crate::http_log::HttpLogConfig::default());
 
     let mut empty = vars(&REAL);
     empty.insert("VALLY_HTTP_SLOW_MS".into(), String::new());
-    let (config, warnings) = Config::from_vars(file.clone(), empty, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), empty, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.http_log, crate::http_log::HttpLogConfig::default());
 
     let mut custom = vars(&REAL);
     custom.insert("VALLY_HTTP_SLOW_MS".into(), "250".into());
-    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.http_log.slow_threshold(), Duration::from_millis(250));
 
     let max_ms = crate::http_log::MAX_SLOW_THRESHOLD_MS.to_string();
     let mut at_max = vars(&REAL);
     at_max.insert("VALLY_HTTP_SLOW_MS".into(), max_ms);
-    let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key, account).unwrap();
+    let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(config.http_log.slow_threshold(), Duration::from_millis(crate::http_log::MAX_SLOW_THRESHOLD_MS));
 
@@ -415,7 +400,7 @@ fn http_log_settings_default_override_and_validate_without_unknown_key_warnings(
     for invalid in ["0", "-1", "abc", " 100 ", over_max.as_str(), u64_max.as_str()] {
         let mut bad = vars(&REAL);
         bad.insert("VALLY_HTTP_SLOW_MS".into(), invalid.into());
-        let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(invalid);
+        let err = Config::from_vars(file.clone(), bad, lock, token, key).expect_err(invalid);
         assert!(err.0.contains("VALLY_HTTP_SLOW_MS"), "{invalid}: {}", err.0);
     }
 }

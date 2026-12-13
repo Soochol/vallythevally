@@ -21,7 +21,6 @@ use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState};
 use crate::pattern_run::{PatternBar, PatternBarFeature, PatternComponentScores, PatternTrendFrame};
 use crate::setup_documents::Refusal;
-use crate::sync_log;
 use crate::user_routes::read_json;
 use crate::userdata::{StoreError, check_newer, corrupt};
 
@@ -457,8 +456,7 @@ pub async fn get_similar_pattern(db: &AppDb, id: &str) -> Result<Option<SimilarP
 pub async fn upsert_similar_pattern(db: &AppDb, input: SimilarPatternInput, now: UnixSeconds) -> Result<SimilarPattern, SimilarPatternError> {
     let mut tx = db.begin_write().await?;
     let stored: Option<i64> = sqlx::query_scalar("SELECT revision FROM similar_patterns WHERE id = ?").bind(&input.id).fetch_optional(&mut *tx).await?;
-    let tombstone = sync_log::tombstone_revision(&mut tx, DocumentKind::SimilarPattern, &input.id).await?;
-    check_newer(stored.max(tombstone), input.revision)?;
+    check_newer(stored, input.revision)?;
     if stored.is_none() {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM similar_patterns").fetch_one(&mut *tx).await?;
         if count >= MAX_SIMILAR_PATTERNS as i64 {
@@ -492,16 +490,12 @@ pub(crate) async fn store_similar_pattern(tx: &mut SqliteConnection, input: &Sim
     .bind(input.revision.0)
     .execute(&mut *tx)
     .await?;
-    sync_log::saved(tx, DocumentKind::SimilarPattern, &input.id, input.revision.0).await?;
     Ok(())
 }
 
-pub async fn delete_similar_pattern_by_id(db: &AppDb, id: &str, now: UnixSeconds) -> Result<(), StoreError> {
+pub async fn delete_similar_pattern_by_id(db: &AppDb, id: &str, _now: UnixSeconds) -> Result<(), StoreError> {
     let mut tx = db.begin_write().await?;
-    let removed = sqlx::query("DELETE FROM similar_patterns WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
-    if removed > 0 {
-        sync_log::deleted(&mut tx, DocumentKind::SimilarPattern, id, now.millis()).await?;
-    }
+    sqlx::query("DELETE FROM similar_patterns WHERE id = ?").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -717,25 +711,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn out_of_range_revision_is_refused_and_delete_clears_push_refusals() {
+    async fn out_of_range_revision_is_refused() {
         assert!(matches!(check_similar_pattern("MAX-REV", &sample_input("MAX-REV", i64::MAX)), Err(Refusal::Invalid(_))));
         assert_eq!(check_similar_pattern("SAFE-REV", &sample_input("SAFE-REV", MAX_SIMILAR_PATTERN_REVISION)), Ok(()));
-        let (_dir, db) = db().await;
-        upsert_similar_pattern(&db, sample_input("SAFE-REV", MAX_SIMILAR_PATTERN_REVISION), UnixSeconds(100)).await.unwrap();
-        upsert_similar_pattern(&db, sample_input("REFUSED-1", 50), UnixSeconds(100)).await.unwrap();
-        {
-            let mut tx = db.begin_write().await.unwrap();
-            sync_log::refuse(&mut tx, DocumentKind::SimilarPattern, "REFUSED-1", 50, sync_log::Direction::Push, "상한 초과").await.unwrap();
-            tx.commit().await.unwrap();
-        }
-        delete_similar_pattern_by_id(&db, "SAFE-REV", UnixSeconds(200)).await.unwrap();
-        assert_eq!(get_similar_pattern(&db, "SAFE-REV").await.unwrap(), None);
-        let mut conn = db.read().acquire().await.unwrap();
-        let pending = sync_log::pending(&mut conn).await.unwrap();
-        let sim_pending: Vec<_> = pending.iter().filter(|e| e.kind == DocumentKind::SimilarPattern).collect();
-        assert_eq!(sim_pending.len(), 2);
-        assert!(pending[0].deleted && pending[0].id == "SAFE-REV" && pending[0].revision == MAX_SIMILAR_PATTERN_REVISION + 1);
-        assert!(!sim_pending[1].deleted && sim_pending[1].id == "REFUSED-1");
     }
 
     #[tokio::test]
@@ -751,7 +729,6 @@ mod tests {
         assert!(matches!(upsert_similar_pattern(&db, sample_input("P1", 10), UnixSeconds(300)).await, Err(SimilarPatternError::Store(StoreError::Stale(Revision(10))))));
         delete_similar_pattern_by_id(&db, "P1", UnixSeconds(400)).await.unwrap();
         assert_eq!(get_similar_pattern(&db, "P1").await.unwrap(), None);
-        assert!(matches!(upsert_similar_pattern(&db, sample_input("P1", 11), UnixSeconds(500)).await, Err(SimilarPatternError::Store(StoreError::Stale(_)))));
         assert!(upsert_similar_pattern(&db, sample_input("P1", 400_001), UnixSeconds(500)).await.is_ok());
 
         for i in 3..=MAX_SIMILAR_PATTERNS {

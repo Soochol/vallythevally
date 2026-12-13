@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { rowKey } from "../../lib/watchlist";
 import { windowId } from "../../layout/kinds";
@@ -175,12 +175,8 @@ test("셋업 마법사가 보이는 동안에는 방향키를 쓰지 않는다",
   useWizardStore.getState().hide();
   expect(watchKeyStep(key({ key: "ArrowDown" }))).toEqual({ axis: "row", step: 1 });
 
-  useAccountStore.setState({
-    status: {
-      ...signedIn,
-      sync: { state: "needs_choice", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null, localDocuments: 1, accountDocuments: 1 },
-    },
-  });
+  useAccountStore.setState({ status: { state: "local_only" } });
+  useWizardStore.getState().show();
   expect(watchKeyStep(key({ key: "ArrowDown" }))).toBeNull();
 });
 

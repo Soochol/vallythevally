@@ -1,17 +1,8 @@
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { indexCardWithoutBreadth } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, chartOf, expect, test } from "./harness";
 import { expectNoHorizontalScroll, openPhoneMoreItem, PHONE } from "./phone";
 
-const SIGNED_OUT: AccountStatus = { state: "signed_out" };
-const SIGNED_IN: AccountStatus = {
-  state: "signed_in",
-  provider: "google",
-  accountId: "0123456789abcdef0123",
-  signedInAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000,
-  sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-};
 const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 
 test.use(PHONE);
@@ -81,12 +72,12 @@ test("관심종목·스크리너가 열린 채 다른 탭으로 가면 숨겨지
 });
 
 test("랜딩과 로그아웃 화면에는 하단 탭 줄이 없다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_OUT;
+  scenario.publicMode.enable(null);
   await page.goto("/market");
   await expect(page.getByTestId("landing")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
 
-  scenario.live.account = SIGNED_IN;
+  scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/home");
   await expect(page.getByTestId("landing")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);

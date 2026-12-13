@@ -2,7 +2,6 @@ import { lazy, type ReactNode, Suspense } from "react";
 import { Navigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
-import { ReplaceLocalScreen } from "../account/ReplaceLocalScreen";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
 import { useIpDialog } from "../direct-feed/ipDialog";
 import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
@@ -42,7 +41,6 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
   if (account?.state === "signed_out") {
     return signedOutRedirect ? <Navigate to="/" replace /> : <Landing />;
   }
-  if (account?.state === "owner_mismatch") return <ReplaceLocalScreen status={account} />;
   return (
     <>
       {children}

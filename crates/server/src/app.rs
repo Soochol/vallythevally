@@ -15,7 +15,6 @@ use tracing_subscriber::filter::{FilterExt, filter_fn};
 use tracing_subscriber::layer::{Filter, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 
-use crate::account::{AccountState, AccountStateFile};
 use crate::bars::BarService;
 use crate::clock::{Clock, next_daily};
 use crate::config::{Config, ScreenerMode};
@@ -227,7 +226,6 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         etf: Default::default(),
         kiwoom_catalog: Default::default(),
         market_control,
-        public_usage: Default::default(),
         shared_data: crate::shared_data::SharedData::with_clock(clock),
         saved_only: Default::default(),
         collector_paths,
@@ -300,7 +298,6 @@ pub struct Started {
     pub state: Arc<AppState>,
     pub router: axum::Router,
     pub listener: TcpListener,
-    pub public: Option<crate::public::PublicListener>,
 }
 
 async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
@@ -326,26 +323,14 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     let wait_for_stop = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
         let _ = stopped.wait_for(|stop| *stop).await;
     };
-    let operator = axum::serve(started.listener, started.router).with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown()));
-    let public = async {
-        match started.public {
-            Some(public) => {
-                let router = public.router();
-                axum::serve(public.listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
-                    .with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown()))
-                    .await
-            }
-            None => Ok(()),
-        }
-    };
-    let (operator, public) = tokio::join!(operator, public);
+    let operator = axum::serve(started.listener, started.router).with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown())).await;
     started.state.wait_for_ws_drain(crate::ws::WS_DRAIN_TIMEOUT).await;
     started.state.wait_for_shutdown_tasks(crate::ws::WS_DRAIN_TIMEOUT).await;
     started.state.keys.release_key_owners().await;
     if let Some(guard) = watchdog {
         guard.stop();
     }
-    if let Err(e) = operator.and(public) {
+    if let Err(e) = operator {
         tracing::error!(error = %e, "서버가 멈췄습니다");
         return ExitCode::from(1);
     }
@@ -354,7 +339,6 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
 
 #[derive(Default)]
 pub struct StartOptions {
-    pub public_listener: Option<std::net::TcpListener>,
     pub frozen_clock: bool,
 }
 
@@ -363,10 +347,9 @@ pub async fn start(config: &Config, lock: &InstanceLock, adapters: Adapters) -> 
 }
 
 pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters, options: StartOptions) -> Result<Started, StartFailure> {
-    let StartOptions { public_listener, frozen_clock } = options;
+    let StartOptions { frozen_clock } = options;
     let Adapters { kiwoom, kis, kis_feed, stream: stream_source, kiwoom_spacing } = adapters;
     let key_file = KeyFile::new(config.kiwoom_key_path.clone(), lock).with_environment(config.kiwoom_environment);
-    let account_file = config.account_state_path.clone().map(|path| AccountStateFile::new(path, lock));
     tracing::info!(environment = config.kiwoom_environment.as_str(), host = %crate::system_routes::kiwoom_target(&config.kiwoom_base_url).host.as_deref().unwrap_or("loopback"), "키움 투자구분으로 켭니다");
     let db = match AppDb::open_in(&config.db_path, config.kiwoom_environment).await {
         Ok(db) => db,
@@ -459,7 +442,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         None => KiwoomAuth::keyless(Some(TokenFile::new(config.token_path.clone(), lock).with_environment(config.kiwoom_environment))),
     };
     let key_owner_slot: crate::key_owner_client::KeyOwnerSlot = Arc::default();
-    let (kiwoom, engine_handle): (Arc<dyn Transport>, Option<crate::engine_host::EngineHandle>) = if config.engine_token_host {
+    let (kiwoom, _engine_handle): (Arc<dyn Transport>, Option<crate::engine_host::EngineHandle>) = if config.engine_token_host {
         let host = crate::engine_host::EngineHost::spawn(clock.clone(), Arc::new(crate::engine_host::TransportIo::new(kiwoom.clone())), None);
         let handle = host.handle.clone();
         (Arc::new(crate::engine_host::LeaseTransport::new(kiwoom, host.handle)), Some(handle))
@@ -485,17 +468,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
             return Err(StartFailure);
         }
     };
-    let account = match (&config.account_server_url, account_file) {
-        (Some(url), Some(file)) => match AccountState::linked(url.clone(), file) {
-            Ok(account) => account,
-            Err(e) => {
-                tracing::error!(error = %e, "계정 서버용 HTTP 클라이언트를 만들 수 없습니다");
-                return Err(StartFailure);
-            }
-        },
-        _ => AccountState::local_only(),
-    };
-    let mut collector = crate::collector::CollectorBoard::configured(config.collector_admins.clone(), config.collector_socket.clone(), account.is_linked() || config.public.is_some());
+    let mut collector = crate::collector::CollectorBoard::configured(config.collector_socket.clone());
     let default_telegram_path = || std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| crate::collector::telegram::default_path(std::path::Path::new(&home)));
     let accumulate_telegram: Option<Arc<crate::collector::telegram::Telegram>> = if let Some(board) = collector.take() {
         let telegram_path = config.collector_telegram.clone().or_else(default_telegram_path);
@@ -522,7 +495,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
     let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
-    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_account(account).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
+    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
     if let Some(factory) = kis_factory {
         system = system.with_kis(factory);
     }
@@ -531,28 +504,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
     state.system.bound(bound_addr);
     state.market_control.sync().await;
-    if state.system.account().is_linked() {
-        let installed = match (&config.order_audit_url, &config.account_state_path) {
-            (Some(api_url), Some(state_path)) => crate::order_audit::install::install(
-                &state,
-                api_url,
-                state_path.with_file_name("order-audit-device-key"),
-                clock.clone(),
-                key_owner_slot.clone(),
-                engine_handle.clone(),
-            ),
-            _ => Err("주문 기록 서버 주소가 설정되지 않았습니다".to_owned()),
-        };
-        match installed {
-            Ok(()) => tracing::info!("로그인한 앱의 주문은 서버에 의도를 먼저 기록하고 키 주인 표에 참여합니다"),
-            Err(error) => {
-                tracing::error!(error = %error, "서버에 주문 기록을 남길 수 없어 주문을 보내지 않습니다");
-                state.accounts.order_audit_slot().mark_unavailable();
-            }
-        }
-    }
     tokio::spawn(daily_maintenance(state.clone()));
-    tokio::spawn(crate::account::sync::run(state.clone()));
     tokio::spawn(crate::collector::run(state.clone()));
     if let Some(shared) = &config.shared_data {
         state.shared_data.poll_once(&shared.dir).await;
@@ -608,13 +560,11 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     state.market_overview.set_financial_db_path(Some(config.financial_db_path.clone()));
     let financials = crate::financials::Financials::read_only(&config.financial_db_path, clock.clone());
     let financial_routes = crate::financials::routes(financials, symbols.clone());
-    let public = crate::public::start(config, state.clone(), financial_routes.clone(), public_listener).await?;
     let router = base_router(state.clone())
         .merge(financial_routes)
-        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::public::measure_operator_kiwoom))
         .layer(axum::middleware::from_fn_with_state(state.clone(), crate::write_guard::guard_origin))
         .layer(axum::middleware::from_fn_with_state(config.http_log, crate::http_log::observe));
-    Ok(Started { state, router, listener, public })
+    Ok(Started { state, router, listener })
 }
 
 async fn shutdown_signal() {
@@ -777,8 +727,7 @@ mod tests {
         let lock = || Ok(dir.join("server.lock"));
         let token = || Ok(dir.join("token.json"));
         let key = || Ok(dir.join("kiwoom-key.json"));
-        let account = || Ok(dir.join("account.json"));
-        Config::from_vars(vars, std::collections::BTreeMap::new(), lock, token, key, account).unwrap().0
+        Config::from_vars(vars, std::collections::BTreeMap::new(), lock, token, key).unwrap().0
     }
 
     fn detached_adapters() -> Adapters {
@@ -858,24 +807,5 @@ mod tests {
 
         started.state.screener.fill_lost_listing().await;
         assert!(!db.exists());
-    }
-
-    #[tokio::test]
-    async fn linked_app_boots_and_closes_orders_when_audit_client_cannot_be_created() {
-        let dir = tempfile::tempdir().unwrap();
-        let account_path = dir.path().join("state").join("account.json");
-        let broken_key = crate::kiwoom::private_file::PrivateFile::new(account_path.with_file_name("order-audit-device-key"));
-        broken_key.write(b"corrupted-device-key").unwrap();
-        let config = test_config(
-            dir.path(),
-            &[
-                ("VALLY_ACCOUNT_SERVER_URL", "http://127.0.0.1:9".to_owned()),
-                ("VALLY_API_URL", "http://127.0.0.1:9".to_owned()),
-                ("VALLY_ACCOUNT_STATE_PATH", account_path.to_string_lossy().into_owned()),
-            ],
-        );
-        let lock = InstanceLock::acquire(&config.lock_path).unwrap();
-        let started = start(&config, &lock, detached_adapters()).await.expect("감사 클라이언트 실패로 앱 기동을 막지 않는다");
-        assert!(matches!(started.state.accounts.order_audit_slot().mode(), Some(crate::order_audit::OrderAuditMode::Unavailable)));
     }
 }

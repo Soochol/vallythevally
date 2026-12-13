@@ -8,12 +8,11 @@ export const SYSTEM_MENUS = [
   { id: "hotkeys", label: "단축키", ready: true, group: "화면" },
   { id: "data", label: "데이터 · 저장소", ready: true, group: "서버·계정" },
   { id: "collector", label: "수집 현황판", ready: true, group: "서버·계정" },
-  { id: "account", label: "계정", ready: true, group: "서버·계정" },
   { id: "about", label: "정보", ready: true, group: "서버·계정" },
   { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "준비 중" },
 ] as const;
 
-export type SystemMenuId = (typeof SYSTEM_MENUS)[number]["id"];
+export type SystemMenuId = (typeof SYSTEM_MENUS)[number]["id"] | "account";
 
 export type SystemMenu = (typeof SYSTEM_MENUS)[number];
 

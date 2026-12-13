@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use axum::Extension;
 use axum::extract::{Query, State};
 use axum::response::Json;
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay};
@@ -10,7 +9,7 @@ use ts_rs::TS;
 
 use crate::api;
 use crate::collected::kind::CollectedViEvent;
-use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::http::{ApiFailure, AppState};
 use crate::market_source::vi::ViMarket;
 
 pub const UNRELEASED_SECS: i64 = 150;
@@ -66,10 +65,7 @@ fn day_param(q: &HashMap<String, String>, name: &str) -> Result<KstDate, ApiFail
     Some(text).filter(|t| t.len() == 10 && t.as_bytes()[4] == b'-' && t.as_bytes()[7] == b'-').and_then(|t| KstDate::parse_yyyymmdd(&t.replace('-', ""))).ok_or_else(|| ApiFailure::bad_request(format!("{name}는 YYYY-MM-DD입니다: {text:?}")))
 }
 
-pub async fn vi(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<BacktestVi>, ApiFailure> {
-    if public.is_some() && principal.is_none() {
-        return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
-    }
+pub async fn vi(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<BacktestVi>, ApiFailure> {
     let paths = st.collector_paths.snapshot();
     vi_from(&st.collected, paths, st.clock.now(), &q).await
 }

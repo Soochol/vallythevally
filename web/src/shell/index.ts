@@ -1,4 +1,4 @@
-import type { AccountProvider } from "../api/generated/AccountProvider";
+import type { AccountProvider } from "../api/accountTypes";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { Broker } from "../api/generated/contract/Broker";
 

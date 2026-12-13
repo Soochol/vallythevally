@@ -141,7 +141,7 @@ async fn the_collector_folder_is_read_when_the_shared_folder_is_off() {
     let lock_only = InstanceLock::acquire(&config_only.lock_path).unwrap();
     let (_tx_only, rx_only) = tokio::sync::mpsc::channel(4);
     let adapters_only = Adapters { kiwoom: Arc::new(UnusedKiwoom), kis: None, kis_feed: None, stream: StreamSource::Detached(rx_only), kiwoom_spacing: None };
-    let started_only = start_with(&config_only, &lock_only, adapters_only, StartOptions { public_listener: None, frozen_clock: true }).await.unwrap();
+    let started_only = start_with(&config_only, &lock_only, adapters_only, StartOptions { frozen_clock: true }).await.unwrap();
     assert!(!started_only.state.shared_data.is_enabled());
     let host_only = format!("127.0.0.1:{}", started_only.listener.local_addr().unwrap().port());
 
@@ -166,7 +166,7 @@ async fn the_collector_folder_is_read_when_the_shared_folder_is_off() {
     let lock_both = InstanceLock::acquire(&config_both.lock_path).unwrap();
     let (_tx_both, rx_both) = tokio::sync::mpsc::channel(4);
     let adapters_both = Adapters { kiwoom: Arc::new(UnusedKiwoom), kis: None, kis_feed: None, stream: StreamSource::Detached(rx_both), kiwoom_spacing: None };
-    let started_both = start_with(&config_both, &lock_both, adapters_both, StartOptions { public_listener: None, frozen_clock: true }).await.unwrap();
+    let started_both = start_with(&config_both, &lock_both, adapters_both, StartOptions { frozen_clock: true }).await.unwrap();
     assert!(started_both.state.shared_data.is_enabled());
     let host_both = format!("127.0.0.1:{}", started_both.listener.local_addr().unwrap().port());
 

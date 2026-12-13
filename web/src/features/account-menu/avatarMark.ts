@@ -1,5 +1,4 @@
-import type { AccountProvider } from "../../api/generated/AccountProvider";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountProvider, AccountStatus } from "../../api/accountTypes";
 
 export const SEED_HUES = [12, 38, 92, 148, 186, 214, 262, 318] as const;
 
@@ -40,8 +39,7 @@ export function avatarMark(status: AccountStatus | null, displayName: string | n
       return { kind: "local" };
     case "signed_out":
       return null;
-    case "signed_in":
-    case "owner_mismatch": {
+    case "signed_in": {
       const hue = seedHue(status.accountId);
       const text = initialsOf(displayName);
       return text === null ? { kind: "seed", hue, provider: status.provider } : { kind: "initials", text, hue, provider: status.provider };

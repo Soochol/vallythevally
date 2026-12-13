@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { useAccountStore } from "../../stores/account";
-import { useSetupChangeStore } from "../../stores/setupChange";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
@@ -30,8 +29,6 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const toggleStarredOnly = useSimilarStore((s) => s.toggleStarredOnly);
   const swapWithPreviousHistory = useSimilarStore((s) => s.swapWithPreviousHistory);
   const accountState = useAccountStore((s) => s.status?.state);
-  const syncState = useAccountStore((s) => (s.status?.state === "signed_in" ? s.status.sync.state : null));
-  const setupHasSimilarChange = useSetupChangeStore((s) => s.kinds.includes("similar_pattern"));
   const libraryCount = useSimilarLibraryStore((s) => s.accountItems.length + s.localItems.length);
   const refreshLibrary = useSimilarLibraryStore((s) => s.refresh);
   const loadFullPattern = useSimilarLibraryStore((s) => s.loadFull);
@@ -47,7 +44,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
 
   useEffect(() => {
     void refreshLibrary();
-  }, [refreshLibrary, accountState, syncState, setupHasSimilarChange]);
+  }, [refreshLibrary, accountState]);
 
   useEffect(() => {
     if (restoredNavRef.current === layoutId) return;

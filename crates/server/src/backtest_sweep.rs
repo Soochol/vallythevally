@@ -8,7 +8,6 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::header;
 use axum::response::Response;
-use axum::Extension;
 use backtest::{Market, Strategy};
 use script::graph::ParamId;
 use script::program::{Param, Program};
@@ -17,7 +16,7 @@ use ts_rs::TS;
 
 use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, EditionBars, metrics_of};
 use crate::compute_gate::{CancelOnDrop, Stop, locked, resolve_owner};
-use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::http::{ApiFailure, AppState};
 use crate::screener::Screener;
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
@@ -368,8 +367,8 @@ pub async fn sweep_from(screener: &Screener, service: &Arc<BacktestService>, bod
     Ok(Response::builder().header(header::CONTENT_TYPE, NDJSON).header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(stream)).expect("스윕 응답 머리는 언제나 맞다"))
 }
 
-pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
-    sweep_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 스윕을 실행할 수 있습니다")).await
+pub async fn sweep(State(st): State<Arc<AppState>>, body: Body) -> Result<Response, ApiFailure> {
+    sweep_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
 }
 
 #[cfg(test)]

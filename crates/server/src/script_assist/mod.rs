@@ -13,7 +13,7 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::response::Response;
 use axum::routing::get;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -23,7 +23,7 @@ use crate::api;
 use crate::backtest_run::{BacktestDiagnostic, diagnostic};
 use crate::config::Secret;
 use crate::db::AppDb;
-use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::http::{ApiFailure, AppState};
 use crate::user_routes::read_json;
 use ledger::{Admission, AssistLedger, AttemptOutcome, BudgetState, Charge, Hold, LedgerFailure, Pacing, QuotaKey, QuotaScope, Refusal, ReservationId, Spend};
 use pricing::TokenUse;
@@ -536,31 +536,21 @@ impl Started {
     }
 }
 
-fn user_of(public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>) -> Result<String, ApiFailure> {
-    match (public, principal) {
-        (Some(_), Some(Extension(principal))) => Ok(principal.account_id),
-        (Some(_), None) => Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 AI에게 물을 수 있습니다")),
-        (None, _) => Ok(LOCAL_USER.to_string()),
-    }
-}
-
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/api/script/assist", get(status).post(assist))
 }
 
-async fn status(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>) -> Result<Json<ScriptAssistStatus>, ApiFailure> {
-    let user = user_of(public, principal)?;
+async fn status(State(st): State<Arc<AppState>>) -> Result<Json<ScriptAssistStatus>, ApiFailure> {
     let service = st.assist.service();
     let ledger = st.assist.ledger(&st.db);
-    Ok(Json(service.status(ledger.as_ref(), &QuotaKey::new(user), st.clock.now(), None).await.map_err(failure)?))
+    Ok(Json(service.status(ledger.as_ref(), &QuotaKey::new(LOCAL_USER), st.clock.now(), None).await.map_err(failure)?))
 }
 
-async fn assist(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
-    let user = user_of(public, principal)?;
+async fn assist(State(st): State<Arc<AppState>>, body: Body) -> Result<Response, ApiFailure> {
     let request: ScriptAssistRequest = read_json(body, BODY_LIMIT, "AI 요청 본문").await?;
     let clock = st.clock.clone();
     let now: AssistClock = Arc::new(move || clock.now());
-    match st.assist.service().start(st.assist.ledger(&st.db), QuotaKey::new(user), request, now).await {
+    match st.assist.service().start(st.assist.ledger(&st.db), QuotaKey::new(LOCAL_USER), request, now).await {
         Ok(started) => Ok(stream::event_stream(started)),
         Err(StartFailure::Invalid(message)) => Err(ApiFailure::bad_request(message)),
         Err(StartFailure::Refused(refusal)) => Ok(stream::refusal_response(&refusal)),

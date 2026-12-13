@@ -95,3 +95,65 @@ impl ConnectorVerifier for AccountServerVerifier {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::http::header::AUTHORIZATION;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
+
+    use super::*;
+
+    #[test]
+    fn the_account_server_is_https_or_a_loopback_origin() {
+        for good in ["https://account.example.com", "https://account.example.com/", "http://127.0.0.1:8090", "http://[::1]:8090"] {
+            assert!(AccountServerUrl::parse(good).is_ok(), "{good}");
+        }
+        for bad in ["http://account.example.com", "http://localhost:8090", "ftp://127.0.0.1", "https://user@account.example.com", "https://account.example.com/v1", "https://account.example.com/?a=1", "not a url", ""] {
+            assert!(AccountServerUrl::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(AccountServerUrl::parse("https://account.example.com/").unwrap().as_str(), "https://account.example.com");
+    }
+
+    async fn me_handler(headers: HeaderMap) -> Response {
+        let token = headers.get(AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer "));
+        match token {
+            Some("ok-google") => (StatusCode::OK, axum::Json(serde_json::json!({"provider": "google", "subject": "sub-1"}))).into_response(),
+            Some("ok-naver") => (StatusCode::OK, axum::Json(serde_json::json!({"provider": "naver", "subject": "sub-2"}))).into_response(),
+            Some("empty-subject") => (StatusCode::OK, axum::Json(serde_json::json!({"provider": "google", "subject": ""}))).into_response(),
+            Some("missing-subject") => (StatusCode::OK, axum::Json(serde_json::json!({"provider": "google"}))).into_response(),
+            Some("unauthorized") => StatusCode::UNAUTHORIZED.into_response(),
+            Some("forbidden") => StatusCode::FORBIDDEN.into_response(),
+            Some("server-error") => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            Some("bad-json") => (StatusCode::OK, "not-json").into_response(),
+            _ => StatusCode::BAD_REQUEST.into_response(),
+        }
+    }
+
+    #[tokio::test]
+    async fn account_server_verifier_maps_every_me_response_branch() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let app = Router::new().route("/v1/me", get(me_handler));
+            let _ = axum::serve(listener, app).await;
+        });
+        let url = AccountServerUrl::parse(&format!("http://{addr}")).unwrap();
+        let verifier = AccountServerVerifier::new(&url).unwrap();
+
+        assert_eq!(verifier.verify("ok-google").await, Ok(ConnectorIdentity { provider: LoginProvider::Google, subject: "sub-1".to_owned() }));
+        assert_eq!(verifier.verify("ok-naver").await, Ok(ConnectorIdentity { provider: LoginProvider::Naver, subject: "sub-2".to_owned() }));
+        assert_eq!(verifier.verify("empty-subject").await, Err(ConnectorFailure::Rejected));
+        assert_eq!(verifier.verify("missing-subject").await, Err(ConnectorFailure::Rejected));
+        assert_eq!(verifier.verify("unauthorized").await, Err(ConnectorFailure::Rejected));
+        assert_eq!(verifier.verify("forbidden").await, Err(ConnectorFailure::Rejected));
+        assert_eq!(verifier.verify("server-error").await, Err(ConnectorFailure::Unavailable));
+        assert_eq!(verifier.verify("bad-json").await, Err(ConnectorFailure::Unavailable));
+
+        server.abort();
+        let _ = server.await;
+        assert_eq!(verifier.verify("ok-google").await, Err(ConnectorFailure::Unavailable));
+    }
+}

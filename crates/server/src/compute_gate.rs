@@ -2,12 +2,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use axum::Extension;
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
-
-use crate::api;
-use crate::http::{ApiFailure, PublicRoute};
 
 pub(crate) const OPERATOR_LANE: &str = "operator";
 pub(crate) const MAX_IDLE_LANES: usize = 256;
@@ -135,19 +131,10 @@ impl OwnerLanes {
     }
 }
 
-pub(crate) fn resolve_owner(
-    public: Option<Extension<PublicRoute>>,
-    principal: Option<Extension<crate::public::Principal>>,
-    session: Option<&str>,
-    signed_out_message: &'static str,
-) -> Result<String, ApiFailure> {
-    match (public, principal) {
-        (Some(_), Some(Extension(principal))) => Ok(format!("account:{}", principal.key)),
-        (Some(_), None) => Err(ApiFailure::new(api::ApiErrorCode::SignedOut, signed_out_message)),
-        (None, _) => Ok(session
-            .filter(|s| !s.is_empty() && s.len() <= 64)
-            .map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}"))),
-    }
+pub(crate) fn resolve_owner(session: Option<&str>) -> String {
+    session
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}"))
 }
 
 #[derive(Debug, Clone)]

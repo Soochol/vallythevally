@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import CADDYFILE from "../../../deploy/multiuser/Caddyfile?raw";
 import MULTIUSER_INSTALL from "../../../deploy/multiuser-install?raw";
-import PUBLIC_POLICY from "../../../crates/server/src/public/csp.txt?raw";
 import {
   APP_LOOPBACK_CONNECT_SOURCES,
+  PUBLIC_APP_BASE_POLICY,
   appContentSecurityPolicy,
   vaultContentSecurityPolicy,
   vaultWorkerContentSecurityPolicy,
@@ -92,7 +92,7 @@ describe("운영 원본 헤더", () => {
   });
 
   test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
-    const policy = appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading");
+    const policy = appContentSecurityPolicy(PUBLIC_APP_BASE_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading");
     const directives = policy.split(";").map((part) => part.trim());
     expect(directives).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(directives).toContain("style-src 'self' 'unsafe-inline'");
@@ -102,7 +102,7 @@ describe("운영 원본 헤더", () => {
   });
 
   test("앱 화면 CSP는 ADR 0060의 출처만 열고 금고 문서와 내부 경로는 앱 출처에서 내주지 않는다", () => {
-    expect(headerIn("(app-site)", "Content-Security-Policy")).toEqual([appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading")]);
+    expect(headerIn("(app-site)", "Content-Security-Policy")).toEqual([appContentSecurityPolicy(PUBLIC_APP_BASE_POLICY, "wss://rt.tikk.trading", "https://vault.tikk.trading")]);
     const app = blockOf("(app-site)");
     expect(app).toMatch(/handle \/internal\/\* \{\n\t\trespond 404/);
     expect(app).toMatch(/handle \/vault\.html \{\n\t\trespond 404/);

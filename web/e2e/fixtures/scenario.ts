@@ -10,14 +10,12 @@ import type { ConnectionStatus } from "../../src/api/generated/ConnectionStatus"
 import type { FinancialsPage } from "../../src/api/generated/FinancialsPage";
 import type { HeatmapThemes } from "../../src/api/generated/HeatmapThemes";
 import type { JumpBarsPage } from "../../src/api/generated/JumpBarsPage";
-import type { AccountStatus } from "../../src/api/generated/AccountStatus";
 import type { KiwoomKey } from "../../src/api/generated/KiwoomKey";
 import type { KiwoomKeyList } from "../../src/api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../src/api/generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "../../src/api/generated/MarketSourceStatus";
 import type { KiwoomUsage } from "../../src/api/generated/KiwoomUsage";
 import type { ScreenerStatus } from "../../src/api/generated/ScreenerStatus";
-import type { SyncStatus } from "../../src/api/generated/SyncStatus";
 import type { SystemSettings } from "../../src/api/generated/SystemSettings";
 import type { Drawing } from "../../src/api/generated/Drawing";
 import type { DrawingInput } from "../../src/api/generated/DrawingInput";
@@ -182,14 +180,11 @@ export const keyListOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ limit: KEY_
 const keyListFromLink = (link: KiwoomLinkStatus): KiwoomKeyList =>
   keyListOf(...(link.keySource === "none" ? [] : [keyEntry(link.keySource === "env" ? "env" : "k1", link.keySource === "env" ? "환경 설정 키" : "키 1", link, { market: true })]));
 
-export const SYNCED: SyncStatus = { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null };
-
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   environment: "real", bind: "127.0.0.1:8080", logFilter: "info", staticDir: "web/dist", dbPath: "data/vally.db", screenerDbPath: "data/screener.db", financialDbPath: "data/financial.db",
   hogaDataDir: "data/hoga", sharedDataDir: null,
   screenerUpdateOnStart: true, tokenPath: "state/kiwoom-token.json", keyPath: "state/kiwoom-key.json", lockPath: "state/vally.lock",
   kiwoomTarget: { kind: "kiwoom", host: "api.kiwoom.com" }, serverVersion: "0.1.0-test",
-  accountServerUrl: null, accountStatePath: "state/account.json",
 };
 
 export class LiveFrames {
@@ -203,7 +198,6 @@ export class LiveFrames {
   kiwoomLink: KiwoomLinkStatus = CONNECTED_KIWOOM;
   kiwoomKeys: KiwoomKeyList | null = null;
   marketSource: MarketSourceStatus = KIWOOM_MARKET_SOURCE;
-  account: AccountStatus = { state: "local_only" };
   opened = 0;
   orders: OrdersStatus = { state: "off", accountRef: null, accountTail: null, message: ORDERS_OFF_MESSAGE, accounts: [{ keyId: "k1", broker: "kiwoom", alias: "키 1", market: true, state: "off", accountRef: null, accountTail: null }] };
   ordersAccountTail = "01";
@@ -218,7 +212,6 @@ export class LiveFrames {
     socket.send(JSON.stringify({ type: "hello", protocol: 1, serverTime: Math.floor(this.now / 1000), status: this.state } satisfies ServerMessage));
     socket.send(JSON.stringify({ type: "vi_snapshot", states: [] } satisfies ServerMessage));
     socket.send(JSON.stringify({ type: "kiwoom_link", status: this.kiwoomLink } satisfies ServerMessage));
-    socket.send(JSON.stringify({ type: "account", status: this.account } satisfies ServerMessage));
     socket.send(JSON.stringify({ type: "market_source", status: this.marketSource } satisfies ServerMessage));
     socket.onMessage(message => {
       const input: ClientMessage = JSON.parse(String(message));
@@ -252,7 +245,6 @@ export class LiveFrames {
   }
   link(status: KiwoomLinkStatus): void { this.kiwoomLink = clone(status); this.emit({ type: "kiwoom_link", status }); }
   source(status: MarketSourceStatus): void { this.marketSource = clone(status); this.emit({ type: "market_source", status }); }
-  setAccount(status: AccountStatus): void { this.account = clone(status); this.emit({ type: "account", status }); }
   status(status: ConnectionStatus): void { this.state = clone(status); this.emit({ type: "status", status }); }
   close(code = 1000, reason = "fixture close"): void { for (const socket of this.peers.keys()) socket.close({ code, reason }); this.peers.clear(); }
 }
@@ -389,7 +381,6 @@ export class Scenario {
         return this.documents.hasScope(value.scope) ? { body: this.documents.saveDrawing(value) } : error(400, "bad_request", "드로잉 범위의 레이아웃이나 차트 창이 없습니다");
       }
     }
-    if (path === "/api/account" && method === "GET") return { body: this.live.account };
     if (path === "/api/collector/access" && method === "GET") return { body: { access: "off" } satisfies CollectorAccess };
     if (path === "/api/system/kiwoom" && method === "GET") return { body: this.live.kiwoomLink };
     if (path === "/api/system/kiwoom/keys" && method === "GET") return { body: this.live.kiwoomKeys ?? keyListFromLink(this.live.kiwoomLink) };
