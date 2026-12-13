@@ -1,5 +1,6 @@
 use super::ai::AiQuotaKey;
 use super::change_hub::{ChangeHub, ChangeSubscription};
+use super::session_cache::{SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
@@ -32,6 +33,7 @@ pub struct SqliteStore {
     changes: ChangeHub,
     change_deliveries: Arc<AtomicU64>,
     pub(super) document_body_reads: Arc<AtomicU64>,
+    sessions: SessionCache,
 }
 
 pub(super) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -110,7 +112,7 @@ impl SqliteStore {
         let change_deliveries = Arc::new(AtomicU64::new(0));
         let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default() };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions: SessionCache::default() };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -161,6 +163,10 @@ impl SqliteStore {
 
     pub fn document_body_reads(&self) -> u64 {
         self.document_body_reads.load(Ordering::Relaxed)
+    }
+
+    pub fn session_cache_stats(&self) -> SessionCacheStats {
+        self.sessions.stats()
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -351,6 +357,7 @@ impl SqliteStore {
     }
 
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
+        self.sessions.record_miss();
         let hash = sha256(session);
         let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, a.provider, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
             .bind(&hash)
