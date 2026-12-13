@@ -34,8 +34,12 @@ pub fn random_string(byte_length: usize) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+pub fn sha256_bytes(value: &str) -> [u8; 32] {
+    Sha256::digest(value.as_bytes()).into()
+}
+
 pub fn sha256(value: &str) -> Vec<u8> {
-    Sha256::digest(value.as_bytes()).to_vec()
+    sha256_bytes(value).to_vec()
 }
 
 pub fn s256_challenge(verifier: &str) -> String {

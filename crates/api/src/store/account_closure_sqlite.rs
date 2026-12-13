@@ -1,3 +1,4 @@
+use super::session_cache::Forget;
 use super::sqlite::{SqliteStore, account_id, corrupt};
 use super::sqlite_writer::Verdict;
 use contract::ticket::AccountId;
@@ -23,9 +24,9 @@ enum Closure {
     Done,
 }
 
-async fn remove_account(connection: &mut SqliteConnection, owner: &[u8]) -> Result<Verdict<Closure>, sqlx::Error> {
+async fn remove_account(connection: &mut SqliteConnection, owner: &[u8]) -> Result<Closure, sqlx::Error> {
     sqlx::query("DELETE FROM accounts WHERE id = $1").bind(owner).execute(connection).await?;
-    Ok(Verdict::Commit(Closure::Done))
+    Ok(Closure::Done)
 }
 
 async fn begin_in(connection: &mut SqliteConnection, account: AccountId) -> Result<Verdict<Closure>, sqlx::Error> {
@@ -37,13 +38,13 @@ async fn begin_in(connection: &mut SqliteConnection, account: AccountId) -> Resu
         .fetch_one(&mut *connection)
         .await?;
     if !large {
-        return remove_account(connection, owner).await;
+        return Ok(Verdict::CommitAndForget(remove_account(connection, owner).await?, Forget::Account(account)));
     }
     sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1) ON CONFLICT DO NOTHING").bind(owner).execute(&mut *connection).await?;
     for statement in WITHDRAW_ACCESS {
         sqlx::query(statement).bind(owner).execute(&mut *connection).await?;
     }
-    Ok(Verdict::Commit(Closure::Pending))
+    Ok(Verdict::CommitAndForget(Closure::Pending, Forget::Account(account)))
 }
 
 async fn step_in(connection: &mut SqliteConnection, account: AccountId) -> Result<Verdict<Closure>, sqlx::Error> {
@@ -56,7 +57,7 @@ async fn step_in(connection: &mut SqliteConnection, account: AccountId) -> Resul
     if documents.rows_affected() >= DOCUMENTS_PER_STEP.unsigned_abs() {
         return Ok(Verdict::Commit(Closure::Pending));
     }
-    remove_account(connection, owner).await
+    Ok(Verdict::Commit(remove_account(connection, owner).await?))
 }
 
 impl SqliteStore {

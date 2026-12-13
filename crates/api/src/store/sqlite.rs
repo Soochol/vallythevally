@@ -1,10 +1,11 @@
 use super::ai::AiQuotaKey;
 use super::change_hub::{ChangeHub, ChangeSubscription};
+use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
 use super::{AccountProfile, AccumulateClaim, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
-use crate::secrets::{Secret, random_bytes, sha256};
+use crate::secrets::{Secret, random_bytes, sha256, sha256_bytes};
 use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::session::LoginProvider;
@@ -32,6 +33,7 @@ pub struct SqliteStore {
     changes: ChangeHub,
     change_deliveries: Arc<AtomicU64>,
     pub(super) document_body_reads: Arc<AtomicU64>,
+    sessions: SessionCache,
 }
 
 pub(super) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -108,9 +110,10 @@ impl SqliteStore {
         let readers = SqlitePoolOptions::new().max_connections(READERS).connect_with(shared.read_only(true)).await?;
         let changes = ChangeHub::default();
         let change_deliveries = Arc::new(AtomicU64::new(0));
-        let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone() });
+        let sessions = SessionCache::default();
+        let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default() };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -161,6 +164,14 @@ impl SqliteStore {
 
     pub fn document_body_reads(&self) -> u64 {
         self.document_body_reads.load(Ordering::Relaxed)
+    }
+
+    pub fn session_cache_stats(&self) -> SessionCacheStats {
+        self.sessions.stats()
+    }
+
+    pub fn session_cache_len(&self) -> usize {
+        self.sessions.len()
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -328,7 +339,7 @@ impl SqliteStore {
                     .bind(email)
                     .execute(&mut *connection)
                     .await?;
-                Ok(Verdict::Commit(()))
+                Ok(Verdict::CommitAndForget((), Forget::Account(account)))
             })
         })
         .await
@@ -351,9 +362,13 @@ impl SqliteStore {
     }
 
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
-        let hash = sha256(session);
+        let hash = sha256_bytes(session);
+        if let Some(record) = self.sessions.get(&hash, now) {
+            return Ok(Some(record));
+        }
+        let ticket = self.sessions.begin_fill();
         let row = sqlx::query("SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, a.provider, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = s.account_id)")
-            .bind(&hash)
+            .bind(hash.as_slice())
             .fetch_optional(&self.readers)
             .await?;
         let Some(row) = row else { return Ok(None) };
@@ -362,19 +377,19 @@ impl SqliteStore {
         if session_expired(now, created_at, last_used_at) {
             self.relaxed(move |connection| {
                 Box::pin(async move {
-                    sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(hash).execute(&mut *connection).await?;
-                    Ok(Verdict::Commit(()))
+                    sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(hash.as_slice()).execute(&mut *connection).await?;
+                    Ok(Verdict::CommitAndForget((), Forget::Session(hash)))
                 })
             })
             .await?;
             return Ok(None);
         }
-        if now - last_used_at > SESSION_TOUCH_SECONDS {
+        let last_used_at_after_touch = if now - last_used_at > SESSION_TOUCH_SECONDS {
             self.relaxed(move |connection| {
                 Box::pin(async move {
                     sqlx::query("UPDATE sessions SET last_used_at = $1 WHERE token_hash = $2 AND last_used_at = $3")
                         .bind(now)
-                        .bind(hash)
+                        .bind(hash.as_slice())
                         .bind(last_used_at)
                         .execute(&mut *connection)
                         .await?;
@@ -382,26 +397,31 @@ impl SqliteStore {
                 })
             })
             .await?;
-        }
+            now
+        } else {
+            last_used_at
+        };
         let Some(account) = account_id(row.get("account_id")) else { return Ok(None) };
         let Some(provider) = LoginProvider::parse(row.get::<&str, _>("provider")) else { return Ok(None) };
-        Ok(Some(SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } }))
+        let record = SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } };
+        self.sessions.fill(ticket, hash, &record, last_used_at_after_touch, now);
+        Ok(Some(record))
     }
 
     pub async fn bind_device_key(&self, session: &str, key: DevicePublicKey) -> Result<DeviceBind, sqlx::Error> {
-        let hash = sha256(session);
+        let hash = sha256_bytes(session);
         self.synced(move |connection| {
             Box::pin(async move {
                 let bound = sqlx::query("UPDATE sessions SET device_key = $1 WHERE token_hash = $2 AND device_key IS NULL")
                     .bind(key.as_bytes().as_slice())
-                    .bind(&hash)
+                    .bind(hash.as_slice())
                     .execute(&mut *connection)
                     .await?
                     .rows_affected();
                 if bound == 1 {
-                    return Ok(Verdict::Commit(DeviceBind::Bound));
+                    return Ok(Verdict::CommitAndForget(DeviceBind::Bound, Forget::Session(hash)));
                 }
-                let current: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT device_key FROM sessions WHERE token_hash = $1").bind(&hash).fetch_optional(&mut *connection).await?;
+                let current: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT device_key FROM sessions WHERE token_hash = $1").bind(hash.as_slice()).fetch_optional(&mut *connection).await?;
                 Ok(Verdict::Commit(match current.map(device_key) {
                     None => DeviceBind::NoSession,
                     Some(current) if current == Some(key) => DeviceBind::AlreadyBound,
@@ -617,11 +637,11 @@ impl SqliteStore {
     }
 
     pub async fn revoke_session(&self, session: &str) -> Result<(), sqlx::Error> {
-        let hash = sha256(session);
+        let hash = sha256_bytes(session);
         self.synced(move |connection| {
             Box::pin(async move {
-                sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(hash).execute(&mut *connection).await?;
-                Ok(Verdict::Commit(()))
+                sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(hash.as_slice()).execute(&mut *connection).await?;
+                Ok(Verdict::CommitAndForget((), Forget::Session(hash)))
             })
         })
         .await

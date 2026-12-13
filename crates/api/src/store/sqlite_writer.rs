@@ -1,4 +1,5 @@
 use super::change_hub::ChangeHub;
+use super::session_cache::{Forget, SessionCache};
 use super::sqlite::BUSY_TIMEOUT;
 use super::sqlite_stats::{BatchEnd, BatchSample, Recorder, StorageStats};
 use super::AccountChange;
@@ -64,6 +65,7 @@ pub(super) enum Batching {
 pub(super) enum Verdict<T> {
     Commit(T),
     CommitAndAnnounce(T, AccountChange),
+    CommitAndForget(T, Forget),
     Rollback(T),
 }
 
@@ -78,6 +80,7 @@ type Work<T> = Box<dyn for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c,
 pub(super) struct AfterCommit {
     pub(super) changes: ChangeHub,
     pub(super) change_deliveries: Arc<AtomicU64>,
+    pub(super) sessions: SessionCache,
 }
 
 trait Job: Send {
@@ -97,7 +100,7 @@ impl<T: Send + 'static> Job for Pending<T> {
             let Some(work) = self.work.take() else { return Savepoint::Undo };
             let outcome = AssertUnwindSafe(async move { work(connection).await }).catch_unwind().await.unwrap_or(Err(sqlx::Error::WorkerCrashed));
             let savepoint = match &outcome {
-                Ok(Verdict::Commit(_) | Verdict::CommitAndAnnounce(..)) => Savepoint::Keep,
+                Ok(Verdict::Commit(_) | Verdict::CommitAndAnnounce(..) | Verdict::CommitAndForget(..)) => Savepoint::Keep,
                 Ok(Verdict::Rollback(_)) | Err(_) => Savepoint::Undo,
             };
             self.outcome = Some(outcome);
@@ -113,6 +116,10 @@ impl<T: Send + 'static> Job for Pending<T> {
             (Some(Ok(Verdict::CommitAndAnnounce(value, change))), Ok(())) => {
                 let delivered = after.changes.announce(change);
                 after.change_deliveries.fetch_add(u64::try_from(delivered).unwrap_or(u64::MAX), Ordering::Relaxed);
+                Ok(value)
+            }
+            (Some(Ok(Verdict::CommitAndForget(value, what))), Ok(())) => {
+                after.sessions.forget(what);
                 Ok(value)
             }
             (None, Ok(())) => Err(sqlx::Error::WorkerCrashed),
@@ -357,6 +364,7 @@ mod tests {
         writer: Writer,
         outside: SqliteConnection,
         changes: ChangeSubscription,
+        sessions: SessionCache,
         _folder: tempfile::TempDir,
     }
 
@@ -373,9 +381,10 @@ mod tests {
             sqlx::raw_sql("CREATE TABLE marks (name TEXT NOT NULL); CREATE TABLE parents (id INTEGER PRIMARY KEY); CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)").execute(&mut connection).await.unwrap();
             let hub = ChangeHub::default();
             let changes = hub.subscribe(AccountId::from_bytes([1; 16]));
-            let writer = Writer::start(connection, options.clone(), group_commit, AfterCommit { changes: hub, change_deliveries: Arc::default() });
+            let sessions = SessionCache::default();
+            let writer = Writer::start(connection, options.clone(), group_commit, AfterCommit { changes: hub, change_deliveries: Arc::default(), sessions: sessions.clone() });
             let outside = SqliteConnection::connect_with(&options).await.unwrap();
-            Bench { writer, outside, changes, _folder: folder }
+            Bench { writer, outside, changes, sessions, _folder: folder }
         }
 
         async fn hold(&self) -> Gate {
@@ -609,5 +618,84 @@ mod tests {
             gate.release().await;
             assert_eq!((first.await.unwrap().unwrap(), other.await.unwrap().unwrap()), (expected, expected));
         }
+    }
+
+    fn cache_sample(sessions: &SessionCache, hash: [u8; 32]) {
+        use crate::store::{AccountProfile, SessionRecord};
+        use contract::session::LoginProvider;
+        let record = SessionRecord {
+            account: AccountId::from_bytes([7; 16]),
+            provider: LoginProvider::Google,
+            created_at: 10,
+            device_key: None,
+            profile: AccountProfile::default(),
+        };
+        let ticket = sessions.begin_fill();
+        sessions.fill(ticket, hash, &record, 10, 10);
+    }
+
+    #[tokio::test]
+    async fn commit_and_forget_invalidates_only_on_commit_before_reply() {
+        let bench = Bench::start(ON).await;
+        let hash = [4; 32];
+        cache_sample(&bench.sessions, hash);
+
+        bench.writer.submit(Durability::Synced, Batching::Grouped, |_| Box::pin(async move { Ok(Verdict::Rollback(())) })).await.unwrap();
+        assert!(bench.sessions.get(&hash, 10).is_some());
+
+        let gate = bench.hold().await;
+        let forget = bench
+            .queued(Durability::Synced, Batching::Grouped, move |connection| {
+                Box::pin(async move {
+                    insert(connection, "forget-fail").await?;
+                    Ok(Verdict::CommitAndForget((), Forget::Session(hash)))
+                })
+            })
+            .await;
+        let orphan = bench
+            .queued(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    sqlx::query("INSERT INTO children (parent) VALUES (7)").execute(connection).await?;
+                    Ok(Verdict::Commit(()))
+                })
+            })
+            .await;
+        gate.release().await;
+        assert!(forget.await.unwrap().is_err());
+        assert!(orphan.await.unwrap().is_err());
+        assert!(bench.sessions.get(&hash, 10).is_some());
+
+        bench
+            .writer
+            .submit(Durability::Synced, Batching::Grouped, move |_| Box::pin(async move { Ok(Verdict::CommitAndForget((), Forget::Session(hash))) }))
+            .await
+            .unwrap();
+        assert!(bench.sessions.get(&hash, 10).is_none());
+    }
+
+    #[tokio::test]
+    async fn dropped_caller_still_invalidates_session_cache_after_commit() {
+        let mut bench = Bench::start(ON).await;
+        let hash = [5; 32];
+        cache_sample(&bench.sessions, hash);
+
+        let gate = bench.hold().await;
+        let mut dropped_submit = Box::pin(
+            bench
+                .writer
+                .submit(Durability::Synced, Batching::Grouped, move |connection| {
+                    Box::pin(async move {
+                        insert(connection, "cancelled-caller").await?;
+                        Ok(Verdict::CommitAndForget((), Forget::Session(hash)))
+                    })
+                }),
+        );
+        assert!(futures_util::poll!(&mut dropped_submit).is_pending());
+        drop(dropped_submit);
+
+        gate.release().await;
+        bench.writer.submit(Durability::Synced, Batching::Grouped, mark("after")).await.unwrap();
+        assert_eq!(bench.marks().await, ["cancelled-caller", "after"]);
+        assert!(bench.sessions.get(&hash, 10).is_none());
     }
 }
