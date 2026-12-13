@@ -67,4 +67,4 @@ VALLY_ENV_FILE=$HOME/.config/vallythevally/mock.env target/dev/bin/vally-server
 
 ## 확인 기록
 
-아직 없다. 병합 뒤 수동 확인을 하면 날짜와 통과·실패만 별도 PR로 더한다. 계좌번호·주문번호·키는 적지 않는다.
+아직 없다. 병합 뒤 수동 확인을 하면 날짜와 통과·실패만 별도 PR로 더한다. 계좌번호·키는 적지 않는다.

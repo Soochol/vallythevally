@@ -102,9 +102,9 @@ scripts/dev-preview.sh --host <서버 PC> --status
 scripts/dev-preview.sh --host <서버 PC> --stop
 ```
 
-## 실주문 차단 5중 방어
+## 프리뷰 격리와 모의 시세 환경 보호
 
-개발·프리뷰 환경에서 실계좌 주문이 나가지 않도록 다섯 단계로 차단한다.
+개발·프리뷰 환경이 실서버의 비밀·상태·실전 시세 환경과 섞이지 않도록 다섯 단계로 격리한다.
 
 1. 환경 변수 초기화와 `VALLY_KIWOOM_ENV=mock` 고정. `scripts/dev.py serve`는 부모 셸의 모든 `VALLY_*` 변수와 `OPENDART_API_KEY`를 지우고 `VALLY_KIWOOM_ENV=mock`을 강제한다. `deploy/systemd/vally-dev.service`도 `VALLY_KIWOOM_ENV=mock`을 고정한다.
 2. 실서버 비밀과 알림 미연결. `deploy/systemd/vally-dev.service`는 `VALLY_ENV_FILE`, `VALLY_COLLECTOR_SOCKET`, `VALLY_COLLECTOR_TELEGRAM`을 넣지 않는다.
