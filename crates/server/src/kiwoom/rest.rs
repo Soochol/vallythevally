@@ -30,6 +30,7 @@ use super::wire::TokenResponse;
 use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, LinkClosure, UnixSeconds};
 use crate::clock::Clock;
 use crate::config::Secret;
+use crate::pause_gate::{Pause, PauseGate};
 use domain::KstTime;
 
 const SEND_WINDOW: Duration = Duration::from_secs(1);
@@ -563,6 +564,35 @@ impl Drop for QueueHold {
     }
 }
 
+pub struct IssuePause {
+    inner: Arc<Inner>,
+    pause: Option<Pause>,
+}
+
+impl IssuePause {
+    pub async fn arrived(&self) {
+        if let Some(pause) = &self.pause {
+            pause.arrived().await;
+        }
+    }
+
+    pub fn release(mut self) {
+        self.clear();
+    }
+
+    fn clear(&mut self) {
+        drop(self.pause.take());
+        self.inner.lock().pause_issue = None;
+        self.inner.wake.notify_one();
+    }
+}
+
+impl Drop for IssuePause {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 struct Job {
     once: Option<SendOnce>,
     admit: Option<Admission>,
@@ -606,6 +636,7 @@ struct ProbeTurn {
 struct Queue {
     #[cfg(test)]
     held: bool,
+    pause_issue: Option<Arc<PauseGate>>,
     lanes: [VecDeque<u64>; 5],
     jobs: HashMap<u64, Job>,
     by_key: HashMap<DedupeKey, u64>,
@@ -911,6 +942,12 @@ impl KiwoomRest {
     pub(crate) fn hold_queue(&self) -> QueueHold {
         self.inner.lock().held = true;
         QueueHold(self.inner.clone())
+    }
+
+    pub(crate) fn pause_next_issue(&self) -> IssuePause {
+        let (gate, pause) = PauseGate::new();
+        self.inner.lock().pause_issue = Some(gate);
+        IssuePause { inner: self.inner.clone(), pause: Some(pause) }
     }
 
     #[cfg(test)]
@@ -1318,6 +1355,12 @@ impl Inner {
         }
         let wants_issue = !q.issue_waiters.is_empty() || (has_market && self.auth.needs_issue(now_kst));
         if !wants_issue && !has_market {
+            return Step::Idle;
+        }
+        if wants_issue
+            && let Some(gate) = q.pause_issue.as_ref().filter(|gate| !gate.is_released())
+        {
+            gate.arrive();
             return Step::Idle;
         }
         if let Pacing::SharedSpacing(spacing) = self.pacing

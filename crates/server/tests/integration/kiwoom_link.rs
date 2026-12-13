@@ -11,6 +11,7 @@ use common::support::ScriptedReply;
 use common::{APP_KEY, ScriptedTransport, Server, TOKEN, token_path};
 use serde_json::{Value, json};
 use server::config::Secret;
+use server::kiwoom::link::testing::LinkTestSeams;
 use server::kiwoom::link::{ConnectStep, LinkFailure, LinkState, Problem};
 use server::kiwoom::token_file::credential_id;
 
@@ -584,21 +585,28 @@ async fn racing_connect_and_disconnect_on_threads_always_ends_disconnected() {
     server.stop().await;
 }
 
+async fn abandon_acknowledged_before_issue(server: &Server) -> tokio::task::JoinHandle<LinkState> {
+    let paused = server.link().pause_next_token_issue();
+    let acknowledged = tokio::spawn({
+        let link = server.link();
+        async move { link.connect(true).await }
+    });
+    paused.arrived().await;
+    server.link().disconnect();
+    paused.release();
+    acknowledged
+}
+
 #[tokio::test]
 async fn an_acknowledged_connect_abandoned_before_its_request_keeps_the_8050_block() {
     let fake = ScriptedTransport::new();
     reject_issue(&fake, EIGHT_FIFTY);
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", "20261109100000"), ("KIWOOM_SEND_SPACING_MILLIS", "250")]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", "20261109100000")]);
     server.addr().await;
     assert_eq!(failure(server.connect(false).await).problem, Problem::AuthBlocked8050);
     server.clock().jump(601);
-    let acknowledged = tokio::spawn({
-        let link = server.link();
-        async move { link.connect(true).await }
-    });
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    server.link().disconnect();
+    let acknowledged = abandon_acknowledged_before_issue(&server).await;
     acknowledged.await.unwrap();
     assert!(server.link().needs_acknowledgement(), "요청이 나가기 전에 끊긴 확인은 8050 멈춤을 풀지 못한다");
     assert_eq!(failure(server.connect(false).await).problem, Problem::AuthBlocked8050);
@@ -715,16 +723,11 @@ async fn an_acknowledged_caller_joined_to_a_flight_does_not_reconnect_after_a_di
 
 async fn abandoned_acknowledged_connect(fake: &ScriptedTransport, env: &Env) -> Server {
     reject_issue(fake, EIGHT_FIFTY);
-    let server = spawn(fake, env, &[OFF, ("VALLY_CLOCK_START", "20261109100000"), ("KIWOOM_SEND_SPACING_MILLIS", "250")]);
+    let server = spawn(fake, env, &[OFF, ("VALLY_CLOCK_START", "20261109100000")]);
     server.addr().await;
     assert_eq!(failure(server.connect(false).await).problem, Problem::AuthBlocked8050);
     server.clock().jump(601);
-    let acknowledged = tokio::spawn({
-        let link = server.link();
-        async move { link.connect(true).await }
-    });
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    server.link().disconnect();
+    let acknowledged = abandon_acknowledged_before_issue(&server).await;
     let plain = server.connect(false).await;
     assert_eq!(failure(plain).problem, Problem::AuthBlocked8050);
     acknowledged.await.unwrap();
@@ -734,6 +737,16 @@ async fn abandoned_acknowledged_connect(fake: &ScriptedTransport, env: &Env) -> 
 #[tokio::test]
 async fn a_plain_connect_right_after_an_abandoned_acknowledged_one_sends_nothing() {
     let fake = ScriptedTransport::new();
+    let env = env();
+    let server = abandoned_acknowledged_connect(&fake, &env).await;
+    assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_plain_connect_after_a_slow_first_issue_and_an_abandoned_acknowledged_one_sends_nothing() {
+    let fake = ScriptedTransport::new();
+    fake.delay("au10001", Duration::from_millis(300));
     let env = env();
     let server = abandoned_acknowledged_connect(&fake, &env).await;
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
@@ -756,19 +769,13 @@ async fn an_acknowledged_connect_right_after_a_disconnect_that_restored_8050_sti
     let fake = ScriptedTransport::new();
     reject_issue(&fake, EIGHT_FIFTY);
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", "20261109100000"), ("KIWOOM_SEND_SPACING_MILLIS", "250")]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", "20261109100000")]);
     server.addr().await;
     assert_eq!(failure(server.connect(false).await).problem, Problem::AuthBlocked8050);
     server.clock().jump(601);
     fake.reset();
-    let abandoned = tokio::spawn({
-        let link = server.link();
-        async move { link.connect(true).await }
-    });
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    let link = server.link();
-    link.disconnect();
-    let again = link.connect(true).await;
+    let abandoned = abandon_acknowledged_before_issue(&server).await;
+    let again = server.link().connect(true).await;
     abandoned.await.unwrap();
     assert_eq!(again, LinkState::Connected);
     server.stop().await;

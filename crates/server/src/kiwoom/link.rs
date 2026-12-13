@@ -592,6 +592,21 @@ impl Link {
     }
 }
 
+pub mod testing {
+    use super::Link;
+    use crate::kiwoom::rest::IssuePause;
+
+    pub trait LinkTestSeams {
+        fn pause_next_token_issue(&self) -> IssuePause;
+    }
+
+    impl LinkTestSeams for Link {
+        fn pause_next_token_issue(&self) -> IssuePause {
+            self.0.rest.pause_next_issue()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::api::Endpoint;
