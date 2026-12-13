@@ -722,3 +722,41 @@ async fn a_lagging_stream_catches_up_without_missing_any_sequence() {
         assert_eq!(next_change(&mut stream, &mut buffer).await.seq, seq);
     }
 }
+
+#[tokio::test]
+async fn change_feed_and_put_mutations_do_not_read_existing_bodies() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "skip-body").await;
+    for index in 0..10 {
+        written(put(&mut browser, &format!("/v1/documents/layouts/doc-{index}"), 0, json!({"n": index})).await).await;
+    }
+
+    let before_writes = harness.store.document_body_reads();
+    for version in 1..=5 {
+        written(put(&mut browser, "/v1/documents/layouts/doc-0", version, json!({"n": version * 10})).await).await;
+    }
+    assert_eq!(browser.send(Method::DELETE, "/v1/documents/layouts/doc-1", r#"{"readVersion":1}"#).await.status(), 200);
+    let writes_body_reads = harness.store.document_body_reads() - before_writes;
+
+    let before_feed = harness.store.document_body_reads();
+    let feed = changes(&mut browser, "").await;
+    assert_eq!(feed.changes.len(), 10);
+    let feed_body_reads = harness.store.document_body_reads() - before_feed;
+
+    assert_eq!((writes_body_reads, feed_body_reads), (0, 0));
+
+    let before_conflict = harness.store.document_body_reads();
+    let stale = conflict(put(&mut browser, "/v1/documents/layouts/doc-0", 1, json!({"n": 999})).await).await;
+    assert_eq!(stale.latest.as_ref().and_then(|latest| latest.body.as_ref()), Some(&json!({"n": 50})));
+    assert_eq!(harness.store.document_body_reads() - before_conflict, 1);
+
+    let patch_path = "/v1/documents/drawings/005930";
+    let before_first_patch = harness.store.document_body_reads();
+    written(browser.send(Method::PATCH, patch_path, &json!({"ops": [{"op": "put", "itemId": "a", "item": {"x": 1}}]}).to_string()).await).await;
+    assert_eq!(harness.store.document_body_reads() - before_first_patch, 0);
+
+    let before_merge_patch = harness.store.document_body_reads();
+    let merged = written(browser.send(Method::PATCH, patch_path, &json!({"ops": [{"op": "put", "itemId": "b", "item": {"x": 2}}]}).to_string()).await).await;
+    assert_eq!(merged.body, Some(json!({"items": {"a": {"x": 1}, "b": {"x": 2}}})));
+    assert_eq!(harness.store.document_body_reads() - before_merge_patch, 1);
+}

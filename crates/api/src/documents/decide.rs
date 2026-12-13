@@ -9,6 +9,30 @@ pub struct DocumentRow {
     pub size: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentMeta {
+    pub version: i64,
+    pub deleted: bool,
+    pub size: usize,
+}
+
+impl DocumentMeta {
+    pub fn as_row_without_body(self) -> DocumentRow {
+        DocumentRow { version: self.version, deleted: self.deleted, body: None, size: self.size }
+    }
+}
+
+pub fn needs_current_body(kind: DocumentKind, current: Option<DocumentMeta>, mutation: &Mutation) -> bool {
+    let Some(meta) = current else { return false };
+    if meta.deleted {
+        return false;
+    }
+    match mutation {
+        Mutation::Patch { base_version, ops } => kind == DocumentKind::Drawings && !ops.is_empty() && ops.len() <= MAX_DRAWING_OPS && base_version.is_none_or(|base| base == meta.version),
+        Mutation::Put { .. } | Mutation::Delete { .. } => false,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mutation {
     Put { read_version: i64, body: Value },
