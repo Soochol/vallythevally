@@ -1,8 +1,6 @@
 import { useState } from "react";
-import { startLogin } from "../../session/accountApi";
-import type { AccountProvider } from "../../api/generated/AccountProvider";
+import type { AccountProvider } from "../../api/accountTypes";
 import { loginStartPath } from "../../session/session";
-import { isPublicMode } from "../../api/serverMode";
 import { beginDesktopLogin, isDesktopApp } from "../../shell";
 import { markLoginStarted } from "../../stores/setupWizardOpen";
 
@@ -20,9 +18,8 @@ export function useLoginStart() {
         setLeaving(null);
         return;
       }
-      const url = isPublicMode() ? loginStartPath(provider) : (await startLogin(provider)).url;
       markLoginStarted();
-      window.location.assign(url);
+      window.location.assign(loginStartPath(provider));
     } catch (e) {
       setError(e instanceof Error ? e.message : "로그인을 시작하지 못했습니다");
       setLeaving(null);

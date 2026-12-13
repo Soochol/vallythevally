@@ -1,15 +1,12 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import type { Page } from "@playwright/test";
 import { seedHeatmapThemes, HEATMAP_TABLE } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./screener-harness";
 import { openScreener, panel } from "./screener-page";
-import { appContentSecurityPolicy } from "../src/vault/headers";
+import { appContentSecurityPolicy, PUBLIC_APP_BASE_POLICY } from "../src/vault/headers";
 import { openSystemSettings } from "./system-menu";
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
-const POLICY_FILE = path.resolve("../crates/server/src/public/csp.txt");
 
 declare global {
   interface Window {
@@ -18,7 +15,7 @@ declare global {
 }
 
 async function enforcePolicy(page: Page, shape: (policy: string) => string = (policy) => policy) {
-  const policy = shape((await readFile(POLICY_FILE, "utf8")).trim());
+  const policy = shape(PUBLIC_APP_BASE_POLICY);
   await page.route("**/*", async (route) => {
     if (route.request().resourceType() !== "document") return route.fallback();
     const response = await route.fetch();
@@ -41,9 +38,8 @@ async function enforcePolicy(page: Page, shape: (policy: string) => string = (po
   };
 }
 
-test("읽은 정책이 비어 있지 않고 script-src는 넓지 않다", async () => {
-  const policy = await readFile(POLICY_FILE, "utf8");
-  const directives = policy.split(";").map((part) => part.trim());
+test("읽은 정책이 비어 있지 않고 script-src는 넓지 않다", () => {
+  const directives = PUBLIC_APP_BASE_POLICY.split(";").map((part) => part.trim());
   const script = directives.find((part) => part.startsWith("script-src"));
   const style = directives.find((part) => part.startsWith("style-src"));
   expect(script).toBe("script-src 'self' 'wasm-unsafe-eval'");

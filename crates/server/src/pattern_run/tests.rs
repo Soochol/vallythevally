@@ -890,24 +890,6 @@ async fn http_route_enforces_public_login_empty_store_and_filter_schema() {
     })
     .to_string();
 
-    let public_app = routes()
-        .route_layer(Extension(PublicRoute))
-        .with_state(state.clone());
-    let unauth = public_app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/patterns/similar")
-                .header("content-type", "application/json")
-                .body(Body::from(payload.clone()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
-    let unauth_json: serde_json::Value = serde_json::from_slice(&unauth.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(unauth_json["error"]["code"], "signed_out");
-
     let operator_app = routes().with_state(state);
     let empty = operator_app
         .oneshot(

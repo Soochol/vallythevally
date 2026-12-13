@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountStatus } from "../api/accountTypes";
 import type { WhaleRow } from "../api/generated/contract/WhaleRow";
 import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
 import { MarketSocket, type WhaleSocketEvent } from "./marketSocket";

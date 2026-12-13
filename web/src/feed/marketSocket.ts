@@ -1,12 +1,10 @@
 import type { BarRoute, FeedRoute } from "./legacy";
 import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
 import type { SeriesKey } from "../api/bars";
-import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { ClientMessage } from "../api/generated/ClientMessage";
 import type { Connection } from "../api/connection";
 import type { ConnectionStatus } from "../api/generated/ConnectionStatus";
 import type { DaemonJudgment } from "../api/generated/DaemonJudgment";
-import type { DocumentKind } from "../api/generated/DocumentKind";
 import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
 import type { FeedKind } from "../api/generated/FeedKind";
 import type { KiwoomLinkStatus } from "../api/generated/KiwoomLinkStatus";
@@ -157,7 +155,7 @@ export class MarketSocket implements MarketSocketLike {
   private readonly routedFeeds = new Map<string, () => void>();
   private readonly whaleLoss: WhaleLossGate;
 
-  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps }) {
+  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps }) {
     this.whaleLoss = createWhaleLossGate((event) => {
       for (const handler of this.whaleHandlers) handler(event);
     }, opts.feedLoss ?? browserFeedLossDeps);
@@ -469,10 +467,6 @@ export class MarketSocket implements MarketSocketLike {
         return this.opts.onKiwoomLink?.(m.status);
       case "market_source":
         return this.opts.onMarketSource?.(m.status);
-      case "account":
-        return this.opts.onAccount?.(m.status);
-      case "setup_changed":
-        return this.opts.onSetupChanged?.(m.kinds);
       case "collector_daemon":
         return this.opts.onCollectorDaemon?.(m.judgment, m.at);
       case "trading_account_changed":

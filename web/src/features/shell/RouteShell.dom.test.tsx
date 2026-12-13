@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useAccountStore } from "../../stores/account";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
@@ -48,21 +48,7 @@ function stubWizardEndpoints() {
   });
 }
 
-const NEEDS_CHOICE_ACCOUNT: AccountStatus = {
-  state: "signed_in",
-  provider: "google",
-  accountId: "acct-needs-choice",
-  signedInAt: 1_762_650_000,
-  sync: {
-    state: "needs_choice",
-    localDocuments: 3,
-    accountDocuments: 5,
-    lastSuccessAt: null,
-    pendingDocuments: 0,
-    refusedDocuments: 0,
-    lastError: null,
-  },
-};
+const LOCAL_ONLY: AccountStatus = { state: "local_only" };
 
 beforeEach(() => {
   installDomShims();
@@ -105,31 +91,11 @@ test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활
   expect(await screen.findByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("복원 중(restoring) needs_choice 계정에서는 나머지 오버레이가 꺼져 있어도 처음 설정 마법사가 보인다", async () => {
+test("signedOutRedirect 경로는 signed_out에서 홈으로 이동하고 처음 설정 마법사를 숨긴다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
-  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: null } });
-
-  render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <RouteShell overlaysEnabled={false}>
-          <div>본문</div>
-        </RouteShell>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-
-  expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
-  expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
-  queryClient.clear();
-});
-
-test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를 보이고 signed_out에서는 홈으로 이동한다", async () => {
-  stubWizardEndpoints();
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
+  useAccountStore.setState({ status: LOCAL_ONLY, loginFailure: null });
+  useWizardStore.setState({ open: true });
 
   const renderCollector = () => (
     <QueryClientProvider client={queryClient}>
@@ -182,12 +148,12 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
   const { rerender } = render(wrap(undefined));
   expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
 
-  act(() => useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null }));
+  act(() => useWizardStore.setState({ open: true }));
   rerender(wrap(true));
   expect(await screen.findByRole("dialog", { name: "처음 설정" })).toBeTruthy();
   expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
 
-  act(() => useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null }));
+  act(() => useWizardStore.setState({ open: false }));
   expect(screen.getByTestId("key-owner-dialog")).toBeTruthy();
 
   direct.enabled = false;

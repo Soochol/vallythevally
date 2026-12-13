@@ -17,7 +17,6 @@ use crate::api::{ApiErrorCode, Revision, UnixSeconds};
 use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState};
 use crate::setup_documents::Refusal;
-use crate::sync_log;
 use crate::user_routes::read_json;
 use crate::userdata::{StoreError, check_newer, corrupt};
 
@@ -145,8 +144,7 @@ pub async fn get_strategy(db: &AppDb, id: &str) -> Result<Option<Strategy>, Stor
 pub async fn upsert_strategy(db: &AppDb, input: StrategyInput, now: UnixSeconds) -> Result<Strategy, StoreError> {
     let mut tx = db.begin_write().await?;
     let stored: Option<i64> = sqlx::query_scalar("SELECT revision FROM strategies WHERE id = ?").bind(&input.id).fetch_optional(&mut *tx).await?;
-    let tombstone = sync_log::tombstone_revision(&mut tx, DocumentKind::Strategy, &input.id).await?;
-    check_newer(stored.max(tombstone), input.revision)?;
+    check_newer(stored, input.revision)?;
     store_strategy(&mut tx, &input, now).await?;
     tx.commit().await?;
     Ok(input.saved_at(now))
@@ -166,16 +164,12 @@ pub(crate) async fn store_strategy(tx: &mut SqliteConnection, input: &StrategyIn
     .bind(input.revision.0)
     .execute(&mut *tx)
     .await?;
-    sync_log::saved(tx, DocumentKind::Strategy, &input.id, input.revision.0).await?;
     Ok(())
 }
 
-pub async fn delete_strategy_by_id(db: &AppDb, id: &str, now: UnixSeconds) -> Result<(), StoreError> {
+pub async fn delete_strategy_by_id(db: &AppDb, id: &str, _now: UnixSeconds) -> Result<(), StoreError> {
     let mut tx = db.begin_write().await?;
-    let removed = sqlx::query("DELETE FROM strategies WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
-    if removed > 0 {
-        sync_log::deleted(&mut tx, DocumentKind::Strategy, id, now.millis()).await?;
-    }
+    sqlx::query("DELETE FROM strategies WHERE id = ?").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -247,7 +241,6 @@ mod tests {
         assert!(matches!(upsert_strategy(&db, input("A", "", 10), UnixSeconds(300)).await, Err(StoreError::Stale(Revision(10)))));
         delete_strategy_by_id(&db, "A", UnixSeconds(400)).await.unwrap();
         assert_eq!(get_strategy(&db, "A").await.unwrap(), None);
-        assert!(matches!(upsert_strategy(&db, input("A", "", 11), UnixSeconds(500)).await, Err(StoreError::Stale(_))), "지운 뒤에는 지운 시각보다 옛 revision으로 되살아나지 않는다");
-        assert!(upsert_strategy(&db, input("A", "", 400_001), UnixSeconds(500)).await.is_ok());
+        assert!(upsert_strategy(&db, input("A", "", 11), UnixSeconds(500)).await.is_ok());
     }
 }

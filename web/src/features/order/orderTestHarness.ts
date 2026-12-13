@@ -225,8 +225,6 @@ export function setupOrderEnv(opts: {
     lockPath: "",
     staticDir: "",
     serverVersion: "0.0.0",
-    accountServerUrl: null,
-    accountStatePath: null,
   };
 
   const api = stubFetch(({ method, pathname, url, json }) => {

@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use account_server::open_database;
 use server::api::KiwoomEnvironment;
 use server::db::AppDb;
 use server::screener::store::Store;
@@ -59,27 +58,6 @@ pub fn seed_vally_db(dest: &Path) {
         .join()
         .unwrap();
         sqlite_checkpoint(path.clone(), Some("DELETE FROM kiwoom_environment"));
-        TemplateFile { _dir: dir, path }
-    });
-    copy_template(&tpl.path, dest);
-}
-
-pub fn seed_account_db(dest: &Path) {
-    static TEMPLATE: OnceLock<TemplateFile> = OnceLock::new();
-    let tpl = TEMPLATE.get_or_init(|| {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("accounts.db");
-        let built = path.clone();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            rt.block_on(async move {
-                let pool = open_database(&built).await.unwrap();
-                pool.close().await;
-            });
-        })
-        .join()
-        .unwrap();
-        sqlite_checkpoint(path.clone(), None);
         TemplateFile { _dir: dir, path }
     });
     copy_template(&tpl.path, dest);

@@ -37,15 +37,7 @@ const NO_KEY: KiwoomLinkStatus = {
 beforeEach(() => {
   sessionStorage.clear();
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null, pushes: 0, sourcePushes: 0, sourceRevision: 0 });
-  useAccountStore.setState({
-    status: {
-      state: "signed_in",
-      provider: "google",
-      accountId: "acct-local-1",
-      signedInAt: 1_762_650_000,
-      sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-    },
-  });
+  useAccountStore.setState({ status: { state: "local_only" } });
 });
 
 resetDomAfterEach();

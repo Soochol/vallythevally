@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::State;
 use axum::routing::post;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use backtest::metrics::thinned;
 use backtest::{BacktestError, Market, PriceBars, Strategy};
 use domain::{KstDate, Period};
@@ -27,7 +27,7 @@ use crate::backtest_trades::{exit_reason, trade_columns, BacktestTradeColumns};
 use backtest::metrics::hundredths;
 use crate::clock::Clock;
 use crate::compute_gate::{CancelOnDrop, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
-use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::http::{ApiFailure, AppState};
 use crate::screener::Screener;
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
@@ -1022,28 +1022,20 @@ pub async fn run_from(screener: &Screener, service: &BacktestService, body: Body
     Ok(Json(service.run(edition, request, &owner).await?))
 }
 
-fn require_signed_in(public: &Option<Extension<PublicRoute>>, principal: &Option<Extension<crate::public::Principal>>) -> Result<(), ApiFailure> {
-    if public.is_some() && principal.is_none() {
-        return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
-    }
-    Ok(())
+async fn run_verdict(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
+    verdict_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
 }
 
-async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
-    verdict_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 백테스트 판정을 실행할 수 있습니다")).await
+async fn run_candidates(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
+    candidates_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
 }
 
-async fn run_candidates(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
-    candidates_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 오늘 후보를 계산할 수 있습니다")).await
-}
-
-async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
-    require_signed_in(&public, &principal)?;
+async fn run_trace(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
     trace_from(&st.screener, &st.backtest, body).await
 }
 
-async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
-    run_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 백테스트를 실행할 수 있습니다")).await
+async fn run(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
+    run_from(&st.screener, &st.backtest, body, |session| Ok(resolve_owner(session))).await
 }
 
 #[cfg(test)]

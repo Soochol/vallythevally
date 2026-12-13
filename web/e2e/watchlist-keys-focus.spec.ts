@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
+import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
-import { SYNCED } from "./fixtures/scenario";
+import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
-import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -15,13 +14,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const FOUR = ["005930", "086520", "005935", "000660"];
-const SIGNED_IN: AccountStatus = {
-  state: "signed_in",
-  provider: "google",
-  accountId: "0123456789abcdef0123",
-  signedInAt: 1_762_650_000,
-  sync: SYNCED,
-};
+const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKeyTail: null, state: "noKey", message: "키움 키가 없습니다", realtimeRegistered: null, symbolCount: null };
 
 const watchPanel = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const row = (page: Page, code: string, id = "watchlist") => watchPanel(page, id).locator(`li[data-code="${code}"]`);
@@ -39,7 +32,7 @@ function seedWatchlist(scenario: Scenario, symbols: string[]) {
 }
 
 test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 바꾸지 않는다", async ({ scenario, page }) => {
-  scenario.live.account = SIGNED_IN;
+  scenario.live.kiwoomLink = NO_KEY;
   seedWatchlist(scenario, FOUR);
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -50,10 +43,8 @@ test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 �
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await openSystemSettings(page);
-  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await settings.getByRole("tab", { name: "계정", exact: true }).click();
-  await settings.getByRole("button", { name: "셋업 마법사 다시 열기" }).click();
+  await page.getByTestId("account-menu-button").click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
   const wizard = page.getByRole("dialog", { name: "처음 설정", exact: true });
   await expect(wizard).toBeVisible();
 
@@ -61,7 +52,7 @@ test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 �
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await wizard.getByRole("button", { name: "차트 보기" }).click();
+  await wizard.getByRole("button", { name: "나중에 하기" }).click();
   await expect(wizard).toHaveCount(0);
   await pressHead(page, 4);
   await page.keyboard.press("ArrowDown");

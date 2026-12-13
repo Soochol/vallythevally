@@ -83,8 +83,6 @@ const SETTINGS: SystemSettings = {
   lockPath: "/tmp/vally.lock",
   staticDir: "/tmp/dist",
   serverVersion: "0.1.0",
-  accountServerUrl: null,
-  accountStatePath: null,
 };
 
 resetDomAfterEach();

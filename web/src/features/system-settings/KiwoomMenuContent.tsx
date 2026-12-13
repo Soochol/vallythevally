@@ -29,8 +29,8 @@ export function KiwoomMenuContent() {
   const ipHelpProps = { status: kiwoom.status, checked: kiwoom.checkedIp, onChecked: kiwoom.setCheckedIp, command: kiwoom.ipCommand, openRequests: ipHelpRequests };
   const ipHelpInline = panel.view.ipHelpOpensByItself;
   const noKeys = (keys !== undefined && keys.length === 0) || panel.status?.state === "noKey";
-  const canLaunchWizard = account?.state === "signed_in" && noKeys;
-  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const canLaunchWizard = (account?.state === "local_only" || account?.state === "signed_in") && noKeys;
+  const accountId = account?.state === "signed_in" ? account.accountId : account?.state === "local_only" ? "local" : null;
   const savedProgress = readWizardProgress(accountId);
   const wizardFacts = localWizardFacts(kiwoom.status, kiwoom.confirmations.registeredIp || savedProgress.ipConfirmedAt !== null, false);
   const pausedStep = resumeStepNumber("local", wizardFacts);

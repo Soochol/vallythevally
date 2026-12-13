@@ -1,4 +1,4 @@
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { Connection } from "../../api/connection";
 import type { QuoteLink } from "../account-menu/accountMenuView";

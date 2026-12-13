@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::Extension;
 use axum::extract::State;
 use axum::http::{Method, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
@@ -22,17 +21,14 @@ pub use self::watch::AskFailure;
 use self::watch::{Answer, DaemonView, Question, Watcher};
 use self::telegram::Telegram;
 use self::wire::{CollectorCoverage, CollectorDisk, CollectorStatus, Line, Reply};
-use crate::account::ProviderSubject;
 use crate::alert::{AlertCode, AlertEvent, AlertPipeline, AlertRouter, AlertSource, MarketContext, MarketObservation, MarketPhase, StateStore, TelegramSink};
 use crate::api::{ApiErrorCode, UnixSeconds};
 use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState};
 
-pub const SUBJECT_RETRY: Duration = Duration::from_secs(30);
 const STATUS_REQUEST: &[u8] = b"{\"v\":1,\"type\":\"status\"}\n";
 
 pub struct CollectorBoard {
-    admins: Vec<ProviderSubject>,
     socket: PathBuf,
     watcher: Watcher,
     telegram: Option<Arc<Telegram>>,
@@ -40,11 +36,8 @@ pub struct CollectorBoard {
 }
 
 impl CollectorBoard {
-    pub fn configured(admins: Vec<ProviderSubject>, socket: Option<PathBuf>, account_linked: bool) -> Option<CollectorBoard> {
-        if admins.is_empty() || !account_linked {
-            return None;
-        }
-        Some(CollectorBoard { admins, socket: socket?, watcher: Watcher::new(), telegram: None, alert_state_dir: None })
+    pub fn configured(socket: Option<PathBuf>) -> Option<CollectorBoard> {
+        Some(CollectorBoard { socket: socket?, watcher: Watcher::new(), telegram: None, alert_state_dir: None })
     }
 
     pub fn with_telegram(mut self, telegram: Option<Telegram>) -> CollectorBoard {
@@ -60,10 +53,6 @@ impl CollectorBoard {
     pub fn with_alert_state_dir(mut self, dir: Option<PathBuf>) -> CollectorBoard {
         self.alert_state_dir = dir;
         self
-    }
-
-    pub fn allows(&self, identity: Option<&ProviderSubject>) -> bool {
-        identity.is_some_and(|identity| self.admins.contains(identity))
     }
 
     pub fn subscribe_judgment(&self) -> tokio::sync::watch::Receiver<DaemonJudgment> {
@@ -107,43 +96,27 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/collector/disk", any(other_method).get(disk))
 }
 
-#[derive(Debug, Clone)]
-pub struct SessionIdentity(pub ProviderSubject);
-
-fn identity_of(st: &AppState, session: Option<Extension<SessionIdentity>>) -> Option<ProviderSubject> {
-    match session {
-        Some(Extension(SessionIdentity(identity))) => Some(identity),
-        None => st.system.account().signed_in_identity(),
-    }
-}
-
-async fn other_method(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>, method: Method, uri: Uri) -> Response {
-    match allowed_board(&st, session) {
+async fn other_method(State(st): State<Arc<AppState>>, method: Method, uri: Uri) -> Response {
+    match allowed_board(&st) {
         Ok(_) => ([(header::ALLOW, "GET,HEAD")], ApiFailure::new(ApiErrorCode::MethodNotAllowed, format!("{}에는 {method}를 쓸 수 없습니다", uri.path()))).into_response(),
         Err(failure) => failure.into_response(),
     }
 }
 
-fn allowed_board(st: &AppState, session: Option<Extension<SessionIdentity>>) -> Result<&CollectorBoard, ApiFailure> {
-    let board = st.system.collector().ok_or_else(|| ApiFailure::new(ApiErrorCode::NotFound, "없는 경로입니다"))?;
-    if board.allows(identity_of(st, session).as_ref()) {
-        Ok(board)
-    } else {
-        Err(ApiFailure::new(ApiErrorCode::Forbidden, "수집 현황판을 볼 수 있는 계정이 아닙니다"))
-    }
+fn allowed_board(st: &AppState) -> Result<&CollectorBoard, ApiFailure> {
+    st.system.collector().ok_or_else(|| ApiFailure::new(ApiErrorCode::NotFound, "없는 경로입니다"))
 }
 
-async fn access(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Json<CollectorAccess> {
+async fn access(State(st): State<Arc<AppState>>) -> Json<CollectorAccess> {
     let access = match st.system.collector() {
         None => CollectorAccessState::Off,
-        Some(board) if board.allows(identity_of(&st, session).as_ref()) => CollectorAccessState::Allowed,
-        Some(_) => CollectorAccessState::Denied,
+        Some(_) => CollectorAccessState::Allowed,
     };
     Json(CollectorAccess { access })
 }
 
-async fn status(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorStatusPage>, ApiFailure> {
-    Ok(Json(page_of(allowed_board(&st, session)?.watcher.view())))
+async fn status(State(st): State<Arc<AppState>>) -> Result<Json<CollectorStatusPage>, ApiFailure> {
+    Ok(Json(page_of(allowed_board(&st)?.watcher.view())))
 }
 
 fn page_of(view: DaemonView) -> CollectorStatusPage {
@@ -200,18 +173,18 @@ fn unavailable(failure: AskFailure) -> ApiFailure {
     ApiFailure::new(ApiErrorCode::CollectorUnavailable, failure_message(failure))
 }
 
-async fn coverage(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorCoverage>, ApiFailure> {
-    read_coverage(&allowed_board(&st, session)?.socket).await.map(Json).map_err(unavailable)
+async fn coverage(State(st): State<Arc<AppState>>) -> Result<Json<CollectorCoverage>, ApiFailure> {
+    read_coverage(&allowed_board(&st)?.socket).await.map(Json).map_err(unavailable)
 }
 
-async fn disk(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorDisk>, ApiFailure> {
-    read_disk(&allowed_board(&st, session)?.socket).await.map(Json).map_err(unavailable)
+async fn disk(State(st): State<Arc<AppState>>) -> Result<Json<CollectorDisk>, ApiFailure> {
+    read_disk(&allowed_board(&st)?.socket).await.map(Json).map_err(unavailable)
 }
 
 pub async fn run(st: Arc<AppState>) {
     let Some(board) = st.system.collector() else { return };
     let announced = board.telegram.clone().map(|telegram| (telegram, board.subscribe_judgment(), board.alert_state_dir.clone()));
-    tokio::join!(watch::watch_forever(&board.socket, &board.watcher, &st.clock), fill_missing_subject(st.system.account()), announce_to_telegram(announced, st.clock.clone()));
+    tokio::join!(watch::watch_forever(&board.socket, &board.watcher, &st.clock), announce_to_telegram(announced, st.clock.clone()));
 }
 
 fn server_market_context(clock: &Clock) -> MarketContext {
@@ -284,22 +257,6 @@ async fn announce_to_telegram(announced: Option<(Arc<Telegram>, tokio::sync::wat
             _ = tick.tick() => {
                 pipeline.tick(server_market_context(&clock));
             }
-        }
-    }
-}
-
-async fn fill_missing_subject(account: &crate::account::AccountState) {
-    let mut sessions = account.subscribe_sessions();
-    loop {
-        sessions.borrow_and_update();
-        let retry = account.is_signed_in_without_subject() && account.refresh().await.is_err();
-        if retry {
-            tokio::select! {
-                _ = tokio::time::sleep(SUBJECT_RETRY) => {}
-                changed = sessions.changed() => if changed.is_err() { return },
-            }
-        } else if sessions.changed().await.is_err() {
-            return;
         }
     }
 }

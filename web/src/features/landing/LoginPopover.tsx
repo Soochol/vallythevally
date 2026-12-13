@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import type { AccountProvider } from "../../api/generated/AccountProvider";
+import type { AccountProvider } from "../../api/accountTypes";
 import { isDesktopApp } from "../../shell";
 import { Popover } from "../../ui/Popover";
 import { LEGAL_PATHS } from "../account/LegalLinksSection";

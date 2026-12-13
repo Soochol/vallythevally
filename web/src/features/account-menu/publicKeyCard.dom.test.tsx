@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";

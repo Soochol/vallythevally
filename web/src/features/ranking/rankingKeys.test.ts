@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";

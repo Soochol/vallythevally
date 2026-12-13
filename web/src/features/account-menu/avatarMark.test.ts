@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import { avatarMark, initialsOf, SEED_HUES, seedHue } from "./avatarMark";
 
 const signedIn = (accountId: string): AccountStatus => ({

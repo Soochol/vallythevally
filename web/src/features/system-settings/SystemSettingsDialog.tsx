@@ -7,7 +7,6 @@ import { useKiwoomKeys } from "../../session/system";
 import { useKiwoomLinkStore, useMockEnvironment } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../../ui/DialogParts";
-import { AccountMenuContent } from "../account/AccountMenuContent";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { BellIcon, ChartIcon, ChevronIcon, CloseIcon, CogIcon, DatabaseIcon, InfoIcon, KeyboardIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { GeneralMenuContent } from "./GeneralMenuContent";
@@ -116,7 +115,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="sys-body min-h-0 flex-1 overflow-y-auto">
-              {current.id === "kiwoom" ? <KiwoomMenuContent /> : current.id === "collector" ? <CollectorBoard /> : current.id === "account" ? <AccountMenuContent /> : current.id === "hotkeys" ? <HotkeysMenuContent /> : current.id === "general" ? <GeneralMenuContent /> : current.id === "data" ? (
+              {current.id === "kiwoom" ? <KiwoomMenuContent /> : current.id === "collector" ? <CollectorBoard /> : current.id === "hotkeys" ? <HotkeysMenuContent /> : current.id === "general" ? <GeneralMenuContent /> : current.id === "data" ? (
                 <div className="sys-stack">
                   <ScreenerStorageSection />
                   <ReadOnlyMenuContent menu="data" />

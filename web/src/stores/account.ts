@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountStatus } from "../api/accountTypes";
 
 interface AccountStore {
   status: AccountStatus | null;

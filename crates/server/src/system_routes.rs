@@ -39,7 +39,6 @@ impl SystemStartup {
                 public_ip: None,
                 key_file_problem: Mutex::new(key_file_problem.map(|e| e.to_string())),
                 settings: Some(settings),
-                account: crate::account::AccountState::local_only(),
                 collector: None,
                 bound: OnceLock::new(),
                 tailnet_hosts: Default::default(),
@@ -66,11 +65,6 @@ impl SystemStartup {
 
     pub fn with_public_ip(mut self, transport: Arc<dyn PublicIpTransport>) -> Self {
         self.state = self.state.with_public_ip(transport);
-        self
-    }
-
-    pub fn with_account(mut self, account: crate::account::AccountState) -> Self {
-        self.state = self.state.with_account(account);
         self
     }
 
@@ -103,7 +97,6 @@ pub struct SystemState {
     public_ip: Option<Arc<dyn PublicIpTransport>>,
     key_file_problem: Mutex<Option<String>>,
     settings: Option<api::SystemSettings>,
-    account: crate::account::AccountState,
     collector: Option<crate::collector::CollectorBoard>,
     bound: OnceLock<std::net::SocketAddr>,
     tailnet_hosts: crate::config::TailnetHosts,
@@ -118,11 +111,6 @@ impl SystemState {
 
     pub fn with_public_ip(mut self, transport: Arc<dyn PublicIpTransport>) -> Self {
         self.public_ip = Some(transport);
-        self
-    }
-
-    pub fn with_account(mut self, account: crate::account::AccountState) -> Self {
-        self.account = account;
         self
     }
 
@@ -144,12 +132,8 @@ impl SystemState {
         self.collector.as_ref()
     }
 
-    pub fn account(&self) -> &crate::account::AccountState {
-        &self.account
-    }
-
     pub fn unconfigured() -> Self {
-        SystemState { environment: KiwoomEnvironment::Real, public_ip: None, key_file_problem: Mutex::new(None), settings: None, account: crate::account::AccountState::local_only(), collector: None, bound: OnceLock::new(), tailnet_hosts: Default::default(), bound_signal: tokio::sync::Notify::new(), write: tokio::sync::Mutex::new(()) }
+        SystemState { environment: KiwoomEnvironment::Real, public_ip: None, key_file_problem: Mutex::new(None), settings: None, collector: None, bound: OnceLock::new(), tailnet_hosts: Default::default(), bound_signal: tokio::sync::Notify::new(), write: tokio::sync::Mutex::new(()) }
     }
 
     pub fn bound(&self, addr: std::net::SocketAddr) {
@@ -201,8 +185,6 @@ impl api::SystemSettings {
             lock_path: path(&config.lock_path),
             kiwoom_target: kiwoom_target(&config.kiwoom_base_url),
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
-            account_server_url: config.account_server_url.as_ref().map(|url| url.as_str().to_owned()),
-            account_state_path: config.account_state_path.as_deref().map(path),
         }
     }
 }

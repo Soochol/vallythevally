@@ -1,8 +1,6 @@
 import { create } from "zustand";
-import type { AccountProvider } from "../api/generated/AccountProvider";
-import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { AccountProvider, AccountStatus, SyncStatus } from "../api/accountTypes";
 import type { Role } from "../api/generated/contract/Role";
-import type { SyncStatus } from "../api/generated/SyncStatus";
 import { ApiRequestError } from "../api/http";
 import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";

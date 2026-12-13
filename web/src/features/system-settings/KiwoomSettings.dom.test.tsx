@@ -132,8 +132,6 @@ const SETTINGS: SystemSettings = {
   lockPath: "/data/app.lock",
   staticDir: "/app/web/dist",
   serverVersion: "1.2.3",
-  accountServerUrl: null,
-  accountStatePath: null,
 };
 
 const usageTr = (apiId: string, minute: Partial<KiwoomUsageTr["lastMinute"]> = {}, rest: Partial<KiwoomUsageTr> = {}): KiwoomUsageTr => ({

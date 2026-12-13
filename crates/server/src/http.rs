@@ -11,6 +11,8 @@ use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{any, get};
 use domain::{Feed, KstTime, Period, SeriesKey, Symbol, Venue};
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
+use tower_http::compression::{CompressionLayer, CompressionLevel};
 
 use crate::api;
 use crate::bars::{BarError, BarService, DEFAULT_LIMIT, MAX_LIMIT};
@@ -52,7 +54,6 @@ pub struct AppState {
     pub kiwoom_catalog: crate::kiwoom_themes::CatalogStore,
     pub generation: crate::market_source::SourceGeneration,
     pub market_control: Arc<crate::market_source::control::MarketControl>,
-    pub public_usage: Arc<crate::public::usage::Usage>,
     pub shared_data: Arc<crate::shared_data::SharedData>,
     pub saved_only: crate::saved_bars::SavedOnly,
     pub collector_paths: Arc<crate::shared_data::CollectorPathsSlot>,
@@ -144,8 +145,7 @@ impl AppState {
 
 pub(crate) fn base_router(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/api/server-mode", get(crate::public::server_mode_local))
-        .route("/api/public-usage", get(crate::public::usage_page))
+        .route("/api/server-mode", get(server_mode))
         .route("/api/symbols", get(search))
         .route("/api/symbols/{code}", get(symbol))
         .route("/api/symbols/{code}/fundamentals", get(fundamentals))
@@ -181,7 +181,6 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::quote_minutes::routes(state.quote_minutes.clone()))
         .merge(crate::system_routes::routes(state.clone()))
         .merge(crate::kiwoom::operations::routes())
-        .merge(crate::account_routes::routes(state.clone()))
         .merge(crate::collector::routes())
         .merge(crate::trading::routes(state.clone()))
         .merge(crate::accumulate::routes(state.clone()))
@@ -189,8 +188,21 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .route("/api/{*rest}", any(api_not_found))
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(static_file)
-        .layer(crate::public::compression())
+        .layer(compression())
         .with_state(state)
+}
+
+const COMPRESSION_QUALITY: i32 = 4;
+
+async fn server_mode(State(st): State<Arc<AppState>>) -> Json<api::ServerMode> {
+    let calendar = crate::calendar::CalendarSnapshot::load_async(st.collector_paths.snapshot(), st.clock.now().kst_date()).await;
+    Json(api::ServerMode::new(api::ServerModeKind::Local, calendar))
+}
+
+fn compression() -> CompressionLayer<impl Predicate> {
+    CompressionLayer::new()
+        .quality(CompressionLevel::Precise(COMPRESSION_QUALITY))
+        .compress_when(DefaultPredicate::new().and(NotForContentType::const_new("font/woff2")).and(NotForContentType::const_new("font/woff")).and(NotForContentType::const_new("application/zip")).and(NotForContentType::const_new(crate::backtest_sweep::NDJSON)))
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -281,16 +293,17 @@ impl ApiFailure {
         ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), retry_at: Some(retry_at), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, message) }
     }
 
-    pub(crate) fn message(&self) -> &str {
-        &self.message
-    }
-
     pub(crate) fn reason(&self) -> Option<api::ApiErrorReason> {
         self.reason
     }
 
     pub(crate) fn retry_at(&self) -> Option<KstTime> {
         self.retry_at
+    }
+
+    #[cfg(test)]
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 
     #[cfg(test)]
@@ -318,7 +331,7 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
         NotFound | UnknownSymbol | NotPrepared => StatusCode::NOT_FOUND,
         KiwoomUnavailable => StatusCode::SERVICE_UNAVAILABLE,
         // 키움이 우리 인증을 거절했다. 다시 시도해도 낫지 않으므로 503이 아니라 502로 둔다.
-        KiwoomAuthFailed | AccountServerUnavailable => StatusCode::BAD_GATEWAY,
+        KiwoomAuthFailed => StatusCode::BAD_GATEWAY,
         Forbidden => StatusCode::FORBIDDEN,
         SignedOut => StatusCode::UNAUTHORIZED,
         CollectorUnavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -1848,8 +1861,7 @@ mod tests {
         assert_eq!((hello["type"].as_str(), hello["protocol"].as_i64()), (Some("hello"), Some(1)), "{hello}");
         assert_eq!(recv_json(&mut ws).await, json!({"type": "vi_snapshot", "states": []}), "hello 바로 뒤에 VI 스냅샷이 온다");
         assert_eq!(recv_json(&mut ws).await["type"], "kiwoom_link", "VI 스냅샷 뒤에 키움 연결 상태가 온다");
-        assert_eq!(recv_json(&mut ws).await, json!({"type": "account", "status": {"state": "local_only"}}), "그 뒤에 계정 상태가 온다");
-        assert_eq!(recv_json(&mut ws).await["type"], "market_source", "계정 상태 뒤에 시세 공급원 상태가 온다");
+        assert_eq!(recv_json(&mut ws).await["type"], "market_source", "키움 연결 상태 뒤에 시세 공급원 상태가 온다");
         for text in [
             "not json",
             r#"{"type":"subscribe","sub":"bad","symbol":"IDX:001","venue":"krx","period":"D"}"#,

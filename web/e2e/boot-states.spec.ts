@@ -1,13 +1,20 @@
 import type { Locator, Page } from "@playwright/test";
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
-import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import type { ConnectionStatus } from "../src/api/generated/ConnectionStatus";
+import { DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 
 const TOPBAR = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const RAIL = (page: Page) => page.getByRole("navigation", { name: "페이지 메뉴" });
 const STATUS_BAR = (page: Page) => page.getByRole("contentinfo");
 const SKELETON = (page: Page) => page.locator("[data-shell-skeleton]");
 const RESTORING_STATUS = "마지막 화면을 불러오는 중…";
-const MALFORMED_ACCOUNT = { state: "owner_mismatch", provider: "naver" } as unknown as AccountStatus;
+
+function failRenderOnce(scenario: Scenario) {
+  scenario.live.status(null as unknown as ConnectionStatus);
+}
+
+function recoverRender(scenario: Scenario) {
+  scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
+}
 
 async function rectOf(target: Locator) {
   const box = await target.boundingBox();
@@ -56,14 +63,14 @@ test("응답이 바로 오면 불러오는 중 글자가 한 번도 보이지 �
 });
 
 test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기가 페이지를 다시 연다", async ({ page, scenario }) => {
-  scenario.live.account = MALFORMED_ACCOUNT;
+  failRenderOnce(scenario);
   await page.goto("/");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
   await expect(screen.getByRole("button", { name: "기본 화면으로 열기", exact: true })).toBeVisible();
   await expect(screen.getByRole("button", { name: "오류 내용 복사", exact: true })).toBeVisible();
   await expect(TOPBAR(page)).toHaveCount(0);
-  scenario.live.account = { state: "local_only" };
+  recoverRender(scenario);
   const loaded = page.waitForEvent("load");
   await screen.getByRole("button", { name: "다시 불러오기", exact: true }).click();
   await loaded;
@@ -73,11 +80,11 @@ test("그리다 예외가 나면 오류 화면이 보이고 다시 불러오기�
 
 test("기본 화면으로 열기는 마지막 레이아웃을 건너뛰고 저장된 문서를 건드리지 않는다", async ({ page, scenario }) => {
   const stored = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.live.account = MALFORMED_ACCOUNT;
+  failRenderOnce(scenario);
   await page.goto("/");
   const screen = page.getByRole("alert").filter({ hasText: "화면을 그리다 문제가 생겼습니다" });
   await expect(screen).toBeVisible();
-  scenario.live.account = { state: "local_only" };
+  recoverRender(scenario);
   const requestsBefore = scenario.requests.length;
   const loaded = page.waitForEvent("load");
   await screen.getByRole("button", { name: "기본 화면으로 열기", exact: true }).click();

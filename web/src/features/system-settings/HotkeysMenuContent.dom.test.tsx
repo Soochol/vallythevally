@@ -18,7 +18,6 @@ function mountHotkeys() {
   stubFetch(({ pathname }) => {
     if (pathname === "/api/system/kiwoom/keys") return { body: EMPTY_KEYS };
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
-    if (pathname === "/api/account") return { body: { state: "local_only" } };
     return { body: {} };
   });
   useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "hotkeys" } });

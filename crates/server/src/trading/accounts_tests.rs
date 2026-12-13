@@ -114,8 +114,6 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
         lock_path: String::new(),
         kiwoom_target: KiwoomTarget { kind: KiwoomTargetKind::Loopback, host: None },
         server_version: String::new(),
-        account_server_url: None,
-        account_state_path: None,
     };
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();

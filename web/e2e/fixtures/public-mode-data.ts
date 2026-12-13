@@ -1,5 +1,5 @@
 import type { Request } from "@playwright/test";
-import type { AccountProvider } from "../../src/api/generated/AccountProvider";
+import type { AccountProvider } from "../../src/api/accountTypes";
 import type { ApiError } from "../../src/api/generated/ApiError";
 import type { ServerModeKind } from "../../src/api/generated/ServerModeKind";
 import type { StoredDocument } from "../../src/api/generated/contract/StoredDocument";

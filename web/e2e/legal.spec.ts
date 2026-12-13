@@ -1,10 +1,10 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { PUBLIC_APP_BASE_POLICY } from "../src/vault/headers";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
 
-const POLICY_FILE = path.resolve("../crates/server/src/public/csp.txt");
 const SCREENS = path.resolve("../target/ux-screens");
 const NAVER_SESSION: PublicSession = {
   provider: "naver",
@@ -24,7 +24,7 @@ async function shot(page: Page, name: string) {
 }
 
 async function enforceProductionCsp(page: Page) {
-  const policy = (await readFile(POLICY_FILE, "utf8")).trim();
+  const policy = PUBLIC_APP_BASE_POLICY;
   const violations: string[] = [];
   await page.route("**/*", async (route) => {
     if (route.request().resourceType() !== "document") return route.fallback();

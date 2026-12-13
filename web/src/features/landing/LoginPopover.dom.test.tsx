@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
-import type { AccountProvider } from "../../api/generated/AccountProvider";
+import type { AccountProvider } from "../../api/accountTypes";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
 import { THEME_KEYS } from "../../persist/theme";
 import { parseThemeProperties } from "../../styles/colorMath";

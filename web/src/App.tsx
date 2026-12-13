@@ -14,8 +14,6 @@ import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost, preloadChartPops } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./chart/settingsHistory";
 import { Landing } from "./features/landing/Landing";
-import { needsChoice } from "./stores/setupWizardOpen";
-import { SetupChangedNotice } from "./features/status/SetupChangedNotice";
 import { useAccountStore } from "./stores/account";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
@@ -60,14 +58,13 @@ export function ChartRoute() {
   const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
   const page: PageId = rawPage;
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
-  const account = useAccountStore((s) => s.status);
   useRefetchNamesOnConnect();
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs={page !== "home"}>
-      {restoring || needsChoice(account) ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
+      {restoring ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
       {page === "home" && <div className="fixed inset-0 z-50 bg-bg"><Landing /></div>}
     </RouteShell>
   );
@@ -149,7 +146,6 @@ function ChartScreen({ page }: { page: PageId }) {
       <ChartPopHost />
       <TickReplayHost />
       <ScreenDialog />
-      <SetupChangedNotice />
       <CoachTourHost page={page} />
     </div>
   );

@@ -1,4 +1,4 @@
-import type { AccountProvider } from "../../api/generated/AccountProvider";
+import type { AccountProvider } from "../../api/accountTypes";
 import { graphemeCount, MAX_DISPLAY_NAME, normalizeDisplayName, normalizeProviderNickname } from "../../persist/profile";
 import { PROVIDER_NAME } from "./provider";
 

@@ -288,8 +288,6 @@ fn settings() -> SystemSettings {
         lock_path: String::new(),
         kiwoom_target: KiwoomTarget { kind: KiwoomTargetKind::Loopback, host: None },
         server_version: String::new(),
-        account_server_url: None,
-        account_state_path: None,
     }
 }
 

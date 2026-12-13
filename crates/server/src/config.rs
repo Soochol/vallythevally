@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use domain::KstTime;
 
-use crate::account::{AccountServerUrl, ProviderSubject};
 use crate::api::KiwoomEnvironment;
 use crate::kiwoom::wire::parse_kst_datetime;
 
@@ -39,7 +38,6 @@ pub const KIWOOM_BASE_URL: &str = "https://api.kiwoom.com";
 pub const KIWOOM_WS_URL: &str = "wss://api.kiwoom.com:10000/api/dostk/websocket";
 pub const KIWOOM_MOCK_BASE_URL: &str = "https://mockapi.kiwoom.com";
 pub const KIWOOM_MOCK_WS_URL: &str = "wss://mockapi.kiwoom.com:10000/api/dostk/websocket";
-pub const DEFAULT_API_URL: &str = "https://tikk.trading";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
@@ -180,11 +178,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_MARKET_SAMPLES_DIR",
     "VALLY_KIWOOM_THEMES_DIR",
     "VALLY_WHALES_DIR",
-    "VALLY_ACCOUNT_SERVER_URL",
-    "VALLY_API_URL",
-    "VALLY_ACCOUNT_STATE_PATH",
     "VALLY_COLLECTOR_SOCKET",
-    "VALLY_COLLECTOR_ADMINS",
     "VALLY_COLLECTOR_TELEGRAM",
     "VALLY_SHARED_DATA_DIR",
     "VALLY_SHARED_DATA_POLL_MILLIS",
@@ -245,13 +239,8 @@ pub struct Config {
     pub market_samples_dir: PathBuf,
     pub kiwoom_themes_dir: PathBuf,
     pub whales_dir: PathBuf,
-    pub account_server_url: Option<AccountServerUrl>,
-    pub order_audit_url: Option<AccountServerUrl>,
-    pub account_state_path: Option<PathBuf>,
     pub collector_socket: Option<PathBuf>,
-    pub collector_admins: Vec<ProviderSubject>,
     pub collector_telegram: Option<PathBuf>,
-    pub public: Option<crate::public::settings::PublicSettings>,
     pub shared_data: Option<crate::shared_data::SharedDataSettings>,
     pub hoga_data_dir: Option<PathBuf>,
     pub hoga_archive_dir: Option<PathBuf>,
@@ -391,10 +380,64 @@ fn http_log_config(vars: &BTreeMap<String, String>) -> Result<crate::http_log::H
 }
 
 const RETIRED_FINANCIAL_KEYS: &[&str] = &["OPENDART_API_KEY", "VALLY_FINANCIAL_AUTOMATIC", "VALLY_DART_BASE_URL", "VALLY_KIND_BASE_URL"];
+const RETIRED_ACCOUNT_KEYS: &[&str] = &[
+    "VALLY_ACCOUNT_SERVER_URL",
+    "VALLY_API_URL",
+    "VALLY_ACCOUNT_STATE_PATH",
+    "VALLY_COLLECTOR_ADMINS",
+    "VALLY_PUBLIC_BIND",
+    "VALLY_PUBLIC_ORIGIN",
+    "VALLY_PUBLIC_ACCOUNT_DB_PATH",
+    "VALLY_PUBLIC_GOOGLE_CLIENT_ID",
+    "VALLY_PUBLIC_GOOGLE_CLIENT_SECRET",
+    "VALLY_PUBLIC_GOOGLE_AUTHORIZE_URL",
+    "VALLY_PUBLIC_GOOGLE_TOKEN_URL",
+    "VALLY_PUBLIC_NAVER_CLIENT_ID",
+    "VALLY_PUBLIC_NAVER_CLIENT_SECRET",
+    "VALLY_PUBLIC_NAVER_AUTHORIZE_URL",
+    "VALLY_PUBLIC_NAVER_TOKEN_URL",
+    "VALLY_PUBLIC_NAVER_PROFILE_URL",
+    "VALLY_PUBLIC_ACCOUNT_LIMIT",
+    "VALLY_PUBLIC_PENDING_LOGIN_LIMIT",
+    "VALLY_PUBLIC_BLOCKED_ACCOUNTS",
+    "VALLY_PUBLIC_ACCOUNT_RATE",
+    "VALLY_PUBLIC_ACCOUNT_BURST",
+    "VALLY_PUBLIC_LIGHT_COST",
+    "VALLY_PUBLIC_TOTAL_RATE",
+    "VALLY_PUBLIC_TOTAL_BURST",
+    "VALLY_PUBLIC_ANON_RATE",
+    "VALLY_PUBLIC_ANON_BURST",
+    "VALLY_PUBLIC_LOGIN_PER_MINUTE",
+    "VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE",
+    "VALLY_PUBLIC_CLIENT_IP_HEADER",
+    "VALLY_PUBLIC_MAX_IN_FLIGHT",
+    "VALLY_PUBLIC_ACCOUNT_IN_FLIGHT",
+    "VALLY_PUBLIC_ANON_IN_FLIGHT",
+    "VALLY_PUBLIC_REQUEST_TIMEOUT_SECS",
+    "VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE",
+    "VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE",
+    "VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE",
+    "VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT",
+    "VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS",
+    "VALLY_PUBLIC_KIWOOM_ACCOUNT_IN_FLIGHT",
+    "VALLY_PUBLIC_MARKET_CONCURRENCY",
+    "VALLY_PUBLIC_RANKINGS_CONCURRENCY",
+    "VALLY_PUBLIC_BOARD_CONCURRENCY",
+    "VALLY_PUBLIC_FLOW_CONCURRENCY",
+    "VALLY_PUBLIC_FLOW_TR_PER_MINUTE",
+    "VALLY_PUBLIC_FLOW_ACCOUNT_TR_PER_MINUTE",
+    "VALLY_PUBLIC_FLOW_FETCH_CONCURRENCY",
+    "VALLY_PUBLIC_BOARD_TR_PER_WINDOW",
+    "VALLY_PUBLIC_KIWOOM_SENDS_PER_WINDOW",
+    "VALLY_PUBLIC_MARKET_CACHE_SECS",
+    "VALLY_PUBLIC_RANKING_MAX_PAGES",
+    "VALLY_PUBLIC_SCREENER_CONCURRENCY",
+    "VALLY_PUBLIC_SCREENER_TOTAL_PER_MINUTE",
+];
 
-fn retired_financial_keys_in(vars: &BTreeMap<String, String>) -> Option<String> {
-    let present: Vec<&str> = RETIRED_FINANCIAL_KEYS.iter().copied().filter(|key| vars.get(*key).is_some_and(|value| !value.is_empty())).collect();
-    (!present.is_empty()).then(|| format!("{}는 서버가 더 쓰지 않아 무시합니다. 재무 수집은 collector financials가 합니다. 설정에서 지우세요", present.join(", ")))
+fn retired_keys_warning(vars: &BTreeMap<String, String>, keys: &[&str], detail: &str) -> Option<String> {
+    let present: Vec<&str> = keys.iter().copied().filter(|key| vars.get(*key).is_some_and(|value| !value.is_empty())).collect();
+    (!present.is_empty()).then(|| format!("{}는 서버가 더 쓰지 않아 무시합니다. {detail}. 설정에서 지우세요", present.join(", ")))
 }
 
 /// 설정을 읽으며 모은 경고. 로그를 켜기 전에 읽으므로 호출자가 나중에 남긴다.
@@ -407,12 +450,12 @@ impl Config {
             Some(path) => read_env_file(Path::new(path))?,
             None => BTreeMap::new(),
         };
-        Config::from_vars(file, process, default_lock_path, default_token_path, default_kiwoom_key_path, default_account_state_path)
+        Config::from_vars(file, process, default_lock_path, default_token_path, default_kiwoom_key_path)
     }
 
     pub fn from_values(vars: BTreeMap<String, String>) -> Result<(Config, ConfigWarnings), ConfigError> {
         let missing = |key: &'static str| move || Err(ConfigError(format!("{key}를 적어야 합니다")));
-        Config::from_vars(BTreeMap::new(), vars, missing("VALLY_LOCK_PATH"), missing("VALLY_TOKEN_PATH"), missing("VALLY_KIWOOM_KEY_PATH"), missing("VALLY_ACCOUNT_STATE_PATH"))
+        Config::from_vars(BTreeMap::new(), vars, missing("VALLY_LOCK_PATH"), missing("VALLY_TOKEN_PATH"), missing("VALLY_KIWOOM_KEY_PATH"))
     }
 
     /// 파일 값 위에 프로세스 값을 덮어 설정을 만든다.
@@ -422,16 +465,15 @@ impl Config {
         default_lock: impl FnOnce() -> Result<PathBuf, ConfigError>,
         default_token: impl FnOnce() -> Result<PathBuf, ConfigError>,
         default_key: impl FnOnce() -> Result<PathBuf, ConfigError>,
-        default_account: impl FnOnce() -> Result<PathBuf, ConfigError>,
     ) -> Result<(Config, ConfigWarnings), ConfigError> {
         let mut vars = file;
         vars.extend(process);
         let warnings = vars
             .keys()
-            .filter(|k| k.starts_with("VALLY_") && !KNOWN_KEYS.contains(&k.as_str()) && !RETIRED_FINANCIAL_KEYS.contains(&k.as_str()) && !crate::public::settings::KEYS.contains(&k.as_str()) && !crate::public::settings::REMOVED_KEYS.contains(&k.as_str()))
+            .filter(|k| k.starts_with("VALLY_") && !KNOWN_KEYS.contains(&k.as_str()) && !RETIRED_FINANCIAL_KEYS.contains(&k.as_str()) && !RETIRED_ACCOUNT_KEYS.contains(&k.as_str()))
             .map(|k| format!("모르는 설정 키 {k}가 있습니다. 오타인지 확인하세요"))
-            .chain(crate::public::settings::removed_keys_in(&vars))
-            .chain(retired_financial_keys_in(&vars))
+            .chain(retired_keys_warning(&vars, RETIRED_ACCOUNT_KEYS, "계정 서버·공개 리스너가 퇴역했습니다"))
+            .chain(retired_keys_warning(&vars, RETIRED_FINANCIAL_KEYS, "재무 수집은 collector financials가 합니다"))
             .collect();
         let present = |k: &str| vars.get(k).filter(|v| !v.is_empty()).cloned();
         let url = |k: &str| vars.get(k).filter(|v| !v.is_empty()).map(|s| s.trim_end_matches('/').to_owned());
@@ -506,26 +548,7 @@ impl Config {
         let assist = assist_settings(&vars, clock_start.is_some())?;
         let kis_master_base_url = public_or_loopback("VALLY_KIS_MASTER_BASE_URL", url("VALLY_KIS_MASTER_BASE_URL"), KIS_MASTER_BASE_URL)?;
         let public_ip_url = public_or_loopback("VALLY_PUBLIC_IP_URL", url("VALLY_PUBLIC_IP_URL"), "https://api.ipify.org")?;
-        let account_server_url = url("VALLY_ACCOUNT_SERVER_URL").map(|value| AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_ACCOUNT_SERVER_URL: {e}")))).transpose()?;
-        if mock && account_server_url.is_some() {
-            return Err(ConfigError("VALLY_KIWOOM_ENV=mock이면 VALLY_ACCOUNT_SERVER_URL을 쓰지 않습니다. 셋업 동기화가 실전과 모의의 레이아웃·설정을 한 문서로 합칩니다".into()));
-        }
-        let order_audit_url = match url("VALLY_API_URL") {
-            Some(value) => Some(AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_API_URL: {e}")))?),
-            None if account_server_url.is_some() && clock_start.is_none() => Some(AccountServerUrl::parse(DEFAULT_API_URL).expect("기본 API 주소는 유효한 HTTPS 출처다")),
-            None => None,
-        };
-        let account_state_path = match (vars.get("VALLY_ACCOUNT_STATE_PATH"), &account_server_url) {
-            (Some(p), _) => Some(PathBuf::from(p)),
-            (None, Some(_)) => Some(default_account()?),
-            (None, None) if mock => None,
-            (None, None) => default_account().ok(),
-        };
-        let collector_admins = parse_collector_admins(vars.get("VALLY_COLLECTOR_ADMINS").map_or("", String::as_str))?;
         let collector_socket = present("VALLY_COLLECTOR_SOCKET").map(PathBuf::from);
-        if !collector_admins.is_empty() && collector_socket.is_none() {
-            return Err(ConfigError("VALLY_COLLECTOR_ADMINS를 적으면 VALLY_COLLECTOR_SOCKET(감독 데몬의 unix socket 경로)도 적어야 합니다".into()));
-        }
         let state_default = |default: Result<PathBuf, ConfigError>| -> Result<PathBuf, ConfigError> { default.map(|path| if mock { under_mock(path) } else { path }) };
         let (default_db, default_screener_db, default_bind) = if mock { ("data/mock/vally.db", "data/mock/screener.duckdb", "127.0.0.1:8081") } else { ("data/vally.db", "data/screener.duckdb", "127.0.0.1:8080") };
         let db_path = PathBuf::from(vars.get("VALLY_DB_PATH").map_or(default_db, String::as_str));
@@ -535,10 +558,6 @@ impl Config {
         let hoga_archive_dir = hoga_archive_dir(&vars)?;
         let watchdog = watchdog_config(&vars, &db_path)?;
         let http_log = http_log_config(&vars)?;
-        let public = crate::public::settings::PublicSettings::from_vars(crate::public::settings::Inputs { vars: &vars, operator_bind: bind.socket_addr(), mock, connector_mode: account_server_url.is_some(), default_account_db: db_path.with_file_name("public-accounts.db") })?;
-        if public.is_some() && shared_data.is_none() {
-            return Err(ConfigError("공개 리스너(VALLY_PUBLIC_BIND, VALLY_PUBLIC_ORIGIN)를 켜면 VALLY_SHARED_DATA_DIR도 적어야 합니다. 공개 요청은 공용 자료 폴더에서만 읽고 키움을 부르지 않습니다".into()));
-        }
         let etf_shares_dir = vars
             .get("VALLY_ETF_SHARES_DIR")
             .filter(|v| !v.is_empty())
@@ -579,7 +598,6 @@ impl Config {
                 None => state_default(default_key())?,
             },
             bind,
-            public,
             shared_data,
             hoga_data_dir,
             hoga_archive_dir,
@@ -599,11 +617,7 @@ impl Config {
                 Some(other) => return Err(ConfigError(format!("VALLY_SCREENER_UPDATE_ON_START는 on이나 off입니다: {other}"))),
             },
             screener_snapshot_stale_limit: screener_snapshot_stale_limit(&vars)?,
-            account_server_url,
-            order_audit_url,
-            account_state_path,
             collector_socket,
-            collector_admins,
             collector_telegram: present("VALLY_COLLECTOR_TELEGRAM").map(PathBuf::from),
             naver_base_url,
             krx_base_url,
@@ -649,12 +663,6 @@ impl Config {
         }
         if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.kis_token_path.as_ref()) {
             return Err(ConfigError(format!("{key}가 한투 토큰 파일(VALLY_KIS_TOKEN_PATH)과 같은 파일입니다")));
-        }
-        if let Some(path) = config.kis_token_path.as_ref().filter(|path| Some(*path) == config.account_state_path.as_ref()) {
-            return Err(ConfigError(format!("VALLY_KIS_TOKEN_PATH가 계정 상태 파일(VALLY_ACCOUNT_STATE_PATH)과 같은 파일입니다: {}", path.display())));
-        }
-        if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.account_state_path.as_ref()) {
-            return Err(ConfigError(format!("{key}가 계정 상태 파일(VALLY_ACCOUNT_STATE_PATH)과 같은 파일입니다")));
         }
         let order_switch_path = config.kiwoom_key_path.with_file_name(crate::trading::ORDER_SWITCH_FILE_NAME);
         if let Some((key, _)) = other_files.iter().find(|(_, path)| **path == order_switch_path) {
@@ -787,30 +795,12 @@ fn default_lock_path() -> Result<PathBuf, ConfigError> {
     Ok(PathBuf::from(format!("/tmp/vallythevally-{uid}/server.lock")))
 }
 
-fn parse_collector_admins(value: &str) -> Result<Vec<ProviderSubject>, ConfigError> {
-    if value.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut admins: Vec<ProviderSubject> = Vec::new();
-    for entry in value.split(',') {
-        let admin = ProviderSubject::parse(entry.trim()).map_err(|e| ConfigError(format!("VALLY_COLLECTOR_ADMINS: {e}")))?;
-        if !admins.contains(&admin) {
-            admins.push(admin);
-        }
-    }
-    Ok(admins)
-}
-
 fn default_token_path() -> Result<PathBuf, ConfigError> {
     state_file_path_from(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"), "token.json", "VALLY_TOKEN_PATH")
 }
 
 fn default_kiwoom_key_path() -> Result<PathBuf, ConfigError> {
     state_file_path_from(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"), "kiwoom-key.json", "VALLY_KIWOOM_KEY_PATH")
-}
-
-fn default_account_state_path() -> Result<PathBuf, ConfigError> {
-    state_file_path_from(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"), "account.json", "VALLY_ACCOUNT_STATE_PATH")
 }
 
 fn state_file_path_from(state_home: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>, file_name: &str, override_key: &str) -> Result<PathBuf, ConfigError> {

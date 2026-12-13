@@ -635,7 +635,6 @@ mod tests {
         vars.insert("VALLY_LOCK_PATH".into(), tmp.path().join("server.lock").to_string_lossy().into_owned());
         vars.insert("VALLY_TOKEN_PATH".into(), tmp.path().join("token.json").to_string_lossy().into_owned());
         vars.insert("VALLY_KIWOOM_KEY_PATH".into(), tmp.path().join("keys.json").to_string_lossy().into_owned());
-        vars.insert("VALLY_ACCOUNT_STATE_PATH".into(), tmp.path().join("account.json").to_string_lossy().into_owned());
         vars.insert("VALLY_ETF_COLLECT".into(), "off".into());
         vars.insert("VALLY_ETF_PDF_DIR".into(), pdf_dir.to_string_lossy().into_owned());
         vars.insert("VALLY_ETF_SHARES_DIR".into(), shares_dir.to_string_lossy().into_owned());

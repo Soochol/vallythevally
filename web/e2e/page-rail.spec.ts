@@ -1,12 +1,9 @@
 import type { Page } from "@playwright/test";
-import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
-const SIGNED_OUT: AccountStatus = { state: "signed_out" };
-const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["모으기", "/accumulate"]] as const;
 
@@ -130,8 +127,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
 
-test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 작업 영역 열기와 바로가기 6개가 있다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
+test("tikk 로고를 누르면 랜딩으로 가고, 로컬 모드 랜딩에 작업 영역 열기와 바로가기 6개가 있다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toBeVisible();
   await brand(page).click();
@@ -153,8 +149,7 @@ test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 �
   await expect(workspace(page)).toBeVisible();
 });
 
-test("로그인 상태 랜딩 오른쪽 위 계정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
+test("랜딩 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page }) => {
   await page.goto("/home");
   await expect(landing(page)).toBeVisible();
   const header = page.locator(".landing-bar");
@@ -180,8 +175,7 @@ test("로그인 상태 랜딩 오른쪽 위 계정 메뉴에서 단축키와 시
   await expect(settings).toHaveCount(0);
 });
 
-test("수집 현황판 헤더 오른쪽 끝에 계정 메뉴가 있고 단축키 판이 열린다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
+test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키 판이 열린다", async ({ page, scenario }) => {
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
     body: {
@@ -218,8 +212,7 @@ test("수집 현황판 헤더 오른쪽 끝에 계정 메뉴가 있고 단축키
   await expect(hotkeys).toHaveCount(0);
 });
 
-test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이지에 간다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_IN;
+test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이지에 간다", async ({ page }) => {
   await page.goto("/etf");
   await brand(page).click();
   await expect(page).toHaveURL(/\/home$/);
@@ -230,7 +223,7 @@ test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이�
 });
 
 test("로그아웃 상태에서는 어느 주소로 와도 랜딩이 먼저 보이고 주소는 그대로다", async ({ page, scenario }) => {
-  scenario.live.account = SIGNED_OUT;
+  scenario.publicMode.enable(null);
   await page.goto("/etf");
   await expect(landing(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();

@@ -2,7 +2,6 @@
 mod common;
 use common::support;
 
-mod account_login;
 mod accumulate_api;
 mod accumulate_executor;
 mod accumulate_live;
@@ -62,9 +61,6 @@ mod market_source_stream;
 mod micro_events;
 mod micro_series;
 mod premarket;
-mod public_listener;
-mod public_shared;
-mod public_user_data;
 mod quote_minutes;
 mod quote_minutes_live;
 mod quote_routes;
@@ -83,7 +79,6 @@ mod screener_summary;
 mod screener_update;
 mod screens;
 mod setup_bundle;
-mod setup_sync;
 mod shared_data;
 mod shared_rankings_board;
 mod source_switch;

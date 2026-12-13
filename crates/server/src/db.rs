@@ -16,8 +16,6 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const HOLDS_USER_DATA: &str = "SELECT
     (SELECT COUNT(*) FROM order_commands) + (SELECT COUNT(*) FROM order_batches) + (SELECT COUNT(*) FROM drawings)
   + (SELECT COUNT(*) FROM watchlist_items) + (SELECT COUNT(*) FROM watch_groups) + (SELECT COUNT(*) FROM watch_group_items)
-  + (SELECT COUNT(*) FROM sync_refusals) + (SELECT COUNT(*) FROM local_owner)
-  + (SELECT COUNT(*) FROM sync_documents WHERE deleted <> 0) + (SELECT COUNT(*) FROM sync_state WHERE cursor <> 0 OR initial_done <> 0)
   + (SELECT COUNT(*) FROM layouts WHERE revision <> 0) + (SELECT COUNT(*) FROM layouts) - 1
   + (SELECT COUNT(*) FROM ui_state WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlist_revision WHERE revision <> 0)
   + (SELECT COUNT(*) FROM screens WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlists) - 1
@@ -211,8 +209,6 @@ mod tests {
             "UPDATE heatmap_theme_revision SET revision = 1",
             "INSERT INTO strategies (id, name, source, updated_at, revision) VALUES ('s', '전략', 'buy(when=close > open)', 0, 1)",
             "INSERT INTO similar_patterns (id, name, body, updated_at, revision) VALUES ('p', '패턴', '{}', 0, 1)",
-            "UPDATE sync_documents SET deleted = 1 WHERE kind = 'layout'",
-            "UPDATE sync_state SET initial_done = 1",
             "INSERT INTO watchlists (id, name, position) VALUES ('x', '둘째', 1)",
             "INSERT INTO layouts (id, name, sync, position, updated_at) VALUES ('y', '둘째', '{}', 1, 0)",
             "INSERT INTO accumulate_rules (id, code, account_ref, mode, basis, amount_won, quantity, carry_enabled, carry_won, cycle, weekdays, month_day, at_minute, order_kind, price_cap_won, enabled, total_quantity, total_cost_won, created_at, updated_at) VALUES ('r1', '005930', 'acc1', 'dry_run', 'amount', 100000, 0, 1, 0, 'daily', 0, 0, 545, 'market', NULL, 1, 0, 0, 1, 1)",
@@ -238,5 +234,36 @@ mod tests {
         database_with_user_data_from_before_the_mark(&path).await;
         let error = AppDb::open_in(&path, KiwoomEnvironment::Mock).await.err().expect("자료가 있는 표시 없는 DB는 실전이다").to_string();
         assert!(error.contains("real"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn migration_0046_drops_setup_sync_tables_from_existing_db() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        drop(AppDb::open(&path).await.unwrap());
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+        for stmt in [
+            "CREATE TABLE local_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL CHECK (length(account_id) BETWEEN 1 AND 128)) STRICT",
+            "CREATE TABLE sync_documents (kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, acked_revision INTEGER, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id)) STRICT",
+            "CREATE TABLE sync_refusals (kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, direction TEXT NOT NULL CHECK (direction IN ('push', 'pull')), reason TEXT NOT NULL, PRIMARY KEY (kind, id)) STRICT",
+            "CREATE TABLE sync_state (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), cursor INTEGER NOT NULL DEFAULT 0, initial_done INTEGER NOT NULL DEFAULT 0) STRICT",
+            "INSERT INTO local_owner (singleton, account_id) VALUES (1, 'acc-1')",
+            "INSERT INTO sync_documents (kind, id, revision, acked_revision, deleted) VALUES ('watchlists', 'main', 3, 2, 0)",
+            "INSERT INTO sync_refusals (kind, id, revision, direction, reason) VALUES ('layout', 'l1', 1, 'pull', 'conflict')",
+            "INSERT INTO sync_state (singleton, cursor, initial_done) VALUES (1, 10, 1)",
+            "DELETE FROM _sqlx_migrations WHERE version = 46",
+        ] {
+            sqlx::query(stmt).execute(&direct).await.unwrap();
+        }
+        direct.close().await;
+
+        let db = AppDb::open(&path).await.expect("0046 마이그레이션이 기존 DB 사본에서 통과한다");
+        let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('local_owner', 'sync_documents', 'sync_refusals', 'sync_state')")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+        assert_eq!(remaining, 0);
+        let layouts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts").fetch_one(db.read()).await.unwrap();
+        assert_eq!(layouts, 1);
     }
 }

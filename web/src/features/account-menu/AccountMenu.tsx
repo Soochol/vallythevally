@@ -1,8 +1,6 @@
 import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { logout } from "../../session/accountApi";
 import { appliedThemeMode, chooseThemeMode, DEFAULT_THEME_MODE, subscribeTheme, type ThemeMode } from "../../persist/theme";
 import { logoutPublic } from "../../session/accountActions";
-import { usePublicMode } from "../../api/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
@@ -58,7 +56,6 @@ interface Props {
 
 export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, escapeRef }: Props) {
   const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
-  const publicMode = usePublicMode();
   const command = useCommand();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutItem = useRef<HTMLButtonElement>(null);
@@ -93,7 +90,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   };
 
   const doLogout = async () => {
-    const done = await command.run(publicMode ? logoutPublic : logout);
+    const done = await command.run(logoutPublic);
     if (done) onDone();
   };
 

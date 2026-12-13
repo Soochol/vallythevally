@@ -1,6 +1,6 @@
 use crate::support;
 
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,8 +11,6 @@ use axum::http::Request;
 use futures::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::account::{AccountServerUrl, AccountState, AccountStateFile, CompleteQuery, ProviderSubject};
-use server::api::{AccountProvider, UnixSeconds};
 use server::app::{ApplicationInputs, application_with_system};
 use market_time::Clock;
 use server::collector::wire::{COVERAGE_REQUEST, CollectorDayState, DISK_REQUEST, Line, Reply, WATCH_REQUEST};
@@ -33,7 +31,6 @@ use tokio::time::Instant;
 use tower::ServiceExt;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../collector/tests/fixtures/status");
-const ADMINS: &[&str] = &["google:1234", "naver:abc"];
 const WAIT: Duration = Duration::from_secs(300);
 
 fn assert_elapsed(elapsed: Duration, expected: Duration, what: &str) {
@@ -184,54 +181,6 @@ async fn serve(stream: UnixStream, mode: Mode, requests: Arc<Mutex<Vec<String>>>
     }
 }
 
-struct FakeAccount {
-    base: String,
-    me: Arc<Mutex<Value>>,
-    me_requests: tokio::sync::watch::Sender<usize>,
-    serving: tokio::task::JoinHandle<()>,
-}
-
-impl FakeAccount {
-    async fn start() -> FakeAccount {
-        let me = Arc::new(Mutex::new(json!({"id": "acc-1", "provider": "google", "subject": "1234", "created_at": 1})));
-        let (me_requests, _) = tokio::sync::watch::channel(0usize);
-        let (served, counted) = (me.clone(), me_requests.clone());
-        let app = Router::new()
-            .route("/v1/auth/token", axum::routing::post(|| async { axum::Json(json!({"token": "fake-account-token"})) }).delete(|| async { axum::http::StatusCode::NO_CONTENT }))
-            .route(
-                "/v1/me",
-                axum::routing::get(move || {
-                    let (served, counted) = (served.clone(), counted.clone());
-                    async move {
-                        counted.send_modify(|count| *count += 1);
-                        let body = served.lock().unwrap().clone();
-                        axum::Json(body)
-                    }
-                }),
-            );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let serving = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
-        FakeAccount { base, me, me_requests, serving }
-    }
-
-    fn answer_me_with(&self, subject: Option<&str>) {
-        let mut me = json!({"id": "acc-1", "provider": "google", "created_at": 1});
-        if let Some(subject) = subject {
-            me["subject"] = json!(subject);
-        }
-        *self.me.lock().unwrap() = me;
-    }
-}
-
-impl Drop for FakeAccount {
-    fn drop(&mut self) {
-        self.serving.abort();
-    }
-}
-
 const TELEGRAM_SECRET: &str = "TELEGRAM-TOKEN-do-not-print";
 const TELEGRAM_CHAT_ID: &str = "-100777";
 
@@ -333,26 +282,20 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
 }
 
 struct Options {
-    admins: &'static [&'static str],
-    linked: bool,
-    legacy_login_without_subject: bool,
-    account_subject: Option<&'static str>,
+    enabled: bool,
     telegram: Option<Telegram>,
 }
 
 impl Options {
     fn allowed_board() -> Options {
-        Options { admins: ADMINS, linked: true, legacy_login_without_subject: false, account_subject: Some("1234"), telegram: None }
+        Options { enabled: true, telegram: None }
     }
 }
 
 struct Fixture {
     app: Router,
     state: Arc<AppState>,
-    accounts: FakeAccount,
     socket: PathBuf,
-    state_file: PathBuf,
-    sessions: tokio::sync::watch::Receiver<u64>,
     running: Option<tokio::task::JoinHandle<()>>,
     _lock: InstanceLock,
     _socket_dir: tempfile::TempDir,
@@ -361,25 +304,12 @@ struct Fixture {
 
 impl Fixture {
     async fn start(options: Options) -> Fixture {
-        let accounts = FakeAccount::start().await;
-        accounts.answer_me_with(options.account_subject);
         let tmp = tempfile::tempdir().unwrap();
         let socket_dir = tempfile::Builder::new().prefix("collector-board-").tempdir_in("/tmp").unwrap();
         let socket = socket_dir.path().join("supervise.sock");
         let lock = InstanceLock::acquire(&tmp.path().join("run/server.lock")).unwrap();
-        let state_file = tmp.path().join("state/account.json");
-        let url = AccountServerUrl::parse(&accounts.base).unwrap();
-        if options.legacy_login_without_subject {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(state_file.parent().unwrap()).unwrap();
-            let legacy = json!({"server_url": url.as_str(), "token": "legacy-token", "account_id": "acc-1", "provider": "google", "signed_in_at": 1});
-            std::fs::write(&state_file, legacy.to_string()).unwrap();
-            std::fs::set_permissions(&state_file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        let account = if options.linked { AccountState::linked(url, AccountStateFile::new(state_file.clone(), &lock)).unwrap() } else { AccountState::local_only() };
-        let sessions = account.subscribe_sessions();
-        let admins: Vec<ProviderSubject> = options.admins.iter().map(|admin| ProviderSubject::parse(admin).unwrap()).collect();
-        let collector = CollectorBoard::configured(admins, Some(socket.clone()), account.is_linked()).map(|board| board.with_telegram(options.telegram));
-        let system = SystemState::unconfigured().with_account(account).with_collector(collector);
+        let collector = CollectorBoard::configured(options.enabled.then_some(socket.clone())).map(|board| board.with_telegram(options.telegram));
+        let system = SystemState::unconfigured().with_collector(collector);
 
         let clock = Clock::fake(server::kiwoom::wire::parse_kst_datetime("20261118090000").unwrap());
         let rest = KiwoomRest::new(ScriptedTransport::new().transport(), KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None), clock.clone());
@@ -392,7 +322,7 @@ impl Fixture {
             system,
         );
         let app = router(state.clone());
-        Fixture { app, state, accounts, socket, state_file, sessions, running: None, _lock: lock, _socket_dir: socket_dir, _tmp: tmp }
+        Fixture { app, state, socket, running: None, _lock: lock, _socket_dir: socket_dir, _tmp: tmp }
     }
 
     fn go(&mut self) {
@@ -439,48 +369,6 @@ impl Fixture {
         body["access"].as_str().unwrap().to_owned()
     }
 
-    async fn in_real_time<T>(&self, work: impl std::future::Future<Output = T>) -> T {
-        let paused = self.running.is_some();
-        if paused {
-            tokio::time::resume();
-        }
-        let done = work.await;
-        if paused {
-            tokio::time::pause();
-        }
-        done
-    }
-
-    async fn wait_until_the_browser_is_told_of_the_login(&self, browser: &mut Socket) {
-        self.in_real_time(async {
-            loop {
-                let account = next_message_of_type(browser, "account", WAIT).await.expect("로그인을 브라우저에 알리지 않았다");
-                if account["status"]["state"] == "signed_in" {
-                    break;
-                }
-            }
-        })
-        .await;
-    }
-
-    async fn sign_in(&self) {
-        let account = self.state.system.account();
-        let now = UnixSeconds(self.state.clock.now().unix());
-        let start = account.start_login(now, AccountProvider::Google, 1).unwrap();
-        let state = reqwest::Url::parse(&start).unwrap().query_pairs().find(|(key, _)| key == "state").unwrap().1.into_owned();
-        let completed = self.in_real_time(account.complete_login(&self.state.db, now, CompleteQuery { code: Some("code".into()), state: Some(state), error: None })).await;
-        completed.unwrap();
-    }
-
-    async fn sign_in_as(&self, subject: Option<&str>) {
-        self.accounts.answer_me_with(subject);
-        self.sign_in().await;
-    }
-
-    async fn sign_out(&self) {
-        self.in_real_time(self.state.system.account().logout()).await.unwrap();
-    }
-
     async fn reached(&self, judgment: DaemonJudgment) {
         let mut judgments = self.board().subscribe_judgment();
         tokio::time::timeout(WAIT, judgments.wait_for(|now| *now == judgment)).await.unwrap_or_else(|_| panic!("{judgment:?}에 닿지 못했다")).unwrap();
@@ -488,10 +376,6 @@ impl Fixture {
 
     fn judgment(&self) -> DaemonJudgment {
         *self.board().subscribe_judgment().borrow()
-    }
-
-    async fn wait_for_account_change(&mut self) {
-        tokio::time::timeout(WAIT, self.sessions.changed()).await.expect("계정 상태가 바뀌지 않았다").unwrap();
     }
 }
 
@@ -604,10 +488,9 @@ fn every_day_state_the_contract_names_reads_as_itself() {
 }
 
 #[tokio::test]
-async fn an_allowed_account_reads_the_daemon_status_coverage_and_disk() {
+async fn operator_reads_the_daemon_status_coverage_and_disk() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::Beating);
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Healthy).await;
     assert_eq!(fixture.access().await, "allowed");
@@ -633,44 +516,6 @@ async fn an_allowed_account_reads_the_daemon_status_coverage_and_disk() {
     assert_eq!(daemon.requests().len(), 3, "GET이 아닌 요청은 데몬에 닿지 않는다");
 }
 
-#[tokio::test]
-async fn an_account_off_the_list_and_no_login_get_403_and_the_daemon_is_not_asked() {
-    let fixture = Fixture::start(Options::allowed_board()).await;
-    let daemon = Daemon::start(&fixture.socket, Mode::Beating);
-    for path in ["status", "coverage", "disk"] {
-        let (status, body) = fixture.get(&format!("/api/collector/{path}")).await;
-        assert_eq!((status, body["error"]["code"].as_str()), (403, Some("forbidden")), "로그인 없음 {path}: {body}");
-    }
-    assert_eq!(fixture.access().await, "denied");
-
-    fixture.sign_in_as(Some("9999")).await;
-    for path in ["status", "coverage", "disk"] {
-        let (status, body) = fixture.get(&format!("/api/collector/{path}")).await;
-        assert_eq!((status, body["error"]["code"].as_str()), (403, Some("forbidden")), "목록에 없는 계정 {path}: {body}");
-    }
-    assert_eq!(fixture.access().await, "denied");
-    fixture.assert_other_methods_answer(403, Some("forbidden"), "목록에 없는 계정").await;
-    assert!(!daemon.requests().iter().any(|line| line.contains("coverage") || line.contains("disk")), "인가가 먼저다. 거절한 요청은 데몬에 닿지 않는다");
-
-    fixture.accounts.answer_me_with(Some("1234"));
-    fixture.sign_in().await;
-    assert_eq!(fixture.access().await, "allowed", "로그인이 바뀌면 권한이 따라간다");
-    fixture.sign_out().await;
-    assert_eq!(fixture.access().await, "denied");
-    assert_eq!(fixture.get("/api/collector/status").await.0, 403);
-}
-
-#[tokio::test]
-async fn the_same_subject_under_another_provider_is_not_allowed() {
-    let fixture = Fixture::start(Options::allowed_board()).await;
-    let mut me = json!({"id": "acc-1", "provider": "naver", "subject": "1234"});
-    me["created_at"] = json!(1);
-    *fixture.accounts.me.lock().unwrap() = me;
-    fixture.sign_in().await;
-    assert_eq!(fixture.access().await, "denied");
-    assert_eq!(fixture.get("/api/collector/status").await.0, 403);
-}
-
 async fn assert_board_is_off(mut fixture: Fixture, name: &str) {
     let daemon = Daemon::start(&fixture.socket, Mode::Beating);
     fixture.go();
@@ -686,22 +531,14 @@ async fn assert_board_is_off(mut fixture: Fixture, name: &str) {
 }
 
 #[tokio::test]
-async fn an_empty_allow_list_turns_the_board_off_even_for_a_signed_in_account() {
-    let fixture = Fixture::start(Options { admins: &[], ..Options::allowed_board() }).await;
-    fixture.sign_in_as(Some("1234")).await;
-    assert_board_is_off(fixture, "빈 허용 목록").await;
-}
-
-#[tokio::test]
-async fn local_only_mode_turns_the_board_off_even_with_an_allow_list() {
-    let fixture = Fixture::start(Options { linked: false, ..Options::allowed_board() }).await;
-    assert_board_is_off(fixture, "로컬 전용").await;
+async fn missing_socket_configuration_turns_the_board_off() {
+    let fixture = Fixture::start(Options { enabled: false, ..Options::allowed_board() }).await;
+    assert_board_is_off(fixture, "소켓 미설정").await;
 }
 
 #[tokio::test]
 async fn a_missing_socket_means_the_daemon_is_down_and_the_last_status_is_kept() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     let (status, body) = fixture.get("/api/collector/status").await;
@@ -722,7 +559,6 @@ async fn a_missing_socket_means_the_daemon_is_down_and_the_last_status_is_kept()
 async fn three_missed_heartbeats_after_connecting_mean_no_response() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::Mute);
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     daemon.wait_for_connections(1).await;
     let connected = Instant::now();
@@ -739,7 +575,6 @@ async fn three_missed_heartbeats_after_connecting_mean_no_response() {
 async fn heartbeats_keep_the_daemon_healthy_even_when_it_waits_outside_market_hours() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::BeatingOffHours);
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Healthy).await;
     tokio::time::sleep(Duration::from_secs(300)).await;
@@ -752,7 +587,6 @@ async fn heartbeats_keep_the_daemon_healthy_even_when_it_waits_outside_market_ho
 #[tokio::test]
 async fn the_connector_reconnects_with_growing_gaps_and_returns_to_healthy_when_the_daemon_is_back() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     let first_try = Instant::now();
@@ -775,7 +609,6 @@ async fn the_connector_reconnects_with_growing_gaps_and_returns_to_healthy_when_
 #[tokio::test]
 async fn the_wait_between_tries_stops_growing_at_thirty_seconds() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     let first_try = Instant::now();
@@ -789,7 +622,6 @@ async fn the_wait_between_tries_stops_growing_at_thirty_seconds() {
 async fn a_line_exactly_at_the_limit_is_read() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::StatusOfBytes(MAX_LINE_BYTES));
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Healthy).await;
     let (_, body) = fixture.get("/api/collector/status").await;
@@ -801,7 +633,6 @@ async fn a_line_exactly_at_the_limit_is_read() {
 async fn a_line_one_byte_over_the_limit_drops_the_connection() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::StatusOfBytes(MAX_LINE_BYTES + 1));
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     daemon.wait_for_connections(2).await;
     let (_, body) = fixture.get("/api/collector/status").await;
@@ -811,7 +642,6 @@ async fn a_line_one_byte_over_the_limit_drops_the_connection() {
 #[tokio::test]
 async fn a_connection_that_heard_a_heartbeat_reconnects_after_one_second_then_grows_from_the_start_of_the_steps() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     tokio::time::sleep(Duration::from_secs(4)).await;
@@ -831,7 +661,6 @@ async fn a_connection_that_heard_a_heartbeat_reconnects_after_one_second_then_gr
 async fn a_daemon_that_speaks_another_format_version_is_flagged_and_not_interpreted() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let _daemon = Daemon::start(&fixture.socket, Mode::NewerVersion);
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::VersionMismatch).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -843,7 +672,6 @@ async fn a_daemon_that_speaks_another_format_version_is_flagged_and_not_interpre
 async fn a_line_over_the_limit_drops_the_connection_and_the_connector_tries_again() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let daemon = Daemon::start(&fixture.socket, Mode::EndlessLine);
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     daemon.wait_for_connections(2).await;
     assert_ne!(fixture.judgment(), DaemonJudgment::Healthy);
@@ -853,7 +681,6 @@ async fn a_line_over_the_limit_drops_the_connection_and_the_connector_tries_agai
 async fn only_down_and_no_response_are_announced_and_a_recovery_is_not() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let mut notices = fixture.board().subscribe_notices();
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     assert_eq!(notices.try_recv().unwrap().judgment, DaemonJudgment::Down);
@@ -874,25 +701,17 @@ async fn only_down_and_no_response_are_announced_and_a_recovery_is_not() {
 }
 
 #[tokio::test]
-async fn the_browser_notice_reaches_a_connection_only_while_the_current_login_is_allowed() {
+async fn the_browser_notice_reaches_connected_browsers() {
     let mut fixture = Fixture::start(Options::allowed_board()).await;
     let addr = serve_http(fixture.state.clone()).await;
-    let mut daemon = Daemon::start(&fixture.socket, Mode::Beating);
     let mut browser = open_ws(addr).await;
     assert!(next_message_of_type(&mut browser, "hello", WAIT).await.is_some());
     fixture.go();
-    fixture.reached(DaemonJudgment::Healthy).await;
-    daemon.stop().await;
-    fixture.reached(DaemonJudgment::Down).await;
-    assert!(next_message_of_type(&mut browser, "collector_daemon", Duration::from_secs(10)).await.is_none(), "로그인 없음에는 보내지 않는다");
-
-    fixture.sign_in_as(Some("1234")).await;
-    fixture.wait_until_the_browser_is_told_of_the_login(&mut browser).await;
     let mut daemon = Daemon::start(&fixture.socket, Mode::Beating);
     fixture.reached(DaemonJudgment::Healthy).await;
     daemon.stop().await;
     fixture.reached(DaemonJudgment::Down).await;
-    let notice = next_message_of_type(&mut browser, "collector_daemon", WAIT).await.expect("연결을 연 뒤에 허용된 계정이 로그인했어도 보낼 때의 로그인으로 판정해 알린다");
+    let notice = next_message_of_type(&mut browser, "collector_daemon", WAIT).await.expect("수집 데몬 장애를 브라우저에 알린다");
     assert_eq!(notice["judgment"], "down");
     assert!(notice["at"].as_i64().unwrap() > 1_700_000_000);
 
@@ -901,71 +720,6 @@ async fn the_browser_notice_reaches_a_connection_only_while_the_current_login_is
     let notice = next_message_of_type(&mut browser, "collector_daemon", WAIT).await.expect("응답 없음도 알린다");
     assert_eq!(notice["judgment"], "unresponsive");
     mute.stop().await;
-
-    fixture.sign_out().await;
-    fixture.sign_in_as(Some("9999")).await;
-    fixture.wait_until_the_browser_is_told_of_the_login(&mut browser).await;
-    let mut daemon = Daemon::start(&fixture.socket, Mode::Beating);
-    fixture.reached(DaemonJudgment::Healthy).await;
-    daemon.stop().await;
-    fixture.reached(DaemonJudgment::Down).await;
-    assert!(next_message_of_type(&mut browser, "collector_daemon", Duration::from_secs(10)).await.is_none(), "목록에 없는 계정이 로그인한 연결에는 보내지 않는다");
-    let _mute = Daemon::start(&fixture.socket, Mode::Mute);
-    fixture.reached(DaemonJudgment::Unresponsive).await;
-    assert!(next_message_of_type(&mut browser, "collector_daemon", Duration::from_secs(10)).await.is_none());
-}
-
-#[tokio::test]
-async fn a_login_without_a_subject_from_an_older_account_server_signs_in_but_gets_no_access() {
-    let fixture = Fixture::start(Options::allowed_board()).await;
-    let _daemon = Daemon::start(&fixture.socket, Mode::Beating);
-    fixture.sign_in_as(None).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&fixture.state_file).unwrap()).unwrap();
-    assert_eq!(saved["account_id"], "acc-1", "로그인 자체는 된다");
-    assert!(saved.get("subject").is_none());
-    assert!(matches!(fixture.state.system.account().status(&fixture.state.db).await.unwrap(), server::api::AccountStatus::SignedIn { .. }));
-    assert_eq!(fixture.access().await, "denied");
-    let (status, body) = fixture.get("/api/collector/status").await;
-    assert_eq!((status, body["error"]["code"].as_str()), (403, Some("forbidden")), "{body}");
-}
-
-#[tokio::test]
-async fn a_login_saves_the_subject_to_the_state_file() {
-    let fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&fixture.state_file).unwrap()).unwrap();
-    assert_eq!(saved["subject"], "1234");
-    assert_eq!(saved["account_id"], "acc-1");
-    assert_eq!(fixture.access().await, "allowed");
-}
-
-#[tokio::test]
-async fn a_state_file_without_a_subject_is_still_read_and_filled_from_the_account_server() {
-    let mut legacy = Fixture::start(Options { legacy_login_without_subject: true, ..Options::allowed_board() }).await;
-    let status = legacy.state.system.account().status(&legacy.state.db).await.unwrap();
-    assert!(matches!(status, server::api::AccountStatus::SignedIn { .. }), "옛 상태 파일의 로그인이 그대로 읽힌다: {status:?}");
-    assert_eq!(legacy.access().await, "denied", "subject를 채우기 전에는 권한이 없다");
-    legacy.go();
-    legacy.wait_for_account_change().await;
-    assert_eq!(legacy.access().await, "allowed", "저장된 로그인에 subject가 없으면 me로 채운다");
-    let refilled: Value = serde_json::from_str(&std::fs::read_to_string(&legacy.state_file).unwrap()).unwrap();
-    assert_eq!(refilled["subject"], "1234", "채운 값은 상태 파일에 남는다");
-    assert_eq!(refilled["token"], "legacy-token");
-}
-
-#[tokio::test]
-async fn a_saved_login_stays_without_access_while_the_account_server_still_sends_no_subject() {
-    let mut legacy = Fixture::start(Options { legacy_login_without_subject: true, account_subject: None, ..Options::allowed_board() }).await;
-    legacy.go();
-    let mut me_requests = legacy.accounts.me_requests.subscribe();
-    tokio::time::timeout(WAIT, me_requests.wait_for(|count| *count >= 1)).await.unwrap().unwrap();
-    legacy.state.system.account().refresh().await.unwrap();
-    assert_eq!(legacy.access().await, "denied");
-    assert_eq!(legacy.get("/api/collector/status").await.0, 403);
-    legacy.accounts.answer_me_with(Some("1234"));
-    legacy.state.system.account().refresh().await.unwrap();
-    legacy.wait_for_account_change().await;
-    assert_eq!(legacy.access().await, "allowed", "계정 서버가 subject를 내주기 시작하면 다음 새로 고침에서 채워진다");
 }
 
 #[tokio::test]
@@ -973,7 +727,6 @@ async fn down_waits_for_hysteresis_sends_recovery_and_unresponsive_alerts_immedi
     let hook = FakeTelegram::start(200).await;
     let folder = tempfile::tempdir().unwrap();
     let mut fixture = Fixture::start(Options { telegram: Some(hook.telegram(folder.path())), ..Options::allowed_board() }).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     tokio::time::sleep(Duration::from_secs(30)).await;
@@ -1015,7 +768,6 @@ async fn a_telegram_that_fails_leaves_the_judgment_alone_and_its_token_out_of_th
     let hook = FakeTelegram::start(500).await;
     let folder = tempfile::tempdir().unwrap();
     let mut fixture = Fixture::start(Options { telegram: Some(hook.telegram(folder.path())), ..Options::allowed_board() }).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
     tokio::time::sleep(Duration::from_secs(50)).await;
@@ -1036,7 +788,6 @@ async fn a_board_without_a_telegram_file_runs_as_before() {
     let folder = tempfile::tempdir().unwrap();
     assert!(Telegram::load(&folder.path().join("telegram")).unwrap().is_none());
     let mut fixture = Fixture::start(Options::allowed_board()).await;
-    fixture.sign_in_as(Some("1234")).await;
     fixture.go();
     fixture.reached(DaemonJudgment::Down).await;
 }

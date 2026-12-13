@@ -3,7 +3,7 @@ import { act, fireEvent, render as renderElement, screen } from "@testing-librar
 import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, test } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { AccountStatus } from "../../api/accountTypes";
 import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useUiStore } from "../../stores/ui";
@@ -71,16 +71,6 @@ test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌�
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
-});
-
-test("로컬 모드 로그아웃 확인은 키체인 보관과 모순 없는 문구를 보인다", () => {
-  useServerModeStore.setState({ kind: "local" });
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
-  expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.");
-  expect(confirm.textContent).not.toContain("브라우저 금고");
-  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
 });
 
 test("직접 정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {

@@ -7,7 +7,6 @@ import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { FinancialStatus } from "./FinancialStatus";
 import { MarketClock } from "./MarketClock";
 import { SaveStatus } from "./SaveStatus";
-import { SyncIndicator } from "./SyncIndicator";
 
 const STOPPED_TEXT = "시세 조회 멈춤";
 
@@ -34,7 +33,6 @@ export function StatusBar() {
       <DirectSeatChip />
       <MarketClock />
       <SaveStatus />
-      {!publicMode && <SyncIndicator />}
       <FinancialStatus />
       <span className="flex-1" />
       <Attribution text="Charts by TradingView" className="flex-none text-xs text-text-2 hover:text-text" />
