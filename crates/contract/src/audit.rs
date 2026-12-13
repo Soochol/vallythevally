@@ -233,6 +233,22 @@ pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEve
     open
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum AuditTicketAudience {
+    Rt,
+    Gw,
+}
+
+impl From<Audience> for AuditTicketAudience {
+    fn from(audience: Audience) -> Self {
+        match audience {
+            Audience::Rt => AuditTicketAudience::Rt,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "contract/")]
@@ -252,7 +268,7 @@ pub enum AuditEvent {
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
     OrderDiagnostic { idempotency_key: IdempotencyKey, diagnostic: crate::order_diagnostic::OrderDiagnostic },
     VaultSync { action: VaultSyncAction },
-    TicketRefused { audience: Audience },
+    TicketRefused { audience: AuditTicketAudience },
     AccumulateLease {
         #[ts(type = "number | null")]
         expires_at_ms: Option<i64>,

@@ -353,3 +353,44 @@ async fn restore_database_succeeds_when_backup_contains_a_closing_account() {
     let verified = restore_database(&path, &target).await.unwrap();
     assert_eq!((verified.accounts, verified.closing_accounts), (1, 1));
 }
+
+#[tokio::test]
+async fn verify_and_restore_accept_legacy_gateway_ticket_refusal_audit_rows() {
+    use contract::audit::AuditHash;
+
+    let folder = tempfile::Builder::new().prefix("api-restore-gw-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = folder.path().join("api.db");
+    let store = Store::sqlite(&path, GROUP_COMMIT).await.unwrap();
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "legacy-gw-audit", 1, 10, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
+    drop(store);
+
+    let legacy_entry = r#"{"seq":1,"atMs":115,"event":{"type":"ticket_refused","audience":"gw"}}"#;
+    let first_hash = AuditHash::chain(AuditHash::GENESIS, legacy_entry);
+    let pool = outside(&path).await;
+    sqlx::query("INSERT INTO audit_log (account_id, seq, prev_hash, hash, entry, at_ms, event_type) VALUES ($1, 1, $2, $3, $4, 115, 'ticket_refused')")
+        .bind(account.as_bytes().as_slice())
+        .bind(AuditHash::GENESIS.as_bytes().as_slice())
+        .bind(first_hash.as_bytes().as_slice())
+        .bind(legacy_entry)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET audit_seq = 1, audit_head = $1 WHERE id = $2").bind(first_hash.as_bytes().as_slice()).bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let reopened = Store::sqlite(&path, GROUP_COMMIT).await.unwrap();
+    reopened.append_audit(account, 120, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
+    drop(reopened);
+
+    let backup = folder.path().join("backup.db");
+    let pool = outside(&path).await;
+    sqlx::query("VACUUM INTO $1").bind(backup.to_str().unwrap()).execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let verified = verify_database(&backup).await.unwrap();
+    assert_eq!((verified.accounts, verified.audit_records), (1, 2));
+    let target = folder.path().join("restored.db");
+    let restored = restore_database(&backup, &target).await.unwrap();
+    assert_eq!((restored.accounts, restored.audit_records), (1, 2));
+}

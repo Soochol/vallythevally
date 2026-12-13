@@ -892,3 +892,20 @@ fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
     let decoded: SessionView = serde_json::from_str(&with_profile).unwrap();
     assert_eq!((decoded.nickname.as_deref(), decoded.email.as_deref()), (Some("별빛"), Some("person@example.test")));
 }
+
+#[test]
+fn audit_chain_accepts_legacy_gateway_ticket_refusal_without_issuing_gw_tickets() {
+    use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditRecord, verify_chain};
+    use contract::ticket::{Audience, TicketRequest};
+
+    assert!(serde_json::from_str::<Audience>(r#""gw""#).is_err());
+    assert!(serde_json::from_str::<TicketRequest>(r#"{"audience":"gw","signedAtMs":1000,"signature":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#).is_err());
+
+    let legacy_entry = r#"{"seq":1,"atMs":1000,"event":{"type":"ticket_refused","audience":"gw"}}"#;
+    let first = AuditRecord { seq: 1, prev_hash: AuditHash::GENESIS, hash: AuditHash::chain(AuditHash::GENESIS, legacy_entry), entry: legacy_entry.to_owned() };
+    let second = AuditRecord::seal(first.hash, &AuditEntry { seq: 2, at_ms: 2_000, device_key: None, event: AuditEvent::TicketRefused { audience: Audience::Rt.into() } });
+    let records = [first.clone(), second.clone()];
+
+    assert_eq!(first.entry().unwrap().seq, 1);
+    assert_eq!(verify_chain(AuditHash::GENESIS, 0, &records), Ok(second.hash));
+}

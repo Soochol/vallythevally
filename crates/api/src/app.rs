@@ -644,7 +644,7 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     let signed = TicketRequest::signing_input(request.audience, request.signed_at_ms);
     if !device_key.verify(signed.as_bytes(), &request.signature) {
         if state.store.claim_refusal_audit(&token, now_ms, TICKET_REFUSAL_AUDIT_WINDOW_MS).await? {
-            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience }).await?;
+            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience.into() }).await?;
         }
         return Err(ApiError::bad_signature());
     }

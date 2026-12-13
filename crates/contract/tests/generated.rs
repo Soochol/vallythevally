@@ -141,6 +141,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<VaultSyncAction>(),
         generated::<OrderAuditResult>(),
         generated::<OrderResolvedBy>(),
+        generated::<AuditTicketAudience>(),
         generated::<AuditEvent>(),
         generated::<AuditEntry>(),
         generated::<AuditRecord>(),

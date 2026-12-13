@@ -35,7 +35,7 @@ async fn a_user_reads_their_own_audit_chain_and_it_verifies() {
         vec![
             AuditEvent::Login { provider: LoginProvider::Google },
             AuditEvent::DeviceKeyBound,
-            AuditEvent::TicketRefused { audience: Audience::Rt },
+            AuditEvent::TicketRefused { audience: Audience::Rt.into() },
             AuditEvent::Login { provider: LoginProvider::Google },
             AuditEvent::Logout,
         ]
