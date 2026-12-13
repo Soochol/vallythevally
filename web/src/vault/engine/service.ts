@@ -8,7 +8,7 @@ import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
 import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
-import { encodeMarketBatch } from "./marketWire";
+import { joinMarketItems, skimMarketBatch, type MarketItemRef } from "./marketWire";
 import { ModuleRelay } from "./moduleRelay";
 import type { OrderAudit } from "./orderAudit";
 import { OrderDesk, type OrderTarget, type RetiredOrderStorage } from "./orderDesk";
@@ -21,7 +21,7 @@ import {
   type WorkerToControl,
 } from "./portProtocol";
 import { QueryDesk, type QueryTarget } from "./queries";
-import { ORDER_EVENT_TYPES, type EngineAccountQuery, type EngineAccountTarget, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineMarketData, type EngineOrderEvent } from "./types";
+import { ORDER_EVENT_TYPES, type EngineAccountQuery, type EngineAccountTarget, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineOrderEvent } from "./types";
 
 export interface ControlPort {
   postMessage(message: WorkerToControl): void;
@@ -60,7 +60,8 @@ export interface ServiceDeps extends BatcherDeps {
   readonly startEngine: (
     bytes: ArrayBuffer,
     endpoints: EngineEndpoints,
-    onEvent: (event: EngineEvent, timing?: BatcherTiming) => void,
+    onEvent: (event: EngineEvent) => void,
+    onMarket: (batch: Uint8Array, timing?: BatcherTiming) => void,
     hooks: EngineStartHooks,
   ) => Promise<RunningEngine>;
   readonly openStore: () => Promise<WorkerStore>;
@@ -142,6 +143,7 @@ export class EngineService {
   private readonly sessionViews = new Map<string, EngineAppEvent>();
   private readonly accountViews = new Map<string, EngineAppEvent>();
   private seatsView: EngineAppEvent | null = null;
+  private marketFaults = 0;
   private readonly seatMap = new Map<string, string>();
   private readonly batcher: MarketBatcher;
   private endpoints: EngineEndpoints | null = null;
@@ -163,6 +165,10 @@ export class EngineService {
 
   constructor(private readonly deps: ServiceDeps) {
     this.batcher = new MarketBatcher(deps, (data, timing) => this.broadcastMarket(data, timing));
+  }
+
+  faults(): number {
+    return this.marketFaults;
   }
 
   private epochNow(): number {
@@ -479,7 +485,16 @@ export class EngineService {
       onOrderSend: (key, atMs) => this.orderDesk?.noteOrderSend(key, atMs),
       kisBridge: this.kisBridge,
     };
-    const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
+    const [started, opened] = await Promise.allSettled([
+      this.deps.startEngine(
+        bytes,
+        this.endpoints,
+        (event) => this.engineEvent(event),
+        (batch, timing) => this.marketBatch(batch, timing),
+        hooks,
+      ),
+      this.openStore(),
+    ]);
     this.loadInFlight = false;
     if (started.status === "rejected" || opened.status === "rejected") {
       if (started.status === "fulfilled") started.value.dispose();
@@ -684,11 +699,16 @@ export class EngineService {
     }
   }
 
-  private engineEvent(event: EngineEvent, timing?: BatcherTiming): void {
-    if (event.type === "market") {
-      this.batcher.push((event as { data: readonly EngineMarketData[] }).data, timing);
+  private marketBatch(batch: Uint8Array, timing?: BatcherTiming): void {
+    const items = skimMarketBatch(batch);
+    if (items === null) {
+      this.marketFaults += 1;
       return;
     }
+    this.batcher.push(items, timing);
+  }
+
+  private engineEvent(event: EngineEvent): void {
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
@@ -831,8 +851,19 @@ export class EngineService {
     return { type: "seats", subscribe: [...this.seatMap], release: [], overflow: event.overflow, pool: event.pool };
   }
 
-  private broadcastMarket(data: readonly EngineMarketData[], timing?: BatcherTiming): void {
+  private broadcastMarket(data: readonly MarketItemRef[], timing?: BatcherTiming): void {
     if (this.appPorts.size === 0 || data.length === 0) return;
+    const MAX_WIRE_ITEMS = 0xffff;
+    if (data.length > MAX_WIRE_ITEMS) {
+      for (let at = 0; at < data.length; at += MAX_WIRE_ITEMS) {
+        this.broadcastMarketChunk(data.slice(at, at + MAX_WIRE_ITEMS), timing);
+      }
+      return;
+    }
+    this.broadcastMarketChunk(data, timing);
+  }
+
+  private broadcastMarketChunk(data: readonly MarketItemRef[], timing?: BatcherTiming): void {
     if (data.length === 1) {
       const symbol = data[0]!.symbol;
       const ports: { readonly port: AppPort; readonly measure: boolean }[] = [];
@@ -842,10 +873,10 @@ export class EngineService {
       if (ports.length > 0) this.sendMarketGroup(data, ports, timing);
       return;
     }
-    const groups = new Map<string, { readonly items: readonly EngineMarketData[]; readonly ports: { readonly port: AppPort; readonly measure: boolean }[] }>();
+    const groups = new Map<string, { readonly items: readonly MarketItemRef[]; readonly ports: { readonly port: AppPort; readonly measure: boolean }[] }>();
     for (const [port, state] of this.appPorts) {
       if (state.wantSet.size === 0) continue;
-      const matched: EngineMarketData[] = [];
+      const matched: MarketItemRef[] = [];
       let key = "";
       for (let i = 0; i < data.length; i += 1) {
         const item = data[i]!;
@@ -866,8 +897,8 @@ export class EngineService {
     for (const group of groups.values()) this.sendMarketGroup(group.items, group.ports, timing);
   }
 
-  private sendMarketGroup(items: readonly EngineMarketData[], ports: readonly { readonly port: AppPort; readonly measure: boolean }[], timing?: BatcherTiming): void {
-    const encoded = encodeMarketBatch(items);
+  private sendMarketGroup(items: readonly MarketItemRef[], ports: readonly { readonly port: AppPort; readonly measure: boolean }[], timing?: BatcherTiming): void {
+    const encoded = joinMarketItems(items);
     const t3 = timing !== undefined && ports.some((entry) => entry.measure) ? this.epochNow() : undefined;
     for (let i = 0; i < ports.length; i += 1) {
       const { port, measure } = ports[i]!;

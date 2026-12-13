@@ -10,6 +10,7 @@ import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
 import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
 import { decodeMarketBatch } from "./marketWire";
+import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
@@ -103,7 +104,8 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
   store.disabled = [...(options.disabled ?? [])];
   const audit = new FakeAudit();
   const commands: EngineCommandWire[] = [];
-  let onEvent: (event: EngineEvent, timing?: BatcherTiming) => void = () => undefined;
+  let onEvent: (event: EngineEvent) => void = () => undefined;
+  let onMarket: (batch: Uint8Array, timing?: BatcherTiming) => void = () => undefined;
   let hooks: EngineStartHooks | null = null;
   let starts = 0;
   let disposed = 0;
@@ -132,10 +134,11 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
       triggerVaultSignal = onSignal;
       return () => undefined;
     },
-    startEngine: (_bytes, endpoints, handler, startHooks) => {
+    startEngine: (_bytes, endpoints, handler, marketHandler, startHooks) => {
       starts += 1;
       expect(endpoints).toEqual(ENDPOINTS);
       onEvent = handler;
+      onMarket = marketHandler;
       hooks = startHooks;
       if (options.failLoad) return Promise.reject(new Error("bad module"));
       const engine: RunningEngine = {
@@ -169,7 +172,9 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
     sendApp,
     attach,
     start,
-    emit: (event: EngineEvent, timing?: BatcherTiming) => onEvent(event, timing),
+    emit: (event: EngineEvent) => onEvent(event),
+    emitMarket: (data: readonly EngineMarketData[], timing?: BatcherTiming) => onMarket(new Uint8Array(encodeMarketBatch(data)), timing),
+    emitRawMarket: (bytes: Uint8Array, timing?: BatcherTiming) => onMarket(bytes, timing),
     beforeOrderSend: (key: string) => hooks!.beforeOrderSend(key),
     starts: () => starts,
     disposed: () => disposed,
@@ -330,13 +335,12 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.attach(new FakeControl(), timed, { measure: true });
     await r.sendApp(plain, { type: "command", command: { type: "want_symbols", symbols: ["005930"] } });
     await r.sendApp(timed, { type: "command", command: { type: "want_symbols", symbols: ["005930"] } });
-    const id = await idOf(STORED_A);
     const book = (atMs: number): EngineMarketData => ({ type: "book", symbol: "005930", venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
     const trade = (atMs: number): EngineMarketData => ({ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
 
     r.clock.advance(10);
     const t3 = r.clock.nowMs;
-    r.emit({ type: "market", key: id, data: [book(1)] }, { t1: 8, t2: 9 });
+    r.emitMarket([book(1)], { t1: 8, t2: 9 });
     const plainMarkets = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
     const timedMarkets = timed.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
     expect(plainMarkets).toHaveLength(1);
@@ -349,7 +353,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(decodeMarketBatch(timedMarkets[0]!.buffer)).toEqual([book(1)]);
 
     r.clock.advance(1);
-    r.emit({ type: "market", key: id, data: [book(2), trade(2)] }, { t1: 10.5, t2: 11 });
+    r.emitMarket([book(2), trade(2)], { t1: 10.5, t2: 11 });
     expect(plain.got.filter((message) => message.type === "market_bin")).toHaveLength(1);
     r.clock.advance(MARKET_COALESCE_MS - 1);
     const secondPlain = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
@@ -372,13 +376,12 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(tabHidden, { type: "command", command: { type: "want_symbols", symbols: [] } });
     await r.sendApp(tabSameAsA, { type: "command", command: { type: "want_symbols", symbols: ["035420", "005930"] } });
 
-    const id = await idOf(STORED_A);
     const book = (symbol: string, atMs: number): EngineMarketData => ({ type: "book", symbol, venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
     const trade = (symbol: string, atMs: number): EngineMarketData => ({ type: "trades", symbol, venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
     const marketsOf = (port: FakeAppPort) => port.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
 
     r.clock.advance(10);
-    r.emit({ type: "market", key: id, data: [book("005930", 1)] });
+    r.emitMarket([book("005930", 1)]);
     expect(marketsOf(tabA)).toHaveLength(1);
     expect(marketsOf(tabSameAsA)).toHaveLength(1);
     expect(marketsOf(tabB)).toHaveLength(0);
@@ -387,7 +390,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(decodeMarketBatch(marketsOf(tabSameAsA)[0]!.buffer)).toEqual([book("005930", 1)]);
 
     r.clock.advance(10);
-    r.emit({ type: "market", key: id, data: [book("005930", 2), trade("000660", 2), book("005111", 2)] });
+    r.emitMarket([book("005930", 2), trade("000660", 2), book("005111", 2)]);
     expect(marketsOf(tabA)).toHaveLength(2);
     expect(marketsOf(tabSameAsA)).toHaveLength(2);
     expect(marketsOf(tabB)).toHaveLength(1);
@@ -397,14 +400,14 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(decodeMarketBatch(marketsOf(tabB)[0]!.buffer)).toEqual([trade("000660", 2)]);
 
     r.clock.advance(10);
-    r.emit({ type: "market", key: id, data: [book("005111", 3)] });
+    r.emitMarket([book("005111", 3)]);
     expect(marketsOf(tabA)).toHaveLength(2);
     expect(marketsOf(tabB)).toHaveLength(1);
     expect(marketsOf(tabHidden)).toHaveLength(0);
 
     await r.sendApp(tabHidden, { type: "command", command: { type: "want_symbols", symbols: ["000660"] } });
     r.clock.advance(10);
-    r.emit({ type: "market", key: id, data: [trade("000660", 4)] });
+    r.emitMarket([trade("000660", 4)]);
     expect(marketsOf(tabHidden)).toHaveLength(1);
     expect(decodeMarketBatch(marketsOf(tabHidden)[0]!.buffer)).toEqual([trade("000660", 4)]);
   });
@@ -420,13 +423,12 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(tabA, { type: "command", command: { type: "want_symbols", symbols: ["005930", "000660"] } });
     await r.sendApp(tabB, { type: "command", command: { type: "want_symbols", symbols: ["000660", "005930"] } });
     await r.sendApp(tabC, { type: "command", command: { type: "want_symbols", symbols: ["035420"] } });
-    const id = await idOf(STORED_A);
     const book = (symbol: string, atMs: number): EngineMarketData => ({ type: "book", symbol, venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
 
     const encodeSpy = vi.spyOn(ArrayBuffer.prototype, "slice");
     try {
       r.clock.advance(10);
-      r.emit({ type: "market", key: id, data: [book("005930", 1), book("000660", 2)] });
+      r.emitMarket([book("005930", 1), book("000660", 2)]);
       expect(encodeSpy).toHaveBeenCalledTimes(1);
       expect(tabA.got.filter((m) => m.type === "market_bin")).toHaveLength(1);
       expect(tabB.got.filter((m) => m.type === "market_bin")).toHaveLength(1);
@@ -434,6 +436,32 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     } finally {
       encodeSpy.mockRestore();
     }
+  });
+
+  test("skimMarketBatch 실패 묶음은 버리고 faults를 올리며 65535 초과 배치는 나눠 보낸다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const tab = new FakeAppPort();
+    await r.start(tab);
+    await r.sendApp(tab, { type: "command", command: { type: "want_symbols", symbols: ["005930"] } });
+
+    r.clock.advance(10);
+    r.emitRawMarket(new Uint8Array([99, 0, 0]));
+    expect(r.service.faults()).toBe(1);
+    expect(tab.got.filter((m) => m.type === "market_bin")).toHaveLength(0);
+
+    r.clock.advance(10);
+    r.emitMarket([{ type: "program", symbol: "005930", rows: [] }]);
+    const halfA = encodeMarketBatch(Array.from({ length: 40_000 }, () => ({ type: "program", symbol: "005930", rows: [] })));
+    const halfB = encodeMarketBatch(Array.from({ length: 26_000 }, () => ({ type: "program", symbol: "005930", rows: [] })));
+    r.clock.advance(1);
+    r.emitRawMarket(new Uint8Array(halfA));
+    r.clock.advance(1);
+    r.emitRawMarket(new Uint8Array(halfB));
+    r.clock.advance(MARKET_COALESCE_MS);
+    const sent = tab.got.filter((m): m is Extract<WorkerToApp, { type: "market_bin" }> => m.type === "market_bin");
+    expect(sent).toHaveLength(3);
+    expect(decodeMarketBatch(sent[1]!.buffer)).toHaveLength(65_535);
+    expect(decodeMarketBatch(sent[2]!.buffer)).toHaveLength(465);
   });
 
   test("set_key_disabled·claimFirst·조회 명령이 워커에서 동작한다", async () => {

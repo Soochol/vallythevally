@@ -361,3 +361,28 @@ fn the_vi_feed_moves_to_another_key_when_its_holder_stops_and_stops_when_unwante
     rig.command(Command::WantVi { wanted: false });
     assert!(events(&rig.frame(2, &vi_frame("005930"))).is_empty());
 }
+
+#[test]
+fn step_frame_matches_step_ws_frame_for_every_frame_kind() {
+    let mut a = Rig::new();
+    let mut b = Rig::new();
+    for r in [&mut a, &mut b] {
+        r.live(1);
+        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)] });
+        r.command(Command::WantVi { wanted: true });
+    }
+    let frames = [
+        REG_OK.to_owned(),
+        trade_frame("005930", 71_200),
+        index_frame("001"),
+        vi_frame("005930"),
+        r#"{"trnm":"PING"}"#.to_owned(),
+    ];
+    for text in &frames {
+        a.now += 10;
+        b.now += 10;
+        let out_a = a.send(Input::WsFrame { key: key_id(1), text: text.clone() });
+        let out_b = b.engine.step_frame(b.now, key_id(1), text);
+        assert_eq!(out_a, out_b, "frame mismatch: {text}");
+    }
+}

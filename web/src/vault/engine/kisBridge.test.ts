@@ -119,7 +119,7 @@ describe("EngineHost 한투 다리 실행", () => {
       Promise.reject(new TypeError("network reset")),
       Promise.reject(new TypeError("network reset")),
     ];
-    const host = new EngineHost({ ...rig.deps(() => responses.shift()!), kisBridge: BRIDGE }, () => undefined);
+    const host = new EngineHost({ ...rig.deps(() => responses.shift()!), kisBridge: BRIDGE }, () => undefined, () => undefined);
     const outputs: EngineOutput[] = [
       {
         type: "http",
@@ -188,7 +188,7 @@ describe("EngineHost 한투 다리 실행", () => {
 
   test("다리가 없으면 한투 호출을 즉시 실패 처리하고 setKisBridge로 능력을 켠다", async () => {
     const rig = makeRig();
-    const host = new EngineHost(rig.deps(() => Promise.resolve({ status: 200, text: () => Promise.resolve("{}") })), () => undefined);
+    const host = new EngineHost(rig.deps(() => Promise.resolve({ status: 200, text: () => Promise.resolve("{}") })), () => undefined, () => undefined);
     rig.engine.reply([
       { type: "http", value: { id: 1, broker: "kis", method: "POST", path: "/oauth2/tokenP", apiId: "oauth2_token", token: null, body: "{}" } },
       { type: "ws_open", value: { key: "KIS-1", broker: "kis" } },
@@ -260,7 +260,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
         ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
         diagnostic: async () => true,
       }),
-      startEngine: async (_bytes, _endpoints, _onEvent, hooks) => {
+      startEngine: async (_bytes, _endpoints, _onEvent, _onMarket, hooks) => {
         bridges.push(hooks.kisBridge ?? null);
         return engine;
       },

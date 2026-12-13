@@ -14,6 +14,7 @@ use broker_core::ledger::OrderBook;
 use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool};
 use contract::Broker;
 use contract::SymbolCode;
+use contract::envelope::BrokerKeyFingerprint;
 use contract::gateway::{BrokerAccountRef, IdempotencyKey, same_account_digits};
 use contract::secret::SecretText;
 use kiwoom_core::api_id::ApiId;
@@ -142,16 +143,30 @@ impl Engine {
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
-        let mut out = Vec::new();
-        self.book.touch(now_ms);
+        let mut out = self.begin_step(now_ms);
         match input {
             Input::Command(command) => self.command(now_ms, command, &mut out),
             Input::Http { id, result } => self.http(now_ms, id, result, &mut out),
             Input::WsOpened { key } => self.ws_opened(key, &mut out),
-            Input::WsFrame { key, text } => self.ws_frame(now_ms, key, &text, &mut out),
+            Input::WsFrame { key, text } => return self.step_frame(now_ms, key, &text),
             Input::WsClosed { key } => self.ws_closed(now_ms, key, &mut out),
             Input::Tick => self.tick(now_ms, &mut out),
         }
+        self.finish_step(now_ms, out)
+    }
+
+    pub fn step_frame(&mut self, now_ms: i64, key: BrokerKeyFingerprint, text: &str) -> Vec<Output> {
+        let mut out = self.begin_step(now_ms);
+        self.ws_frame(now_ms, key, text, &mut out);
+        self.finish_step(now_ms, out)
+    }
+
+    fn begin_step(&mut self, now_ms: i64) -> Vec<Output> {
+        self.book.touch(now_ms);
+        Vec::new()
+    }
+
+    fn finish_step(&mut self, now_ms: i64, mut out: Vec<Output>) -> Vec<Output> {
         self.sync_vi(now_ms, &mut out);
         self.show_keys(&mut out);
         out

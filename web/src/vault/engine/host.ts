@@ -1,4 +1,4 @@
-import type { EngineCommandWire, EngineEvent, EngineFailStage, EngineHttpCall, EngineHttpResult, EngineInput, EngineLike, EngineOutput } from "./types";
+import { FRAME_BAD_KEY, FRAME_MARKET, FRAME_OUTPUTS, type EngineCommandWire, type EngineEvent, type EngineFailStage, type EngineHttpCall, type EngineHttpResult, type EngineInput, type EngineLike, type EngineOutput } from "./types";
 import type { EngineEndpoints } from "./endpoints";
 import { buildKisHttpRequest, isKisOrderPath, kisBridgeWsTarget, kisNextPageKey, type KisBridgeConfig } from "./kisBridge";
 
@@ -37,19 +37,29 @@ function failed(stage: EngineFailStage, timedOut: boolean): EngineHttpResult {
   return { type: "failed", stage, timedOut };
 }
 
+type HostQueueItem =
+  | { readonly input: EngineInput }
+  | { readonly frame: { readonly key: string; readonly text: string }; readonly t1?: number };
+
 export class EngineHost {
   private readonly sockets = new Map<string, HostSocket>();
-  private readonly queue: { readonly input: EngineInput; readonly t1?: number }[] = [];
+  private readonly queue: HostQueueItem[] = [];
   private draining = false;
   private wake: unknown = null;
   private disposed = false;
+  private faultCount = 0;
   private kisBridge: KisBridgeConfig | null;
 
   constructor(
     private readonly deps: HostDeps,
-    private readonly onEvent: (event: EngineEvent, timing?: { readonly t1: number; readonly t2: number }) => void,
+    private readonly onEvent: (event: EngineEvent) => void,
+    private readonly onMarket: (batch: Uint8Array, timing?: { readonly t1: number; readonly t2: number }) => void,
   ) {
     this.kisBridge = deps.kisBridge ?? null;
+  }
+
+  faults(): number {
+    return this.faultCount;
   }
 
   setKisBridge(bridge: KisBridgeConfig | null): void {
@@ -61,13 +71,25 @@ export class EngineHost {
     this.dispatch({ type: "command", value: command });
   }
 
-  dispatch(input: EngineInput, t1?: number): void {
+  dispatch(input: EngineInput): void {
     if (this.disposed) return;
-    this.queue.push(t1 === undefined ? { input } : { input, t1 });
+    this.enqueue({ input });
+  }
+
+  dispatchFrame(key: string, text: string, t1?: number): void {
+    if (this.disposed) return;
+    this.enqueue(t1 === undefined ? { frame: { key, text } } : { frame: { key, text }, t1 });
+  }
+
+  private enqueue(item: HostQueueItem): void {
+    this.queue.push(item);
     if (this.draining) return;
     this.draining = true;
     try {
-      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) this.step(next.input, next.t1);
+      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
+        if ("frame" in next) this.stepFrame(next.frame, next.t1);
+        else this.step(next.input);
+      }
     } finally {
       this.draining = false;
     }
@@ -87,15 +109,31 @@ export class EngineHost {
     return this.sockets.size;
   }
 
-  private step(input: EngineInput, t1?: number): void {
-    const reply = this.deps.engine.step(this.deps.now(), JSON.stringify(input));
-    const outputs = JSON.parse(reply) as readonly EngineOutput[] | { readonly error: string };
-    if (!Array.isArray(outputs)) return;
-    const t2 = t1 !== undefined && this.deps.epochNow ? this.deps.epochNow() : undefined;
-    for (const output of outputs as readonly EngineOutput[]) this.execute(output, t1 !== undefined && t2 !== undefined ? { t1, t2 } : undefined);
+  private step(input: EngineInput): void {
+    this.deliverOutputs(this.deps.engine.step(this.deps.now(), JSON.stringify(input)));
   }
 
-  private execute(output: EngineOutput, timing?: { readonly t1: number; readonly t2: number }): void {
+  private stepFrame(frame: { readonly key: string; readonly text: string }, t1?: number): void {
+    const flags = this.deps.engine.wsFrame(this.deps.now(), frame.key, frame.text);
+    if ((flags & FRAME_BAD_KEY) !== 0) {
+      this.faultCount += 1;
+      return;
+    }
+    const outputsJson = (flags & FRAME_OUTPUTS) !== 0 ? this.deps.engine.takeOutputs() : "";
+    const market = (flags & FRAME_MARKET) !== 0 ? this.deps.engine.takeMarket() : null;
+    const t2 = t1 !== undefined && this.deps.epochNow ? this.deps.epochNow() : undefined;
+    const timing = t1 !== undefined && t2 !== undefined ? { t1, t2 } : undefined;
+    if (outputsJson !== "") this.deliverOutputs(outputsJson);
+    if (market !== null && market.byteLength > 0) this.onMarket(market, timing);
+  }
+
+  private deliverOutputs(reply: string): void {
+    const outputs = JSON.parse(reply) as readonly EngineOutput[] | { readonly error: string };
+    if (!Array.isArray(outputs)) return;
+    for (const output of outputs as readonly EngineOutput[]) this.execute(output);
+  }
+
+  private execute(output: EngineOutput): void {
     switch (output.type) {
       case "http":
         return this.http(output.value);
@@ -114,7 +152,7 @@ export class EngineHost {
         return;
       }
       case "event":
-        return this.onEvent(output.value, output.value.type === "market" ? timing : undefined);
+        return this.onEvent(output.value);
     }
   }
 
@@ -146,7 +184,7 @@ export class EngineHost {
     socket.onmessage = (event) => {
       if (!live() || typeof event.data !== "string") return;
       const t1 = this.deps.measure?.() && this.deps.epochNow ? this.deps.epochNow() : undefined;
-      this.dispatch({ type: "ws_frame", value: { key, text: event.data } }, t1);
+      this.dispatchFrame(key, event.data, t1);
     };
     socket.onclose = () => {
       if (!live()) return;

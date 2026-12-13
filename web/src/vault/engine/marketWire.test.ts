@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { decodeMarketBatch, encodeMarketBatch, MARKET_WIRE_VERSION } from "./marketWire";
+import { decodeMarketBatch, joinMarketItems, MARKET_WIRE_VERSION, skimMarketBatch } from "./marketWire";
+import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import type { EngineMarketData } from "./types";
 
 describe("직결 시세 이진 전송 코덱", () => {
@@ -126,5 +127,40 @@ describe("직결 시세 이진 전송 코덱", () => {
     const badFlags = brokersBytes.slice();
     badFlags[brokersBytes.length - 1] = 4;
     expect(decodeMarketBatch(badFlags.buffer)).toBeNull();
+  });
+
+  test("skimMarketBatch와 joinMarketItems는 항목 바이트만 훑어 부분집합·오프셋 0 아님·잘린 입력을 다룬다", () => {
+    const batch: EngineMarketData[] = [
+      { type: "book", symbol: "005930", venue: "combined", state: { atMs: 10, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 6 }], totalAskQuantity: 5, totalBidQuantity: 6, expected: null } },
+      { type: "trades", symbol: "000660", venue: "krx", prints: [{ atMs: 20, price: 200_000, quantity: 2, side: "buy", venue: "krx" }] },
+      { type: "program", symbol: "005930", rows: [{ atMs: 30, price: null, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 0, netAmountMw: 1, netAmountChangeMw: 0 }] },
+      { type: "brokers", symbol: "000660", state: { atMs: 40, sells: [{ code: "001", name: "한국", cumulativeQty: 10, changeQty: 1 }], buys: [], foreignNet: -5, foreignChange: null } },
+    ];
+    const raw = new Uint8Array(encodeMarketBatch(batch));
+    const padded = new Uint8Array(raw.byteLength + 10);
+    padded.set(raw, 7);
+    const viewWithOffset = padded.subarray(7, 7 + raw.byteLength);
+    expect(viewWithOffset.byteOffset).toBe(7);
+
+    const refs = skimMarketBatch(viewWithOffset);
+    expect(refs).not.toBeNull();
+    expect(refs!.map((item) => [item.symbol, item.bookSlot])).toEqual([
+      ["005930", "005930|0"],
+      ["000660", null],
+      ["005930", null],
+      ["000660", null],
+    ]);
+    expect(new Uint8Array(joinMarketItems(refs!))).toEqual(raw);
+
+    const subset = refs!.filter((item) => item.symbol === "005930");
+    expect(decodeMarketBatch(joinMarketItems(subset))).toEqual([batch[0], batch[2]]);
+
+    expect(skimMarketBatch(raw.subarray(0, raw.byteLength - 1))).toBeNull();
+    const extra = new Uint8Array(raw.byteLength + 1);
+    extra.set(raw);
+    expect(skimMarketBatch(extra)).toBeNull();
+    const badTag = raw.slice();
+    badTag[3] = 77;
+    expect(skimMarketBatch(badTag)).toBeNull();
   });
 });
