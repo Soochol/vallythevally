@@ -1,6 +1,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 use zstd::stream::write::Encoder;
@@ -34,6 +37,10 @@ impl RawRecord {
             RawRecord::Live { recv_ms } => RawLine::Live { recv_ms: *recv_ms },
             RawRecord::Down { recv_ms, reason } => RawLine::Down { recv_ms: *recv_ms, reason: reason.as_str() },
         }
+    }
+
+    pub fn recv_ms(&self) -> i64 {
+        self.as_line().recv_ms()
     }
 
     pub fn from_line(line: &RawLine<'_>) -> RawRecord {
@@ -93,10 +100,123 @@ struct OpenFile {
     encoder: Encoder<'static, BufWriter<File>>,
 }
 
+#[derive(Default)]
+struct SyncErrors {
+    error: Mutex<Option<(io::ErrorKind, String)>>,
+}
+
+impl SyncErrors {
+    fn record(&self, error: io::Error) {
+        let mut slot = self.error.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_none() {
+            *slot = Some((error.kind(), error.to_string()));
+        }
+    }
+
+    fn check(&self) -> io::Result<()> {
+        let slot = self.error.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_ref() {
+            Some((kind, message)) => Err(io::Error::new(*kind, message.clone())),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+type WriteHook = Arc<dyn Fn() + Send + Sync>;
+#[cfg(test)]
+type SyncHook = Arc<dyn Fn(&File) -> io::Result<()> + Send + Sync>;
+
+struct CloseJob {
+    open: OpenFile,
+    #[cfg(test)]
+    sync_hook: Option<SyncHook>,
+}
+
+#[derive(Default)]
+struct BackgroundCloser {
+    sender: Option<Sender<CloseJob>>,
+    worker: Option<JoinHandle<()>>,
+    errors: Arc<SyncErrors>,
+}
+
+impl BackgroundCloser {
+    fn check(&self) -> io::Result<()> {
+        self.errors.check()
+    }
+
+    fn enqueue(
+        &mut self,
+        open: OpenFile,
+        #[cfg(test)] sync_hook: Option<SyncHook>,
+    ) -> io::Result<()> {
+        if self.sender.is_none() {
+            let (sender, jobs) = mpsc::channel();
+            let errors = self.errors.clone();
+            let worker = std::thread::Builder::new()
+                .name("raw-sync".to_owned())
+                .spawn(move || run_closer(jobs, errors))?;
+            self.sender = Some(sender);
+            self.worker = Some(worker);
+        }
+        let job = CloseJob {
+            open,
+            #[cfg(test)]
+            sync_hook,
+        };
+        self.sender
+            .as_ref()
+            .expect("방금 만들었다")
+            .send(job)
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "원문 동기화 스레드가 종료됐습니다"))
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        self.sender.take();
+        let joined = match self.worker.take() {
+            Some(worker) => worker.join().map_err(|_| io::Error::other("원문 동기화 스레드가 비정상 종료했습니다")),
+            None => Ok(()),
+        };
+        self.errors.check()?;
+        joined
+    }
+}
+
+fn run_closer(jobs: Receiver<CloseJob>, errors: Arc<SyncErrors>) {
+    for job in jobs {
+        let result = finish_and_sync(
+            job.open,
+            #[cfg(test)]
+            job.sync_hook.as_ref(),
+        );
+        if let Err(error) = result {
+            errors.record(error);
+        }
+    }
+}
+
+fn finish_and_sync(
+    open: OpenFile,
+    #[cfg(test)] sync_hook: Option<&SyncHook>,
+) -> io::Result<()> {
+    let buffer = open.encoder.finish()?;
+    let file = buffer.into_inner().map_err(io::IntoInnerError::into_error)?;
+    #[cfg(test)]
+    if let Some(hook) = sync_hook {
+        return hook(&file);
+    }
+    file.sync_all()
+}
+
 pub struct RawWriter {
     data_dir: PathBuf,
     key: Option<KeyName>,
     open: Option<OpenFile>,
+    closer: BackgroundCloser,
+    #[cfg(test)]
+    before_write: Option<WriteHook>,
+    #[cfg(test)]
+    sync_hook: Option<SyncHook>,
 }
 
 impl RawWriter {
@@ -105,6 +225,11 @@ impl RawWriter {
             data_dir: data_dir.into(),
             key: None,
             open: None,
+            closer: BackgroundCloser::default(),
+            #[cfg(test)]
+            before_write: None,
+            #[cfg(test)]
+            sync_hook: None,
         }
     }
 
@@ -113,18 +238,55 @@ impl RawWriter {
             data_dir: data_dir.into(),
             key: Some(key),
             open: None,
+            closer: BackgroundCloser::default(),
+            #[cfg(test)]
+            before_write: None,
+            #[cfg(test)]
+            sync_hook: None,
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_write_hook(data_dir: impl Into<PathBuf>, hook: impl Fn() + Send + Sync + 'static) -> RawWriter {
+        let mut writer = RawWriter::new(data_dir);
+        writer.before_write = Some(Arc::new(hook));
+        writer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_key_write_hook(data_dir: impl Into<PathBuf>, key: KeyName, hook: impl Fn() + Send + Sync + 'static) -> RawWriter {
+        let mut writer = RawWriter::for_key(data_dir, key);
+        writer.before_write = Some(Arc::new(hook));
+        writer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_sync_hook(data_dir: impl Into<PathBuf>, hook: impl Fn(&File) -> io::Result<()> + Send + Sync + 'static) -> RawWriter {
+        let mut writer = RawWriter::new(data_dir);
+        writer.sync_hook = Some(Arc::new(hook));
+        writer
+    }
+
     pub fn write(&mut self, line: &RawLine<'_>) -> io::Result<()> {
+        #[cfg(test)]
+        if let Some(hook) = &self.before_write {
+            hook();
+        }
+        self.closer.check()?;
         let time = KstTime::from_unix_ms(line.recv_ms());
         let key = SpanKey {
             date: time.date,
             start_minute: time.span_start_minute(),
         };
         if self.open.as_ref().is_none_or(|open| open.key != key) {
-            self.close_current()?;
-            self.open = Some(self.open_new_file(key)?);
+            let next = self.open_new_file(key)?;
+            if let Some(previous) = self.open.replace(next) {
+                self.closer.enqueue(
+                    previous,
+                    #[cfg(test)]
+                    self.sync_hook.clone(),
+                )?;
+            }
         }
         let open = self.open.as_mut().expect("방금 열었다");
         line.write_to(&mut open.encoder)
@@ -135,6 +297,7 @@ impl RawWriter {
     }
 
     pub fn flush(&mut self) -> io::Result<()> {
+        self.closer.check()?;
         match self.open.as_mut() {
             Some(open) => open.encoder.flush(),
             None => Ok(()),
@@ -142,18 +305,21 @@ impl RawWriter {
     }
 
     pub fn close(mut self) -> io::Result<()> {
-        self.close_current()
+        self.finish_all()
     }
 
-    fn close_current(&mut self) -> io::Result<()> {
-        match self.open.take() {
-            Some(open) => {
-                let buffer = open.encoder.finish()?;
-                let file = buffer.into_inner().map_err(io::IntoInnerError::into_error)?;
-                file.sync_all()
-            }
+    fn finish_all(&mut self) -> io::Result<()> {
+        let current = match self.open.take() {
+            Some(open) => finish_and_sync(
+                open,
+                #[cfg(test)]
+                self.sync_hook.as_ref(),
+            ),
             None => Ok(()),
-        }
+        };
+        let background = self.closer.finish();
+        current?;
+        background
     }
 
     fn open_new_file(&self, key: SpanKey) -> io::Result<OpenFile> {
@@ -182,7 +348,7 @@ impl RawWriter {
 
 impl Drop for RawWriter {
     fn drop(&mut self) {
-        let _ = self.close_current();
+        let _ = self.finish_all();
     }
 }
 
@@ -247,5 +413,59 @@ mod tests {
                 (recv_ms + 3, RawContent::Down { reason: "종료".to_owned() }),
             ]
         );
+    }
+
+    #[test]
+    fn span_rollover_opens_next_file_before_previous_sync_finishes() {
+        let data = tempdir().unwrap();
+        let (sync_started_tx, sync_started_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let (sync_release_tx, sync_release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let first_sync = std::sync::Mutex::new(Some((sync_started_tx, sync_release_rx)));
+        let mut writer = RawWriter::with_sync_hook(data.path(), move |file| {
+            if let Some((started, release)) = first_sync.lock().unwrap().take() {
+                let _ = started.send(());
+                let _ = release.recv();
+            }
+            file.sync_all()
+        });
+        let first_span_ms = KST_2026_07_20_10_27_55;
+        let next_span_ms = first_span_ms + 5 * 60 * 1000;
+        writer.write_record(&RawRecord::Live { recv_ms: first_span_ms }).unwrap();
+
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        let handle = std::thread::spawn(move || {
+            writer.write_record(&RawRecord::Live { recv_ms: next_span_ms }).unwrap();
+            let _ = done_tx.send(());
+            writer.close().unwrap();
+        });
+
+        sync_started_rx.recv().unwrap();
+        assert!(
+            done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_ok(),
+            "이전 5분 파일 동기화 중에 새 5분 파일 쓰기가 막히지 않아야 한다"
+        );
+        let _ = sync_release_tx.send(());
+        handle.join().unwrap();
+
+        let items: Vec<RawItem> = read_day(data.path(), 20260720).unwrap().collect();
+        assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn span_rollover_sync_error_surfaces_on_close() {
+        let data = tempdir().unwrap();
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        let mut writer = RawWriter::with_sync_hook(data.path(), move |file| {
+            if !failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "동기화 실패"));
+            }
+            file.sync_all()
+        });
+        let first_span_ms = KST_2026_07_20_10_27_55;
+        let next_span_ms = first_span_ms + 5 * 60 * 1000;
+        writer.write_record(&RawRecord::Live { recv_ms: first_span_ms }).unwrap();
+        writer.write_record(&RawRecord::Live { recv_ms: next_span_ms }).unwrap();
+        let error = writer.close().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     }
 }
