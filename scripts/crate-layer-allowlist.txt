@@ -1,6 +1,5 @@
 api -> server
 collector -> server
-feed-hub -> server
 feed-ingest -> server
 rest-pool -> server
 shared-reads -> server
