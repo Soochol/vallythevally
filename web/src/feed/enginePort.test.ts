@@ -1,7 +1,9 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
+import { installLedgerWatch, installedLedgerWatch } from "../gateway/unresolvedWatch";
 import { encodeMarketBatch } from "../vault/engine/marketWire";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
+import { installDirectControls, installedDirectControls } from "./direct/controls";
 import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
 
@@ -290,6 +292,104 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       runtime.stop();
       expect(installedEngineCaller()).toBeNull();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("B2: other_engine으로 unavailable이 되면 일정 시간 뒤 engine_hello를 다시 보내 ready로 회복하고 version 불일치는 재시도하지 않는다", () => {
+    const rig = new Rig();
+    rig.port.start();
+    rig.port.command({ type: "want_symbols", symbols: ["005930"] });
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "unavailable", reason: "other_engine" });
+    expect(rig.port.state).toBe("unavailable");
+    expect(rig.workerPort.closed).toBe(true);
+
+    rig.advance(5_000);
+    expect(rig.port.state).toBe("starting");
+    expect(rig.framePosted).toHaveLength(2);
+    const secondPort = new FakeWorkerPort();
+    rig.fromVault({ type: "engine_port", version: ENGINE_VERSION }, ORIGIN, rig.frameWindow, [secondPort]);
+    secondPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+    expect(rig.port.state).toBe("ready");
+    expect(secondPort.posted.at(-1)).toEqual({ type: "command", id: expect.any(Number), command: { type: "want_symbols", symbols: ["005930"] } });
+
+    const mismatch = new Rig();
+    mismatch.port.start();
+    mismatch.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    mismatch.handOff(ENGINE_VERSION + 1);
+    expect(mismatch.port.state).toBe("unavailable");
+    mismatch.advance(60_000);
+    expect(mismatch.port.state).toBe("unavailable");
+    expect(mismatch.framePosted).toHaveLength(1);
+  });
+
+  test("B3: startEnginePort는 stop() 뒤 start()를 다시 부르면 caller·controls·ledger 감시와 가시성 리스너를 모두 되살린다", () => {
+    vi.useFakeTimers();
+    const store = new Map<string, string>();
+    const docListeners = new Map<string, Set<() => void>>();
+    const doc = {
+      visibilityState: "visible",
+      querySelector: () => null,
+      createElement: () => ({ hidden: false, setAttribute: () => {}, tabIndex: 0, src: "", contentWindow: null, remove: () => {} }),
+      body: { append: () => {} },
+      addEventListener: (name: string, fn: () => void) => {
+        const set = docListeners.get(name) ?? new Set<() => void>();
+        set.add(fn);
+        docListeners.set(name, set);
+      },
+      removeEventListener: (name: string, fn: () => void) => {
+        docListeners.get(name)?.delete(fn);
+      },
+    };
+    const winListeners = new Map<string, Set<() => void>>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", {
+      addEventListener: (name: string, fn: () => void) => {
+        const set = winListeners.get(name) ?? new Set<() => void>();
+        set.add(fn);
+        winListeners.set(name, set);
+      },
+      removeEventListener: (name: string, fn: () => void) => {
+        winListeners.get(name)?.delete(fn);
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    try {
+      installEngineCaller(null);
+      installDirectControls(null);
+      installLedgerWatch(null);
+      const runtime = startEnginePort({ url: URL, origin: ORIGIN });
+      expect(installedEngineCaller()).not.toBeNull();
+      expect(installedDirectControls()).not.toBeNull();
+      const firstLedger = installedLedgerWatch();
+      expect(firstLedger).not.toBeNull();
+      expect(docListeners.get("visibilitychange")?.size).toBe(1);
+
+      runtime.stop();
+      expect(installedEngineCaller()).toBeNull();
+      expect(installedDirectControls()).toBeNull();
+      expect(installedLedgerWatch()).toBeNull();
+      expect(docListeners.get("visibilitychange")?.size ?? 0).toBe(0);
+
+      runtime.start();
+      expect(installedEngineCaller()).not.toBeNull();
+      expect(installedDirectControls()).not.toBeNull();
+      const secondLedger = installedLedgerWatch();
+      expect(secondLedger).not.toBeNull();
+      expect(secondLedger).not.toBe(firstLedger);
+      expect(docListeners.get("visibilitychange")?.size).toBe(2);
+
+      runtime.stop();
+      expect(docListeners.get("visibilitychange")?.size ?? 0).toBe(0);
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

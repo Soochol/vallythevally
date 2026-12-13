@@ -59,39 +59,48 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const port = new EnginePort(browserEnginePortDeps(vault));
   const feed = new EngineFeed({ past: serverPastBars, now });
   const transport = new EngineTransport(port, browserTransportDeps());
-  installEngineCaller(
-    new EngineCaller(transport, {
-      rows: () =>
-        presence
-          .getState()
-          .keys.filter((key) => key.account !== null && isBrokerDirectHere(key.broker))
-          .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
-    }),
-  );
-  const ledger = watchLedger({
-    events: (handler) => transport.onEvent(handler),
-    audit: browserLedgerAudit(),
-    heard: (version) => transport.heard(version),
-    now: () => Date.now(),
-    setTimer: (run, ms) => setTimeout(run, ms),
-    clearTimer: (handle) => clearTimeout(handle as number),
+  const caller = new EngineCaller(transport, {
+    rows: () =>
+      presence
+        .getState()
+        .keys.filter((key) => key.account !== null && isBrokerDirectHere(key.broker))
+        .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
   });
-  installLedgerWatch(ledger);
+  let ledger: ReturnType<typeof watchLedger> | null = null;
+  const openLedger = () =>
+    watchLedger({
+      events: (handler) => transport.onEvent(handler),
+      audit: browserLedgerAudit(),
+      heard: (version) => transport.heard(version),
+      now,
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (handle) => clearTimeout(handle as number),
+    });
   const onVisible = () => {
-    if (document.visibilityState === "visible") void ledger.refresh();
+    if (document.visibilityState === "visible") void ledger?.refresh();
   };
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   wants.suspend(lightMode.on());
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
-  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version), () => void ledger.refresh());
-  installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
+  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());
+  const controls = createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
+  let active = false;
+  const activate = () => {
+    if (active) return;
+    active = true;
+    installEngineCaller(caller);
+    installDirectControls(controls);
+    ledger ??= openLedger();
+    installLedgerWatch(ledger);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+  };
+  activate();
   port.subscribe({
     vault: (report) => presence.getState().setVault(report),
     state: (state) => {
       presence.getState().setEngine(state);
       owner.engineState(state);
-      ledger.engineUp(state === "ready");
+      ledger?.engineUp(state === "ready");
     },
     keys: (keys, appOnly) => {
       presence.getState().receiveKeys(keys, appOnly);
@@ -119,6 +128,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       wants,
     },
     start: () => {
+      activate();
       owner.start();
       port.start();
       if (isDesktopApp()) {
@@ -147,6 +157,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       }
     },
     stop: () => {
+      active = false;
       accumulateEpoch += 1;
       unsubEarlyAccumulate?.();
       unsubEarlyAccumulate = null;
@@ -154,7 +165,8 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       stopAccumulate = null;
       installEngineCaller(null);
       installDirectControls(null);
-      ledger.stop();
+      ledger?.stop();
+      ledger = null;
       installLedgerWatch(null);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
       port.stop();

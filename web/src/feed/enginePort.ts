@@ -5,7 +5,7 @@ import type { KisBridgeConfig } from "../vault/engine/kisBridge";
 import { decodeMarketBatch } from "../vault/engine/marketWire";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type VaultStatus } from "../vault/protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus } from "../vault/protocol";
 import type { VaultLocation } from "../vault-client/config";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
@@ -16,6 +16,11 @@ export const VAULT_UNKNOWN: VaultReport = { type: "unknown" };
 
 export const ENGINE_READY_WAIT_MS = 10_000;
 export const HIDDEN_RELEASE_MS = 60_000;
+const OTHER_ENGINE_RETRY_MS = 2_000;
+const LOAD_FAILED_RETRY_MS = 10_000;
+const MAX_LOAD_RETRIES = 3;
+
+type UnavailableCause = EngineUnavailableReason | "timeout" | "protocol";
 
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
@@ -132,6 +137,9 @@ export class EnginePort {
   private readyTimer: unknown = null;
   private hiddenTimer: unknown = null;
   private vaultTimer: unknown = null;
+  private retryTimer: unknown = null;
+  private retryCount = 0;
+  private vaultKeys = 0;
   private vaultReport: VaultReport = VAULT_UNKNOWN;
   private bridgePromise: Promise<KisBridgeConfig | null> | null = null;
   private bridgeResolved = false;
@@ -190,6 +198,8 @@ export class EnginePort {
     this.frame = null;
     this.released = false;
     this.lastWants = [];
+    this.retryCount = 0;
+    this.vaultKeys = 0;
     this.reportVault(VAULT_UNKNOWN);
     this.setState("off");
   }
@@ -251,8 +261,14 @@ export class EnginePort {
     this.vaultTimer = null;
   }
 
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) this.deps.clearTimer(this.retryTimer);
+    this.retryTimer = null;
+  }
+
   private clearTimers(): void {
     this.clearVaultTimer();
+    this.clearRetryTimer();
     if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
     if (this.hiddenTimer !== null) this.deps.clearTimer(this.hiddenTimer);
     this.readyTimer = null;
@@ -277,12 +293,15 @@ export class EnginePort {
         return this.reportVault({ type: "silent" });
       case "engine_port": {
         const port = event.ports?.[0];
-        if (!port || reply.version !== ENGINE_VERSION) return this.unavailable();
+        if (!port || reply.version !== ENGINE_VERSION) return this.unavailable("version");
         this.bindWorkerPort(port);
         return;
       }
-      case "engine_unavailable":
-        return this.unavailable();
+      case "engine_unavailable": {
+        const reason = (reply as { reason?: unknown }).reason;
+        const cause: UnavailableCause = reason === "other_engine" || reason === "load_failed" || reason === "version" || reason === "no_shared_worker" ? reason : "protocol";
+        return this.unavailable(cause);
+      }
     }
   }
 
@@ -305,10 +324,13 @@ export class EnginePort {
     }
     switch (reply.type) {
       case "ready":
-        if (reply.version !== ENGINE_VERSION) return this.unavailable();
+        if (reply.version !== ENGINE_VERSION) return this.unavailable("version");
         return this.engineReady();
-      case "unavailable":
-        return this.unavailable();
+      case "unavailable": {
+        const reason = (reply as { reason?: unknown }).reason;
+        const cause: UnavailableCause = reason === "other_engine" || reason === "load_failed" ? reason : "protocol";
+        return this.unavailable(cause);
+      }
       case "locked":
         for (const sink of [...this.sinks]) sink.keys?.([], []);
         return;
@@ -343,12 +365,24 @@ export class EnginePort {
   private vaultStatus(status: VaultStatus | undefined): void {
     if (!status) return;
     this.clearVaultTimer();
+    this.vaultKeys = status.keys;
     this.reportVault({ type: "keys", count: status.keys });
-    if (this.current !== "off" || !(status.keys > 0)) return;
+    if (!(status.keys > 0)) {
+      this.clearRetryTimer();
+      this.retryCount = 0;
+      if (this.current === "unavailable") this.setState("off");
+      return;
+    }
+    if (this.current !== "off") return;
+    this.beginStart();
+  }
+
+  private beginStart(): void {
+    this.clearRetryTimer();
     this.setState("starting");
     this.readyTimer = this.deps.setTimer(() => {
       this.readyTimer = null;
-      if (this.current === "starting") this.unavailable();
+      if (this.current === "starting") this.unavailable("timeout");
     }, ENGINE_READY_WAIT_MS);
     const sendHello = (bridge: KisBridgeConfig | null) => {
       if (bridge !== null) this.postFrame({ type: "shell_bridge", port: bridge.port, ticket: bridge.ticket });
@@ -382,17 +416,38 @@ export class EnginePort {
     if (this.current !== "starting") return;
     if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
     this.readyTimer = null;
+    this.clearRetryTimer();
+    this.retryCount = 0;
     this.setState("ready");
     if (!this.released && this.lastWants.length > 0 && this.workerPort !== null) {
       this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: this.lastWants } });
     }
   }
 
-  private unavailable(): void {
+  private retryDelayFor(cause: UnavailableCause): number | null {
+    if (cause === "other_engine") return OTHER_ENGINE_RETRY_MS;
+    if (cause === "load_failed" || cause === "timeout") {
+      if (this.retryCount >= MAX_LOAD_RETRIES) return null;
+      this.retryCount += 1;
+      return LOAD_FAILED_RETRY_MS;
+    }
+    return null;
+  }
+
+  private unavailable(cause: UnavailableCause = "protocol"): void {
     if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
     this.readyTimer = null;
+    this.clearRetryTimer();
     this.closeWorkerPort();
     this.setState("unavailable");
+    const delay = this.frame !== null && this.vaultKeys > 0 ? this.retryDelayFor(cause) : null;
+    if (delay === null) return;
+    const epoch = this.startEpoch;
+    this.retryTimer = this.deps.setTimer(() => {
+      this.retryTimer = null;
+      if (this.startEpoch !== epoch || this.frame === null || this.current !== "unavailable" || !(this.vaultKeys > 0)) return;
+      this.beginStart();
+    }, delay);
   }
 
   private visibilityChanged(): void {
