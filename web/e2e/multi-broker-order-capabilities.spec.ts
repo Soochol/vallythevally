@@ -1,7 +1,7 @@
-import { expect, test } from "./harness";
-import { openOrderWindow, status, win } from "./order-window";
+import type { Page } from "@playwright/test";
+import { expect, openOrderWindow, status, test, win } from "./order-window";
 
-const routeButton = (page: import("@playwright/test").Page) => page.getByTestId("order-settings-button");
+const routeButton = (page: Page) => page.getByTestId("order-settings-button");
 
 test("모든 경로를 지원하는 계좌는 경로 칸이 그대로이고 안내가 없다", async ({ page, scenario }) => {
   await openOrderWindow(page, scenario, false, "combined");
