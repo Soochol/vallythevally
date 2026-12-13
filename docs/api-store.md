@@ -38,7 +38,7 @@ WAL이 16,384프레임(64MB)을 넘으면 쓰기 작업자가 묶음 사이에 `
 
 ## 상태 확인
 
-`GET /internal/v1/health`의 `storage`는 SQLite일 때만 값이 있고 다른 저장소면 `null`이다. 모든 값은 프로세스가 뜬 뒤의 누적이다.
+`GET /internal/v1/health`의 `storage`는 SQLite 통계를 담는다. 모든 값은 프로세스가 뜬 뒤의 누적이다.
 
 | 필드 | 뜻 |
 |---|---|
