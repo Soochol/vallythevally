@@ -134,18 +134,21 @@ impl<Meta: Copy + Send + 'static> LinkEngine<Meta> {
         then();
     }
 
-    pub fn stop_for_halt(&self, resting: impl FnOnce() -> LinkState, on_disconnect: impl FnOnce()) {
+    pub fn stop_for_halt(&self, halted_state: impl FnOnce() -> Option<LinkState>, on_disconnect: impl FnOnce()) {
         let mut slot = self.flight.lock().expect("연결 잠금");
+        let Some(failed) = halted_state() else {
+            return;
+        };
         if !self.is_connected() {
             if !matches!(self.state(), LinkState::Connecting(_)) {
-                self.set(resting());
+                self.set(failed);
             }
             return;
         }
         self.epoch.send_modify(|epoch| *epoch += 1);
         slot.take();
         on_disconnect();
-        self.set(resting());
+        self.set(failed);
     }
 
     pub fn clear_flight_if_current(&self, epoch: u64) {
@@ -212,10 +215,13 @@ pub fn spawn_halt_watcher<T, H>(
     H: Send + Sync + 'static,
 {
     tokio::spawn(async move {
-        while halted.wait_for(Option::is_some).await.is_ok() {
+        loop {
+            if halted.wait_for(Option::is_some).await.is_err() {
+                return;
+            }
             let Some(target) = weak.upgrade() else { return };
             on_halt(target);
-            if halted.wait_for(Option::is_none).await.is_err() {
+            if halted.changed().await.is_err() {
                 return;
             }
         }
@@ -344,12 +350,17 @@ mod tests {
         let engine = LinkEngine::<()>::new(LinkState::Connected);
         let disconnected = AtomicUsize::new(0);
         let failure = LinkFailure { problem: Problem::KeyNeedsCheck, retry_at: None, message: "bad".into() };
-        engine.stop_for_halt(|| LinkState::Failed(failure.clone()), || { disconnected.fetch_add(1, Ordering::SeqCst); });
+        engine.stop_for_halt(|| Some(LinkState::Failed(failure.clone())), || { disconnected.fetch_add(1, Ordering::SeqCst); });
         assert_eq!(disconnected.load(Ordering::SeqCst), 1);
         assert_eq!(engine.state(), LinkState::Failed(failure.clone()));
 
+        engine.set(LinkState::Connected);
+        engine.stop_for_halt(|| None, || { disconnected.fetch_add(1, Ordering::SeqCst); });
+        assert_eq!(disconnected.load(Ordering::SeqCst), 1);
+        assert_eq!(engine.state(), LinkState::Connected);
+
         engine.set(LinkState::Connecting(ConnectStep::Token));
-        engine.stop_for_halt(|| LinkState::Failed(failure), || { disconnected.fetch_add(1, Ordering::SeqCst); });
+        engine.stop_for_halt(|| Some(LinkState::Failed(failure)), || { disconnected.fetch_add(1, Ordering::SeqCst); });
         assert_eq!(disconnected.load(Ordering::SeqCst), 1);
         assert_eq!(engine.state(), LinkState::Connecting(ConnectStep::Token));
     }

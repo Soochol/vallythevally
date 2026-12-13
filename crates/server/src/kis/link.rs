@@ -168,8 +168,12 @@ impl KisLink {
         self.0.engine.abandon(|| self.0.engine.set(LinkState::Failed(LinkFailure { problem: Problem::Network, retry_at: None, message: IN_USE_ELSEWHERE_MESSAGE.into() })));
     }
 
+    fn halted_state(&self) -> Option<LinkState> {
+        self.0.rest.auth().halted().map(|halt| LinkState::Failed(failure_of_halt(&halt)))
+    }
+
     fn stop_for_halt(&self) {
-        self.0.engine.stop_for_halt(|| self.resting_state(), || {});
+        self.0.engine.stop_for_halt(|| self.halted_state(), || {});
     }
 
     pub fn state(&self) -> LinkState {

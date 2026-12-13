@@ -195,3 +195,27 @@ async fn an_8050_halt_acknowledged_while_it_spreads_is_not_put_back_on_its_own_k
     assert!(rig.ring.ip_halt_since().is_some(), "해제 전에 읽은 8050은 IP 정지로 잡힌다");
     assert!(auth.halted().is_none(), "{:?}", auth.halted());
 }
+
+#[tokio::test]
+async fn apply_ip_halt_does_not_rehalt_a_cleared_sibling_while_reconnect_is_in_flight() {
+    let rig = rig();
+    let k1 = rig.ring.add_for(Broker::Kiwoom, "첫째", credentials("APPKEY-1"), KisAccountSettings::default()).unwrap();
+    let k2 = rig.ring.add_for(Broker::Kiwoom, "둘째", credentials("APPKEY-2"), KisAccountSettings::default()).unwrap();
+    let lane1 = rig.ring.lock().entries.iter().find(|e| e.id == k1).unwrap().kiwoom_lane().unwrap().clone();
+    let lane2 = rig.ring.lock().entries.iter().find(|e| e.id == k2).unwrap().kiwoom_lane().unwrap().clone();
+    lane2.rest.auth().restore_halt(Halt::Rejected(Failure::restored_auth_block(CodeKey::Rest(8050))));
+    rig.ring.reconcile();
+    assert!(rig.ring.ip_halt_since().is_some());
+    assert!(lane1.rest.auth().halted().is_some());
+
+    let guard = rig.ring.begin_ip_halt_reconnect();
+    lane1.rest.auth().release_acknowledged();
+    assert!(!rig.ring.apply_ip_halt());
+    assert!(lane1.rest.auth().halted().is_none(), "재연결 도중에는 푼 키를 다시 막지 않는다");
+
+    lane2.rest.auth().release_acknowledged();
+    drop(guard);
+    rig.ring.reconcile();
+    assert!(rig.ring.ip_halt_since().is_none());
+    assert!(lane1.rest.auth().halted().is_none());
+}

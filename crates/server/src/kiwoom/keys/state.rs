@@ -132,6 +132,7 @@ pub(super) struct Inner {
     pub(super) idle_registered_ip: Option<RegisteredIp>,
     pub(super) ip_halt: Option<i64>,
     pub(super) ip_spread: Vec<KeyId>,
+    pub(super) reconnecting_ip_halt: usize,
 }
 
 pub(super) struct Desired {

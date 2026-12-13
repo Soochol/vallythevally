@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
@@ -5,32 +6,100 @@ use std::sync::{Arc, Weak};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use super::link::LinkState;
 use super::route::FeatureRoute;
 use super::status::status_of;
-use super::switch::{SourceSwitch, SwitchParts};
+use super::switch::{MarketSourceState, SourceSwitch, SwitchParts};
 use crate::api::{Broker, MarketSourceStatus};
 use crate::config::KiwoomCredentials;
 use crate::kiwoom::key_file::{KeyId, MIGRATED_KEY_ALIAS};
 use crate::kiwoom::keys::{Connection, KeyError, KeyRing};
-use super::link::LinkState;
 use crate::kiwoom::link::Link;
 use crate::trading::{Accounts, KisAccountSettings};
 
-type Wait = Pin<Box<dyn Future<Output = ()> + Send>>;
+type Wait = Pin<Box<dyn Future<Output = bool> + Send>>;
 
-async fn any_changed(links: Vec<watch::Receiver<LinkState>>) {
-    if links.is_empty() {
-        return std::future::pending().await;
+fn watch_changed<T: Send + Sync + 'static>(mut rx: watch::Receiver<T>) -> Wait {
+    Box::pin(async move { rx.changed().await.is_ok() })
+}
+
+struct FollowWatches {
+    key_changes: watch::Receiver<u64>,
+    source_changes: watch::Receiver<MarketSourceState>,
+    kiwoom_link: watch::Receiver<LinkState>,
+    key_links: HashMap<KeyId, watch::Receiver<LinkState>>,
+}
+
+impl FollowWatches {
+    fn new(control: &MarketControl) -> Self {
+        let mut watches = Self {
+            key_changes: control.keys.subscribe_changes(),
+            source_changes: control.switch.subscribe(),
+            kiwoom_link: control.kiwoom_link.subscribe(),
+            key_links: HashMap::new(),
+        };
+        let _ = watches.sync_subscriptions(&control.keys);
+        watches
     }
-    let waits: Vec<Wait> = links
-        .into_iter()
-        .map(|mut link| -> Wait {
-            Box::pin(async move {
-                let _ = link.changed().await;
-            })
-        })
-        .collect();
-    futures::future::select_all(waits).await;
+
+    fn sync_subscriptions(&mut self, keys: &KeyRing) -> bool {
+        let listing = keys.listing();
+        let active: HashSet<KeyId> = listing.iter().map(|key| key.id.clone()).collect();
+        let mut changed = false;
+        self.key_links.retain(|id, _| {
+            let keep = active.contains(id);
+            changed |= !keep;
+            keep
+        });
+        for key in listing {
+            let fresh = match &key.connection {
+                Connection::Kiwoom { lane, .. } => lane.link.subscribe(),
+                Connection::Kis(lane) => lane.link.subscribe(),
+            };
+            let same = self.key_links.get(&key.id).is_some_and(|existing| existing.same_channel(&fresh));
+            if !same {
+                self.key_links.insert(key.id, fresh);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn take_pending_changes(&mut self) -> bool {
+        let mut changed = false;
+        for flag in [
+            self.key_changes.has_changed(),
+            self.source_changes.has_changed(),
+            self.kiwoom_link.has_changed(),
+        ] {
+            if flag.unwrap_or(false) {
+                changed = true;
+            }
+        }
+        self.key_changes.borrow_and_update();
+        self.source_changes.borrow_and_update();
+        self.kiwoom_link.borrow_and_update();
+        for rx in self.key_links.values_mut() {
+            if rx.has_changed().unwrap_or(false) {
+                changed = true;
+            }
+            rx.borrow_and_update();
+        }
+        changed
+    }
+
+    async fn wait_for_change(&self) -> bool {
+        let mut waits = vec![
+            watch_changed(self.key_changes.clone()),
+            watch_changed(self.source_changes.clone()),
+            watch_changed(self.kiwoom_link.clone()),
+        ];
+        for rx in self.key_links.values() {
+            waits.push(watch_changed(rx.clone()));
+        }
+        let (ok, _, _) = futures::future::select_all(waits).await;
+        ok
+    }
 }
 
 pub struct MarketControl {
@@ -39,6 +108,8 @@ pub struct MarketControl {
     switch: Arc<SourceSwitch>,
     kiwoom_link: Link,
     status: watch::Sender<MarketSourceStatus>,
+    #[cfg(test)]
+    sync_delay_after_reconcile: std::sync::Mutex<Option<std::time::Duration>>,
 }
 
 impl MarketControl {
@@ -53,6 +124,8 @@ impl MarketControl {
             switch,
             kiwoom_link,
             status: watch::channel(first).0,
+            #[cfg(test)]
+            sync_delay_after_reconcile: std::sync::Mutex::new(None),
         });
         drop(control.follow());
         control
@@ -77,8 +150,20 @@ impl MarketControl {
 
     pub async fn sync(&self) {
         self.keys.reconcile_async().await;
+        #[cfg(test)]
+        {
+            let delay = *self.sync_delay_after_reconcile.lock().expect("시험 지연 잠금");
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+        }
         self.switch.sync().await;
         self.publish();
+    }
+
+    #[cfg(test)]
+    fn delay_sync_after_reconcile(&self, delay: std::time::Duration) {
+        *self.sync_delay_after_reconcile.lock().expect("시험 지연 잠금") = Some(delay);
     }
 
     pub async fn save_market_credentials(&self, credentials: KiwoomCredentials) -> Result<(), KeyError> {
@@ -166,27 +251,25 @@ impl MarketControl {
     }
 
     async fn run_follow(control: Weak<Self>) {
-        loop {
+        let mut watches = {
             let Some(strong) = control.upgrade() else { return };
-            let mut key_changes = strong.keys.subscribe_changes();
-            let mut source_changes = strong.switch.subscribe();
-            let mut links = vec![strong.kiwoom_link.subscribe()];
-            for key in strong.keys.listing() {
-                match key.connection {
-                    Connection::Kiwoom { lane, .. } => links.push(lane.link.subscribe()),
-                    Connection::Kis(lane) => links.push(lane.link.subscribe()),
-                }
-            }
+            let watches = FollowWatches::new(&strong);
             strong.publish();
-            drop(strong);
-            tokio::select! {
-                changed = key_changes.changed() => if changed.is_err() {
+            watches
+        };
+        loop {
+            let needs_sync = {
+                let Some(strong) = control.upgrade() else { return };
+                let subscriptions_changed = watches.sync_subscriptions(&strong.keys);
+                let pending = watches.take_pending_changes();
+                strong.publish();
+                subscriptions_changed || pending
+            };
+            if !needs_sync {
+                if !watches.wait_for_change().await {
                     return;
-                },
-                changed = source_changes.changed() => if changed.is_err() {
-                    return;
-                },
-                () = any_changed(links) => {}
+                }
+                let _ = watches.take_pending_changes();
             }
             let Some(strong) = control.upgrade() else { return };
             strong.sync().await;
@@ -226,12 +309,21 @@ mod tests {
         KiwoomCredentials { app_key: Secret::new(key.to_owned()), app_secret: Secret::new("secret".to_owned()) }
     }
 
-    #[tokio::test]
-    async fn save_market_credentials_syncs_and_publishes_market_source_status() {
+    struct ControlRig {
+        _dir: tempfile::TempDir,
+        _lock: InstanceLock,
+        control: Arc<MarketControl>,
+        keys: Arc<KeyRing>,
+        link: Link,
+    }
+
+    fn control_rig(
+        reply: impl Fn(&crate::kiwoom::rest::testing::Sent) -> Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError> + Send + Sync + 'static,
+    ) -> ControlRig {
         let dir = tempfile::tempdir().unwrap();
         let lock = InstanceLock::acquire(&dir.path().join("vally.lock")).unwrap();
         let clock = Clock::system();
-        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| ok(serde_json::json!({"return_code": 0, "return_msg": "정상"}), None)));
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, reply));
         let rest = KiwoomRest::build(Arc::new(fake.clone()), KiwoomAuth::keyless(None), clock.clone(), Duration::ZERO, KiwoomEnvironment::Real);
         let symbols = Arc::new(SymbolDirectory::default());
         let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -262,30 +354,73 @@ mod tests {
         };
         let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: startup.keys, factory }, None, market_lane));
         route.bind(&keys);
+        let generation = symbols.generation();
         let control = MarketControl::start(
             SwitchParts {
-                keys,
+                keys: keys.clone(),
                 kiwoom_source: source,
                 kiwoom_stream,
-                kiwoom_link: link,
+                kiwoom_link: link.clone(),
                 kis_feed: None,
                 clock,
                 active_source,
                 active_stream,
                 bars,
                 hub,
-                symbols: symbols.clone(),
-                generation: symbols.generation(),
+                symbols,
+                generation,
             },
             route,
         );
-        let updates = control.subscribe();
-        assert_eq!(control.snapshot().key_id, None);
-        control.save_market_credentials(credentials("APPKEY-1111")).await.unwrap();
-        let status = control.snapshot();
+        ControlRig { _dir: dir, _lock: lock, control, keys, link }
+    }
+
+    #[tokio::test]
+    async fn save_market_credentials_syncs_and_publishes_market_source_status() {
+        let rig = control_rig(|_| ok(serde_json::json!({"return_code": 0, "return_msg": "정상"}), None));
+        let updates = rig.control.subscribe();
+        assert_eq!(rig.control.snapshot().key_id, None);
+        rig.control.save_market_credentials(credentials("APPKEY-1111")).await.unwrap();
+        let status = rig.control.snapshot();
         assert_eq!(status.broker, Broker::Kiwoom);
         assert!(status.key_id.is_some());
         assert_eq!(status.alias.as_deref(), Some(MIGRATED_KEY_ALIAS));
         assert!(updates.has_changed().unwrap_or(false));
+    }
+
+    #[tokio::test]
+    async fn add_key_failing_with_8050_during_sync_still_spreads_ip_halt() {
+        let rig = control_rig(|req| {
+            if req.api_id.as_str() == "au10001" && req.body.contains("APPKEY-2") {
+                return ok(serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None);
+            }
+            if req.api_id.as_str() == "au10001" {
+                return ok(serde_json::json!({"return_code": 0, "token": "FAKE-TOKEN-1", "expires_dt": "20991231235959", "return_msg": "정상"}), None);
+            }
+            ok(serde_json::json!({"return_code": 0, "list": [], "return_msg": "정상"}), None)
+        });
+
+        rig.control.save_market_credentials(credentials("APPKEY-1")).await.unwrap();
+        rig.link.connect(false).await;
+        assert!(rig.link.is_connected());
+
+        rig.control.delay_sync_after_reconcile(Duration::from_millis(100));
+        let k2 = rig.control.add_key(Broker::Kiwoom, "둘째", credentials("APPKEY-2"), KisAccountSettings::default()).await.unwrap();
+        let k2_link = match rig.keys.listed_key(&k2).unwrap().connection {
+            Connection::Kiwoom { lane, .. } => lane.link,
+            Connection::Kis(_) => unreachable!(),
+        };
+        assert!(matches!(k2_link.settled().await, LinkState::Failed(_)));
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if rig.keys.ip_halt_since().is_some() && matches!(rig.link.state(), LinkState::Failed(_)) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("k2 8050 transition during sync must still spread ip_halt to k1");
     }
 }

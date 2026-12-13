@@ -155,7 +155,10 @@ impl KeyRing {
                 owner.arm_takeover(broker, fp);
             }
         }
-        futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
+        {
+            let _guard = self.begin_ip_halt_reconnect();
+            futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
+        }
         self.reconcile_async().await;
     }
 }
