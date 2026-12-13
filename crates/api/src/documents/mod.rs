@@ -151,6 +151,7 @@ struct Feed {
     session: String,
     account: AccountId,
     receiver: broadcast::Receiver<ChangeSignal>,
+    recheck: tokio::time::Interval,
     pending: VecDeque<DocumentChange>,
     last: i64,
     resync_head: Option<i64>,
@@ -158,9 +159,30 @@ struct Feed {
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
+fn session_recheck() -> tokio::time::Interval {
+    let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    interval
+}
+
 async fn stopping(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
     if shutdown.wait_for(|stop| *stop).await.is_err() {
         std::future::pending::<()>().await;
+    }
+}
+
+enum Wake {
+    Signal(Result<ChangeSignal, RecvError>),
+    Recheck,
+    Stop,
+}
+
+async fn wake(receiver: &mut broadcast::Receiver<ChangeSignal>, recheck: &mut tokio::time::Interval, shutdown: &mut tokio::sync::watch::Receiver<bool>) -> Wake {
+    tokio::select! {
+        biased;
+        () = stopping(shutdown) => Wake::Stop,
+        _ = recheck.tick() => Wake::Recheck,
+        signal = receiver.recv() => Wake::Signal(signal),
     }
 }
 
@@ -209,15 +231,15 @@ impl Feed {
                 let event = Event::default().id(change.seq.to_string()).event("change").json_data(&change).ok()?;
                 return Some((Ok(event), self));
             }
-            let signal = tokio::select! {
-                () = stopping(&mut self.shutdown) => return None,
-                signal = self.receiver.recv() => signal,
-                () = tokio::time::sleep(SESSION_RECHECK) => {
+            let signal = match wake(&mut self.receiver, &mut self.recheck, &mut self.shutdown).await {
+                Wake::Stop => return None,
+                Wake::Recheck => {
                     if !self.session_alive().await {
                         return None;
                     }
                     continue;
                 }
+                Wake::Signal(signal) => signal,
             };
             match signal {
                 Ok(ChangeSignal::Change(AccountChange { account, change })) if account == self.account => {
@@ -239,7 +261,68 @@ async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers:
     let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let receiver = state.store.subscribe_changes();
-    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), resync_head: None, ended: false, last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
+    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, recheck: session_recheck(), pending: VecDeque::new(), resync_head: None, ended: false, last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_signal(seq: i64) -> ChangeSignal {
+        ChangeSignal::Change(AccountChange {
+            account: AccountId::from_bytes([1; 16]),
+            change: DocumentChange { seq, kind: DocumentKind::Layouts, id: "a".to_owned(), version: seq, deleted: false },
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recheck_fires_twice_in_sixty_seconds_even_with_frequent_signals() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let (stop, mut shutdown) = tokio::sync::watch::channel(false);
+        let mut recheck = session_recheck();
+        let task = tokio::spawn(async move {
+            let mut rechecks = 0usize;
+            let mut signals = 0usize;
+            loop {
+                match wake(&mut rx, &mut recheck, &mut shutdown).await {
+                    Wake::Recheck => rechecks += 1,
+                    Wake::Signal(Ok(_)) => signals += 1,
+                    Wake::Signal(Err(_)) => panic!("채널이 닫히지 않아야 한다"),
+                    Wake::Stop => return (rechecks, signals),
+                }
+            }
+        });
+        for seq in 1..=6 {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            tx.send(sample_signal(seq)).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        stop.send(true).unwrap();
+        let (rechecks, signals) = task.await.unwrap();
+        assert_eq!((rechecks, signals), (2, 6));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recheck_precedes_queued_signal_when_due() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let (_stop, mut shutdown) = tokio::sync::watch::channel(false);
+        let mut recheck = session_recheck();
+        tokio::time::advance(SESSION_RECHECK).await;
+        tx.send(sample_signal(1)).unwrap();
+        assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Recheck));
+        assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Signal(Ok(_))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_precedes_due_recheck_and_queued_signal() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let (stop, mut shutdown) = tokio::sync::watch::channel(false);
+        let mut recheck = session_recheck();
+        tokio::time::advance(SESSION_RECHECK).await;
+        tx.send(sample_signal(1)).unwrap();
+        stop.send(true).unwrap();
+        assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Stop));
+    }
 }
