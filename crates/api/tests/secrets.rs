@@ -1,6 +1,6 @@
 mod common;
 
-use account_server::fake_idp::Fault;
+use fake_idp::Fault;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{Device, Harness};

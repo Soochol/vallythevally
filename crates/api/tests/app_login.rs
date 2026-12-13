@@ -1,6 +1,6 @@
 mod common;
 
-use account_server::fake_idp::Fault;
+use fake_idp::Fault;
 use api::config::PublicUrl;
 use api::store::{PENDING_LOGIN_SECONDS, SESSION_ABSOLUTE_SECONDS};
 use base64::Engine;

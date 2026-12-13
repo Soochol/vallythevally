@@ -3,7 +3,7 @@ mod clock;
 mod config;
 mod error;
 #[cfg(feature = "fake-idp")]
-pub mod fake_idp;
+pub use fake_idp;
 mod idp;
 mod model;
 mod secrets;

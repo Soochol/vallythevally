@@ -6,7 +6,7 @@ use crate::script_assist::Assist;
 use crate::script_assist::config::{AssistConfig, PUBLIC_DAY_CALLS, PUBLIC_MIN_ACCOUNT_AGE_SECS, PUBLIC_MONTH_CALLS};
 use crate::secrets::Secret;
 use crate::store::{GroupCommit, Store};
-use account_server::fake_idp::{ClientCredentials, FakeIdp};
+use fake_idp::{ClientCredentials, FakeIdp};
 use contract::session::LoginProvider;
 use contract::ticket::TicketSigner;
 use futures_util::future::BoxFuture;
@@ -75,7 +75,7 @@ impl crate::accumulate::AccumulateGateway for FailingGateway {
 }
 
 async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Server {
-    let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_MS / 1000)));
+    let idp_clock = Arc::new(fake_idp::ManualClock::new(fake_idp::UnixSeconds(START_MS / 1000)));
     let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -610,7 +610,7 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
         }
     }
 
-    let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_MS / 1000)));
+    let idp_clock = Arc::new(fake_idp::ManualClock::new(fake_idp::UnixSeconds(START_MS / 1000)));
     let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

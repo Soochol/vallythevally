@@ -268,12 +268,12 @@ pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, messag
     response
 }
 
-async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
+async fn server_mode(State(state): Shared) -> Json<server::api::ServerMode> {
     let calendar = match state.reads.as_deref() {
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
         None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(server::public::ServerMode::new(server::public::ServerModeKind::Public, calendar))
+    Json(server::api::ServerMode::new(server::api::ServerModeKind::Public, calendar))
 }
 
 async fn health(State(state): Shared) -> Response {

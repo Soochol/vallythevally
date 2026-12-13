@@ -41,3 +41,17 @@ impl Clock for ManualClock {
         UnixSeconds(self.0.load(Ordering::SeqCst))
     }
 }
+
+#[cfg(feature = "fake-idp")]
+impl fake_idp::Clock for SystemClock {
+    fn now(&self) -> fake_idp::UnixSeconds {
+        fake_idp::UnixSeconds(Clock::now(self).0)
+    }
+}
+
+#[cfg(feature = "fake-idp")]
+impl fake_idp::Clock for ManualClock {
+    fn now(&self) -> fake_idp::UnixSeconds {
+        fake_idp::UnixSeconds(Clock::now(self).0)
+    }
+}
