@@ -12,6 +12,7 @@ name = "tikk-api"
 path = "src/main.rs"
 
 [dependencies]
+accumulate-core = { path = "../accumulate-core" }
 service-env = { path = "../service-env" }
 axum = "0.8"
 base64 = "0.22"
