@@ -2022,6 +2022,19 @@ test("B10: 워커가 깨져도 새 차트의 create에서 허브가 워커를 �
   }
   expect(layer2.rows(at(1))[0]?.state).toBe("ok");
 
+  layer1.reset(history(bars));
+  const createMsg1 = workers[1]!.sent.find((m) => m.type === "create" && m.chart !== (createMsg && createMsg.type === "create" ? createMsg.chart : -1));
+  expect(createMsg1).toBeDefined();
+  if (createMsg1 && createMsg1.type === "create") {
+    const reply1: FromWorker = {
+      type: "created",
+      chart: createMsg1.chart,
+      results: [{ id: ICHIMOKU.id, gen: createMsg1.gen, ok: true, lines: [], draws: [] }],
+    };
+    workers[1]!.w.onmessage?.(new MessageEvent<FromWorker>("message", { data: reply1 }));
+  }
+  expect(layer1.rows(at(1))[0]?.state).toBe("ok");
+
   layer1.dispose();
   layer2.dispose();
 });

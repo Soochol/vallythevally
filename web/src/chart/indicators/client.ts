@@ -45,7 +45,8 @@ export function createHub(makeWorker: () => WorkerLike, maxRecoveries = MAX_WORK
   };
 
   const tryRecover = (): boolean => {
-    if (brokenWith === null || recoveries >= maxRecoveries) return false;
+    if (brokenWith === null) return true;
+    if (recoveries >= maxRecoveries) return false;
     recoveries += 1;
     brokenWith = null;
     return true;

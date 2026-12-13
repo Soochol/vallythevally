@@ -139,6 +139,7 @@ test("B10: 워커가 한 번 깨진 뒤 다음 create 요청에서는 한 번 �
   p2.post({ type: "create", chart: p2.chart, gen: 1, period: "1m", cols: emptyCols, current: null, engines: [] });
   expect(make).toHaveBeenCalledTimes(2);
   expect(second.sent).toHaveLength(1);
+  expect(p1.recover?.()).toBe(true);
 
   second.reply({ type: "created", chart: p2.chart, results: [] });
   expect(c2.message).toHaveBeenCalledOnce();
