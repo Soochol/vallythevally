@@ -86,6 +86,34 @@ describe("filterRegularHistory", () => {
       nextBefore: kst(8, 0),
     });
   });
+
+  test("filterRegularHistory는 확정 봉 배열이 같으면 재스캔·복사를 하지 않는다", () => {
+    const day0 = Date.UTC(2026, 10, 4, 0, 0) / 1000;
+    const bars = Array.from({ length: 1_000 }, (_, i) => {
+      const day = Math.floor(i / 360);
+      const min = i % 360;
+      return bar(day0 + day * 86_400 + min * 60, 70_000 + i);
+    });
+    const curT = day0 + 2 * 86_400 + 300 * 60;
+    let filterCalls = 0;
+    const origFilter = Array.prototype.filter;
+    const filterSpy = vi.spyOn(Array.prototype, "filter").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+      if (this.length >= 1_000) filterCalls++;
+      return (origFilter as (...a: unknown[]) => unknown[]).apply(this, args);
+    });
+    try {
+      let h: History = { bars, current: bar(curT, 71_000), nextBefore: null };
+      const first = filterRegularHistory(h);
+      for (let i = 1; i <= 180; i++) {
+        h = { ...h, current: bar(curT, 71_000 + i) };
+        const next = filterRegularHistory(h);
+        expect(next.bars).toBe(first.bars);
+      }
+      expect(filterCalls).toBe(1);
+    } finally {
+      filterSpy.mockRestore();
+    }
+  });
 });
 
 function fakeSocket() {

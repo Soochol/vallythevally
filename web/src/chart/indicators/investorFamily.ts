@@ -75,6 +75,8 @@ function expandNeed(prev: DateRange | null, next: DateRange): DateRange {
 interface SeriesCacheEntry {
   readonly rev: number;
   readonly bars: readonly Bar[];
+  readonly barsLen: number;
+  readonly lastBar: Bar | undefined;
   readonly period: Period;
   readonly spec: InvestorFlowSpec;
   readonly data: InvestorFlowSeriesData;
@@ -168,11 +170,14 @@ export class InvestorFlowController {
     }
     const bars = this.host.bars();
     const period = this.target?.period ?? "D";
+    const lastBar = bars[bars.length - 1];
     const cached = this.seriesCache.get(config.id);
     if (
       cached
       && cached.rev === this.rev
       && cached.bars === bars
+      && cached.barsLen === bars.length
+      && cached.lastBar === lastBar
       && cached.period === period
       && cached.spec === config.spec
     ) {
@@ -180,7 +185,7 @@ export class InvestorFlowController {
     }
     const party: InvestorParty = isForeignFlow(config.spec) ? "foreign" : "institution";
     const data = buildInvestorSeries(bars, period, this.daysByDate, this.estimatedDays, party, config.spec);
-    this.seriesCache.set(config.id, { rev: this.rev, bars, period, spec: config.spec, data });
+    this.seriesCache.set(config.id, { rev: this.rev, bars, barsLen: bars.length, lastBar, period, spec: config.spec, data });
     return data;
   }
 

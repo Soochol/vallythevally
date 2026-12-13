@@ -15,10 +15,24 @@ export interface History {
   nextBefore: UnixSeconds | null;
 }
 
+const regularBarsCache = new WeakMap<readonly Bar[], Bar[]>();
+
+function regularBarsOf(bars: Bar[]): Bar[] {
+  const cached = regularBarsCache.get(bars);
+  if (cached) return cached;
+  const filtered = bars.filter((b) => isRegularHours(b.t));
+  const next = filtered.length === bars.length ? bars : filtered;
+  regularBarsCache.set(bars, next);
+  return next;
+}
+
 export function filterRegularHistory(h: History): History {
+  const bars = regularBarsOf(h.bars);
+  const current = h.current && isRegularHours(h.current.t) ? h.current : null;
+  if (bars === h.bars && current === h.current) return h;
   return {
-    bars: h.bars.filter((b) => isRegularHours(b.t)),
-    current: h.current && isRegularHours(h.current.t) ? h.current : null,
+    bars,
+    current,
     nextBefore: h.nextBefore,
   };
 }
@@ -45,14 +59,33 @@ function barsBefore(bars: Bar[], first: Bar | null | undefined): Bar[] {
 
 const displayCache = new WeakMap<History, Bar[]>();
 
+export function hasDisplayCurrent(h: History): boolean {
+  if (!h.current) return false;
+  const last = h.bars[h.bars.length - 1];
+  return !last || h.current.t > last.t;
+}
+
+export function displayLength(h: History): number {
+  return h.bars.length + (hasDisplayCurrent(h) ? 1 : 0);
+}
+
+export function displayBarAt(h: History, index: number): Bar | undefined {
+  if (index < 0) return undefined;
+  if (index < h.bars.length) return h.bars[index];
+  if (index === h.bars.length && hasDisplayCurrent(h)) return h.current!;
+  return undefined;
+}
+
+export function copyDisplayBars(h: History): Bar[] {
+  return hasDisplayCurrent(h) ? h.bars.concat(h.current!) : h.bars.slice();
+}
+
 /** 차트에 넘길 봉 열: 확정 봉 뒤에 현재 봉. */
 export function displayBars(h: History): Bar[] {
-  const last = h.bars[h.bars.length - 1];
-  if (!h.current) return h.bars;
-  if (last && h.current.t <= last.t) return h.bars;
+  if (!hasDisplayCurrent(h)) return h.bars;
   const cached = displayCache.get(h);
   if (cached) return cached;
-  const next = h.bars.concat(h.current);
+  const next = h.bars.concat(h.current!);
   displayCache.set(h, next);
   return next;
 }
@@ -70,7 +103,9 @@ function isOlderThanHeld(h: History, b: Bar): boolean {
 }
 
 function replaceLast(bars: Bar[], b: Bar): Bar[] {
-  return bars.slice(0, -1).concat(b);
+  const next = bars.slice();
+  next[next.length - 1] = b;
+  return next;
 }
 
 function withLive(h: History, b: Bar): History {

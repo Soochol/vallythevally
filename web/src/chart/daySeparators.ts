@@ -40,7 +40,8 @@ export class DaySeparators {
   private xs(): number[] {
     if (!this.source.shown()) return [];
     const bars = this.source.bars();
-    if (this.starts.bars !== bars) {
+    const tailT = bars.length > 0 ? bars[bars.length - 1]!.t : null;
+    if (this.starts.bars !== bars || this.starts.length !== bars.length || this.starts.lastT !== tailT) {
       const length = bars.length;
       const firstT = length > 0 ? bars[0]!.t : null;
       const lastT = length > 0 ? bars[length - 1]!.t : null;

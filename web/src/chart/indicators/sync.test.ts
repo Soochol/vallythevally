@@ -3,7 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import { createHub, type WorkerLike } from "./client";
 import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import type { FromWorker, ToWorker } from "./protocol";
-import { syncOp } from "./sync";
+import { syncHistoryOp, syncOp } from "./sync";
 
 const b = (t: number, c = 10): Bar => ({ t, o: 10, h: 10, l: 10, c, v: 1 });
 
@@ -23,6 +23,23 @@ test("커밋한 확정 봉보다 늦은 꼬리 변경은 preview·confirm, 나�
   expect(syncOp(prev, [a, replaced], replaced, "live", 60)).toBe("create");
   expect(syncOp(prev, [b(0), a, cur], cur, "live", 60)).toBe("create");
   expect(syncOp([], [cur], cur, "live", null)).toBe("preview");
+});
+
+test("syncHistoryOp는 배열을 합치지 않고도 syncOp와 같은 꼬리 판정을 내린다", () => {
+  const a = b(60);
+  const cur = b(120);
+  const prev = [a, cur];
+  const moved = b(120, 11);
+  expect(syncHistoryOp(prev, { bars: [a], current: moved, nextBefore: null }, moved, "live", 60)).toBe("preview");
+  expect(syncHistoryOp(prev, { bars: [a, moved], current: null, nextBefore: null }, moved, "confirmed", 60)).toBe("confirm");
+  const next = b(180);
+  expect(syncHistoryOp(prev, { bars: [a, cur], current: next, nextBefore: null }, next, "live", 60)).toBe("preview");
+  const sameAsConfirmed = b(60, 9);
+  expect(syncHistoryOp([a], { bars: [sameAsConfirmed], current: null, nextBefore: null }, sameAsConfirmed, "live", 60)).toBe("create");
+  const replaced = b(180);
+  expect(syncHistoryOp(prev, { bars: [a], current: replaced, nextBefore: null }, replaced, "live", 60)).toBe("create");
+  expect(syncHistoryOp(prev, { bars: [b(0), a], current: cur, nextBefore: null }, cur, "live", 60)).toBe("create");
+  expect(syncHistoryOp([], { bars: [], current: cur, nextBefore: null }, cur, "live", null)).toBe("preview");
 });
 
 test("그리기 큐는 시리즈마다 점 시각별로 하나씩 남기고, set은 앞뒤의 update와 함께 다시 그리기 하나가 된다", () => {

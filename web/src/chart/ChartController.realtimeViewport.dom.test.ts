@@ -143,4 +143,84 @@ describe("ChartController 첫 현재 봉·확정 봉 뷰포트 알림", () => {
 
     h.controller.dispose();
   });
+
+  test("실시간 틱이 이어질 때 차트와 지표 층이 전체 봉 배열을 복사·재필터링하지 않는다", async () => {
+    const h = createHarness();
+    const day0 = Date.UTC(2026, 10, 4, 0, 0) / 1000;
+    const bars = Array.from({ length: 1_000 }, (_, i) => {
+      const day = Math.floor(i / 360);
+      const min = i % 360;
+      return {
+        t: day0 + day * 86_400 + min * 60,
+        o: 70_000,
+        h: 70_200,
+        l: 69_900,
+        c: 70_100 + i,
+        v: 10,
+      };
+    });
+    const curT = day0 + 2 * 86_400 + 300 * 60;
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    h.normal.shift()!.resolve(pageOf("1m", bars, null));
+    await flush();
+
+    let fullConcatCalls = 0;
+    let fullFilterCalls = 0;
+    let fullSliceCalls = 0;
+    const origConcat = Array.prototype.concat;
+    const origFilter = Array.prototype.filter;
+    const origSlice = Array.prototype.slice;
+    const concatSpy = vi.spyOn(Array.prototype, "concat").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+      if (Array.isArray(this) && this.length >= 1_000) fullConcatCalls++;
+      return (origConcat as (...a: unknown[]) => unknown[]).apply(this, args);
+    });
+    const filterSpy = vi.spyOn(Array.prototype, "filter").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+      if (Array.isArray(this) && this.length >= 1_000) fullFilterCalls++;
+      return (origFilter as (...a: unknown[]) => unknown[]).apply(this, args);
+    });
+    const sliceSpy = vi.spyOn(Array.prototype, "slice").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+      if (Array.isArray(this) && this.length >= 1_000) fullSliceCalls++;
+      return (origSlice as (...a: unknown[]) => unknown[]).apply(this, args);
+    });
+
+    try {
+      for (let i = 1; i <= 180; i++) {
+        h.emitLive({
+          type: "bar",
+          sub: "sub-1",
+          seq: i,
+          bar: { t: curT, o: 71_000, h: 71_000 + i, l: 70_900, c: 71_000 + i, v: i },
+        });
+      }
+      await flush();
+      expect(h.controller.viewportSnapshot()?.bars.at(-1)?.c).toBe(71_180);
+      expect({ fullConcatCalls, fullFilterCalls, fullSliceCalls }).toEqual({
+        fullConcatCalls: 0,
+        fullFilterCalls: 0,
+        fullSliceCalls: 0,
+      });
+
+      h.emitLive({
+        type: "confirmed",
+        sub: "sub-1",
+        seq: 181,
+        bar: { t: curT, o: 71_000, h: 71_250, l: 70_900, c: 71_200, v: 200 },
+      });
+      await flush();
+      h.emitLive({
+        type: "bar",
+        sub: "sub-1",
+        seq: 182,
+        bar: { t: curT + 60, o: 71_200, h: 71_300, l: 71_150, c: 71_280, v: 5 },
+      });
+      await flush();
+      expect(h.controller.viewportSnapshot()?.bars.length).toBe(1_002);
+      expect(h.controller.viewportSnapshot()?.bars.at(-1)?.c).toBe(71_280);
+    } finally {
+      concatSpy.mockRestore();
+      filterSpy.mockRestore();
+      sliceSpy.mockRestore();
+      h.controller.dispose();
+    }
+  });
 });
