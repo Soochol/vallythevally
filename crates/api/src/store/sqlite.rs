@@ -79,6 +79,10 @@ async fn checkpoint_while(mut connection: SqliteConnection, writer: LogKeeper) {
 }
 
 impl SqliteStore {
+    pub async fn sqlite(path: &Path, group_commit: GroupCommit) -> Result<SqliteStore, sqlx::Error> {
+        SqliteStore::open(path, group_commit).await
+    }
+
     pub async fn open(path: &Path, group_commit: GroupCommit) -> Result<SqliteStore, sqlx::Error> {
         create_private_file(path)?;
         let shared = SqliteConnectOptions::new()
@@ -132,6 +136,10 @@ impl SqliteStore {
 
     pub fn stats(&self) -> StorageStats {
         self.writer.stats()
+    }
+
+    pub fn storage_stats(&self) -> Option<StorageStats> {
+        Some(self.stats())
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

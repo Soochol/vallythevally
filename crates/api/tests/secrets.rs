@@ -89,10 +89,7 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     let audit_text = audit.to_string();
     assert!(audit_text.contains("ticket_refused"));
     assert_eq!(naver.post("/v1/session/logout", "{}").await.status(), 204);
-    let database = match &harness.database {
-        common::TestDatabase::Sqlite(_) => sqlite_rows(&harness.database.sqlite_path().unwrap()).await,
-        common::TestDatabase::Memory => panic!("비밀값 시험은 행이 남는 저장소에서 돈다"),
-    };
+    let database = sqlite_rows(&harness.database.sqlite_path().unwrap()).await;
     assert!(database.contains("google"), "행이 실제로 덤프되어야 한다");
     let log_text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log_text.contains("로그인"), "로그가 실제로 잡혀야 한다");

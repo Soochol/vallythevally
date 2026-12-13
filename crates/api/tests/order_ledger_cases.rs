@@ -103,8 +103,3 @@ async fn walk_the_case_table(open: impl AsyncFn() -> TestStore) {
 async fn the_default_store_answers_every_step_of_the_shared_ledger_case_table() {
     walk_the_case_table(common::fresh_store).await;
 }
-
-#[tokio::test]
-async fn the_memory_store_answers_every_step_of_the_shared_ledger_case_table() {
-    walk_the_case_table(async || common::memory_store()).await;
-}

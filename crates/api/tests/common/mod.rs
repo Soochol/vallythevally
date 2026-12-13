@@ -20,17 +20,11 @@ pub const TICKET_SEED: [u8; 32] = [7; 32];
 
 pub const GROUP_COMMIT: GroupCommit = GroupCommit::On { wait: std::time::Duration::ZERO };
 
-pub enum TestDatabase {
-    Memory,
-    Sqlite(tempfile::TempDir),
-}
+pub struct TestDatabase(tempfile::TempDir);
 
 impl TestDatabase {
     pub fn sqlite_path(&self) -> Option<PathBuf> {
-        match self {
-            TestDatabase::Memory => None,
-            TestDatabase::Sqlite(folder) => Some(folder.path().join("api.db")),
-        }
+        Some(self.0.path().join("api.db"))
     }
 }
 
@@ -47,13 +41,9 @@ impl std::ops::Deref for TestStore {
     }
 }
 
-pub fn memory_store() -> TestStore {
-    TestStore { store: Store::memory(), database: TestDatabase::Memory }
-}
-
 pub async fn sqlite_store() -> TestStore {
     let folder = tempfile::Builder::new().prefix("api-store-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let database = TestDatabase::Sqlite(folder);
+    let database = TestDatabase(folder);
     let store = Store::sqlite(&database.sqlite_path().unwrap(), GROUP_COMMIT).await.unwrap();
     TestStore { store, database }
 }

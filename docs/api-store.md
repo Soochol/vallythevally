@@ -6,7 +6,7 @@
 
 | 환경변수 | 뜻 |
 |---|---|
-| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로. `TIKK_API_DEV_MEMORY_STORE`와 둘 중 하나만 준다 |
+| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로(필수) |
 | `TIKK_API_DB_GROUP_COMMIT` | `on`(기본) 또는 `off`. `off`면 작업 하나가 트랜잭션 하나다 |
 | `TIKK_API_DB_GROUP_WAIT_MS` | 묶음을 모으려고 일부러 기다리는 시간. 0~20, 기본 0. `off`와 함께 주지 않는다 |
 
@@ -38,7 +38,7 @@ WAL이 16,384프레임(64MB)을 넘으면 쓰기 작업자가 묶음 사이에 `
 
 ## 상태 확인
 
-`GET /internal/v1/health`의 `storage`는 SQLite일 때만 값이 있고 다른 저장소면 `null`이다. 모든 값은 프로세스가 뜬 뒤의 누적이다.
+`GET /internal/v1/health`의 `storage`는 SQLite 통계를 담는다. 모든 값은 프로세스가 뜬 뒤의 누적이다.
 
 | 필드 | 뜻 |
 |---|---|

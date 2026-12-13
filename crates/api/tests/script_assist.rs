@@ -403,7 +403,7 @@ async fn an_empty_sentence_is_a_bad_request_and_charges_nothing() {
 fn values(extra: &[(&str, &str)]) -> HashMap<String, String> {
     let base = [
         ("TIKK_API_PUBLIC_ORIGIN", "https://tikk.example"),
-        ("TIKK_API_DEV_MEMORY_STORE", "1"),
+        ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"),
         ("TIKK_API_TICKET_SEED", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
         ("TIKK_API_GOOGLE_CLIENT_ID", "client"),
         ("TIKK_API_GOOGLE_CLIENT_SECRET", "secret"),

@@ -155,7 +155,7 @@ fn a_workspace_account_outside_the_operator_and_editor_lists_refuses_to_start() 
     let settings = |extra: &[(&str, &str)]| {
         let base = [
             ("TIKK_API_PUBLIC_ORIGIN", "https://app.example"),
-            ("TIKK_API_DEV_MEMORY_STORE", "1"),
+            ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"),
             ("TIKK_API_TICKET_SEED", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
             ("TIKK_API_GOOGLE_CLIENT_ID", "id"),
             ("TIKK_API_GOOGLE_CLIENT_SECRET", "secret"),
