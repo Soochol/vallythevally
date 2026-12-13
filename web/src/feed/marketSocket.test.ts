@@ -398,4 +398,58 @@ describe("MarketSocket", () => {
     expect(heard).toEqual([{ type: "vi_snapshot", states: [state] }, { type: "vi_reset" }, { type: "vi_update", state }]);
     off2();
   });
+
+  test("local에서 public으로 전환되면 기존 차트·시세 구독이 새 라우트로 이전되고, local 복귀 시 라우트를 정리해 WS로 다시 구독한다", () => {
+    const { socket, last } = setup();
+    socket.start();
+    const barsHeard: SubEvent[] = [];
+    const feedsHeard: ScreenFeedEvent[] = [];
+    const req: FeedRequest = { symbol: "005930", kind: "trades", venue: "combined" };
+    const offBar = socket.subscribe(key, (m) => barsHeard.push(m));
+    const offFeed = socket.subscribeFeed(req, (m) => feedsHeard.push(m));
+    last().receive(hello());
+    expect(last().sent.map((m) => m.type)).toEqual(["subscribe", "subscribe_feed"]);
+
+    let emitBar: ((m: SubEvent) => void) | null = null;
+    let emitFeed: ((m: { type: "feed_subscribed"; sub: string }) => void) | null = null;
+    let barStops = 0;
+    let feedStops = 0;
+
+    socket.routeBars({
+      handles: () => true,
+      subscribe: (_k, _sub, handler) => {
+        emitBar = handler;
+        return () => {
+          barStops += 1;
+        };
+      },
+    });
+    socket.routeFeeds({
+      handles: () => true,
+      subscribe: (_req, _sub, handler) => {
+        emitFeed = handler as typeof emitFeed;
+        return () => {
+          feedStops += 1;
+        };
+      },
+    });
+    socket.serveWithoutSocket(1_000);
+
+    const routedBarMsg: SubEvent = { type: "bar", sub: "s1", seq: 1, bar: { t: 10, o: 1, h: 1, l: 1, c: 1, v: 1 } };
+    emitBar!(routedBarMsg);
+    emitFeed!({ type: "feed_subscribed", sub: "s2" });
+    expect(barsHeard).toEqual([{ type: "resync" }, routedBarMsg]);
+    expect(feedsHeard.map((entry) => entry.type)).toEqual(["resync", "feed_subscribed"]);
+
+    socket.routeBars(null);
+    socket.routeFeeds(null);
+    expect(barStops).toBe(1);
+    expect(feedStops).toBe(1);
+    socket.start();
+    last().receive(hello());
+    expect(last().sent.map((m) => m.type)).toEqual(["subscribe", "subscribe_feed"]);
+
+    offBar();
+    offFeed();
+  });
 });

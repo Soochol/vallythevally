@@ -117,6 +117,7 @@ function parseServerMessage(text: string): ServerMessage | null {
 interface FeedSubscription {
   request: FeedRequest;
   receive: (m: FeedEvent) => void;
+  emit: (m: FeedEvent) => void;
 }
 
 interface Subscription {
@@ -152,8 +153,8 @@ export class MarketSocket implements MarketSocketLike {
   private stopWhaleRoute: (() => void) | null = null;
   private whaleUnavailableReason: WhaleUnavailableReason = "no_source";
   private socketless = false;
-  private readonly routedBars = new Set<string>();
-  private readonly routedFeeds = new Set<string>();
+  private readonly routedBars = new Map<string, () => void>();
+  private readonly routedFeeds = new Map<string, () => void>();
   private readonly whaleLoss: WhaleLossGate;
 
   constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps }) {
@@ -190,26 +191,60 @@ export class MarketSocket implements MarketSocketLike {
 
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
-    if (this.barRoute?.handles(key)) {
-      this.routedBars.add(sub);
-      const stop = this.barRoute.subscribe(key, sub, handler);
-      return () => {
-        if (this.routedBars.delete(sub)) stop();
-      };
-    }
     this.subs.set(sub, { key, handler });
-    if (this.connection.socket === "open") this.sendSubscribe(sub, key);
+    if (this.barRoute?.handles(key)) {
+      this.routedBars.set(sub, this.barRoute.subscribe(key, sub, handler));
+    } else if (this.connection.socket === "open" && !this.socketless) {
+      this.sendSubscribe(sub, key);
+    }
     return () => {
-      if (this.subs.delete(sub) && this.connection.socket === "open") this.send({ type: "unsubscribe", sub });
+      if (!this.subs.delete(sub)) return;
+      const stop = this.routedBars.get(sub);
+      if (stop) {
+        this.routedBars.delete(sub);
+        stop();
+      } else if (this.connection.socket === "open" && !this.socketless) {
+        this.send({ type: "unsubscribe", sub });
+      }
     };
   }
 
   routeFeeds(route: FeedRoute | null): void {
+    if (this.feedRoute === route) return;
     this.feedRoute = route;
+    const socketOpen = this.connection.socket === "open" && !this.socketless;
+    for (const [sub, entry] of this.feeds) {
+      const prevStop = this.routedFeeds.get(sub);
+      if (prevStop) {
+        this.routedFeeds.delete(sub);
+        prevStop();
+      }
+      if (route?.handles(entry.request)) {
+        if (!prevStop && socketOpen) this.send({ type: "unsubscribe", sub });
+        this.routedFeeds.set(sub, route.subscribe(entry.request, sub, entry.emit));
+      } else if (prevStop && socketOpen) {
+        this.sendSubscribeFeed(sub, entry.request);
+      }
+    }
   }
 
   routeBars(route: BarRoute | null): void {
+    if (this.barRoute === route) return;
     this.barRoute = route;
+    const socketOpen = this.connection.socket === "open" && !this.socketless;
+    for (const [sub, { key, handler }] of this.subs) {
+      const prevStop = this.routedBars.get(sub);
+      if (prevStop) {
+        this.routedBars.delete(sub);
+        prevStop();
+      }
+      if (route?.handles(key)) {
+        if (!prevStop && socketOpen) this.send({ type: "unsubscribe", sub });
+        this.routedBars.set(sub, route.subscribe(key, sub, handler));
+      } else if (prevStop && socketOpen) {
+        this.sendSubscribe(sub, key);
+      }
+    }
   }
 
   routeWatch(route: WatchRoute | null): void {
@@ -258,23 +293,26 @@ export class MarketSocket implements MarketSocketLike {
   subscribeFeed(request: FeedRequest, handler: (m: ScreenFeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
     const loss = createFeedLossGate(sub, handler, this.opts.feedLoss ?? browserFeedLossDeps);
+    const emit = (m: FeedEvent) => {
+      loss.receive(m);
+      if (m.type !== "resync") for (const tap of this.feedTaps) tap(request, m, sub);
+    };
+    this.feeds.set(sub, { request, receive: loss.receive, emit });
     if (this.feedRoute?.handles(request)) {
-      this.routedFeeds.add(sub);
-      const stop = this.feedRoute.subscribe(request, sub, (m) => {
-        loss.receive(m);
-        if (m.type !== "resync") for (const tap of this.feedTaps) tap(request, m, sub);
-      });
-      return () => {
-        if (!this.routedFeeds.delete(sub)) return;
-        stop();
-        loss.dispose();
-      };
+      this.routedFeeds.set(sub, this.feedRoute.subscribe(request, sub, emit));
+    } else if (this.connection.socket === "open" && !this.socketless) {
+      this.sendSubscribeFeed(sub, request);
     }
-    this.feeds.set(sub, { request, receive: loss.receive });
-    if (this.connection.socket === "open") this.sendSubscribeFeed(sub, request);
     return () => {
+      if (!this.feeds.delete(sub)) return;
       loss.dispose();
-      if (this.feeds.delete(sub) && this.connection.socket === "open") this.send({ type: "unsubscribe", sub });
+      const stop = this.routedFeeds.get(sub);
+      if (stop) {
+        this.routedFeeds.delete(sub);
+        stop();
+      } else if (this.connection.socket === "open" && !this.socketless) {
+        this.send({ type: "unsubscribe", sub });
+      }
     };
   }
 
@@ -343,7 +381,7 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   hasFeedSub(sub: string): boolean {
-    return this.feeds.has(sub) || this.routedFeeds.has(sub);
+    return this.feeds.has(sub);
   }
 
   watchTradingAccount(handler: (change: TradingAccountChange) => void): () => void {
@@ -388,9 +426,9 @@ export class MarketSocket implements MarketSocketLike {
         if (this.connection.socket === "open") this.setConnection({ socket: "open", status: m.status });
         return;
       case "sub_error": {
-        const feed = this.feeds.get(m.sub);
+        const feed = !this.routedFeeds.has(m.sub) ? this.feeds.get(m.sub) : undefined;
         if (feed) feed.receive(m);
-        else this.subs.get(m.sub)?.handler(m);
+        else if (!this.routedBars.has(m.sub)) this.subs.get(m.sub)?.handler(m);
         return;
       }
       case "feed_subscribed":
@@ -403,7 +441,7 @@ export class MarketSocket implements MarketSocketLike {
       case "feed_fresh_wall":
       case "feed_ofi":
       case "feed_link": {
-        const feed = this.feeds.get(m.sub);
+        const feed = !this.routedFeeds.has(m.sub) ? this.feeds.get(m.sub) : undefined;
         if (feed) {
           feed.receive(m);
           for (const tap of this.feedTaps) tap(feed.request, m, m.sub);
@@ -414,7 +452,7 @@ export class MarketSocket implements MarketSocketLike {
       case "bar":
       case "confirmed":
       case "reload":
-        this.subs.get(m.sub)?.handler(m);
+        if (!this.routedBars.has(m.sub)) this.subs.get(m.sub)?.handler(m);
         return;
       case "quotes":
       case "watch_limited":
@@ -452,12 +490,12 @@ export class MarketSocket implements MarketSocketLike {
   private onHello(status: ConnectionStatus): void {
     this.attempt = 0;
     this.setConnection({ socket: "open", status });
-    const subs = [...this.subs];
+    const subs = [...this.subs].filter(([sub]) => !this.routedBars.has(sub));
     for (const [sub, { key }] of subs) this.sendSubscribe(sub, key);
-    for (const [sub, { handler }] of subs) if (this.subs.has(sub)) handler({ type: "resync" });
-    const feeds = [...this.feeds];
+    for (const [sub, { handler }] of subs) if (this.subs.has(sub) && !this.routedBars.has(sub)) handler({ type: "resync" });
+    const feeds = [...this.feeds].filter(([sub]) => !this.routedFeeds.has(sub));
     for (const [sub, { request }] of feeds) this.sendSubscribeFeed(sub, request);
-    for (const [sub, { receive }] of feeds) if (this.feeds.has(sub)) receive({ type: "resync" });
+    for (const [sub, { receive }] of feeds) if (this.feeds.has(sub) && !this.routedFeeds.has(sub)) receive({ type: "resync" });
     if (this.watchSymbols.length > 0) this.sendWatch();
     if (this.whaleHandlers.size > 0 && this.whaleRoute === null) this.send({ type: "subscribe_whales" });
     this.emitQuotes({ type: "resync" });

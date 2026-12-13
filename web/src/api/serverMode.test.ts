@@ -285,4 +285,32 @@ describe("서버 모드 읽기", () => {
       stop();
     }
   });
+
+  test("L1: 비행 중 자정을 넘겨 재시도가 곧장 이어져도 방금 바뀐 onModeChange 통지를 놓치지 않는다", async () => {
+    vi.useFakeTimers();
+    const beforeMidnight = Date.parse("2026-11-09T23:59:58+09:00");
+    vi.setSystemTime(beforeMidnight);
+
+    expect(await loadServerMode(async () => null)).toBe("local");
+    let calls = 0;
+    const changes: string[] = [];
+    const stop = startServerModeMidnightRefresh(
+      async () => {
+        calls += 1;
+        if (calls === 1) {
+          vi.setSystemTime(Date.parse("2026-11-10T00:00:01+09:00"));
+          return { mode: "public", marketClosedToday: false };
+        }
+        return { mode: "public", marketClosedToday: false };
+      },
+      { onModeChange: (kind) => changes.push(kind) },
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(isPublicMode()).toBe(true);
+      expect(changes).toEqual(["public"]);
+    } finally {
+      stop();
+    }
+  });
 });

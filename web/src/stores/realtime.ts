@@ -137,6 +137,8 @@ export function startRealtime(mode: ServerModeKind): void {
   stopEnginePortGate?.();
   stopEnginePortGate = null;
   if (mode === "local") {
+    marketSocket.routeBars(null);
+    marketSocket.routeFeeds(null);
     marketSocket.routeWatch(null);
     marketSocket.routeVi(null);
     marketSocket.routeWhales(null);

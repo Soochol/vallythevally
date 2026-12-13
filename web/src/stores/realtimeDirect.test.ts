@@ -3,7 +3,7 @@ import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { BarRoute, FeedRoute } from "../feed/legacy";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
-import { bindEnginePort, installPublicMarketRoutes } from "./realtime";
+import { bindEnginePort, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";
 
 const fallbackFeeds: FeedRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
 const fallbackBars: BarRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
@@ -71,5 +71,27 @@ describe("엔진 포트 켜고 끄기", () => {
     const runtime = { start: vi.fn(), stop: vi.fn() };
     bindEnginePort(runtime, source("signed_in"));
     expect(runtime.start).toHaveBeenCalledTimes(1);
+  });
+
+  test("local 모드로 전환하면 routeBars와 routeFeeds를 null로 비우고 marketSocket.start()를 부른다", () => {
+    const spies = [
+      vi.spyOn(marketSocket, "routeBars").mockImplementation(() => {}),
+      vi.spyOn(marketSocket, "routeFeeds").mockImplementation(() => {}),
+      vi.spyOn(marketSocket, "routeWatch").mockImplementation(() => {}),
+      vi.spyOn(marketSocket, "routeVi").mockImplementation(() => {}),
+      vi.spyOn(marketSocket, "routeWhales").mockImplementation(() => {}),
+      vi.spyOn(marketSocket, "start").mockImplementation(() => {}),
+    ];
+    try {
+      startRealtime("local");
+      expect(spies[0]).toHaveBeenCalledWith(null);
+      expect(spies[1]).toHaveBeenCalledWith(null);
+      expect(spies[2]).toHaveBeenCalledWith(null);
+      expect(spies[3]).toHaveBeenCalledWith(null);
+      expect(spies[4]).toHaveBeenCalledWith(null);
+      expect(spies[5]).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });

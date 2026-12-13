@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
+import { useUnresolvedStore } from "../gateway/order/unresolved";
 import { installLedgerWatch, installedLedgerWatch } from "../gateway/unresolvedWatch";
 import { encodeMarketBatch } from "../vault/engine/marketWire";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
@@ -329,10 +330,11 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     vi.useFakeTimers();
     const store = new Map<string, string>();
     const docListeners = new Map<string, Set<() => void>>();
+    const frameWindow = { postMessage: () => {} };
     const doc = {
       visibilityState: "visible",
       querySelector: () => null,
-      createElement: () => ({ hidden: false, setAttribute: () => {}, tabIndex: 0, src: "", contentWindow: null, remove: () => {} }),
+      createElement: () => ({ hidden: false, setAttribute: () => {}, tabIndex: 0, src: "", contentWindow: frameWindow, remove: () => {} }),
       body: { append: () => {} },
       addEventListener: (name: string, fn: () => void) => {
         const set = docListeners.get(name) ?? new Set<() => void>();
@@ -343,7 +345,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
         docListeners.get(name)?.delete(fn);
       },
     };
-    const winListeners = new Map<string, Set<() => void>>();
+    const winListeners = new Map<string, Set<(event: unknown) => void>>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => store.set(key, value),
@@ -351,12 +353,12 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     });
     vi.stubGlobal("document", doc);
     vi.stubGlobal("window", {
-      addEventListener: (name: string, fn: () => void) => {
-        const set = winListeners.get(name) ?? new Set<() => void>();
+      addEventListener: (name: string, fn: (event: unknown) => void) => {
+        const set = winListeners.get(name) ?? new Set<(event: unknown) => void>();
         set.add(fn);
         winListeners.set(name, set);
       },
-      removeEventListener: (name: string, fn: () => void) => {
+      removeEventListener: (name: string, fn: (event: unknown) => void) => {
         winListeners.get(name)?.delete(fn);
       },
     });
@@ -365,6 +367,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       installEngineCaller(null);
       installDirectControls(null);
       installLedgerWatch(null);
+      useUnresolvedStore.getState().setEngineUp(false);
       const runtime = startEnginePort({ url: URL, origin: ORIGIN });
       expect(installedEngineCaller()).not.toBeNull();
       expect(installedDirectControls()).not.toBeNull();
@@ -372,7 +375,18 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       expect(firstLedger).not.toBeNull();
       expect(docListeners.get("visibilitychange")?.size).toBe(1);
 
+      runtime.start();
+      const workerPort = new FakeWorkerPort();
+      const sendVault = (data: unknown, ports: readonly WorkerPort[] = []) => {
+        for (const fn of winListeners.get("message") ?? []) fn({ origin: ORIGIN, source: frameWindow, data, ports });
+      };
+      sendVault({ type: "ready", status: status(["kiwoom"]) });
+      sendVault({ type: "engine_port", version: ENGINE_VERSION }, [workerPort]);
+      workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+      expect(useUnresolvedStore.getState().engineUp).toBe(true);
+
       runtime.stop();
+      expect(useUnresolvedStore.getState().engineUp).toBe(false);
       expect(installedEngineCaller()).toBeNull();
       expect(installedDirectControls()).toBeNull();
       expect(installedLedgerWatch()).toBeNull();
@@ -389,6 +403,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       runtime.stop();
       expect(docListeners.get("visibilitychange")?.size ?? 0).toBe(0);
     } finally {
+      useUnresolvedStore.getState().setEngineUp(false);
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }

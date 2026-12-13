@@ -115,6 +115,11 @@ export function startServerModeMidnightRefresh(
     const previousKind = useServerModeStore.getState().kind;
     void refreshServerMode(read).then((ok) => {
       if (stopped || phase.kind !== "inFlight") return;
+      if (ok) {
+        const nextKind = useServerModeStore.getState().kind;
+        if (nextKind !== previousKind) options.onModeChange?.(nextKind);
+      }
+      if (stopped) return;
       const { startedDay: completedDay, queuedDay } = phase;
       const nowDay = currentDay();
       if (nowDay !== completedDay || (queuedDay !== null && queuedDay !== completedDay)) {
@@ -122,8 +127,6 @@ export function startServerModeMidnightRefresh(
         return;
       }
       if (ok) {
-        const nextKind = useServerModeStore.getState().kind;
-        if (nextKind !== previousKind) options.onModeChange?.(nextKind);
         phase = { kind: "settled", day: nowDay };
         schedule();
       } else {

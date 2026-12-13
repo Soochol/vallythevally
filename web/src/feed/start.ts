@@ -165,12 +165,12 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       stopAccumulate = null;
       installEngineCaller(null);
       installDirectControls(null);
+      port.stop();
+      owner.stop();
       ledger?.stop();
       ledger = null;
       installLedgerWatch(null);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
-      port.stop();
-      owner.stop();
     },
   };
 }
