@@ -20,7 +20,7 @@ use domain::{KstDate, KstTime, TimeOfDay};
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use server::accumulate::{Cycle, DayOfMonth, MonthDay, Weekdays, due_on};
+use accumulate_core::{Cycle, DayOfMonth, MonthDay, Weekdays, due_on};
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::clock::Clock;
@@ -409,9 +409,9 @@ impl AccumulateGateway for HttpGateway {
 fn server_cycle(cycle: AccumulateCycle) -> Option<Cycle> {
     Some(match cycle {
         AccumulateCycle::Daily => Cycle::Daily,
-        AccumulateCycle::Weekly { weekdays } => Cycle::Weekly(Weekdays::from_bits(weekdays)?),
-        AccumulateCycle::Monthly { day: Some(day) } => Cycle::Monthly(MonthDay::Day(DayOfMonth::new(day)?)),
-        AccumulateCycle::Monthly { day: None } => Cycle::Monthly(MonthDay::Last),
+        AccumulateCycle::Weekly { weekdays } => Cycle::Weekly { weekdays: Weekdays::from_bits(weekdays)? },
+        AccumulateCycle::Monthly { day: Some(day) } => Cycle::Monthly { day: MonthDay::Day(DayOfMonth::new(day)?) },
+        AccumulateCycle::Monthly { day: None } => Cycle::Monthly { day: MonthDay::Last },
     })
 }
 
