@@ -1,6 +1,6 @@
 # 백테스트는 스크리너 메모리 판을 읽어 열 단위로 실행하고, 결과는 저장하지 않는 캐시다
 
-사용자가 2026-11-30 Backtest Studio 제안서 3차본(`proposal-backtest-studio.html`)을 승인했다. 전략은 파이썬 문법의 안전 서브셋으로 쓰고([ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md)), Rust 엔진이 실행한다. 일봉 이상은 서버에서 일~년을, 분봉은 브라우저 WASM에서 1년까지 돌린다. 사용자는 설계에서 성능을 가장 중요하게 본다. 코드 사실의 기준은 main `658e53f8`이다.
+전략은 파이썬 문법의 안전 서브셋으로 쓰고([ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md)), Rust 엔진이 실행한다. 일봉 이상은 서버에서 일~년을, 분봉은 브라우저 WASM에서 1년까지 돌린다. 설계에서 성능을 가장 중요하게 본다.
 
 ## 정한 것
 

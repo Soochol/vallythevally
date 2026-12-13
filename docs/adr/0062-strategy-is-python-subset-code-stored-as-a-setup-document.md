@@ -1,6 +1,6 @@
 # 전략은 파이썬 문법 안전 서브셋의 코드 글자 하나이고, 셋업 문서 `strategy`로 저장한다
 
-사용자가 2026-11-30 Backtest Studio 제안서 3차본을 승인하면서 전략의 문법을 "파이썬 스타일 안전 서브셋 + Rust 실행 엔진"으로 정했다. 1차본(문장 폼)과 2차본(독자 문법 tikkscript)은 쓰지 않는다. 실행 구조는 [ADR 0061](0061-backtest-reads-the-screener-memory-edition-and-results-are-a-cache.md), 자연어 입력은 [ADR 0063](0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md)이 다룬다. 언어의 원본 명세는 [`docs/strategy-python.md`](../strategy-python.md)다.
+전략의 문법은 "파이썬 스타일 안전 서브셋 + Rust 실행 엔진"이다. 문장 폼과 독자 문법(tikkscript)은 쓰지 않는다. 실행 구조는 [ADR 0061](0061-backtest-reads-the-screener-memory-edition-and-results-are-a-cache.md), 자연어 입력은 [ADR 0063](0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md)이 다룬다. 언어의 원본 명세는 [`docs/strategy-python.md`](../strategy-python.md)다.
 
 ## 정한 것
 

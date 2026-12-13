@@ -1,6 +1,6 @@
 # 유사 패턴은 명시적으로만 다시 찾고, 저장 패턴은 특징 열을 보관하는 셋업 문서다
 
-2026-12-02 유사 패턴 창 UI/UX 최종 설계를 확정하면서 작업 영역 창 `similar`의 검색 경계와 내 패턴 라이브러리 저장 방식을 정한다. 셋업 문서와 동기화 규칙은 [ADR 0024](0024-setup-storage-and-sync.md), 전략 문서의 선례는 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md), 경로 명세는 [`docs/pattern-api.md`](../pattern-api.md)를 따른다.
+작업 영역 창 `similar`의 검색 경계와 내 패턴 라이브러리 저장 방식을 정한다. 셋업 문서와 동기화 규칙은 [ADR 0024](0024-setup-storage-and-sync.md), 전략 문서의 선례는 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md), 경로 명세는 [`docs/pattern-api.md`](../pattern-api.md)를 따른다.
 
 ## 정한 것
 
@@ -21,7 +21,7 @@
 - 로그인하지 않은 사용자는 브라우저 `localStorage`를 대체 저장소로 쓰고, 로그인하면 계정으로 한 번에 옮길 수 있다.
 - `DocumentKind`는 닫혀 있고 이전 계정 서버는 모르는 종류를 거절한다. 계정 서버를 먼저 배포하고 커넥터·서버를 뒤에 배포한다. 종류 개수를 고정한 시험은 여덟으로 바뀐다.
 
-## 멀티유저 연결(2026-12-05)
+## 멀티유저 연결
 
 - 검색 `POST /api/patterns/similar`는 공용 읽기(`shared-reads`)에 스크리너 사본과 함께 마운트한다. 소유자는 계정(`ReadAccount`)이라 계정마다 취소 레인이 갈리고, 동시 4건(`CONCURRENT_RUNS`)·인덱스 직렬 생성·5초 한도는 그대로다.
 - 전 종목 계산이라 `api`의 `read_limit.rs`에 읽기 묶음 `PatternSearch`를 따로 둔다. 계정마다 몰아 4건, 분당 8건씩 채우고 넘으면 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`, `retryAt`)이다. 공개 리스너는 `Bundle::PatternSimilar`와 `VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE`(기본 8)로 같은 한도를 건다.
