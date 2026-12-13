@@ -2,6 +2,7 @@ pub mod ai;
 mod account_closure_sqlite;
 mod ai_sqlite;
 mod audit_sqlite;
+mod change_hub;
 mod documents_sqlite;
 mod key_owner;
 mod key_owner_sqlite;
@@ -24,6 +25,7 @@ use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::VaultBlobView;
 
+pub use change_hub::{ACCOUNT_CHANGE_CAPACITY, ChangeHub, ChangeSubscription};
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
 pub use sqlite::SqliteStore as Store;
@@ -387,18 +389,10 @@ pub enum ClaimOutcome {
     OwnedByOther(AccumulateClaim),
 }
 
-pub const CHANGE_CHANNEL_CAPACITY: usize = 4096;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountChange {
     pub account: AccountId,
     pub change: DocumentChange,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChangeSignal {
-    Change(AccountChange),
-    Resync,
 }
 
 pub(crate) const KIND_FULL: &str = "이 종류의 문서가 상한 개수에 도달했습니다";

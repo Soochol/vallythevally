@@ -4,7 +4,7 @@ pub use decide::{Decision, DocumentRow, Mutation, decide, recreated_above};
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
-use crate::store::{AccountChange, ChangeSignal, DocumentOutcome};
+use crate::store::{ChangeSubscription, DocumentOutcome};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -21,7 +21,6 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 
 pub const DOCUMENT_BODY_LIMIT: usize = 1024 * 1024 + 64 * 1024;
@@ -150,7 +149,7 @@ struct Feed {
     state: Arc<AppState>,
     session: String,
     account: AccountId,
-    receiver: broadcast::Receiver<ChangeSignal>,
+    receiver: ChangeSubscription,
     recheck: tokio::time::Interval,
     pending: VecDeque<DocumentChange>,
     last: i64,
@@ -172,12 +171,12 @@ async fn stopping(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
 }
 
 enum Wake {
-    Signal(Result<ChangeSignal, RecvError>),
+    Signal(Result<DocumentChange, RecvError>),
     Recheck,
     Stop,
 }
 
-async fn wake(receiver: &mut broadcast::Receiver<ChangeSignal>, recheck: &mut tokio::time::Interval, shutdown: &mut tokio::sync::watch::Receiver<bool>) -> Wake {
+async fn wake(receiver: &mut ChangeSubscription, recheck: &mut tokio::time::Interval, shutdown: &mut tokio::sync::watch::Receiver<bool>) -> Wake {
     tokio::select! {
         biased;
         () = stopping(shutdown) => Wake::Stop,
@@ -242,15 +241,14 @@ impl Feed {
                 Wake::Signal(signal) => signal,
             };
             match signal {
-                Ok(ChangeSignal::Change(AccountChange { account, change })) if account == self.account => {
+                Ok(change) => {
                     if change.seq > self.last + 1 {
                         self.catch_up().await.ok()?;
                     } else {
                         self.pending.push_back(change);
                     }
                 }
-                Ok(ChangeSignal::Change(_)) => {}
-                Ok(ChangeSignal::Resync) | Err(RecvError::Lagged(_)) => self.catch_up().await.ok()?,
+                Err(RecvError::Lagged(_)) => self.catch_up().await.ok()?,
                 Err(RecvError::Closed) => return None,
             }
         }
@@ -260,7 +258,7 @@ impl Feed {
 async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers: HeaderMap) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
-    let receiver = state.store.subscribe_changes();
+    let receiver = state.store.subscribe_changes(session.account);
     let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, recheck: session_recheck(), pending: VecDeque::new(), resync_head: None, ended: false, last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
@@ -269,17 +267,21 @@ async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{AccountChange, ChangeHub};
 
-    fn sample_signal(seq: i64) -> ChangeSignal {
-        ChangeSignal::Change(AccountChange {
-            account: AccountId::from_bytes([1; 16]),
+    const TEST_ACCOUNT: AccountId = AccountId::from_bytes([1; 16]);
+
+    fn sample_change(seq: i64) -> AccountChange {
+        AccountChange {
+            account: TEST_ACCOUNT,
             change: DocumentChange { seq, kind: DocumentKind::Layouts, id: "a".to_owned(), version: seq, deleted: false },
-        })
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn recheck_fires_twice_in_sixty_seconds_even_with_frequent_signals() {
-        let (tx, mut rx) = broadcast::channel(16);
+        let hub = ChangeHub::default();
+        let mut rx = hub.subscribe(TEST_ACCOUNT);
         let (stop, mut shutdown) = tokio::sync::watch::channel(false);
         let mut recheck = session_recheck();
         let task = tokio::spawn(async move {
@@ -296,7 +298,7 @@ mod tests {
         });
         for seq in 1..=6 {
             tokio::time::sleep(Duration::from_secs(10)).await;
-            tx.send(sample_signal(seq)).unwrap();
+            hub.announce(sample_change(seq));
         }
         tokio::time::sleep(Duration::from_millis(1)).await;
         stop.send(true).unwrap();
@@ -306,22 +308,24 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn recheck_precedes_queued_signal_when_due() {
-        let (tx, mut rx) = broadcast::channel(16);
+        let hub = ChangeHub::default();
+        let mut rx = hub.subscribe(TEST_ACCOUNT);
         let (_stop, mut shutdown) = tokio::sync::watch::channel(false);
         let mut recheck = session_recheck();
         tokio::time::advance(SESSION_RECHECK).await;
-        tx.send(sample_signal(1)).unwrap();
+        hub.announce(sample_change(1));
         assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Recheck));
         assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Signal(Ok(_))));
     }
 
     #[tokio::test(start_paused = true)]
     async fn shutdown_precedes_due_recheck_and_queued_signal() {
-        let (tx, mut rx) = broadcast::channel(16);
+        let hub = ChangeHub::default();
+        let mut rx = hub.subscribe(TEST_ACCOUNT);
         let (stop, mut shutdown) = tokio::sync::watch::channel(false);
         let mut recheck = session_recheck();
         tokio::time::advance(SESSION_RECHECK).await;
-        tx.send(sample_signal(1)).unwrap();
+        hub.announce(sample_change(1));
         stop.send(true).unwrap();
         assert!(matches!(wake(&mut rx, &mut recheck, &mut shutdown).await, Wake::Stop));
     }

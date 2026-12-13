@@ -1,8 +1,9 @@
 use super::ai::AiQuotaKey;
+use super::change_hub::{ChangeHub, ChangeSubscription};
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
-use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, AccumulateClaim, CHANGE_CHANNEL_CAPACITY, ChangeSignal, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
+use super::sqlite_writer::{AfterCommit, Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
+use super::{AccountProfile, AccumulateClaim, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
@@ -16,7 +17,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::sync::broadcast;
 
 const READERS: u32 = 8;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -29,7 +29,7 @@ const WAL_SIZE_LIMIT_BYTES: &str = "67108864";
 pub struct SqliteStore {
     pub(super) readers: SqlitePool,
     writer: Writer,
-    changes: broadcast::Sender<ChangeSignal>,
+    changes: ChangeHub,
     change_deliveries: Arc<AtomicU64>,
 }
 
@@ -105,9 +105,9 @@ impl SqliteStore {
         sqlx::migrate!("./migrations-sqlite").run(&mut writer).await?;
         let checkpointer = SqliteConnection::connect_with(&shared).await?;
         let readers = SqlitePoolOptions::new().max_connections(READERS).connect_with(shared.read_only(true)).await?;
-        let changes = broadcast::channel(CHANGE_CHANNEL_CAPACITY).0;
+        let changes = ChangeHub::default();
         let change_deliveries = Arc::new(AtomicU64::new(0));
-        let writer = Writer::start(writer, writing, group_commit, changes.clone(), change_deliveries.clone());
+        let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
         let store = SqliteStore { readers, writer, changes, change_deliveries };
         store.finish_closures().await?;
@@ -146,8 +146,12 @@ impl SqliteStore {
         Some(self.stats())
     }
 
-    pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
-        self.changes.subscribe()
+    pub fn subscribe_changes(&self, account: AccountId) -> ChangeSubscription {
+        self.changes.subscribe(account)
+    }
+
+    pub fn subscribed_accounts(&self) -> usize {
+        self.changes.subscribed_accounts()
     }
 
     pub fn change_deliveries(&self) -> u64 {

@@ -684,3 +684,41 @@ async fn a_write_reaches_both_connections_of_the_same_account_without_waking_ano
     let bob_first = next_change(&mut stream_bob, &mut buf_bob).await;
     assert_eq!((bob_first.kind, bob_first.id.as_str(), bob_first.seq), (DocumentKind::Settings, "main", 1));
 }
+
+#[tokio::test]
+async fn closing_all_event_streams_clears_subscribed_accounts() {
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let harness = Harness::start_with(common::Options { shutdown: Some(shutdown), ..common::Options::default() }).await;
+    let mut alice = harness.login("google", "close-alice").await;
+    let mut bob = harness.login("naver", "close-bob").await;
+    let mut stream_alice = get(&mut alice, "/v1/document-events").await;
+    let mut stream_bob = get(&mut bob, "/v1/document-events").await;
+    assert_eq!((stream_alice.status().as_u16(), stream_bob.status().as_u16()), (200, 200));
+    assert_eq!(harness.store.subscribed_accounts(), 2);
+
+    stop.send(true).unwrap();
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(5), stream_alice.chunk()).await.expect("앨리스 스트림 종료") {}
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(5), stream_bob.chunk()).await.expect("밥 스트림 종료") {}
+    drop(stream_alice);
+    drop(stream_bob);
+    assert_eq!(harness.store.subscribed_accounts(), 0);
+}
+
+#[tokio::test]
+async fn a_lagging_stream_catches_up_without_missing_any_sequence() {
+    let harness = Harness::start().await;
+    let mut writer = harness.login("google", "lag-writer").await;
+    let mut watcher = harness.login("google", "lag-writer").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+
+    let total = api::store::ACCOUNT_CHANGE_CAPACITY as i64 + 10;
+    for seq in 1..=total {
+        written(put(&mut writer, &format!("/v1/documents/layouts/lag-{seq}"), 0, json!({"n": seq})).await).await;
+    }
+
+    let mut buffer = String::new();
+    for seq in 1..=total {
+        assert_eq!(next_change(&mut stream, &mut buffer).await.seq, seq);
+    }
+}
