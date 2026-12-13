@@ -5,8 +5,11 @@ import { createJournalSampleDay, setupOperatorJournalRoutes } from "./fixtures/o
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { expect } from "./harness";
 
+const TRADING_DAY_MORNING = new Date("2026-12-11T10:30:00+09:00");
+
 test("공개 모드 매매 복기는 직결 엔진으로 지난 날 체결을 받아 WASM 포렌식·메모 저장을 하고 확정일 캐시를 다시 쓴다", async ({ page, context, scenario, kiwoom, gateway }) => {
-  const day = createJournalSampleDay();
+  await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  const day = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
   const putPayloads: Array<{ readonly pathname: string; readonly body: string }> = [];
   await showDirectMeta(context, gateway);
   kiwoom.apiAnswer = kiwoomFillsOf(day.fillDays);
@@ -80,7 +83,8 @@ test("공개 모드 매매 복기는 직결 엔진으로 지난 날 체결을 �
 });
 
 test("공용 시세 자료가 없는 날은 체결 목록을 유지하고 포렌식 패널에 자료 없음 안내를 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
-  const day = createJournalSampleDay();
+  await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  const day = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
   await showDirectMeta(context, gateway);
   kiwoom.apiAnswer = kiwoomFillsOf(day.fillDays);
   const missing = () => ({ status: 404, body: { error: { code: "not_found", message: "자료 없음" } } });
