@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { HubFeed, type PageLife, type WorkerLink } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef, TabMessage, WorkerMessage } from "./protocol";
@@ -164,5 +164,34 @@ describe("탭 쪽 시세 허브", () => {
     await h.flush();
     h.open();
     expect(h.sent()).toEqual([{ type: "subscribe", ...TRADES }]);
+  });
+
+  test("단일 구독 체결 스트림은 탭에서 500건 캐시 복사를 0번 수행하고 두 번째 구독자가 붙으면 워커 캐시를 요청한다", async () => {
+    const h = createConnectedFeedHarness();
+    const first: HubEvent[] = [];
+    const stopFirst = h.feed.subscribe(TRADES, (event) => first.push(event));
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 3, sequence: 1, body: { channel: "trades", data: [{ atMs: 1_000, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] } });
+
+    const sliceSpy = vi.spyOn(Array.prototype, "slice");
+    for (let i = 0; i < 100; i++) {
+      h.push({ kind: "delta", venue: "combined", symbol: 3, sequence: i + 2, body: { channel: "trades", data: [{ atMs: 2_000 + i, price: 70_100 + i, quantity: 1, side: "buy", venue: "krx" }] } });
+    }
+    expect(sliceSpy).not.toHaveBeenCalled();
+    sliceSpy.mockRestore();
+
+    const second: HubEvent[] = [];
+    const stopSecond = h.feed.subscribe(TRADES, (event) => second.push(event));
+    expect(second[0]).toEqual({ type: "subscribed", stream: TRADES });
+    const replayed = second.find((event): event is Extract<HubEvent, { type: "frame" }> => event.type === "frame");
+    expect(replayed?.frame.kind).toBe("cache");
+    if (replayed?.frame.body.channel === "trades") {
+      expect(replayed.frame.body.data).toHaveLength(101);
+      expect(replayed.frame.body.data.at(-1)?.price).toBe(70_199);
+    }
+    stopFirst();
+    stopSecond();
   });
 });
