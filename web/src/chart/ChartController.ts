@@ -27,9 +27,10 @@ import type { MarketSocketLike } from "../feed/marketSocket";
 import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { type ShownVenue, venueLabel } from "../lib/venue";
 import { preservesTickReplay } from "../features/tick-replay/scope";
-import { copyDisplayBars, displayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
-import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
+import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
+import type { JumpAnchor, JumpOutcome } from "./barJump";
 import { ChartTickReplay } from "./chartTickReplay";
+import { ChartTimeTravel } from "./chartTimeTravel";
 import {
   barIndexAfter,
   barIndexAt,
@@ -49,42 +50,38 @@ import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
 import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar } from "./crosshairSync";
 import { DaySeparators } from "./daySeparators";
-import { cutHistory, cutoffAt, type DayCutoff, stepCutoff } from "./dayCutoff";
+import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
 import type { DrawingTarget } from "./drawings/panelTarget";
 import { extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
-import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
-import { dayInterval, stepTradingWeekday } from "./jumpDate";
+import type { JumpBadgeState } from "./jumpBadge";
 import { type FetchJump, JumpableFeed } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
 import { openIndicatorPort } from "./indicators/client";
 import { cutFinancialsPage } from "./indicators/financialFamily";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
-import { olderCover } from "./olderCover";
-import { OlderFillSchedule } from "./olderFillSchedule";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
 import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
-import { isHistoryTailChange, isTailChange } from "./indicators/sync";
+import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
-import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
+import { PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
 import { fromChartTime, isIntraday, isRegularHours, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
-import { InitialRange, minuteBarsFitting, RIGHT_OFFSET, type FitInput } from "./initialRange";
+import { InitialRange, minuteBarsFitting, RIGHT_OFFSET } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 
 export type { CellStatus, CellView, ChartTickReplayConfig, ChartViewportSnapshot, ControllerDeps, HistoryEnd, JumpRequest };
 
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
-const MAX_JUMP_PRESERVE_PAGES = 12;
 const STATUS_INTERVAL_MS = 250;
 
 const SUB_ERROR_TEXT: Record<SubErrorCode, string> = {
@@ -101,46 +98,6 @@ const PRICE_MODE: Record<PriceScale, PriceScaleMode> = {
   log: PriceScaleMode.Logarithmic,
   percent: PriceScaleMode.Percentage,
 };
-
-type DayCutoffState =
-  | { readonly kind: "live" }
-  | { readonly kind: "pendingLoad"; readonly date: KstDate }
-  | { readonly kind: "entering"; readonly date: KstDate; readonly previous: DayCutoff | null }
-  | { readonly kind: "active"; readonly cutoff: DayCutoff };
-
-const LIVE_DAY_CUTOFF: DayCutoffState = { kind: "live" };
-
-function activeCutoffOf(state: DayCutoffState): DayCutoff | null {
-  switch (state.kind) {
-    case "active": return state.cutoff;
-    case "entering": return state.previous;
-    case "live":
-    case "pendingLoad":
-      return null;
-  }
-}
-
-function targetDateOf(state: DayCutoffState): KstDate | null {
-  switch (state.kind) {
-    case "active": return state.cutoff.date;
-    case "entering":
-    case "pendingLoad":
-      return state.date;
-    case "live":
-      return null;
-  }
-}
-
-function enteringDateOf(state: DayCutoffState): KstDate | null {
-  switch (state.kind) {
-    case "entering":
-    case "pendingLoad":
-      return state.date;
-    case "active":
-    case "live":
-      return null;
-  }
-}
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
 export class ChartController {
@@ -168,31 +125,7 @@ export class ChartController {
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
   private readonly feed: JumpableFeed;
-  private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
-  private readonly onNotice?: (message: string) => void;
-  private lastJumpBadge: JumpBadgeState | null = null;
-  private jumpToken = 0;
-  private jumpInterval: BarInterval | null = null;
-  private enteringJump: { date: KstDate; interval: BarInterval; forceMode: boolean } | null = null;
-  private exitingJump: number | null = null;
-  private returningToLive = false;
-  private extendingJump = false;
-  private pendingKeep: PeriodKeepAnchor | null = null;
-  private settlingKeep = false;
-  private readonly olderFill = new OlderFillSchedule(
-    () => {
-      this.updateHistoryEnd();
-      this.ensureOlderCover();
-    },
-    () => {
-      if (this.feed.filling) this.patchReady({ olderLoading: true });
-    },
-  );
   private userMove: { readonly from: number } | null = null;
-  private soughtPast = false;
-  private pendingEnd: UnixSeconds | null = null;
-  private fittedEnd: UnixSeconds | null = null;
-  private dayCutoffState: DayCutoffState = LIVE_DAY_CUTOFF;
   private rawFinancials: { readonly page: FinancialsPage | null; readonly message?: string } | null = null;
   private readonly fineBars: FineBars;
   private readonly onStatus: (s: CellStatus) => void;
@@ -225,6 +158,7 @@ export class ChartController {
   private programFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
   private brokerFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
   private readonly tickReplay: ChartTickReplay;
+  private readonly timeTravel: ChartTimeTravel;
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
@@ -273,9 +207,59 @@ export class ChartController {
       period: () => this.period(),
       initialRangeHeld: () => this.initialRange.held,
       withDataGuard: (f) => this.withDataGuard(f),
-      refitInitialRange: () => this.refitInitialRange(),
+      refitInitialRange: () => this.timeTravel.refitInitialRange(),
       markPaneLayoutDirty: () => this.legendScheduler.markPaneLayoutDirty(),
       scheduleFrame: () => this.legendScheduler.scheduleFrame(),
+    });
+    this.timeTravel = new ChartTimeTravel({
+      el,
+      disposed: () => this.disposed,
+      chart: () => this.chart,
+      main: () => this.main,
+      view: () => this.view,
+      period: () => this.period(),
+      bars: () => this.bars,
+      setBarsRef: (bars, owned) => {
+        this.bars = bars;
+        this.barsOwned = owned;
+      },
+      rawHistory: () => this.rawHistory,
+      setRawHistory: (raw) => { this.rawHistory = raw; },
+      history: () => this.history,
+      setHistory: (h) => { this.history = h; },
+      ready: () => this.ready,
+      setReady: (ready) => { this.ready = ready; },
+      setHoverIndex: (index) => { this.hoverIndex = index; },
+      financialHoverTime: () => this.financialHoverTime,
+      setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
+      setRealtimeSeen: (seen) => { this.realtimeSeen = seen; },
+      realtimeLive: () => this.realtimeLive,
+      clearStalledAt: () => { this.stalledAt = null; },
+      regularFilterActive: () => this.regularFilterActive(),
+      deriveHistory: (raw) => this.deriveHistory(raw),
+      setBars: (bars, owned) => this.setBars(bars, owned),
+      clearPendingDraw: () => {
+        this.pendingDraw.clear();
+        this.pendingViewportNotify = false;
+      },
+      exposeBarsToE2e: () => this.exposeBarsToE2e(),
+      withDataGuard: (f) => this.withDataGuard(f),
+      preserveTime: (change) => this.preserveTime(change),
+      syncFinancials: () => this.syncFinancials(),
+      syncCompare: () => this.syncCompare(),
+      syncMicroFeeds: () => this.syncMicroFeeds(),
+      notifyViewport: () => this.notifyViewport(),
+      onStatus: (status) => this.onStatus(status),
+      onJumpBadge: deps.onJumpBadge,
+      onNotice: deps.onNotice,
+      feed: () => this.feed,
+      initialRange: () => this.initialRange,
+      savedMode: () => this.savedMode,
+      indicators: () => this.indicators,
+      compare: () => this.compare,
+      axisSizer: () => this.axisSizer,
+      legendScheduler: () => this.legendScheduler,
+      tickReplay: () => this.tickReplay,
     });
     this.tickReplay = new ChartTickReplay({
       el,
@@ -295,7 +279,7 @@ export class ChartController {
       financialHoverTime: () => this.financialHoverTime,
       setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
       regularFilterActive: () => this.regularFilterActive(),
-      clearPendingKeep: () => { this.pendingKeep = null; },
+      clearPendingKeep: () => this.timeTravel.clearPendingKeep(),
       clearPendingDraw: () => {
         this.pendingDraw.clear();
         this.pendingViewportNotify = false;
@@ -305,13 +289,13 @@ export class ChartController {
       withDataGuard: (f) => this.withDataGuard(f),
       preserveTime: (change) => this.preserveTime(change),
       setBars: (bars) => this.setBars(bars),
-      fitInitialRange: () => this.fitInitialRange(),
-      fitEndingAt: (endT) => this.fitEndingAt(endT),
-      clearPendingEnd: () => { this.pendingEnd = null; },
-      hideOlderLoading: () => this.hideOlderLoading(),
+      fitInitialRange: () => this.timeTravel.fitInitialRange(),
+      fitEndingAt: (endT) => this.timeTravel.fitEndingAt(endT),
+      clearPendingEnd: () => this.timeTravel.clearPendingEnd(),
+      hideOlderLoading: () => this.timeTravel.hideOlderLoading(),
       emitReady: () => this.emitReady(),
       refreshReady: () => this.refreshReady(),
-      updateHistoryEnd: () => this.updateHistoryEnd(),
+      updateHistoryEnd: () => this.timeTravel.updateHistoryEnd(),
       onStatus: (status) => this.onStatus(status),
       initialRange: () => this.initialRange,
       feed: () => this.feed,
@@ -323,7 +307,7 @@ export class ChartController {
       syncCompare: () => this.syncCompare(),
       syncMicroFeeds: () => this.syncMicroFeeds(),
       stopMicroFeeds: () => this.stopMicroFeeds(),
-      renderBadge: () => this.renderBadge(),
+      renderBadge: () => this.timeTravel.renderBadge(),
     });
     this.initialRange = new InitialRange(
       () => this.chart.timeScale(),
@@ -332,7 +316,7 @@ export class ChartController {
     );
     this.hostResize = new ResizeObserver(() => {
       this.initialRange.hostResized();
-      if (this.pendingEnd !== null) requestAnimationFrame(() => this.flushPendingEnd());
+      if (this.timeTravel.hasPendingEnd()) requestAnimationFrame(() => this.timeTravel.flushPendingEnd());
     });
     this.hostResize.observe(el);
     this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true });
@@ -356,8 +340,6 @@ export class ChartController {
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
     });
     this.extremeTags = new ExtremeTags(el);
-    this.onJumpBadge = deps.onJumpBadge;
-    this.onNotice = deps.onNotice;
     this.daySeparators = new DaySeparators(this.chart, {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
       bars: () => this.bars,
@@ -462,25 +444,13 @@ export class ChartController {
       this.savedMode.observe(fetchFirstFitting),
       fetchJumpFirstFitting,
       {
-        reset: (h) => this.onReset(h),
-        jumpEntered: (h) => this.onJumpEntered(h),
-        modeChanged: () => this.onModeChanged(),
-        prepended: (h, added, more) => this.onPrepended(h, added, more),
-        failed: (e) => this.onFailed(e),
-        olderFailed: (e) => {
-          this.olderFill.cancelLoading();
-          if (this.settlingKeep || this.enteringJump !== null) return;
-          if (this.ready === null) {
-            if (this.extendingJump && this.bars.length > 0) return;
-            this.onFailed(e, false);
-          } else {
-            this.patchReady({ olderError: e, olderLoading: false });
-          }
-        },
-        olderLoading: () => {
-          this.patchReady({ olderError: null });
-          if (!this.ready?.olderLoading) this.olderFill.showLoadingLater();
-        },
+        reset: (h) => this.timeTravel.onReset(h),
+        jumpEntered: (h) => this.timeTravel.onJumpEntered(h),
+        modeChanged: () => this.timeTravel.onModeChanged(),
+        prepended: (h, added, more) => this.timeTravel.onPrepended(h, added, more),
+        failed: (e) => this.timeTravel.onFailed(e),
+        olderFailed: (e) => this.timeTravel.onOlderFailed(e),
+        olderLoading: () => this.timeTravel.onOlderLoading(),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
         subError: (code) => this.legend.setNotice(code === null ? null : SUB_ERROR_TEXT[code]),
@@ -521,10 +491,10 @@ export class ChartController {
       if (this.settingData) return;
       const r = this.chart.timeScale().getVisibleLogicalRange();
       this.initialRange.rangeChanged(r);
-      if (r && this.userMove !== null && r.from < this.userMove.from) this.soughtPast = true;
-      this.ensureOlderCover();
-      this.updateHistoryEnd();
-      if (this.isPastView()) this.renderBadge();
+      if (r && this.userMove !== null && r.from < this.userMove.from) this.timeTravel.markSoughtPast();
+      this.timeTravel.ensureOlderCover();
+      this.timeTravel.updateHistoryEnd();
+      if (this.timeTravel.isPastView()) this.timeTravel.renderBadge();
       this.compare.coverFrom(this.legendScheduler.leftT());
       if (this.view?.settings.compare.length) this.legendScheduler.renderLegend();
       this.notifyViewport();
@@ -585,63 +555,7 @@ export class ChartController {
         this.tickReplay.detach();
       }
       if (!preserveTickReplay) {
-        const prevPendingKeep = this.pendingKeep;
-        const prevJumpInterval = this.jumpInterval;
-        const prevEnteringJump = this.enteringJump;
-        const prevDayState = this.dayCutoffState;
-        const wasSettlingKeep = this.settlingKeep;
-        const wasExtendingJump = this.extendingJump;
-        const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
-        this.jumpToken++;
-        this.enteringJump = null;
-        this.exitingJump = null;
-        this.returningToLive = false;
-        this.extendingJump = false;
-        this.pendingKeep = null;
-        this.settlingKeep = false;
-        this.dayCutoffState = LIVE_DAY_CUTOFF;
-        const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
-        const wasInJumpMode = this.feed.activeDate !== null;
-        const today = kstDateOf(nowSeconds());
-        const prevDayDate = !wasReturningToLive ? targetDateOf(prevDayState) : null;
-        const minuteModeDate = !wasReturningToLive ? (this.feed.activeDate ?? (prevEnteringJump?.forceMode ? prevEnteringJump.date : null)) : null;
-        const intradayPair = periodOnly && isIntraday(prev.period) && isIntraday(next.period);
-        const carryDayToIntraday = periodOnly && prev.period === "D" && isIntraday(next.period) && prevDayDate !== null && prevDayDate < today;
-        const carryIntradayToDay = periodOnly && isIntraday(prev.period) && next.period === "D" && minuteModeDate !== null && minuteModeDate < today;
-        const pendingDirectEnter = !wasReturningToLive && intradayPair && prevEnteringJump !== null && prevEnteringJump.forceMode ? prevEnteringJump : null;
-        const keepsJump = wasInJumpMode && intradayPair && !wasReturningToLive;
-        const keepEnabled = periodOnly && !wasReturningToLive && !carryIntradayToDay && (Boolean(next.keepDateOnPeriodChange) || intradayPair || carryDayToIntraday);
-        const liveAtEnd = (!wasInJumpMode && activeCutoffOf(prevDayState) === null && !wasArchiveTickReplay) || keepsJump;
-        const prevDayFallback = prevDayDate !== null ? { date: prevDayDate, interval: dayInterval(prevDayDate) } : null;
-        const awaitingDayTarget = prevDayState.kind === "pendingLoad" || prevDayState.kind === "entering";
-        const preservedKeep = pendingDirectEnter !== null
-          ? { date: pendingDirectEnter.date, interval: pendingDirectEnter.interval }
-          : periodOnly && keepEnabled && (this.bars.length === 0 || wasSettlingKeep || wasExtendingJump || awaitingDayTarget)
-            ? prevPendingKeep ?? (prevJumpInterval !== null ? { date: kstDateOf(prevJumpInterval.end - 1), interval: prevJumpInterval } : prevDayFallback)
-            : null;
-        const keep = wasReturningToLive
-          ? null
-          : preservedKeep ?? (keepEnabled ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null);
-        const directJumpDate = pendingDirectEnter !== null
-          ? pendingDirectEnter.date
-          : carryDayToIntraday
-            ? prevDayDate
-            : !keepsJump && keepEnabled && keep !== null && isIntraday(next.period) && keep.date < today
-              ? keep.date
-              : undefined;
-        const carriedPendingKeep = prevPendingKeep ?? (wasSettlingKeep ? preservedKeep : null);
-        if (carryIntradayToDay) {
-          this.dayCutoffState = { kind: "pendingLoad", date: minuteModeDate };
-          this.jumpInterval = null;
-          this.pendingKeep = null;
-        } else if (carryDayToIntraday) {
-          const carriedInterval = keep?.interval ?? dayInterval(prevDayDate);
-          this.jumpInterval = carriedInterval;
-          this.pendingKeep = { date: prevDayDate, interval: carriedInterval };
-        } else {
-          this.jumpInterval = keep?.interval ?? null;
-          this.pendingKeep = !keepEnabled ? null : keepsJump ? carriedPendingKeep : keep;
-        }
+        const directJumpDate = this.timeTravel.prepareTargetChange(prev, next, wasArchiveTickReplay);
         if (prev && prev.symbol !== next.symbol) this.axisSizer.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.axisSizer.priceAxisGeometry()) });
@@ -658,7 +572,7 @@ export class ChartController {
         this.setBars([], true);
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
-        this.pendingEnd = null;
+        this.timeTravel.clearPendingEnd();
         this.feed.open({ symbol: next.symbol, venue: next.venue, period: next.period }, directJumpDate ? { date: directJumpDate } : undefined);
         this.fineBars.open({ symbol: next.symbol, venue: next.venue, period: next.period });
       } else {
@@ -697,13 +611,13 @@ export class ChartController {
         this.reapplyHistory();
       }
     } else if (!targetChanged && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
-      this.refitInitialRange();
-      this.olderFill.coverNextFrame();
+      this.timeTravel.refitInitialRange();
+      this.timeTravel.coverNextFrame();
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
     this.syncCompare();
-    this.renderBadge();
+    this.timeTravel.renderBadge();
     this.daySeparators.sync();
     this.legend.setDisplay(next.settings);
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
@@ -787,15 +701,7 @@ export class ChartController {
   reload(): void {
     if (!this.view) return;
     if (this.tickReplay.reload(this.view.period)) return;
-    this.jumpToken++;
-    this.enteringJump = null;
-    this.exitingJump = null;
-    this.returningToLive = false;
-    this.extendingJump = false;
-    const activeCutoff = activeCutoffOf(this.dayCutoffState);
-    this.dayCutoffState = activeCutoff !== null ? { kind: "active", cutoff: activeCutoff } : LIVE_DAY_CUTOFF;
-    this.pendingKeep = null;
-    this.settlingKeep = false;
+    this.timeTravel.onReloadReset();
     this.ready = null;
     this.onStatus({ kind: "loading" });
     this.feed.reload();
@@ -804,8 +710,7 @@ export class ChartController {
 
   /** 실패한 과거 페이지를 다시 받는다(과거 봉 오류의 `다시 시도`). */
   retryOlder(): void {
-    this.patchReady({ olderError: null });
-    this.feed.retryOlder();
+    this.timeTravel.retryOlder();
   }
 
   snapshot(takenAt: number): { canvas: HTMLCanvasElement; fileName: string } | null {
@@ -865,9 +770,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
-    this.olderFill.dispose();
-    this.returningToLive = false;
-    this.dayCutoffState = LIVE_DAY_CUTOFF;
+    this.timeTravel.dispose();
     this.rawFinancials = null;
     this.tickReplay.detach();
     this.axisSizer.dispose();
@@ -892,10 +795,6 @@ export class ChartController {
     this.unwatch();
     this.stopMicroFeeds();
     this.feed.dispose();
-    if (this.lastJumpBadge !== null) {
-      this.lastJumpBadge = null;
-      this.onJumpBadge?.(null);
-    }
     this.savedMode.dispose();
     this.fineBars.dispose();
     this.compare.dispose();
@@ -974,10 +873,7 @@ export class ChartController {
 
   focusVisibleRange(from: number, to: number): void {
     if (this.disposed) return;
-    this.jumpToken += 1;
-    this.pendingKeep = null;
-    this.settlingKeep = false;
-    this.extendingJump = false;
+    this.timeTravel.onFocusVisibleRange();
     this.initialRange.release();
     this.chart.timeScale().setVisibleLogicalRange({ from, to });
     this.notifyViewport();
@@ -1065,7 +961,7 @@ export class ChartController {
       this.pendingScroll,
       change,
       this.bars,
-      refit ? () => this.refitInitialRange() : null,
+      refit ? () => this.timeTravel.refitInitialRange() : null,
     ));
   }
 
@@ -1113,13 +1009,9 @@ export class ChartController {
     return this.view !== null && this.view.settings.regularHoursOnly && isIntraday(this.view.period);
   }
 
-  private isPastView(): boolean {
-    return activeCutoffOf(this.dayCutoffState) !== null || this.feed.activeDate !== null;
-  }
-
   private visibleFinancials(): FinancialsPage | null {
     if (this.rawFinancials === null) return null;
-    const cutoff = activeCutoffOf(this.dayCutoffState);
+    const cutoff = this.timeTravel.activeCutoff();
     if (cutoff === null) return this.rawFinancials.page;
     const maxTime = this.bars.at(-1)?.t ?? cutoff.end - 1;
     return cutFinancialsPage(this.rawFinancials.page, maxTime);
@@ -1132,7 +1024,7 @@ export class ChartController {
 
   private deriveHistory(raw: History): History {
     const base = this.regularFilterActive() ? filterRegularHistory(raw) : raw;
-    return this.view?.period === "D" ? cutHistory(base, activeCutoffOf(this.dayCutoffState)) : base;
+    return this.view?.period === "D" ? cutHistory(base, this.timeTravel.activeCutoff()) : base;
   }
 
   private reapplyHistory(): void {
@@ -1146,12 +1038,12 @@ export class ChartController {
     this.withDataGuard(() => {
       this.setBars(bars, true);
       this.indicators.refilter(h);
-      if (bars.length > 0) this.fitInitialRange();
+      if (bars.length > 0) this.timeTravel.fitInitialRange();
     });
     this.compare.coverFrom(this.legendScheduler.leftT());
     const latest = bars[bars.length - 1];
     if (latest) {
-      this.publishReady({
+      this.timeTravel.publishReady({
         kind: "ready",
         latest,
         prev: bars[bars.length - 2] ?? null,
@@ -1160,7 +1052,7 @@ export class ChartController {
         olderLoading: this.ready?.olderLoading ?? false,
         historyEnd: null,
       });
-      this.updateHistoryEnd();
+      this.timeTravel.updateHistoryEnd();
     } else if (h.nextBefore !== null) {
       this.ready = null;
       this.onStatus({ kind: "loading" });
@@ -1179,7 +1071,7 @@ export class ChartController {
     this.rawHistory = raw;
     if (this.tickReplay.isActive()) return;
     useOutageStore.getState().noteServed();
-    if (this.dayCutoffState.kind !== "live") {
+    if (this.timeTravel.isCutoffBlockingRealtime()) {
       this.realtimeSeen = true;
       this.lastRealtimeAt = nowSeconds();
       if (this.realtimeLive) this.stalledAt = null;
@@ -1214,7 +1106,7 @@ export class ChartController {
     } else {
       this.withDataGuard(() => {
         this.setBars(copyDisplayBars(h), true);
-        if (prevLen === 0) this.fitInitialRange();
+        if (prevLen === 0) this.timeTravel.fitInitialRange();
       });
     }
     this.indicators.advance(h, bar, kind);
@@ -1243,56 +1135,39 @@ export class ChartController {
   }
 
   endJumpMode(): void {
-    if (this.dayCutoffState.kind !== "live") {
-      this.jumpToken++;
-      this.enteringJump = null;
-      this.exitingJump = null;
-      this.pendingKeep = null;
-      this.settlingKeep = false;
-      this.extendingJump = false;
-      this.dayCutoffState = LIVE_DAY_CUTOFF;
-      if (this.rawHistory !== null) {
-        this.applyDayCutoff(null, "live");
-      } else {
-        this.renderBadge();
-      }
-      return;
-    }
-    if (this.feed.activeDate === null) {
-      if (this.feed.mode === null || this.settlingKeep) return;
-      this.jumpToken++;
-      this.enteringJump = null;
-      this.exitingJump = null;
-      void this.feed.endMode();
-      if (this.ready === null && this.bars.length > 0) {
-        this.fitInitialRange();
-        this.commitReady(false);
-      }
-      return;
-    }
-    this.jumpToken++;
-    this.enteringJump = null;
-    this.exitingJump = null;
-    this.returningToLive = true;
-    this.pendingKeep = null;
-    this.settlingKeep = false;
-    this.extendingJump = false;
-    void this.feed.endMode();
+    this.timeTravel.endJumpMode();
   }
 
   returnToLive(): void {
-    if (this.dayCutoffState.kind !== "live" || this.feed.mode !== null) {
-      this.endJumpMode();
-      return;
-    }
-    if (!this.settlingKeep && this.bars.length > 0) {
-      this.pendingEnd = null;
-      this.fitInitialRange();
-    }
+    this.timeTravel.returnToLive();
   }
 
   jumpBadgeState(): JumpBadgeState | null {
-    return this.lastJumpBadge;
+    return this.timeTravel.jumpBadgeState();
+  }
+
+  jumpAnchor(): JumpAnchor | null {
+    return this.timeTravel.jumpAnchor();
+  }
+
+  jumpTo(request: JumpRequest): Promise<JumpOutcome> {
+    return this.timeTravel.jumpTo(request);
+  }
+
+  loadDailyDate(date: KstDate): Promise<JumpOutcome> {
+    return this.timeTravel.loadDailyDate(date);
+  }
+
+  jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {
+    return this.timeTravel.jumpToDate(date);
+  }
+
+  stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
+    return this.timeTravel.stepJumpDate(dir);
+  }
+
+  fitRangeEndingAt(endT: UnixSeconds): IRange<number> | null {
+    return this.timeTravel.fitRangeEndingAt(endT);
   }
 
   setActive(active: boolean): void {
@@ -1425,772 +1300,11 @@ export class ChartController {
     }
   }
 
-  private onReset(raw: History): void {
-    this.returningToLive = false;
-    this.rawHistory = raw;
-    if (this.tickReplay.onReset(raw)) return;
-    const fromExitingJump = this.exitingJump !== null && this.exitingJump === this.jumpToken;
-    if (fromExitingJump) this.exitingJump = null;
-    const pendingDayCutoff = this.dayCutoffState.kind === "pendingLoad" ? this.dayCutoffState.date : null;
-    if (pendingDayCutoff !== null) this.dayCutoffState = LIVE_DAY_CUTOFF;
-    const pendingKeep = this.pendingKeep;
-    this.pendingKeep = null;
-    this.pendingEnd = null;
-    if (pendingDayCutoff !== null && this.view?.period === "D") {
-      this.hoverIndex = null;
-      this.financialHoverTime = null;
-      this.realtimeSeen = false;
-      if (this.realtimeLive) this.stalledAt = null;
-      const rawBars = displayBars(raw);
-      if (rawBars.length > 0) {
-        const cutoff = cutoffAt(rawBars, pendingDayCutoff);
-        if (cutoff !== null) {
-          const end = lastBarBefore(rawBars, dayInterval(pendingDayCutoff));
-          this.applyDayCutoff(cutoff, "cutoff");
-          if (end && !end.inInterval) {
-            const notice = periodKeepNotice("previous", pendingDayCutoff, "D");
-            if (notice) this.onNotice?.(notice);
-          }
-          return;
-        }
-        if (raw.nextBefore !== null) {
-          this.dayCutoffState = { kind: "entering", date: pendingDayCutoff, previous: null };
-          this.ready = null;
-          this.onStatus({ kind: "loading" });
-          void this.settlePendingDayCutoff(pendingDayCutoff, this.jumpToken);
-          return;
-        }
-        const notice = periodKeepNotice("empty", pendingDayCutoff, "D");
-        if (notice) this.onNotice?.(notice);
-      }
-    }
-    const replacing = this.savedMode.consumeReplace() && this.ready !== null && pendingKeep === null && !fromExitingJump;
-    const h = this.deriveHistory(raw);
-    this.history = h;
-    this.hoverIndex = null;
-    this.financialHoverTime = null;
-    this.realtimeSeen = false;
-    if (this.realtimeLive) this.stalledAt = null;
-    const bars = copyDisplayBars(h);
-    const applyBars = (): void => {
-      this.setBars(bars, true);
-      this.indicators.reset(h);
-      this.syncFinancials();
-    };
-    if (replacing && bars.length > 0) {
-      this.preserveTime(applyBars);
-    } else {
-      this.withDataGuard(() => {
-        applyBars();
-        if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.fitInitialRange();
-      });
-    }
-    if (fromExitingJump) {
-      this.ready = null;
-      return;
-    }
-    const latest = bars[bars.length - 1];
-    const activeCutoff = activeCutoffOf(this.dayCutoffState);
-    if (latest) {
-      if (pendingKeep !== null) {
-        this.ready = null;
-        this.onStatus({ kind: "loading" });
-        void this.settleKeep(pendingKeep, this.jumpToken);
-        return;
-      }
-      this.commitReady(this.isPastView());
-      this.renderBadge();
-    } else if (activeCutoff !== null && h.nextBefore !== null) {
-      this.dayCutoffState = { kind: "entering", date: activeCutoff.date, previous: null };
-      this.ready = null;
-      this.onStatus({ kind: "loading" });
-      void this.settlePendingDayCutoff(activeCutoff.date, this.jumpToken);
-    } else if (this.regularFilterActive() && h.nextBefore !== null) {
-      this.pendingKeep = pendingKeep;
-      this.ready = null;
-      this.onStatus({ kind: "loading" });
-      this.feed.needOlder();
-    } else {
-      this.dayCutoffState = LIVE_DAY_CUTOFF;
-      this.renderBadge();
-      this.compare.coverFrom(this.legendScheduler.leftT());
-      this.legendScheduler.renderLegend();
-      this.ready = null;
-      this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-    }
-  }
-
-  private refitInitialRange(): IRange<number> | null {
-    return this.fittedEnd === null || !this.initialRange.held ? this.fitInitialRange() : this.fitRangeEndingAt(this.fittedEnd);
-  }
-
-  private fitInitialRange(): IRange<number> | null {
-    this.fittedEnd = null;
-    this.soughtPast = false;
-    return this.initialRange.fit(this.fitInput(this.bars, this.axisSizer.rightOffset()));
-  }
-
   private withFirstPageLimit<Q extends BarsQuery>(q: Q): Q {
     const settings = this.view?.settings;
     if (q.before !== undefined || q.limit !== undefined || !settings || settings.visibleBars !== null || this.tickReplay.isActive() || !isIntraday(q.period)) return q;
     const measured = this.el.clientWidth;
     return { ...q, limit: minuteBarsFitting(measured > 0 ? measured : window.innerWidth) };
-  }
-
-  private fitInput(bars: readonly Bar[], rightOffset: number): FitInput {
-    return {
-      bars,
-      period: this.period(),
-      visibleBars: this.view?.settings.visibleBars ?? null,
-      narrow: this.axisSizer.narrow,
-      rightOffset,
-      replaying: this.tickReplay.isActive(),
-    };
-  }
-
-  private barsThrough(endT: UnixSeconds | null): readonly Bar[] {
-    const after = endT === null ? -1 : barIndexAfter(this.bars, endT);
-    return after === -1 ? this.bars : this.bars.slice(0, after);
-  }
-
-  private rightEdgeT(period = this.period()): UnixSeconds | null {
-    const r = this.chart.timeScale().getVisibleLogicalRange();
-    if (!r || this.bars.length === 0) return null;
-    return chartTimeProjection(this.chart.timeScale(), period).toTime(Math.floor(r.to + 0.5 + 1e-6));
-  }
-
-  jumpAnchor(): JumpAnchor | null {
-    return jumpAnchor(barAtRightEdge(this.bars, this.rightEdgeT()), this.period());
-  }
-
-  async jumpTo(request: JumpRequest): Promise<JumpOutcome> {
-    const view = this.view;
-    if (!view || this.disposed) return "cancelled";
-    this.pendingKeep = null;
-    this.settlingKeep = false;
-    this.extendingJump = false;
-    this.exitingJump = null;
-    this.enteringJump = null;
-    this.returningToLive = false;
-    const hadDayCutoff = this.dayCutoffState.kind !== "live";
-    this.dayCutoffState = LIVE_DAY_CUTOFF;
-    if (hadDayCutoff && this.rawHistory !== null) {
-      const h = this.deriveHistory(this.rawHistory);
-      this.history = h;
-      const bars = copyDisplayBars(h);
-      this.withDataGuard(() => {
-        this.setBars(bars, true);
-        this.indicators.reset(h);
-        this.syncFinancials();
-      });
-    }
-    const token = ++this.jumpToken;
-    this.feed.cancelEntering();
-    this.renderBadge();
-    const outcome = await this.moveTo(request, token);
-    if (this.disposed || token !== this.jumpToken || outcome === "cancelled") return outcome;
-    if (!this.extendingJump && this.ready === null) {
-      if (this.bars.length > 0) {
-        if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
-        this.commitReady(this.isPastView());
-      } else if (outcome === "empty" && this.history !== null) {
-        this.compare.coverFrom(this.legendScheduler.leftT());
-        this.legendScheduler.renderLegend();
-        this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-      }
-    }
-    return outcome;
-  }
-
-  async loadDailyDate(date: KstDate): Promise<JumpOutcome> {
-    const view = this.view;
-    if (!view || view.period !== "D" || this.disposed) return "cancelled";
-    return this.jumpTo({ date, interval: dayInterval(date), forceMode: false });
-  }
-
-  async jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {
-    const view = this.view;
-    if (!view || this.disposed || this.tickReplay.isActive()) return "cancelled";
-    const today = kstDateOf(nowSeconds());
-    if (date >= today) {
-      if (this.dayCutoffState.kind !== "live" || this.feed.mode !== null) this.endJumpMode();
-      else if (this.bars.length > 0) this.fitInitialRange();
-      return "live";
-    }
-    if (view.period === "D") return this.enterDayCutoff(date);
-    return this.jumpTo({ date, interval: dayInterval(date), forceMode: isIntraday(view.period) });
-  }
-
-  async stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
-    const today = kstDateOf(nowSeconds());
-    const view = this.view;
-    if (!view || this.disposed || this.tickReplay.isActive()) return { date: today, outcome: "cancelled" };
-    const mode = this.feed.mode;
-    if (mode === null) {
-      if (view.period === "D") {
-        return this.stepDayCutoff(dir, today);
-      }
-      if (!isIntraday(view.period)) {
-        const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
-        const idx = rightBar ? barIndexAt(this.bars, rightBar.t) : -1;
-        if (dir > 0) {
-          if (idx === -1 || idx >= this.bars.length - 1) return { date: today, outcome: "noop" };
-          if (idx + 1 >= this.bars.length - 1) {
-            this.pendingEnd = null;
-            this.fitInitialRange();
-            return { date: today, outcome: "live" };
-          }
-          const nextBar = this.bars[idx + 1]!;
-          this.fitEndingAt(nextBar.t);
-          return { date: kstDateOf(nextBar.t), outcome: "moved" };
-        }
-        if (idx > 0) {
-          const prevBar = this.bars[idx - 1]!;
-          this.fitEndingAt(prevBar.t);
-          return { date: kstDateOf(prevBar.t), outcome: "moved" };
-        }
-        if (idx === 0) {
-          const firstT = this.bars[0]!.t;
-          this.pendingKeep = null;
-          this.settlingKeep = false;
-          const token = ++this.jumpToken;
-          const reached = await this.extendToReach((bars) => bars.length > 0 && bars[0]!.t < firstT, token);
-          if (this.disposed || token !== this.jumpToken || reached === "stale") {
-            return { date: kstDateOf(firstT), outcome: "cancelled" };
-          }
-          const newIdx = barIndexAt(this.bars, firstT);
-          if (newIdx > 0) {
-            const prevBar = this.bars[newIdx - 1]!;
-            this.fitEndingAt(prevBar.t);
-            return { date: kstDateOf(prevBar.t), outcome: "moved" };
-          }
-          return { date: kstDateOf(firstT), outcome: reached === "failed" ? "failed" : "empty" };
-        }
-        return { date: today, outcome: "empty" };
-      }
-      const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
-      const lastBar = this.bars.at(-1);
-      const atLiveEnd = rightBar === null || lastBar === undefined || rightBar.t >= lastBar.t;
-      if (dir > 0) {
-        if (atLiveEnd) return { date: today, outcome: "noop" };
-        const target = stepTradingWeekday(kstDateOf(rightBar.t), 1);
-        if (target >= today) {
-          this.pendingEnd = null;
-          this.fitInitialRange();
-          return { date: today, outcome: "live" };
-        }
-        return { date: target, outcome: await this.jumpToDate(target) };
-      }
-      const base = atLiveEnd ? today : kstDateOf(rightBar.t);
-      const target = stepTradingWeekday(base, -1);
-      return { date: target, outcome: await this.jumpToDate(target) };
-    }
-    const modeDate = mode.date;
-    if (dir > 0) {
-      const target = stepTradingWeekday(modeDate, 1);
-      if (target >= today) {
-        this.endJumpMode();
-        return { date: today, outcome: "live" };
-      }
-      return { date: target, outcome: await this.jumpToDate(target) };
-    }
-    const lastBar = this.bars.at(-1);
-    const lastDate = lastBar ? kstDateOf(lastBar.t) : null;
-    const base = !mode.entering && this.feed.activeDate === modeDate && lastDate !== null && lastDate < modeDate ? lastDate : modeDate;
-    const target = stepTradingWeekday(base, -1);
-    return { date: target, outcome: await this.jumpToDate(target) };
-  }
-
-  private applyDayCutoff(next: DayCutoff | null, fit: "cutoff" | "live"): void {
-    const raw = this.rawHistory;
-    this.dayCutoffState = next === null ? LIVE_DAY_CUTOFF : { kind: "active", cutoff: next };
-    if (!raw) {
-      this.renderBadge();
-      return;
-    }
-    const prev = this.bars;
-    const h = this.deriveHistory(raw);
-    const bars = displayBars(h);
-    this.history = h;
-    this.hoverIndex = null;
-    this.financialHoverTime = null;
-    const addedBar = bars.at(-1);
-    const tail = next !== null && addedBar !== undefined && prev.length > 0 && isTailChange(prev, bars, addedBar);
-    if (tail) {
-      this.bars = bars;
-      this.barsOwned = false;
-      this.pendingDraw.clear();
-      this.pendingViewportNotify = false;
-      this.withDataGuard(() => {
-        updateMainBar(this.main, addedBar);
-        this.compare.realign(bars);
-        this.exposeBarsToE2e();
-        this.indicators.advance(h, addedBar, "confirmed");
-        this.syncFinancials();
-        this.fitEndingAt(addedBar.t);
-      });
-      this.legendScheduler.requestTailLegendSources(bars.length - 1);
-    } else {
-      this.withDataGuard(() => {
-        this.setBars(copyDisplayBars(h), true);
-        this.indicators.reset(h);
-        this.syncFinancials();
-        if (bars.length > 0) {
-          if (fit === "live") {
-            this.pendingEnd = null;
-            this.fitInitialRange();
-          } else {
-            this.fitEndingAt(bars[bars.length - 1]!.t);
-          }
-        }
-      });
-    }
-    if (bars.length > 0) {
-      this.commitReady(this.isPastView());
-    } else if (this.ready === null) {
-      this.compare.coverFrom(this.legendScheduler.leftT());
-      this.legendScheduler.renderLegend();
-      this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-    }
-    this.renderBadge();
-  }
-
-  private restoreDayCutoffAfterCancel(previous: DayCutoff | null): void {
-    const raw = this.rawHistory;
-    if (this.ready === null && raw !== null) {
-      this.applyDayCutoff(previous, previous !== null ? "cutoff" : "live");
-      return;
-    }
-    this.dayCutoffState = previous !== null ? { kind: "active", cutoff: previous } : LIVE_DAY_CUTOFF;
-    if (raw !== null) {
-      const next = this.deriveHistory(raw);
-      if (next !== this.history) {
-        this.history = next;
-        const bars = copyDisplayBars(next);
-        this.hoverIndex = null;
-        this.financialHoverTime = null;
-        this.preserveTime(() => {
-          this.setBars(bars, true);
-          this.indicators.reset(next);
-          this.syncFinancials();
-        });
-        if (bars.length > 0) {
-          this.commitReady(this.isPastView());
-        }
-      }
-    }
-    this.renderBadge();
-  }
-
-  private async enterDayCutoff(date: KstDate): Promise<JumpOutcome> {
-    const view = this.view;
-    if (!view || view.period !== "D" || this.disposed || this.tickReplay.isActive()) return "cancelled";
-    if (this.dayCutoffState.kind === "pendingLoad" && this.rawHistory === null) return "cancelled";
-    const previous = activeCutoffOf(this.dayCutoffState);
-    this.pendingKeep = null;
-    this.settlingKeep = false;
-    this.extendingJump = false;
-    this.exitingJump = null;
-    this.enteringJump = null;
-    this.returningToLive = false;
-    this.dayCutoffState = previous !== null ? { kind: "active", cutoff: previous } : LIVE_DAY_CUTOFF;
-    const token = ++this.jumpToken;
-    this.feed.cancelEntering();
-    const interval = dayInterval(date);
-    let rawBars = this.rawHistory ? displayBars(this.rawHistory) : [];
-    let end = lastBarBefore(rawBars, interval);
-    if (end === null) {
-      if (!this.rawHistory || this.rawHistory.nextBefore === null) {
-        this.restoreDayCutoffAfterCancel(previous);
-        return "empty";
-      }
-      this.dayCutoffState = { kind: "entering", date, previous };
-      this.renderBadge();
-      const reached = await this.extendToReach((bars) => lastBarBefore(bars, interval) !== null, token, true);
-      if (this.disposed || token !== this.jumpToken || reached === "stale") {
-        if (token === this.jumpToken) {
-          this.restoreDayCutoffAfterCancel(previous);
-        }
-        return "cancelled";
-      }
-      rawBars = this.rawHistory ? displayBars(this.rawHistory) : [];
-      end = lastBarBefore(rawBars, interval);
-      if (end === null) {
-        this.restoreDayCutoffAfterCancel(previous);
-        return reached === "failed" ? "failed" : "empty";
-      }
-    }
-    const cutoff = cutoffAt(rawBars, date);
-    if (!cutoff) {
-      this.restoreDayCutoffAfterCancel(previous);
-      return "empty";
-    }
-    this.applyDayCutoff(cutoff, "cutoff");
-    return end.inInterval ? "moved" : "previous";
-  }
-
-  private async settlePendingDayCutoff(date: KstDate, token: number): Promise<void> {
-    this.dayCutoffState = { kind: "entering", date, previous: null };
-    this.renderBadge();
-    const interval = dayInterval(date);
-    const reached = await this.extendToReach((bars) => lastBarBefore(bars, interval) !== null, token, true);
-    if (this.disposed || token !== this.jumpToken || reached === "stale") {
-      if (token === this.jumpToken) {
-        this.restoreDayCutoffAfterCancel(null);
-      }
-      return;
-    }
-    const rawBars = this.rawHistory ? displayBars(this.rawHistory) : [];
-    const end = lastBarBefore(rawBars, interval);
-    const cutoff = cutoffAt(rawBars, date);
-    if (cutoff !== null && end !== null) {
-      this.applyDayCutoff(cutoff, "cutoff");
-      if (!end.inInterval) {
-        const notice = periodKeepNotice("previous", date, "D");
-        if (notice) this.onNotice?.(notice);
-      }
-      return;
-    }
-    const notice = periodKeepNotice(reached === "failed" ? "failed" : "empty", date, "D");
-    if (notice) this.onNotice?.(notice);
-    this.applyDayCutoff(null, "live");
-  }
-
-  private async stepDayCutoff(dir: -1 | 1, today: KstDate): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
-    if (this.dayCutoffState.kind === "pendingLoad") {
-      return { date: this.dayCutoffState.date, outcome: "cancelled" };
-    }
-    const entering = enteringDateOf(this.dayCutoffState);
-    if (entering !== null) {
-      const target = stepTradingWeekday(entering, dir);
-      if (dir > 0 && target >= today) {
-        this.endJumpMode();
-        return { date: today, outcome: "live" };
-      }
-      return { date: target, outcome: await this.enterDayCutoff(target) };
-    }
-    const raw = this.rawHistory ? displayBars(this.rawHistory) : [];
-    if (raw.length === 0) return { date: today, outcome: "empty" };
-    if (activeCutoffOf(this.dayCutoffState) === null) {
-      const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
-      const lastBar = raw[raw.length - 1]!;
-      const atLiveEnd = rightBar === null || rightBar.t >= lastBar.t;
-      if (dir > 0 && atLiveEnd) return { date: today, outcome: "noop" };
-      const anchorCut = atLiveEnd
-        ? raw
-        : raw.slice(0, Math.max(0, barIndexAt(raw, rightBar.t) + 1));
-      return this.applyStepDayCutoff(raw, anchorCut, dir, today);
-    }
-    return this.applyStepDayCutoff(raw, this.bars, dir, today);
-  }
-
-  private async applyStepDayCutoff(
-    raw: readonly Bar[],
-    cut: readonly Bar[],
-    dir: -1 | 1,
-    today: KstDate,
-  ): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
-    const step = stepCutoff(raw, cut, dir, today);
-    const activeCutoff = activeCutoffOf(this.dayCutoffState);
-    if (step.kind === "live") {
-      if (activeCutoff !== null) {
-        this.endJumpMode();
-      } else {
-        this.pendingEnd = null;
-        this.fitInitialRange();
-      }
-      return { date: today, outcome: "live" };
-    }
-    if (step.kind === "moved") {
-      this.jumpToken++;
-      this.pendingKeep = null;
-      this.settlingKeep = false;
-      this.extendingJump = false;
-      this.applyDayCutoff(step.cutoff, "cutoff");
-      return { date: step.cutoff.date, outcome: "moved" };
-    }
-    const firstBar = cut[0] ?? raw[0];
-    if (!firstBar) return { date: today, outcome: "empty" };
-    const firstT = firstBar.t;
-    const firstDate = kstDateOf(firstT);
-    this.pendingKeep = null;
-    this.settlingKeep = false;
-    if (activeCutoff === null) {
-      this.dayCutoffState = { kind: "entering", date: stepTradingWeekday(firstDate, -1), previous: null };
-    }
-    const token = ++this.jumpToken;
-    const reached = await this.extendToReach((bars) => bars.length > 0 && bars[0]!.t < firstT, token, true);
-    if (this.disposed || token !== this.jumpToken || reached === "stale") {
-      if (token === this.jumpToken) {
-        this.restoreDayCutoffAfterCancel(activeCutoff);
-      }
-      return { date: firstDate, outcome: "cancelled" };
-    }
-    const updatedRaw = this.rawHistory ? displayBars(this.rawHistory) : [];
-    const newIdx = barIndexAt(updatedRaw, firstT);
-    if (newIdx > 0) {
-      const prevBar = updatedRaw[newIdx - 1]!;
-      const prevDate = kstDateOf(prevBar.t);
-      this.applyDayCutoff({ date: prevDate, end: dayInterval(prevDate).end }, "cutoff");
-      return { date: prevDate, outcome: "moved" };
-    }
-    this.restoreDayCutoffAfterCancel(activeCutoff);
-    return { date: firstDate, outcome: reached === "failed" ? "failed" : "empty" };
-  }
-
-  private olderUntilCapped(reaches: (bars: readonly Bar[]) => boolean, raw = false) {
-    let checks = 0;
-    return this.feed.olderUntil((history) => {
-      if (reaches(displayBars(raw ? history : this.deriveHistory(history)))) return true;
-      checks += 1;
-      return checks > MAX_JUMP_PRESERVE_PAGES;
-    });
-  }
-
-  private async extendToReach(reaches: (bars: readonly Bar[]) => boolean, token: number, raw = false): Promise<"reached" | "exhausted" | "failed" | "stale"> {
-    const held = raw ? (this.rawHistory ? displayBars(this.rawHistory) : []) : this.bars;
-    if (reaches(held)) return "reached";
-    this.extendingJump = true;
-    if (this.ready === null) this.onStatus({ kind: "loading" });
-    this.renderBadge();
-    try {
-      const reached = await this.olderUntilCapped(reaches, raw);
-      if (this.disposed || token !== this.jumpToken) return "stale";
-      return reached;
-    } finally {
-      if (token === this.jumpToken) {
-        this.extendingJump = false;
-        this.renderBadge();
-      }
-    }
-  }
-
-  private async moveTo(request: JumpRequest, token: number): Promise<JumpOutcome> {
-    const view = this.view;
-    if (!view || this.disposed || token !== this.jumpToken) return "cancelled";
-    const today = kstDateOf(nowSeconds());
-    const modeDate = this.feed.activeDate;
-    const held = jumpHeld({ bars: this.bars, interval: request.interval, date: request.date, modeDate });
-    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate, forceMode: request.forceMode });
-    if (route === "mode") {
-      const pending = { date: request.date, interval: request.interval, forceMode: Boolean(request.forceMode) };
-      this.enteringJump = pending;
-      const entry = await this.feed.enterMode(request.date);
-      if (entry !== "entered") {
-        if (this.enteringJump === pending) this.enteringJump = null;
-        return entry;
-      }
-      if (this.disposed || token !== this.jumpToken) return "cancelled";
-      const reached = await this.extendToReach((bars) => lastBarBefore(bars, request.interval) !== null, token);
-      if (reached === "stale" || token !== this.jumpToken) return "cancelled";
-      if (lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
-    } else {
-      if (route === "view" && request.date >= today && modeDate !== null) {
-        this.exitingJump = token;
-        this.ready = null;
-        this.onStatus({ kind: "loading" });
-        const exit = await this.feed.endMode();
-        if (this.exitingJump === token) this.exitingJump = null;
-        if (this.disposed || token !== this.jumpToken || exit === "cancelled") return "cancelled";
-        if (exit === "failed") return "failed";
-      }
-      const reaches = route === "extend"
-        ? (bars: readonly Bar[]) => lastBarBefore(bars, request.interval) !== null
-        : request.date >= today
-          ? (bars: readonly Bar[]) => (bars[0]?.t ?? Infinity) <= request.interval.start
-          : null;
-      if (reaches) {
-        const reached = await this.extendToReach(reaches, token);
-        if (reached === "stale" || token !== this.jumpToken) return "cancelled";
-        if (lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
-      }
-    }
-    if (this.feed.activeDate === request.date) this.jumpInterval = request.interval;
-    const outcome = this.endingOutcome(request.interval);
-    if (outcome === "empty") return outcome;
-    const end = lastBarBefore(this.bars, request.interval, view.period);
-    if (end) this.fitEndingAt(this.bars[end.index]!.t);
-    return outcome;
-  }
-
-  private commitReady(isJumpMode: boolean): void {
-    const latest = this.bars[this.bars.length - 1];
-    if (!latest || !this.history) return;
-    this.publishReady({
-      kind: "ready",
-      latest,
-      prev: this.bars[this.bars.length - 2] ?? null,
-      isCurrent: !isJumpMode && this.history.current !== null && latest.t === this.history.current.t,
-      olderError: null,
-      olderLoading: false,
-      historyEnd: null,
-    });
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    this.legendScheduler.renderLegend();
-    this.updateHistoryEnd();
-    this.notifyViewport();
-  }
-
-  private publishReady(ready: ReadyStatus): void {
-    this.ready = ready;
-    this.onStatus(ready);
-    this.olderFill.coverNextFrame();
-  }
-
-  private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
-    this.pendingKeep = null;
-    this.jumpInterval = null;
-    const notice = periodKeepNotice(outcome, keep.date, this.period());
-    if (notice) this.onNotice?.(notice);
-    if (this.feed.activeDate !== null) {
-      this.returningToLive = true;
-      this.ready = null;
-      this.onStatus({ kind: "loading" });
-      void this.feed.endMode();
-      return;
-    }
-    if (this.bars.length > 0) {
-      this.fitInitialRange();
-      this.commitReady(false);
-      return;
-    }
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    this.legendScheduler.renderLegend();
-    this.ready = null;
-    this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-  }
-
-  private async settleKeep(keep: PeriodKeepAnchor, token: number): Promise<void> {
-    this.settlingKeep = true;
-    try {
-      const outcome = await this.moveTo({ date: keep.date, interval: keep.interval }, token);
-      if (this.disposed || token !== this.jumpToken || outcome === "cancelled") return;
-      if (outcome === "empty" || outcome === "failed") {
-        this.fallbackPendingKeep(keep, outcome);
-        return;
-      }
-      const notice = periodKeepNotice(outcome, keep.date, this.period());
-      if (notice) this.onNotice?.(notice);
-      this.commitReady(this.isPastView());
-    } finally {
-      if (token === this.jumpToken) {
-        this.settlingKeep = false;
-        this.extendingJump = false;
-        this.renderBadge();
-      }
-    }
-  }
-
-  private endingOutcome(interval: BarInterval): JumpOutcome {
-    const end = lastBarBefore(this.bars, interval, this.period());
-    return end === null ? "empty" : end.inInterval ? "moved" : "previous";
-  }
-
-  private onJumpEntered(raw: History): void {
-    this.returningToLive = false;
-    this.rawHistory = raw;
-    if (this.tickReplay.isActive()) {
-      if (this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true) {
-        this.jumpInterval = this.enteringJump.interval;
-        this.enteringJump = null;
-      }
-      this.tickReplay.onJumpEntered(raw, this.jumpInterval);
-      return;
-    }
-    const fromEnterMode = this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true;
-    if (fromEnterMode) {
-      this.jumpInterval = this.enteringJump!.interval;
-      this.enteringJump = null;
-    }
-    const pendingKeep = this.pendingKeep;
-    this.pendingKeep = null;
-    this.pendingEnd = null;
-    this.initialRange.release();
-    this.rawHistory = raw;
-    const h = this.deriveHistory(raw);
-    this.history = h;
-    this.hoverIndex = null;
-    this.financialHoverTime = null;
-    this.realtimeSeen = false;
-    this.stalledAt = null;
-    this.syncMicroFeeds();
-    const bars = copyDisplayBars(h);
-    this.withDataGuard(() => {
-      this.setBars(bars, true);
-      this.indicators.reset(h);
-    });
-    if (fromEnterMode) {
-      this.ready = null;
-      return;
-    }
-    const latest = bars[bars.length - 1];
-    if (latest) {
-      if (pendingKeep !== null) {
-        this.ready = null;
-        this.extendingJump = true;
-        this.onStatus({ kind: "loading" });
-        this.renderBadge();
-        void this.settleKeep(pendingKeep, this.jumpToken);
-        return;
-      }
-      const end = this.jumpInterval ? lastBarBefore(bars, this.jumpInterval) : null;
-      if (end === null && this.jumpInterval !== null && h.nextBefore !== null) {
-        this.ready = null;
-        this.extendingJump = true;
-        this.onStatus({ kind: "loading" });
-        this.renderBadge();
-        void this.extendJumpToInterval(this.jumpInterval, this.jumpToken);
-      } else {
-        this.publishReady({ kind: "ready", latest, prev: bars[bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null });
-        if (end) this.fitEndingAt(bars[end.index]!.t);
-        else this.fitInitialRange();
-        if (this.feed.activeDate !== null) this.renderBadge();
-      }
-    } else if (this.regularFilterActive() && h.nextBefore !== null) {
-      this.pendingKeep = pendingKeep;
-      this.ready = null;
-      this.onStatus({ kind: "loading" });
-      this.feed.needOlder();
-    } else if (pendingKeep !== null) {
-      this.fallbackPendingKeep(pendingKeep, "empty");
-      return;
-    } else {
-      this.ready = null;
-      this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-    }
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    this.legendScheduler.renderLegend();
-    this.updateHistoryEnd();
-    this.notifyViewport();
-  }
-
-  private async extendJumpToInterval(target: BarInterval, token: number): Promise<void> {
-    try {
-      const reached = await this.olderUntilCapped((bars) => lastBarBefore(bars, target) !== null);
-      if (this.disposed || token !== this.jumpToken || reached === "stale" || this.feed.activeDate === null) return;
-      const latest = this.bars[this.bars.length - 1];
-      if (!latest) return;
-      const end = lastBarBefore(this.bars, target);
-      if (end) this.fitEndingAt(this.bars[end.index]!.t);
-      else this.fitInitialRange();
-      this.commitReady(true);
-    } finally {
-      if (token === this.jumpToken) {
-        this.extendingJump = false;
-        this.renderBadge();
-      }
-    }
-  }
-
-  private onModeChanged(): void {
-    if (this.feed.mode === null) {
-      this.jumpInterval = null;
-      this.enteringJump = null;
-      this.extendingJump = false;
-    }
-    this.syncCompare();
-    this.syncMicroFeeds();
-    this.renderBadge();
   }
 
   private stopMicroFeeds(): void {
@@ -2260,226 +1374,5 @@ export class ChartController {
     if (!view) return;
     const shown = this.feed.activeDate === null && !this.tickReplay.isActive() ? compareEntries(view) : [];
     this.compare.setCodes(shown, { period: view.period, venueFor: (code) => compareVenue(code, view) });
-  }
-
-  private renderBadge(): void {
-    const mode = this.feed.mode;
-    const view = this.view;
-    let next: JumpBadgeState | null = null;
-    if (view !== null && !this.tickReplay.isActive()) {
-      const enteringDay = enteringDateOf(this.dayCutoffState);
-      const activeCutoff = activeCutoffOf(this.dayCutoffState);
-      if (mode !== null) {
-        const rightBar = !mode.entering && this.feed.activeDate !== null && this.bars.length > 0
-          ? barAtRightEdge(this.bars, this.rightEdgeT())
-          : null;
-        next = {
-          date: mode.date,
-          viewingDate: rightBar ? kstDateOf(rightBar.t) : null,
-          receiving: mode.entering || this.extendingJump || this.ready?.olderLoading === true,
-          unadjustedDays: mode.unadjustedDays,
-          compareHidden: this.feed.activeDate !== null && compareEntries(view).length > 0,
-        };
-      } else if (enteringDay !== null) {
-        next = {
-          date: enteringDay,
-          viewingDate: null,
-          receiving: true,
-          unadjustedDays: [],
-          compareHidden: false,
-        };
-      } else if (activeCutoff !== null) {
-        const rightBar = this.bars.length > 0 ? barAtRightEdge(this.bars, this.rightEdgeT()) : null;
-        next = {
-          date: activeCutoff.date,
-          viewingDate: rightBar ? kstDateOf(rightBar.t) : null,
-          receiving: this.extendingJump || this.ready?.olderLoading === true,
-          unadjustedDays: [],
-          compareHidden: false,
-        };
-      }
-    }
-    if (jumpBadgeEqual(this.lastJumpBadge, next)) return;
-    this.lastJumpBadge = next;
-    this.onJumpBadge?.(next);
-  }
-
-  private fitEndingAt(endT: UnixSeconds): void {
-    this.pendingEnd = endT;
-    this.flushPendingEnd();
-  }
-
-  private fitRangeEndingAt(endT: UnixSeconds): IRange<number> | null {
-    const shown = barIndexAfter(this.bars, endT);
-    this.fittedEnd = endT;
-    this.soughtPast = false;
-    return this.initialRange.fit(this.fitInput(this.barsThrough(endT), shown === -1 ? this.axisSizer.rightOffset() : 0));
-  }
-
-  private flushPendingEnd(): void {
-    const endT = this.pendingEnd;
-    if (endT === null || this.disposed || this.el.clientWidth === 0 || this.el.clientHeight === 0) return;
-    this.pendingEnd = null;
-    this.fitRangeEndingAt(endT);
-    if (this.isPastView()) this.renderBadge();
-  }
-
-  private onPrepended(raw: History, added: number, more = false): void {
-    this.rawHistory = raw;
-    if (added > 0) this.olderFill.coverNextFrame();
-    if (this.tickReplay.onPrepended(raw, added, more)) return;
-    if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
-      return;
-    }
-    const wasLoadingEmpty = this.ready === null && this.bars.length === 0;
-    const prevLen = this.bars.length;
-    const h = this.deriveHistory(raw);
-    this.history = h;
-    const bars = copyDisplayBars(h);
-    if (bars.length > prevLen) this.soughtPast = false;
-    if (wasLoadingEmpty) {
-      if (this.enteringJump !== null) return;
-      if (this.extendingJump) {
-        if (bars.length > 0) {
-          this.withDataGuard(() => {
-            this.setBars(bars, true);
-            this.indicators.reset(h);
-          });
-        }
-        return;
-      }
-      const pendingKeep = this.pendingKeep;
-      const latest = bars[bars.length - 1];
-      if (latest) {
-        this.pendingKeep = null;
-        this.withDataGuard(() => {
-          this.setBars(bars, true);
-          this.indicators.reset(h);
-          if (pendingKeep === null) this.fitInitialRange();
-        });
-        if (pendingKeep !== null) {
-          this.ready = null;
-          this.onStatus({ kind: "loading" });
-          void this.settleKeep(pendingKeep, this.jumpToken);
-          return;
-        }
-        this.publishReady({
-          kind: "ready",
-          latest,
-          prev: bars[bars.length - 2] ?? null,
-          isCurrent: h.current !== null && latest.t === h.current.t,
-          olderError: null,
-          olderLoading: false,
-          historyEnd: null,
-        });
-        if (this.feed.activeDate !== null && this.jumpInterval) {
-          const end = lastBarBefore(bars, this.jumpInterval);
-          if (end) this.fitEndingAt(bars[end.index]!.t);
-        }
-        this.compare.coverFrom(this.legendScheduler.leftT());
-        this.legendScheduler.renderLegend();
-        this.updateHistoryEnd();
-      } else if (added > 0 && h.nextBefore !== null) {
-        this.feed.needOlder();
-      } else if (pendingKeep !== null) {
-        this.fallbackPendingKeep(pendingKeep, "empty");
-      } else {
-        this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
-      }
-      return;
-    }
-    if (!more) this.hideOlderLoading();
-    if (added === 0) return this.updateHistoryEnd();
-    if (bars.length === prevLen) return this.updateHistoryEnd();
-    this.preserveTime(() => {
-      this.setBars(bars, true);
-      this.indicators.prepend(h);
-    });
-    if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
-    this.compare.coverFrom(this.legendScheduler.leftT());
-    this.legendScheduler.renderLegend();
-    this.updateHistoryEnd();
-    this.notifyViewport();
-  }
-
-  private ensureOlderCover(): void {
-    if (this.disposed || this.el.clientWidth === 0) return;
-    if (this.enteringJump !== null || this.extendingJump || this.settlingKeep) return;
-    if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
-    if (this.tickReplay.isActive() && !this.tickReplay.canLoadPrior()) return;
-    const nextBefore = this.history?.nextBefore;
-    this.feed.fillOlder(olderCover({
-      scale: this.chart.timeScale(),
-      bars: this.bars,
-      hasOlder: nextBefore !== null && nextBefore !== undefined,
-    }));
-  }
-
-  private hideOlderLoading(): void {
-    this.olderFill.cancelLoading();
-    this.patchReady({ olderLoading: false });
-  }
-
-  private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "historyEnd" | "refreshError">>): void {
-    if (!this.ready) return;
-    this.ready = { ...this.ready, ...patch };
-    this.onStatus(this.ready);
-    this.renderBadge();
-  }
-
-  private updateHistoryEnd(): void {
-    if (!this.ready || !this.view) return;
-    const r = this.chart.timeScale().getVisibleLogicalRange();
-    const canHitEnd = !this.tickReplay.isActive() || this.tickReplay.canLoadPrior();
-    const reached = this.soughtPast && canHitEnd && this.history?.nextBefore === null && r !== null && r.from < 0.5;
-    const end: HistoryEnd | null = !reached ? null : isIntraday(this.view.period) ? "intraday" : "longer";
-    if (end !== this.ready.historyEnd) this.patchReady({ historyEnd: end });
-  }
-
-  private onFailed(error: ApiRequestError, clearRaw = true): void {
-    const leavingJump = this.returningToLive || this.exitingJump !== null;
-    this.returningToLive = false;
-    if (this.tickReplay.onFailed(error)) return;
-    if (this.pendingKeep !== null && this.feed.activeDate !== null) {
-      this.fallbackPendingKeep(this.pendingKeep, "failed");
-      return;
-    }
-    if (this.savedMode.replaceFailed()) return;
-    if (clearRaw && !leavingJump && this.keepsShownBars(error)) {
-      this.keepShownBars(error);
-      return;
-    }
-    this.dayCutoffState = LIVE_DAY_CUTOFF;
-    this.pendingKeep = null;
-    this.jumpInterval = null;
-    this.initialRange.release();
-    this.ready = null;
-    if (clearRaw) this.rawHistory = null;
-    this.history = null;
-    this.setBars([]);
-    this.indicators.clear();
-    this.renderBadge();
-    this.legendScheduler.renderLegend();
-    this.onStatus({ kind: "error", error });
-  }
-
-  private keepsShownBars(error: ApiRequestError): boolean {
-    return this.pendingKeep === null && this.feed.activeDate === null && this.history !== null && this.bars.length > 0 && error.code !== "unknown_symbol";
-  }
-
-  private keepShownBars(error: ApiRequestError): void {
-    const latest = this.bars[this.bars.length - 1]!;
-    this.ready = {
-      kind: "ready",
-      latest,
-      prev: this.bars[this.bars.length - 2] ?? null,
-      isCurrent: false,
-      olderError: null,
-      olderLoading: false,
-      historyEnd: this.ready?.historyEnd ?? null,
-      refreshError: error,
-    };
-    this.onStatus(this.ready);
-    this.renderBadge();
   }
 }
