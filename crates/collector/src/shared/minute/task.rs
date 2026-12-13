@@ -8,7 +8,7 @@ use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::archive::CLOSE_AFTER_MS_OF_DAY;
 use super::read::{RawTick, mentions_minute_type, read_ticks};
-use super::state::{Applied, Day};
+use super::state::{Applied, Day, max_sec_for_day};
 use super::store::MinuteStore;
 use crate::kst::KstTime;
 use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
@@ -22,6 +22,7 @@ pub struct MinuteStats {
     skipped: AtomicU64,
     unreadable: AtomicU64,
     too_late: AtomicU64,
+    future: AtomicU64,
     lines: AtomicU64,
     store_errors: AtomicU64,
 }
@@ -33,6 +34,10 @@ impl MinuteStats {
 
     pub fn ticks(&self) -> u64 {
         self.ticks.load(Ordering::Relaxed)
+    }
+
+    pub fn future(&self) -> u64 {
+        self.future.load(Ordering::Relaxed)
     }
 
     pub fn lines(&self) -> u64 {
@@ -96,6 +101,7 @@ pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn MinuteStore>>,
     day: Option<Day>,
     as_of_ms: i64,
+    last_recv_ms: i64,
     started_now_ms: i64,
     started_at: tokio::time::Instant,
     closed_date: Option<u32>,
@@ -131,6 +137,7 @@ impl Aggregator {
             store: BlockingStore::new(store),
             day: None,
             as_of_ms: now_ms,
+            last_recv_ms: now_ms,
             started_now_ms: now_ms,
             started_at: tokio::time::Instant::now(),
             closed_date: None,
@@ -161,7 +168,12 @@ impl Aggregator {
             }
             None => Vec::new(),
         };
-        self.day = Some(Day::resumed(date, bars));
+        let max_sec = max_sec_for_day(self.effective_now_ms(), date);
+        let ignored = bars.iter().filter(|bar| bar.minute > (max_sec / 60) as u16 || bar.last_sec > max_sec).count();
+        if ignored > 0 {
+            tracing::warn!(date, ignored, max_sec, "현재 시각보다 앞선 저장 분봉을 재시작 시 무시합니다");
+        }
+        self.day = Some(Day::resumed(date, bars, max_sec));
         self.closed_date = None;
         self.dirty_since_close = false;
         let written_at = self.effective_now_ms().div_euclid(1000);
@@ -172,6 +184,7 @@ impl Aggregator {
     }
 
     pub(crate) async fn prepare_day(&mut self, recv_ms: i64) {
+        self.last_recv_ms = recv_ms;
         let new_date = KstTime::from_unix_ms(recv_ms).date;
         let prev_date = self.day.as_ref().map(Day::date);
         if prev_date != Some(new_date) {
@@ -191,9 +204,11 @@ impl Aggregator {
 
     pub(crate) fn apply_tick(&mut self, tick: &RawTick<'_>) {
         let Some(day) = self.day.as_mut() else { return };
-        match day.apply(tick) {
+        let max_sec = max_sec_for_day(self.last_recv_ms, day.date());
+        match day.apply(tick, max_sec) {
             Applied::Counted => MinuteStats::add(&self.stats.ticks, 1),
             Applied::TooLate => MinuteStats::add(&self.stats.too_late, 1),
+            Applied::Future => MinuteStats::add(&self.stats.future, 1),
         }
     }
 
@@ -303,6 +318,7 @@ impl Aggregator {
             skipped = stats.skipped.load(Ordering::Relaxed),
             unreadable = stats.unreadable.load(Ordering::Relaxed),
             too_late = stats.too_late.load(Ordering::Relaxed),
+            future = stats.future.load(Ordering::Relaxed),
             store_errors = stats.store_errors.load(Ordering::Relaxed),
             "분봉 집계 누계"
         );
@@ -487,5 +503,95 @@ mod tests {
         assert_eq!(closed.days.len(), 1);
         assert_eq!(closed.days[0].date, KstDate::new(2026, 11, 23).unwrap());
         assert_eq!(closed.days[0].stock_bars("005930").map(|bar| bar.close).collect::<Vec<_>>(), vec![70000]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn future_tick_does_not_poison_newest_minute_for_normal_ticks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let store = Box::new(FileMinuteStore::new(shared.clone(), KeyName::parse("k1").unwrap()));
+        let stats = Arc::new(MinuteStats::default());
+        let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 0, 0), stats.clone());
+        agg.open_day(20261123).await;
+
+        agg.take(Frame {
+            recv_ms: kst_ms("20261123", 9, 0, 10),
+            text: stock_frame("005930", "235959", 70000, 10),
+        })
+        .await;
+        agg.take(Frame {
+            recv_ms: kst_ms("20261123", 9, 0, 11),
+            text: stock_frame("000660", "090011", 100000, 5),
+        })
+        .await;
+        agg.flush().await;
+        agg.finish().await;
+
+        assert_eq!(stats.too_late.load(Ordering::Relaxed), 0);
+        assert_eq!(stats.future(), 1);
+        assert_eq!(stats.ticks(), 1);
+        let bars = FileMinuteStore::new(shared, KeyName::parse("k1").unwrap()).load(20261123).unwrap();
+        assert!(bars.iter().all(|bar| bar.symbol == "000660"), "{bars:?}");
+        assert!(!bars.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restart_ignores_stored_future_bar_above_current_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let day = KstDate::new(2026, 11, 23).unwrap();
+        let header = Header::new(DataKind::Minute, day, 1_795_395_600, 1_795_395_600, Vec::new());
+        let mut writer = FeedWriter::open_at(&minute_path(&shared, "20261123", "k1"), header).unwrap();
+        writer
+            .append(&MinuteBar {
+                symbol: "005930".to_owned(),
+                instrument: MinuteInstrument::Stock,
+                venue: Some(MinuteVenue::Krx),
+                minute: 23 * 60 + 59,
+                open: 70000.0,
+                high: 70000.0,
+                low: 70000.0,
+                close: 70000.0,
+                volume: 1,
+                value: 70000,
+                trades: 1,
+                first_sec: 86399,
+                last_sec: 86399,
+            })
+            .unwrap();
+        writer.sync().unwrap();
+
+        let store = Box::new(FileMinuteStore::new(shared, KeyName::parse("k1").unwrap()));
+        let stats = Arc::new(MinuteStats::default());
+        let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 5, 0), stats.clone());
+        agg.open_day(20261123).await;
+        agg.take(Frame {
+            recv_ms: kst_ms("20261123", 9, 5, 10),
+            text: stock_frame("000660", "090510", 100000, 5),
+        })
+        .await;
+        assert_eq!(stats.too_late.load(Ordering::Relaxed), 0);
+        assert_eq!(stats.ticks(), 1);
+        agg.finish().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tolerance_allows_small_clock_lead_and_delayed_ticks_but_skips_beyond_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let store = Box::new(FileMinuteStore::new(shared, KeyName::parse("k1").unwrap()));
+        let stats = Arc::new(MinuteStats::default());
+        let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 5, 0), stats.clone());
+        agg.open_day(20261123).await;
+
+        let recv_ms = kst_ms("20261123", 9, 5, 0);
+        agg.take(Frame { recv_ms, text: stock_frame("005930", "090600", 70000, 1) }).await;
+        agg.take(Frame { recv_ms, text: stock_frame("005930", "090601", 70000, 1) }).await;
+        agg.take(Frame { recv_ms, text: stock_frame("000660", "090100", 100000, 1) }).await;
+        agg.finish().await;
+
+        assert_eq!(stats.ticks(), 2);
+        assert_eq!(stats.future(), 1);
+        assert_eq!(stats.too_late.load(Ordering::Relaxed), 0);
     }
 }
