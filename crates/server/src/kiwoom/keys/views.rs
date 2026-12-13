@@ -5,7 +5,7 @@ use crate::api::{Broker, RegisteredIp};
 use crate::kis::link::KisLane;
 use crate::kiwoom::key_file::{KeyId, KeyOrigin};
 use crate::kiwoom::rest::{Access, KiwoomRest};
-use crate::trading::KisAccountSettings;
+use super::kis_account::KisAccountSettings;
 
 #[derive(Clone)]
 pub struct KeyView {

@@ -22,12 +22,13 @@ use server::kiwoom::key_file::{FileBases, KeyFile, KeyId, KeyList, StoredKey, st
 use server::kiwoom::keys::{KeySetup, KisFactory, LaneFactory};
 use server::kiwoom::private_file::PrivateFile;
 use server::kiwoom::rest::{Access, KiwoomRest};
+use server::kiwoom::keys::KisAccountSettings;
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Stage, Transport, TransportError};
 use server::screener::store::Store as ScreenerStore;
 use server::symbols::{Directory, SymbolDirectory};
 use server::system_routes::{SystemStartup, SystemState};
-use server::trading::{KisAccountSettings, ORDER_SWITCH_FILE_NAME, SwitchStore};
+use server::trading::{ORDER_SWITCH_FILE_NAME, SwitchStore};
 
 const SAMSUNG: &str = "005930";
 const ACCOUNT_NO: &str = "1234567801";

@@ -8,17 +8,16 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use super::kis_account::KisAccountNumber;
 use super::memory::PriceBand;
 use super::request::{OrderNumber, OrderPricing, OrderRoute};
 use super::service::{OpenEntry, Trading, TradingError, Verified, centi, integer, non_negative, price, stock_code, unsigned};
-use super::tr::KisTradingApiId;
 use crate::api::{self, OrderSide};
 use crate::config::Secret;
-use crate::kis::api::KisApiId;
+use crate::kis::api::{KisApiId, KisTradingApiId};
 use crate::kis::error::Category;
 use crate::kis::market_rest::{kis_priority, price_query, whole};
 use crate::kis::rest::{KisError, KisPage, KisRequest, KisRest, SendOnce};
+use crate::kiwoom::keys::KisAccountNumber;
 use crate::kiwoom::rest::Priority;
 
 const MAX_PAGES: usize = 100;

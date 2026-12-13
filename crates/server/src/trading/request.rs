@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 use domain::{KstDate, StockCode, Venue};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::tr::TradingApiId;
+use crate::kiwoom::api::TradingApiId;
 use crate::config::Secret;
 
 mod sealed {

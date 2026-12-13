@@ -150,7 +150,7 @@ fn kis_account_number_and_hts_id_come_with_the_kis_key_and_a_bad_shape_names_onl
     let config = start_kis(&[KIS_KEYS[0], KIS_KEYS[1], ("VALLY_KIS_ACCOUNT_NO", "50012356-01"), ("VALLY_KIS_HTS_ID", "fakehts01")]).unwrap();
     assert_eq!(config.kis_account.number.as_ref().map(|number| number.tail()), Some("56".to_owned()));
     assert_eq!(config.kis_account.hts_id.as_ref().map(|id| id.expose().to_owned()), Some("fakehts01".to_owned()));
-    assert_eq!(start_kis(&KIS_KEYS).unwrap().kis_account, crate::trading::KisAccountSettings::default());
+    assert_eq!(start_kis(&KIS_KEYS).unwrap().kis_account, crate::kiwoom::keys::KisAccountSettings::default());
     let error = start_kis(&[KIS_KEYS[0], KIS_KEYS[1], ("VALLY_KIS_ACCOUNT_NO", "5001235601")]).expect_err("모양이 틀림").to_string();
     assert!(error.contains("VALLY_KIS_ACCOUNT_NO") && !error.contains("5001235601"), "{error}");
     let error = start_kis(&[("VALLY_KIS_ACCOUNT_NO", "50012356-01")]).expect_err("한투 키 없이").to_string();

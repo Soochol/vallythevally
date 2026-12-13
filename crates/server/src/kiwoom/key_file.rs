@@ -8,7 +8,7 @@ use crate::api::{Broker, KiwoomEnvironment};
 use crate::config::{KIS_TOKEN_FILE_NAME, KisCredentials, KiwoomCredentials, Secret};
 use super::token_file::{TokenFile, credential_id};
 use crate::instance::{Held, InstanceLock};
-use crate::trading::KisAccountSettings;
+use super::keys::KisAccountSettings;
 
 pub const KEY_LIMIT: usize = 5;
 pub const KEY_LIST_FILE_NAME: &str = "kiwoom-keys.json";

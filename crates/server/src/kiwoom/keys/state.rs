@@ -7,7 +7,7 @@ use crate::kis::link::KisLane;
 use crate::kiwoom::auth::Halt;
 use crate::kiwoom::key_file::{KEY_LIMIT, KeyId, KeyList, KeyOrigin, KeyPaths, StoredKey};
 use crate::kiwoom::private_file::FileError;
-use crate::trading::KisAccountSettings;
+use super::kis_account::KisAccountSettings;
 
 static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 

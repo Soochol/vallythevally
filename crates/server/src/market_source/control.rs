@@ -13,9 +13,9 @@ use super::switch::{MarketSourceState, SourceSwitch, SwitchParts};
 use crate::api::{Broker, MarketSourceStatus};
 use crate::config::KiwoomCredentials;
 use crate::kiwoom::key_file::{KeyId, MIGRATED_KEY_ALIAS};
-use crate::kiwoom::keys::{Connection, KeyError, KeyRing};
+use crate::kiwoom::keys::{Connection, KeyError, KeyRing, KisAccountSettings};
 use crate::kiwoom::link::Link;
-use crate::trading::{Accounts, KisAccountSettings};
+use crate::trading::Accounts;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CloseAction {

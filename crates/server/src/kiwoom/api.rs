@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::wire;
 
-pub use kiwoom_core::api_id::{ApiId, Endpoint};
+pub use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
 
 mod sealed {
     pub trait Sealed {}
