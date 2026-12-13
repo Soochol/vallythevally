@@ -1,4 +1,5 @@
 const POLL_MILLIS = 250;
+const CONNECTION_FAILED_MESSAGE = "서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
 const invoke = window.__TAURI__.core.invoke;
 const headline = document.getElementById("headline");
 const detail = document.getElementById("detail");
@@ -13,6 +14,8 @@ function showConnecting() {
 }
 
 function showFailure(message) {
+  clearTimeout(pollTimer);
+  pollTimer = null;
   document.body.classList.add("failed");
   headline.textContent = "서버에 연결할 수 없습니다";
   detail.textContent = message;
@@ -25,23 +28,29 @@ function schedulePoll() {
 }
 
 async function poll() {
-  const status = await invoke("connection_status");
-  if (status.state === "failed") {
-    showFailure(status.message);
-    return;
+  try {
+    const status = await invoke("connection_status");
+    if (status.state === "failed") {
+      showFailure(status.message);
+      return;
+    }
+    if (status.state === "connected") {
+      return;
+    }
+    showConnecting();
+    schedulePoll();
+  } catch {
+    showFailure(CONNECTION_FAILED_MESSAGE);
   }
-  if (status.state === "connected") {
-    return;
-  }
-  showConnecting();
-  schedulePoll();
 }
 
 retry.addEventListener("click", () => {
+  clearTimeout(pollTimer);
+  pollTimer = null;
   showConnecting();
   invoke("retry_connection")
     .then(() => schedulePoll())
-    .catch(() => showFailure("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."));
+    .catch(() => showFailure(CONNECTION_FAILED_MESSAGE));
 });
 
-poll().catch(() => showFailure("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."));
+void poll();
