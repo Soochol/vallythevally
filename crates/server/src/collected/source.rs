@@ -1290,9 +1290,17 @@ mod tests {
         std::fs::read(&file).unwrap()
     }
 
-    #[tokio::test]
-    #[ignore]
-    async fn measure_permits_held_during_remote_fetch() {
+    struct ProgramDayRemoteFixture {
+        cache: Cache,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &'static str,
+        now: KstTime,
+        expected_key: String,
+    }
+
+    fn program_day_remote_fixture() -> ProgramDayRemoteFixture {
         let date = KstDate::new(2026, 11, 16).unwrap();
         let date_str = "20261116";
         let stock = StockCode::parse("005930").unwrap();
@@ -1306,26 +1314,34 @@ mod tests {
             "stocks": [{"code": "005930", "key": "k1", "registered": true, "received": true, "gaps": [], "handoff": null}],
         });
         std::fs::write(cache.day().join("complete.json"), complete.to_string()).unwrap();
+        let paths = CollectorPaths::hoga_only(cache.root().to_path_buf());
+        let now = kst(date, 10, 0, 0);
+        let expected_key = format!("store/v1/{date_str}/{bucket}");
+        ProgramDayRemoteFixture { cache, paths, stock, date, date_str, now, expected_key }
+    }
 
-        let (mut entered, release) = cache.pause_requests();
+    #[tokio::test]
+    #[ignore]
+    async fn measure_permits_held_during_remote_fetch() {
+        let fixture = program_day_remote_fixture();
+        let (mut entered, release) = fixture.cache.pause_requests();
         let store = CollectedStore::new();
         let held_other = store.acquire_permit().await.unwrap();
         let available_before = store.available_permits();
         let collected = Collected::new(Arc::clone(&store));
-        let paths = CollectorPaths::hoga_only(cache.root().to_path_buf());
-        let now = kst(date, 10, 0, 0);
 
         let reader = tokio::spawn({
             let collected = Arc::clone(&collected);
-            async move { collected.program_day(paths, stock, date, date_str, None, now).await }
+            let paths = fixture.paths.clone();
+            async move { collected.program_day(paths, fixture.stock, fixture.date, fixture.date_str, None, fixture.now).await }
         });
         let key = entered.recv().await.unwrap();
-        assert_eq!(key, format!("store/v1/{date_str}/{bucket}"));
+        assert_eq!(key, fixture.expected_key);
         let available_during_fetch = store.available_permits();
         let concurrent_permit_acquired = tokio::time::timeout(std::time::Duration::from_millis(50), store.acquire_permit()).await.is_ok();
 
-        cache.clear_pause();
-        release.notify_waiters();
+        fixture.cache.clear_pause();
+        release.release();
         let slice = reader.await.unwrap().unwrap();
         drop(held_other);
         assert_eq!(slice.snapshots.len(), 1);
@@ -1336,33 +1352,19 @@ mod tests {
 
     #[tokio::test]
     async fn remote_fetch_does_not_hold_duckdb_permit() {
-        let date = KstDate::new(2026, 11, 16).unwrap();
-        let date_str = "20261116";
-        let stock = StockCode::parse("005930").unwrap();
-        let bucket = format!("0w/{:03}.parquet", fnv1a_bucket("005930_AL", 64));
-        let parquet_bytes = sample_program_parquet_bytes(date);
-        let cache = Cache::holding_bytes(&[(bucket.as_str(), parquet_bytes.as_slice())]);
-        let complete = serde_json::json!({
-            "format_version": 1,
-            "verify": {"passed": true, "buckets": 64},
-            "raw_files": {"k1/0900-000.jsonl.zst": 1},
-            "stocks": [{"code": "005930", "key": "k1", "registered": true, "received": true, "gaps": [], "handoff": null}],
-        });
-        std::fs::write(cache.day().join("complete.json"), complete.to_string()).unwrap();
-
-        let (mut entered, release) = cache.pause_requests();
+        let fixture = program_day_remote_fixture();
+        let (mut entered, release) = fixture.cache.pause_requests();
         let store = CollectedStore::new();
         let held_other = store.acquire_permit().await.unwrap();
         let collected = Collected::new(Arc::clone(&store));
-        let paths = CollectorPaths::hoga_only(cache.root().to_path_buf());
-        let now = kst(date, 10, 0, 0);
 
         let reader = tokio::spawn({
             let collected = Arc::clone(&collected);
-            async move { collected.program_day(paths, stock, date, date_str, None, now).await }
+            let paths = fixture.paths.clone();
+            async move { collected.program_day(paths, fixture.stock, fixture.date, fixture.date_str, None, fixture.now).await }
         });
         let key = entered.recv().await.unwrap();
-        assert_eq!(key, format!("store/v1/{date_str}/{bucket}"));
+        assert_eq!(key, fixture.expected_key);
         assert_eq!(store.available_permits(), 1);
         let concurrent = tokio::time::timeout(std::time::Duration::from_millis(50), store.acquire_permit())
             .await
@@ -1370,10 +1372,36 @@ mod tests {
             .unwrap();
         drop(concurrent);
 
-        cache.clear_pause();
-        release.notify_waiters();
+        fixture.cache.clear_pause();
+        release.release();
         let slice = reader.await.unwrap().unwrap();
         drop(held_other);
+        assert_eq!(slice.snapshots.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn remote_fetch_does_not_hang_when_released_before_gate_wait() {
+        let fixture = program_day_remote_fixture();
+        fixture.cache.delay_before_release_wait(std::time::Duration::from_millis(100));
+        let (mut entered, release) = fixture.cache.pause_requests();
+        let store = CollectedStore::new();
+        let collected = Collected::new(Arc::clone(&store));
+
+        let reader = tokio::spawn({
+            let collected = Arc::clone(&collected);
+            let paths = fixture.paths.clone();
+            async move { collected.program_day(paths, fixture.stock, fixture.date, fixture.date_str, None, fixture.now).await }
+        });
+        let key = entered.recv().await.unwrap();
+        assert_eq!(key, fixture.expected_key);
+
+        fixture.cache.clear_pause();
+        release.release();
+        let slice = tokio::time::timeout(std::time::Duration::from_secs(2), reader)
+            .await
+            .expect("early release before gate wait must not hang")
+            .unwrap()
+            .unwrap();
         assert_eq!(slice.snapshots.len(), 1);
     }
 }

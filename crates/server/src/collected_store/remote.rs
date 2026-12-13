@@ -309,7 +309,21 @@ pub(crate) mod tests {
     use super::super::{file_exists, manifest::MANIFEST_FILE_NAME};
     use super::*;
 
-    type PauseGate = (tokio::sync::mpsc::UnboundedSender<String>, Arc<tokio::sync::Notify>);
+    pub(crate) struct PauseRelease(Arc<tokio::sync::Semaphore>);
+
+    impl PauseRelease {
+        pub(crate) fn release(&self) {
+            self.0.close();
+        }
+    }
+
+    impl Drop for PauseRelease {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+
+    type PauseGate = (tokio::sync::mpsc::UnboundedSender<String>, Arc<tokio::sync::Semaphore>);
 
     #[derive(Clone, Default)]
     struct Served {
@@ -317,6 +331,7 @@ pub(crate) mod tests {
         requests: Arc<Mutex<Vec<String>>>,
         gathering: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
         gate: Arc<Mutex<Option<PauseGate>>>,
+        before_wait_delay: Arc<Mutex<Option<Duration>>>,
     }
 
     pub(crate) struct Cache {
@@ -336,7 +351,11 @@ pub(crate) mod tests {
                     let gate = served.gate.lock().unwrap().clone();
                     if let Some((entered_tx, release)) = gate {
                         let _ = entered_tx.send(key.clone());
-                        release.notified().await;
+                        let delay = *served.before_wait_delay.lock().unwrap();
+                        if let Some(delay) = delay {
+                            tokio::time::sleep(delay).await;
+                        }
+                        let _ = release.acquire().await;
                     }
                     let gathering = served.gathering.lock().unwrap().clone();
                     if let Some(gathering) = gathering
@@ -387,15 +406,19 @@ pub(crate) mod tests {
             self.folder.path()
         }
 
-        pub(crate) fn pause_requests(&self) -> (tokio::sync::mpsc::UnboundedReceiver<String>, Arc<tokio::sync::Notify>) {
+        pub(crate) fn pause_requests(&self) -> (tokio::sync::mpsc::UnboundedReceiver<String>, PauseRelease) {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-            let notify = Arc::new(tokio::sync::Notify::new());
-            *self.served.gate.lock().unwrap() = Some((tx, Arc::clone(&notify)));
-            (rx, notify)
+            let release = Arc::new(tokio::sync::Semaphore::new(0));
+            *self.served.gate.lock().unwrap() = Some((tx, Arc::clone(&release)));
+            (rx, PauseRelease(release))
         }
 
         pub(crate) fn clear_pause(&self) {
             *self.served.gate.lock().unwrap() = None;
+        }
+
+        pub(crate) fn delay_before_release_wait(&self, delay: Duration) {
+            *self.served.before_wait_delay.lock().unwrap() = Some(delay);
         }
 
         pub(crate) fn request_count(&self) -> usize {
@@ -530,7 +553,7 @@ pub(crate) mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let requests_while_paused = cache.request_count();
         cache.clear_pause();
-        release.notify_waiters();
+        release.release();
 
         assert_eq!(t1.await.unwrap(), Ok(true));
         assert_eq!(t2.await.unwrap(), Ok(true));
@@ -552,7 +575,7 @@ pub(crate) mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(cache.request_count(), 1);
         cache.clear_pause();
-        release.notify_waiters();
+        release.release();
 
         assert_eq!(t1.await.unwrap(), Ok(true));
         assert_eq!(t2.await.unwrap(), Ok(true));
