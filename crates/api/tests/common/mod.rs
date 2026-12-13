@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use account_server::fake_idp::{ClientCredentials, FakeIdp};
+use fake_idp::{ClientCredentials, FakeIdp};
 use api::Secret;
 use api::clock::ManualClock;
 use api::config::{ApiConfig, CellPlan, GoogleConfig, IdpUrl, NaverConfig, PublicUrl};
@@ -125,7 +125,7 @@ impl Harness {
     }
 
     pub async fn start_with(options: Options) -> Harness {
-        let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_SECS)));
+        let idp_clock = Arc::new(fake_idp::ManualClock::new(fake_idp::UnixSeconds(START_SECS)));
         let idp = FakeIdp::start(
             ClientCredentials { id: "google-client".into(), secret: GOOGLE_SECRET.into() },
             ClientCredentials { id: "naver-client".into(), secret: NAVER_SECRET.into() },

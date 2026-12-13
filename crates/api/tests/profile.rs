@@ -1,6 +1,6 @@
 mod common;
 
-use account_server::fake_idp::Fault;
+use fake_idp::Fault;
 use api::store::{AccountProfile, EMAIL_MAX_CHARS, EMAIL_MIN_CHARS, FieldUpdate, NICKNAME_MAX_CHARS, NICKNAME_MIN_CHARS, ProfileUpdate};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

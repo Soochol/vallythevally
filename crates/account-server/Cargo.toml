@@ -5,7 +5,7 @@ version.workspace = true
 publish.workspace = true
 
 [features]
-fake-idp = []
+fake-idp = ["dep:fake-idp"]
 
 [lib]
 path = "src/lib.rs"
@@ -22,6 +22,7 @@ required-features = ["fake-idp"]
 [dependencies]
 axum = "0.8"
 base64 = "0.22"
+fake-idp = { path = "../fake-idp", optional = true }
 getrandom = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form", "json"] }
 serde = { version = "1", features = ["derive"] }

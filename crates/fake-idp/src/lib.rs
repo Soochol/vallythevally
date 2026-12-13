@@ -1,4 +1,3 @@
-use crate::clock::Clock;
 use axum::extract::{Query, State};
 use axum::http::header::{AUTHORIZATION, LOCATION};
 use axum::http::{HeaderMap, StatusCode};
@@ -8,9 +7,53 @@ use axum::{Form, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::task::JoinHandle;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnixSeconds(pub i64);
+
+impl UnixSeconds {
+    pub fn plus(self, seconds: i64) -> UnixSeconds {
+        UnixSeconds(self.0 + seconds)
+    }
+}
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> UnixSeconds;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> UnixSeconds {
+        let elapsed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        UnixSeconds(elapsed.as_secs() as i64)
+    }
+}
+
+pub struct ManualClock(AtomicI64);
+
+impl ManualClock {
+    pub fn new(start: UnixSeconds) -> Self {
+        Self(AtomicI64::new(start.0))
+    }
+
+    pub fn advance(&self, seconds: i64) {
+        self.0.fetch_add(seconds, Ordering::SeqCst);
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> UnixSeconds {
+        UnixSeconds(self.0.load(Ordering::SeqCst))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ClientCredentials {
@@ -240,6 +283,10 @@ impl Inner {
     }
 }
 
+fn s256_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
 fn rejected() -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid_grant"}))).into_response()
 }
@@ -260,7 +307,7 @@ async fn google_token(State(inner): State<Arc<Inner>>, Form(form): Form<HashMap<
         grant.code_challenge_method.as_deref(),
         form.get("code_verifier").map(String::as_str).filter(|value| !value.is_empty()),
     ) {
-        (Some(challenge), Some("S256"), Some(verifier)) => crate::secrets::s256_challenge(verifier) == challenge,
+        (Some(challenge), Some("S256"), Some(verifier)) => s256_challenge(verifier) == challenge,
         _ => false,
     };
     if !pkce_matches {

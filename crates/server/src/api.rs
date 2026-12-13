@@ -5436,3 +5436,33 @@ pub struct FinancialsPage {
     pub progress: FinancialProgress,
     pub series: Vec<FinancialSeries>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ServerModeKind {
+    Local,
+    Public,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServerMode {
+    pub mode: ServerModeKind,
+    #[serde(default)]
+    pub market_closed_today: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub closed_days: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub open_overrides: Option<Vec<String>>,
+}
+
+impl ServerMode {
+    pub fn new(mode: ServerModeKind, calendar: crate::calendar::CalendarSnapshot) -> Self {
+        let crate::calendar::CalendarSnapshot { market_closed_today, closed_days, open_overrides } = calendar;
+        Self { mode, market_closed_today, closed_days, open_overrides }
+    }
+}
