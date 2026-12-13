@@ -58,10 +58,9 @@ fn the_deployed_units_start_the_built_binaries_with_their_own_env_and_log_variab
 }
 
 #[test]
-fn api_env_example_disables_gateway_and_drops_retired_gateway_keys() {
+fn api_env_example_drops_retired_gateway_keys() {
     let raw = include_str!("../../../deploy/multiuser/api.env.example");
     let values = parse_env_file(raw);
-    assert_eq!(values.get("TIKK_API_GATEWAY").map(String::as_str), Some("off"));
-    assert!(!values.contains_key("TIKK_API_GATEWAY_INTERNAL_URL"));
+    assert!(!values.keys().any(|key| key.contains("GATEWAY") || key.contains("ACCUMULATE") || key.contains("GW_CELL")));
     assert!(!raw.contains("TIKK_GW_INTERNAL_TOKEN"));
 }

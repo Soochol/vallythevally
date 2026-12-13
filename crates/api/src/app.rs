@@ -5,7 +5,7 @@ use crate::config::ApiConfig;
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
 use crate::secrets::{Secret, random_bytes, random_string, s256_challenge, sha256};
-use crate::store::{CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
+use crate::store::{DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
@@ -35,7 +35,6 @@ pub(crate) struct AppState {
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
-    pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) app_login: crate::app_login::AppLogin,
@@ -49,10 +48,6 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn configured_max_accounts(&self) -> u32 {
         self.config.max_accounts
-    }
-
-    pub(crate) fn cells(&self) -> crate::config::CellPlan {
-        self.config.cells
     }
 
     pub(crate) fn roles(&self) -> crate::roles::Roles<'_> {
@@ -102,23 +97,18 @@ impl shared_reads::AccountDocuments for StoreDocuments {
 }
 
 pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>) -> Router {
-    router_with_gateway(config, store, signer, clock, reads, None)
-}
-
-pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Router {
-    router_with_shutdown(config, store, signer, clock, reads, gateway, tokio::sync::watch::channel(false).1)
+    router_with_shutdown(config, store, signer, clock, reads, tokio::sync::watch::channel(false).1)
 }
 
 pub struct Extras {
     pub reads: Option<Arc<shared_reads::Reads>>,
-    pub gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     pub shutdown: tokio::sync::watch::Receiver<bool>,
     pub assist: crate::script_assist::Assist,
     pub connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
 }
 
-pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
-    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None })
+pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
+    router_with_assist(config, store, signer, clock, Extras { reads, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None })
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
@@ -130,7 +120,7 @@ pub fn router_with_guard(config: ApiConfig, store: Store, signer: TicketSigner, 
 }
 
 fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission) -> Router {
-    let Extras { reads, gateway, shutdown, assist, connector } = extras;
+    let Extras { reads, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let source_budget = reads.as_deref().and_then(shared_reads::Reads::query_settings).map(|query| crate::read_limit::SourceBudget { per_second: query.per_second, burst: query.burst });
@@ -142,7 +132,6 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         signer,
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
-        gateway,
         read_limits: crate::read_limit::ReadLimits::with_source_budget(source_budget.unwrap_or_default()),
         vault_reads: crate::vault_blob::VaultReads::default(),
         app_login: crate::app_login::AppLogin::default(),
@@ -168,12 +157,10 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .route("/v1/ticket-key", get(ticket_key))
         .route("/internal/v1/health", get(health))
         .route("/v1/audit", get(audit))
-        .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
-        .merge(crate::accumulate::routes().layer(axum::middleware::from_fn_with_state(state.clone(), accumulate_lease_gate)))
+        .merge(crate::accumulate::routes())
         .merge(crate::internal_orders::routes())
-        .merge(crate::gateway_drain::routes())
         .merge(crate::key_owner::routes())
         .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
@@ -192,14 +179,6 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     routes
         .layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
         .layer(axum::middleware::map_response(no_store))
-}
-
-async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let grants_lease = request.method() == axum::http::Method::PUT && request.uri().path() == "/v1/accumulate/lease";
-    if grants_lease && state.config.accumulate == crate::settings::ScheduledRuns::Off {
-        return ApiError::accumulate_off().into_response();
-    }
-    next.run(request).await
 }
 
 async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -277,7 +256,7 @@ async fn server_mode(State(state): Shared) -> Json<server::api::ServerMode> {
 }
 
 async fn health(State(state): Shared) -> Response {
-    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells(), "storage": state.store.storage_stats() })).into_response()
+    Json(serde_json::json!({ "storage": state.store.storage_stats() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {
@@ -625,20 +604,9 @@ async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Resp
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
     state.admit_write(record.account, AccountWrite::AccountDelete)?;
-    crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))
-}
-
-async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
-    state.require_internal(&headers)?;
-    let record: contract::audit::GatewayAuditRecord = parse_body(&body)?;
-    if !record.from_gateway() {
-        return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));
-    }
-    state.store.record_gateway_audit(record.account, record.at_ms, record.device_key, record.event).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
@@ -670,8 +638,8 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
     let request: TicketRequest = parse_body(&body)?;
-    if request.audience == Audience::Gw && state.config.gateway_tickets == crate::config::GatewayTickets::Off {
-        return Err(ApiError::gateway_off());
+    if request.audience == Audience::Gw {
+        return Err(ApiError::invalid_request("게이트웨이 입장권은 발급하지 않습니다"));
     }
     let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
     let now_ms = state.clock.now_ms();
@@ -686,16 +654,9 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
-    let cell = match request.audience {
-        Audience::Rt => None,
-        Audience::Gw => match state.store.assign_cell(record.account, state.config.cells).await? {
-            CellSlot::Assigned(cell) => Some(cell),
-            CellSlot::Full => return Err(ApiError::cells_full()),
-        },
-    };
-    let claims = TicketClaims::new(request.audience, cell, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
+    let claims = TicketClaims::new(Audience::Rt, None, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
         .map_err(|_| ApiError::internal())?;
-    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at(), cell }))
+    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at(), cell: None }))
 }
 
 #[derive(Serialize)]

@@ -2,18 +2,16 @@ use super::ai::AiQuotaKey;
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, AccumulateClaim, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
-use crate::config::CellPlan;
+use super::{AccountProfile, AccumulateClaim, CHANGE_CHANNEL_CAPACITY, ChangeSignal, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, TermsAcceptance, TermsVersion, VaultBlobWrite, session_expired};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::session::LoginProvider;
-use contract::ticket::{AccountId, CellId};
+use contract::ticket::AccountId;
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 use futures_util::future::BoxFuture;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
-use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -414,43 +412,6 @@ impl SqliteStore {
         stored.map(|bytes| DevicePublicKey::parse(&bytes).ok_or_else(|| corrupt("device_keys.public_key"))).transpose()
     }
 
-    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
-        self.synced(move |connection| {
-            Box::pin(async move {
-                sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id) DO UPDATE SET device_key = EXCLUDED.device_key, envelope = EXCLUDED.envelope, expires_at_ms = EXCLUDED.expires_at_ms, granted_at_ms = EXCLUDED.granted_at_ms")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(lease.device_key.as_bytes().as_slice())
-                    .bind(lease.envelope)
-                    .bind(lease.expires_at_ms)
-                    .bind(lease.granted_at_ms)
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(()))
-            })
-        })
-        .await
-    }
-
-    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
-        let row = sqlx::query("SELECT device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await?;
-        row.as_ref().map(stored_lease).transpose()
-    }
-
-    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
-        let rows = sqlx::query("SELECT account_id, device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases").fetch_all(&self.readers).await?;
-        rows.iter().map(|row| Ok((account_id(row.get("account_id")).ok_or_else(|| corrupt("accumulate_leases.account_id"))?, stored_lease(row)?))).collect()
-    }
-
-    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let deleted = sqlx::query("DELETE FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&mut *connection).await?.rows_affected();
-                Ok(Verdict::Commit(deleted == 1))
-            })
-        })
-        .await
-    }
-
     pub async fn vault_blob(&self, account: AccountId) -> Result<Option<VaultBlobView>, sqlx::Error> {
         let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await?;
         row.as_ref().map(vault_blob_view).transpose()
@@ -640,54 +601,15 @@ impl SqliteStore {
         })
         .await
     }
-
-    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
-        let cell: Option<i64> = sqlx::query_scalar(ASSIGNED_CELL).bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await?;
-        cell.map(|cell| u16::try_from(cell).map(CellId).map_err(decode_error)).transpose()
-    }
-
-    pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {
-        if let Some(cell) = self.assigned_cell(account).await?.filter(|cell| cell.0 < plan.cells()) {
-            return Ok(CellSlot::Assigned(cell));
-        }
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let id = account.as_bytes().as_slice();
-                let existing: Option<i64> = sqlx::query_scalar(ASSIGNED_CELL).bind(id).fetch_optional(&mut *connection).await?;
-                if let Some(cell) = existing.and_then(|cell| u16::try_from(cell).ok()).filter(|cell| *cell < plan.cells()) {
-                    return Ok(Verdict::Commit(CellSlot::Assigned(CellId(cell))));
-                }
-                let rows: Vec<(i64, i64)> = sqlx::query_as("SELECT cell, COUNT(*) FROM account_cells WHERE account_id <> $1 GROUP BY cell").bind(id).fetch_all(&mut *connection).await?;
-                let load: HashMap<i64, i64> = rows.into_iter().collect();
-                let Some(cell) = least_loaded_cell(plan, |cell| load.get(&i64::from(cell.0)).map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX))) else {
-                    return Ok(Verdict::Commit(CellSlot::Full));
-                };
-                sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, $2) ON CONFLICT (account_id) DO UPDATE SET cell = EXCLUDED.cell")
-                    .bind(id)
-                    .bind(i64::from(cell.0))
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(CellSlot::Assigned(cell)))
-            })
-        })
-        .await
-    }
 }
 
 const CLAIMED_PLAN: &str = "SELECT plan, origin, claimant FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)";
-const ASSIGNED_CELL: &str = "SELECT cell FROM account_cells WHERE account_id = $1";
 
 fn decode_accumulate_claim(row: &SqliteRow) -> Result<AccumulateClaim, sqlx::Error> {
     let plan = serde_json::from_str(row.get::<&str, _>("plan")).map_err(decode_error)?;
     let origin = ClaimOrigin::parse(row.get::<&str, _>("origin")).ok_or_else(|| corrupt("accumulate_claims.origin"))?;
     let claimant = row.get::<Option<Vec<u8>>, _>("claimant").map(|bytes| bytes.try_into().map(DeviceKeyFingerprint::from_bytes).map_err(|_| corrupt("accumulate_claims.claimant"))).transpose()?;
     Ok(AccumulateClaim { plan, origin, claimant })
-}
-
-fn stored_lease(row: &SqliteRow) -> Result<StoredLease, sqlx::Error> {
-    let device_key: Vec<u8> = row.get("device_key");
-    let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
-    Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
 }
 
 fn vault_blob_view(row: &SqliteRow) -> Result<VaultBlobView, sqlx::Error> {

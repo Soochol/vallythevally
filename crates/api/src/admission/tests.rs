@@ -1,6 +1,6 @@
 use super::*;
 use crate::clock::ManualClock;
-use crate::config::{ApiConfig, CellPlan, GatewayTickets, GoogleConfig, IdpUrl, PublicUrl};
+use crate::config::{ApiConfig, GoogleConfig, IdpUrl, PublicUrl};
 use crate::connector::{ConnectorFailure, ConnectorFuture, ConnectorIdentity, ConnectorVerifier};
 use crate::script_assist::Assist;
 use crate::script_assist::config::{AssistConfig, PUBLIC_DAY_CALLS, PUBLIC_MIN_ACCOUNT_AGE_SECS, PUBLIC_MONTH_CALLS};
@@ -55,26 +55,14 @@ impl Provider for AlwaysAnswers {
 }
 
 async fn server(guard: Option<GuardSettings>) -> Server {
-    server_full(guard, 10, PUBLIC_MIN_ACCOUNT_AGE_SECS, None).await
+    server_full(guard, 10, PUBLIC_MIN_ACCOUNT_AGE_SECS).await
 }
 
 async fn server_with_cap(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64) -> Server {
-    server_full(guard, max_accounts, min_account_age_secs, None).await
+    server_full(guard, max_accounts, min_account_age_secs).await
 }
 
-struct FailingGateway;
-
-impl crate::accumulate::AccumulateGateway for FailingGateway {
-    fn run(&self, _request: contract::accumulate::AccumulateRunRequest) -> BoxFuture<'_, Result<contract::accumulate::AccumulateRunReply, String>> {
-        Box::pin(async { Err("down".to_owned()) })
-    }
-
-    fn revoke(&self, _account: AccountId, _cell: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async { Err("down".to_owned()) })
-    }
-}
-
-async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Server {
+async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64) -> Server {
     let idp_clock = Arc::new(fake_idp::ManualClock::new(fake_idp::UnixSeconds(START_MS / 1000)));
     let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -88,7 +76,6 @@ async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_accoun
             token_url: IdpUrl::parse(&idp.url("/google/token")).unwrap(),
         }),
         naver: None,
-        cells: CellPlan::new(1, 10).unwrap(),
         max_accounts,
         pending_login_limit: 100,
         vault_origin: Some(VAULT.to_owned()),
@@ -96,8 +83,6 @@ async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_accoun
         catalog_editors: HashSet::new(),
         catalog_token: None,
         operator: crate::config::OperatorConfig::default(),
-        accumulate: crate::settings::ScheduledRuns::Off,
-        gateway_tickets: GatewayTickets::On,
     };
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -110,7 +95,7 @@ async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_accoun
     assist_config.settings.min_interval_secs = 0;
     assist_config.min_account_age_secs = min_account_age_secs;
     let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysAnswers)), clock.clone());
-    let extras = crate::Extras { reads: None, gateway, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
+    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
     let app = match guard {
         Some(guard) => crate::router_with_guard(config, store.clone(), signer, clock.clone(), extras, guard),
         None => crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras),
@@ -333,15 +318,19 @@ async fn a_batch_call_spends_one_order_write_from_the_budget_single_calls_share(
 
 #[tokio::test]
 async fn account_deletion_attempts_are_limited_per_hour() {
-    let server = server_full(Some(GuardSettings::default()), 10, PUBLIC_MIN_ACCOUNT_AGE_SECS, Some(Arc::new(FailingGateway))).await;
+    let server = server(Some(GuardSettings::default())).await;
     let alice = server.cookie("alice").await;
     let account = server.account(&alice).await;
-    server.store.assign_cell(account, CellPlan::new(1, 10).unwrap()).await.unwrap();
     for _ in 0..4 {
         assert_eq!(server.request(Method::DELETE, "/v1/account").header("cookie", &alice).header("origin", &server.base).send().await.unwrap().status(), 415);
     }
-    let statuses = server.statuses(4, Method::DELETE, "/v1/account", &alice).await;
-    assert_eq!(statuses, [503, 503, 503, 429]);
+    let deleted = server.write(Method::DELETE, "/v1/account", &alice, &server.base).await;
+    assert_eq!(deleted.status(), 204);
+    let admission = Admission::limited(GuardSettings::default());
+    for _ in 0..3 {
+        assert!(admission.admit_write(account, AccountWrite::AccountDelete, START_MS).is_ok());
+    }
+    assert!(admission.admit_write(account, AccountWrite::AccountDelete, START_MS).is_err());
 }
 
 #[tokio::test]
@@ -507,10 +496,7 @@ async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_ro
     let server = server(Some(behind_ingress(false))).await;
     for (method, path) in [
         (Method::GET, "/internal/v1/health"),
-        (Method::POST, "/internal/v1/audit"),
-        (Method::POST, "/internal/v1/key-owners/claim"),
         (Method::GET, "/internal/v1/orders/unresolved?account=aaaaaaaaaaaaaaaaaaaaaa"),
-        (Method::GET, "/internal/v1/gateway/drain-status?since_ms=0"),
         (Method::GET, "/internal/v1/heatmap/catalog"),
         (Method::GET, "/internal/v1/ai/budget"),
     ] {
@@ -525,27 +511,6 @@ async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_ro
     assert_eq!(refused.status(), 429);
     assert!(refused.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
     assert!(refused.text().await.unwrap().contains("요청이 너무 잦습니다"));
-}
-
-#[tokio::test]
-async fn gateway_key_owner_claim_returns_404_while_account_closure_is_in_progress() {
-    let server = server(None).await;
-    let cookie = server.cookie("closing-http").await;
-    let account = server.account(&cookie).await;
-    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(server._folder.path().join("api.db")).foreign_keys(true)).await.unwrap();
-    sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
-    let claim = json!({
-        "account": account.to_base64url(),
-        "broker": "kiwoom",
-        "keyFingerprint": "a".repeat(64),
-        "place": "gateway",
-        "holder": "b".repeat(32),
-        "takeover": false
-    });
-    let response = server.request(Method::POST, "/internal/v1/key-owners/claim").bearer_auth(TOKEN).header("content-type", "application/json").body(claim.to_string()).send().await.unwrap();
-    assert_eq!(response.status(), 404);
-    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_owners WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&pool).await.unwrap();
-    assert_eq!(rows, 0);
 }
 
 #[tokio::test]
@@ -623,7 +588,6 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
             token_url: IdpUrl::parse(&idp.url("/google/token")).unwrap(),
         }),
         naver: None,
-        cells: CellPlan::new(1, 10).unwrap(),
         max_accounts: 10,
         pending_login_limit: 100,
         vault_origin: Some(VAULT.to_owned()),
@@ -631,8 +595,6 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
         catalog_editors: HashSet::new(),
         catalog_token: None,
         operator: crate::config::OperatorConfig::default(),
-        accumulate: crate::settings::ScheduledRuns::Off,
-        gateway_tickets: GatewayTickets::On,
     };
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -647,7 +609,7 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
     assist_config.breaker_failures = 1;
     assist_config.breaker_cooldown_secs = 600;
     let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysFails)), clock.clone());
-    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
+    let extras = crate::Extras { reads: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
     let app = crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let server = Server { base, clock, store, idp, http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap(), _folder: folder };

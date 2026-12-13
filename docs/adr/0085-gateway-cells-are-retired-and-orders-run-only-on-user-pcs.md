@@ -6,7 +6,7 @@
 
 ### 서버에 게이트웨이 셀이 없다
 
-- 저장소에 `broker-gw` 크레이트, `tikk-gw@.service` 유닛, 게이트웨이 배포 스크립트 단계가 없다. `deploy/multiuser/api.env.example`은 `TIKK_API_GATEWAY=off`로 `gw` 입장권을 발급하지 않는다. `TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 쓴다.
+- 저장소에 `broker-gw` 크레이트, `tikk-gw@.service` 유닛, 게이트웨이 배포 스크립트 단계, `api`의 게이트웨이 경로·셀 배정·예약 실행 스케줄러가 없다. `POST /v1/tickets`는 `gw` 입장권을 발급하지 않고 거절한다. `TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 쓴다.
 - 환경 변수로 서버 게이트웨이 주문을 되살리는 길은 없다.
 - 웹 모으기 다일 임대(`LeaseToGateway` 봉투, `AccumulateScheduler` → 게이트웨이 실행)는 쓰지 않는다. 모으기는 엔진 워커가 실행한다([ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 

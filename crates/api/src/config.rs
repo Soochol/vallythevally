@@ -1,5 +1,5 @@
 use crate::secrets::Secret;
-use contract::ticket::{AccountId, CellId};
+use contract::ticket::AccountId;
 use std::collections::HashSet;
 use std::fmt;
 use url::{Host, Url};
@@ -89,50 +89,14 @@ pub struct NaverConfig {
     pub profile_url: IdpUrl,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CellPlan {
-    cells: u16,
-    capacity: u32,
-}
-
-impl CellPlan {
-    pub fn new(cells: u16, capacity: u32) -> Result<Self, ConfigError> {
-        if cells == 0 || capacity == 0 {
-            return Err(ConfigError("게이트웨이 셀 수와 셀 크기는 1 이상이어야 합니다".into()));
-        }
-        Ok(Self { cells, capacity })
-    }
-
-    pub const fn cells(self) -> u16 {
-        self.cells
-    }
-
-    pub const fn capacity(self) -> u32 {
-        self.capacity
-    }
-
-    pub fn ids(self) -> impl Iterator<Item = CellId> {
-        (0..self.cells).map(CellId)
-    }
-}
-
-pub const DEFAULT_CELL_CAPACITY: u32 = 250;
 pub const DEFAULT_PENDING_LOGIN_LIMIT: u32 = 10_000;
 pub const DEFAULT_MAX_ACCOUNTS: u32 = 10;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum GatewayTickets {
-    #[default]
-    On,
-    Off,
-}
 
 #[derive(Clone, Debug)]
 pub struct ApiConfig {
     pub public_url: PublicUrl,
     pub google: Option<GoogleConfig>,
     pub naver: Option<NaverConfig>,
-    pub cells: CellPlan,
     pub max_accounts: u32,
     pub pending_login_limit: u32,
     pub vault_origin: Option<String>,
@@ -140,8 +104,6 @@ pub struct ApiConfig {
     pub catalog_editors: HashSet<AccountId>,
     pub operator: OperatorConfig,
     pub catalog_token: Option<Secret>,
-    pub accumulate: crate::settings::ScheduledRuns,
-    pub gateway_tickets: GatewayTickets,
 }
 
 #[derive(Clone, Debug, Default)]

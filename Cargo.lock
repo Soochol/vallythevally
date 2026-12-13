@@ -98,7 +98,6 @@ dependencies = [
 name = "api"
 version = "0.1.0"
 dependencies = [
- "accumulate-core",
  "axum",
  "base64 0.22.1",
  "contract",

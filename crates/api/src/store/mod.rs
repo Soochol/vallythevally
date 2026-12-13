@@ -4,7 +4,6 @@ mod ai_memory;
 mod ai_sqlite;
 mod audit_sqlite;
 mod documents_sqlite;
-mod gateway_drain;
 mod key_owner;
 mod key_owner_sqlite;
 mod memory;
@@ -17,7 +16,6 @@ mod sqlite_restore;
 mod sqlite_stats;
 mod sqlite_writer;
 
-use crate::config::CellPlan;
 use ai::{AiAdmission, AiBudget, AiLimitOverride, AiQuotaKey, AiReserveRequest, AiUsage};
 use server::script_assist::ledger::Spend;
 use crate::documents::{DocumentRow, Mutation};
@@ -33,12 +31,9 @@ use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, Ke
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
 use contract::Broker;
-use contract::ticket::{AccountId, CellId};
+use contract::ticket::AccountId;
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
-pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
-#[cfg(test)]
-pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
@@ -352,14 +347,6 @@ pub(crate) fn catalog_audit_event(version: i64, themes: &[CatalogTheme], diff: C
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredLease {
-    pub device_key: DeviceKeyFingerprint,
-    pub envelope: String,
-    pub expires_at_ms: i64,
-    pub granted_at_ms: i64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceBind {
     Bound,
@@ -424,12 +411,6 @@ pub enum ClaimOutcome {
     OwnedByOther(AccumulateClaim),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CellSlot {
-    Assigned(CellId),
-    Full,
-}
-
 pub const CHANGE_CHANNEL_CAPACITY: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -480,10 +461,6 @@ fn audit_page_of(mut records: Vec<contract::audit::AuditRecord>, after: i64, lim
 
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {
     now - last_used_at >= SESSION_IDLE_SECONDS || now - created_at >= SESSION_ABSOLUTE_SECONDS
-}
-
-fn least_loaded_cell(plan: CellPlan, load: impl Fn(CellId) -> u32) -> Option<CellId> {
-    plan.ids().map(|cell| (load(cell), cell)).filter(|(count, _)| *count < plan.capacity()).min().map(|(_, cell)| cell)
 }
 
 #[derive(Clone)]
@@ -577,10 +554,6 @@ impl Store {
         dispatch!(self.device_key(account, fingerprint))
     }
 
-    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
-        dispatch!(self.put_lease(account, lease))
-    }
-
     pub async fn vault_blob(&self, account: AccountId) -> Result<Option<VaultBlobView>, sqlx::Error> {
         dispatch!(self.vault_blob(account))
     }
@@ -595,18 +568,6 @@ impl Store {
 
     pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
         dispatch!(self.vault_blob_rows())
-    }
-
-    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
-        dispatch!(self.lease(account))
-    }
-
-    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
-        dispatch!(self.leases())
-    }
-
-    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
-        dispatch!(self.delete_lease(account))
     }
 
     pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
@@ -633,10 +594,6 @@ impl Store {
         dispatch!(self.accumulate_runs(account, limit))
     }
 
-    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
-        dispatch!(self.documents_of_kind(kind))
-    }
-
     pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
         dispatch!(self.advance_mark(session, mark, signed_at_ms))
     }
@@ -647,14 +604,6 @@ impl Store {
 
     pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
         dispatch!(self.delete_account(account))
-    }
-
-    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
-        dispatch!(self.assigned_cell(account))
-    }
-
-    pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {
-        dispatch!(self.assign_cell(account, plan))
     }
 }
 
@@ -785,14 +734,6 @@ impl Store {
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         dispatch!(self.order_ledger(account, asked, now_ms))
-    }
-
-    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
-        dispatch!(self.record_gateway_audit(account, at_ms, device_key, event))
-    }
-
-    pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
-        dispatch!(self.gateway_drain(since_ms, unresolved_since_ms))
     }
 
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {

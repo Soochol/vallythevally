@@ -9,7 +9,6 @@ pub mod documents;
 mod heatmap_catalog;
 pub mod read_limit;
 mod error;
-mod gateway_drain;
 mod idp;
 mod internal_orders;
 mod key_owner;
@@ -22,6 +21,6 @@ pub mod settings;
 pub mod store;
 mod vault_blob;
 
-pub use app::{Extras, router, router_with_assist, router_with_gateway, router_with_guard, router_with_reads, router_with_shutdown};
+pub use app::{Extras, router, router_with_assist, router_with_guard, router_with_reads, router_with_shutdown};
 pub use error::ApiError;
 pub use secrets::Secret;

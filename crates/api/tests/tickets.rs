@@ -1,6 +1,5 @@
 mod common;
 
-use api::config::CellPlan;
 use common::{Device, Harness, Options};
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
 use contract::ticket::{Audience, CellId, TicketError, TicketGrant, TicketTarget};
@@ -86,7 +85,7 @@ async fn ticket_requests_without_a_valid_device_signature_are_refused() {
     assert_eq!(error_code(browser.post("/v1/tickets", &zero_signature).await).await, (401, "bad_signature".to_owned()));
     let stranger = Device::new();
     assert_eq!(error_code(browser.post("/v1/tickets", &stranger.ticket_request(Audience::Rt, now)).await).await, (401, "bad_signature".to_owned()));
-    let swapped = device.ticket_request(Audience::Rt, now).replace(r#""audience":"rt""#, r#""audience":"gw""#);
+    let swapped = device.ticket_request(Audience::Gw, now).replace(r#""audience":"gw""#, r#""audience":"rt""#);
     assert_eq!(error_code(browser.post("/v1/tickets", &swapped).await).await, (401, "bad_signature".to_owned()));
     let stale = device.ticket_request(Audience::Rt, now - 30_001);
     assert_eq!(error_code(browser.post("/v1/tickets", &stale).await).await, (401, "stale_signature".to_owned()));
@@ -127,19 +126,13 @@ async fn issued_tickets_verify_only_for_their_audience_cell_and_lifetime() {
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 60), Err(TicketError::Expired));
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Gw(CellId(0)), now), Err(TicketError::WrongAudience));
 
-    let gw = grant(&mut browser, &device.ticket_request(Audience::Gw, now_ms + 1)).await;
-    let cell = gw.cell.unwrap();
-    let gw_claims = harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(cell), now).unwrap();
-    assert_eq!(gw_claims.account(), rt_claims.account());
-    assert_ne!(gw_claims.ticket_id(), rt_claims.ticket_id());
-    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Rt, now), Err(TicketError::WrongAudience));
-    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(CellId(cell.0 + 1)), now), Err(TicketError::WrongCell));
+    assert_eq!(error_code(browser.post("/v1/tickets", &device.ticket_request(Audience::Gw, now_ms + 1)).await).await, (400, "invalid_request".to_owned()));
 
     harness.clock.advance_ms(60_000);
-    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(cell), harness.now_ms() / 1000), Err(TicketError::Expired));
-    let fresh = grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms())).await;
-    assert_eq!(fresh.cell, Some(cell));
-    assert!(harness.ticket_key.verify(fresh.ticket.expose(), TicketTarget::Gw(cell), harness.now_ms() / 1000).is_ok());
+    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, harness.now_ms() / 1000), Err(TicketError::Expired));
+    let fresh = grant(&mut browser, &device.ticket_request(Audience::Rt, harness.now_ms())).await;
+    assert_eq!(fresh.cell, None);
+    assert!(harness.ticket_key.verify(fresh.ticket.expose(), TicketTarget::Rt, harness.now_ms() / 1000).is_ok());
 
     let published: serde_json::Value = browser.get(&format!("{}/v1/ticket-key", harness.base)).await.json().await.unwrap();
     assert_eq!(published["publicKey"], harness.ticket_key.to_base64url());
@@ -155,22 +148,27 @@ async fn ticket_text_is_not_printed_by_debug() {
 }
 
 #[tokio::test]
-async fn gateway_cells_fill_least_loaded_first_and_refuse_when_full() {
-    let harness = Harness::start_with(Options { cells: CellPlan::new(2, 1).unwrap(), ..Options::default() }).await;
-    let mut cells = Vec::new();
-    for subject in ["a", "b"] {
-        let device = Device::new();
-        let mut browser = bound_browser(&harness, subject, &device).await;
-        cells.push(grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms())).await.cell.unwrap());
-        let again = grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms() + 1)).await;
-        assert_eq!(again.cell, cells.last().copied());
-    }
-    cells.sort();
-    assert_eq!(cells, vec![CellId(0), CellId(1)]);
-    let device = Device::new();
-    let mut third = bound_browser(&harness, "c", &device).await;
-    assert_eq!(error_code(third.post("/v1/tickets", &device.ticket_request(Audience::Gw, harness.now_ms())).await).await, (503, "cells_full".to_owned()));
-    assert_eq!(third.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms() + 1)).await.status(), 200);
+async fn deleting_an_account_succeeds_without_a_gateway_even_with_legacy_cell_and_lease_rows() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "no-gw-delete").await;
+    let view: SessionView = session(&mut browser).await.json().await.unwrap();
+    let path = harness.database.sqlite_path().unwrap();
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(true)).await.unwrap();
+    let id = view.account.as_bytes().as_slice();
+    sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, 0)").bind(id).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, 'legacy', 9999999999999, 1)")
+        .bind(id)
+        .bind([1u8; 32].as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let deleted = browser.send(Method::DELETE, "/v1/account", "{}").await;
+    assert_eq!(deleted.status(), 204);
+    assert_eq!(session(&mut browser).await.status(), 401);
+    let cells: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_cells WHERE account_id = $1").bind(id).fetch_one(&pool).await.unwrap();
+    let leases: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accumulate_leases WHERE account_id = $1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!((cells, leases), (0, 0));
 }
 
 #[tokio::test]
@@ -254,25 +252,6 @@ fn the_vault_origin_setting_takes_only_a_bare_https_origin() {
     }
 }
 
-async fn post_internal(harness: &Harness, token: &str, body: &str) -> u16 {
-    reqwest::Client::new().post(format!("{}/internal/v1/audit", harness.base)).header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(body.to_owned()).send().await.unwrap().status().as_u16()
-}
-
-#[tokio::test]
-async fn the_gateway_appends_order_audit_entries_with_the_internal_token_only() {
-    let harness = Harness::start().await;
-    let mut browser = harness.login("google", "audited").await;
-    let view: SessionView = session(&mut browser).await.json().await.unwrap();
-    let record = |event: serde_json::Value| serde_json::json!({ "account": view.account, "atMs": 1_000, "event": event }).to_string();
-    let switch = record(serde_json::json!({ "type": "order_switch", "enabled": true }));
-    assert_eq!(post_internal(&harness, "wrong-token-wrong-token-wrong-token-x", &switch).await, 401);
-    assert_eq!(post_internal(&harness, "", &switch).await, 401);
-    assert_eq!(post_internal(&harness, common::INTERNAL_TOKEN, &record(serde_json::json!({ "type": "logout" }))).await, 400);
-    assert_eq!(post_internal(&harness, common::INTERNAL_TOKEN, &switch).await, 204);
-    let page: contract::audit::AuditPage = browser.get(&format!("{}/v1/audit", harness.base)).await.json().await.unwrap();
-    assert!(page.records.iter().any(|record| serde_json::from_str::<contract::audit::AuditEntry>(&record.entry).is_ok_and(|entry| entry.event == contract::audit::AuditEvent::OrderSwitch { enabled: true })), "{page:?}");
-}
-
 #[test]
 fn the_internal_token_setting_needs_32_plain_characters() {
     assert!(api::config::parse_internal_token("short").is_err());
@@ -286,7 +265,7 @@ async fn the_health_route_needs_no_session_and_reports_only_the_wiring() {
     let mut stranger = harness.browser();
     let mut health: serde_json::Value = stranger.get(&format!("{}/internal/v1/health", harness.base)).await.json().await.unwrap();
     let storage = health.as_object_mut().unwrap().remove("storage").unwrap();
-    assert_eq!(health, serde_json::json!({ "gatewayScheduler": false, "cells": 2 }));
+    assert_eq!(health, serde_json::json!({}));
     if harness.database.sqlite_path().is_none() {
         assert_eq!(storage, serde_json::Value::Null);
         return;

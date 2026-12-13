@@ -1,13 +1,13 @@
 # 키 주인 표
 
-한 증권사 키를 지금 어느 자리(웹 엔진 워커, 앱 개인 엔진, 게이트웨이)가 쓰는지 `api`가 하나로 정한다. 키움 토큰은 키당 하나만 살아 있어(`TokenPolicy.single_live`) 두 기기가 같은 키로 발급하면 서로의 토큰을 무효로 만든다. 이 표가 그것을 막는다. 이 문서의 범위는 표와 경로이고, 엔진·게이트웨이가 부르는 일은 뒤 단계가 한다.
+한 증권사 키를 지금 어느 자리(웹 엔진 워커, 앱 개인 엔진)가 쓰는지 `api`가 하나로 정한다. 키움 토큰은 키당 하나만 살아 있어(`TokenPolicy.single_live`) 두 기기가 같은 키로 발급하면 서로의 토큰을 무효로 만든다. 이 표가 그것을 막는다.
 
 ## 규칙
 
 - 키는 지문으로만 다룬다. 앱키·시크릿·토큰은 `api`로 오지 않는다. 지문은 클라이언트가 만든 64자 소문자 hex(SHA-256)이고 `api`는 모양만 검사한다. 계약에는 지문을 만드는 함수가 없다.
 - 표의 기본 키는 (증권사, 키 지문)이다. 계정이 아니다. 같은 키를 두 계정에서 써도 주인은 하나다.
 - 다른 계정이 쥔 키에는 그 계정·기기·자리를 드러내지 않고 `key_in_use`만 답한다. 같은 계정이면 `place`와 `sinceMs`를 함께 준다.
-- 자리 `place`는 `web | app | gateway`, `holder`는 claim마다 클라이언트가 만드는 128비트 난수의 32자 소문자 hex다.
+- 자리 `place`는 `web | app`(과거 감사 호환용 `gateway` 변형 포함), `holder`는 claim마다 클라이언트가 만드는 128비트 난수의 32자 소문자 hex다.
 - beat는 30초마다 보낸다(`KEY_OWNER_BEAT_EVERY_MS`). 마지막 beat가 90초를 넘으면(`KEY_OWNER_STALE_AFTER_MS`) 낡은 것으로 보고 누구나 claim할 수 있다. 90초 정확히는 아직 낡지 않았다.
 - 같은 계정·같은 holder의 claim은 멱등이다. 시각만 갱신하고 `sinceMs`와 감사는 그대로다.
 - `takeover: true` claim은 살아 있는 주인을 바꾼다. 같은 계정일 때만 된다. 다른 계정이 쥔 키는 가져올 수 없다. 낡은 주인은 계정에 상관없이 바뀐다.
@@ -25,8 +25,6 @@ JSON 칸 이름은 저장소 계약 규칙에 따라 camelCase다.
 | `POST /v1/key-owners/beat` | 세션 | `{broker, keyFingerprint, holder}` → `204` / `409 {code:"taken_over"\|"not_owner"}` |
 | `POST /v1/key-owners/release` | 세션 | 같은 본문 → `204`. 주인이 아니면 아무 일 없이 `204` |
 | `GET /v1/key-owners` | 세션 | 이 계정이 쥔 키 `[{broker, keyFingerprint, place, sinceMs, beatAtMs}]` |
-| `POST /internal/v1/key-owners/claim` | 내부 토큰 | `{account, broker, keyFingerprint, place: gateway, holder, takeover}`. 기기 서명은 없다. `place`가 `gateway`가 아니면 400, 없는 계정이면 404 |
-| `POST /internal/v1/key-owners/beat`·`release` | 내부 토큰 | `{account, broker, keyFingerprint, holder}` |
 
 기기 서명 입력은 `KeyOwnerClaim::signing_input`이다. 확인은 `check_signed_at`(30초)과 세션의 기기 키로 한다. 기기 키가 없으면 `device_key_required`, 서명이 틀리면 `bad_signature`, 시각이 범위 밖이면 `stale_signature`다. 웹·앱 claim이 `place: gateway`를 보내면 400이다.
 

@@ -19,7 +19,7 @@ async fn a_user_reads_their_own_audit_chain_and_it_verifies() {
     let mut laptop = harness.login("google", "audited").await;
     assert_eq!(laptop.post("/v1/device-key", &device.binding(harness.now_ms())).await.status(), 200);
     assert_eq!(laptop.post("/v1/device-key", &device.binding(harness.now_ms() + 1)).await.status(), 200);
-    let forged = Device::new().ticket_request(Audience::Gw, harness.now_ms());
+    let forged = Device::new().ticket_request(Audience::Rt, harness.now_ms());
     assert_eq!(laptop.post("/v1/tickets", &forged).await.status(), 401);
     let mut phone = harness.login("google", "audited").await;
     assert_eq!(phone.post("/v1/session/logout", "{}").await.status(), 204);
@@ -35,7 +35,7 @@ async fn a_user_reads_their_own_audit_chain_and_it_verifies() {
         vec![
             AuditEvent::Login { provider: LoginProvider::Google },
             AuditEvent::DeviceKeyBound,
-            AuditEvent::TicketRefused { audience: Audience::Gw },
+            AuditEvent::TicketRefused { audience: Audience::Rt },
             AuditEvent::Login { provider: LoginProvider::Google },
             AuditEvent::Logout,
         ]

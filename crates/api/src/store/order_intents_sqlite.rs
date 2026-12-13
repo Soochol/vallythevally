@@ -12,10 +12,6 @@ use sqlx::{Row, SqliteConnection};
 
 const INSERT_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
-const MIRROR_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms, send_started_at_ms)
-    SELECT $1, $2, $3, $4, $5, $6, $7, $7 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1)
-    ON CONFLICT (account_id, idempotency_key) DO NOTHING";
-
 const BUMP_VERSION: &str = "UPDATE accounts SET order_version = order_version + 1 WHERE id = $1";
 
 const LAPSE: &str = "UPDATE order_intents SET lapsed = TRUE WHERE account_id = $1 AND result IS NULL AND kind = 'place' AND NOT lapsed AND at_ms < $2";
@@ -277,18 +273,6 @@ impl SqliteStore {
         self.synced(move |connection| Box::pin(record_diagnostic_in(connection, account, device_key, key, diagnostic, at_ms))).await
     }
 
-    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
-        self.synced(move |connection| {
-            Box::pin(async move {
-                lapse_in(connection, account.as_bytes().as_slice(), at_ms).await?;
-                mirror_gateway_order_event_in(connection, account, at_ms, &event).await?;
-                append_audit_in(connection, account, at_ms, device_key, event).await?;
-                Ok(Verdict::Commit(()))
-            })
-        })
-        .await
-    }
-
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         let asked: Vec<String> = asked.iter().map(|key| key.as_str().to_owned()).collect();
         let rows = ledger_in(&self.readers, account.as_bytes().as_slice(), &asked, now_ms).await?;
@@ -323,31 +307,4 @@ impl SqliteStore {
     pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&self.readers).await
     }
-}
-
-async fn mirror_gateway_order_event_in(connection: &mut SqliteConnection, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
-    let owner = account.as_bytes().as_slice();
-    match event {
-        AuditEvent::OrderIntent { idempotency_key, command } => {
-            let target = command.target();
-            let inserted = sqlx::query(MIRROR_INTENT)
-                .bind(owner)
-                .bind(idempotency_key.as_str())
-                .bind(i64::from(target.broker.wire()))
-                .bind(target.broker_account.as_str())
-                .bind(command_text(command))
-                .bind(OrderAuditOrigin::Gateway.label())
-                .bind(at_ms)
-                .execute(&mut *connection)
-                .await?;
-            if inserted.rows_affected() == 1 {
-                sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
-            }
-        }
-        AuditEvent::OrderResult { idempotency_key, result } => {
-            settle_in(connection, owner, idempotency_key, result, at_ms).await?;
-        }
-        _ => {}
-    }
-    Ok(())
 }

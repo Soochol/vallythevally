@@ -1,4 +1,3 @@
-use super::gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain, event_type_name};
 use super::sqlite::{SqliteStore, account_id, corrupt, decode_error, encode_error};
 use super::sqlite_writer::Verdict;
 use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, audit_page_of, catalog_audit_event, catalog_diff_counts};
@@ -13,6 +12,10 @@ const CURRENT_CATALOG: &str = "SELECT version, body, updated_at_ms FROM heatmap_
 
 fn audit_hash(bytes: Vec<u8>) -> Result<AuditHash, sqlx::Error> {
     bytes.try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 해시 길이가 32바이트가 아니다".into()))
+}
+
+fn event_type_name(event: &AuditEvent) -> Option<String> {
+    serde_json::to_value(event).ok()?.get("type")?.as_str().map(str::to_owned)
 }
 
 pub(super) async fn append_audit_in(connection: &mut SqliteConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
@@ -79,11 +82,6 @@ async fn publish_in(connection: &mut SqliteConnection, base_version: i64, themes
         append_audit_in(connection, account, at_ms, device_key, catalog_audit_event(next_version, &themes, diff)).await?;
     }
     Ok(Verdict::Commit(CatalogPublishOutcome::Published(HeatmapCatalog { version: next_version, updated_at_ms: at_ms, themes })))
-}
-
-pub(super) fn gateway_events_query() -> String {
-    let types = GATEWAY_EVENT_TYPES.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ");
-    format!("SELECT COUNT(*), MAX(at_ms) FROM audit_log WHERE event_type IN ({types}) AND at_ms >= $1")
 }
 
 impl SqliteStore {
@@ -154,13 +152,5 @@ impl SqliteStore {
                 })
             })
             .collect()
-    }
-
-    pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
-        let mut snapshot = self.readers.begin().await?;
-        let (count, last): (i64, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(gateway_events_query())).bind(since_ms).fetch_one(&mut *snapshot).await?;
-        let unresolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE origin = 'gateway' AND result IS NULL AND at_ms >= $1").bind(unresolved_since_ms).fetch_one(&mut *snapshot).await?;
-        snapshot.commit().await?;
-        Ok(GatewayDrain { events: u64::try_from(count).unwrap_or(0), last_event_at_ms: last, unresolved_intents: u64::try_from(unresolved).unwrap_or(0) })
     }
 }

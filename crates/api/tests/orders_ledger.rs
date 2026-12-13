@@ -1,7 +1,8 @@
 mod common;
 
-use common::{Browser, Device, Harness, INTERNAL_TOKEN};
-use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
+use api::store::NewOrderIntent;
+use common::{Browser, Device, Harness};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::key_owner::{KeyOwnerBeatReply, KeyOwnerClaim, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
 use contract::order_diagnostic::{OrderAnswerStage, OrderDiagnostic, OrderDiagnosticRequest, OrderUnknownCause};
@@ -148,12 +149,6 @@ async fn error_code(response: reqwest::Response) -> (u16, String) {
     (status, body.code)
 }
 
-async fn post_gateway_audit(harness: &Harness, account: AccountId, event: AuditEvent) {
-    let record = GatewayAuditRecord { account, device_key: None, at_ms: harness.now_ms(), event };
-    let response = reqwest::Client::new().post(format!("{}/internal/v1/audit", harness.base)).bearer_auth(INTERNAL_TOKEN).json(&record).send().await.unwrap();
-    assert_eq!(response.status(), 204);
-}
-
 #[tokio::test]
 async fn a_recorded_intent_answers_with_the_snapshot_that_holds_it_and_a_higher_version() {
     let harness = Harness::start().await;
@@ -276,12 +271,12 @@ async fn only_broker_backed_numbered_results_replace_an_unnumbered_resolution() 
 async fn a_late_gateway_acceptance_numbers_a_confirmed_other_device_order() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-rule3-gateway").await;
-    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) }).await;
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
     let opened = seat.view("").await;
     assert_eq!(opened.open.iter().map(|order| order.origin).collect::<Vec<_>>(), vec![OrderAuditOrigin::Gateway]);
     let confirmed = result_reply(seat.confirm(&harness, "order-key-000000009").await).await;
     assert_eq!(confirmed.ledger.version, opened.version + 1);
-    post_gateway_audit(&harness, seat.account, AuditEvent::OrderResult { idempotency_key: key("order-key-000000009"), result: accepted("0000555") }).await;
+    harness.store.record_order_result(seat.account, None, &key("order-key-000000009"), accepted("0000555"), harness.now_ms()).await.unwrap();
     let view = seat.view("order-key-000000009").await;
     assert_eq!(view.version, confirmed.ledger.version + 1);
     assert_eq!(view.results[0].result, accepted("0000555"));
@@ -312,7 +307,7 @@ async fn the_ledger_answers_only_closed_asked_keys_and_refuses_too_many_or_malfo
 async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-one-table").await;
-    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) }).await;
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
     harness.clock.advance_ms(10);
     intent_reply(seat.intent(&harness, place_at("87654321", 1), "order-key-000000001").await).await;
     let view = seat.view("").await;
@@ -350,7 +345,7 @@ async fn a_write_after_a_row_expired_counts_the_expiry_before_its_own_change() {
     assert_eq!(open_keys(&next.open), vec!["order-key-000000002"]);
 
     harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
-    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place_at("87654321", 1) }).await;
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place_at("87654321", 1), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
     let mirrored = seat.view("").await;
     assert_eq!(mirrored.version, next.version + 2);
     assert_eq!(open_keys(&mirrored.open), vec!["order-key-000000009"]);
@@ -478,17 +473,6 @@ async fn a_send_start_mark_is_refused_for_a_missing_closed_or_expired_row() {
     let expired = owner.view("").await;
     assert!(expired.open.is_empty());
     assert_eq!(expired.version, place_row.ledger.version + 2, "취소 의도와 Place 만료만 버전을 올린다");
-}
-
-#[tokio::test]
-async fn a_row_the_gateway_opened_is_born_with_the_send_start_mark() {
-    let harness = Harness::start().await;
-    let mut seat = seat(&harness, "ledger-send-gateway").await;
-    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) }).await;
-    let opened = seat.view("").await;
-    assert_eq!(marks(&opened.open), vec![("order-key-000000009", true)]);
-    assert_eq!(seat.send_started("order-key-000000009").await.status(), 204);
-    assert_eq!(seat.view("").await.version, opened.version);
 }
 
 #[tokio::test]

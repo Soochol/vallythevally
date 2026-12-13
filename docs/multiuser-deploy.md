@@ -39,8 +39,7 @@
 
 ## api 운영 설정
 
-- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값. 줄이 없어도 `off`다). `TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 쓴다.
-- `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. 웹 모으기 예약 실행은 쓰지 않으므로 끈 채로 둔다.
+- `TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 쓴다.
 
 ## api DB 백업과 복구
 

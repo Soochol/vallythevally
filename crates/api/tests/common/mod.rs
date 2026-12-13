@@ -2,7 +2,7 @@
 use fake_idp::{ClientCredentials, FakeIdp};
 use api::Secret;
 use api::clock::ManualClock;
-use api::config::{ApiConfig, CellPlan, GoogleConfig, IdpUrl, NaverConfig, PublicUrl};
+use api::config::{ApiConfig, GoogleConfig, IdpUrl, NaverConfig, PublicUrl};
 use api::store::{GroupCommit, Store};
 use contract::device::{DeviceKeyBinding, DevicePublicKey, DeviceSignature};
 use contract::ticket::{AccountId, Audience, TicketPublicKey, TicketRequest, TicketSigner};
@@ -78,16 +78,12 @@ pub const INTERNAL_TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
 pub const CATALOG_TOKEN: &str = "synthetic-catalog-token-fedcba9876543210";
 
 pub struct Options {
-    pub cells: CellPlan,
     pub max_accounts: u32,
     pub reads: Option<std::sync::Arc<shared_reads::Reads>>,
-    pub gateway: Option<std::sync::Arc<dyn api::accumulate::AccumulateGateway>>,
     pub shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     pub catalog_editors: HashSet<AccountId>,
     pub catalog_token: Option<String>,
     pub assist: Option<AssistSetup>,
-    pub accumulate: api::settings::ScheduledRuns,
-    pub gateway_tickets: api::config::GatewayTickets,
     pub connector: Option<Arc<dyn api::connector::ConnectorVerifier>>,
 }
 
@@ -98,7 +94,7 @@ pub struct AssistSetup {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, accumulate: api::settings::ScheduledRuns::On, gateway_tickets: api::config::GatewayTickets::On, connector: None }
+        Options { max_accounts: 100, reads: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, connector: None }
     }
 }
 
@@ -132,7 +128,6 @@ impl Harness {
                 token_url: IdpUrl::parse(&idp.url("/naver/token")).unwrap(),
                 profile_url: IdpUrl::parse(&idp.url("/naver/profile")).unwrap(),
             }),
-            cells: options.cells,
             max_accounts: options.max_accounts,
             pending_login_limit: 100,
             vault_origin: Some(VAULT_ORIGIN.to_owned()),
@@ -140,8 +135,6 @@ impl Harness {
             catalog_editors: options.catalog_editors,
             operator: Default::default(),
             catalog_token: options.catalog_token.map(Secret::new),
-            accumulate: options.accumulate,
-            gateway_tickets: options.gateway_tickets,
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
@@ -149,7 +142,7 @@ impl Harness {
         let TestStore { store, database } = fresh_store().await;
         let mut stop = options.shutdown.clone().unwrap_or_else(|| tokio::sync::watch::channel(false).1);
         let assist = options.assist.map_or_else(api::script_assist::Assist::disabled, |setup| api::script_assist::Assist::with_provider(setup.config, setup.provider, clock.clone()));
-        let extras = api::Extras { reads: options.reads, gateway: options.gateway, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist, connector: options.connector };
+        let extras = api::Extras { reads: options.reads, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist, connector: options.connector };
         let app = api::router_with_assist(config.clone(), store.clone(), signer, clock.clone(), extras);
         let server = tokio::spawn(async move {
             axum::serve(listener, app)
@@ -169,17 +162,13 @@ impl Harness {
     }
 
     pub async fn second_instance_with(&self, mutate: impl FnOnce(&mut ApiConfig)) -> String {
-        self.second_instance_through(None, mutate).await
-    }
-
-    pub async fn second_instance_through(&self, gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>>, mutate: impl FnOnce(&mut ApiConfig)) -> String {
         let store = self.store.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let mut config = self.config.clone();
         config.public_url = PublicUrl::parse(&base).unwrap();
         mutate(&mut config);
-        let app = api::router_with_gateway(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone(), None, gateway);
+        let app = api::router_with_reads(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone(), None);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         base
     }
