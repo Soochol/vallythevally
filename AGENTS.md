@@ -9,7 +9,7 @@
 - 큰 빌드 출력과 임시 파일은 작업 폴더 안에 둔다.
 - PR은 CI(`ci-ok`) 통과 뒤 GitHub에서 머지한다. main에 직접 push하지 않는다.
 - 저장소 문서에는 지금 코드와 운영이 그런 것만 적는다. 누가 언제 승인했는지 같은 경위와 PR·리뷰 번호는 적지 않는다. 결정의 이유는 ADR에 적는다.
-- 설계·계획·리뷰·작업 상태 문서와 UI·UX 제안은 저장소에 두지 않고 저장소 밖 `~/code/vallythevally-handoffs/<작업>/`에 둔다. 본 checkout의 `handoffs`는 그 폴더를 가리키는 링크이고 git이 무시한다.
+- 설계·계획·리뷰·작업 상태 문서와 UI·UX 제안은 저장소에 두지 않고 저장소 밖 `~/.local/state/handoffs/vallythevally/<YYYY-MM-DD>-<작업>/`에 두고, 구조는 `~/.local/state/handoffs/README.md`를 따른다. 본 checkout의 `handoffs`는 그 프로젝트 폴더를 가리키는 링크이고 git이 무시한다.
 - UI·UX 제안은 외부 자원 없이 혼자 열리는 HTML 한 파일(`proposal.html`)로 만들고, 보고와 답변에는 그 파일을 `file://` 절대 경로 링크로 준다.
 
 ## 개발 문서
