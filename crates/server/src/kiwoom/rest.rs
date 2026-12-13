@@ -378,6 +378,7 @@ pub(crate) type Admission = Arc<dyn Fn() -> bool + Send + Sync>;
 pub(crate) struct Transmitted(Arc<std::sync::atomic::AtomicBool>);
 
 impl Transmitted {
+    #[cfg(test)]
     pub(crate) fn happened(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::SeqCst)
     }

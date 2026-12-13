@@ -52,7 +52,7 @@ VALLY_ENV_FILE=$HOME/.config/vallythevally/mock.env target/dev/bin/vally-server
 | `VALLY_BIND` | `127.0.0.1:8080` | `127.0.0.1:8081` |
 | `VALLY_SCREENER_UPDATE_ON_START` | `on` | `off` |
 
-`XDG_RUNTIME_DIR`이 없으면 잠금은 `/tmp/vallythevally-<uid>/` 아래, `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다. 주문 사용 스위치(`kiwoom-orders.json`)와 등록 IP 기록(`kiwoom-ip.json`)은 키 파일과 같은 폴더다.
+`XDG_RUNTIME_DIR`이 없으면 잠금은 `/tmp/vallythevally-<uid>/` 아래, `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다. 등록 IP 기록(`kiwoom-ip.json`)은 키 파일과 같은 폴더다.
 
 ## 실전과 함께 띄우기
 
@@ -63,9 +63,8 @@ VALLY_ENV_FILE=$HOME/.config/vallythevally/mock.env target/dev/bin/vally-server
 경로를 덮어써서 모의가 실전 파일을 가리켜도 열리지 않도록 파일에 투자구분이 적힌다.
 
 - 토큰 파일: 다른 투자구분의 파일은 읽지도 쓰지도 않는다. 읽지 못한 것으로 보고 조회와 발급을 멈춘다.
-- 주문 사용 스위치 파일: 다른 투자구분의 파일은 꺼진 것으로 보고 쓰지 않는다.
 - 사용자 자료 DB: 다른 투자구분의 DB는 서버가 뜨지 않는다. 표시 없는 기존 DB는 실전이다.
 
 ## 확인 기록
 
-아직 없다. 병합 뒤 수동 확인을 하면 날짜와 통과·실패만 별도 PR로 더한다. 계좌번호·주문번호·키는 적지 않는다.
+아직 없다. 병합 뒤 수동 확인을 하면 날짜와 통과·실패만 별도 PR로 더한다. 계좌번호·키는 적지 않는다.

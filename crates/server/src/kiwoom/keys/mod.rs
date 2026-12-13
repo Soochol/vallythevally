@@ -2,14 +2,11 @@ mod factory;
 mod handover;
 mod kis_account;
 mod mutations;
-mod owner;
-#[cfg(test)]
-mod owner_tests;
 mod state;
 mod views;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
 
@@ -17,7 +14,6 @@ use super::auth::Halt;
 use super::key_file::{KeyFile, KeyId, kiwoom_lane_key, registered_ip_file};
 use super::private_file::FileError;
 use crate::api::Broker;
-use crate::key_owner_client::KeyOwnerClient;
 
 pub use factory::{KeySetup, KisFactory, Lane, LaneFactory};
 pub use kis_account::{HtsId, KisAccountNumber, KisAccountSettings};
@@ -34,12 +30,11 @@ pub struct KeyRing {
     factory: Option<LaneFactory>,
     kis: Option<KisFactory>,
     market_lane: Lane,
-    key_owner: Arc<OnceLock<Arc<KeyOwnerClient>>>,
 }
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane, key_owner: Arc::default() }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -75,7 +70,7 @@ impl KeyRing {
             })
             .collect();
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane, key_owner: Arc::default() };
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
         ring.apply_ip_halt();
         ring.settle_market_lane(false);
         ring
@@ -218,6 +213,18 @@ impl KeyRing {
         entry.lane = EntryLane::Kiwoom(lane);
         Some(link)
     }
+
+    pub async fn reconnect_all_kiwoom(self: &Arc<Self>, acknowledged: bool) {
+        let lanes: Vec<Lane> = {
+            let inner = self.lock();
+            inner.entries.iter().filter(|entry| !entry.disabled).filter_map(|entry| entry.kiwoom_lane().cloned()).collect()
+        };
+        {
+            let _guard = self.begin_ip_halt_reconnect();
+            futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
+        }
+        self.reconcile_async().await;
+    }
 }
 
 pub(super) struct ReconnectIpHaltGuard<'a>(&'a KeyRing);
@@ -226,5 +233,91 @@ impl Drop for ReconnectIpHaltGuard<'_> {
     fn drop(&mut self) {
         let mut inner = self.0.lock();
         inner.reconnecting_ip_halt = inner.reconnecting_ip_halt.saturating_sub(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::api::KiwoomEnvironment;
+    use crate::clock::Clock;
+    use crate::config::{KiwoomCredentials, Secret};
+    use crate::instance::InstanceLock;
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::error::{CodeKey, Failure};
+    use crate::kiwoom::key_file::{FileBases, KeyFile};
+    use crate::kiwoom::link::Link;
+    use crate::kiwoom::rest::KiwoomRest;
+    use crate::kiwoom::rest::testing::{FakeTransport, ok};
+    use crate::kiwoom::stream::KiwoomStream;
+
+    fn credentials(key: &str) -> KiwoomCredentials {
+        KiwoomCredentials { app_key: Secret::new(key.to_owned()), app_secret: Secret::new("secret".to_owned()) }
+    }
+
+    struct Rig {
+        ring: Arc<KeyRing>,
+        _lock: InstanceLock,
+        _dir: tempfile::TempDir,
+    }
+
+    fn rig() -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = InstanceLock::acquire(&dir.path().join("vally.lock")).unwrap();
+        let clock = Clock::system();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| ok(serde_json::json!({"return_code": 0, "token": "FAKE-TOKEN", "expires_dt": "20991231235959", "return_msg": "정상"}), None)));
+        let rest = KiwoomRest::build(Arc::new(fake.clone()), KiwoomAuth::keyless(None), clock.clone(), Duration::ZERO, KiwoomEnvironment::Real);
+        let (stream, _desired) = KiwoomStream::detached();
+        let link = Link::account_only(rest.clone(), clock.clone());
+        let market_lane = Lane::market(rest, link, stream.account_feed());
+        let bases = FileBases { token: dir.path().join("state").join("kiwoom-token.json"), registered_ip: dir.path().join("keys").join("kiwoom-ip.json"), held: lock.held() };
+        let key_file = KeyFile::new(dir.path().join("keys").join("kiwoom-key.json"), &lock);
+        let factory = LaneFactory { transport: Arc::new(fake), clock, environment: KiwoomEnvironment::Real, spacing: Some(Duration::ZERO), ws_url: None, bases };
+        let ring = Arc::new(KeyRing::new(KeySetup { store: key_file, keys: Vec::new(), factory }, market_lane));
+        Rig { ring, _lock: lock, _dir: dir }
+    }
+
+    #[tokio::test]
+    async fn an_8050_halt_acknowledged_while_it_spreads_is_not_put_back_on_its_own_key() {
+        let rig = rig();
+        rig.ring.add("키", credentials("APPKEY-8050")).unwrap();
+        let lane = rig.ring.lock().entries[0].kiwoom_lane().unwrap().clone();
+        let auth = lane.rest.auth();
+        auth.restore_halt(Halt::Rejected(Failure::restored_auth_block(CodeKey::Rest(8050))));
+
+        rig.ring.apply_ip_halt_reading(|entry| {
+            let seen = entry.halt();
+            auth.release_acknowledged();
+            seen
+        });
+
+        assert!(rig.ring.ip_halt_since().is_some(), "해제 전에 읽은 8050은 IP 정지로 잡힌다");
+        assert!(auth.halted().is_none(), "{:?}", auth.halted());
+    }
+
+    #[tokio::test]
+    async fn apply_ip_halt_does_not_rehalt_a_cleared_sibling_while_reconnect_is_in_flight() {
+        let rig = rig();
+        let k1 = rig.ring.add("첫째", credentials("APPKEY-1")).unwrap();
+        let k2 = rig.ring.add("둘째", credentials("APPKEY-2")).unwrap();
+        let lane1 = rig.ring.lock().entries.iter().find(|e| e.id == k1).unwrap().kiwoom_lane().unwrap().clone();
+        let lane2 = rig.ring.lock().entries.iter().find(|e| e.id == k2).unwrap().kiwoom_lane().unwrap().clone();
+        lane2.rest.auth().restore_halt(Halt::Rejected(Failure::restored_auth_block(CodeKey::Rest(8050))));
+        rig.ring.reconcile();
+        assert!(rig.ring.ip_halt_since().is_some());
+        assert!(lane1.rest.auth().halted().is_some());
+
+        let guard = rig.ring.begin_ip_halt_reconnect();
+        lane1.rest.auth().release_acknowledged();
+        assert!(!rig.ring.apply_ip_halt());
+        assert!(lane1.rest.auth().halted().is_none(), "재연결 도중에는 푼 키를 다시 막지 않는다");
+
+        lane2.rest.auth().release_acknowledged();
+        drop(guard);
+        rig.ring.reconcile();
+        assert!(rig.ring.ip_halt_since().is_none());
+        assert!(lane1.rest.auth().halted().is_none());
     }
 }

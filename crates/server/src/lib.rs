@@ -1,6 +1,5 @@
 //! vallythevally 서버(backend.md §1). 바이너리 `vally-server`가 이 크레이트를 쓴다.
 
-pub mod accumulate;
 pub mod alert;
 pub mod api;
 pub mod app;
@@ -23,7 +22,6 @@ pub mod config;
 pub mod db;
 pub mod drawing_api;
 pub mod drawings;
-pub mod engine_host;
 pub mod etf;
 pub mod expected_history;
 pub mod fundamentals;
@@ -40,12 +38,10 @@ pub mod instance;
 pub mod investor_days;
 pub mod investors;
 pub mod jump_bars;
-pub mod key_owner_client;
 pub mod kis;
 pub mod kiwoom;
 pub mod market;
 pub mod market_source;
-pub mod order_audit;
 pub mod market_overview;
 pub mod micro_events;
 pub mod fresh_walls;
@@ -66,7 +62,6 @@ pub mod shared_data;
 pub mod shared_reads;
 pub mod symbols;
 pub mod system_routes;
-pub mod trading;
 pub mod setup_documents;
 pub mod similar_patterns;
 pub mod strategies;

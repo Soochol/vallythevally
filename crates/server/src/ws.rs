@@ -106,9 +106,6 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     let mut writer = tokio::spawn(write(sink, outbox.clone(), st.ws_write_hook()));
     let mut link_changes = st.link.subscribe();
     let mut collector_notices = st.system.collector().map(|board| board.subscribe_notices());
-    let mut trading_changes = st.accounts.subscribe_changes();
-    let mut auto_order_changes = st.auto_orders.subscribe();
-    let mut accumulate_events = st.accumulate.subscribe_events();
     hub.send_to(conn, ServerMessage::KiwoomLink { status: kiwoom_status(&st) });
     let mut market_source_changes = st.market_control.subscribe();
     let mut market_source_sent = st.market_control.snapshot();
@@ -120,29 +117,6 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
                 Ok(notice) => send_collector_notice(&st, &hub, conn, notice),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => collector_notices = None,
-            },
-            changed = trading_changes.recv() => match changed {
-                Ok(changed) => hub.send_to(conn, ServerMessage::TradingAccountChanged { account_ref: changed.account_ref, fill: changed.fill }),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
-            },
-            changed = auto_order_changes.recv() => match changed {
-                Ok(crate::trading::AutoOrderBroadcast::Updated(rule)) => hub.send_to(conn, ServerMessage::AutoOrderUpdated { rule: Box::new(rule) }),
-                Ok(crate::trading::AutoOrderBroadcast::Triggered { rule, event }) => hub.send_to(conn, ServerMessage::AutoOrderTriggered { rule: Box::new(rule), event: Box::new(event) }),
-                Ok(crate::trading::AutoOrderBroadcast::Removed(id)) => hub.send_to(conn, ServerMessage::AutoOrderRemoved { id }),
-                Ok(crate::trading::AutoOrderBroadcast::MasterChanged(enabled)) => hub.send_to(conn, ServerMessage::AutoOrderMasterChanged { enabled }),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
-            },
-            event = accumulate_events.recv() => match event {
-                Ok(crate::accumulate::AccumulateEvent::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    hub.send_to(conn, ServerMessage::AccumulateChanged);
-                }
-                Ok(crate::accumulate::AccumulateEvent::RunRecorded(run)) => {
-                    let dto = crate::accumulate::run_to_api(&st, &run);
-                    hub.send_to(conn, ServerMessage::AccumulateRunRecorded { run: Box::new(dto) });
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
             },
             changed = link_changes.changed() => {
                 if changed.is_err() {

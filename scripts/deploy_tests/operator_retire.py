@@ -88,8 +88,6 @@ class OperatorRetireTest(DeployScriptCase):
         self.curl_state.mkdir()
         self.set_curl_responses(
             kiwoom=f'{{"keys": [], "alias": "{self.SECRET_MARKER}"}}',
-            accumulate='{"rules": []}',
-            auto_orders='{"masterEnabled": false, "rules": []}',
         )
         write_stub(
             self.stubs,
@@ -100,20 +98,14 @@ if [ -e "{self.curl_state}/fail" ]; then exit 7; fi
 case "$url" in
     */api/system/kiwoom/keys) cat "{self.curl_state}/kiwoom.json" ;;
     */api/system/kiwoom) printf '{{"keySource":"none"}}' ;;
-    */api/accumulate) cat "{self.curl_state}/accumulate.json" ;;
-    */api/trading/auto-orders) cat "{self.curl_state}/auto_orders.json" ;;
     *) exit 22 ;;
 esac
 """,
         )
 
-    def set_curl_responses(self, kiwoom=None, accumulate=None, auto_orders=None):
+    def set_curl_responses(self, kiwoom=None):
         if kiwoom is not None:
             (self.curl_state / "kiwoom.json").write_text(kiwoom)
-        if accumulate is not None:
-            (self.curl_state / "accumulate.json").write_text(accumulate)
-        if auto_orders is not None:
-            (self.curl_state / "auto_orders.json").write_text(auto_orders)
 
     def write_stage_a_env(self):
         self.api_env.write_text(

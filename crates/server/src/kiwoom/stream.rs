@@ -67,11 +67,6 @@ impl AccountFeed {
     pub fn subscribe(&self) -> broadcast::Receiver<AccountEvent> {
         self.events.subscribe()
     }
-
-    #[cfg(test)]
-    pub(crate) fn emit(&self, event: AccountEvent) {
-        let _ = self.events.send(event);
-    }
 }
 
 const ACCOUNT_EVENT_BUFFER: usize = 64;

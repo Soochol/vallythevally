@@ -309,21 +309,6 @@ class = "front-door"
 where = "웹 문서 API 셋업 묶음 내보내기·가져오기"
 
 [[route]]
-path = "/api/trading/executions/context"
-class = "front-door"
-where = "crates/api /v1/documents/journal + 웹 어댑터"
-
-[[route]]
-path = "/api/trading/executions/history"
-class = "front-door"
-where = "공개 모드 일지: 직결 엔진 fills_range(키움 평일마다 한 번, 한투는 데스크톱 앱에서 89일) + 브라우저 확정일 캐시"
-
-[[route]]
-path = "/api/trading/executions/forensics"
-class = "front-door"
-where = "공개 모드 일지: 브라우저 WASM(journal-core) + shared-reads 시세"
-
-[[route]]
 path = "/api/screener/update"
 class = "admin-channel"
 where = "Tailscale SSH에서 collector screener start|cancel (ADR 0075)"
@@ -357,51 +342,6 @@ where = "사용자 PC 금고·키 등록 마법사(운영자 수집 키는 관�
 path = "/api/system/market-source"
 class = "user-pc"
 where = "사용자 PC 직결 엔진·금고(운영자 수집 키는 관리 채널)"
-
-[[route]]
-prefix = "/api/system/orders"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-path = "/api/trading/account-number"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-path = "/api/trading/balance"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-path = "/api/trading/open-orders"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-path = "/api/trading/orderable"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-path = "/api/trading/executions"
-class = "user-pc"
-where = "사용자 PC 직결 엔진(ADR 0082)"
-
-[[route]]
-prefix = "/api/trading/commands"
-class = "user-pc"
-where = "사용자 PC 직결 엔진 + api 주문 의도·결과 감사(ADR 0082)"
-
-[[route]]
-prefix = "/api/trading/auto-orders"
-class = "user-pc"
-where = "데스크톱 앱 개인 엔진(자동감시는 앱 전용)"
-
-[[route]]
-prefix = "/api/accumulate"
-class = "user-pc"
-where = "데스크톱 앱 개인 엔진(ADR 0082)"
 
 [[route]]
 path = "/api"

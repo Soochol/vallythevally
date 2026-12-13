@@ -800,7 +800,7 @@ async fn without_a_tailnet_name_the_tailnet_host_is_refused_like_any_foreign_hos
     for host in [TAILNET_NAME, "other.example-tailnet.ts.net"] {
         let (status, body) = answer(client.put_request(APP_KEY, APP_SECRET).header("host", host).header("origin", format!("https://{host}")).send().await.unwrap()).await;
         assert!(refused_by_the_guard(status, &body), "{host}: {status} {body}");
-        let (status, body) = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).header("host", host).send().await.unwrap()).await;
+        let (status, body) = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).header("host", host).send().await.unwrap()).await;
         assert!(refused_by_the_guard(status, &body), "{host}: {status} {body}");
     }
     assert!(!env.list_path().exists(), "거절된 쓰기는 키 파일을 만들지 않는다");
@@ -823,7 +823,7 @@ async fn a_configured_tailnet_name_is_accepted_as_host_with_a_matching_https_ori
     for host in ["other.example-tailnet.ts.net", "evil.ts.net", "192.168.0.10:8080", "100.64.0.1:8080", "203.0.113.5", &format!("{TAILNET_NAME}:443"), &format!("{TAILNET_NAME}.")] {
         let write = answer(client.put_request(OTHER_APP_KEY, OTHER_APP_SECRET).header("host", host).send().await.unwrap()).await;
         assert!(refused_by_the_guard(write.0, &write.1), "{host}: {} {}", write.0, write.1);
-        let read = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).header("host", host).send().await.unwrap()).await;
+        let read = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).header("host", host).send().await.unwrap()).await;
         assert!(refused_by_the_guard(read.0, &read.1), "{host}: {} {}", read.0, read.1);
     }
     assert!(!env.list_path().exists(), "거절된 쓰기는 키 파일을 만들지 않는다");
@@ -838,8 +838,8 @@ async fn a_configured_tailnet_name_is_accepted_as_host_with_a_matching_https_ori
     }
     let upper_host = client.put_request(APP_KEY, APP_SECRET).header("host", TAILNET_NAME.to_uppercase()).header("origin", format!("https://{TAILNET_NAME}"));
     assert_eq!(upper_host.send().await.unwrap().status().as_u16(), 200, "Host는 대소문자를 가리지 않는다");
-    let (status, body) = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).header("host", TAILNET_NAME).send().await.unwrap()).await;
-    assert!(!refused_by_the_guard(status, &body), "계좌번호 조회가 Host로 거절됐다: {status} {body}");
+    let (status, body) = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).header("host", TAILNET_NAME).send().await.unwrap()).await;
+    assert!(!refused_by_the_guard(status, &body), "시세 키 조회가 Host로 거절됐다: {status} {body}");
     let phone = answer(client.put_request(APP_KEY, APP_SECRET).header("host", "phone.example-tailnet.ts.net").header("origin", "https://phone.example-tailnet.ts.net").send().await.unwrap()).await;
     assert_eq!(phone.0, 200, "여러 이름을 설정하면 각자 받는다: {}", phone.1);
 }
@@ -856,7 +856,7 @@ async fn loopback_host_and_origin_keep_working_when_a_tailnet_name_is_configured
     let https_origin_on_loopback = client.put_request(APP_KEY, APP_SECRET).header("origin", format!("https://{TAILNET_NAME}"));
     let (status, body) = answer(https_origin_on_loopback.send().await.unwrap()).await;
     assert!(refused_by_the_guard(status, &body), "루프백 Host에는 tailnet Origin을 받지 않는다: {status} {body}");
-    let (status, body) = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).send().await.unwrap()).await;
+    let (status, body) = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).send().await.unwrap()).await;
     assert!(!refused_by_the_guard(status, &body), "{status} {body}");
 }
 
@@ -870,7 +870,7 @@ async fn a_configured_tailnet_name_with_a_non_default_port_requires_that_exact_p
     for host in [TAILNET_NAME.to_owned(), format!("{TAILNET_NAME}:443"), format!("{TAILNET_NAME}:9443")] {
         let write = answer(client.put_request(OTHER_APP_KEY, OTHER_APP_SECRET).header("host", &host).send().await.unwrap()).await;
         assert!(refused_by_the_guard(write.0, &write.1), "{host}: {} {}", write.0, write.1);
-        let read = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).header("host", &host).send().await.unwrap()).await;
+        let read = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).header("host", &host).send().await.unwrap()).await;
         assert!(refused_by_the_guard(read.0, &read.1), "{host}: {} {}", read.0, read.1);
     }
     let wrong_origins = [
@@ -900,6 +900,75 @@ async fn a_configured_tailnet_name_with_a_non_default_port_requires_that_exact_p
     }
     let upper_host = client.put_request(APP_KEY, APP_SECRET).header("host", host_with_port.to_uppercase()).header("origin", format!("https://{host_with_port}"));
     assert_eq!(upper_host.send().await.unwrap().status().as_u16(), 200, "포트를 포함한 Host도 대소문자를 가리지 않는다");
-    let (status, body) = answer(client.http.get(format!("{}/api/trading/account-number", client.base)).header("host", &host_with_port).send().await.unwrap()).await;
-    assert!(!refused_by_the_guard(status, &body), "계좌번호 조회가 Host로 거절됐다: {status} {body}");
+    let (status, body) = answer(client.http.get(format!("{}/api/system/kiwoom", client.base)).header("host", &host_with_port).send().await.unwrap()).await;
+    assert!(!refused_by_the_guard(status, &body), "시세 키 조회가 Host로 거절됐다: {status} {body}");
+}
+
+#[tokio::test]
+async fn server_boots_on_existing_db_with_trading_tables_drops_them_and_retired_routes_return_404() {
+    let (env, fake) = (Env::new(), ScriptedTransport::new());
+    let db_path = env._tmp.path().join("legacy-vally.db");
+    drop(server::db::AppDb::open(&db_path).await.unwrap());
+    let direct = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&db_path))
+        .await
+        .unwrap();
+    for stmt in [
+        "CREATE TABLE order_batches (batch_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT",
+        "CREATE TABLE order_commands (command_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, batch_id TEXT REFERENCES order_batches(batch_id), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT",
+        "CREATE TABLE order_command_audit (command_id TEXT PRIMARY KEY REFERENCES order_commands(command_id), reported INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) STRICT",
+        "CREATE TABLE auto_order_settings (id INTEGER PRIMARY KEY CHECK (id = 1), master_enabled INTEGER NOT NULL DEFAULT 1)",
+        "CREATE TABLE auto_order_rules (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+        "CREATE TABLE auto_order_events (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+        "CREATE TABLE trading_execution_days (account_ref TEXT NOT NULL, day TEXT NOT NULL, finalized INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL, PRIMARY KEY (account_ref, day))",
+        "CREATE TABLE trading_executions (account_ref TEXT NOT NULL, day TEXT NOT NULL, seq INTEGER NOT NULL, order_no TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, side TEXT NOT NULL, quantity INTEGER NOT NULL, price INTEGER NOT NULL, time TEXT NOT NULL, venue TEXT NOT NULL, PRIMARY KEY (account_ref, day, seq))",
+        "CREATE TABLE accumulate_settings (id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL DEFAULT 0, daily_limit_won INTEGER NOT NULL DEFAULT 1000000, updated_at INTEGER NOT NULL DEFAULT 0) STRICT",
+        "CREATE TABLE accumulate_rules (id TEXT PRIMARY KEY, code TEXT NOT NULL, account_ref TEXT NOT NULL) STRICT",
+        "CREATE TABLE accumulate_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, trading_day INTEGER NOT NULL) STRICT",
+        "CREATE TABLE accumulate_closed_days (trading_day INTEGER PRIMARY KEY, recorded_at INTEGER NOT NULL) STRICT",
+        "CREATE TABLE trading_entry_contexts (account_ref TEXT NOT NULL, day TEXT NOT NULL, order_no TEXT NOT NULL, code TEXT NOT NULL, rule_version INTEGER NOT NULL, context_json TEXT NOT NULL, PRIMARY KEY (account_ref, day, order_no, code))",
+        "INSERT INTO order_batches (batch_id, account_ref, fingerprint, created_at) VALUES ('batch-001', 'acc-1', 'fp', 1)",
+        "INSERT INTO order_commands (command_id, account_ref, fingerprint, kind, state, batch_id, created_at, updated_at) VALUES ('cmd-00001', 'acc-1', 'fp', 'buy', 'accepted', 'batch-001', 1, 1)",
+        "INSERT INTO order_command_audit (command_id, reported, updated_at) VALUES ('cmd-00001', 1, 1)",
+        "DELETE FROM _sqlx_migrations WHERE version = 47",
+    ] {
+        sqlx::query(stmt).execute(&direct).await.unwrap();
+    }
+    direct.close().await;
+
+    let db_str = db_path.to_str().unwrap();
+    let server = env.spawn(&fake, &[("VALLY_DB_PATH", db_str)]);
+    let client = Client::of(&server).await;
+    assert_eq!(client.get("/api/system/kiwoom").await.0, 200);
+    for (method, path) in [
+        (reqwest::Method::GET, "/api/trading/balance"),
+        (reqwest::Method::GET, "/api/trading/commands"),
+        (reqwest::Method::POST, "/api/trading/commands/place"),
+        (reqwest::Method::GET, "/api/trading/auto-orders"),
+        (reqwest::Method::GET, "/api/accumulate"),
+        (reqwest::Method::GET, "/api/system/orders"),
+        (reqwest::Method::GET, "/api/system/orders/margin"),
+    ] {
+        let (status, _) = answer(client.http.request(method, format!("{}{path}", client.base)).send().await.unwrap()).await;
+        assert_eq!(status, 404, "{path} should return 404");
+    }
+    server.stop().await;
+
+    let verify = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&db_path).read_only(true))
+        .await
+        .unwrap();
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (
+            'order_command_audit', 'order_commands', 'order_batches',
+            'auto_order_events', 'auto_order_rules', 'auto_order_settings',
+            'trading_executions', 'trading_execution_days',
+            'accumulate_runs', 'accumulate_rules', 'accumulate_settings',
+            'accumulate_closed_days', 'trading_entry_contexts'
+        )",
+    )
+    .fetch_one(&verify)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+    let layouts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts").fetch_one(&verify).await.unwrap();
+    assert_eq!(layouts, 1);
 }

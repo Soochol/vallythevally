@@ -41,8 +41,6 @@ STAGE_B_PATH_UNITS = (
     ("TIKK_API_SHARED_DIR", "vally-collector.service", "dir"),
 )
 
-ACTIVE_AUTO_ORDER_STATES = frozenset({"watching", "tp1_filled", "vi_held"})
-
 
 class CheckFailed(Exception):
     pass
@@ -176,26 +174,6 @@ def count_operator_keys(payload):
     raise CheckFailed("시세 키 상태 응답에서 키 개수를 판정할 수 없습니다")
 
 
-def count_enabled_accumulate(payload):
-    if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
-        raise CheckFailed("모으기 규칙 응답 형식이 맞지 않습니다")
-    return sum(1 for rule in payload["rules"] if isinstance(rule, dict) and rule.get("enabled") is True)
-
-
-def count_active_auto_orders(payload):
-    if not isinstance(payload, dict) or not isinstance(payload.get("rules"), list):
-        raise CheckFailed("자동감시 규칙 응답 형식이 맞지 않습니다")
-    active = 0
-    for rule in payload["rules"]:
-        if not isinstance(rule, dict):
-            continue
-        if rule.get("enabled") is True:
-            active += 1
-        elif rule.get("state") in ACTIVE_AUTO_ORDER_STATES:
-            active += 1
-    return active
-
-
 def parse_attests(raw_items):
     parsed = {}
     for item in raw_items or []:
@@ -231,8 +209,6 @@ def check_stage_a(arguments, out=sys.stdout):
 
     base_url = loopback_url(arguments.operator_url)
     key_count = count_operator_keys(curl_json(f"{base_url}/api/system/kiwoom/keys"))
-    accumulate_enabled = count_enabled_accumulate(curl_json(f"{base_url}/api/accumulate"))
-    auto_order_active = count_active_auto_orders(curl_json(f"{base_url}/api/trading/auto-orders"))
 
     env = read_env_file(arguments.api_env)
     env_counts = {key: 1 if key in env else 0 for key in REQUIRED_API_ENV_KEYS}
@@ -248,14 +224,12 @@ def check_stage_a(arguments, out=sys.stdout):
             attests_ok = False
         attest_rows.append((f"사람 확인({label})", "사람 확인: 통과" if present else "사람 확인: 누락"))
 
-    all_ok = parity_ok and key_count == 0 and accumulate_enabled == 0 and auto_order_active == 0 and env_ok and attests_ok
+    all_ok = parity_ok and key_count == 0 and env_ok and attests_ok
 
     rows = [
         ("단계", "A (운영자 리스너 내림)"),
         ("경로 대조표(--strict)", "통과" if parity_ok else "미분류 또는 대기 경로 남음"),
         ("운영자 서버 시세 키 수", f"{key_count}개"),
-        ("모으기 켜진 규칙 수", f"{accumulate_enabled}개"),
-        ("자동감시 활성 규칙 수", f"{auto_order_active}개"),
         ("정문 운영 설정 항목 수", f"{sum(env_counts.values())}/{len(REQUIRED_API_ENV_KEYS)}"),
         *attest_rows,
         ("판정", "단계 A 진행 가능" if all_ok else "아직 아님"),

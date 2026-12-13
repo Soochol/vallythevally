@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS order_command_audit;
+DROP TABLE IF EXISTS order_commands;
+DROP TABLE IF EXISTS order_batches;
+DROP TABLE IF EXISTS auto_order_events;
+DROP TABLE IF EXISTS auto_order_rules;
+DROP TABLE IF EXISTS auto_order_settings;
+DROP TABLE IF EXISTS trading_executions;
+DROP TABLE IF EXISTS trading_execution_days;
+DROP TABLE IF EXISTS accumulate_runs;
+DROP TABLE IF EXISTS accumulate_rules;
+DROP TABLE IF EXISTS accumulate_settings;
+DROP TABLE IF EXISTS accumulate_closed_days;
+DROP TABLE IF EXISTS trading_entry_contexts;

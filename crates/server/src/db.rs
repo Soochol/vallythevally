@@ -14,15 +14,13 @@ use crate::api::KiwoomEnvironment;
 const READ_POOL: u32 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const HOLDS_USER_DATA: &str = "SELECT
-    (SELECT COUNT(*) FROM order_commands) + (SELECT COUNT(*) FROM order_batches) + (SELECT COUNT(*) FROM drawings)
+    (SELECT COUNT(*) FROM drawings)
   + (SELECT COUNT(*) FROM watchlist_items) + (SELECT COUNT(*) FROM watch_groups) + (SELECT COUNT(*) FROM watch_group_items)
   + (SELECT COUNT(*) FROM layouts WHERE revision <> 0) + (SELECT COUNT(*) FROM layouts) - 1
   + (SELECT COUNT(*) FROM ui_state WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlist_revision WHERE revision <> 0)
   + (SELECT COUNT(*) FROM screens WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlists) - 1
   + (SELECT COUNT(*) FROM heatmap_themes) + (SELECT COUNT(*) FROM heatmap_theme_revision WHERE revision <> 0)
-  + (SELECT COUNT(*) FROM strategies) + (SELECT COUNT(*) FROM similar_patterns)
-  + (SELECT COUNT(*) FROM accumulate_rules) + (SELECT COUNT(*) FROM accumulate_runs)
-  + (SELECT COUNT(*) FROM accumulate_settings WHERE paused <> 0 OR daily_limit_won <> 1000000 OR updated_at <> 0) > 0";
+  + (SELECT COUNT(*) FROM strategies) + (SELECT COUNT(*) FROM similar_patterns) > 0";
 
 #[derive(Debug)]
 pub struct DbError(pub String);
@@ -211,9 +209,6 @@ mod tests {
             "INSERT INTO similar_patterns (id, name, body, updated_at, revision) VALUES ('p', '패턴', '{}', 0, 1)",
             "INSERT INTO watchlists (id, name, position) VALUES ('x', '둘째', 1)",
             "INSERT INTO layouts (id, name, sync, position, updated_at) VALUES ('y', '둘째', '{}', 1, 0)",
-            "INSERT INTO accumulate_rules (id, code, account_ref, mode, basis, amount_won, quantity, carry_enabled, carry_won, cycle, weekdays, month_day, at_minute, order_kind, price_cap_won, enabled, total_quantity, total_cost_won, created_at, updated_at) VALUES ('r1', '005930', 'acc1', 'dry_run', 'amount', 100000, 0, 1, 0, 'daily', 0, 0, 545, 'market', NULL, 1, 0, 0, 1, 1)",
-            "INSERT INTO accumulate_runs (rule_id, trading_day, trigger, outcome, reason, code, account_ref, quantity, price_won, amount_won, filled_quantity, filled_amount_won, command_id, notified, created_at, updated_at) VALUES ('r1', 20261130, 'scheduled', 'dry_run', NULL, '005930', 'acc1', 1, 58400, 58400, 0, 0, NULL, 0, 1, 1)",
-            "UPDATE accumulate_settings SET paused = 1, updated_at = 1 WHERE id = 1",
         ] {
             let tmp = tempfile::tempdir().unwrap();
             let path = tmp.path().join("vally.db");
@@ -262,6 +257,53 @@ mod tests {
             .fetch_one(db.read())
             .await
             .unwrap();
+        assert_eq!(remaining, 0);
+        let layouts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts").fetch_one(db.read()).await.unwrap();
+        assert_eq!(layouts, 1);
+    }
+
+    #[tokio::test]
+    async fn migration_0047_drops_trading_tables_from_existing_db() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        drop(AppDb::open(&path).await.unwrap());
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+        for stmt in [
+            "CREATE TABLE order_batches (batch_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT",
+            "CREATE TABLE order_commands (command_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, batch_id TEXT REFERENCES order_batches(batch_id), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT",
+            "CREATE TABLE order_command_audit (command_id TEXT PRIMARY KEY REFERENCES order_commands(command_id), reported INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) STRICT",
+            "CREATE TABLE auto_order_settings (id INTEGER PRIMARY KEY CHECK (id = 1), master_enabled INTEGER NOT NULL DEFAULT 1)",
+            "CREATE TABLE auto_order_rules (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+            "CREATE TABLE auto_order_events (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+            "CREATE TABLE trading_execution_days (account_ref TEXT NOT NULL, day TEXT NOT NULL, finalized INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL, PRIMARY KEY (account_ref, day))",
+            "CREATE TABLE trading_executions (account_ref TEXT NOT NULL, day TEXT NOT NULL, seq INTEGER NOT NULL, order_no TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, side TEXT NOT NULL, quantity INTEGER NOT NULL, price INTEGER NOT NULL, time TEXT NOT NULL, venue TEXT NOT NULL, PRIMARY KEY (account_ref, day, seq))",
+            "CREATE TABLE accumulate_settings (id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL DEFAULT 0, daily_limit_won INTEGER NOT NULL DEFAULT 1000000, updated_at INTEGER NOT NULL DEFAULT 0) STRICT",
+            "CREATE TABLE accumulate_rules (id TEXT PRIMARY KEY, code TEXT NOT NULL, account_ref TEXT NOT NULL) STRICT",
+            "CREATE TABLE accumulate_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, trading_day INTEGER NOT NULL) STRICT",
+            "CREATE TABLE accumulate_closed_days (trading_day INTEGER PRIMARY KEY, recorded_at INTEGER NOT NULL) STRICT",
+            "CREATE TABLE trading_entry_contexts (account_ref TEXT NOT NULL, day TEXT NOT NULL, order_no TEXT NOT NULL, code TEXT NOT NULL, rule_version INTEGER NOT NULL, context_json TEXT NOT NULL, PRIMARY KEY (account_ref, day, order_no, code))",
+            "INSERT INTO order_batches (batch_id, account_ref, fingerprint, created_at) VALUES ('batch-001', 'acc-1', 'fp', 1)",
+            "INSERT INTO order_commands (command_id, account_ref, fingerprint, kind, state, batch_id, created_at, updated_at) VALUES ('cmd-00001', 'acc-1', 'fp', 'buy', 'accepted', 'batch-001', 1, 1)",
+            "INSERT INTO order_command_audit (command_id, reported, updated_at) VALUES ('cmd-00001', 1, 1)",
+            "DELETE FROM _sqlx_migrations WHERE version = 47",
+        ] {
+            sqlx::query(stmt).execute(&direct).await.unwrap();
+        }
+        direct.close().await;
+
+        let db = AppDb::open(&path).await.expect("0047 마이그레이션이 기존 DB 사본에서 통과한다");
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (
+                'order_command_audit', 'order_commands', 'order_batches',
+                'auto_order_events', 'auto_order_rules', 'auto_order_settings',
+                'trading_executions', 'trading_execution_days',
+                'accumulate_runs', 'accumulate_rules', 'accumulate_settings',
+                'accumulate_closed_days', 'trading_entry_contexts'
+            )",
+        )
+        .fetch_one(db.read())
+        .await
+        .unwrap();
         assert_eq!(remaining, 0);
         let layouts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts").fetch_one(db.read()).await.unwrap();
         assert_eq!(layouts, 1);
