@@ -561,9 +561,44 @@ struct Job {
     rate_limited: u8,
     transport_failures: usize,
     confirming: bool,
+    sent_with: Option<SentWith>,
     window_blocked_since: Option<Instant>,
     window_oldest_at_send: Option<Instant>,
     total_blocked_since: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
+struct SentWith {
+    token: TokenGen,
+    rebind_gen: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum IssueRun {
+    #[default]
+    Idle,
+    Preparing { rebind_gen: u64 },
+    OnWire { rebind_gen: u64 },
+}
+
+struct IssueSlot(Arc<Inner>);
+
+impl IssueSlot {
+    fn on_wire(&self, q: &mut Queue, rebind_gen: u64) {
+        q.issue = IssueRun::OnWire { rebind_gen };
+    }
+
+    fn finish(self, q: &mut Queue) {
+        q.issue = IssueRun::Idle;
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for IssueSlot {
+    fn drop(&mut self) {
+        self.0.lock().issue = IssueRun::Idle;
+        self.0.wake.notify_one();
+    }
 }
 
 impl Job {
@@ -593,6 +628,7 @@ struct ProbeTurn {
 struct Queue {
     #[cfg(test)]
     held: bool,
+    issue: IssueRun,
     pause_issue: Option<Arc<PauseGate>>,
     lanes: [VecDeque<u64>; 5],
     jobs: HashMap<u64, Job>,
@@ -1148,7 +1184,9 @@ async fn run(inner: Arc<Inner>) {
                     _ = inner.wake.notified() => {}
                 }
             }
-            Step::Issue { expected_rebind_gen } => inner.issue(expected_rebind_gen).await,
+            Step::Issue { expected_rebind_gen } => {
+                tokio::spawn(inner.clone().issue(expected_rebind_gen));
+            }
             Step::Send { id, req, priority } => {
                 tokio::spawn(inner.clone().send_market(id, req, priority));
             }
@@ -1213,6 +1251,7 @@ impl Inner {
                     rate_limited: 0,
                     transport_failures: 0,
                     confirming: false,
+                    sent_with: None,
                     window_blocked_since: None,
                     window_oldest_at_send: None,
                     total_blocked_since: None,
@@ -1246,22 +1285,26 @@ impl Inner {
             return Step::Idle;
         }
         q.drop_abandoned();
+        let running = q.issue != IssueRun::Idle;
+        let token_usable = self.auth.current(now_kst).is_some();
         let mut has_market = q.has_market_work();
-        let market_needs_token = has_market && self.auth.needs_issue(now_kst);
-        if let Some(err) = q.stopped(Endpoint::ISSUE).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
-            q.drain_all_issue_waiters(&Err(err.clone()));
-            if market_needs_token {
-                q.fail_queued(&err);
-                has_market = false;
+        let market_needs_token = has_market && !token_usable;
+        if !running {
+            if let Some(err) = q.stopped(Endpoint::ISSUE).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
+                q.drain_all_issue_waiters(&Err(err.clone()));
+                if market_needs_token {
+                    q.fail_queued(&err);
+                    has_market = false;
+                }
             }
-        }
-        if let Some(until) = self.auth.issue_blocked_until(now_kst).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
-            let err = KiwoomError::Gated { until, cause: GateCause::IssueInterval };
-            tracing::warn!(%until, "마지막 토큰 발급 요청에서 10분이 지나지 않아 발급하지 않습니다");
-            q.drain_all_issue_waiters(&Err(err.clone()));
-            if market_needs_token {
-                q.fail_queued(&err);
-                has_market = false;
+            if let Some(until) = self.auth.issue_blocked_until(now_kst).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
+                let err = KiwoomError::Gated { until, cause: GateCause::IssueInterval };
+                tracing::warn!(%until, "마지막 토큰 발급 요청에서 10분이 지나지 않아 발급하지 않습니다");
+                q.drain_all_issue_waiters(&Err(err.clone()));
+                if market_needs_token {
+                    q.fail_queued(&err);
+                    has_market = false;
+                }
             }
         }
         let now = Instant::now();
@@ -1299,14 +1342,8 @@ impl Inner {
             }
             has_market = q.has_dispatchable_market_work();
         }
-        let wants_issue = !q.issue_waiters.is_empty() || (has_market && self.auth.needs_issue(now_kst));
+        let wants_issue = !q.issue_waiters.is_empty() || (has_market && !token_usable);
         if !wants_issue && !has_market {
-            return Step::Idle;
-        }
-        if wants_issue
-            && let Some(gate) = q.pause_issue.as_ref().filter(|gate| !gate.is_released())
-        {
-            gate.arrive();
             return Step::Idle;
         }
         if let Pacing::SharedSpacing(spacing) = self.pacing
@@ -1314,13 +1351,21 @@ impl Inner {
         {
             return Step::Wait(r);
         }
-        if wants_issue {
-            if let Some(r) = self.endpoint_ready_at(&q, Endpoint::ISSUE, Priority::Order, now) {
-                return Step::Wait(r);
+        let mut issue_wait = None;
+        if wants_issue && !running {
+            if let Some(gate) = q.pause_issue.as_ref().filter(|gate| !gate.is_released()) {
+                gate.arrive();
+            } else if let Some(r) = self.endpoint_ready_at(&q, Endpoint::ISSUE, Priority::Order, now) {
+                issue_wait = Some(r);
+            } else {
+                q.last_send = Some(now);
+                self.record_send(&mut q, Endpoint::ISSUE, false, now, (None, None), false);
+                q.issue = IssueRun::Preparing { rebind_gen: current_gen };
+                return Step::Issue { expected_rebind_gen: current_gen };
             }
-            q.last_send = Some(now);
-            self.record_send(&mut q, Endpoint::ISSUE, false, now, (None, None), false);
-            return Step::Issue { expected_rebind_gen: current_gen };
+        }
+        if !(has_market && token_usable && !matches!(q.issue, IssueRun::OnWire { .. })) {
+            return issue_wait.map_or(Step::Idle, Step::Wait);
         }
         let blocked: Vec<(u64, bool)> = q
             .lanes
@@ -1351,15 +1396,20 @@ impl Inner {
                 .flatten()
                 .filter(|id| !q.path_gate_probing(q.jobs[id].key.api_id))
                 .filter_map(|id| self.job_ready_at(&q, &q.jobs[id], now))
+                .chain(issue_wait)
                 .min();
             return soonest.map_or(Step::Idle, Step::Wait);
         };
         q.last_send = Some(now);
         let id = q.lanes[lane].remove(position).expect("찾은 자리는 대기열에 있다");
-        let Some((token, _)) = self.auth.current(now_kst) else {
+        let Some((token, token_gen)) = self.auth.current(now_kst) else {
             q.requeue_front(id);
             return Step::Again;
         };
+        if self.auth.rebind_gen() != current_gen {
+            q.requeue_front(id);
+            return Step::Again;
+        }
         let api_id = q.jobs.get(&id).expect("대기열의 id는 jobs에 있다").key.api_id;
         if let Some(err) = q.stopped(api_id) {
             q.finish(id, Err(err));
@@ -1390,6 +1440,7 @@ impl Inner {
         job.window_oldest_at_send = Some(oldest_in_window);
         job.state = JobState::InFlight;
         job.sends += 1;
+        job.sent_with = Some(SentWith { token: token_gen, rebind_gen: current_gen });
         let req = HttpRequest {
             api_id: job.key.api_id,
             token: Some(token),
@@ -1499,23 +1550,33 @@ impl Inner {
         window.hold_until_oldest_leaves(oldest_at_send, Instant::now());
     }
 
-    fn abort_issue_if_rebound(&self, expected_rebind_gen: u64) -> bool {
-        if self.auth.rebind_gen() == expected_rebind_gen {
-            return false;
+    fn finish_issue_locked(&self, slot: IssueSlot, mut q: MutexGuard<'_, Queue>, expected_rebind_gen: u64, outcome: &Result<TokenGen, KiwoomError>) {
+        if self.auth.rebind_gen() != expected_rebind_gen {
+            q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+        } else {
+            if let Err(e) = outcome
+                && self.auth.current(self.clock.now()).is_none()
+            {
+                q.fail_queued(e);
+            }
+            q.drain_issue_waiters_for(expected_rebind_gen, outcome);
         }
-        self.lock().drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
-        true
+        slot.finish(&mut q);
+        drop(q);
+        self.wake.notify_one();
     }
 
     fn aborted_issue_error(&self) -> KiwoomError {
         self.auth.halted().map_or(KiwoomError::NotConnected, KiwoomError::from)
     }
 
-    async fn issue(&self, expected_rebind_gen: u64) {
+    async fn issue(self: Arc<Self>, expected_rebind_gen: u64) {
+        let slot = IssueSlot(self.clone());
         let access = self.access.subscribe();
         let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || !access.borrow().is_closed()).await {
             Ok(body) => {
-                if self.abort_issue_if_rebound(expected_rebind_gen) {
+                if self.auth.rebind_gen() != expected_rebind_gen {
+                    self.finish_issue_locked(slot, self.lock(), expected_rebind_gen, &Err(KiwoomError::NotConnected));
                     return;
                 }
                 if let Some(halt) = self.auth.halted() {
@@ -1523,6 +1584,14 @@ impl Inner {
                 } else if let Some(refusal) = self.access_refusal() {
                     (Err(refusal), None)
                 } else {
+                    {
+                        let mut q = self.lock();
+                        if self.auth.rebind_gen() != expected_rebind_gen {
+                            self.finish_issue_locked(slot, q, expected_rebind_gen, &Err(KiwoomError::NotConnected));
+                            return;
+                        }
+                        slot.on_wire(&mut q, expected_rebind_gen);
+                    }
                     let started = Instant::now();
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
@@ -1530,7 +1599,7 @@ impl Inner {
                     let connecting = self.access.borrow().is_connecting();
                     q.upstream.issue_answered(judged.as_ref().err(), connecting, self.clock.now());
                     if self.auth.rebind_gen() != expected_rebind_gen {
-                        q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+                        self.finish_issue_locked(slot, q, expected_rebind_gen, &Err(KiwoomError::NotConnected));
                         return;
                     }
                     match judged {
@@ -1550,7 +1619,8 @@ impl Inner {
                 }
             }
             Err(BeginIssueError::Aborted) => {
-                if self.abort_issue_if_rebound(expected_rebind_gen) {
+                if self.auth.rebind_gen() != expected_rebind_gen {
+                    self.finish_issue_locked(slot, self.lock(), expected_rebind_gen, &Err(KiwoomError::NotConnected));
                     return;
                 }
                 (Err(self.aborted_issue_error()), None)
@@ -1566,15 +1636,8 @@ impl Inner {
         if let Some(pending) = pending_halt {
             self.auth.persist_auth_block_async(pending).await;
         }
-        let mut q = self.lock();
-        if self.auth.rebind_gen() != expected_rebind_gen {
-            q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
-            return;
-        }
-        if let Err(e) = &outcome {
-            q.fail_queued(e);
-        }
-        q.drain_issue_waiters_for(expected_rebind_gen, &outcome);
+        let q = self.lock();
+        self.finish_issue_locked(slot, q, expected_rebind_gen, &outcome);
     }
 
     fn settle(&self, q: &mut Queue, failure: Failure) -> (KiwoomError, Option<PendingAuthBlock>) {
@@ -1696,6 +1759,21 @@ impl Inner {
         Ok(generation)
     }
 
+    fn superseded_token(&self, q: &Queue, job: &Job, failure: &Failure) -> bool {
+        if failure.category() != Category::TokenInvalid {
+            return false;
+        }
+        let Some(sent_with) = job.sent_with else {
+            return false;
+        };
+        let current_rebind = self.auth.rebind_gen();
+        if sent_with.rebind_gen != current_rebind {
+            return false;
+        }
+        matches!(q.issue, IssueRun::OnWire { rebind_gen } if rebind_gen == current_rebind)
+            || self.auth.issued_generation().is_some_and(|issued_gen| issued_gen > sent_with.token)
+    }
+
     async fn send_market(self: Arc<Self>, id: u64, req: HttpRequest, priority: Priority) {
         let api_id = req.api_id;
         let started = Instant::now();
@@ -1719,31 +1797,53 @@ impl Inner {
                 let oldest_at_send = q.jobs.get(&id).and_then(|job| job.window_oldest_at_send);
                 self.note_rate_limited(&mut q, failure, oldest_at_send);
             }
-            match outcome {
-                Ok(page) => {
-                    if shared_probe {
-                        tracing::info!(api_id = api_id.as_str(), "확인 요청이 성공해 관문을 엽니다");
-                        q.gate = Gate::Open;
-                    }
-                    if path_probe {
-                        tracing::info!(api_id = api_id.as_str(), "확인 요청이 성공해 경로 관문을 엽니다");
-                        q.path_gates.remove(&api_id);
-                    }
-                    q.finish(id, Ok(page));
-                    None
+            if let Err(failure) = &outcome
+                && self.superseded_token(&q, &q.jobs[&id], failure)
+            {
+                if shared_probe
+                    && let Gate::Probing { cause, misses, .. } = std::mem::take(&mut q.gate)
+                {
+                    q.gate = Gate::Closed { opens: Instant::now(), until: self.clock.now(), cause, misses };
                 }
-                Err(failure) if shared_probe && path_probe => {
-                    if failure.policy().stop.closes_path_gate() {
-                        q.gate = Gate::Open;
-                        self.path_probe_failed(&mut q, id, failure)
-                    } else {
-                        q.path_gates.remove(&api_id);
-                        self.probe_failed(&mut q, id, failure)
-                    }
+                if path_probe
+                    && let Some(Gate::Probing { cause, misses, .. }) = q.path_gates.remove(&api_id)
+                {
+                    q.path_gates.insert(api_id, Gate::Closed { opens: Instant::now(), until: self.clock.now(), cause, misses });
                 }
-                Err(failure) if shared_probe => self.probe_failed(&mut q, id, failure),
-                Err(failure) if path_probe => self.path_probe_failed(&mut q, id, failure),
-                Err(failure) => self.market_failed(&mut q, id, failure),
+                let job = &q.jobs[&id];
+                if job.sends < job.priority.send_budget() {
+                    q.requeue_front(id);
+                } else {
+                    q.finish(id, Err(KiwoomError::Failed(failure.clone())));
+                }
+                None
+            } else {
+                match outcome {
+                    Ok(page) => {
+                        if shared_probe {
+                            tracing::info!(api_id = api_id.as_str(), "확인 요청이 성공해 관문을 엽니다");
+                            q.gate = Gate::Open;
+                        }
+                        if path_probe {
+                            tracing::info!(api_id = api_id.as_str(), "확인 요청이 성공해 경로 관문을 엽니다");
+                            q.path_gates.remove(&api_id);
+                        }
+                        q.finish(id, Ok(page));
+                        None
+                    }
+                    Err(failure) if shared_probe && path_probe => {
+                        if failure.policy().stop.closes_path_gate() {
+                            q.gate = Gate::Open;
+                            self.path_probe_failed(&mut q, id, failure)
+                        } else {
+                            q.path_gates.remove(&api_id);
+                            self.probe_failed(&mut q, id, failure)
+                        }
+                    }
+                    Err(failure) if shared_probe => self.probe_failed(&mut q, id, failure),
+                    Err(failure) if path_probe => self.path_probe_failed(&mut q, id, failure),
+                    Err(failure) => self.market_failed(&mut q, id, failure),
+                }
             }
         };
         if let Some((waiters, err, pending)) = deferred_halt {
@@ -4347,7 +4447,7 @@ mod tests {
 
         let (tx, rx) = oneshot::channel();
         rest.inner.lock().issue_waiters.push((expected_gen, tx));
-        rest.inner.issue(expected_gen).await;
+        rest.inner.clone().issue(expected_gen).await;
         assert!(matches!(rx.await.unwrap(), Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthBlocked));
     }
 
@@ -4412,5 +4512,317 @@ mod tests {
             assert!(bodies[0].contains("KEY-A"));
             assert!(bodies[1].contains("KEY-B"));
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn market_requests_keep_sending_while_issue_is_paused_with_a_valid_token() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let paused = rest.pause_next_issue();
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        paused.arrived().await;
+        call_k(&rest, 0, Priority::Screen).await.unwrap();
+        assert_eq!(fake.market_sent().len(), 1);
+        assert_eq!(fake.market_sent()[0].token.as_deref(), Some("tok-0"));
+        assert!(!issue.is_finished());
+        paused.release();
+        issue.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_access_rejects_queued_market_requests_while_issue_is_on_wire() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!market.is_finished());
+        rest.set_access(Access::Closed);
+        assert_eq!(market.await.unwrap().err(), Some(KiwoomError::NotConnected));
+        assert_eq!(issue.await.unwrap().err(), Some(KiwoomError::NotConnected));
+        assert!(fake.market_sent().is_empty());
+        issue_hold.release();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_issue_and_market_while_issue_is_on_wire_never_hit_issue_interval() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let rest = rest(&fake);
+        let first_issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        let second_issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!first_issue.is_finished());
+        assert!(!second_issue.is_finished());
+        assert!(!market.is_finished());
+        issue_hold.release();
+        first_issue.await.unwrap().unwrap();
+        second_issue.await.unwrap().unwrap();
+        market.await.unwrap().unwrap();
+        assert_eq!(fake.sent().iter().filter(|s| s.api_id == ApiId::Au10001).count(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_market_requests_wait_while_issue_is_on_wire_and_send_with_new_token() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(fake.market_sent().is_empty());
+        assert!(!market.is_finished());
+        issue_hold.release();
+        issue.await.unwrap().unwrap();
+        market.await.unwrap().unwrap();
+        assert_eq!(fake.market_sent().len(), 1);
+        assert_eq!(fake.market_sent()[0].token.as_deref(), Some("tok-1"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn superseded_token_8005_after_issue_finishes_retries_with_new_token_without_halting() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| if s.token.as_deref() == Some("tok-0") { invalid_token() } else { list_ok() })
+        }));
+        let tr_hold = fake.hold(ApiId::Ka10099.into());
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tr_hold.arrived().await;
+        rest.issue_token().await.unwrap();
+        tr_hold.release();
+        market.await.unwrap().unwrap();
+        assert!(rest.halted().is_none());
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].token.as_deref(), Some("tok-0"));
+        assert_eq!(sent[1].token.as_deref(), Some("tok-1"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn superseded_token_8005_while_issue_is_on_wire_waits_and_retries_with_new_token() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| if s.token.as_deref() == Some("tok-0") { invalid_token() } else { list_ok() })
+        }));
+        let tr_hold = fake.hold(ApiId::Ka10099.into());
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tr_hold.arrived().await;
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        tr_hold.release();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(fake.market_sent().len(), 1);
+        assert!(rest.halted().is_none());
+        issue_hold.release();
+        issue.await.unwrap().unwrap();
+        market.await.unwrap().unwrap();
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].token.as_deref(), Some("tok-0"));
+        assert_eq!(sent[1].token.as_deref(), Some("tok-1"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn current_generation_8005_after_superseded_retry_still_halts() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(invalid_token)));
+        let tr_hold = fake.hold(ApiId::Ka10099.into());
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tr_hold.arrived().await;
+        rest.issue_token().await.unwrap();
+        tr_hold.release();
+        let err = market.await.unwrap().unwrap_err();
+        let invalid = Some((Category::TokenInvalid, Some(CodeKey::Rest(8005))));
+        assert_eq!(verdict(Some(err)), invalid);
+        assert_eq!(verdict(rest.halted()), invalid);
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].token.as_deref(), Some("tok-0"));
+        assert_eq!(sent[1].token.as_deref(), Some("tok-1"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn superseded_token_8005_on_shared_gate_probe_reverts_gate_and_opens_on_retry() {
+        let tokens = token_counter();
+        let first_fails = AtomicUsize::new(2);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| {
+                if s.token.as_deref() == Some("tok-0") {
+                    if first_fails.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                        unavailable()
+                    } else {
+                        invalid_token()
+                    }
+                } else {
+                    list_ok()
+                }
+            })
+        }));
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let err = call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        assert_eq!(gated_for(&rest, &err), Some(30));
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        let tr_hold = fake.hold(ApiId::Ka10099.into());
+        let probe = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 1, Priority::Screen).await })
+        };
+        tr_hold.arrived().await;
+        rest.issue_token().await.unwrap();
+        tr_hold.release();
+        probe.await.unwrap().unwrap();
+        assert!(rest.gate_until().is_none());
+        assert!(rest.gates().shared.is_none());
+        assert!(rest.halted().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn superseded_token_8005_on_path_gate_probe_reverts_gate_and_opens_on_retry() {
+        let tokens = token_counter();
+        let first_unknown = AtomicUsize::new(1);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            tokens(s).unwrap_or_else(|| {
+                if s.token.as_deref() == Some("tok-0") {
+                    if first_unknown.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                        ok(json!({"return_code": 1, "return_msg": "알 수 없음"}), None)
+                    } else {
+                        invalid_token()
+                    }
+                } else {
+                    list_ok()
+                }
+            })
+        }));
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let err = call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        assert_eq!(gated_for(&rest, &err), Some(30));
+        assert_eq!(rest.gates().paths.len(), 1);
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        let tr_hold = fake.hold(ApiId::Ka10099.into());
+        let probe = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 1, Priority::Screen).await })
+        };
+        tr_hold.arrived().await;
+        rest.issue_token().await.unwrap();
+        tr_hold.release();
+        probe.await.unwrap().unwrap();
+        assert!(rest.gates().paths.is_empty());
+        assert!(rest.halted().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_issue_while_valid_token_exists_sends_queued_market_request_with_old_token() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            if s.api_id == ApiId::Au10001 { Err(TransportError::refused()) } else { list_ok() }
+        }));
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let (rest, _guards) = rest_with_saved_token(&fake);
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(fake.market_sent().is_empty());
+        issue_hold.release();
+        assert!(issue.await.unwrap().is_err());
+        market.await.unwrap().unwrap();
+        let sent = fake.market_sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].token.as_deref(), Some("tok-0"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_issue_without_usable_token_fails_queued_market_requests() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            if s.api_id == ApiId::Au10001 { Err(TransportError::refused()) } else { list_ok() }
+        }));
+        let issue_hold = fake.hold(Endpoint::ISSUE);
+        let rest = rest(&fake);
+        let issue = {
+            let rest = rest.clone();
+            tokio::spawn(async move { rest.issue_token().await })
+        };
+        issue_hold.arrived().await;
+        let market = {
+            let rest = rest.clone();
+            tokio::spawn(async move { call_k(&rest, 0, Priority::Screen).await })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        issue_hold.release();
+        let issue_err = issue.await.unwrap().unwrap_err();
+        let market_err = market.await.unwrap().unwrap_err();
+        assert_eq!(issue_err, market_err);
+        assert_eq!(category(Some(market_err)), Some(Category::Transient));
+        assert!(fake.market_sent().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dropping_issue_slot_without_finish_resets_issue_to_idle_and_allows_next_issue() {
+        let tokens = token_counter();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| tokens(s).unwrap_or_else(list_ok)));
+        let rest = rest(&fake);
+        {
+            let _slot = IssueSlot(rest.inner.clone());
+            rest.inner.lock().issue = IssueRun::OnWire { rebind_gen: 0 };
+        }
+        assert!(rest.inner.lock().issue == IssueRun::Idle);
+        let token_gen = rest.issue_token().await.unwrap();
+        assert_eq!(token_gen, TokenGen(1));
+        assert_eq!(fake.sent().iter().filter(|s| s.api_id == ApiId::Au10001).count(), 1);
     }
 }
