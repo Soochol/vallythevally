@@ -347,7 +347,7 @@ export class EnginePort {
         return;
       }
       case "market_bin": {
-        if (!(reply.buffer instanceof ArrayBuffer)) return;
+        if (this.released || !(reply.buffer instanceof ArrayBuffer)) return;
         const { measure, recordMeasure, epochNow } = this.deps;
         const timing = measure && recordMeasure && epochNow && typeof reply.timing === "object" && reply.timing !== null ? (reply.timing as MarketTiming) : null;
         const t4 = timing !== null && epochNow ? epochNow() : undefined;

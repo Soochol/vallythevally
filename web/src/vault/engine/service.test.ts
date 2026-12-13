@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
@@ -328,6 +328,8 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const timed = new FakeAppPort();
     await r.start(plain);
     await r.attach(new FakeControl(), timed, { measure: true });
+    await r.sendApp(plain, { type: "command", command: { type: "want_symbols", symbols: ["005930"] } });
+    await r.sendApp(timed, { type: "command", command: { type: "want_symbols", symbols: ["005930"] } });
     const id = await idOf(STORED_A);
     const book = (atMs: number): EngineMarketData => ({ type: "book", symbol: "005930", venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
     const trade = (atMs: number): EngineMarketData => ({ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
@@ -353,6 +355,85 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const secondPlain = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
     expect(secondPlain).toHaveLength(2);
     expect(decodeMarketBatch(secondPlain[1]!.buffer)).toEqual([book(2), trade(2)]);
+  });
+
+  test("A2: 시세 묶음은 해당 종목을 구독한 탭에만 보내고 빈·숨긴 탭은 건너뛴다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const tabA = new FakeAppPort();
+    const tabB = new FakeAppPort();
+    const tabHidden = new FakeAppPort();
+    const tabSameAsA = new FakeAppPort();
+    await r.start(tabA);
+    await r.attach(new FakeControl(), tabB);
+    await r.attach(new FakeControl(), tabHidden);
+    await r.attach(new FakeControl(), tabSameAsA);
+    await r.sendApp(tabA, { type: "command", command: { type: "want_symbols", symbols: ["005930", "035420"] } });
+    await r.sendApp(tabB, { type: "command", command: { type: "want_symbols", symbols: ["000660"] } });
+    await r.sendApp(tabHidden, { type: "command", command: { type: "want_symbols", symbols: [] } });
+    await r.sendApp(tabSameAsA, { type: "command", command: { type: "want_symbols", symbols: ["035420", "005930"] } });
+
+    const id = await idOf(STORED_A);
+    const book = (symbol: string, atMs: number): EngineMarketData => ({ type: "book", symbol, venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
+    const trade = (symbol: string, atMs: number): EngineMarketData => ({ type: "trades", symbol, venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
+    const marketsOf = (port: FakeAppPort) => port.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+
+    r.clock.advance(10);
+    r.emit({ type: "market", key: id, data: [book("005930", 1)] });
+    expect(marketsOf(tabA)).toHaveLength(1);
+    expect(marketsOf(tabSameAsA)).toHaveLength(1);
+    expect(marketsOf(tabB)).toHaveLength(0);
+    expect(marketsOf(tabHidden)).toHaveLength(0);
+    expect(decodeMarketBatch(marketsOf(tabA)[0]!.buffer)).toEqual([book("005930", 1)]);
+    expect(decodeMarketBatch(marketsOf(tabSameAsA)[0]!.buffer)).toEqual([book("005930", 1)]);
+
+    r.clock.advance(10);
+    r.emit({ type: "market", key: id, data: [book("005930", 2), trade("000660", 2), book("005111", 2)] });
+    expect(marketsOf(tabA)).toHaveLength(2);
+    expect(marketsOf(tabSameAsA)).toHaveLength(2);
+    expect(marketsOf(tabB)).toHaveLength(1);
+    expect(marketsOf(tabHidden)).toHaveLength(0);
+    expect(decodeMarketBatch(marketsOf(tabA)[1]!.buffer)).toEqual([book("005930", 2)]);
+    expect(decodeMarketBatch(marketsOf(tabSameAsA)[1]!.buffer)).toEqual([book("005930", 2)]);
+    expect(decodeMarketBatch(marketsOf(tabB)[0]!.buffer)).toEqual([trade("000660", 2)]);
+
+    r.clock.advance(10);
+    r.emit({ type: "market", key: id, data: [book("005111", 3)] });
+    expect(marketsOf(tabA)).toHaveLength(2);
+    expect(marketsOf(tabB)).toHaveLength(1);
+    expect(marketsOf(tabHidden)).toHaveLength(0);
+
+    await r.sendApp(tabHidden, { type: "command", command: { type: "want_symbols", symbols: ["000660"] } });
+    r.clock.advance(10);
+    r.emit({ type: "market", key: id, data: [trade("000660", 4)] });
+    expect(marketsOf(tabHidden)).toHaveLength(1);
+    expect(decodeMarketBatch(marketsOf(tabHidden)[0]!.buffer)).toEqual([trade("000660", 4)]);
+  });
+
+  test("A2: 같은 묶음을 받는 탭끼리는 encodeMarketBatch를 한 번만 호출한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const tabA = new FakeAppPort();
+    const tabB = new FakeAppPort();
+    const tabC = new FakeAppPort();
+    await r.start(tabA);
+    await r.attach(new FakeControl(), tabB);
+    await r.attach(new FakeControl(), tabC);
+    await r.sendApp(tabA, { type: "command", command: { type: "want_symbols", symbols: ["005930", "000660"] } });
+    await r.sendApp(tabB, { type: "command", command: { type: "want_symbols", symbols: ["000660", "005930"] } });
+    await r.sendApp(tabC, { type: "command", command: { type: "want_symbols", symbols: ["035420"] } });
+    const id = await idOf(STORED_A);
+    const book = (symbol: string, atMs: number): EngineMarketData => ({ type: "book", symbol, venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
+
+    const encodeSpy = vi.spyOn(ArrayBuffer.prototype, "slice");
+    try {
+      r.clock.advance(10);
+      r.emit({ type: "market", key: id, data: [book("005930", 1), book("000660", 2)] });
+      expect(encodeSpy).toHaveBeenCalledTimes(1);
+      expect(tabA.got.filter((m) => m.type === "market_bin")).toHaveLength(1);
+      expect(tabB.got.filter((m) => m.type === "market_bin")).toHaveLength(1);
+      expect(tabC.got.filter((m) => m.type === "market_bin")).toHaveLength(0);
+    } finally {
+      encodeSpy.mockRestore();
+    }
   });
 
   test("set_key_disabled·claimFirst·조회 명령이 워커에서 동작한다", async () => {
