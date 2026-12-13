@@ -159,7 +159,7 @@ mod tests {
     use crate::screener::Screener;
     use crate::screener::store::Store;
     use crate::symbols::SymbolDirectory;
-    use crate::trading::KisAccountSettings;
+    use crate::kiwoom::keys::KisAccountSettings;
 
     struct StaticKis;
 

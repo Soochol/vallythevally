@@ -12,13 +12,13 @@ use futures::{Sink, Stream, StreamExt};
 use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::kis::api::KisApiId;
+use server::kis::api::KisTradingApiId;
 use server::kis::auth::{AuthError, Halt, KisAuth};
 use server::kis::error::Category;
 use server::kis::rest::{KIS_PER_SECOND_LIMIT, KisError, KisRequest, KisRest, Priority, SendOnce};
 use server::kis::stream::{Connector, End, KIS_REALTIME_LIMIT, KisStream, Socket, StreamEvent, StreamStatus, Subscription};
 use server::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kis::transport::{HttpRequest, HttpResponse, Method, Transport, TransportError};
-use server::trading::KisTradingApiId;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 

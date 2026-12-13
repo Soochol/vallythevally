@@ -121,10 +121,12 @@ impl KisApiId {
     }
 }
 
+pub use kis_core::api_id::KisTradingApiId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KisEndpoint {
     Market(KisApiId),
-    Trading(crate::trading::KisTradingApiId),
+    Trading(KisTradingApiId),
 }
 
 impl KisEndpoint {
@@ -153,8 +155,8 @@ impl From<KisApiId> for KisEndpoint {
     }
 }
 
-impl From<crate::trading::KisTradingApiId> for KisEndpoint {
-    fn from(api: crate::trading::KisTradingApiId) -> Self {
+impl From<KisTradingApiId> for KisEndpoint {
+    fn from(api: KisTradingApiId) -> Self {
         KisEndpoint::Trading(api)
     }
 }

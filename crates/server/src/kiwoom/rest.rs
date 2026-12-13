@@ -406,7 +406,7 @@ enum WindowKey {
 impl WindowKey {
     fn sharers(endpoint: Endpoint) -> Vec<Endpoint> {
         match Self::of(endpoint) {
-            WindowKey::OrderWrites => crate::trading::TradingApiId::ORDER_WRITES.into_iter().map(Endpoint::from).collect(),
+            WindowKey::OrderWrites => super::api::TradingApiId::ORDER_WRITES.into_iter().map(Endpoint::from).collect(),
             WindowKey::Tr(only) => vec![only],
         }
     }
@@ -2143,7 +2143,7 @@ mod tests {
 
     use super::testing::*;
     use super::*;
-    use crate::trading::TradingApiId;
+    use super::super::api::TradingApiId;
 
     const SEND_SPACING: Duration = Duration::from_millis(260);
     use crate::kiwoom::api::ApiId;

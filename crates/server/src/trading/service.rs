@@ -11,13 +11,12 @@ use super::history::{ExecutionHistoryStore, StoredExecutions};
 use super::request::{AccountNumber, Balance, BalanceRow, Executions, OpenOrders, Orderable, OrderableReply, Rows, TradingRequest};
 use super::switch::{SwitchRecord, SwitchStore};
 use super::kis::{KisDesk, KisOrigin};
-use super::kis_account::KisAccountNumber;
 use crate::api::{self, Broker, OrderSide};
 use crate::clock::Clock;
 use crate::config::Secret;
 use crate::kiwoom::error::Category as KiwoomCategory;
 use crate::kiwoom::key_file::KeyId;
-use crate::kiwoom::keys::KeyRing;
+use crate::kiwoom::keys::{KeyRing, KisAccountNumber};
 use crate::kiwoom::rest::{Admission, ContKey, Dispatch, KiwoomError, KiwoomRest, MergeScope, Page, Priority};
 use super::journal::Journal;
 use super::memory::{FillVenues, PriceBands, RecentOpenOrders};
@@ -1172,7 +1171,7 @@ mod tests {
     use super::{Verified, account_ref_for, centi, desk_has_ref, desk_is_verified};
     use crate::api::Broker;
     use crate::config::Secret;
-    use crate::trading::kis_account::KisAccountNumber;
+    use crate::kiwoom::keys::KisAccountNumber;
 
     fn account(text: &str) -> KisAccountNumber {
         KisAccountNumber::parse(text).unwrap()

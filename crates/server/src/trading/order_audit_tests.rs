@@ -12,9 +12,8 @@ use tower::ServiceExt;
 
 use super::tests::{Fixture, HOST, enable, fixture};
 use crate::config::Secret;
-use crate::kiwoom::api::Endpoint;
+use crate::kiwoom::api::{Endpoint, TradingApiId};
 use crate::order_audit::{AuditRequest, AuditResponse, AuditTransport, BoxFuture, ConnectorTokens, DeviceKey, OrderAuditClient, Unreached};
-use crate::trading::TradingApiId;
 
 #[derive(Clone, Copy)]
 enum IntentScript {

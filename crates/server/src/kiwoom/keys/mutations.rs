@@ -8,7 +8,7 @@ use crate::config::KiwoomCredentials;
 use crate::kiwoom::auth::KiwoomAuth;
 use crate::kiwoom::key_file::{KEY_LIMIT, KeyId, KeyList, KeyOrigin, KeyPaths, StoredKey, checked_alias, derived_paths, kis_token_path, registered_ip_file};
 use crate::kiwoom::token_file::Saved;
-use crate::trading::KisAccountSettings;
+use super::kis_account::KisAccountSettings;
 
 impl KeyRing {
     pub fn record_registered_ip(&self, registered: RegisteredIp) -> Result<(), KeyError> {

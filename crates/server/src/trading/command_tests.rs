@@ -11,11 +11,10 @@ use super::journal::{BatchBegun, Begun, Prepared, PreparedBatch};
 use super::tests::{ACCOUNT, DEFAULT_BAND, ETN_CODE, Fixture, HOST, WriteMode, call, cash_600k_margin_1_5m, enable, fixture, fixture_in, fixture_with, get, orderable_reply, trading_sends};
 use super::{SwitchStore, Trading};
 use crate::api::{KiwoomEnvironment, OrderCommandKind, OrderCommandState};
-use crate::kiwoom::api::{Endpoint, MarketRequest, StockBasicInfo, StockList};
+use crate::kiwoom::api::{Endpoint, MarketRequest, StockBasicInfo, StockList, TradingApiId};
 use crate::kiwoom::rest::{ContKey, MergeScope, Priority};
 use crate::config::Secret;
 use crate::kiwoom::stream::{AccountEvent, AccountKind, KiwoomStream};
-use crate::trading::TradingApiId;
 
 const PLACE: &str = "/api/trading/commands/place";
 const MODIFY: &str = "/api/trading/commands/modify";

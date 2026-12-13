@@ -17,7 +17,7 @@ use crate::clock::{Clock, kst};
 use crate::config::Secret;
 use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState, router};
-use crate::kiwoom::api::{Endpoint, MarketRequest, StockBasicInfo, StockList};
+use crate::kiwoom::api::{Endpoint, MarketRequest, StockBasicInfo, StockList, TradingApiId};
 use crate::kiwoom::auth::KiwoomAuth;
 use crate::kiwoom::error::Category;
 use crate::kiwoom::private_file::PrivateFile;
@@ -26,7 +26,6 @@ use crate::kiwoom::rest::{Access, KiwoomError, KiwoomRest};
 use crate::kiwoom::stream::{AccountEvent, AccountFeed, AccountFill, AccountKind, KiwoomStream};
 use crate::kiwoom::transport::{HttpResponse, Stage, TransportError};
 use crate::symbols::SymbolDirectory;
-use crate::trading::TradingApiId;
 
 pub(super) const ACCOUNT: &str = "5550120110";
 pub(super) const OTHER_ACCOUNT: &str = "5559870210";

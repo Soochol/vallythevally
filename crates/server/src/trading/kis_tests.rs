@@ -22,6 +22,7 @@ use crate::kiwoom::api::{Endpoint, MarketRequest, StockBasicInfo, StockList};
 use crate::kiwoom::auth::KiwoomAuth;
 use crate::kiwoom::key_file::{FileBases, KeyFile, KeyId, KeyList, StoredKey, startup_keys};
 use crate::kiwoom::keys::{KeySetup, KisFactory, LaneFactory};
+use crate::kiwoom::keys::KisAccountSettings;
 use crate::kiwoom::link::LinkState;
 use crate::kiwoom::rest::testing::{FakeTransport, ok};
 use crate::kiwoom::rest::{Access, KiwoomRest};
@@ -30,7 +31,6 @@ use crate::system_routes::SystemStartup;
 use crate::kis::feed::KisFeedParts;
 use crate::kis::master::{MasterDownload, MasterError, MasterMarket};
 use crate::kis::stream::{Connector, Socket};
-use crate::trading::KisAccountSettings;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 const KIWOOM_APP: &str = "FAKE-APPKEY-kisorders-kiwoom";

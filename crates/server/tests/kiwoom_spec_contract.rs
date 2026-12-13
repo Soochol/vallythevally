@@ -20,14 +20,13 @@ use server::kiwoom::api::{
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
     ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
-    TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart,
+    TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart, TradingApiId,
 };
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::error::{Basis, CODE_TABLE, CodeKey, Rule};
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::kiwoom::wire;
-use server::trading::TradingApiId;
 
 const SPEC_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/kiwoom-rest-api/kiwoom_api_spec.json");
 const EXPECTED_METHOD: &str = "POST";

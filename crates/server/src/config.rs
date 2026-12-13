@@ -205,7 +205,7 @@ pub struct Config {
     pub kiwoom_base_url: String,
     pub kiwoom_ws_url: String,
     pub kis_credentials: Option<KisCredentials>,
-    pub kis_account: crate::trading::KisAccountSettings,
+    pub kis_account: crate::kiwoom::keys::KisAccountSettings,
     pub kis_base_url: String,
     pub kis_ws_url: String,
     pub kis_token_path: Option<PathBuf>,
@@ -530,7 +530,7 @@ impl Config {
             (None, None) => None,
             _ => return Err(ConfigError("VALLY_KIS_APP_KEY와 VALLY_KIS_APP_SECRET은 둘 다 적거나 둘 다 비워 둡니다".into())),
         };
-        let kis_account = crate::trading::KisAccountSettings::read(present("VALLY_KIS_ACCOUNT_NO").as_deref(), present("VALLY_KIS_HTS_ID").as_deref()).map_err(|reason| ConfigError(format!("VALLY_KIS_ACCOUNT_NO·VALLY_KIS_HTS_ID: {reason}")))?;
+        let kis_account = crate::kiwoom::keys::KisAccountSettings::read(present("VALLY_KIS_ACCOUNT_NO").as_deref(), present("VALLY_KIS_HTS_ID").as_deref()).map_err(|reason| ConfigError(format!("VALLY_KIS_ACCOUNT_NO·VALLY_KIS_HTS_ID: {reason}")))?;
         if kis_credentials.is_none() && let Some(key) = [("VALLY_KIS_ACCOUNT_NO", kis_account.number.is_some()), ("VALLY_KIS_HTS_ID", kis_account.hts_id.is_some())].into_iter().find_map(|(key, given)| given.then_some(key)) {
             return Err(ConfigError(format!("{key}는 한투 환경 키(VALLY_KIS_APP_KEY, VALLY_KIS_APP_SECRET)와 함께 씁니다")));
         }

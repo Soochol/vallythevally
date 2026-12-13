@@ -1,5 +1,6 @@
 mod factory;
 mod handover;
+mod kis_account;
 mod mutations;
 mod owner;
 #[cfg(test)]
@@ -19,6 +20,7 @@ use crate::api::Broker;
 use crate::key_owner_client::KeyOwnerClient;
 
 pub use factory::{KeySetup, KisFactory, Lane, LaneFactory};
+pub use kis_account::{HtsId, KisAccountNumber, KisAccountSettings};
 pub use state::{KeyBlock, KeyError, KeyUnusable};
 pub use views::{ConnectedLanes, Connection, KeyView, KisAccountView, ListedKey};
 
