@@ -1,6 +1,6 @@
 import type { BarsPage } from "../../api/generated/BarsPage";
 import { fetchBarsPage, observeLatestBars, type BarsQuery } from "../../api/bars";
-import type { FetchSeed } from "../legacy";
+import type { FetchSeed } from "../hubRoutes";
 
 export type PastBars = (q: BarsQuery, signal?: AbortSignal) => Promise<BarsPage>;
 

@@ -5,7 +5,7 @@ import type { SeriesKey } from "../api/bars";
 import type { SymbolDaySummary } from "../api/generated/SymbolDaySummary";
 import { daySummaryQuery, DAY_SUMMARY_DIRECT_REFRESH_MS, DAY_SUMMARY_REFRESH_MS, withDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import type { BarRoute, FeedRoute } from "./legacy";
+import type { BarRoute, FeedRoute } from "./hubRoutes";
 import type { HubEvent, StreamRef } from "./protocol";
 import { directBarRoute, directFeedRoute, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
 import { createLightMode, lightAwarePresence } from "./direct/lightMode";

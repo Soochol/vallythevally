@@ -2,7 +2,7 @@ import type { FeedRequest, FeedEvent, SubEvent } from "./marketSocket";
 import type { SeriesKey } from "../api/bars";
 import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
-import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./legacy";
+import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
