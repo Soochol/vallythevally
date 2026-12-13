@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { densityStep, type Density } from "../src/persist/density";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, tradingApi, win, writesTo } from "./order-window";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -100,7 +100,7 @@ test("호가 간격을 따로 고정하면 목록 밀도를 바꿔도 유지되�
   await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
   await expect.poll(() => rowHeight(page)).toBe(32);
   await expect.poll(() => rowFontSize(page)).toBe(14);
-  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "relaxed" });
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "relaxed" });
   await page.keyboard.press("Escape");
 
   await pickGlobalDensity(page, "max");
@@ -138,7 +138,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await expect.poll(() => rowHeight(page)).toBe(24);
   await expect(ladder).toContainText("보통 고정 · 목록 밀도와 무관하게 24px 줄 · 글자 13px입니다");
   await expect(dialog(page).getByTestId("density-preview").locator('[data-preview-kind="ladder"]')).toHaveAttribute("data-ladder-density", "normal");
-  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
   await page.keyboard.press("Escape");
 
   await page.reload();

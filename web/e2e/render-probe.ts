@@ -48,6 +48,17 @@ function installProbe(): void {
       this.addEventListener("message", () => { probe.messages += 1; });
     }
   };
+  const NativeSharedWorker = window.SharedWorker;
+  if (typeof NativeSharedWorker === "function") {
+    window.SharedWorker = class extends NativeSharedWorker {
+      constructor(...args: ConstructorParameters<typeof SharedWorker>) {
+        super(...args);
+        this.port.addEventListener("message", (event: MessageEvent<{ type?: string; event?: { type?: string } }>) => {
+          if (event.data?.type === "event" && event.data.event?.type === "frame") probe.messages += 1;
+        });
+      }
+    };
+  }
 
   const HOST_COMPONENT = 5;
   const count = (fiber: { stateNode: unknown }): void => {

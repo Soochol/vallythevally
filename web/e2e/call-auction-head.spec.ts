@@ -4,8 +4,8 @@ import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi } from "./order-window";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 function liveBook(base: number, t: number, expected: { price: number; qty: number } | null): FeedBook {
   return {

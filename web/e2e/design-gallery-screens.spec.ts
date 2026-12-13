@@ -9,7 +9,7 @@ import { serveMarketRankings } from "./fixtures/market-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { activateWindowById, canvasWindow, cell, desktopVenueCombo, expect, test, windowHeaderById, type Scenario } from "./harness";
-import { openOrder, openOrderWindow, ordersOn, tradingApi, win } from "./order-window";
+import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { CLOCK, addWindows, chartReady, marketWindows, openTradingWorkspace, seedWatchlist, serveMarketData, serveWindowData, useLook } from "./ui-audit-data";
@@ -142,7 +142,7 @@ test("d04 창 묶음 a와 거래원·순위·스캐너 창 @measure", async ({ p
   }
 });
 
-test("d05 호가주문 @measure", async ({ page, scenario }) => {
+directTest("d05 호가주문 @measure", async ({ page, scenario }) => {
   await useLook(page);
   ordersOn(scenario);
   tradingApi(scenario);
@@ -151,7 +151,7 @@ test("d05 호가주문 @measure", async ({ page, scenario }) => {
   await shotOf(win(page), "d05-order-window");
 });
 
-test("e05 호가주문 미체결과 주문 설정 @measure", async ({ page, scenario }) => {
+directTest("e05 호가주문 미체결과 주문 설정 @measure", async ({ page, scenario }) => {
   await useLook(page);
   ordersOn(scenario);
   tradingApi(scenario, [openOrder("0000001", "sell", 70_500, 20), openOrder("0000002", "buy", 70_000, 10)]);

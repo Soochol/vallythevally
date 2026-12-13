@@ -119,6 +119,7 @@ export class SyntheticKiwoom {
   readonly apiRequests: ApiRequest[] = [];
   accounts: Record<string, string> = {};
   apiAnswer: (request: ApiRequest) => ApiAnswer | Promise<ApiAnswer | undefined> | undefined = () => undefined;
+  onWsMessage?: (message: Record<string, unknown>) => void;
   tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   private readonly attempts = new Map<string, number>();
 
@@ -244,6 +245,7 @@ export class SyntheticKiwoom {
   }
 
   private answer(socket: SyntheticSocket, message: Record<string, unknown>): void {
+    this.onWsMessage?.(message);
     const name = message.trnm;
     if (name === "LOGIN" || name === "REG" || name === "REMOVE") socket.send(JSON.stringify({ trnm: name, return_code: 0, return_msg: "" }));
   }

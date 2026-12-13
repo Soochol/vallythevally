@@ -3,9 +3,9 @@ import type { ExpectedHistoryDay } from "../src/api/generated/ExpectedHistoryDay
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
-import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
+import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const HYNIX = "000660";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };

@@ -1,5 +1,7 @@
 import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
+import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { FeedKind } from "../src/api/generated/FeedKind";
+import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderCommand } from "../src/api/generated/OrderCommand";
 import type { MarginPolicy } from "../src/api/generated/MarginPolicy";
@@ -10,9 +12,16 @@ import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingOrderable } from "../src/api/generated/TradingOrderable";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { Venue } from "../src/api/generated/Venue";
+import type { ViState } from "../src/api/generated/ViState";
+import type { BookState } from "../src/api/generated/contract/BookState";
+import type { TradePrint } from "../src/api/generated/contract/TradePrint";
+import type { ViRow } from "../src/api/generated/contract/ViRow";
+import { VI_STREAM_SYMBOL } from "../src/feed/frame";
+import type { StreamRef } from "../src/feed/protocol";
 import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
 import { APP_ORIGIN, type KeyOwnerDesk, type OrderAuditDesk, sendTo, showDirectMeta, storeVaultKey, test as directAppTest } from "./fixtures/direct-app";
+import type { FakeFeedHub } from "./fixtures/feed-hub";
 import { ACK_OK, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { daySummaryOf } from "./fixtures/scenario";
 import type { SyntheticGateway } from "./fixtures/vault";
@@ -52,6 +61,7 @@ export interface Api {
   placeReply: Partial<OrderCommand>;
   batchFailures: number;
   holdings: TradingHolding[];
+  balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number };
   orderableQueries: string[];
   buyableFailure: { status: number; body: unknown } | null;
   policy: MarginPolicy;
@@ -146,6 +156,7 @@ interface DirectRig {
   readonly context: BrowserContext;
   readonly kiwoom: SyntheticKiwoom;
   readonly gateway: SyntheticGateway;
+  readonly hub: FakeFeedHub;
   readonly owners: KeyOwnerDesk;
   readonly audits: OrderAuditDesk;
   readonly seededKeys: Set<string>;
@@ -154,11 +165,179 @@ interface DirectRig {
   readonly heldWrites: Map<string, PendingKiwoomHold[]>;
   readonly heldOpenOrders: PendingKiwoomHold[];
   readonly lastOrderByNo: Map<string, TradingOpenOrder>;
+  readonly subToStream: Map<string, StreamRef>;
+  readonly recordedSubs: Set<string>;
   ordersEnabled: boolean;
   api: Api | null;
 }
 
 const directRigs = new WeakMap<Scenario, DirectRig>();
+
+const toKstHhmmss = (unixSec: number): string => new Date((unixSec + 9 * 3600) * 1000).toISOString().slice(11, 19).replaceAll(":", "");
+
+const toViRow = (state: ViState): ViRow => ({
+  code: state.symbol,
+  market: state.market,
+  active: state.active,
+  direction: state.direction,
+  triggerPrice: state.triggerPrice,
+  base: state.base,
+  triggeredAtMs: state.triggeredAt === null ? null : state.triggeredAt * 1000,
+  releasedAtMs: state.releasedAt === null ? null : state.releasedAt * 1000,
+});
+
+const toBookState = (book: FeedBook): BookState => ({
+  atMs: book.t * 1000,
+  asks: book.asks.filter((level): level is NonNullable<typeof level> => level !== null).map((level) => ({ price: level.price, quantity: level.qty })),
+  bids: book.bids.filter((level): level is NonNullable<typeof level> => level !== null).map((level) => ({ price: level.price, quantity: level.qty })),
+  totalAskQuantity: book.totalAskQty,
+  totalBidQuantity: book.totalBidQty,
+  expected: book.expected ? { price: book.expected.price, quantity: book.expected.qty } : null,
+});
+
+const toTradePrint = (trade: FeedTrade): TradePrint => ({
+  atMs: trade.t * 1000,
+  price: trade.price,
+  quantity: Math.abs(trade.qty),
+  side: trade.qty > 0 ? "buy" : trade.qty < 0 ? "sell" : "unknown",
+  venue: trade.venue === "krx" || trade.venue === "nxt" ? trade.venue : "unknown",
+});
+
+function toKiwoomBookMessage(symbol: string, book: FeedBook): string {
+  const values: Record<string, string> = {
+    "21": toKstHhmmss(book.t),
+    "121": String(book.totalAskQty),
+    "125": String(book.totalBidQty),
+  };
+  if (book.expected) {
+    values["23"] = String(book.expected.price);
+    values["24"] = String(book.expected.qty);
+  }
+  for (let depth = 1; depth <= 10; depth += 1) {
+    const ask = book.asks[depth - 1];
+    const bid = book.bids[depth - 1];
+    values[String(40 + depth)] = ask ? `+${ask.price}` : "0";
+    values[String(60 + depth)] = ask ? String(ask.qty) : "0";
+    values[String(50 + depth)] = bid ? `-${bid.price}` : "0";
+    values[String(70 + depth)] = bid ? String(bid.qty) : "0";
+  }
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${symbol}_AL`, values }] });
+}
+
+function toKiwoomTradeMessage(symbol: string, trade: FeedTrade): string {
+  const sign = trade.qty >= 0 ? "+" : "-";
+  return JSON.stringify({
+    trnm: "REAL",
+    data: [{
+      type: "0B",
+      item: `${symbol}_AL`,
+      values: {
+        "20": toKstHhmmss(trade.t),
+        "10": `+${trade.price}`,
+        "15": `${sign}${Math.abs(trade.qty)}`,
+        "13": "1000",
+        "11": "0",
+        "9081": trade.venue === "nxt" ? "NXT" : "KRX",
+      },
+    }],
+  });
+}
+
+function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
+  const recordSubscribe = (kind: FeedKind, venue: Venue, symbol: string): void => {
+    const sub = `${kind}:${venue}:${symbol}`;
+    rig.subToStream.set(sub, { channel: kind as StreamRef["channel"], venue, symbol });
+    if (rig.recordedSubs.has(sub)) return;
+    rig.recordedSubs.add(sub);
+    scenario.live.messages.push({ type: "subscribe_feed", sub, kind, symbol, venue });
+  };
+  const recordUnsubscribe = (sub: string): void => {
+    if (!rig.recordedSubs.has(sub)) return;
+    rig.recordedSubs.delete(sub);
+    scenario.live.messages.push({ type: "unsubscribe", sub });
+  };
+  rig.hub.onClientMessage = (message) => {
+    if (message.channel !== "book" && message.channel !== "trades" && message.channel !== "program" && message.channel !== "brokers") return;
+    const sub = `${message.channel}:${message.venue}:${message.symbol}`;
+    if (message.type === "subscribe") {
+      recordSubscribe(message.channel, message.venue, message.symbol);
+      return;
+    }
+    const stillOnKiwoom = message.venue === "combined"
+      && (message.channel === "book" || message.channel === "trades")
+      && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`${message.channel === "book" ? "0D" : "0B"}:${message.symbol}_AL`));
+    if (!stillOnKiwoom) recordUnsubscribe(sub);
+  };
+  rig.kiwoom.onWsMessage = (message) => {
+    const trnm = message.trnm;
+    if (trnm !== "REG" && trnm !== "REMOVE") return;
+    const entries = (message.data as { type?: string[]; item?: string[] }[] | undefined) ?? [];
+    for (const entry of entries) {
+      const types = entry.type ?? [];
+      const items = entry.item ?? [];
+      for (const item of items) {
+        if (!item.endsWith("_AL")) continue;
+        const symbol = item.slice(0, -3);
+        for (const realType of types) {
+          const kind: FeedKind | null = realType === "0D" ? "book" : realType === "0B" ? "trades" : null;
+          if (!kind) continue;
+          const sub = `${kind}:combined:${symbol}`;
+          if (trnm === "REG") {
+            recordSubscribe(kind, "combined", symbol);
+          } else {
+            const hubKey = `${kind}|combined|${symbol}`;
+            const onHub = rig.hub.open().some((conn) => conn.streams.has(hubKey));
+            if (!onHub) recordUnsubscribe(sub);
+          }
+        }
+      }
+    }
+  };
+  const rawEmit = scenario.live.emit.bind(scenario.live);
+  scenario.live.emit = (frame) => {
+    if (frame.type === "vi_snapshot") {
+      rig.hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, { channel: "vi", data: { reset: true, rows: frame.states.map(toViRow) } });
+      return;
+    }
+    if (frame.type === "vi_update") {
+      rig.hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, { channel: "vi", data: { reset: false, rows: [toViRow(frame.state)] } });
+      return;
+    }
+    if (frame.type === "feed_book") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      const key = `${stream.channel}|${stream.venue}|${stream.symbol}`;
+      if (rig.hub.open().some((conn) => conn.streams.has(key))) {
+        rig.hub.push(stream, { channel: "book", data: toBookState(frame.book) });
+      }
+      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0D:${stream.symbol}_AL`))) {
+        sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomBookMessage(stream.symbol, frame.book));
+      }
+      return;
+    }
+    if (frame.type === "feed_trades") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      const key = `${stream.channel}|${stream.venue}|${stream.symbol}`;
+      if (rig.hub.open().some((conn) => conn.streams.has(key))) {
+        rig.hub.push(stream, { channel: "trades", data: frame.trades.map(toTradePrint) });
+      }
+      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0B:${stream.symbol}_AL`))) {
+        for (const trade of frame.trades) {
+          sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomTradeMessage(stream.symbol, trade));
+        }
+      }
+      return;
+    }
+    rawEmit(frame);
+  };
+}
 
 async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: typeof KEY_ONE; readonly accountNo: string }[]): Promise<void> {
   const missing = keys.filter((entry) => !rig.seededKeys.has(entry.key.appKey));
@@ -178,12 +357,16 @@ async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: type
 
 export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
   directOrderRig: [
-    async ({ context, scenario, kiwoom, gateway, owners, audits }, use) => {
+    async ({ context, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
       await showDirectMeta(context, gateway);
+      await context.addInitScript(() => {
+        if (localStorage.getItem("tikk.directLight") === null) localStorage.setItem("tikk.directLight", "on");
+      });
       const rig: DirectRig = {
         context,
         kiwoom,
         gateway,
+        hub,
         owners,
         audits,
         seededKeys: new Set(),
@@ -192,13 +375,18 @@ export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
         heldWrites: new Map(),
         heldOpenOrders: [],
         lastOrderByNo: new Map(),
+        subToStream: new Map(),
+        recordedSubs: new Set(),
         ordersEnabled: false,
         api: null,
       };
       kiwoom.accounts = rig.keyAccounts;
+      bridgeScenarioLive(rig, scenario);
       await seedVaultKeys(rig, [{ key: KEY_ONE, accountNo: ENGINE_ACCOUNT }]);
       directRigs.set(scenario, rig);
       await use(rig);
+      hub.onClientMessage = undefined;
+      kiwoom.onWsMessage = undefined;
       directRigs.delete(scenario);
     },
     { auto: true },
@@ -320,6 +508,12 @@ export function holdOrderWrite(scenario: Scenario, name: "place" | "modify" | "c
   return createHold(queue);
 }
 
+export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
+  const rig = directRigs.get(scenario);
+  if (!rig) return scenario.hold((url) => url.pathname === "/api/trading/open-orders");
+  return createHold(rig.heldOpenOrders);
+}
+
 export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: number, cumulativeQuantity: number): void {
   const rig = directRigs.get(scenario);
   if (!rig) {
@@ -428,9 +622,9 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       api.seen.push({ path: "/api/trading/balance", account: ref });
       return {
         body: JSON.stringify({
-          tot_pur_amt: "0",
-          tot_evlt_amt: "0",
-          tot_evlt_pl: "0",
+          tot_pur_amt: String(api.balanceTotals?.totalPurchase ?? 0),
+          tot_evlt_amt: String(api.balanceTotals?.totalEvaluation ?? 0),
+          tot_evlt_pl: String(api.balanceTotals?.totalProfit ?? 0),
           acnt_evlt_remn_indv_tot: data.holdings.map(toKiwoomBalanceRow),
           return_code: 0,
           return_msg: "정상",
@@ -502,12 +696,16 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       return { body: ACK_OK("0000099") };
     }
     if (request.apiId === "kt10003") {
+      const targetOrderNo = request.body.orig_ord_no ?? "";
+      const matchedOrder = data.open.find((order) => order.orderNo === targetOrderNo) ?? rig.lastOrderByNo.get(targetOrderNo);
       const writeBody = {
         commandId: latestCommandId(),
         account: ref,
-        orderNo: request.body.orig_ord_no ?? "",
+        orderNo: targetOrderNo,
         code: request.body.stk_cd ?? CODE,
         quantity: Number(request.body.cncl_qty ?? 0),
+        side: matchedOrder?.side,
+        price: matchedOrder?.price,
       };
       api.writes.push({ path: "/api/trading/commands/cancel", body: writeBody, header: "1", account: ref });
       const held = rig.heldWrites.get("cancel")?.shift();
@@ -624,6 +822,13 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
       accountNo: info.accountNo,
     }));
     await seedVaultKeys(rig, extra);
+    if (rig.api && rig.api.policy === "allow_margin") {
+      const ref = accountRefFor(rig, KEY_ONE.appKey);
+      await page.addInitScript((targetRef: string) => {
+        const key = `tikk-gw-margin:${targetRef}`;
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, "allow_margin");
+      }, ref);
+    }
   }
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [

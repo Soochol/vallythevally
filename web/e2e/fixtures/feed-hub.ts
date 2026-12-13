@@ -88,6 +88,7 @@ export class FakeFeedHub {
   readonly bindings: string[] = [];
   readonly epoch = 41;
   rejectConnectionLimit = false;
+  onClientMessage?: (message: FeedClientMessage) => void;
   private readonly symbolIds = new Map<string, number>();
   private readonly rings = new Map<string, FeedFrame[]>();
 
@@ -181,6 +182,7 @@ export class FakeFeedHub {
 
   private onMessage(connection: HubConnection, message: FeedClientMessage): void {
     connection.received.push(message);
+    this.onClientMessage?.(message);
     const key = keyOf(message);
     if (message.type === "unsubscribe") {
       connection.streams.delete(key);

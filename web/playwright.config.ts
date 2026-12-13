@@ -3,15 +3,31 @@ import { BROKER_BROWSER_ARGS } from "./e2e/fixtures/broker-args";
 
 const origin = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
 const BROKER_SPECS = [
+  "**/call-auction-head.spec.ts",
+  "**/crossed-book.spec.ts",
+  "**/crossed-chips.spec.ts",
+  "**/design-gallery-screens.spec.ts",
   "**/desktop-kis.spec.ts",
   "**/direct-*.spec.ts",
+  "**/expected-history-restore.spec.ts",
+  "**/inline-symbol-input.spec.ts",
   "**/journal-public.spec.ts",
+  "**/ladder-follows-density.spec.ts",
+  "**/mw-render.spec.ts",
+  "**/order-boundary-click.spec.ts",
   "**/order-feedback.spec.ts",
+  "**/order-forensics.spec.ts",
   "**/order-lock.spec.ts",
   "**/portfolio.spec.ts",
+  "**/rate-move.spec.ts",
+  "**/rate-width.spec.ts",
   "**/sunset.spec.ts",
+  "**/tab-focus.spec.ts",
   "**/vault-engine*.spec.ts",
   "**/vault-restore-broker.spec.ts",
+  "**/vi-history.spec.ts",
+  "**/win-multi.spec.ts",
+  "**/workspace-tick-replay.spec.ts",
 ];
 
 export default defineConfig({
