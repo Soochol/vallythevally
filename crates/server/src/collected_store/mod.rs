@@ -130,6 +130,11 @@ impl CollectedStore {
     pub(crate) async fn acquire_permit(&self) -> Result<OwnedSemaphorePermit, String> {
         self.permits.clone().acquire_owned().await.map_err(|e| e.to_string())
     }
+
+    #[cfg(test)]
+    pub(crate) fn available_permits(&self) -> usize {
+        self.permits.available_permits()
+    }
 }
 
 pub(crate) fn fnv1a_bucket(symbol: &str, buckets: u64) -> u64 {

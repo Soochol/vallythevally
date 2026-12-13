@@ -83,7 +83,7 @@ pub(crate) fn fetch_files(paths: &[&Path]) -> Vec<Result<bool, String>> {
     let slots: Vec<usize> = wanted.iter().map(|(slot, _)| *slot).collect();
     let fetched = block_on_fetch_runtime(|| {
         stream::iter(wanted)
-            .map(|(slot, missing)| async move { (slot, fetch_entry(&missing).await) })
+            .map(|(slot, missing)| async move { (slot, fetch_entry_once(&missing).await) })
             .buffer_unordered(PARALLEL_FETCHES)
             .collect::<Vec<_>>()
     });
@@ -161,12 +161,69 @@ impl CachedDay {
         let wanted: Vec<Missing> = entries.into_iter().map(|entry| Missing { bucket: bucket.clone(), day_dir: self.day_dir.clone(), date: self.date, entry }).collect();
         block_on_fetch_runtime(|| async {
             stream::iter(&wanted)
-                .map(fetch_entry)
+                .map(fetch_entry_once)
                 .buffer_unordered(PARALLEL_FETCHES)
                 .try_collect::<()>()
                 .await
         })?
     }
+}
+
+type InFlightMap = Mutex<HashMap<PathBuf, tokio::sync::watch::Sender<Option<Result<(), String>>>>>;
+
+fn in_flight() -> &'static InFlightMap {
+    static IN_FLIGHT: OnceLock<InFlightMap> = OnceLock::new();
+    IN_FLIGHT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct InFlightGuard {
+    target: PathBuf,
+    tx: tokio::sync::watch::Sender<Option<Result<(), String>>>,
+    done: bool,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if !self.done {
+            in_flight().lock().expect("원격 받기 중복 방지 잠금").remove(&self.target);
+            let _ = self.tx.send(Some(Err("원격 파일 받기가 중단되었습니다".to_owned())));
+        }
+    }
+}
+
+async fn fetch_entry_once(missing: &Missing) -> Result<(), String> {
+    let target = missing.day_dir.join(&missing.entry.path);
+    let (guard, rx) = {
+        let mut map = in_flight().lock().expect("원격 받기 중복 방지 잠금");
+        if let Some(existing) = map.get(&target) {
+            (None, Some(existing.subscribe()))
+        } else {
+            if target.is_file() {
+                note_use(&target);
+                return Ok(());
+            }
+            let (tx, _rx) = tokio::sync::watch::channel(None);
+            map.insert(target.clone(), tx.clone());
+            (Some(InFlightGuard { target: target.clone(), tx, done: false }), None)
+        }
+    };
+    if let Some(mut rx) = rx {
+        while rx.borrow().is_none() {
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+        return rx
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| Err("원격 파일 받기 결과를 받지 못했습니다".to_owned()));
+    }
+    let mut guard = guard.expect("새 원격 받기 보호자");
+    let outcome = fetch_entry(missing).await;
+    in_flight().lock().expect("원격 받기 중복 방지 잠금").remove(&guard.target);
+    guard.done = true;
+    let _ = guard.tx.send(Some(outcome.clone()));
+    outcome
 }
 
 async fn fetch_entry(missing: &Missing) -> Result<(), String> {
@@ -252,11 +309,14 @@ pub(crate) mod tests {
     use super::super::{file_exists, manifest::MANIFEST_FILE_NAME};
     use super::*;
 
+    type PauseGate = (tokio::sync::mpsc::UnboundedSender<String>, Arc<tokio::sync::Notify>);
+
     #[derive(Clone, Default)]
     struct Served {
         objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
         requests: Arc<Mutex<Vec<String>>>,
         gathering: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
+        gate: Arc<Mutex<Option<PauseGate>>>,
     }
 
     pub(crate) struct Cache {
@@ -273,6 +333,11 @@ pub(crate) mod tests {
                 let router = Router::new().fallback(|State(served): State<Served>, uri: Uri| async move {
                     let key = uri.path().trim_start_matches("/sealed/").to_string();
                     served.requests.lock().unwrap().push(key.clone());
+                    let gate = served.gate.lock().unwrap().clone();
+                    if let Some((entered_tx, release)) = gate {
+                        let _ = entered_tx.send(key.clone());
+                        release.notified().await;
+                    }
                     let gathering = served.gathering.lock().unwrap().clone();
                     if let Some(gathering) = gathering
                         && tokio::time::timeout(Duration::from_secs(5), gathering.wait()).await.is_err()
@@ -292,6 +357,11 @@ pub(crate) mod tests {
 
     impl Cache {
         fn holding(files: &[(&str, &str)]) -> Cache {
+            let binary: Vec<(&str, &[u8])> = files.iter().map(|(path, content)| (*path, content.as_bytes())).collect();
+            Cache::holding_bytes(&binary)
+        }
+
+        pub(crate) fn holding_bytes(files: &[(&str, &[u8])]) -> Cache {
             let folder = tempfile::tempdir().unwrap();
             let served = Served::default();
             let config = folder.path().join("r2");
@@ -302,8 +372,8 @@ pub(crate) mod tests {
             let entries = files
                 .iter()
                 .map(|(path, content)| {
-                    served.objects.lock().unwrap().insert(R2Bucket::object_key(20_261_116, path), content.as_bytes().to_vec());
-                    ManifestEntry { path: (*path).to_string(), bytes: content.len() as u64, sha256: sha256_hex(content.as_bytes()) }
+                    served.objects.lock().unwrap().insert(R2Bucket::object_key(20_261_116, path), content.to_vec());
+                    ManifestEntry { path: (*path).to_string(), bytes: content.len() as u64, sha256: sha256_hex(content) }
                 })
                 .collect();
             let cache = Cache { folder, served };
@@ -311,6 +381,25 @@ pub(crate) mod tests {
             let manifest = DayManifest { format_version: 1, date: 20_261_116, files: entries };
             fs::write(cache.day().join(MANIFEST_FILE_NAME), manifest.to_bytes()).unwrap();
             cache
+        }
+
+        pub(crate) fn root(&self) -> &Path {
+            self.folder.path()
+        }
+
+        pub(crate) fn pause_requests(&self) -> (tokio::sync::mpsc::UnboundedReceiver<String>, Arc<tokio::sync::Notify>) {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let notify = Arc::new(tokio::sync::Notify::new());
+            *self.served.gate.lock().unwrap() = Some((tx, Arc::clone(&notify)));
+            (rx, notify)
+        }
+
+        pub(crate) fn clear_pause(&self) {
+            *self.served.gate.lock().unwrap() = None;
+        }
+
+        pub(crate) fn request_count(&self) -> usize {
+            self.served.requests.lock().unwrap().len()
         }
 
         pub(crate) fn answering_only_a_book_and_trade_pair() -> Cache {
@@ -423,5 +512,50 @@ pub(crate) mod tests {
 
         assert!(fs::metadata(&cached).unwrap().accessed().unwrap() > long_ago);
         assert_eq!(fs::metadata(&local).unwrap().accessed().unwrap(), long_ago);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn measure_concurrent_same_path_fetches() {
+        let cache = Cache::holding(&[("0B/000.parquet", "trades")]);
+        let (mut entered, release) = cache.pause_requests();
+        let path_a = cache.day().join("0B/000.parquet");
+        let path_b = path_a.clone();
+
+        let t1 = tokio::task::spawn_blocking(move || file_exists(&path_a));
+        let first_key = entered.recv().await.unwrap();
+        assert_eq!(first_key, "store/v1/20261116/0B/000.parquet");
+
+        let t2 = tokio::task::spawn_blocking(move || file_exists(&path_b));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let requests_while_paused = cache.request_count();
+        cache.clear_pause();
+        release.notify_waiters();
+
+        assert_eq!(t1.await.unwrap(), Ok(true));
+        assert_eq!(t2.await.unwrap(), Ok(true));
+        println!("remote_concurrent_same_path: requests={requests_while_paused} total_requests={}", cache.request_count());
+    }
+
+    #[tokio::test]
+    async fn concurrent_fetches_for_same_path_issue_one_r2_request() {
+        let cache = Cache::holding(&[("0B/000.parquet", "trades")]);
+        let (mut entered, release) = cache.pause_requests();
+        let path_a = cache.day().join("0B/000.parquet");
+        let path_b = path_a.clone();
+
+        let t1 = tokio::task::spawn_blocking(move || file_exists(&path_a));
+        let first_key = entered.recv().await.unwrap();
+        assert_eq!(first_key, "store/v1/20261116/0B/000.parquet");
+
+        let t2 = tokio::task::spawn_blocking(move || file_exists(&path_b));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(cache.request_count(), 1);
+        cache.clear_pause();
+        release.notify_waiters();
+
+        assert_eq!(t1.await.unwrap(), Ok(true));
+        assert_eq!(t2.await.unwrap(), Ok(true));
+        assert_eq!(cache.request_count(), 1);
     }
 }
