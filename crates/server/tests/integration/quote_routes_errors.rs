@@ -97,7 +97,6 @@ fn server_vars(work: &Path, hoga: &Path, shared: Option<&Path>) -> BTreeMap<Stri
         ("VALLY_LOCK_PATH", show(work.join("run/server.lock"))),
         ("VALLY_TOKEN_PATH", show(work.join("run/token.json"))),
         ("VALLY_KIWOOM_KEY_PATH", show(work.join("run/kiwoom-key.json"))),
-        ("VALLY_ACCOUNT_STATE_PATH", show(work.join("run/account.json"))),
         ("VALLY_DB_PATH", show(work.join("data/vally.db"))),
         ("VALLY_SCREENER_DB_PATH", show(work.join("data/screener.duckdb"))),
         ("VALLY_STATIC_DIR", show(work.join("dist"))),

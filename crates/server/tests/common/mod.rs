@@ -346,7 +346,6 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_LOCK_PATH", path(lock)),
         ("VALLY_TOKEN_PATH", path(&token_path(lock))),
         ("VALLY_KIWOOM_KEY_PATH", path(&lock.with_file_name("kiwoom-key.json"))),
-        ("VALLY_ACCOUNT_STATE_PATH", path(&lock.with_file_name("account.json"))),
         ("VALLY_DB_PATH", path(&parent.join("vally.db"))),
         ("VALLY_SCREENER_DB_PATH", path(&parent.join("screener.duckdb"))),
         ("VALLY_STATIC_DIR", path(static_dir)),
