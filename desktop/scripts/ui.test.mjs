@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
 
-const UI_DIR = dirname(fileURLToPath(import.meta.url));
+const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "ui");
 
 function makeDom(ids) {
   const elements = new Map();
@@ -25,7 +25,9 @@ function makeDom(ids) {
         listeners.set(event, list);
       },
       click: async () => {
-        if (typeof elements.get(id).onclick === "function") await elements.get(id).onclick();
+        const element = elements.get(id);
+        if (element.disabled) return;
+        if (typeof element.onclick === "function") await element.onclick();
         for (const fn of listeners.get("click") ?? []) await fn();
       },
     });
@@ -73,9 +75,14 @@ async function flushMicrotasks() {
 function runScript(filename, { ids, invoke }) {
   const dom = makeDom(ids);
   const timers = makeFakeTimers();
+  const winListeners = new Map();
   const window = {
     __TAURI__: { core: { invoke } },
-    addEventListener: () => {},
+    addEventListener: (name, fn) => {
+      const list = winListeners.get(name) ?? [];
+      list.push(fn);
+      winListeners.set(name, list);
+    },
   };
   const context = vm.createContext({
     window,
@@ -85,7 +92,10 @@ function runScript(filename, { ids, invoke }) {
   });
   const code = readFileSync(join(UI_DIR, filename), "utf8");
   vm.runInContext(code, context, { filename });
-  return { ...dom, ...timers };
+  const dispatchWindow = (event) => {
+    for (const fn of winListeners.get(event) ?? []) fn();
+  };
+  return { ...dom, ...timers, dispatchWindow };
 }
 
 describe("desktop/ui/start.js", () => {
@@ -187,5 +197,114 @@ describe("desktop/ui/update.js", () => {
     await flushMicrotasks();
     assert.ok(invoked.includes("dismiss_update_notice"));
     assert.equal(rig.scheduled.size, 0);
+  });
+
+  test("M4: install_update 진행 중 연타해도 한 번만 호출되고 실패 뒤 낡은 폴링 응답은 버린다", async () => {
+    let installCalls = 0;
+    let rejectInstall;
+    let resolveStalePoll;
+    let statusCalls = 0;
+    const rig = runScript("update.js", {
+      ids: ["headline", "detail", "notes", "progress", "primary", "secondary"],
+      invoke: (cmd) => {
+        if (cmd === "update_status") {
+          statusCalls += 1;
+          if (statusCalls === 1) return Promise.resolve({ state: "available", version: "2.0.0", notes: "" });
+          return new Promise((resolve) => {
+            resolveStalePoll = resolve;
+          });
+        }
+        if (cmd === "install_update") {
+          installCalls += 1;
+          return new Promise((_, reject) => {
+            rejectInstall = reject;
+          });
+        }
+        throw new Error(`unexpected cmd: ${cmd}`);
+      },
+    });
+
+    await flushMicrotasks();
+    await rig.elements.get("primary").click();
+    assert.equal(rig.elements.get("primary").disabled, true);
+    await rig.elements.get("primary").click();
+    assert.equal(installCalls, 1);
+
+    const pollDone = rig.flushTimers();
+    assert.equal(statusCalls, 2);
+
+    rejectInstall(new Error("download aborted"));
+    await flushMicrotasks();
+    assert.equal(rig.elements.get("headline").textContent, "새 판을 설치하지 못했습니다");
+    assert.equal(rig.scheduled.size, 0);
+
+    resolveStalePoll({ state: "downloading", received: 512, total: 1024 });
+    await pollDone;
+    await flushMicrotasks();
+    assert.equal(rig.elements.get("headline").textContent, "새 판을 설치하지 못했습니다");
+    assert.equal(rig.scheduled.size, 0);
+  });
+
+  test("L5·L6: downloading 중 pagehide와 설치 중 dismiss가 활성 타이머를 끄고, 오류 재시도 연타도 중복 폴링을 막는다", async () => {
+    const downloadingRig = runScript("update.js", {
+      ids: ["headline", "detail", "notes", "progress", "primary", "secondary"],
+      invoke: async (cmd) => {
+        if (cmd === "update_status") return { state: "downloading", received: 512, total: 1024 };
+        if (cmd === "dismiss_update_notice") return undefined;
+        throw new Error(`unexpected cmd: ${cmd}`);
+      },
+    });
+    await flushMicrotasks();
+    assert.equal(downloadingRig.scheduled.size, 1);
+    downloadingRig.dispatchWindow("pagehide");
+    assert.equal(downloadingRig.scheduled.size, 0);
+
+    let rejectInstall;
+    const dismissRig = runScript("update.js", {
+      ids: ["headline", "detail", "notes", "progress", "primary", "secondary"],
+      invoke: (cmd) => {
+        if (cmd === "update_status") return Promise.resolve({ state: "available", version: "2.0.0", notes: "" });
+        if (cmd === "install_update") {
+          return new Promise((_, reject) => {
+            rejectInstall = reject;
+          });
+        }
+        if (cmd === "dismiss_update_notice") return Promise.resolve(undefined);
+        throw new Error(`unexpected cmd: ${cmd}`);
+      },
+    });
+    await flushMicrotasks();
+    await dismissRig.elements.get("primary").click();
+    assert.equal(dismissRig.scheduled.size, 1);
+    await dismissRig.elements.get("secondary").click();
+    assert.equal(dismissRig.scheduled.size, 0);
+    rejectInstall(new Error("canceled after dismiss"));
+    await flushMicrotasks();
+    assert.equal(dismissRig.elements.get("headline").textContent, "새 판 2.0.0이 나왔습니다");
+
+    let statusCalls = 0;
+    let releaseRetryPoll;
+    const retryRig = runScript("update.js", {
+      ids: ["headline", "detail", "notes", "progress", "primary", "secondary"],
+      invoke: (cmd) => {
+        if (cmd === "update_status") {
+          statusCalls += 1;
+          if (statusCalls === 1) return Promise.reject(new Error("ipc down"));
+          return new Promise((resolve) => {
+            releaseRetryPoll = resolve;
+          });
+        }
+        if (cmd === "dismiss_update_notice") return Promise.resolve(undefined);
+        throw new Error(`unexpected cmd: ${cmd}`);
+      },
+    });
+    await flushMicrotasks();
+    assert.equal(retryRig.elements.get("headline").textContent, "업데이트 상태를 읽지 못했습니다");
+    await retryRig.elements.get("primary").click();
+    await retryRig.elements.get("primary").click();
+    assert.equal(statusCalls, 2);
+    releaseRetryPoll({ state: "downloading", received: 100, total: 1000 });
+    await flushMicrotasks();
+    assert.equal(retryRig.scheduled.size, 1);
   });
 });

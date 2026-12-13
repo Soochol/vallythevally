@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,10 @@ def test():
     subprocess.run([sys.executable, "-m", "unittest", "test_doc"], cwd=ROOT / "desktop" / "bench", check=True)
     print("desktop: 릴리스 설정·갱신 목록 도구 시험", flush=True)
     subprocess.run([sys.executable, "-m", "unittest", "test_release"], cwd=ROOT / "desktop" / "scripts", check=True)
+    node = shutil.which("node")
+    if node is not None:
+        print("desktop: 셸 스크립트 단위 시험", flush=True)
+        subprocess.run([node, "--test", "desktop/scripts/ui.test.mjs"], cwd=ROOT, check=True)
 
 
 def check():

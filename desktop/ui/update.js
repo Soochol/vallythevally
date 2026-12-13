@@ -8,6 +8,9 @@ const primary = document.getElementById("primary");
 const secondary = document.getElementById("secondary");
 let pollTimer = null;
 let dismissed = false;
+let installing = false;
+let polling = false;
+let pollEpoch = 0;
 
 function megabytes(bytes) {
   return (bytes / 1048576).toFixed(1);
@@ -26,21 +29,33 @@ function schedulePoll() {
 
 function dismiss() {
   dismissed = true;
+  pollEpoch += 1;
   stopPolling();
   void invoke("dismiss_update_notice").catch(() => {});
 }
 
 function showButton(button, label, action) {
   button.hidden = !label;
+  button.disabled = false;
   button.textContent = label || "";
   button.onclick = label ? action : null;
 }
 
 function startInstall() {
+  if (installing || dismissed) return;
+  installing = true;
+  pollEpoch += 1;
+  primary.disabled = true;
   stopPolling();
-  invoke("install_update").catch((error) => {
-    render({ state: "install_failed", reason: error instanceof Error ? error.message : String(error) });
-  });
+  invoke("install_update")
+    .catch((error) => {
+      if (dismissed) return;
+      pollEpoch += 1;
+      render({ state: "install_failed", reason: error instanceof Error ? error.message : String(error) });
+    })
+    .finally(() => {
+      installing = false;
+    });
   schedulePoll();
 }
 
@@ -89,12 +104,15 @@ function render(status) {
 }
 
 async function poll() {
-  if (dismissed) return;
+  if (dismissed || polling) return;
+  polling = true;
+  const epoch = pollEpoch;
   try {
     const status = await invoke("update_status");
-    if (dismissed) return;
+    if (dismissed || epoch !== pollEpoch) return;
     render(status);
   } catch (error) {
+    if (dismissed || epoch !== pollEpoch) return;
     stopPolling();
     document.body.classList.add("failed");
     notes.hidden = true;
@@ -102,9 +120,12 @@ async function poll() {
     headline.textContent = "업데이트 상태를 읽지 못했습니다";
     detail.textContent = error instanceof Error ? error.message : String(error);
     showButton(primary, "다시 시도", () => {
+      primary.disabled = true;
       void poll();
     });
     showButton(secondary, "닫기", dismiss);
+  } finally {
+    polling = false;
   }
 }
 
