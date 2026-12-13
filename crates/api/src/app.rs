@@ -638,25 +638,22 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
     let request: TicketRequest = parse_body(&body)?;
-    if request.audience == Audience::Gw {
-        return Err(ApiError::invalid_request("게이트웨이 입장권은 발급하지 않습니다"));
-    }
     let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
     let now_ms = state.clock.now_ms();
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;
     let signed = TicketRequest::signing_input(request.audience, request.signed_at_ms);
     if !device_key.verify(signed.as_bytes(), &request.signature) {
         if state.store.claim_refusal_audit(&token, now_ms, TICKET_REFUSAL_AUDIT_WINDOW_MS).await? {
-            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience }).await?;
+            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience.into() }).await?;
         }
         return Err(ApiError::bad_signature());
     }
     if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
-    let claims = TicketClaims::new(Audience::Rt, None, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
+    let claims = TicketClaims::new(Audience::Rt, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
         .map_err(|_| ApiError::internal())?;
-    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at(), cell: None }))
+    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at() }))
 }
 
 #[derive(Serialize)]

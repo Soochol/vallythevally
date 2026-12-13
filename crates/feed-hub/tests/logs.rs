@@ -34,7 +34,7 @@ impl Write for Captured {
 }
 
 fn ticket_for(signer: &TicketSigner, account: AccountId) -> String {
-    let claims = TicketClaims::new(Audience::Rt, None, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap();
+    let claims = TicketClaims::new(Audience::Rt, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap();
     signer.sign(&claims)
 }
 

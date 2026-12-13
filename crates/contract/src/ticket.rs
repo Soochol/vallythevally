@@ -29,38 +29,29 @@ pub struct TicketId([u8; 16]);
 
 base64url_bytes!(TicketId, 16, "ticketId");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
-#[serde(transparent)]
-#[ts(export, export_to = "contract/")]
-pub struct CellId(pub u16);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
 pub enum Audience {
     Rt,
-    Gw,
 }
 
 impl Audience {
     pub const fn wire(self) -> u8 {
         match self {
             Audience::Rt => 1,
-            Audience::Gw => 2,
         }
     }
 
     pub const fn label(self) -> &'static str {
         match self {
             Audience::Rt => "rt",
-            Audience::Gw => "gw",
         }
     }
 
     fn from_wire(value: u8) -> Result<Self, DecodeError> {
         match value {
             1 => Ok(Audience::Rt),
-            2 => Ok(Audience::Gw),
             _ => Err(DecodeError::UnknownTag { field: "audience", value }),
         }
     }
@@ -69,21 +60,12 @@ impl Audience {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TicketTarget {
     Rt,
-    Gw(CellId),
 }
 
 impl TicketTarget {
     pub const fn audience(self) -> Audience {
         match self {
             TicketTarget::Rt => Audience::Rt,
-            TicketTarget::Gw(_) => Audience::Gw,
-        }
-    }
-
-    pub const fn cell(self) -> Option<CellId> {
-        match self {
-            TicketTarget::Rt => None,
-            TicketTarget::Gw(cell) => Some(cell),
         }
     }
 }
@@ -93,12 +75,9 @@ pub enum TicketError {
     Malformed(DecodeError),
     BadSignature,
     WrongAudience,
-    WrongCell,
     Expired,
     NotYetValid,
     LifetimeTooLong,
-    CellRequired,
-    CellNotAllowed,
 }
 
 impl fmt::Display for TicketError {
@@ -107,12 +86,9 @@ impl fmt::Display for TicketError {
             TicketError::Malformed(error) => write!(f, "입장권 형식이 틀렸다: {error}"),
             TicketError::BadSignature => f.write_str("입장권 서명이 맞지 않는다"),
             TicketError::WrongAudience => f.write_str("입장권 대상이 다르다"),
-            TicketError::WrongCell => f.write_str("입장권의 셀 배정이 이 셀이 아니다"),
             TicketError::Expired => f.write_str("입장권이 만료됐다"),
             TicketError::NotYetValid => f.write_str("입장권 발급 시각이 미래다"),
             TicketError::LifetimeTooLong => f.write_str("입장권 수명이 60초를 넘는다"),
-            TicketError::CellRequired => f.write_str("gw 입장권에 셀 배정이 없다"),
-            TicketError::CellNotAllowed => f.write_str("rt 입장권에 셀 배정이 있다"),
         }
     }
 }
@@ -128,7 +104,6 @@ impl From<DecodeError> for TicketError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TicketClaims {
     audience: Audience,
-    cell: Option<CellId>,
     account: AccountId,
     device_key: DeviceKeyFingerprint,
     ticket_id: TicketId,
@@ -137,19 +112,15 @@ pub struct TicketClaims {
 }
 
 impl TicketClaims {
-    pub fn new(audience: Audience, cell: Option<CellId>, account: AccountId, device_key: DeviceKeyFingerprint, ticket_id: TicketId, issued_at: i64) -> Result<Self, TicketError> {
+    pub fn new(audience: Audience, account: AccountId, device_key: DeviceKeyFingerprint, ticket_id: TicketId, issued_at: i64) -> Result<Self, TicketError> {
         let expires_at = issued_at.checked_add(TICKET_LIFETIME_SECS).ok_or(TicketError::LifetimeTooLong)?;
-        let claims = TicketClaims { audience, cell, account, device_key, ticket_id, issued_at, expires_at };
+        let claims = TicketClaims { audience, account, device_key, ticket_id, issued_at, expires_at };
         claims.check_shape()?;
         Ok(claims)
     }
 
     pub const fn audience(&self) -> Audience {
         self.audience
-    }
-
-    pub const fn cell(&self) -> Option<CellId> {
-        self.cell
     }
 
     pub const fn account(&self) -> AccountId {
@@ -177,8 +148,8 @@ impl TicketClaims {
         let mut w = Writer(&mut out);
         w.u8(TICKET_VERSION);
         w.u8(self.audience.wire());
-        w.u8(u8::from(self.cell.is_some()));
-        w.u16(self.cell.map_or(0, |cell| cell.0));
+        w.u8(0);
+        w.u16(0);
         w.bytes(self.account.as_bytes());
         w.bytes(self.device_key.as_bytes());
         w.bytes(self.ticket_id.as_bytes());
@@ -195,15 +166,12 @@ impl TicketClaims {
         }
         let audience = Audience::from_wire(r.u8()?)?;
         let has_cell = r.u8()?;
-        let cell_value = r.u16()?;
-        let cell = match has_cell {
-            0 => None,
-            1 => Some(CellId(cell_value)),
-            value => return Err(DecodeError::UnknownTag { field: "cell", value }.into()),
-        };
+        let _cell_value = r.u16()?;
+        if has_cell != 0 {
+            return Err(DecodeError::UnknownTag { field: "cell", value: has_cell }.into());
+        }
         let claims = TicketClaims {
             audience,
-            cell,
             account: AccountId::from_bytes(r.array()?),
             device_key: DeviceKeyFingerprint::from_bytes(r.array()?),
             ticket_id: TicketId::from_bytes(r.array()?),
@@ -219,9 +187,6 @@ impl TicketClaims {
         if self.audience != target.audience() {
             return Err(TicketError::WrongAudience);
         }
-        if self.cell != target.cell() {
-            return Err(TicketError::WrongCell);
-        }
         if self.issued_at > now.saturating_add(TICKET_MAX_SKEW_SECS) {
             return Err(TicketError::NotYetValid);
         }
@@ -235,11 +200,7 @@ impl TicketClaims {
         if self.expires_at.checked_sub(self.issued_at).is_none_or(|lifetime| lifetime <= 0 || lifetime > TICKET_LIFETIME_SECS) {
             return Err(TicketError::LifetimeTooLong);
         }
-        match (self.audience, self.cell) {
-            (Audience::Gw, None) => Err(TicketError::CellRequired),
-            (Audience::Rt, Some(_)) => Err(TicketError::CellNotAllowed),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 }
 
@@ -316,5 +277,4 @@ pub struct TicketGrant {
     pub audience: Audience,
     #[ts(type = "number")]
     pub expires_at: i64,
-    pub cell: Option<CellId>,
 }

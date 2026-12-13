@@ -1,11 +1,9 @@
 import type { AccountUpdate } from "../api/generated/contract/AccountUpdate";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
-import type { ConnectReply } from "../api/generated/contract/ConnectReply";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
-import type { GatewayEvent } from "../api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { PageLife } from "../feed/client";
-import { type GatewayLink, type GatewayTabMessage, type GatewayTicket, type GatewayWorkerMessage, TAB_HEARTBEAT_MS, targetId } from "./protocol";
+import { type GatewayEvent, type GatewayLink, type GatewayTabMessage, type GatewayTicket, type GatewayWorkerMessage, TAB_HEARTBEAT_MS, targetId } from "./protocol";
 
 export interface GatewayWorkerLink {
   post(message: GatewayTabMessage): void;
@@ -26,7 +24,7 @@ interface Watch {
 
 export interface LinkView {
   readonly link: GatewayLink;
-  readonly session: ConnectReply | null;
+  readonly session: null;
 }
 
 export class GatewayClient {

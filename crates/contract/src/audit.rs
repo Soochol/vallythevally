@@ -13,7 +13,7 @@ use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
 use crate::ops::OpsSurface;
 use crate::session::LoginProvider;
-use crate::ticket::{AccountId, Audience};
+use crate::ticket::Audience;
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
@@ -233,19 +233,19 @@ pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEve
     open
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GatewayAuditRecord {
-    pub account: AccountId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_key: Option<DeviceKeyFingerprint>,
-    pub at_ms: i64,
-    pub event: AuditEvent,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum AuditTicketAudience {
+    Rt,
+    Gw,
 }
 
-impl GatewayAuditRecord {
-    pub fn from_gateway(&self) -> bool {
-        matches!(self.event, AuditEvent::BrokerConnected { .. } | AuditEvent::BrokerDisconnected { .. } | AuditEvent::OrderSwitch { .. } | AuditEvent::OrderIntent { .. } | AuditEvent::OrderResult { .. })
+impl From<Audience> for AuditTicketAudience {
+    fn from(audience: Audience) -> Self {
+        match audience {
+            Audience::Rt => AuditTicketAudience::Rt,
+        }
     }
 }
 
@@ -268,7 +268,7 @@ pub enum AuditEvent {
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
     OrderDiagnostic { idempotency_key: IdempotencyKey, diagnostic: crate::order_diagnostic::OrderDiagnostic },
     VaultSync { action: VaultSyncAction },
-    TicketRefused { audience: Audience },
+    TicketRefused { audience: AuditTicketAudience },
     AccumulateLease {
         #[ts(type = "number | null")]
         expires_at_ms: Option<i64>,

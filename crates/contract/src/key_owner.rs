@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::device::DeviceSignature;
-use crate::ticket::AccountId;
 use crate::wire::DecodeError;
 use crate::Broker;
 
@@ -195,26 +194,6 @@ pub enum KeyOwnerChange {
     TookOver,
     Released,
     Stale,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GatewayKeyOwnerClaim {
-    pub account: AccountId,
-    pub broker: Broker,
-    pub key_fingerprint: KeyOwnerFingerprint,
-    pub place: KeyOwnerPlace,
-    pub holder: KeyOwnerHolder,
-    pub takeover: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GatewayKeyOwnerBeat {
-    pub account: AccountId,
-    pub broker: Broker,
-    pub key_fingerprint: KeyOwnerFingerprint,
-    pub holder: KeyOwnerHolder,
 }
 
 #[cfg(test)]
