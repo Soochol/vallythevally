@@ -152,8 +152,12 @@ impl Link {
         }
     }
 
+    fn halted_state(&self) -> Option<LinkState> {
+        self.0.rest.auth().halted().map(|halt| LinkState::Failed(failure_of(&halt.into())))
+    }
+
     fn stop_for_halt(&self) {
-        self.0.engine.stop_for_halt(|| self.resting_state(), || self.0.rest.set_access(Access::Closed));
+        self.0.engine.stop_for_halt(|| self.halted_state(), || self.0.rest.set_access(Access::Closed));
     }
 
     pub fn set_market_duty(&self, on: bool) {

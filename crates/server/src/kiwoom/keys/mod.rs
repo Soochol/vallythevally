@@ -37,7 +37,7 @@ pub struct KeyRing {
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane, key_owner: Arc::default() }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane, key_owner: Arc::default() }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -73,7 +73,7 @@ impl KeyRing {
             })
             .collect();
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane, key_owner: Arc::default() };
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane, key_owner: Arc::default() };
         ring.apply_ip_halt();
         ring.settle_market_lane(false);
         ring
@@ -157,6 +157,9 @@ impl KeyRing {
         let now = self.factory.as_ref().map_or(0, |factory| factory.clock.now().unix());
         let (spread, released, mut changed) = {
             let mut inner = self.lock();
+            if inner.reconnecting_ip_halt > 0 {
+                return false;
+            }
             let halts: Vec<Option<Halt>> = inner.entries.iter().map(read_halt).collect();
             let still_spread: Vec<KeyId> = inner.ip_spread.iter().filter(|id| inner.entries.iter().zip(&halts).any(|(entry, halt)| entry.id == **id && halt.as_ref().is_some_and(Halt::is_8050))).cloned().collect();
             inner.ip_spread = still_spread;
@@ -196,5 +199,30 @@ impl KeyRing {
             self.announce_change();
         }
         changed
+    }
+
+    pub(super) fn begin_ip_halt_reconnect(&self) -> ReconnectIpHaltGuard<'_> {
+        self.lock().reconnecting_ip_halt += 1;
+        ReconnectIpHaltGuard(self)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_account_lane_for_test(&self, id: &KeyId) -> Option<super::link::Link> {
+        let factory = self.factory.as_ref()?;
+        let mut inner = self.lock();
+        let entry = inner.entries.iter_mut().find(|entry| entry.id == *id)?;
+        let lane = factory.account_lane(&entry.paths, &entry.credentials);
+        let link = lane.link.clone();
+        entry.lane = EntryLane::Kiwoom(lane);
+        Some(link)
+    }
+}
+
+pub(super) struct ReconnectIpHaltGuard<'a>(&'a KeyRing);
+
+impl Drop for ReconnectIpHaltGuard<'_> {
+    fn drop(&mut self) {
+        let mut inner = self.0.lock();
+        inner.reconnecting_ip_halt = inner.reconnecting_ip_halt.saturating_sub(1);
     }
 }
