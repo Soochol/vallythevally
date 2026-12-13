@@ -1,0 +1,78 @@
+name: Merge queue
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-queue
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'queue'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      candidates: ${{ steps.plan.outputs.candidates }}
+      first: ${{ steps.plan.outputs.first }}
+      second: ${{ steps.plan.outputs.second }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/merge-queue.py plan
+
+  ci-1:
+    needs: plan
+    if: needs.plan.outputs.first != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.first }}
+
+  ci-2:
+    needs: plan
+    if: needs.plan.outputs.second != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.second }}
+
+  land:
+    needs: [plan, ci-1, ci-2]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.first != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.plan.outputs.base }}
+          CANDIDATES: ${{ needs.plan.outputs.candidates }}
+          RESULTS: ${{ needs.ci-1.result }} ${{ needs.ci-2.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -I scripts/merge-queue.py land
