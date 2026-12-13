@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use domain::KstDate;
@@ -47,15 +48,16 @@ fn query_snapshots<K: CollectedKind>(conn: &duckdb::Connection, targets: &[(Stri
     let mut skipped: u64 = 0;
     for (symbol, path) in targets {
         let path_text = path_str(path)?;
+        let columns = parquet_columns(conn, path_text)?;
         let active_fids: Vec<u32> = fids
             .iter()
             .copied()
-            .filter(|fid| parquet_has_column(conn, path_text, &format!("f{fid}")))
+            .filter(|fid| columns.contains(&format!("f{fid}")))
             .collect();
         let active_plus: Vec<u32> = plus_fids
             .iter()
             .copied()
-            .filter(|fid| active_fids.contains(fid) && parquet_has_column(conn, path_text, &format!("f{fid}_plus")))
+            .filter(|fid| active_fids.contains(fid) && columns.contains(&format!("f{fid}_plus")))
             .collect();
         let sql = build_query(fids, &active_fids, &active_plus);
         let mut stmt = conn.prepare(&sql).map_err(|e| format!("수집 저장소 조회 준비 실패: {e}"))?;
@@ -87,10 +89,23 @@ fn query_snapshots<K: CollectedKind>(conn: &duckdb::Connection, targets: &[(Stri
     Ok(ordered.into_iter().map(|(_, _, view)| view).collect())
 }
 
-fn parquet_has_column(conn: &duckdb::Connection, path_text: &str, column: &str) -> bool {
-    conn.prepare("SELECT 1 FROM parquet_schema($1) WHERE name = $2 LIMIT 1")
-        .and_then(|mut s| s.exists(params![path_text, column]))
-        .unwrap_or(false)
+fn parquet_columns(conn: &duckdb::Connection, path_text: &str) -> Result<HashSet<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM parquet_schema($1)")
+        .map_err(|e| format!("Parquet 스키마 조회 준비 실패({path_text}): {e}"))?;
+    let mut rows = stmt
+        .query(params![path_text])
+        .map_err(|e| format!("Parquet 스키마 조회 실행 실패({path_text}): {e}"))?;
+    let mut cols = HashSet::new();
+    while let Some(row) = rows.next().map_err(|e| format!("Parquet 스키마 행 읽기 실패({path_text}): {e}"))? {
+        if let Some(name) = row
+            .get::<_, Option<String>>(0)
+            .map_err(|e| format!("Parquet 스키마 열 읽기 실패({path_text}): {e}"))?
+        {
+            cols.insert(name);
+        }
+    }
+    Ok(cols)
 }
 
 fn build_query(fids: &[u32], active_fids: &[u32], plus_sign_fids: &[u32]) -> String {
@@ -129,4 +144,40 @@ fn gaps_to_seconds(gaps_ms: &[(i64, i64)]) -> Vec<[i64; 2]> {
         }
     }
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collected::kind::ProgramFlow;
+
+    #[test]
+    fn query_snapshots_propagates_parquet_schema_error_on_corrupted_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bad_path = tmp.path().join("000.parquet");
+        std::fs::write(&bad_path, b"not-a-parquet-file").unwrap();
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let date = KstDate::new(2026, 11, 23).unwrap();
+        let err = query_snapshots::<ProgramFlow>(&conn, &[("005930".to_owned(), bad_path)], date, "005930")
+            .expect_err("corrupted parquet must fail");
+        assert!(err.contains("Parquet 스키마"), "{err}");
+    }
+
+    #[test]
+    fn query_snapshots_succeeds_when_valid_parquet_omits_optional_plus_column() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("000.parquet");
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let date = KstDate::new(2026, 11, 23).unwrap();
+        let recv_ms = kst(date, 9, 5, 0).unix() * 1000;
+        let path_text = path.to_str().unwrap().replace('\'', "''");
+        conn.execute_batch(&format!(
+            "COPY (SELECT '005930' AS symbol, {recv_ms}::BIGINT AS recv_ms, '090500' AS f20, 70000::BIGINT AS f10, 10::BIGINT AS f202, 5::BIGINT AS f204, 20::BIGINT AS f206, 10::BIGINT AS f208, 10::BIGINT AS f210, 1::BIGINT AS f211, 2::BIGINT AS f212, 3::BIGINT AS f213) TO '{path_text}' (FORMAT parquet)"
+        ))
+        .unwrap();
+        let rows = query_snapshots::<ProgramFlow>(&conn, &[("005930".to_owned(), path)], date, "005930").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].price_won, Some(70_000));
+        assert_eq!(rows[0].net_buy_qty, 10);
+    }
 }
