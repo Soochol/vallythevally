@@ -122,13 +122,13 @@ tailscale serve status
    ```
 
    `is-active`가 `inactive`여야 한다.
-2. **배포 설정 변경**: `orch` PC의 `~/.claude/orch/deploy.json` `env`에 `VALLY_DEPLOY_OPERATOR_SERVER=off`를 넣어 `deploy/server-install`과 `deploy/restart`가 `vally-server.service`를 건너뛰게 한다. 공개용 묶음(`multiuser-build`, `web-build`, `multiuser-install`)과 수집기(`collector-build`, `collector-install`, `collector-restart`) 배포는 그대로 돈다.
+2. **배포 설정**: 배포 명령(`scripts/deploy.py`)은 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`를 넘기고 `server-build`·`server-install`·`restart`를 부르지 않는다(2026-12-13 단계 B, #1704). 공개용 묶음(`multiuser-build`, `web-build`, `multiuser-install`)과 수집기(`collector-build`, `collector-install`, `collector-restart`) 배포는 그대로 돈다.
 3. **30일 보관**: `~/vally-data/server/vally.db`, 주문 명령 저널, `~/vally-data/server/screener.duckdb` 원본, `server.env` 백업은 최소 30일 동안 지우지 않는다.
 4. **hoga 보관소는 지우지 않는다**: `~/vally-data/hoga-archive`는 퇴역 정리 대상이 아니고 보관 기한도 없다(§7).
 
 ### 5.3 단계 B 되돌리기
 
-1. `orch` 설정에서 `VALLY_DEPLOY_OPERATOR_SERVER=off`를 지운다.
+1. 운영자 서버를 다시 배포하려면 `scripts/deploy.py`의 단계에 `server-build`·`server-install`·`restart`를 되살리고 `VALLY_DEPLOY_OPERATOR_SERVER=off`를 뺀다.
 2. 서비스를 다시 켜고 필요하면 단계 A 되돌리기를 함께 실행한다.
 
    ```sh

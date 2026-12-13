@@ -21,7 +21,7 @@
  ┌───────────────────────────┐        ┌──────────────────────────────────────────────┐
  │ 개발 PC                    │        │ 서버 PC                                       │
  │  브라우저 ────────────────┼─https─▶│ tailscale serve :443 (server.<tailnet>.ts.net) │
- │  orch deploy ──ssh────────┼───────▶│   │ http                                      │
+ │  deploy.py   ──ssh────────┼───────▶│   │ http                                      │
  │  모의 서버 127.0.0.1:8081  │        │   ▼                                           │
  │  (실서버 서비스: 꺼 둠)     │        │ vally-server 127.0.0.1:8080 (루프백만)         │
  └───────────────────────────┘        │   Host·Origin: 루프백 + 설정한 ts.net 이름      │
@@ -151,7 +151,7 @@ systemctl --user is-active vally-financials.service
 ~/.local/bin/collector financials status
 ```
 
-- 첫 설치 뒤에는 `orch deploy`의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 첫 설치 뒤에는 배포(`scripts/deploy.py`)의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
 - 값을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-financials.service`의 드롭인에 둔다.
 - 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-financials.service`다. 수집은 일지로 이어진다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-financials.service`로 이유를 본다.
@@ -169,7 +169,7 @@ systemctl --user is-active vally-screener.service
 ~/.local/bin/collector screener status
 ```
 
-- 첫 설치 뒤에는 `orch deploy`의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 첫 설치 뒤에는 배포(`scripts/deploy.py`)의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
 - 값을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-screener.service`의 드롭인에 둔다.
 - 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-screener.service`다. 갱신은 목표일 비교와 재조회 큐로 이어진다.
 - 종료 코드 2(인수 오류, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-screener.service`로 이유를 본다.
@@ -186,7 +186,7 @@ systemctl --user enable --now vally-etf.service
 systemctl --user is-active vally-etf.service
 ```
 
-- 첫 설치 뒤에는 `orch deploy`의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 첫 설치 뒤에는 배포(`scripts/deploy.py`)의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
 - 값을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-etf.service`의 드롭인에 둔다.
 - 실시간 수집 유닛(`vally-collector.service`)과 별개 프로세스이며 `CPUWeight=20`, `IOWeight=20`으로 낮게 둔다. `PartOf=vally-collector.service`로 데몬 재시작 시 함께 다시 뜬다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용 오류)는 다시 띄우지 않는다. `journalctl --user -u vally-etf.service`로 이유를 본다.
@@ -264,7 +264,7 @@ rsync -a --partial --info=progress2 --exclude='/mock/' --exclude='/collector/' -
 ### 2. 개발 PC 배포 보류
 
 ```sh
-python3 ~/.claude/skills/orch/orch.py deploy hold --repo vallythevally
+# 배포 명령(scripts/deploy.py)을 돌리지 않는다
 ```
 
 ### 3. 개발 PC 서버 정지
@@ -377,7 +377,7 @@ curl -sS --max-time 5 http://<서버 PC의 Tailscale IP>:8080/api/screener/statu
 
 아래에서 `~/vally-data/server`는 서버 PC의 재무 DB 폴더이고, 서버 주소는 `http://127.0.0.1:8080`이다.
 
-1. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 이 단계에서 재무 유닛은 설치하지 않는다. 새 `collector`가 제자리에 있는지 본다(수집 시간 안이면 마감 뒤 재시작이 옮긴다).
+1. **배포한다.** 배포 명령(`scripts/deploy.py`)으로 배포한다. 이 단계에서 재무 유닛은 설치하지 않는다. 새 `collector`가 제자리에 있는지 본다(수집 시간 안이면 마감 뒤 재시작이 옮긴다).
 
    ```sh
    ls ~/.local/bin/collector.next
@@ -549,7 +549,7 @@ printf 'OPENDART_API_KEY=%s\n' "$(cat ~/.config/vally/opendart-key)" >> ~/.confi
    systemctl --user cat tikk-api.service | grep 'TIKK_API_SCREENER_DB'
    ```
 
-2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본 `writer` 모드이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-screener.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
+2. **배포한다.** 배포 명령(`scripts/deploy.py`)으로 배포한다. 서버는 기본 `writer` 모드이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-screener.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
 
    ```sh
    ls ~/.local/bin/collector.next
@@ -641,7 +641,7 @@ ETF 원자료 수집(구성내역 PDF, 상장좌수·백필)을 `vally-server`�
    ls -ld ~/vally-data/server/etf-pdf ~/vally-data/server/etf-shares
    ```
 
-2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본값(`VALLY_ETF_COLLECT=on`)이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-etf.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
+2. **배포한다.** 배포 명령(`scripts/deploy.py`)으로 배포한다. 서버는 기본값(`VALLY_ETF_COLLECT=on`)이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-etf.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
 
    ```sh
    ls ~/.local/bin/collector.next
@@ -770,65 +770,65 @@ journalctl --user -u vally-server.service -n 200 --no-pager
 
 되돌리려면 같은 방법으로 앞서 저장한 키 ID를 다시 시세용으로 고른다.
 
-## 배포(orch deploy)
+## 배포
 
-배포 스크립트는 이 저장소의 `deploy/`에 있고 대상 SHA의 checkout에서 돈다. `orch deploy`가 대상 SHA를 정해 checkout을 pull하고, 단계마다 `deploy.json`의 `steps`·`restart`·`after`를 차례로 부른다. 스크립트는 fetch·merge를 하지 않는다. checkout 맞춤은 orch의 몫이고, `server-build`는 orch가 주는 `ORCH_DEPLOY_SHA`가 checkout HEAD와 같은지만 한 번 더 본다. 스크립트는 자기 위치(`deploy/`의 부모)를 checkout 뿌리로 쓰므로 checkout 경로를 박지 않는다.
+개발 PC에서 `python3 scripts/deploy.py`로 `origin/main`을 서버 PC에 배포한다. 사람이 직접 실행할 때만 배포한다(머지로 자동 배포하지 않는다).
 
-**전환 전까지는 지금의 개발 PC `~/.local/bin/vally-deploy-{server-build,web-build,backup,restart}` 래퍼가 그대로 쓰인다.** 아래 스크립트는 저장소에 올라가 있을 뿐 `orch deploy`가 아직 부르지 않는다. 래퍼를 `host` 설정과 이 스크립트로 바꾸는 전환과 되돌리기 순서는 orch 저장소 `docs/deploy.md`를 따른다. 실계좌 서버라 전환 시각과 첫 원격 배포는 사용자가 따로 승인한다.
+```sh
+python3 scripts/deploy.py --dry-run                # 확인과 계획만 보이고 아무것도 바꾸지 않는다
+python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 배포
+```
+
+1. **대상**: `origin/main`의 끝 커밋.
+2. **조건**: 그 커밋의 PR CI(`ci-ok`)가 초록이고, 개발 PC의 깨끗한 checkout을 그 커밋에 두고 돌린 **전체 e2e**(`python3 scripts/web.py e2e`, 옵션은 `--workers` 정도만)가 통과했어야 한다. 기록은 `target/web-runs/e2e-*/manifest.json`의 커밋·깨끗함·상태·명령으로 판정하고, `--quick`·spec 지정·`--grep`·`--shard` 실행은 세지 않는다. 다른 위치의 기록은 `--e2e-runs <폴더>`로 준다.
+3. **서버 확인**: ssh로 닿는지, 서버 checkout에 커밋하지 않은 변경이 없는지, 지금 HEAD에서 대상으로 앞으로만 갈 수 있는지 본다. 되돌리기는 이전 커밋을 다시 배포하지 않고 revert PR을 머지해 배포한다(아래 "되돌리기"와 [여러 사용자 서비스 배포](multiuser-deploy.md#배포-되돌리기)).
+4. **단계**: 서버 checkout을 대상으로 맞춘 뒤(`main`에서 앞으로만) 아래 순서로 돈다. 한 단계가 실패하면 그 자리에서 멈춘다. 끝나면 `check_url`이 200인지 본다.
+
+| 순서 | 단계 | 하는 일 |
+|---|---|---|
+| 1 | `deploy/multiuser-build` | `tikk-api`·`feed-hub` release 빌드 |
+| 2 | `deploy/web-build` | 화면 빌드 |
+| 3 | `deploy/backup` | `vally.db`·`api.db` 백업 |
+| 4 | `deploy/collector-build` | 수집기 빌드 |
+| 5 | `deploy/collector-install` | 수집기 실행 파일·유닛 맞춤(수집 시간 안이면 `.next`) |
+| 6 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
+| 7 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
+
+운영자 서버(`vally-server`)는 퇴역해서(#1704) 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
+
+출력은 화면과 `target/deploy-logs/<시각>-<dry-run|deploy>.log`에 함께 남는다.
 
 ### 스크립트와 환경 변수
 
 | 스크립트 | 하는 일 | 환경 변수(기본값) |
 |---|---|---|
-| `deploy/server-build` | `ORCH_DEPLOY_SHA`가 있고 checkout HEAD와 다르면 `cargo`를 부르지 않고 실패한다. 같으면 공용 `compile.lock`(`git rev-parse --git-common-dir` 아래)을 `flock`으로 잡고 `cargo build --locked --release -p server`를 한다 | `VALLY_CARGO_BIN`(`$HOME/.cargo/bin`): PATH 앞에 더할 cargo 폴더. `VALLY_BUILD_JOBS`(`4`): `CARGO_BUILD_JOBS` |
+| `deploy/server-build` | `VALLY_DEPLOY_SHA`가 있고 checkout HEAD와 다르면 `cargo`를 부르지 않고 실패한다. 같으면 공용 `compile.lock`(`git rev-parse --git-common-dir` 아래)을 `flock`으로 잡고 `cargo build --locked --release -p server`를 한다 | `VALLY_CARGO_BIN`(`$HOME/.cargo/bin`): PATH 앞에 더할 cargo 폴더. `VALLY_BUILD_JOBS`(`4`): `CARGO_BUILD_JOBS` |
 | `deploy/server-install` | 이미 설치된 `vally-server.service`를 저장소 판으로 원자 교체(모드 644, 심볼릭 링크 유지)하고 바뀐 때만 `systemctl --user daemon-reload`를 부른다(실패하면 `.vally-server-reload-pending`을 남겨 다음 실행에서 다시 부른다). 설치된 유닛에 저장소 판과 `vally-server.service.d/*.conf` 드롭인 어디에도 없는 호스트 `Environment=` 키(`VALLY_TAILNET_HOSTS` 등)가 남아 있으면 키 이름만 알리고 종료 코드 2로 멈춰 호스트 설정이 사라지는 것을 막는다. 유닛이 설치되지 않았거나 `VALLY_DEPLOY_OPERATOR_SERVER=off`이면 건너뛴다 | `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`), `VALLY_DEPLOY_OPERATOR_SERVER`(`on`\|`off`, 기본 `on`) |
 | `deploy/web-build` | `web/`에서 `pnpm install --frozen-lockfile` 뒤 `pnpm build` | `VALLY_NODE_BIN`(필수): node와 pnpm이 있는 폴더로, `~` 없는 절대 경로다. 없거나 그 폴더에 `pnpm`이 없으면 0이 아닌 코드로 멈추고 찾는 법을 알린다. `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`는 위와 같다 |
-| `deploy/collector-build` | `server-build`와 같은 방식으로 `ORCH_DEPLOY_SHA`와 checkout HEAD를 대조하고 공용 `compile.lock`을 잡은 뒤 `cargo build --locked --release -p collector`를 한다 | `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`: `server-build`와 같다 |
+| `deploy/collector-build` | `server-build`와 같은 방식으로 `VALLY_DEPLOY_SHA`와 checkout HEAD를 대조하고 공용 `compile.lock`을 잡은 뒤 `cargo build --locked --release -p collector`를 한다 | `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`: `server-build`와 같다 |
 | `deploy/collector-install` | `target/release/collector`를 `~/.local/bin/collector`로, `collector-restart`를 `~/.local/bin/vally-collector-restart`(데몬 유닛의 시작 전 정리)로, 전제 조건 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)과 이미 설치된 경보 스크립트(`vally-collector-alert-telegram`)·전환형 유닛(`vally-financials.service`, `vally-screener.service`, `vally-etf.service`)을 저장소 판으로 맞춘다. 전제 조건이 없는 수집기 사용자 유닛은 아직 설치되지 않았어도 배포 시 첫 설치하며(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛴다), 중간 실패 시 부분 `.next` 파일을 남기지 않도록 2단계로 stage한다. 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리하고(`vally-collector-alert.service`처럼 `[Install]`이 없거나 이미 설치돼 있던 유닛은 `enable`하지 않는다), 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `.vally-collector-start-pending`에 기록해 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 기동한다. `enable` 실패 시 앞서 활성화한 유닛을 `disable`하고 옮긴 파일을 `.next`로 되돌린 뒤 `daemon-reload`를 다시 수행해 메모리 상태까지 일치시킨다. 수집 시간 밖(`collector-restart --check`가 `now`)이면 같은 폴더에 새 파일을 쓰고 rename해 바로 바꾸고(돌고 있는 데몬의 실행 파일이 깨지지 않는다) 남은 `.next`를 지운다. 수집 시간 안이면 제자리 파일은 그대로 두고 `<이름>.next`로만 둔다(위 "수집 데몬 재시작"). 내용이 같으면 건드리지 않는다. 바뀐 유닛이나 새 유닛이 제자리에 들어갈 때만 `systemctl --user daemon-reload`를 부르고, 실패하면 다음 실행(수집 시간 안의 설치 포함)이 다시 부른다. 수집 시간 밖이면 `.vally-collector-install-verdict`를 남기고 안이면 지운다(위 "수집 데몬 재시작"). 파일을 두는 동안 `.vally-collector-deploy.lock`을 잡는다. `.next`가 같은 내용이어도 모드는 다시 맞춘다. 설치되지 않은 경보 스크립트(`vally-collector-alert-telegram`)와 전환형 유닛(`vally-financials.service`, `vally-screener.service`, `vally-etf.service`)은 만들지 않고 건너뛴다. 유닛 모드는 저장소 파일 모드와 상관없이 644다. 설치된 유닛이 심볼릭 링크면 링크를 두고 가리키는 파일을 바꾼다. `vally-server.service`는 `deploy/server-install`이 맡으므로 건드리지 않는다. 서버 PC에서 유닛을 고칠 때는 `systemctl --user edit`의 드롭인(`<유닛>.d/`)으로 한다. 유닛 파일 자체를 고치면 이 단계가 저장소 판으로 덮는다 | `VALLY_COLLECTOR_BIN_DIR`(`$HOME/.local/bin`), `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`). 판정에는 재시작 단계와 같은 `VALLY_DATA`, `VALLY_COLLECTOR_SCHEDULE_ARGS`, `VALLY_COLLECTOR_FINALIZE_MINUTES`를 쓴다 |
 | `deploy/collector-restart` | 데몬을 재시작해도 되는지 `collector restart-window`(데몬과 같은 달력·시각 설정, 아래 "수집 데몬 재시작")로 판정한다. 수집 시간 밖이거나 쉬는 날이면 바로 재시작하고 `VALLY_COLLECTOR_STABLE_SECONDS`초 동안 active인지 본다. 중간에 active가 아니면 `journalctl` 안내와 함께 실패한다. 수집 시간 안이거나 판정이 불확실하면 재시작하지 않고 `systemd-run --user`의 일회 타이머(`vally-collector-restart`) 하나를 마감 정리 여유가 끝나는 시각에 걸고, 이미 있던 예약은 새 시각으로 바꾼다. 어느 쪽인지 출력에 한 줄로 남는다. 타이머는 `VALLY_COLLECTOR_SERVICE`, `VALLY_COLLECTOR_STABLE_SECONDS`, `VALLY_COLLECTOR_BIN`, `VALLY_SYSTEMD_USER_DIR`를 `--setenv`로 이어받아 `collector-restart --scheduled`를 불러 판정 없이 재시작한다. 재시작 전에는 늘 `.next`를 제자리로 옮기고(유닛이 바뀌면 `daemon-reload`) `systemctl --user restart`를 한다. 수동 인수는 `--check`(판정만 출력. 공용 자료 일이 꺼진 설정이면 `collector shared-check`의 경고를 stderr에 한 줄 더하고 판정과 종료 코드는 그대로다. [공용 자료](collector-shared-data.md#키-배정표)), `--promote`(`.next` 옮기기만), `--retry-reload`(남은 reload 표시만 다시), `--before-start`(데몬 유닛의 `ExecStartPre=`가 부르는 정리), `--validate`(두 초 값만 검사하고 끝. `collector-install`이 아무것도 바꾸기 전에 부른다)가 있다. 설치 단계의 판정 파일이 30분 안의 `now`면 자기 판정을 묻지 않고 재시작한다 | `VALLY_COLLECTOR_SERVICE`(`vally-collector.service`), `VALLY_COLLECTOR_BIN`(`$HOME/.local/bin/collector`), `VALLY_DATA`(`$HOME/vally-data/hoga`): 유닛의 `VALLY_DATA`와 같아야 한다. `VALLY_KEYS`(`$HOME/.config/vally/collector-keys.json`), `VALLY_SHARED_CONFIG`(`$HOME/.config/vally/collector-shared.json`), `VALLY_STATE`(`$HOME/.local/state/vallythevally/collector`): `--check`의 공용 자료 검사가 읽는 경로로 유닛과 같아야 한다. `VALLY_COLLECTOR_SCHEDULE_ARGS`(비어 있음): 유닛 `ExecStart=`에 `--judge-at`·`--plan-at`·`--launch-at`·`--close-at`을 적었다면 같은 인수. `VALLY_COLLECTOR_FINALIZE_MINUTES`(`120`): 마감 시각 뒤 정리를 기다리는 분. `VALLY_COLLECTOR_STABLE_SECONDS`(`10`, 1 이상 600 이하의 정수이고 아니면 재시작 전에 종료 코드 2로 실패. `00600`처럼 앞의 0은 값으로 센다), `VALLY_SYSTEMD_USER_DIR`(설치 단계와 같다), `VALLY_COLLECTOR_LOCK_SECONDS`(`120`, 1 이상 3600 이하의 정수이고 소수나 문자면 재시작 전에 종료 코드 2로 실패. 앞의 0은 값으로 센다. 설치 단계도 파일을 바꾸기 전에 `collector-restart --validate`로 이 값과 `VALLY_COLLECTOR_STABLE_SECONDS`를 검사하고 잘못되면 그 이름을 담은 한 줄과 종료 코드 2로 끝난다. 재시작 잠금의 대기는 여기에 확인 시간을 더한 값이다. `--promote`·`--retry-reload`·`--before-start`도 잠금을 잡기 전에 같은 규칙으로 검사하고 아니면 파일을 옮기거나 `systemctl`을 부르지 않고 종료 코드 2로 끝난다) |
 | `deploy/backup` | `vally.db`를 SQLite backup API로 떠서 `integrity_check`가 `ok`일 때만 fsync 뒤 원자 교체로 남기고, 보관 개수를 넘는 오래된 백업을 지운다. 원본이 없으면 경로를 알리고 실패한다 | `VALLY_DATA_DIR`(`$HOME/vally-data`): 원본 `server/vally.db`, 보관 폴더 `backups/`. `VALLY_BACKUP_KEEP`(`30`): 1 이상 |
 | `deploy/restart` | 서비스를 재시작하고, 서비스가 active이고 확인 주소가 응답할 때까지 1초마다 본다. 기다림 안에 안 되면 `journalctl` 안내와 함께 실패한다. `VALLY_DEPLOY_OPERATOR_SERVER=off`이고 대상이 `vally-server.service`이면 건너뛴다 | `VALLY_SERVICE`(`vally-server.service`), `VALLY_HEALTH_URL`(`http://127.0.0.1:8080/api/system/market-source`), `VALLY_RESTART_WAIT`(`120`초, 1 이상의 정수. 아니면 재시작 전에 멈춘다), `VALLY_DEPLOY_OPERATOR_SERVER`(`on`\|`off`, 기본 `on`) |
 
-Node와 pnpm은 fnm으로 깔려 있어 비대화형 ssh의 PATH에 없다. `ls ~/.local/share/fnm/node-versions`로 버전을 찾고 `~/.local/share/fnm/node-versions/v<버전>/installation/bin`을 `VALLY_NODE_BIN`으로 orch 설정의 `env`에 넣는다.
+Node와 pnpm은 fnm으로 깔려 있어 비대화형 ssh의 PATH에 없다. `ls ~/.local/share/fnm/node-versions`로 버전을 찾고 `~/.local/share/fnm/node-versions/v<버전>/installation/bin`을 배포 설정 `env`의 `VALLY_NODE_BIN`으로 넣는다.
 
-### orch PC별 설정
+### 배포 설정
 
-orch를 돌리는 PC의 `~/.claude/orch/deploy.json`이다. 아래는 서버 PC에 ssh로 배포하는 예이고 `<...>`는 자리 표시 값이다. 항목의 뜻은 orch 저장소 `docs/deploy.md`에 있다.
+개발 PC의 `~/.config/vally/deploy.json`(권한 600, 저장소에 넣지 않는다)이다. `<...>`는 자리 표시 값이다.
 
 ```json
-{"repos": {"vallythevally": {
-  "hold": true,
-  "source": "<orch PC의 저장소 폴더>",
-  "branch": "main",
+{
   "host": "<사용자>@<서버 PC 주소>",
   "cwd": "<서버 PC 홈>/apps/vallythevally",
   "env": {"VALLY_NODE_BIN": "<서버 PC 홈>/.local/share/fnm/node-versions/v<버전>/installation/bin"},
-  "steps": [
-    {"name": "server-build", "run": ["deploy/server-build"], "timeout": 5400},
-    {"name": "server-install", "run": ["deploy/server-install"]},
-    {"name": "web-build", "run": ["deploy/web-build"]},
-    {"name": "backup", "run": ["deploy/backup"]},
-    {"name": "collector-build", "run": ["deploy/collector-build"], "timeout": 5400},
-    {"name": "collector-install", "run": ["deploy/collector-install"], "timeout": 120}
-  ],
-  "restart": ["deploy/restart"],
-  "after": [
-    {"name": "collector-restart", "run": ["deploy/collector-restart"], "timeout": 400},
-    {"name": "status", "run": ["systemctl", "--user", "is-active", "vally-server.service"]},
-    {"name": "logs", "run": ["journalctl", "--user", "-u", "vally-server.service", "-n", "200", "--no-pager"]}
-  ],
-  "check": {"url": "https://server.<tailnet>.ts.net/api/system/market-source", "status": [200], "wait": 30},
-  "timeout": 3600
-}}}
+  "check_url": "https://<공개 주소>/"
+}
 ```
 
-- `collector-restart`의 `timeout`은 최악을 덮어야 한다. 다른 재시작을 기다리는 시간(확인 시간 + `VALLY_COLLECTOR_LOCK_SECONDS`)에 자기 승격(최대 `VALLY_COLLECTOR_LOCK_SECONDS`), `systemctl restart`(데몬 유닛의 `TimeoutStopSec` 120초까지), 확인 시간이 더해진다. 기본값(확인 10초, 잠금 120초)이면 최대 380초라 400으로 둔다. 확인 시간을 늘리면 `2 × 확인 시간 + 2 × 잠금 초 + 120`초보다 길게 올린다.
-- 수집 데몬 단계는 앱 서버 단계와 같은 `steps`·`after`에 든다. `collector-build`·`collector-install`은 앱 서버 재시작 전에, `collector-restart`는 앱 서버 재시작 뒤 `after`에서 돈다. `after`의 단계가 실패하면 배포가 실패로 끝난다. 데몬이 재시작 뒤 바로 죽었을 때가 그렇다. 수집 시간 안이라 재시작을 예약한 경우는 성공이다.
-- `collector-build`는 `server-build`와 같은 `target/`을 쓰지만 `collector`가 `server`를 기능을 줄여(`default-features = false`) 쓰므로 `server`의 일부를 다시 컴파일한다. 첫 배포는 오래 걸리니 `timeout`을 넉넉히 둔다.
-- `host`가 없으면 같은 PC의 checkout에서 돈다. 이때 `cwd`는 그 PC의 경로이고 `VALLY_DATA_DIR`처럼 다른 PC와 다른 값은 모두 `env`에 둔다.
-- `run`의 `deploy/...`는 `cwd` 기준이라 대상 SHA의 스크립트가 돈다.
-- 서버 PC가 아닌 PC에서도 `env`와 `host`·`cwd`만 바꾸면 같은 스크립트를 쓴다. 서비스 이름과 확인 주소가 다르면 `VALLY_SERVICE`와 `VALLY_HEALTH_URL`을 `env`에 더한다.
-
+- `env`는 서버에서 모든 단계에 넘긴다. 위 표의 스크립트 환경 변수를 여기에 더한다.
+- `collector-restart`의 제한(400초)은 최악을 덮는다. 다른 재시작을 기다리는 시간(확인 시간 + `VALLY_COLLECTOR_LOCK_SECONDS`)에 자기 승격(최대 `VALLY_COLLECTOR_LOCK_SECONDS`), `systemctl restart`(데몬 유닛의 `TimeoutStopSec` 120초까지), 확인 시간이 더해진다. 기본값(확인 10초, 잠금 120초)이면 최대 380초다.
+- `collector-build`는 `multiuser-build`와 같은 `target/`을 쓰지만 기능을 줄여 `server`를 쓰므로 일부를 다시 컴파일한다. 첫 배포는 오래 걸린다.
 
 ### Tailscale SSH 위험
 
@@ -883,7 +883,7 @@ ssh -o BatchMode=yes <서버 PC> true
    git checkout main
    ```
 
-   마지막 `git checkout main`은 `orch deploy`가 지정 브랜치를 요구하기 때문이다. 빌드 산출물은 Git이 무시하므로 checkout이 깨끗하게 남는다. 이후 배포 전까지 checkout을 다시 pull하지 않는다.
+   마지막 `git checkout main`은 배포 명령이 `main`에서 앞으로만 맞추기 때문이다. 빌드 산출물은 Git이 무시하므로 checkout이 깨끗하게 남는다. 이후 배포 전까지 checkout을 다시 pull하지 않는다.
 
 4. 개발 PC 서버를 켠다.
 
@@ -894,15 +894,12 @@ ssh -o BatchMode=yes <서버 PC> true
 
    `200`이어야 한다.
 
-5. 배포를 되돌린다. `*.local`로 보관한 개발 PC 스크립트를 제자리로 돌리고, orch 저장소의 `deploy.json` 커밋을 되돌린다. 배포 checkout 경로가 같아 배포 장부는 그대로 쓴다.
+5. `*.local`로 보관한 개발 PC 스크립트를 제자리로 돌린다.
 
    ```sh
    cd ~/.local/bin
    for name in server-build web-build backup restart; do mv vally-deploy-$name.local vally-deploy-$name; done
-   python3 ~/.claude/skills/orch/orch.py deploy resume --repo vallythevally
    ```
-
-   `resume`은 `deploy.json`을 되돌린 뒤에 한다.
 
 ## 모의 서버
 

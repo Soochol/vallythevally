@@ -56,7 +56,7 @@ class DeployScriptCase(unittest.TestCase):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
     def run_script(self, name, *arguments, **env):
-        full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "ORCH_DEPLOY_"))}
+        full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_"))}
         full["HOME"] = self.temp.name
         full["PATH"] = f"{self.stubs}:{full['PATH']}"
         full.update(env)

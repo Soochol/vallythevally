@@ -102,7 +102,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 다중 사용자 `tikk-api`의 env 파일에는 `TIKK_API_ANTHROPIC_API_KEY`를 둔다(예: `deploy/multiuser/api.env.example`). 이 키도 서버 PC 환경에만 있다.
 
-`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
+`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `scripts/deploy.py`로 반영한다.
 
 ## 공개 입구: Cloudflare Tunnel (ADR 0059)
 
@@ -225,7 +225,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 |---|---|---|
 | P0 ★ | 사용자 | 도메인 `tikk.trading` 소유와 자동 갱신을 확인하고 네임서버를 Cloudflare로 옮겨 DNSSEC·CAA를 켠다. Google OAuth 동의 화면(홈페이지·개인정보처리방침·이용약관 URL, `tikk.trading` 도메인 확인)과 네이버 검수 조건을 콘솔에서 확인한다 |
 | P1 ★ | 사용자 | Google Cloud OAuth 클라이언트와 네이버 앱을 운영용으로 등록한다. callback은 `https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`이다. client id·secret은 서버 PC의 env 파일(권한 600)에만 둔다 |
-| P2 ★ | 오케스트레이터 | 서버 PC 배포 env에 `VALLY_PUBLIC_ORIGIN=https://tikk.trading` 등 공개 설정을 더하고, 승인 뒤 `orch deploy run`으로 반영한다 |
+| P2 ★ | 오케스트레이터 | 서버 PC 배포 env에 `VALLY_PUBLIC_ORIGIN=https://tikk.trading` 등 공개 설정을 더하고, 승인 뒤 `scripts/deploy.py`로 반영한다 |
 | P3 | 오케스트레이터 | 터널을 인터넷에 열기 전 서버 PC 루프백에서 `Host: tikk.trading` 요청으로 공개 리스너, 운영자 라우트 404, `GET /api/public-usage` 계수를 확인한다 |
 | P4 ★ | 사용자·오케스트레이터 | 사용자가 Cloudflare Tunnel(`cloudflared`)과 엣지 규칙(TLS 1.2+, HSTS, `/v1/*`·`/api/*` 캐시 끄기, 로그인 시작 IP당 분당 10회)을 켠다 |
 | P5 | 오케스트레이터 | 되돌리기를 확인한다 |

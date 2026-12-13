@@ -29,12 +29,12 @@ class ServerBuildTest(DeployScriptCase):
         self.assertIn("jobs=4", self.recorded()[0])
 
     def test_matching_target_sha_builds(self):
-        result = self.run_script("server-build", VALLY_CARGO_BIN=str(self.stubs), ORCH_DEPLOY_SHA=self.head)
+        result = self.run_script("server-build", VALLY_CARGO_BIN=str(self.stubs), VALLY_DEPLOY_SHA=self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.recorded()), 1)
 
     def test_different_target_sha_fails_without_calling_cargo(self):
-        result = self.run_script("server-build", VALLY_CARGO_BIN=str(self.stubs), ORCH_DEPLOY_SHA="0" * 40)
+        result = self.run_script("server-build", VALLY_CARGO_BIN=str(self.stubs), VALLY_DEPLOY_SHA="0" * 40)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(self.head, result.stderr)
         self.assertEqual(self.recorded(), [])
@@ -193,7 +193,7 @@ esac
     def test_runs_without_home_when_systemd_user_dir_is_given(self):
         target = self.units / "vally-server.service"
         target.write_text("[Service]\nExecStart=/old\n")
-        full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "ORCH_DEPLOY_", "HOME"))}
+        full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "HOME"))}
         full["PATH"] = f"{self.stubs}:{full['PATH']}"
         full["VALLY_SYSTEMD_USER_DIR"] = str(self.units)
         result = subprocess.run([str(self.root / "deploy/server-install")], cwd="/", env=full, capture_output=True, text=True, timeout=60)
