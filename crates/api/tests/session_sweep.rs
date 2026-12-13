@@ -121,6 +121,8 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     };
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let _app = api::router_with_shutdown(config, store.clone(), TicketSigner::from_seed(&TICKET_SEED).unwrap(), clock.clone(), None, shutdown);
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_millis(1)).await;
 
     wait_for_purged(&pool, START_SECS).await;
 

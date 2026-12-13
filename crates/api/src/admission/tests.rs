@@ -515,19 +515,22 @@ async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_ro
 
 #[tokio::test]
 async fn entering_an_identity_creates_account_and_terms_atomically_in_one_transaction() {
-    let server = server(None).await;
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let folder = tempfile::Builder::new().prefix("api-admission-").tempdir_in(scratch).unwrap();
+    let store = Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: std::time::Duration::ZERO }).await.unwrap();
     let version = crate::store::TermsVersion::parse(signup::TERMS_VERSION).unwrap();
-    let before = server.store.storage_stats().unwrap().batches;
-    let entered = server.store.enter_identity(LoginProvider::Google, "atomic-signup", START_MS / 1000, 10, &version).await.unwrap();
+    let before = store.storage_stats().unwrap().batches;
+    let entered = store.enter_identity(LoginProvider::Google, "atomic-signup", START_MS / 1000, 10, &version).await.unwrap();
     let crate::store::IdentityEntry::Created(account) = entered else { panic!("새 계정이어야 한다") };
-    assert_eq!(server.store.storage_stats().unwrap().batches - before, 1);
-    assert_eq!(server.store.terms_acceptance(account).await.unwrap().unwrap().version, version);
+    assert_eq!(store.storage_stats().unwrap().batches - before, 1);
+    assert_eq!(store.terms_acceptance(account).await.unwrap().unwrap().version, version);
 
-    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(server._folder.path().join("api.db")).foreign_keys(true)).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(folder.path().join("api.db")).foreign_keys(true)).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_identity_insert BEFORE INSERT ON identities BEGIN SELECT RAISE(ABORT, 'identity_failed'); END").execute(&pool).await.unwrap();
-    assert!(server.store.enter_identity(LoginProvider::Google, "rolled-back", START_MS / 1000, 10, &version).await.is_err());
+    assert!(store.enter_identity(LoginProvider::Google, "rolled-back", START_MS / 1000, 10, &version).await.is_err());
     sqlx::query("DROP TRIGGER fail_identity_insert").execute(&pool).await.unwrap();
-    assert_eq!(server.store.account_count().await.unwrap(), 1);
+    assert_eq!(store.account_count().await.unwrap(), 1);
 }
 
 #[tokio::test]
