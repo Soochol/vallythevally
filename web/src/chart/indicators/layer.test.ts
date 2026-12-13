@@ -10,7 +10,7 @@ import { trackedValuesOf } from "../legendShapes";
 import type { IndicatorConfig, Panel } from "../settings";
 import type { ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
-import type { PortListener } from "./client";
+import { createHub, type PortListener, type WorkerLike } from "./client";
 import { formatPrice, formatVolume } from "../../lib/format";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
@@ -1959,4 +1959,82 @@ test("anchoredVwap의 anchorPreset='vi'는 setViTimes로 전달된 VI 시각에 
   expect(series.data).toEqual([]);
 
   f.layer.dispose();
+});
+
+test("B10: 워커가 깨져도 새 차트의 create에서 허브가 워커를 다시 띄워 지표가 계산된다", async () => {
+  const workers: { sent: ToWorker[]; w: WorkerLike }[] = [];
+  const makeHubWorker = (): WorkerLike => {
+    const sent: ToWorker[] = [];
+    const w: WorkerLike = { postMessage: (m) => sent.push(m), onmessage: null, onerror: null };
+    workers.push({ sent, w });
+    return w;
+  };
+  const open = createHub(makeHubWorker);
+  const makeLayer = () => {
+    const series: FakeSeries[] = [];
+    const chart = {
+      addSeries: (_def: unknown, options: object, pane = 0) => {
+        const s = new FakeSeries();
+        s.pane = pane;
+        s.applyOptions(options);
+        series.push(s);
+        return s;
+      },
+      addCustomSeries: (_def: unknown, options: object, pane = 0) => {
+        const s = new FakeSeries();
+        s.pane = pane;
+        s.applyOptions(options);
+        series.push(s);
+        return s;
+      },
+      removeSeries: () => {},
+      panes: () => [],
+    };
+    const layer = new IndicatorLayer(
+      { chart: chart as unknown as IChartApi, tokens: () => TOKENS, isIndex: () => false, period: () => "1m", requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw() },
+      open,
+    );
+    layer.setConfigs([ICHIMOKU], []);
+    return layer;
+  };
+
+  const bars = [bar(0, 90), bar(1, 100)];
+  const layer1 = makeLayer();
+  layer1.reset(history(bars));
+  const fatal: FromWorker = { type: "fatal", message: "boom" };
+  workers[0]!.w.onmessage?.(new MessageEvent<FromWorker>("message", { data: fatal }));
+  expect(layer1.rows(at(1))[0]?.state).toBe("calc");
+
+  const layer2 = makeLayer();
+  await Promise.resolve();
+  expect(layer2.rows(at(1))[0]?.state).toBe("calc");
+  layer2.reset(history(bars));
+  expect(workers).toHaveLength(2);
+  const createMsg = workers[1]!.sent.find((m) => m.type === "create");
+  expect(createMsg).toBeDefined();
+  if (createMsg && createMsg.type === "create") {
+    const reply: FromWorker = {
+      type: "created",
+      chart: createMsg.chart,
+      results: [{ id: ICHIMOKU.id, gen: createMsg.gen, ok: true, lines: [], draws: [] }],
+    };
+    workers[1]!.w.onmessage?.(new MessageEvent<FromWorker>("message", { data: reply }));
+  }
+  expect(layer2.rows(at(1))[0]?.state).toBe("ok");
+
+  layer1.reset(history(bars));
+  const createMsg1 = workers[1]!.sent.find((m) => m.type === "create" && m.chart !== (createMsg && createMsg.type === "create" ? createMsg.chart : -1));
+  expect(createMsg1).toBeDefined();
+  if (createMsg1 && createMsg1.type === "create") {
+    const reply1: FromWorker = {
+      type: "created",
+      chart: createMsg1.chart,
+      results: [{ id: ICHIMOKU.id, gen: createMsg1.gen, ok: true, lines: [], draws: [] }],
+    };
+    workers[1]!.w.onmessage?.(new MessageEvent<FromWorker>("message", { data: reply1 }));
+  }
+  expect(layer1.rows(at(1))[0]?.state).toBe("ok");
+
+  layer1.dispose();
+  layer2.dispose();
 });

@@ -118,6 +118,7 @@ export class AccumulateScheduler implements AccumulateHook {
   private readonly fillsBackoff = new Backoff();
   private readonly transientBackoff = new Backoff();
   private readonly recordBackoff = new Backoff();
+  private readonly tickBackoff = new Backoff();
   private readonly marketRpc: AppRpc<AccumulateMarketContext>;
   private readonly signRpc: AppRpc<SignedOrder>;
 
@@ -144,6 +145,7 @@ export class AccumulateScheduler implements AccumulateHook {
   onLocked(): void {
     this.ready = false;
     this.clearTimer();
+    this.tickBackoff.reset();
     this.cancelRpcs();
     this.broadcastSnapshot();
   }
@@ -382,7 +384,15 @@ export class AccumulateScheduler implements AccumulateHook {
         do {
           this.rescanNeeded = false;
           await this.runTick();
+          this.tickBackoff.reset();
         } while (this.rescanNeeded && this.isAppActive());
+      } catch (error) {
+        console.warn("모으기 tick 실행 실패", error);
+        this.rescanNeeded = false;
+        if (this.isAppActive()) {
+          this.wakeIn(this.tickBackoff.fail(this.host.now()));
+          this.broadcastSnapshot();
+        }
       } finally {
         finished = true;
         if (this.tickChain === run) this.tickChain = null;

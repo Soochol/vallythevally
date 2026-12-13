@@ -121,3 +121,40 @@ test("새 문구에는 증권사 이름·코드·점검·장애·게이트웨이
   expect(UNRESOLVED_FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
   for (const text of UNRESOLVED_TEXTS) expect(text).not.toMatch(UNRESOLVED_FORBIDDEN_WORDS);
 });
+
+test("B8: 후보 조회가 실패하면 후보 없음 대신 실패 안내와 다시 시도 단추를 보이고 다시 누르면 복구한다", async () => {
+  let attempt = 0;
+  const candidates = vi.fn(async () => {
+    attempt += 1;
+    if (attempt === 1) throw new Error("network");
+    return [candidate("0000801")];
+  });
+  mount({ ...base, stage: "manual" }, { candidates });
+  fireEvent.click(screen.getByTestId("unresolved-confirm-placed"));
+  expect(await screen.findByTestId("unresolved-candidates-failed")).toBeTruthy();
+  expect(screen.queryByTestId("unresolved-manual-no")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("unresolved-candidates-retry"));
+  const options = await screen.findAllByTestId("unresolved-candidate");
+  expect(options.map((option) => option.textContent)).toEqual(["0000801 · 3주 · 71,500원 · 미체결"]);
+});
+
+test("B8: 후보 조회가 진행 중일 때는 단추를 잠가 중복 조회를 막는다", async () => {
+  let resolveCandidates!: (items: readonly OrderCandidate[]) => void;
+  const candidates = vi.fn(() => new Promise<readonly OrderCandidate[]>((resolve) => {
+    resolveCandidates = resolve;
+  }));
+  mount({ ...base, stage: "manual" }, { candidates });
+
+  const confirmPlaced = screen.getByTestId("unresolved-confirm-placed") as HTMLButtonElement;
+  const confirmAbsent = screen.getByTestId("unresolved-confirm-absent") as HTMLButtonElement;
+  fireEvent.click(confirmPlaced);
+  expect(confirmPlaced.disabled).toBe(true);
+  expect(confirmAbsent.disabled).toBe(true);
+  fireEvent.click(confirmPlaced);
+  expect(candidates).toHaveBeenCalledTimes(1);
+
+  resolveCandidates([candidate("0000802")]);
+  expect(await screen.findAllByTestId("unresolved-candidate")).toHaveLength(1);
+  expect(confirmPlaced.disabled).toBe(false);
+});

@@ -17,6 +17,8 @@ export const UNRESOLVED_CONFIRM_ABSENT = "주문 안 됨으로 확정";
 export const UNRESOLVED_CONFIRM_AGAIN = "한 번 더 눌러 확정";
 export const UNRESOLVED_PICK_TEXT = "주문번호를 고르세요";
 export const UNRESOLVED_NO_CANDIDATE_TEXT = "후보가 없습니다. 주문번호를 직접 입력하세요";
+export const UNRESOLVED_CANDIDATES_FAILED_TEXT = "주문 후보를 불러오지 못했습니다. 다시 시도해 주세요.";
+export const UNRESOLVED_RETRY = "다시 시도";
 export const UNRESOLVED_ORDER_NO_LABEL = "주문번호";
 export const UNRESOLVED_SUBMIT = "확정";
 export const UNRESOLVED_FAILED_TEXT = "확정을 기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
@@ -41,6 +43,8 @@ export const UNRESOLVED_TEXTS: readonly string[] = [
   UNRESOLVED_CONFIRM_AGAIN,
   UNRESOLVED_PICK_TEXT,
   UNRESOLVED_NO_CANDIDATE_TEXT,
+  UNRESOLVED_CANDIDATES_FAILED_TEXT,
+  UNRESOLVED_RETRY,
   UNRESOLVED_ORDER_NO_LABEL,
   UNRESOLVED_SUBMIT,
   UNRESOLVED_FAILED_TEXT,

@@ -9,6 +9,7 @@ import {
   UNRESOLVED_ABSENT_ARM_MS,
   UNRESOLVED_ACKNOWLEDGED_TEXT,
   UNRESOLVED_BY_USER_TEXT,
+  UNRESOLVED_CANDIDATES_FAILED_TEXT,
   UNRESOLVED_CHECKING_TEXT,
   UNRESOLVED_CONFIRM_ABSENT,
   UNRESOLVED_CONFIRM_AGAIN,
@@ -24,6 +25,7 @@ import {
   UNRESOLVED_PICK_TEXT,
   UNRESOLVED_PLACED_TEXT,
   UNRESOLVED_RECORDING_TEXT,
+  UNRESOLVED_RETRY,
   UNRESOLVED_SUBMIT,
 } from "./unresolvedText";
 
@@ -55,8 +57,13 @@ const resultText = (line: UnresolvedLine): string => {
   return line.by === "user" ? `${base} · ${UNRESOLVED_BY_USER_TEXT}` : base;
 };
 
+type PickingState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "loaded"; readonly items: readonly OrderCandidate[] }
+  | { readonly kind: "failed" };
+
 export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutside, onDismiss }: Props) {
-  const [picking, setPicking] = useState<readonly OrderCandidate[] | null>(null);
+  const [picking, setPicking] = useState<PickingState>({ kind: "idle" });
   const [typed, setTyped] = useState("");
   const [armed, setArmed] = useState(false);
   const [failedStage, setFailedStage] = useState<UnresolvedStage | null>(null);
@@ -76,7 +83,7 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
     const done = await onResolve(line.key, orderNo).catch(() => false);
     setBusy(false);
     setArmed(false);
-    if (done) setPicking(null);
+    if (done) setPicking({ kind: "idle" });
     else setFailedStage(stageAtCall);
   };
 
@@ -90,8 +97,17 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
   };
 
   const openPicking = async () => {
+    if (busy) return;
+    setBusy(true);
     setFailedStage(null);
-    setPicking(await candidates().catch(() => []));
+    try {
+      const items = await candidates();
+      setPicking({ kind: "loaded", items });
+    } catch {
+      setPicking({ kind: "failed" });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const pressAbsent = () => {
@@ -126,12 +142,18 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
             <button type="button" className="mw-status-button" data-testid="unresolved-confirm-placed" disabled={busy} onClick={() => void openPicking()}>{UNRESOLVED_CONFIRM_PLACED}</button>
             <button type="button" className="mw-status-button" data-testid="unresolved-confirm-absent" data-armed={armed ? "" : undefined} disabled={busy} onClick={pressAbsent}>{armed ? UNRESOLVED_CONFIRM_AGAIN : UNRESOLVED_CONFIRM_ABSENT}</button>
           </div>
-          {picking !== null && (
+          {picking.kind === "failed" && (
+            <div className="flex items-center gap-2" data-testid="unresolved-picker">
+              <p className="text-danger" data-testid="unresolved-candidates-failed" role="alert">{UNRESOLVED_CANDIDATES_FAILED_TEXT}</p>
+              <button type="button" className="mw-status-button" data-testid="unresolved-candidates-retry" disabled={busy} onClick={() => void openPicking()}>{UNRESOLVED_RETRY}</button>
+            </div>
+          )}
+          {picking.kind === "loaded" && (
             <div className="flex flex-col gap-1" data-testid="unresolved-picker">
-              {picking.length > 0 ? (
+              {picking.items.length > 0 ? (
                 <>
                   <p className="text-text-2">{UNRESOLVED_PICK_TEXT}</p>
-                  {picking.map((candidate) => (
+                  {picking.items.map((candidate) => (
                     <button key={candidate.orderNo} type="button" className="mw-status-button justify-start" data-testid="unresolved-candidate" disabled={busy} onClick={() => void settle(candidate.orderNo)}>
                       {candidate.orderNo} · {candidate.quantity.toLocaleString("ko-KR")}주 · {formatPrice(candidate.price, false)}원 · {candidate.filled ? "체결" : "미체결"}
                     </button>

@@ -4,12 +4,14 @@ export interface WorkerLike {
   postMessage(msg: ToWorker, transfer: Transferable[]): void;
   onmessage: ((e: MessageEvent<FromWorker>) => void) | null;
   onerror: ((e: ErrorEvent) => void) | null;
+  terminate?(): void;
 }
 
 export interface IndicatorPort {
   readonly chart: number;
   post(msg: ToWorker, transfer?: Transferable[]): void;
   warm?(): void;
+  recover?(): boolean;
   close(): void;
 }
 
@@ -20,16 +22,34 @@ export interface PortListener {
 
 export type OpenPort = (listener: PortListener) => IndicatorPort;
 
-export function createHub(makeWorker: () => WorkerLike): OpenPort {
+const MAX_WORKER_RECOVERIES = 1;
+
+export function createHub(makeWorker: () => WorkerLike, maxRecoveries = MAX_WORKER_RECOVERIES): OpenPort {
   let worker: WorkerLike | null = null;
   let brokenWith: string | null = null;
+  let recoveries = 0;
   let nextChart = 0;
   const listeners = new Map<number, PortListener>();
 
   const breakAll = (message: string) => {
     if (brokenWith !== null) return;
     brokenWith = message;
+    const dead = worker;
+    worker = null;
+    if (dead) {
+      dead.onmessage = null;
+      dead.onerror = null;
+      dead.terminate?.();
+    }
     for (const l of listeners.values()) l.broken(message);
+  };
+
+  const tryRecover = (): boolean => {
+    if (brokenWith === null) return true;
+    if (recoveries >= maxRecoveries) return false;
+    recoveries += 1;
+    brokenWith = null;
+    return true;
   };
 
   const ensure = (): WorkerLike | null => {
@@ -43,6 +63,7 @@ export function createHub(makeWorker: () => WorkerLike): OpenPort {
     worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === "fatal") return breakAll(m.message);
+      recoveries = 0;
       listeners.get(m.chart)?.message(m);
     };
     worker.onerror = (e) => breakAll(e.message || "지표 워커 오류");
@@ -54,12 +75,15 @@ export function createHub(makeWorker: () => WorkerLike): OpenPort {
     listeners.set(chart, listener);
     if (brokenWith !== null) {
       const message = brokenWith;
-      queueMicrotask(() => listeners.get(chart)?.broken(message));
+      queueMicrotask(() => {
+        if (brokenWith === message) listeners.get(chart)?.broken(message);
+      });
     }
     return {
       chart,
+      recover: tryRecover,
       post: (msg, transfer = []) => {
-        if (brokenWith !== null) return;
+        if (brokenWith !== null && (msg.type !== "create" || !tryRecover())) return;
         if (!worker && msg.type === "drop") return;
         ensure()?.postMessage(msg, transfer);
       },
