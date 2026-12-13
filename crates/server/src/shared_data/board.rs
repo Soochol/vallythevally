@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use domain::KstTime;
 use serde::de::DeserializeOwned;
 
-use super::format::{DataKind, Envelope, FORMAT_VERSION, HeaderOnly, Loaded, SNAPSHOT_EXTENSION, newest_file};
+use super::format::{DataKind, Envelope, FORMAT_VERSION, Header, HeaderOnly, Loaded, SNAPSHOT_EXTENSION, newest_file};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Signature {
@@ -93,25 +93,59 @@ pub fn read_snapshot<B: DeserializeOwned>(path: &Path, kind: DataKind) -> Result
     read_snapshot_checked(path, kind).map_err(SnapshotReadError::into_message)
 }
 
+fn parse_json_slice<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error> {
+    #[cfg(test)]
+    tests::record_json_parse();
+    serde_json::from_slice(bytes)
+}
+
 fn read_snapshot_checked<B: DeserializeOwned>(path: &Path, kind: DataKind) -> Result<Loaded<B>, SnapshotReadError> {
     let bytes = std::fs::read(path).map_err(|e| SnapshotReadError::Retryable(e.to_string()))?;
-    let peek: HeaderOnly = serde_json::from_slice(&bytes).map_err(|e| SnapshotReadError::Format(e.to_string()))?;
-    if peek.header.format_version != FORMAT_VERSION {
-        return Err(SnapshotReadError::Format(format!("모르는 형식 버전 {}", peek.header.format_version)));
+    match parse_json_slice::<Envelope<B>>(&bytes) {
+        Ok(Envelope { header, body }) => {
+            check_snapshot_header(&header, kind)?;
+            Ok(Loaded { header, body })
+        }
+        Err(err) => {
+            if let Ok(peek) = parse_json_slice::<HeaderOnly>(&bytes) {
+                check_snapshot_header(&peek.header, kind)?;
+            }
+            Err(SnapshotReadError::Format(err.to_string()))
+        }
     }
-    if peek.header.kind != kind {
+}
+
+fn check_snapshot_header(header: &Header, kind: DataKind) -> Result<(), SnapshotReadError> {
+    if header.format_version != FORMAT_VERSION {
+        return Err(SnapshotReadError::Format(format!("모르는 형식 버전 {}", header.format_version)));
+    }
+    if header.kind != kind {
         return Err(SnapshotReadError::Format("폴더와 자료 종류가 다릅니다".to_owned()));
     }
-    let Envelope { header, body } = serde_json::from_slice(&bytes).map_err(|e| SnapshotReadError::Format(e.to_string()))?;
-    Ok(Loaded { header, body })
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use domain::KstDate;
 
     use super::*;
     use crate::shared_data::format::{Header, ProbeBody, data_path};
+    use crate::shared_data::snapshot::{SnapshotBody, SnapshotRow};
+
+    thread_local! {
+        static JSON_PARSES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn record_json_parse() {
+        JSON_PARSES.with(|count| count.set(count.get() + 1));
+    }
+
+    fn json_parses() -> usize {
+        JSON_PARSES.with(Cell::get)
+    }
 
     fn probe_snapshot_bytes(value: &str) -> Vec<u8> {
         let day = KstDate::new(2026, 11, 24).unwrap();
@@ -182,5 +216,56 @@ mod tests {
         board.poll(tmp.path());
         assert_eq!(board.errors(), 1);
         assert!(board.current().is_none());
+    }
+
+    #[test]
+    fn read_snapshot_parses_json_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = data_path(tmp.path(), DataKind::Probe, "20261124", SNAPSHOT_EXTENSION);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, probe_snapshot_bytes("once")).unwrap();
+
+        let before = json_parses();
+        let loaded = read_snapshot::<ProbeBody>(&path, DataKind::Probe).unwrap();
+        let parses = json_parses() - before;
+        assert_eq!(loaded.body.value, "once");
+        assert_eq!(parses, 1);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_read_snapshot_2700_stocks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = data_path(tmp.path(), DataKind::SnapshotKrx, "20261124", SNAPSHOT_EXTENSION);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let day = KstDate::new(2026, 11, 24).unwrap();
+        let stocks: Vec<SnapshotRow> = (0..2700)
+            .map(|i| SnapshotRow {
+                code: format!("{i:06}"),
+                day: "20261124".to_owned(),
+                current_won: 70_000 + (i as u64),
+                base_won: 69_000,
+                open_won: 69_500,
+                high_won: 71_000,
+                low_won: 69_000,
+                volume: 100_000 + (i as u64),
+                traded_million_won: 7_000 + (i as u64),
+                traded_at: Some(1_700_000_000),
+            })
+            .collect();
+        let envelope = Envelope {
+            header: Header::new(DataKind::SnapshotKrx, day, 1_700_000_000, 1_700_000_000, Vec::new()),
+            body: SnapshotBody { closing: false, requested: 2700, missing: 0, stocks, indices: Vec::new() },
+        };
+        std::fs::write(&path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let before = json_parses();
+        let started = std::time::Instant::now();
+        for _ in 0..50 {
+            let loaded = read_snapshot::<SnapshotBody>(&path, DataKind::SnapshotKrx).unwrap();
+            assert_eq!(loaded.body.stocks.len(), 2700);
+        }
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let parses = json_parses() - before;
+        println!("board_read_snapshot_50x2700: parses={parses} ({:.1}/call) elapsed_ms={elapsed_ms:.2}", parses as f64 / 50.0);
     }
 }

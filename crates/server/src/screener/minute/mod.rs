@@ -1539,7 +1539,7 @@ mod tests {
             finished_generation: 1,
             watermark_minute: Some(10 * 60),
             latest_sec: Some(10 * 3600 + 20),
-            stocks: Arc::new(HashMap::new()),
+            stocks: Default::default(),
         };
         assert!(check_quote_cell_freshness(MinuteSession::Open, today, &fresh_snap, time(today, 10, 2, 0)).is_ok());
         let stale = check_quote_cell_freshness(MinuteSession::Open, today, &fresh_snap, time(today, 10, 2, 1)).unwrap_err();
@@ -1553,7 +1553,7 @@ mod tests {
             finished_generation: 0,
             watermark_minute: None,
             latest_sec: None,
-            stocks: Arc::new(HashMap::new()),
+            stocks: Default::default(),
         };
         let missing = check_quote_cell_freshness(MinuteSession::Open, today, &empty_snap, time(today, 10, 2, 20)).unwrap_err();
         assert_eq!(missing.into_body().reason, Some(ApiErrorReason::StaleData));
@@ -1598,7 +1598,7 @@ mod tests {
             finished_generation: 1,
             watermark_minute: Some(10 * 60 + 4),
             latest_sec: Some(10 * 3600 + 240),
-            stocks: Arc::new(HashMap::new()),
+            stocks: Default::default(),
         };
         let (lag_ctx, lag_key) = build_minute_context(
             &[MinutePeriod::M5],
@@ -1618,7 +1618,7 @@ mod tests {
             finished_generation: 2,
             watermark_minute: Some(10 * 60 + 5),
             latest_sec: Some(10 * 3600 + 300),
-            stocks: Arc::new(HashMap::new()),
+            stocks: Default::default(),
         };
         let (ready_ctx, ready_key) = build_minute_context(
             &[MinutePeriod::M5],

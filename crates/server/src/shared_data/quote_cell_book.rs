@@ -20,8 +20,22 @@ pub const SILENT_KEY_STALE_SECS: i64 = 180;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KrxStockQuoteCells {
-    finished: [Vec<(u16, QuoteCell)>; 7],
+    finished: Arc<[Vec<(u16, QuoteCell)>; 7]>,
     current_overrides: [Vec<(u16, QuoteCell)>; 7],
+}
+
+fn aggregate_finished(merged_finished: &BTreeMap<u16, (u32, QuoteCell)>) -> [Vec<(u16, QuoteCell)>; 7] {
+    let finished_valid: BTreeMap<u16, QuoteCell> = merged_finished
+        .iter()
+        .filter_map(|(&minute, &(_, cell))| {
+            if !is_krx_regular_minute(minute) {
+                return None;
+            }
+            let finalized = cell.finalize_merged();
+            (!finalized.is_empty()).then_some((minute, finalized))
+        })
+        .collect();
+    std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &finished_valid))
 }
 
 impl KrxStockQuoteCells {
@@ -36,7 +50,7 @@ impl KrxStockQuoteCells {
         if regular.is_empty() {
             return None;
         }
-        let finished = std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &regular));
+        let finished = Arc::new(std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &regular)));
         if finished.iter().all(Vec::is_empty) {
             return None;
         }
@@ -44,61 +58,79 @@ impl KrxStockQuoteCells {
         Some(KrxStockQuoteCells { finished, current_overrides })
     }
 
-    fn build(
-        merged_finished: &BTreeMap<u16, (u32, QuoteCell)>,
+    fn build_with_cached(
+        cached: Option<&CachedFinishedStock>,
         current_entries: &[CurrentQuoteCellEntry],
     ) -> Option<KrxStockQuoteCells> {
-        let finished_valid: BTreeMap<u16, QuoteCell> = merged_finished
-            .iter()
-            .filter_map(|(&minute, &(_, cell))| {
-                if !is_krx_regular_minute(minute) {
-                    return None;
-                }
-                let finalized = cell.finalize_merged();
-                (!finalized.is_empty()).then_some((minute, finalized))
-            })
-            .collect();
-        let finished = std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &finished_valid));
-
-        if current_entries.is_empty() {
-            if finished.iter().all(Vec::is_empty) {
-                return None;
-            }
-            return Some(KrxStockQuoteCells {
-                finished,
-                current_overrides: std::array::from_fn(|_| Vec::new()),
-            });
-        }
-
-        let mut merged_with_current = merged_finished.clone();
-        let mut touched_minutes: Vec<u16> = Vec::with_capacity(current_entries.len());
+        let mut current_by_minute: BTreeMap<u16, (u32, QuoteCell)> = BTreeMap::new();
         for entry in current_entries {
             if !is_krx_regular_minute(entry.m) {
                 continue;
             }
             let incoming = (entry.c, entry.cell());
-            merged_with_current
+            current_by_minute
                 .entry(entry.m)
                 .and_modify(|existing| *existing = merge_minute_quote_cell(*existing, incoming))
                 .or_insert(incoming);
-            touched_minutes.push(entry.m);
+        }
+
+        if current_by_minute.is_empty() {
+            let cached = cached?;
+            if cached.finished.iter().all(Vec::is_empty) {
+                return None;
+            }
+            return Some(KrxStockQuoteCells {
+                finished: Arc::clone(&cached.finished),
+                current_overrides: std::array::from_fn(|_| Vec::new()),
+            });
+        }
+
+        for (&minute, entry) in &mut current_by_minute {
+            if let Some(finished_entry) = cached.and_then(|c| c.merged.get(&minute)) {
+                *entry = merge_minute_quote_cell(*finished_entry, *entry);
+            }
         }
 
         let current_overrides: [Vec<(u16, QuoteCell)>; 7] = std::array::from_fn(|idx| {
             let step = ClosedMinutePeriod::ALL[idx].minutes();
-            let mut buckets: Vec<u16> = touched_minutes.iter().map(|&m| m - (m % step)).collect();
-            buckets.sort_unstable();
+            let mut buckets: Vec<u16> = current_by_minute.keys().map(|&m| m - (m % step)).collect();
             buckets.dedup();
             buckets
                 .into_iter()
                 .map(|bucket| {
                     let end = bucket.saturating_add(step);
                     let mut acc = QuoteCell::EMPTY;
-                    for (&minute, &(_, cell)) in merged_with_current.range(bucket..end) {
-                        if !is_krx_regular_minute(minute) {
+                    let mut finished_iter = cached.map(|c| c.merged.range(bucket..end)).into_iter().flatten().peekable();
+                    let mut current_iter = current_by_minute.range(bucket..end).peekable();
+                    loop {
+                        let next_entry = match (finished_iter.peek(), current_iter.peek()) {
+                            (Some(&(&fm, &fc)), Some(&(&cm, &cc))) => {
+                                if cm < fm {
+                                    current_iter.next();
+                                    (cm, cc)
+                                } else if cm == fm {
+                                    finished_iter.next();
+                                    current_iter.next();
+                                    (cm, cc)
+                                } else {
+                                    finished_iter.next();
+                                    (fm, fc)
+                                }
+                            }
+                            (Some(&(&fm, &fc)), None) => {
+                                finished_iter.next();
+                                (fm, fc)
+                            }
+                            (None, Some(&(&cm, &cc))) => {
+                                current_iter.next();
+                                (cm, cc)
+                            }
+                            (None, None) => break,
+                        };
+                        if !is_krx_regular_minute(next_entry.0) {
                             continue;
                         }
-                        let finalized = cell.finalize_merged();
+                        let finalized = next_entry.1.1.finalize_merged();
                         if !finalized.is_empty() {
                             acc = fold_quote_cell(acc, finalized);
                         }
@@ -108,6 +140,10 @@ impl KrxStockQuoteCells {
                 .collect()
         });
 
+        let finished = cached.map_or_else(
+            || Arc::new(std::array::from_fn(|_| Vec::new())),
+            |c| Arc::clone(&c.finished),
+        );
         if finished.iter().all(Vec::is_empty) && current_overrides.iter().all(|v| v.iter().all(|(_, c)| c.is_empty())) {
             return None;
         }
@@ -130,6 +166,80 @@ impl KrxStockQuoteCells {
     }
 }
 
+const STOCK_SHARDS: usize = 256;
+
+type StockShard = Arc<HashMap<StockCode, Arc<KrxStockQuoteCells>>>;
+
+#[derive(Debug, Clone)]
+pub struct QuoteCellStocks {
+    shards: Arc<[StockShard; STOCK_SHARDS]>,
+}
+
+impl Default for QuoteCellStocks {
+    fn default() -> Self {
+        Self {
+            shards: Arc::new(std::array::from_fn(|_| Arc::new(HashMap::new()))),
+        }
+    }
+}
+
+impl QuoteCellStocks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, code: &StockCode) -> Option<&Arc<KrxStockQuoteCells>> {
+        self.shards[stock_shard(code)].get(code)
+    }
+
+    fn from_entries(entries: impl IntoIterator<Item = (StockCode, Arc<KrxStockQuoteCells>)>) -> Self {
+        let mut shards: [HashMap<StockCode, Arc<KrxStockQuoteCells>>; STOCK_SHARDS] = std::array::from_fn(|_| HashMap::new());
+        for (code, cells) in entries {
+            shards[stock_shard(&code)].insert(code, cells);
+        }
+        Self {
+            shards: Arc::new(shards.map(Arc::new)),
+        }
+    }
+
+    fn apply(&mut self, updates: Vec<(StockCode, Option<Arc<KrxStockQuoteCells>>)>) -> usize {
+        if updates.is_empty() {
+            return 0;
+        }
+        let outer = Arc::make_mut(&mut self.shards);
+        let mut cloned_entries = 0usize;
+        let mut touched = [false; STOCK_SHARDS];
+        for (code, built) in updates {
+            let idx = stock_shard(&code);
+            if !touched[idx] {
+                touched[idx] = true;
+                if Arc::strong_count(&outer[idx]) > 1 {
+                    cloned_entries += outer[idx].len();
+                }
+            }
+            let shard = Arc::make_mut(&mut outer[idx]);
+            match built {
+                Some(cells) => {
+                    shard.insert(code, cells);
+                }
+                None => {
+                    shard.remove(&code);
+                }
+            }
+        }
+        cloned_entries
+    }
+}
+
+fn stock_shard(code: &StockCode) -> usize {
+    let mut hash: u32 = 2_166_136_261;
+    for &byte in code.as_str().as_bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    (hash as usize) & (STOCK_SHARDS - 1)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct KrxQuoteCellSnapshot {
     pub day: Option<KstDate>,
@@ -137,7 +247,7 @@ pub struct KrxQuoteCellSnapshot {
     pub finished_generation: u64,
     pub watermark_minute: Option<u16>,
     pub latest_sec: Option<u32>,
-    pub stocks: Arc<HashMap<StockCode, Arc<KrxStockQuoteCells>>>,
+    pub stocks: QuoteCellStocks,
 }
 
 impl KrxQuoteCellSnapshot {
@@ -206,10 +316,16 @@ impl KeyQuoteCells {
     }
 }
 
+struct CachedFinishedStock {
+    merged: BTreeMap<u16, (u32, QuoteCell)>,
+    finished: Arc<[Vec<(u16, QuoteCell)>; 7]>,
+}
+
 #[derive(Default)]
 struct Reading {
     day: Option<KstDate>,
     keys: BTreeMap<String, KeyQuoteCells>,
+    cached_finished: HashMap<StockCode, CachedFinishedStock>,
 }
 
 #[derive(Default)]
@@ -219,7 +335,15 @@ struct Published {
     finished_generation: u64,
     watermark_minute: Option<u16>,
     latest_sec: Option<u32>,
-    stocks: Arc<HashMap<StockCode, Arc<KrxStockQuoteCells>>>,
+    stocks: QuoteCellStocks,
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct PollStats {
+    pub rebuilt_stocks: usize,
+    pub finished_rebuilds: usize,
+    pub cloned_map_entries: usize,
 }
 
 pub struct QuoteCellBook {
@@ -227,6 +351,8 @@ pub struct QuoteCellBook {
     reading: Mutex<Reading>,
     published: RwLock<Published>,
     errors: AtomicU64,
+    #[cfg(test)]
+    last_stats: Mutex<PollStats>,
 }
 
 impl Default for QuoteCellBook {
@@ -246,7 +372,14 @@ impl QuoteCellBook {
             reading: Mutex::new(Reading::default()),
             published: RwLock::new(Published::default()),
             errors: AtomicU64::new(0),
+            #[cfg(test)]
+            last_stats: Mutex::new(PollStats::default()),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn last_poll_stats(&self) -> PollStats {
+        *self.last_stats.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn errors(&self) -> u64 {
@@ -307,7 +440,11 @@ impl QuoteCellBook {
         let mut map = HashMap::new();
         for (code, finished) in by_stock {
             let entries = current_map.get(&code).map_or(&[][..], Vec::as_slice);
-            if let Some(built) = KrxStockQuoteCells::build(&finished, entries) {
+            let cached = (!finished.is_empty()).then(|| CachedFinishedStock {
+                finished: Arc::new(aggregate_finished(&finished)),
+                merged: finished,
+            });
+            if let Some(built) = KrxStockQuoteCells::build_with_cached(cached.as_ref(), entries) {
                 map.insert(code, Arc::new(built));
             }
         }
@@ -317,7 +454,7 @@ impl QuoteCellBook {
         published.finished_generation = published.finished_generation.wrapping_add(1);
         published.watermark_minute = watermark_minute;
         published.latest_sec = latest_sec;
-        published.stocks = Arc::new(map);
+        published.stocks = QuoteCellStocks::from_entries(map);
     }
 
     pub fn poll(&self, dir: &Path) {
@@ -328,11 +465,12 @@ impl QuoteCellBook {
         let Some((day, folder)) = newest_day_folder(dir) else { return };
         let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed: HashSet<StockCode> = HashSet::new();
+        let mut finished_changed_stocks: HashSet<StockCode> = HashSet::new();
         let mut finished_changed = false;
         let mut bounds_changed = false;
         let day_changed = reading.day != Some(day);
         if day_changed {
-            *reading = Reading { day: Some(day), keys: BTreeMap::new() };
+            *reading = Reading { day: Some(day), keys: BTreeMap::new(), cached_finished: HashMap::new() };
             finished_changed = true;
         }
 
@@ -343,7 +481,10 @@ impl QuoteCellBook {
                 if !gone.finished.is_empty() {
                     finished_changed = true;
                 }
-                changed.extend(gone.finished.into_keys());
+                for code in gone.finished.into_keys() {
+                    finished_changed_stocks.insert(code);
+                    changed.insert(code);
+                }
                 changed.extend(gone.current.into_keys());
                 bounds_changed = true;
             }
@@ -356,7 +497,7 @@ impl QuoteCellBook {
             if stamp != key_state.current_stamp {
                 key_state.current_stamp = stamp;
                 key_state.current_written_at = None;
-                changed.extend(key_state.current.drain().map(|(code, _)| code));
+                let previous_current = std::mem::take(&mut key_state.current);
                 key_state.max_current_sec = None;
                 if stamp.is_some() {
                     match read_live_quote_cell_current_envelope(&current_path) {
@@ -375,8 +516,10 @@ impl QuoteCellBook {
                                     continue;
                                 };
                                 key_state.max_current_sec = Some(key_state.max_current_sec.map_or(entry.c, |prev| prev.max(entry.c)));
+                                if previous_current.get(&code) != Some(&entry) {
+                                    changed.insert(code);
+                                }
                                 key_state.current.insert(code, entry);
-                                changed.insert(code);
                             }
                         }
                         Ok(None) => {}
@@ -384,6 +527,11 @@ impl QuoteCellBook {
                             self.errors.fetch_add(1, Ordering::Relaxed);
                             tracing::warn!(path = %current_path.display(), %error, "장중 호가 셀 진행 파일을 읽지 못했습니다");
                         }
+                    }
+                }
+                for code in previous_current.into_keys() {
+                    if !key_state.current.contains_key(&code) {
+                        changed.insert(code);
                     }
                 }
                 bounds_changed = true;
@@ -397,7 +545,10 @@ impl QuoteCellBook {
                         if !key_state.finished.is_empty() {
                             finished_changed = true;
                         }
-                        changed.extend(key_state.finished.drain().map(|(code, _)| code));
+                        for (code, _) in key_state.finished.drain() {
+                            finished_changed_stocks.insert(code);
+                            changed.insert(code);
+                        }
                         key_state.max_finished_minute = None;
                         key_state.max_finished_sec = None;
                         bounds_changed = true;
@@ -420,6 +571,7 @@ impl QuoteCellBook {
                             .or_insert(incoming);
                         key_state.max_finished_minute = Some(key_state.max_finished_minute.map_or(line.m, |prev| prev.max(line.m)));
                         key_state.max_finished_sec = Some(key_state.max_finished_sec.map_or(line.c, |prev| prev.max(line.c)));
+                        finished_changed_stocks.insert(code);
                         changed.insert(code);
                         finished_changed = true;
                         bounds_changed = true;
@@ -430,7 +582,10 @@ impl QuoteCellBook {
                 if !key_state.finished.is_empty() {
                     finished_changed = true;
                 }
-                changed.extend(key_state.finished.drain().map(|(code, _)| code));
+                for (code, _) in key_state.finished.drain() {
+                    finished_changed_stocks.insert(code);
+                    changed.insert(code);
+                }
                 key_state.max_finished_minute = None;
                 key_state.max_finished_sec = None;
                 bounds_changed = true;
@@ -455,22 +610,32 @@ impl QuoteCellBook {
             }
         }
 
+        let mut finished_rebuilds = 0usize;
+        let Reading { keys, cached_finished, .. } = &mut *reading;
+        for &code in &finished_changed_stocks {
+            let merged = merged_finished_for_stock(keys, &code);
+            if merged.is_empty() {
+                cached_finished.remove(&code);
+            } else {
+                let finished = Arc::new(aggregate_finished(&merged));
+                cached_finished.insert(code, CachedFinishedStock { merged, finished });
+            }
+            finished_rebuilds += 1;
+        }
+
         let rebuilt: Vec<(StockCode, Option<Arc<KrxStockQuoteCells>>)> = changed
             .into_iter()
             .map(|code| {
-                let merged_finished = merged_finished_for_stock(&reading.keys, &code);
-                let current_entries: Vec<CurrentQuoteCellEntry> = reading
-                    .keys
+                let current_entries: Vec<CurrentQuoteCellEntry> = keys
                     .values()
                     .filter_map(|key| key.current.get(&code).copied())
                     .collect();
-                (code, KrxStockQuoteCells::build(&merged_finished, &current_entries).map(Arc::new))
+                (code, KrxStockQuoteCells::build_with_cached(cached_finished.get(&code), &current_entries).map(Arc::new))
             })
             .collect();
 
-        let watermark_minute = compute_watermark_minute(&reading.keys, now_unix);
-        let latest_sec = reading
-            .keys
+        let watermark_minute = compute_watermark_minute(keys, now_unix);
+        let latest_sec = keys
             .values()
             .flat_map(|key| [key.max_finished_sec, key.max_current_sec])
             .flatten()
@@ -490,7 +655,7 @@ impl QuoteCellBook {
                 finished_generation: next_finished_gen,
                 watermark_minute,
                 latest_sec,
-                stocks: Arc::new(HashMap::new()),
+                stocks: QuoteCellStocks::new(),
             };
         } else {
             published.generation = next_gen;
@@ -502,17 +667,17 @@ impl QuoteCellBook {
             };
             published.latest_sec = latest_sec;
         }
-        let stock_map = Arc::make_mut(&mut published.stocks);
-        for (code, built) in rebuilt {
-            match built {
-                Some(cells) => {
-                    stock_map.insert(code, cells);
-                }
-                None => {
-                    stock_map.remove(&code);
-                }
-            }
+        let rebuilt_stocks = rebuilt.len();
+        let cloned_map_entries = published.stocks.apply(rebuilt);
+        #[cfg(test)]
+        {
+            *self.last_stats.lock().unwrap_or_else(|e| e.into_inner()) = PollStats {
+                rebuilt_stocks,
+                finished_rebuilds,
+                cloned_map_entries,
+            };
         }
+        let _ = (rebuilt_stocks, finished_rebuilds, cloned_map_entries);
     }
 }
 
@@ -1035,5 +1200,117 @@ mod tests {
         clock.jump(SILENT_KEY_STALE_SECS - 59);
         book.poll(dir.path());
         assert_eq!(book.snapshot().watermark_minute, Some(542));
+    }
+
+    #[test]
+    fn partial_current_update_rebuilds_only_changed_stocks_and_reuses_finished_and_shards() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let mut writer = LiveQuoteCellWriter::open(dir.path(), &date, "k1", 100).unwrap();
+        let mut cur = CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(540) };
+        let mut feed_lines = Vec::new();
+        for i in 0..300u32 {
+            let code = format!("{i:06}");
+            feed_lines.push(QuoteCellFeedLine::new(
+                code.clone(),
+                540,
+                540 * 60 + 50,
+                cell(70_000 + i, 1000, 69_900 + i, 1000, 5000, 4000),
+            ));
+            cur.cells.insert(
+                code,
+                CurrentQuoteCellEntry::new(541, 541 * 60 + 10, cell(70_100 + i, 1200, 70_000 + i, 1100, 5200, 4200)),
+            );
+        }
+        writer.append_cells(&feed_lines).unwrap();
+        writer.write_current(&cur, 200).unwrap();
+
+        let book = QuoteCellBook::new();
+        book.poll_at(dir.path(), 200);
+        let held = book.snapshot();
+        let first_stats = book.last_poll_stats();
+        assert_eq!(first_stats.rebuilt_stocks, 300);
+        assert_eq!(first_stats.finished_rebuilds, 300);
+
+        cur.cells.insert(
+            "000001".to_owned(),
+            CurrentQuoteCellEntry::new(541, 541 * 60 + 25, cell(70_500, 1500, 70_400, 1300, 6000, 5000)),
+        );
+        writer.write_current(&cur, 205).unwrap();
+        book.poll_at(dir.path(), 205);
+        let stats = book.last_poll_stats();
+        assert_eq!(stats.rebuilt_stocks, 1);
+        assert_eq!(stats.finished_rebuilds, 0);
+        assert!(stats.cloned_map_entries < 20, "expected only one shard cloned, got {}", stats.cloned_map_entries);
+
+        let updated = book.snapshot();
+        let c0 = StockCode::parse("000000").unwrap();
+        let c1 = StockCode::parse("000001").unwrap();
+        assert_eq!(updated.cell_at(&c0, 0, 541, true), held.cell_at(&c0, 0, 541, true));
+        assert_eq!(updated.cell_at(&c1, 0, 541, true), cell(70_500, 1500, 70_400, 1300, 6000, 5000));
+        assert_eq!(held.cell_at(&c1, 0, 541, true), cell(70_101, 1200, 70_001, 1100, 5200, 4200));
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_quote_cell_book_partial_current_update_2700_stocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let mut writer = LiveQuoteCellWriter::open(dir.path(), &date, "k1", 100).unwrap();
+        let mut feed_lines = Vec::with_capacity(2700 * 60);
+        let mut cur = CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(599) };
+        for i in 0..2700u32 {
+            let code = format!("{i:06}");
+            for m in 540u16..600u16 {
+                feed_lines.push(QuoteCellFeedLine::new(
+                    code.clone(),
+                    m,
+                    u32::from(m) * 60 + 50,
+                    cell(70_000 + i, 1000, 69_900 + i, 1000, 5000, 4000),
+                ));
+            }
+            cur.cells.insert(
+                code,
+                CurrentQuoteCellEntry::new(600, 600 * 60 + 10, cell(70_100 + i, 1200, 70_000 + i, 1100, 5200, 4200)),
+            );
+        }
+        writer.append_cells(&feed_lines).unwrap();
+        writer.write_current(&cur, 200).unwrap();
+
+        let book = QuoteCellBook::new();
+        book.poll_at(dir.path(), 200);
+        let held_snapshot = book.snapshot();
+        assert_eq!(held_snapshot.day, Some(d));
+
+        let mut total_rebuilt = 0usize;
+        let mut total_finished_rebuilds = 0usize;
+        let mut total_cloned_entries = 0usize;
+        let started = std::time::Instant::now();
+        for tick in 1..=20u32 {
+            for i in 0..10u32 {
+                let code = format!("{i:06}");
+                cur.cells.insert(
+                    code,
+                    CurrentQuoteCellEntry::new(
+                        600,
+                        600 * 60 + 10 + tick,
+                        cell(70_100 + i + tick, 1200 + tick, 70_000 + i, 1100, 5200 + tick, 4200),
+                    ),
+                );
+            }
+            writer.write_current(&cur, 200 + i64::from(tick)).unwrap();
+            book.poll_at(dir.path(), 200 + i64::from(tick));
+            let stats = book.last_poll_stats();
+            total_rebuilt += stats.rebuilt_stocks;
+            total_finished_rebuilds += stats.finished_rebuilds;
+            total_cloned_entries += stats.cloned_map_entries;
+        }
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        drop(held_snapshot);
+        println!(
+            "quote_cell_book_20x10_of_2700: rebuilt_stocks={total_rebuilt} finished_rebuilds={total_finished_rebuilds} cloned_map_entries={total_cloned_entries} elapsed_ms={elapsed_ms:.2}"
+        );
     }
 }
