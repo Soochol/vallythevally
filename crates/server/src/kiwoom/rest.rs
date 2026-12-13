@@ -1281,7 +1281,9 @@ impl Inner {
         if let Some(halt) = self.auth.halted() {
             let err = KiwoomError::from(halt);
             q.fail_queued(&err);
-            q.drain_all_issue_waiters(&Err(err));
+            if q.issue == IssueRun::Idle {
+                q.drain_all_issue_waiters(&Err(err));
+            }
             return Step::Idle;
         }
         q.drop_abandoned();
@@ -1553,6 +1555,10 @@ impl Inner {
     fn finish_issue_locked(&self, slot: IssueSlot, mut q: MutexGuard<'_, Queue>, expected_rebind_gen: u64, outcome: &Result<TokenGen, KiwoomError>) {
         if self.auth.rebind_gen() != expected_rebind_gen {
             q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+        } else if let Some(halt) = self.auth.halted() {
+            let err = KiwoomError::from(halt);
+            q.fail_queued(&err);
+            q.drain_issue_waiters_for(expected_rebind_gen, &Err(err));
         } else {
             if let Err(e) = outcome
                 && self.auth.current(self.clock.now()).is_none()
@@ -4824,5 +4830,37 @@ mod tests {
         let token_gen = rest.issue_token().await.unwrap();
         assert_eq!(token_gen, TokenGen(1));
         assert_eq!(fake.sent().iter().filter(|s| s.api_id == ApiId::Au10001).count(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn halted_issue_keeps_waiter_until_finish_issue_completes() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| testing::token(1)));
+        let rest = rest(&fake);
+        let hold = rest.hold_queue();
+        let expected_gen = rest.auth().rebind_gen();
+        let failure = super::super::error::judge(
+            Endpoint::ISSUE,
+            200,
+            r#"{"return_code":3,"return_msg":"[8050]지정단말기 인증에 실패했습니다"}"#,
+        )
+        .unwrap_err();
+        let _ = rest.auth().halt_in_memory(failure, rest.inner.clock.now());
+        let slot = IssueSlot(rest.inner.clone());
+        let (tx, mut rx) = oneshot::channel();
+        {
+            let mut q = rest.inner.lock();
+            slot.on_wire(&mut q, expected_gen);
+            q.issue_waiters.push((expected_gen, tx));
+            q.held = false;
+        }
+        assert!(matches!(rest.inner.next_step(), Step::Idle));
+        assert_eq!(rest.inner.lock().issue_waiters.len(), 1);
+        assert!(rx.try_recv().is_err());
+
+        let q = rest.inner.lock();
+        rest.inner.finish_issue_locked(slot, q, expected_gen, &Ok(TokenGen(1)));
+        assert!(rest.inner.lock().issue == IssueRun::Idle);
+        assert!(matches!(rx.try_recv(), Ok(Err(KiwoomError::Stopped(f))) if f.category() == Category::AuthBlocked));
+        drop(hold);
     }
 }
