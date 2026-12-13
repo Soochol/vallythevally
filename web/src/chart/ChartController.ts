@@ -19,35 +19,38 @@ import { AXIS_WIDTH, axisPriceFormat, invalidateAxisMeasureCache, priceAxisWidth
 import type { LastPriceHost } from "./lastPriceTag";
 import { SavedMode } from "./savedMode";
 import { useOutageStore } from "../api/outage/outageStore";
-import type { ChartSource } from "../api/savedSource";
 import { type BarsQuery, fetchBarsPage, fetchJumpPage } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
-import type { DayHistory } from "../api/generated/DayHistory";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
-import type { InvestorNetSharesDay } from "../api/generated/InvestorNetSharesDay";
 import type { KstDate } from "../api/generated/KstDate";
 import type { Period } from "../api/generated/Period";
-import type { ProgramSeriesPage } from "../api/generated/ProgramSeriesPage";
-import type { QuoteDepthPage } from "../api/generated/QuoteDepthPage";
-import type { QuoteTotalsPage } from "../api/generated/QuoteTotalsPage";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { SymbolInfo } from "../api/generated/SymbolInfo";
-import type { TickCvdPage } from "../api/generated/TickCvdPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import type { MicroRange } from "../api/microSeries";
 import { ApiRequestError } from "../api/http";
 import { formatPrice } from "../lib/format";
 import type { Connection } from "../api/connection";
 import type { MarketSocketLike } from "../feed/marketSocket";
 import { isIndexCode, isMinutePeriod, type MinutePeriod, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { type ShownVenue, venueLabel } from "../lib/venue";
-import type { ReplayEngine, ReplayEngineFrame } from "../replay/replayEngine";
-import type { ReplaySession } from "../replay/replayModel";
+import type { ReplayEngineFrame } from "../replay/replayEngine";
 import { planTickReplayTransition, projectTickReplayBars } from "../replay/chartBars";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
+import {
+  barIndexAfter,
+  barIndexAt,
+  barIndexAtOrAfter,
+  type CellStatus,
+  type CellView,
+  type ChartTickReplayConfig,
+  type ChartViewportSnapshot,
+  type ControllerDeps,
+  type HistoryEnd,
+  type JumpRequest,
+  type ReadyStatus,
+} from "./chartTypes";
 import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
@@ -62,7 +65,7 @@ import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
 import { dayInterval, stepTradingWeekday } from "./jumpDate";
 import { type FetchJump, JumpableFeed } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
-import { type OpenPort, openIndicatorPort } from "./indicators/client";
+import { openIndicatorPort } from "./indicators/client";
 import { cutFinancialsPage } from "./indicators/financialFamily";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
@@ -70,13 +73,12 @@ import { olderCover } from "./olderCover";
 import { OlderFillSchedule } from "./olderFillSchedule";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
-import { type IndicatorCommand, IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
+import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isHistoryTailChange, isTailChange } from "./indicators/sync";
-import type { QuoteKey, QuoteRange } from "./quotes/feed";
 import { Legend, type LegendBar, legendParts } from "./legend";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
-import { type ChartSettings, type Panel, type PriceScale, shownScale } from "./settings";
+import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
 import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
@@ -84,6 +86,8 @@ import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHour
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { InitialRange, minuteBarsFitting, RIGHT_OFFSET, type FitInput } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
+
+export type { CellStatus, CellView, ChartTickReplayConfig, ChartViewportSnapshot, ControllerDeps, HistoryEnd, JumpRequest };
 
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
@@ -101,86 +105,17 @@ const SUB_ERROR_TEXT: Record<SubErrorCode, string> = {
 
 const nowSeconds = (): UnixSeconds => Math.floor(Date.now() / 1000);
 
-function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
-  let lo = 0;
-  let hi = bars.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (bars[mid]!.t < t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < bars.length ? lo : -1;
-}
-
-function barIndexAt(bars: readonly Bar[], t: UnixSeconds): number {
-  const index = barIndexAtOrAfter(bars, t);
-  return index >= 0 && bars[index]!.t === t ? index : -1;
-}
-
-function barIndexAfter(bars: readonly Bar[], t: UnixSeconds): number {
-  let lo = 0;
-  let hi = bars.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (bars[mid]!.t <= t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < bars.length ? lo : -1;
-}
-
 const PRICE_MODE: Record<PriceScale, PriceScaleMode> = {
   normal: PriceScaleMode.Normal,
   log: PriceScaleMode.Logarithmic,
   percent: PriceScaleMode.Percentage,
 };
 
-export interface JumpRequest {
-  date: KstDate;
-  interval: BarInterval;
-  forceMode?: boolean;
-}
-
-export interface ChartTickReplayConfig {
-  readonly session: ReplaySession;
-  readonly engine: ReplayEngine;
-  readonly isArchive: boolean;
-}
-
 interface ActiveChartTickReplay extends ChartTickReplayConfig {
   readonly priorBars: readonly Bar[];
   readonly priorPeriod: MinutePeriod | null;
   readonly unsub: () => void;
 }
-
-export interface CellView {
-  symbol: SymbolCode;
-  venue: ShownVenue | null;
-  period: Period;
-  settings: ChartSettings;
-  info: SymbolInfo | undefined;
-  previewIndicator?: string | null;
-  compareNames?: Readonly<Partial<Record<SymbolCode, string>>>;
-  keepDateOnPeriodChange?: boolean;
-}
-
-export type HistoryEnd = "intraday" | "longer";
-
-/** React가 그리는 칸 상태: 불러오는 중, 오류, 또는 마지막 봉(휴대폰 머리용). */
-export type CellStatus =
-  | { kind: "loading" }
-  | {
-      kind: "ready";
-      latest: Bar;
-      prev: Bar | null;
-      isCurrent: boolean;
-      olderError: ApiRequestError | null;
-      olderLoading: boolean;
-      refreshError?: ApiRequestError | null;
-      historyEnd: HistoryEnd | null;
-    }
-  | { kind: "error"; error: ApiRequestError };
-
-type ReadyStatus = Extract<CellStatus, { kind: "ready" }>;
 
 type DayCutoffState =
   | { readonly kind: "live" }
@@ -220,49 +155,6 @@ function enteringDateOf(state: DayCutoffState): KstDate | null {
     case "live":
       return null;
   }
-}
-
-export interface ControllerDeps {
-  cellId?: string;
-  tokens: ThemeTokens;
-  onStatus: (s: CellStatus) => void;
-  fetchPage?: FetchPage;
-  fetchJump?: FetchJump;
-  fetchQuoteTotals?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteTotalsPage>;
-  fetchQuoteDepth?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
-  fetchTickCvd?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
-  fetchProgramSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
-  fetchInvestorNetShares?: (symbol: SymbolCode, from: KstDate, to: KstDate, signal: AbortSignal) => Promise<DayHistory<InvestorNetSharesDay>>;
-  /** 없으면 실시간 없이 조회한 봉만 그린다. */
-  socket?: MarketSocketLike;
-  indicators?: OpenPort;
-  onIndicatorCommand?: (id: string, command: IndicatorCommand, anchor: HTMLElement, field?: string) => void;
-  onIndicatorMerge?: (indicatorId: string, targetPanelId: "price" | Panel["id"]) => void;
-  onIndicatorSplit?: (indicatorId: string, insertAt: number) => void;
-  onPanelStretch?: (stretches: Panel["stretch"][]) => void;
-  onCompareRemove?: (code: SymbolCode) => void;
-  onCorner?: (corner: { width: number; height: number }) => void;
-  onJumpBadge?: (state: JumpBadgeState | null) => void;
-  onNotice?: (message: string) => void;
-  onSource?: (source: ChartSource | null) => void;
-}
-
-export interface ChartViewportSnapshot {
-  readonly bars: readonly Bar[];
-  readonly hasOlderBars: boolean;
-  readonly venue: ShownVenue | null;
-  readonly symbol: SymbolCode | null;
-  readonly period: Period | null;
-  readonly ready: boolean;
-  readonly plotRect: {
-    readonly left: number;
-    readonly top: number;
-    readonly width: number;
-    readonly height: number;
-  };
-  readonly barSpacing: number;
-  readonly xToLogical: (plotX: number) => number | null;
-  readonly logicalToX: (index: number) => number | null;
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
