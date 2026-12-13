@@ -9,6 +9,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, typ
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticGateway } from "./fixtures/vault";
 import { openSystemSettings } from "./system-menu";
 
@@ -288,8 +289,10 @@ function seedFreshPublicAccount(scenario: Scenario) {
 test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동으로 뜨고 대상을 눌러 끝까지 간다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   seedFreshPublicAccount(scenario);
+  scenario.on("/v1/orders/ledger", () => ({ body: { version: 0, open: [], claimed: [], results: [] } }));
   registerPublicMarketFixtures(scenario);
-  await SyntheticGateway.install(context, appOrigin);
+  const gateway = await SyntheticGateway.install(context, appOrigin);
+  await showDirectMeta(context, gateway);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

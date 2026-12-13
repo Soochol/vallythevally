@@ -507,7 +507,7 @@ test("W1 리눅스 대리: TikkDesktop UA·/app/vault.html·앱 CSP에서 Shared
         };
       }),
   );
-  expect(idbKeys.sort()).toEqual(["keys", "return", "wrap"]);
+  expect(idbKeys.sort()).toEqual(["keys", "wrap"]);
 
   const heldLocks = await vaultFrame.evaluate(async () => {
     const snapshot = await navigator.locks.query();

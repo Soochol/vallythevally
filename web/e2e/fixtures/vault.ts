@@ -1,18 +1,60 @@
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, type BrowserContext, type FrameLocator, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type FrameLocator, type Locator, type Page, type Route } from "@playwright/test";
 import { concat, fromBase64url, i64le, toBase64url } from "../../src/vault/bytes";
 import { vaultContentSecurityPolicy, vaultWorkerContentSecurityPolicy } from "../../src/vault/headers";
+import type { VaultViewMode } from "../../src/vault/protocol";
 
 export const VAULT_ORIGIN = "https://vault.tikk.test";
 
-export async function submitVaultPrompt(vaultFrame: FrameLocator, name: string): Promise<void> {
-  const submit = vaultFrame.getByRole("button", { name });
-  await expect(async () => {
-    if (await submit.isVisible()) await submit.click({ timeout: 1_000 });
-    await expect(submit).toBeHidden({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+const VAULT_FRAME_SELECTOR = 'iframe[title="증권사 키 금고"]';
+
+export interface ClickVaultButtonOptions {
+  readonly pick?: "first" | "last";
+  readonly waitHidden?: boolean;
+}
+
+export async function waitVaultFrame(target: Page | Locator, view: VaultViewMode): Promise<FrameLocator> {
+  const iframe = target.locator(VAULT_FRAME_SELECTOR);
+  await expect(iframe).toBeVisible();
+  await expect.poll(() => iframe.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(280);
+  const frame = iframe.contentFrame();
+  await expect(frame.locator("#vault")).toHaveAttribute("data-view", view);
+  await iframe.evaluate(
+    (node) =>
+      new Promise<void>((resolve) => {
+        const win = node.ownerDocument.defaultView!;
+        win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve()));
+      }),
+  );
+  await frame.locator(":root").evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  return frame;
+}
+
+export async function clickVaultButton(
+  target: Page | Locator,
+  view: VaultViewMode,
+  name: string | RegExp,
+  options: ClickVaultButtonOptions = {},
+): Promise<FrameLocator> {
+  const frame = await waitVaultFrame(target, view);
+  const buttons = frame.getByRole("button", { name });
+  const button = options.pick === "first" ? buttons.first() : options.pick === "last" ? buttons.last() : buttons;
+  if (options.waitHidden) {
+    await expect(button).toBeVisible();
+    await expect(async () => {
+      if (await button.isVisible()) {
+        await button.scrollIntoViewIfNeeded();
+        await button.click({ timeout: 1_000 });
+      }
+      await expect(button).toBeHidden({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+  } else {
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+  }
+  return frame;
 }
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };

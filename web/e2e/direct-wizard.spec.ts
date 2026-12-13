@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { submitVaultPrompt, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, test as base } from "./harness";
 import { openPhoneMoreItem, PHONE } from "./phone";
@@ -53,10 +53,10 @@ async function openWizard(page: Page) {
 }
 
 async function saveKey(page: Page, appKey: string) {
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "keys");
   await frame.getByRole("textbox", { name: "앱키" }).fill(appKey);
   await frame.getByLabel("시크릿").fill(SECRET);
-  await frame.getByRole("button", { name: "키 저장" }).click();
+  await clickVaultButton(page, "keys", "키 저장");
 }
 
 test("키를 저장하면 입력 폼이 접히고, 하나 더 추가는 기존 키를 남기며 교체는 하나만 바꾼다", async ({ page, gateway }) => {
@@ -69,14 +69,14 @@ test("키를 저장하면 입력 폼이 접히고, 하나 더 추가는 기존 �
   await saveKey(page, APP_KEY);
   await expect(rows).toHaveCount(1);
   await expect(appKey).toBeHidden();
-  await frame.getByRole("button", { name: "키 교체" }).click();
+  await clickVaultButton(page, "keys", "키 교체");
   await expect(frame.getByText("키움증권 키를 새 값으로 바꿉니다.")).toBeVisible();
   await expect(appKey).toBeFocused();
   await saveKey(page, "OTHER-APPKEY-replaced");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("OTHE••••");
 
-  await frame.getByRole("button", { name: "키 하나 더 추가" }).click();
+  await clickVaultButton(page, "keys", "키 하나 더 추가");
   await expect(frame.getByText("키움증권 키를 넣습니다.")).toBeVisible();
   await saveKey(page, "THIRD-APPKEY-added");
   await expect(rows).toHaveCount(2);
@@ -124,11 +124,11 @@ test("연결한 뒤의 다른 기기에서도 쓰기는 보안 칸에 비밀번�
 
   await wizard.getByRole("button", { name: "다른 기기에서도 쓰기" }).click();
   await wizard.getByTestId("vault-sync").getByRole("button", { name: "서버에 저장" }).click();
-  const frame = vault(page);
+  const frame = await waitVaultFrame(page, "sync");
   const password = "합성-동기화-비밀번호-노을";
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
-  await submitVaultPrompt(frame, "암호화해 올리기");
+  await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });
   await expect(wizard.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
   await expect(wizard.getByText("키 전용 보안 칸")).toBeHidden();
   expect(gateway.blobRequests.filter((request) => request.method === "PUT")).toHaveLength(1);

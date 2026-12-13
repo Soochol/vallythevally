@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
@@ -260,11 +261,11 @@ function suite(withGateway: boolean): void {
       await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
       await wizard.getByRole("button", { name: "다음" }).click();
 
-      const frame = wizard.frameLocator('iframe[title="증권사 키 금고"]');
+      const frame = await waitVaultFrame(wizard, "keys");
       await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
       await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
       await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
-      await frame.getByRole("button", { name: "키 저장" }).click();
+      await clickVaultButton(wizard, "keys", "키 저장");
       await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
       await wizard.getByRole("button", { name: "다음" }).click();
 

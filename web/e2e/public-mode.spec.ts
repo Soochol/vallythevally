@@ -8,7 +8,7 @@ import { answer } from "./fixtures/backtest-data";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { openSystemSettings } from "./system-menu";
 
@@ -191,10 +191,10 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
     await expect(dlg).toContainText("키 전용 보안 칸");
     await expect(dlg).not.toContainText("금고 iframe");
     await expect(dlg.getByText(VAULT_ORIGIN)).toBeHidden();
-    const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
+    const frame = await waitVaultFrame(page, "keys");
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
-    await frame.getByRole("button", { name: "키 저장" }).click();
+    await clickVaultButton(page, "keys", "키 저장");
     await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
     await dlg.getByRole("button", { name: "다음" }).click();
 
@@ -248,10 +248,10 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
     await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
     await dlg.getByRole("button", { name: "다음" }).click();
 
-    const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
+    const frame = await waitVaultFrame(page, "keys");
     await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
     await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");
-    await frame.getByRole("button", { name: "키 저장" }).click();
+    await clickVaultButton(page, "keys", "키 저장");
     await dlg.getByRole("button", { name: "다음" }).click();
 
     await expect(dlg.getByRole("button", { name: "완료" })).toBeVisible();
