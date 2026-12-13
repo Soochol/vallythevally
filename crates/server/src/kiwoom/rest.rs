@@ -1,10 +1,9 @@
 //! 키움 조회 대기열(backend.md §4.2, §4.3). 서버 전체의 키움 REST 요청은 여기 한 곳에서 나간다.
 //!
 //! - TR(api-id)마다 최근 1초 전송 수를 센다. 한도(실전 5, 모의 1) 미만이면 곧바로 보내고, 찼으면 창 안 가장 오래된 전송 + 1초 + 여유(`WINDOW_MARGIN`)에 보낸다. TR 사이에는 간격이 없다.
-//!   주문 쓰기 네 TR은 한 창으로 센다. 토큰 발급, 다시 보내기, 연속조회 페이지도 같은 창에 센다.
+//!   토큰 발급, 다시 보내기, 연속조회 페이지도 같은 창에 센다.
 //! - `with_total_per_second`로 켜면 TR별 창과 별개로 모든 TR의 합계 창도 지킨다. 기본은 꺼져 있다. 꺼져 있어도 키 전체의 초당 전송 최댓값은 센다.
-//! - 제한 응답은 그 TR(주문 쓰기면 묶음)만 창이 비는 시각까지 붙잡고 같은 요청을 그때 다시 보낸다. 응답의 `유량=N`이 그 TR의 한도가 된다. 대기열 전체는 멈추지 않는다.
-//! - 주문 쓰기도 제한 응답(HTTP 429)이면 최대 `ORDER_RATE_LIMIT_RESENDS`번 다시 보낸다. 그 밖의 실패는 다시 보내지 않는다.
+//! - 제한 응답은 그 TR만 창이 비는 시각까지 붙잡고 같은 요청을 그때 다시 보낸다. 응답의 `유량=N`이 그 TR의 한도가 된다. 대기열 전체는 멈추지 않는다.
 //! - 1분마다 TR별 전송·제한 응답·다시 보낸 수와 창 때문에 기다린 가장 긴 시간을 로그 한 줄씩 남긴다.
 //! - 시험용 손잡이(`with_send_spacing`)로 만든 대기열은 창 대신 모든 전송 사이 최소 간격을 둔다. 모의투자는 거기에 같은 TR 1초를 더한다.
 //! - 토큰 발급이 먼저 나가고, 그다음 `Order` > `Screen` > `ScreenBulk` > `Recovery` > `Background` 순서다.
@@ -41,7 +40,6 @@ const MOCK_SAME_TR_SPACING: Duration = Duration::from_secs(1);
 const SCREEN_RESERVED_SLOTS: u32 = 2;
 const SCREEN_ACTIVITY_SPAN: Duration = Duration::from_secs(10);
 const MAX_RATE_LIMITED: u8 = 3;
-const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 const COUNTER_REPORT_PERIOD: Duration = Duration::from_secs(60);
 const SCREEN_RETRY_DELAYS: &[Duration] = &[Duration::from_millis(500)];
 const OTHER_RETRY_DELAYS: &[Duration] = &[Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
@@ -372,52 +370,12 @@ enum JobState {
     Backoff,
 }
 
-pub(crate) type Admission = Arc<dyn Fn() -> bool + Send + Sync>;
-
-#[derive(Clone, Default)]
-pub(crate) struct Transmitted(Arc<std::sync::atomic::AtomicBool>);
-
-impl Transmitted {
-    #[cfg(test)]
-    pub(crate) fn happened(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-pub(crate) struct SendOnce {
-    pub transmitted: Transmitted,
-}
-
 pub(crate) struct Dispatch<'a> {
     pub endpoint: Endpoint,
     pub body: String,
     pub cont: Option<&'a ContKey>,
     pub priority: Priority,
     pub scope: MergeScope,
-    pub admit: Option<Admission>,
-    pub once: Option<SendOnce>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum WindowKey {
-    Tr(Endpoint),
-    OrderWrites,
-}
-
-impl WindowKey {
-    fn sharers(endpoint: Endpoint) -> Vec<Endpoint> {
-        match Self::of(endpoint) {
-            WindowKey::OrderWrites => super::api::TradingApiId::ORDER_WRITES.into_iter().map(Endpoint::from).collect(),
-            WindowKey::Tr(only) => vec![only],
-        }
-    }
-
-    fn of(endpoint: Endpoint) -> Self {
-        match endpoint {
-            Endpoint::Trading(id) if id.is_order_write() => WindowKey::OrderWrites,
-            other => WindowKey::Tr(other),
-        }
-    }
 }
 
 struct SendWindow {
@@ -595,8 +553,6 @@ impl Drop for IssuePause {
 }
 
 struct Job {
-    once: Option<SendOnce>,
-    admit: Option<Admission>,
     key: DedupeKey,
     priority: Priority,
     state: JobState,
@@ -616,7 +572,7 @@ impl Job {
     }
 
     fn is_abandoned(&self) -> bool {
-        self.once.is_none() && self.state == JobState::Queued && self.waiters.iter().all(|w| w.is_closed())
+        self.state == JobState::Queued && self.waiters.iter().all(|w| w.is_closed())
     }
 }
 
@@ -644,7 +600,7 @@ struct Queue {
     issue_waiters: Vec<(u64, oneshot::Sender<Result<TokenGen, KiwoomError>>)>,
     last_send: Option<Instant>,
     last_send_by_endpoint: HashMap<Endpoint, Instant>,
-    windows: HashMap<WindowKey, SendWindow>,
+    windows: HashMap<Endpoint, SendWindow>,
     total: Option<SendWindow>,
     counters: HashMap<Endpoint, TrCounter>,
     key_sends: VecDeque<Instant>,
@@ -673,7 +629,7 @@ impl Queue {
     }
 
     fn window(&mut self, endpoint: Endpoint, default_limit: u32) -> &mut SendWindow {
-        self.windows.entry(WindowKey::of(endpoint)).or_insert_with(|| SendWindow::new(default_limit))
+        self.windows.entry(endpoint).or_insert_with(|| SendWindow::new(default_limit))
     }
 
     fn requeue_front(&mut self, id: u64) {
@@ -686,9 +642,7 @@ impl Queue {
     fn take_job_waiters(&mut self, id: u64) -> Vec<oneshot::Sender<JobResult>> {
         match self.jobs.remove(&id) {
             Some(job) => {
-                if job.once.is_none() {
-                    self.by_key.remove(&job.key);
-                }
+                self.by_key.remove(&job.key);
                 job.waiters
             }
             None => Vec::new(),
@@ -825,7 +779,6 @@ struct Inner {
     clock: Clock,
     pacing: Pacing,
     environment: KiwoomEnvironment,
-    order_resends: u8,
     total_limit: Option<u32>,
     queue: Mutex<Queue>,
     wake: Notify,
@@ -906,11 +859,11 @@ impl KiwoomRest {
     }
 
     pub fn for_environment(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, environment: KiwoomEnvironment) -> Self {
-        Self::start(transport, auth, clock, Pacing::PerTr, environment, ORDER_RATE_LIMIT_RESENDS, None)
+        Self::start(transport, auth, clock, Pacing::PerTr, environment, None)
     }
 
     pub fn with_total_per_second(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, environment: KiwoomEnvironment, total_per_second: Option<u32>) -> Self {
-        Self::start(transport, auth, clock, Pacing::PerTr, environment, ORDER_RATE_LIMIT_RESENDS, total_per_second)
+        Self::start(transport, auth, clock, Pacing::PerTr, environment, total_per_second)
     }
 
     pub fn with_send_spacing(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, send_spacing: Duration) -> Self {
@@ -918,11 +871,11 @@ impl KiwoomRest {
     }
 
     pub(crate) fn build(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, send_spacing: Duration, environment: KiwoomEnvironment) -> Self {
-        Self::start(transport, auth, clock, Pacing::SharedSpacing(send_spacing), environment, ORDER_RATE_LIMIT_RESENDS, None)
+        Self::start(transport, auth, clock, Pacing::SharedSpacing(send_spacing), environment, None)
     }
 
-    fn start(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, pacing: Pacing, environment: KiwoomEnvironment, order_resends: u8, total_limit: Option<u32>) -> Self {
-        let inner = Arc::new(Inner { transport, auth, clock, pacing, environment, order_resends, total_limit, queue: Mutex::new(Queue { total: total_limit.map(SendWindow::new), ..Queue::default() }), wake: Notify::new(), path_stopped: Notify::new(), access: watch::channel(Access::Open).0 });
+    fn start(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, pacing: Pacing, environment: KiwoomEnvironment, total_limit: Option<u32>) -> Self {
+        let inner = Arc::new(Inner { transport, auth, clock, pacing, environment, total_limit, queue: Mutex::new(Queue { total: total_limit.map(SendWindow::new), ..Queue::default() }), wake: Notify::new(), path_stopped: Notify::new(), access: watch::channel(Access::Open).0 });
         let workers = Workers(vec![tokio::spawn(run(inner.clone())), tokio::spawn(report_counters(inner.clone())), tokio::spawn(tick_upstream(inner.clone()))]);
         KiwoomRest { inner, _workers: Arc::new(workers) }
     }
@@ -1113,14 +1066,13 @@ impl KiwoomRest {
         scope: MergeScope,
     ) -> Result<Page<R::Response>, KiwoomError> {
         let body = serde_json::to_string(req).expect("요청 타입은 언제나 직렬화된다");
-        self.call_endpoint(Dispatch { endpoint: R::API_ID.into(), body, cont, priority, scope, admit: None, once: None }, |response| req.answers(response)).await
+        self.call_endpoint(Dispatch { endpoint: R::API_ID.into(), body, cont, priority, scope }, |response| req.answers(response)).await
     }
 
     pub(crate) async fn call_endpoint<T: serde::de::DeserializeOwned>(&self, call: Dispatch<'_>, answers: impl FnOnce(&T) -> bool) -> Result<Page<T>, KiwoomError> {
-        let Dispatch { endpoint, body, cont, priority, scope, admit, once } = call;
+        let Dispatch { endpoint, body, cont, priority, scope } = call;
         let key = DedupeKey { scope, api_id: endpoint, body, cont: cont.cloned() };
-        let once_requested = once.is_some();
-        let rx = self.inner.enqueue(key, priority, admit, once);
+        let rx = self.inner.enqueue(key, priority);
         let raw = rx.await.unwrap_or_else(|_| Err(queue_gone(endpoint)))?;
         let note = match serde_json::from_str::<T>(&raw.body) {
             Ok(body) if answers(&body) => {
@@ -1132,9 +1084,6 @@ impl KiwoomRest {
         };
         tracing::error!(api_id = endpoint.as_str(), %note, "키움 응답을 읽지 못했습니다");
         let failure = Failure::schema(endpoint, raw.envelope, note);
-        if once_requested {
-            return Err(KiwoomError::Failed(failure));
-        }
         let (err, pending_halt) = self.inner.settle(&mut self.inner.lock(), failure);
         if let Some(pending) = pending_halt {
             self.inner.auth.persist_auth_block_async(pending).await;
@@ -1223,7 +1172,7 @@ impl Inner {
         self.queue.lock().expect("대기열 잠금")
     }
 
-    fn enqueue(&self, key: DedupeKey, priority: Priority, admit: Option<Admission>, once: Option<SendOnce>) -> oneshot::Receiver<JobResult> {
+    fn enqueue(&self, key: DedupeKey, priority: Priority) -> oneshot::Receiver<JobResult> {
         let (tx, rx) = oneshot::channel();
         let mut q = self.lock();
         if let Some(refusal) = self.access_refusal() {
@@ -1238,7 +1187,7 @@ impl Inner {
             let _ = tx.send(Err(err));
             return rx;
         }
-        if let Some(&id) = q.by_key.get(&key).filter(|_| once.is_none()) {
+        if let Some(&id) = q.by_key.get(&key) {
             let job = q.jobs.get_mut(&id).expect("by_key와 jobs는 함께 바뀐다");
             job.waiters.push(tx);
             if priority < job.priority {
@@ -1252,14 +1201,10 @@ impl Inner {
         } else {
             let id = q.next_id;
             q.next_id += 1;
-            if once.is_none() {
-                q.by_key.insert(key.clone(), id);
-            }
+            q.by_key.insert(key.clone(), id);
             q.jobs.insert(
                 id,
                 Job {
-                    once,
-                    admit,
                     key,
                     priority,
                     state: JobState::Queued,
@@ -1424,10 +1369,6 @@ impl Inner {
             q.finish(id, Err(err));
             return Step::Again;
         }
-        if q.jobs.get(&id).and_then(|job| job.admit.as_ref()).is_some_and(|admit| !admit()) {
-            q.finish(id, Err(KiwoomError::NotConnected));
-            return Step::Again;
-        }
         if let Gate::Closed { cause, misses, .. } = std::mem::take(&mut q.gate) {
             tracing::info!(api_id = api_id.as_str(), "관문을 확인하는 요청 하나를 보냅니다");
             q.gate = Gate::Probing { probe: id, cause, misses };
@@ -1449,9 +1390,6 @@ impl Inner {
         job.window_oldest_at_send = Some(oldest_in_window);
         job.state = JobState::InFlight;
         job.sends += 1;
-        if let Some(once) = &job.once {
-            once.transmitted.0.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
         let req = HttpRequest {
             api_id: job.key.api_id,
             token: Some(token),
@@ -1476,7 +1414,7 @@ impl Inner {
                 let totals = q.totals.get(&endpoint).copied().unwrap_or_default();
                 TrUsage {
                     api_id: endpoint.as_str(),
-                    limit: q.windows.get(&WindowKey::of(endpoint)).map_or_else(|| self.default_limit(), |w| w.limit),
+                    limit: q.windows.get(&endpoint).map_or_else(|| self.default_limit(), |w| w.limit),
                     last_minute: MinuteUsage { sent: minute.sent, max_per_second: minute.max_per_second, max_wait: minute.max_wait, rate_limited: minute.rate_limited, resent: minute.resent },
                     total_sent: totals.sent,
                     total_rate_limited: totals.rate_limited,
@@ -1510,7 +1448,7 @@ impl Inner {
     }
 
     fn tr_ready_at(&self, q: &Queue, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
-        let window = q.windows.get(&WindowKey::of(endpoint));
+        let window = q.windows.get(&endpoint);
         let held = window.and_then(|w| w.ready_at(now, matches!(self.pacing, Pacing::PerTr), priority));
         let same_tr = match (&self.pacing, self.environment) {
             (Pacing::SharedSpacing(_), KiwoomEnvironment::Mock) => q.last_send_by_endpoint.get(&endpoint).map(|sent| *sent + MOCK_SAME_TR_SPACING).filter(|&r| r > now),
@@ -1543,10 +1481,7 @@ impl Inner {
         counter.resent += u32::from(resent);
         counter.max_wait = counter.max_wait.max(waited.0.unwrap_or_default());
         counter.max_total_wait = counter.max_total_wait.max(waited.1.unwrap_or_default());
-        for sharer in WindowKey::sharers(endpoint) {
-            let sharer_counter = q.counters.entry(sharer).or_default();
-            sharer_counter.max_per_second = sharer_counter.max_per_second.max(sent_in_window);
-        }
+        counter.max_per_second = counter.max_per_second.max(sent_in_window);
         q.totals.entry(endpoint).or_default().sent += 1;
         oldest_in_window
     }
@@ -1820,10 +1755,6 @@ impl Inner {
         self.wake.notify_one();
     }
 
-    fn resends_order_write(&self, job: &Job, failure: &Failure) -> bool {
-        job.once.is_some() && failure.category() == Category::RateLimit && failure.http_status() == Some(429) && job.rate_limited < self.order_resends
-    }
-
     fn finish_or_defer_halt(
         q: &mut Queue,
         id: u64,
@@ -1849,8 +1780,7 @@ impl Inner {
         let Some(Gate::Probing { misses, .. }) = q.path_gates.remove(&api_id) else {
             unreachable!("send_market이 경로 확인 요청임을 확인했다")
         };
-        let is_order_write = q.jobs.get(&id).is_some_and(|job| job.once.is_some());
-        if !is_order_write && (failure.policy().stop.closes_path_gate() || failure.policy().stop.waits_for_second_answer()) {
+        if failure.policy().stop.closes_path_gate() || failure.policy().stop.waits_for_second_answer() {
             let err = self.close_path_gate(q, failure, misses.saturating_add(1));
             q.finish(id, Err(err));
             return None;
@@ -1867,11 +1797,6 @@ impl Inner {
         let Gate::Probing { cause, misses, .. } = std::mem::take(&mut q.gate) else {
             unreachable!("send_market이 확인 요청임을 확인했다")
         };
-        let is_order_write = q.jobs.get(&id).is_some_and(|job| job.once.is_some());
-        let order_write_resends = q.jobs.get(&id).is_some_and(|job| self.resends_order_write(job, &failure));
-        if is_order_write && (order_write_resends || failure.policy().stop.closes_shared_gate()) {
-            return self.market_failed(q, id, failure);
-        }
         let down_endpoint = failure.policy().stop.waits_for_second_answer().then(|| failure.api_id());
         let (err, pending_halt) = match (cause.policy().stop, failure.policy().stop) {
             (closed, again) if closed.closes_shared_gate() && again.closes_shared_gate() => (self.close_gate(q, failure, misses.saturating_add(1)), None),
@@ -1943,30 +1868,6 @@ impl Inner {
             _ => {}
         }
         let job = q.jobs.get_mut(&id).expect("send_market이 확인했다");
-        if job.once.is_some() {
-            if self.resends_order_write(job, &failure) {
-                job.rate_limited += 1;
-                if let Some(once) = &job.once {
-                    once.transmitted.0.store(false, std::sync::atomic::Ordering::SeqCst);
-                }
-                tracing::warn!(api_id, resends = job.rate_limited, "주문 쓰기가 요청 개수 초과를 받아 창이 비는 시각에 같은 요청을 다시 보냅니다");
-                q.requeue_front(id);
-                return None;
-            }
-            if failure.category() == Category::TokenInvalid {
-                tracing::error!(api_id, "주문 쓰기가 토큰 무효 응답을 받았습니다. 토큰을 스스로 다시 받지 않고 이 키의 조회와 토큰 발급을 멈춥니다");
-                let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
-                return Self::finish_or_defer_halt(q, id, KiwoomError::Failed(failure), pending_halt);
-            }
-            let (err, pending_halt) = match failure.policy().stop {
-                Stop::Path | Stop::PathOnRepeat | Stop::Gate | Stop::OutageOnRepeat | Stop::PathGate | Stop::LongPathGate => {
-                    tracing::warn!(api_id, "주문 쓰기가 실패했습니다. 다시 보내지 않고 경로나 관문도 닫지 않습니다: {failure}");
-                    (KiwoomError::Failed(failure), None)
-                }
-                _ => self.settle(q, failure),
-            };
-            return Self::finish_or_defer_halt(q, id, err, pending_halt);
-        }
         if failure.policy().stop.waits_for_second_answer() {
             return self.confirm_down(q, id, failure);
         }
@@ -2201,9 +2102,6 @@ mod tests {
         let n = AtomicUsize::new(0);
         move |s: &Sent| (s.api_id == ApiId::Au10001).then(|| token(n.fetch_add(1, Ordering::SeqCst) + 1))
     }
-
-    const BUY_WRITE: TradingApiId = TradingApiId::ORDER_WRITES[0];
-    const SELL_WRITE: TradingApiId = TradingApiId::ORDER_WRITES[1];
 
     fn assert_at_most_per_second(sent: &[Sent], limit: usize) {
         for (i, a) in sent.iter().enumerate() {
@@ -2682,26 +2580,6 @@ mod tests {
         call_k(&rest, 0, Priority::Screen).await.unwrap();
         assert_eq!(fake.market_sent().len(), 2, "1631은 일시 장애로 백오프 재시도해 복구한다");
         assert!(rest.stopped(ApiId::Ka10099).is_none() && rest.halted().is_none());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_unknown_failure_never_retries_or_closes_a_path_gate() {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let calls_clone = calls.clone();
-        let fake = fake_with(Duration::ZERO, move |_| {
-            if calls_clone.fetch_add(1, Ordering::SeqCst) == 0 {
-                ok(json!({"return_code": 7, "return_msg": "알 수 없는 오류[9997]"}), None)
-            } else {
-                list_ok()
-            }
-        });
-        let rest = real_rest(&fake).await;
-        let err = write_call(&rest, BUY_WRITE, "w0", None).await.unwrap_err();
-        assert!(matches!(err, KiwoomError::Failed(ref f) if f.category() == Category::Unknown), "{err:?}");
-        assert!(!err.manual_action_required());
-        assert_eq!(fake.market_sent().len(), 1, "주문 쓰기는 다시 보내지 않는다");
-        write_call(&rest, BUY_WRITE, "w1", None).await.unwrap();
-        assert_eq!(fake.market_sent().len(), 2, "다음 주문 쓰기를 경로 관문으로 막지 않는다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -3527,17 +3405,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_order_write_that_gets_a_maintenance_page_fails_without_closing_a_gate() {
-        let fake = write_fake(vec![maintenance_page(), list_ok()]);
-        let rest = real_rest(&fake).await;
-        let (call, transmitted) = tracked_write_call(&rest, BUY_WRITE, "order", None);
-        let err = call.await.unwrap_err();
-        assert!(matches!(&err, KiwoomError::Failed(f) if f.category() == Category::UpstreamDown), "{err:?}");
-        assert!(transmitted.happened() && rest.gate_until().is_none());
-        assert_eq!(fake.market_sent().len(), 1, "주문 쓰기는 다시 보내지 않는다");
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn unparseable_body_is_a_parse_error() {
         let tokens = token_counter();
         let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
@@ -3638,26 +3505,8 @@ mod tests {
     type Call<'a> = futures::future::BoxFuture<'a, Result<(), KiwoomError>>;
 
     fn tr_call<'a>(rest: &'a KiwoomRest, api: impl Into<Endpoint>, body: &str, priority: Priority) -> Call<'a> {
-        let dispatch = Dispatch { endpoint: api.into(), body: body.to_owned(), cont: None, priority, scope: MergeScope::default(), admit: None, once: None };
+        let dispatch = Dispatch { endpoint: api.into(), body: body.to_owned(), cont: None, priority, scope: MergeScope::default() };
         Box::pin(async move { rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop) })
-    }
-
-    fn write_call<'a>(rest: &'a KiwoomRest, api: TradingApiId, body: &str, admit: Option<Admission>) -> Call<'a> {
-        tracked_write_call(rest, api, body, admit).0
-    }
-
-    fn tracked_write_call<'a>(rest: &'a KiwoomRest, api: TradingApiId, body: &str, admit: Option<Admission>) -> (Call<'a>, Transmitted) {
-        let transmitted = Transmitted::default();
-        let dispatch = Dispatch {
-            endpoint: api.into(),
-            body: body.to_owned(),
-            cont: None,
-            priority: Priority::Order,
-            scope: MergeScope::default(),
-            admit,
-            once: Some(SendOnce { transmitted: transmitted.clone() }),
-        };
-        (Box::pin(async move { rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop) }), transmitted)
     }
 
     async fn all_ok(calls: Vec<Call<'_>>) {
@@ -3714,40 +3563,6 @@ mod tests {
         assert_eq!(last, [("order", 10), ("screen", 1050)]);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_four_order_write_trs_share_one_window_and_queries_do_not_wait() {
-        let fake = fake_with(Duration::ZERO, |_| list_ok());
-        let rest = real_rest(&fake).await;
-        let origin = Instant::now();
-        let [buy, sell, revise, cancel] = TradingApiId::ORDER_WRITES;
-        let writes = [buy, sell, revise, cancel, buy, sell];
-        let mut calls: Vec<Call> = vec![tr_call(&rest, ApiId::Ka10001, "screen-same-lane", Priority::Screen), tr_call(&rest, TradingApiId::BALANCE_READ, "account", Priority::Screen)];
-        calls.extend(writes.iter().enumerate().map(|(i, api)| write_call(&rest, *api, &format!("w{i}"), None)));
-        all_ok(calls).await;
-        let sent = fake.market_sent();
-        let writes_at: Vec<_> = sent.iter().filter(|s| s.body.starts_with('w')).map(|s| (s.body.as_str(), s.at.duration_since(origin).as_millis() as u64)).collect();
-        assert_eq!(writes_at, [("w0", 0), ("w1", 0), ("w2", 0), ("w3", 0), ("w4", 0), ("w5", 1050)]);
-        let queries: Vec<_> = sent.iter().filter(|s| !s.body.starts_with('w')).map(|s| s.at.duration_since(origin).as_millis() as u64).collect();
-        assert_eq!(queries, [0, 0]);
-        assert_eq!(sent.iter().position(|s| s.body == "w0"), Some(0), "주문 요청이 먼저 나간다");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn mock_queue_counts_the_order_writes_as_one_window_of_one() {
-        let fake = fake_with(Duration::from_millis(10), |_| list_ok());
-        let rest = rest_in(&fake, KiwoomEnvironment::Mock);
-        rest.issue_token().await.unwrap();
-        let origin = Instant::now();
-        all_ok(vec![
-            write_call(&rest, BUY_WRITE, "w0", None),
-            write_call(&rest, SELL_WRITE, "w1", None),
-            tr_call(&rest, ApiId::Ka10001, "q", Priority::Screen),
-        ])
-        .await;
-        let at: Vec<_> = fake.market_sent().iter().map(|s| (s.body.clone(), s.at.duration_since(origin).as_millis() as u64)).collect();
-        assert_eq!(at, [("w0".to_owned(), 0), ("q".to_owned(), 0), ("w1".to_owned(), 1050)]);
-    }
-
     async fn call_at(rest: &KiwoomRest, after_ms: u64, api: ApiId, body: &str) -> Result<(), KiwoomError> {
         tokio::time::sleep(Duration::from_millis(after_ms)).await;
         tr_call(rest, api, body, Priority::Screen).await
@@ -3794,123 +3609,6 @@ mod tests {
     async fn a_limit_response_without_a_count_keeps_the_limit() {
         let (limited, _) = window_after_a_limit_response(None).await;
         assert_eq!(limited, [0, 0, 0, 0, 0, 1050]);
-    }
-
-    fn write_fake(replies: Vec<Result<HttpResponse, TransportError>>) -> Arc<FakeTransport> {
-        Arc::new(FakeTransport::new(Duration::ZERO, replies_for_writes(replies)))
-    }
-
-    fn replies_for_writes(seq: Vec<Result<HttpResponse, TransportError>>) -> impl Fn(&Sent) -> Result<HttpResponse, TransportError> {
-        replies(seq)
-    }
-
-    fn the_write(rest: &KiwoomRest) -> Call<'_> {
-        write_call(rest, BUY_WRITE, "order", None)
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_that_is_rate_limited_is_sent_again_when_the_bundle_window_frees() {
-        let fake = write_fake(vec![limited_with(Some(5)), list_ok()]);
-        let rest = real_rest(&fake).await;
-        let origin = Instant::now();
-        the_write(&rest).await.unwrap();
-        assert_eq!(at_ms(&fake.market_sent(), origin), [0, 1050]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_fails_with_the_rate_limit_after_three_sends() {
-        let fake = write_fake(vec![limited_with(Some(5)), limited_with(Some(5)), limited_with(Some(5)), list_ok()]);
-        let rest = real_rest(&fake).await;
-        let origin = Instant::now();
-        let err = the_write(&rest).await.unwrap_err();
-        assert_eq!(at_ms(&fake.market_sent(), origin), [0, 1050, 2100]);
-        assert!(matches!(err, KiwoomError::Failed(_)), "{err:?}");
-        assert_eq!(category(Some(err)), Some(Category::RateLimit));
-        assert_eq!(rest.gate_until(), None, "주문 쓰기는 관문을 닫지 않는다");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_is_sent_once_when_the_resend_switch_is_off() {
-        let fake = write_fake(vec![limited_with(Some(5)), list_ok()]);
-        let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None);
-        let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
-        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, 0, None);
-        rest.issue_token().await.unwrap();
-        assert_eq!(category(the_write(&rest).await.err()), Some(Category::RateLimit));
-        assert_eq!(fake.market_sent().len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_checks_admission_again_before_sending_again() {
-        let fake = write_fake(vec![limited_with(Some(5)), list_ok()]);
-        let rest = real_rest(&fake).await;
-        let checks = Arc::new(AtomicUsize::new(0));
-        let admit: Admission = {
-            let checks = checks.clone();
-            Arc::new(move || checks.fetch_add(1, Ordering::SeqCst) == 0)
-        };
-        let (call, transmitted) = tracked_write_call(&rest, BUY_WRITE, "order", Some(admit));
-        let err = call.await.unwrap_err();
-        assert_eq!(err, KiwoomError::NotConnected);
-        assert_eq!(fake.market_sent().len(), 1);
-        assert_eq!(checks.load(Ordering::SeqCst), 2);
-        assert!(!transmitted.happened());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_cancelled_by_disconnect_while_waiting_to_resend_after_429_is_not_transmitted() {
-        let fake = write_fake(vec![limited_with(Some(5)), list_ok()]);
-        let rest = real_rest(&fake).await;
-        let transmitted = Transmitted::default();
-        let pending = tokio::spawn({
-            let rest = rest.clone();
-            let transmitted = transmitted.clone();
-            async move {
-                let dispatch = Dispatch {
-                    endpoint: BUY_WRITE.into(),
-                    body: "order".to_owned(),
-                    cont: None,
-                    priority: Priority::Order,
-                    scope: MergeScope::default(),
-                    admit: None,
-                    once: Some(SendOnce { transmitted }),
-                };
-                rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop)
-            }
-        });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(fake.market_sent().len(), 1);
-        assert!(!transmitted.happened());
-        rest.set_access(Access::Closed);
-        let err = pending.await.unwrap().unwrap_err();
-        assert_eq!(err, KiwoomError::NotConnected);
-        assert_eq!(fake.market_sent().len(), 1);
-        assert!(!transmitted.happened());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_marks_transmitted_again_when_resending_after_429() {
-        let fake = write_fake(vec![limited_with(Some(5)), Err(TransportError::refused())]);
-        let rest = real_rest(&fake).await;
-        let (call, transmitted) = tracked_write_call(&rest, BUY_WRITE, "order", None);
-        let err = call.await.unwrap_err();
-        assert!(matches!(err, KiwoomError::Failed(_)), "{err:?}");
-        assert_eq!(fake.market_sent().len(), 2);
-        assert!(transmitted.happened());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_is_not_sent_again_for_any_other_failure() {
-        let unreadable = || ok(json!("not an object"), None);
-        let rate_limited_in_200 = || ok(json!({"return_code": 5, "return_msg": "초과[1700:유량=5]"}), None);
-        let temporarily_down = || ok(json!({"return_code": 1, "return_msg": "점검[1999:일시 장애]"}), None);
-        let failures = [Err(TransportError::refused()), unavailable(), temporarily_down(), unreadable(), rate_limited_in_200()];
-        for failure in failures {
-            let fake = write_fake(vec![failure.clone(), list_ok()]);
-            let rest = real_rest(&fake).await;
-            assert!(the_write(&rest).await.is_err(), "{failure:?}");
-            assert_eq!(fake.market_sent().len(), 1, "{failure:?}");
-        }
     }
 
     struct Logs;
@@ -4023,44 +3721,12 @@ mod tests {
         }
     }
 
-    async fn one_order(shared_spacing: bool) -> (Vec<Timed>, u64) {
-        let fake = fake_with(Duration::from_millis(30), |_| list_ok());
-        let rest = settled_rest(&fake, shared_spacing).await;
-        let origin = Instant::now();
-        let account = |api: TradingApiId| timed(origin, api.as_str(), 0, tr_call(&rest, api, api.as_str(), Priority::Screen));
-        let steps = async {
-            let rest = &rest;
-            let mut done = Vec::new();
-            done.push(timed(origin, "ka10001", 0, tr_call(rest, ApiId::Ka10001, "price band", Priority::Order)).await);
-            done.push(timed(origin, TradingApiId::BUYABLE_READ.as_str(), 0, tr_call(rest, TradingApiId::BUYABLE_READ, "buyable", Priority::Order)).await);
-            done.push(timed(origin, BUY_WRITE.as_str(), 0, write_call(rest, BUY_WRITE, "buy", None)).await);
-            done
-        };
-        let (mut timeline, chain) = tokio::join!(futures::future::join_all(vec![account(TradingApiId::BALANCE_READ), account(TradingApiId::FILLS_READ), account(TradingApiId::OPEN_ORDERS_READ)]), steps);
-        timeline.extend(chain);
-        let write_sent = fake.market_sent().into_iter().find(|s| s.api_id == Endpoint::from(BUY_WRITE)).unwrap().at.duration_since(origin).as_millis() as u64;
-        for t in &timeline {
-            println!("주문 1건 {} {:<8} 넣음 {:>4}ms 끝남 {:>4}ms", if shared_spacing { "지금(260ms)" } else { "새 규칙   " }, t.label, t.enqueued_ms, t.done_ms);
-        }
-        (timeline, write_sent)
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn probe_one_order_before_and_after_the_window_queue() {
-        let (_, before_write_sent) = one_order(true).await;
-        let (after, after_write_sent) = one_order(false).await;
-        assert!(before_write_sent >= 520, "지금 동작은 쓰기가 520ms 이후에 나간다: {before_write_sent}ms");
-        let write = after.iter().find(|t| t.label == BUY_WRITE.as_str()).unwrap();
-        assert!(write.done_ms <= 95, "새 동작은 쓰기 완료가 약 90ms: {}ms", write.done_ms);
-        assert_eq!(after_write_sent, 60);
-    }
-
     async fn seven_trs_with_total_limit(total_limit: Option<u32>) -> (Vec<u64>, Vec<String>) {
         let fake = fake_with(Duration::ZERO, |_| list_ok());
         let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None);
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
         let logs = capture_logs();
-        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, ORDER_RATE_LIMIT_RESENDS, total_limit);
+        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, total_limit);
         rest.issue_token().await.unwrap();
         let origin = Instant::now();
         let trs = [ApiId::Ka10081, ApiId::Ka10080, ApiId::Ka10004, ApiId::Ka10095, ApiId::Ka10003, ApiId::Ka10001, ApiId::Ka10100];
@@ -4128,25 +3794,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_total_window_counts_order_writes_and_the_tr_window_still_applies() {
-        let fake = fake_with(Duration::ZERO, |_| list_ok());
-        let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None);
-        let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
-        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, ORDER_RATE_LIMIT_RESENDS, Some(3));
-        rest.issue_token().await.unwrap();
-        let origin = Instant::now();
-        all_ok(vec![
-            write_call(&rest, BUY_WRITE, "w0", None),
-            write_call(&rest, SELL_WRITE, "w1", None),
-            tr_call(&rest, ApiId::Ka10001, "a", Priority::Screen),
-            tr_call(&rest, ApiId::Ka10001, "b", Priority::Screen),
-        ])
-        .await;
-        let at: Vec<_> = fake.market_sent().iter().map(|s| (s.body.clone(), s.at.duration_since(origin).as_millis() as u64)).collect();
-        assert_eq!(at, [("w0".to_owned(), 0), ("w1".to_owned(), 0), ("a".to_owned(), 0), ("b".to_owned(), 1050)]);
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn a_limit_response_resends_when_the_window_of_its_own_send_frees() {
         let limited = std::sync::atomic::AtomicBool::new(false);
         let fake = fake_with(Duration::from_millis(30), move |s| if s.body == "b" && !limited.swap(true, Ordering::SeqCst) { limited_with(Some(5)) } else { list_ok() });
@@ -4170,49 +3817,6 @@ mod tests {
         c.unwrap();
         let timeline: Vec<_> = fake.market_sent().iter().map(|s| (s.body.clone(), s.at.duration_since(origin).as_millis() as u64)).collect();
         assert_eq!(timeline, [("a".to_owned(), 0), ("c".to_owned(), 500), ("a".to_owned(), 1200)]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_that_probes_the_gate_is_resent_on_429_without_closing_the_gate() {
-        let write_limited = std::sync::atomic::AtomicBool::new(false);
-        let fake = fake_with(Duration::ZERO, move |s| {
-            if s.api_id == Endpoint::from(ApiId::Ka10001) {
-                return limited_with(Some(5));
-            }
-            if s.api_id == Endpoint::from(BUY_WRITE) && !write_limited.swap(true, Ordering::SeqCst) {
-                return limited_with(Some(5));
-            }
-            list_ok()
-        });
-        let rest = real_rest(&fake).await;
-        assert_eq!(category(tr_call(&rest, ApiId::Ka10001, "k", Priority::Screen).await.err()), Some(Category::RateLimit));
-        assert!(rest.gate_until().is_some());
-        tokio::time::sleep(GATE_WAIT + Duration::from_secs(1)).await;
-        the_write(&rest).await.unwrap();
-        assert_eq!(sent_of(&fake, BUY_WRITE).len(), 2);
-        assert_eq!(rest.gate_until(), None);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_that_probes_the_gate_and_hits_a_gate_failure_does_not_reclose_the_gate() {
-        let fake = fake_with(Duration::ZERO, move |s| {
-            if s.api_id == Endpoint::from(ApiId::Ka10001) && s.body == "k0" {
-                return limited_with(Some(5));
-            }
-            if s.api_id == Endpoint::from(BUY_WRITE) {
-                return status(500, json!({"return_code": -1, "return_msg": "서버 오류"}));
-            }
-            list_ok()
-        });
-        let rest = real_rest(&fake).await;
-        assert_eq!(category(tr_call(&rest, ApiId::Ka10001, "k0", Priority::Screen).await.err()), Some(Category::RateLimit));
-        assert!(rest.gate_until().is_some());
-        tokio::time::sleep(GATE_WAIT + Duration::from_secs(1)).await;
-        let err = the_write(&rest).await.unwrap_err();
-        assert!(matches!(err, KiwoomError::Failed(ref f) if f.category() == Category::Transient), "{err:?}");
-        assert_eq!(sent_of(&fake, BUY_WRITE).len(), 1);
-        assert_eq!(rest.gate_until(), None);
-        tr_call(&rest, ApiId::Ka10001, "k1", Priority::Screen).await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
@@ -4259,17 +3863,6 @@ mod tests {
         assert_eq!((burst.sent, burst.max_per_second), (6, 5));
         assert!(burst.max_wait > Duration::ZERO);
         assert_eq!(row(&usage, "ka10080").last_minute.max_wait, Duration::ZERO);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn order_write_trs_report_the_peak_of_their_shared_window() {
-        let fake = fake_with(Duration::ZERO, |_| list_ok());
-        let rest = real_rest(&fake).await;
-        all_ok(vec![write_call(&rest, BUY_WRITE, "w0", None), write_call(&rest, SELL_WRITE, "w1", None), write_call(&rest, BUY_WRITE, "w2", None)]).await;
-        let usage = pass_the_first_minute(&rest).await;
-        let (buy, sell) = (row(&usage, BUY_WRITE.as_str()), row(&usage, SELL_WRITE.as_str()));
-        assert_eq!((buy.last_minute.sent, sell.last_minute.sent), (2, 1));
-        assert_eq!((buy.last_minute.max_per_second, sell.last_minute.max_per_second), (3, 3));
     }
 
     #[tokio::test(start_paused = true)]
@@ -4431,29 +4024,6 @@ mod tests {
         stays.await.unwrap().unwrap();
         let shared: Vec<_> = sent_of(&fake, ApiId::Ka10080).into_iter().filter(|s| s.body == "shared").collect();
         assert_eq!(at_ms(&shared, origin), [1050]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_order_write_whose_waiters_left_is_still_sent() {
-        let fake = fake_with(Duration::ZERO, |_| list_ok());
-        let rest = real_rest(&fake).await;
-        let origin = Instant::now();
-        let spawn_write = |api: TradingApiId, body: String| {
-            let rest = rest.clone();
-            tokio::spawn(async move { write_call(&rest, api, &body, None).await })
-        };
-        let first_five: Vec<_> = (0..5).map(|i| spawn_write(BUY_WRITE, format!("w{i}"))).collect();
-        tokio::task::yield_now().await;
-        let sixth = spawn_write(SELL_WRITE, "w5".to_owned());
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        leave(sixth).await;
-        for done in first_five {
-            done.await.unwrap().unwrap();
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let writes: Vec<_> = fake.market_sent().into_iter().filter(|s| s.body.starts_with('w')).collect();
-        assert_eq!(writes.len(), 6, "{writes:?}");
-        assert_eq!(at_ms(&writes[5..], origin), [1050]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -4678,7 +4248,7 @@ mod tests {
     async fn total_window_rest(fake: &Arc<FakeTransport>) -> KiwoomRest {
         let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None);
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
-        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, ORDER_RATE_LIMIT_RESENDS, Some(5));
+        let rest = KiwoomRest::start(Arc::new(fake.clone()), auth, clock, Pacing::PerTr, KiwoomEnvironment::Real, Some(5));
         rest.issue_token().await.unwrap();
         rest
     }
