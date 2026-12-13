@@ -7,8 +7,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use domain::{Feed, SeriesKey, Symbol};
-use futures::stream::SplitSink;
-use futures::{SinkExt, StreamExt};
+use futures::{Sink, SinkExt, Stream, StreamExt};
 
 use crate::api::{ClientMessage, FeedKind, ServerMessage, SubErrorCode, SymbolCode};
 use crate::collector::DaemonNotice;
@@ -94,15 +93,25 @@ pub async fn upgrade(State(st): State<Arc<AppState>>, ws: WebSocketUpgrade) -> R
     ws.on_upgrade(move |socket| serve(socket, st, hub, guard))
 }
 
-async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard: WsConnectionGuard) {
+async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, guard: WsConnectionGuard) {
     let mut shutdown = st.subscribe_shutdown();
     if *shutdown.borrow_and_update() {
         let _ = tokio::time::timeout(WS_CLOSE_TIMEOUT, socket.close()).await;
         return;
     }
+    let (sink, incoming) = socket.split();
+    serve_stream(sink, incoming, st, hub, guard).await;
+}
+
+async fn serve_stream<Si, St, E>(sink: Si, mut incoming: St, st: Arc<AppState>, hub: HubHandle, _guard: WsConnectionGuard)
+where
+    Si: Sink<Message> + Unpin + Send + 'static,
+    <Si as Sink<Message>>::Error: Send + 'static,
+    St: Stream<Item = Result<Message, E>> + Unpin,
+{
+    let mut shutdown = st.subscribe_shutdown();
     let outbox = Outbox::new();
     let conn = hub.connect(outbox.clone());
-    let (sink, mut incoming) = socket.split();
     let mut writer = tokio::spawn(write(sink, outbox.clone(), st.ws_write_hook()));
     let mut link_changes = st.link.subscribe();
     let mut collector_notices = st.system.collector().map(|board| board.subscribe_notices());
@@ -161,7 +170,10 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     }
 }
 
-async fn drain_incoming(incoming: &mut futures::stream::SplitStream<WebSocket>) {
+async fn drain_incoming<St, E>(incoming: &mut St)
+where
+    St: Stream<Item = Result<Message, E>> + Unpin,
+{
     while let Some(Ok(msg)) = incoming.next().await {
         if matches!(msg, Message::Close(_)) {
             break;
@@ -186,7 +198,10 @@ fn send_collector_notice(st: &AppState, hub: &HubHandle, conn: ConnId, notice: D
     }
 }
 
-async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>, write_hook: Option<testing::WsWriteHook>) {
+async fn write<S>(mut sink: S, outbox: Arc<Outbox>, write_hook: Option<testing::WsWriteHook>)
+where
+    S: Sink<Message> + Unpin,
+{
     let mut tick = tokio::time::interval(BAR_FLUSH);
     loop {
         let with_bars = tokio::select! {
@@ -249,4 +264,169 @@ fn watch_symbols(codes: &[SymbolCode]) -> Vec<Symbol> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll};
+
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::app::{ApplicationInputs, application_with_system};
+    use crate::clock::Clock;
+    use crate::config::Secret;
+    use crate::db::AppDb;
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::rest::KiwoomRest;
+    use crate::kiwoom::stream::KiwoomStream;
+    use crate::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::market_source::stream::StreamEvent;
+    use crate::screener::store::Store;
+    use crate::symbols::SymbolDirectory;
+    use crate::system_routes::{SystemStartup, SystemState};
+
+    struct NeverAnswers;
+
+    impl Transport for NeverAnswers {
+        fn send(&self, _: HttpRequest) -> futures::future::BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    struct ControllableSink {
+        stalled: Arc<AtomicBool>,
+        sent: Arc<Mutex<Vec<Message>>>,
+    }
+
+    impl Sink<Message> for ControllableSink {
+        type Error = std::io::Error;
+
+        fn poll_ready(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            if self.stalled.load(Ordering::SeqCst) {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(()))
+            }
+        }
+
+        fn start_send(self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+            self.sent.lock().unwrap().push(item);
+            Ok(())
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            if self.stalled.load(Ordering::SeqCst) {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(()))
+            }
+        }
+
+        fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    async fn test_state() -> (Arc<AppState>, tokio::sync::mpsc::Sender<StreamEvent>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let screener_store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let clock = Clock::system();
+        let rest = KiwoomRest::new(
+            Arc::new(NeverAnswers),
+            KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None),
+            clock.clone(),
+        );
+        let symbols = Arc::new(SymbolDirectory::default());
+        let (stream, _desired) = KiwoomStream::detached();
+        let (events, receiver) = tokio::sync::mpsc::channel(16);
+        let state = application_with_system(
+            ApplicationInputs {
+                rest,
+                clock,
+                symbols,
+                db,
+                screener_store,
+                stream: (stream, receiver),
+                static_dir: dir.path().to_path_buf(),
+                screener_update_on_connect: false,
+            },
+            SystemStartup::from(SystemState::unconfigured()),
+        );
+        (state, events, dir)
+    }
+
+    async fn run_until_timeout(task: &mut tokio::task::JoinHandle<()>, limit: Duration) -> bool {
+        let sleep = tokio::time::sleep(limit);
+        tokio::pin!(sleep);
+        tokio::select! {
+            res = task => {
+                res.unwrap();
+                true
+            }
+            () = &mut sleep => false,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_write_exits_after_write_timeout() {
+        let outbox = Outbox::new();
+        let stalled = Arc::new(AtomicBool::new(true));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let sink = ControllableSink { stalled, sent };
+        let mut task = tokio::spawn(write(sink, outbox.clone(), None));
+        assert!(outbox.push(ServerMessage::SubError { sub: "1".into(), code: SubErrorCode::BadRequest }).is_ok());
+        let exited = run_until_timeout(&mut task, Duration::from_secs(6)).await;
+        if !exited {
+            task.abort();
+        }
+        assert!(exited, "막힌 WS 쓰기는 시한 뒤 종료해야 한다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn write_sends_periodic_pings_and_exits_when_ping_stalls() {
+        let outbox = Outbox::new();
+        let stalled = Arc::new(AtomicBool::new(false));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let sink = ControllableSink { stalled: stalled.clone(), sent: sent.clone() };
+        let mut task = tokio::spawn(write(sink, outbox, None));
+        tokio::time::sleep(Duration::from_secs(16)).await;
+        assert!(sent.lock().unwrap().iter().any(|m| matches!(m, Message::Ping(_))), "유휴 연결에 주기적으로 Ping을 보내야 한다");
+
+        stalled.store(true, Ordering::SeqCst);
+        let exited = run_until_timeout(&mut task, Duration::from_secs(21)).await;
+        if !exited {
+            task.abort();
+        }
+        assert!(exited, "Ping 쓰기가 막히면 시한 뒤 종료해야 한다");
+    }
+
+    #[tokio::test]
+    async fn idle_peer_closes_after_idle_timeout_while_pong_keeps_connection_open() {
+        let (st, _events, _dir) = test_state().await;
+        tokio::time::pause();
+        let hub = st.hub.clone();
+        let guard = st.track_ws();
+        let stalled = Arc::new(AtomicBool::new(false));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let sink = ControllableSink { stalled, sent };
+        let (tx, mut rx) = mpsc::channel::<Result<Message, std::io::Error>>(8);
+        let incoming = futures::stream::poll_fn(move |cx| rx.poll_recv(cx));
+        let mut task = tokio::spawn(serve_stream(sink, incoming, st, hub, guard));
+
+        for _ in 0..2 {
+            assert!(!run_until_timeout(&mut task, Duration::from_secs(30)).await, "Pong으로 응답하는 동안 유휴 종료되면 안 된다");
+            tx.send(Ok(Message::Pong(Vec::new().into()))).await.unwrap();
+        }
+
+        let closed = run_until_timeout(&mut task, Duration::from_secs(46)).await;
+        if !closed {
+            task.abort();
+        }
+        assert!(closed, "피어 응답이 유휴 시한 동안 없으면 연결을 닫아야 한다");
+    }
 }
