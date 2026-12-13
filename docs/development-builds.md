@@ -18,8 +18,7 @@ E2E는 네이티브 서버 없이 [웹 검사와 E2E 도구](web-checks.md)로 �
 python3 scripts/dev.py build --bin dart-smoke
 ```
 
-SQLite·DuckDB 데이터 파일과 로그는 각 서버 시험의 임시 경로에 둔다. 서비스 시험은 실제 저장소와 애플리케이션에 합성 transport를 주입한다. 시험 책임은 [이동 기록](testing-migration.md)을 따른다.
-
+SQLite·DuckDB 데이터 파일과 로그는 각 서버 시험의 임시 경로에 둔다. 서비스 시험은 실제 저장소와 애플리케이션에 합성 transport를 주입한다.
 Rust 검사는 같은 개발용 DuckDB를 사용한다.
 
 ```sh
@@ -97,7 +96,7 @@ python3 scripts/dev.py cargo test -p server --test integration -- --ignored sect
 
 ## 수집 작업 회귀 시험
 
-수집 작업의 실패 처리는 처음부터 실패하는 경우와 진행 도중 실패하는 경우를 모두 확인한다(#118). 키움 종목 목록에 있어도 일봉을 주지 않는 종목이 있다(예: 002785 진흥기업우B). 개별 종목의 일봉 미제공은 해당 종목을 건너뛰고 기록하며 다른 종목의 처리는 계속하는지 확인한다(#116).
+수집 작업의 실패 처리는 처음부터 실패하는 경우와 진행 도중 실패하는 경우를 모두 확인한다. 키움 종목 목록에 있어도 일봉을 주지 않는 종목이 있다(예: 002785 진흥기업우B). 개별 종목의 일봉 미제공은 해당 종목을 건너뛰고 기록하며 다른 종목의 처리는 계속하는지 확인한다.
 
 ## 배포용 빌드
 
@@ -121,7 +120,7 @@ DuckDB는 release 바이너리에 포함되므로 개발 캐시나 별도 `libdu
 
 설치는 유닛을 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 `systemctl --user enable --now vally-server.service`다. 로그는 `journalctl --user -u vally-server.service`로 본다.
 
-새 버전은 orch의 `deploy run --repo vallythevally`로 올린다. 머지된 커밋을 받아 release 빌드, 화면 빌드, 백업, 재시작, `http://127.0.0.1:8080/api/system/market-source` 확인을 차례로 한다. 단계 스크립트는 저장소의 `deploy/`(`server-build`, `web-build`, `backup`, `restart`, 수집기용 `collector-build`·`collector-install`·`collector-restart`)에 있고, 어느 단계를 어떤 명령으로 부를지는 orch PC의 `~/.claude/orch/deploy.json`이 정한다. `deploy/collector-install`은 전제 조건이 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛰며, `vally-financials.service`·`vally-screener.service`는 이미 설치된 경우만 갱신하고, `vally-server.service`는 `deploy/server-install`이 맡아 건드리지 않는다), 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛을 `systemctl --user enable`한다(수집 시간 안에는 `.next`에 두었다가 마감 뒤 `collector-restart`가 승격·활성화한다). 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 함께 기동한다. 환경 변수와 설정 예는 [서버 PC 실서버 운영](server-operations.md)의 "배포(orch deploy)"에 있다. 이 PC에서는 전환 전까지 `~/.local/bin/vally-deploy-*` 래퍼가 쓰인다. 개발 폴더에서 실계좌 `.env`로 서버를 따로 띄우거나 `vally-server` 프로세스를 이름으로 끄지 않는다. 상대 경로 기본값 때문에 개발 폴더의 `data/`에 빈 DB가 생기고, 서비스의 서버도 함께 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
+새 버전은 orch의 `deploy run --repo vallythevally`로 올린다. 머지된 커밋을 받아 release 빌드, 화면 빌드, 백업, 재시작, `http://127.0.0.1:8080/api/system/market-source` 확인을 차례로 한다. 단계 스크립트는 저장소의 `deploy/`(`server-build`, `web-build`, `backup`, `restart`, 수집기용 `collector-build`·`collector-install`·`collector-restart`)에 있고, 어느 단계를 어떤 명령으로 부를지는 orch PC의 `~/.claude/orch/deploy.json`이 정한다. `deploy/collector-install`은 전제 조건이 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛰며, `vally-financials.service`·`vally-screener.service`는 이미 설치된 경우만 갱신하고, `vally-server.service`는 `deploy/server-install`이 맡아 건드리지 않는다), 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛을 `systemctl --user enable`한다(수집 시간 안에는 `.next`에 두었다가 마감 뒤 `collector-restart`가 승격·활성화한다). 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 함께 기동한다. 환경 변수와 설정 예는 [서버 PC 실서버 운영](server-operations.md)의 "배포(orch deploy)"에 있다. 개발 폴더에서 실계좌 `.env`로 서버를 따로 띄우거나 `vally-server` 프로세스를 이름으로 끄지 않는다. 상대 경로 기본값 때문에 개발 폴더의 `data/`에 빈 DB가 생기고, 서비스의 서버도 함께 꺼진다. 개발 중 확인은 목업 서버(`127.0.0.1:8081`, `data/mock`)로 한다.
 
 실서버를 Tailscale 망의 서버 PC에서 돌리는 구성의 준비·이전·배포·되돌리기는 [서버 PC 실서버 운영](server-operations.md)에 있다.
 
@@ -150,7 +149,7 @@ DuckDB를 올릴 때는 `Cargo.lock`의 `duckdb`·`libduckdb-sys` 버전과 고�
 
 ## OpenDART TLS 의존성
 
-OpenDART는 TLS 1.2의 RSA 키 교환 암호군만 수락하는 서버와도 연결해야 하므로 전용 reqwest 클라이언트에 `native-tls`를 명시한다(#198). DART 요청은 앱 이름과 패키지 버전의 User-Agent(`vallythevally/<version>`)를 보낸다. TLS 연결 뒤에도 User-Agent가 없으면 공식 서버가 오류 페이지로 302 응답하므로 필요한 원천 호환 조건이다. 오류 페이지 redirect는 추적하지 않는다. 인증서와 호스트명은 시스템 신뢰 저장소로 검증하며, TLS 버전을 전역 제한하지 않는다. KIND와 키움 REST는 `rustls`를 명시하고, 키움 WebSocket은 기존 `rustls-tls-webpki-roots` 기능을 유지한다. reqwest 0.13.5는 `native-tls` 기능을 추가하면 기본 backend도 native로 바뀌므로 새 클라이언트를 추가할 때도 원천별 선택을 명시한다.
+OpenDART는 TLS 1.2의 RSA 키 교환 암호군만 수락하는 서버와도 연결해야 하므로 전용 reqwest 클라이언트에 `native-tls`를 명시한다. DART 요청은 앱 이름과 패키지 버전의 User-Agent(`vallythevally/<version>`)를 보낸다. TLS 연결 뒤에도 User-Agent가 없으면 공식 서버가 오류 페이지로 302 응답하므로 필요한 원천 호환 조건이다. 오류 페이지 redirect는 추적하지 않는다. 인증서와 호스트명은 시스템 신뢰 저장소로 검증하며, TLS 버전을 전역 제한하지 않는다. KIND와 키움 REST는 `rustls`를 명시하고, 키움 WebSocket은 기존 `rustls-tls-webpki-roots` 기능을 유지한다. reqwest 0.13.5는 `native-tls` 기능을 추가하면 기본 backend도 native로 바뀌므로 새 클라이언트를 추가할 때도 원천별 선택을 명시한다.
 
 Linux 빌드에는 OpenSSL 개발 파일과 `pkg-config`가 필요하다(Debian/Ubuntu: `libssl-dev`, `pkg-config`). 실행 환경에도 빌드 시 연결한 OpenSSL 공유 라이브러리가 필요하다. 개발용 동적 DuckDB와 별개의 의존성이며, bundled DuckDB 배포 빌드에서도 OpenSSL 의존성은 남는다. 다른 플랫폼의 native TLS는 해당 플랫폼 구현을 사용한다. TLS 회귀 시험은 `openssl` 개발 의존성으로 로컬 CA·서버 인증서를 메모리에서 생성하고 TLS 1.2 RSA 전용 loopback 서버를 띄운다. 시험 CA는 해당 시험 클라이언트에만 추가하며 시스템 인증서나 사용자 설정은 바꾸지 않는다.
 

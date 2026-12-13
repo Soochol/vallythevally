@@ -1,6 +1,6 @@
 # 호가 복기 수집기
 
-`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 계획은 [`https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md`](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/hoga-replay-prototype.md), 구간 파일 형식은 [`hoga-format.md`](hoga-format.md)에 있다. 이 문서는 절마다 채우는 작업이 다르다.
+`crates/collector`의 실행 파일 `collector`는 하위 명령 다섯(`collect`, `build`, `verify`, `serve`, `finalize`)을 가진다. 구간 파일 형식은 [`hoga-format.md`](hoga-format.md)에 있다. 이 문서는 절마다 채우는 작업이 다르다.
 
 상시 운영(감독 데몬을 systemd 사용자 서비스로 돌리는 것)은 [운영](#운영) 절을 따른다. "실제 수집 절차"는 프로토타입(`collect --items`) 절차로 남긴다.
 
@@ -168,7 +168,7 @@ data/hoga/
 
 ### 자식 모드
 
-`collector collect --child --key <이름> [--data <폴더>]`는 감독 데몬(ADR 0026)이 수집 키마다 하나씩 띄우는 자식이다. 토큰도 종목도 스스로 정하지 않고 데몬이 stdin으로 준다. 데몬 쪽 코드는 `supervise-core` 작업이 만든다. 형식 타입은 `collector::protocol` 한 곳에 있어 데몬과 자식이 함께 쓴다.
+`collector collect --child --key <이름> [--data <폴더>]`는 감독 데몬(ADR 0026)이 수집 키마다 하나씩 띄우는 자식이다. 토큰도 종목도 스스로 정하지 않고 데몬이 stdin으로 준다. 데몬 쪽 코드는 `collector::supervise`다. 형식 타입은 `collector::protocol` 한 곳에 있어 데몬과 자식이 함께 쓴다.
 
 두 모드는 세션 코어(`collect::session`)를 함께 쓴다. 다른 것은 토큰을 얻는 길, 등록 목록을 받는 길, 사건을 내는 곳, 원문 위치뿐이다.
 
@@ -567,9 +567,9 @@ data/hoga/calendar/
 - `Calendar::judge`는 `Judgment`(관측일 여부, 개장 분, 근거 목록)를 낸다. `next_observation_day`, `observation_days_after`, `observation_days_before`가 관측일을 센다. `cross_check`는 지수 일봉의 날짜 목록과 그날 판단을 대조한다. 목록이 비었거나 그날이 목록의 가장 이른 날짜보다 앞이면 판단하지 않는다. 마지막 일봉 뒤의 날은 일봉이 없는 것으로 보므로 마감 뒤에 부른다.
 - 시험은 `python3 scripts/dev.py cargo test -p collector --test calendar`와 `--lib calendar`다. 합성 응답만 쓴다.
 
-## 특일정보 첫 실제 호출 확인
+## 특일정보 응답 직접 확인
 
-`ReqwestHolidayTransport`의 응답 해석(`response.body.items.item`, `locdate`, `isHoliday`, `dateName`, `totalCount`)은 공공데이터포털 관례를 가정한 것이고 실제 응답으로 확인한 적이 없다. 처음 켜기 전에 사람이 한 번 직접 불러 아래를 비교한다. 자동 시험과 자동 작업은 이 호출을 하지 않는다.
+`ReqwestHolidayTransport`의 응답 해석(`response.body.items.item`, `locdate`, `isHoliday`, `dateName`, `totalCount`)을 실제 응답과 견줄 때 사람이 직접 불러 아래를 비교한다. 자동 시험과 자동 작업은 이 호출을 하지 않는다.
 
 1. **키를 파일에 둔다.** 공공데이터포털이 주는 키 가운데 **Decoding 키**를 넣는다. Encoding 키는 다시 인코딩돼 `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`(403)가 난다. 화면에 찍히거나 셸 기록에 남지 않게 입력 없이 읽는다. 폴더 권한은 700, 파일 권한은 600이고 저장소 밖에 둔다.
 
@@ -596,8 +596,6 @@ data/hoga/calendar/
    - 같은 날이 두 항목으로 나오면(공휴일이 일요일과 겹칠 때) 판단 모듈이 이름을 `, `로 합친다.
 4. **한 항목과 0건 모양을 확인한다.** `solMonth`를 더해 공휴일이 하나뿐인 달(예: `solMonth=01`)과 없는 달(예: `solMonth=07`)을 부르고 `items.item`이 객체, `items`가 빈 문자열(또는 비었음)로 오는지 본다. 가정과 다르면 `parse_holiday_response`와 이 문서를 고친다.
 5. **수집 쪽에서 확인한다.** 가정과 같으면 `collector`가 받은 뒤 `data/hoga/calendar/holidays-2026.json`의 `holidays`가 위 응답의 `isHoliday`가 `Y`인 항목과 같은지 본다. 로그에 키나 URL이 없는지도 한 번 훑는다.
-
-2026-11-18에 사람이 한 번 불러 확인했다. 한 해 조회는 `items.item`이 배열이고 `totalCount`가 배열 길이와 같았다. 한 건인 달은 `items.item`이 객체, 0건인 달은 `items`가 `""`, `locdate`는 숫자로 위 가정과 같았다.
 
 다르면 키와 URL을 어디에도 붙여 넣지 말고 달라진 필드 이름과 타입만 적어 알린다. 확인이 끝나면 `holidays-2026.json`과 키 파일 안의 값이 남아 있지 않게 정리한다.
 
@@ -744,7 +742,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 ## 공용 자료 자식과 일 실행기
 
-공용 자료([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/collector-shared-data.md))를 수집 데몬이 정해진 주기에 `rest` 역할 키로 만든다. 서버와 만나는 길은 파일이다([공용 자료 파일](collector-shared-data.md)). 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 코드는 `crates/collector/src/shared/`(일, 배정표, 일 실행기, 사용량, 자식)와 `src/supervise/shared.rs`(데몬 쪽 감독)다.
+공용 자료를 수집 데몬이 정해진 주기에 `rest` 역할 키로 만든다. 서버와 만나는 길은 파일이다([공용 자료 파일](collector-shared-data.md)). 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 코드는 `crates/collector/src/shared/`(일, 배정표, 일 실행기, 사용량, 자식)와 `src/supervise/shared.rs`(데몬 쪽 감독)다.
 
 ### 데몬이 하는 일
 
@@ -767,7 +765,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 ## 조회 풀 자식
 
-`--query-pool`을 준 데몬은 뜰 때 `collector query --child --data <폴더>` 하나를 띄우고, 관측일 일정과 상관없이 데몬이 끝날 때까지 둔다. 밤과 휴장일에도 차트를 보기 때문이다. 결정은 [ADR 0004](adr/0004-dedicated-kiwoom-app-key.md)·[ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)의 2026-12-02 개정 줄에 있고, 코드는 `src/query.rs`(자식)와 `src/supervise/query.rs`(데몬 쪽 자리)다.
+`--query-pool`을 준 데몬은 뜰 때 `collector query --child --data <폴더>` 하나를 띄우고, 관측일 일정과 상관없이 데몬이 끝날 때까지 둔다. 밤과 휴장일에도 차트를 보기 때문이다. 결정은 [ADR 0004](adr/0004-dedicated-kiwoom-app-key.md)·[ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)에 있고, 코드는 `src/query.rs`(자식)와 `src/supervise/query.rs`(데몬 쪽 자리)다.
 
 - 차선은 키움 수집 키(`collecting`)마다 하나다. 예비 키와 `rest` 키는 넣지 않는다. 데몬은 `hello`를 받으면 `lanes` 명령으로 차선 목록(키 이름, 토큰 파일 경로, 앱키 해시)을 stdin에 보낸다. 앱키·시크릿·토큰은 보내지 않는다.
 - 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
@@ -953,7 +951,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 | [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
 | [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 미설치 호스트에서도 `collector-install`이 첫 설치·`enable`하고 `collector-restart`가 처음 기동한다 |
 
-- 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 아직 정하지 않았다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md) "아직 정하지 않은 것").
+- 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 없다.
 - `OnFailure=`만으로는 한 번 죽고 다시 뜬 경우를 알릴 수 없다. systemd는 `Restart=`로 다시 뜨는 동안 유닛을 failed로 보지 않고 재시작 한도를 넘긴 뒤에야 `OnFailure=`를 부른다. 그래서 `ExecStopPost=`가 비정상 종료마다 같은 경보 유닛을 부른다. 한도를 넘기면 두 경로가 모두 불러 경보 줄이 두 번 나올 수 있다.
 - 유닛은 자식에 `nice`·`ionice`를 거는 데몬의 동작을 막지 않는다. `finalize` 자식은 `nice -n 10 ionice -c 3`로 뜨므로 `nice`와 `ionice`(util-linux)가 `PATH`에 있어야 한다. 없으면 데몬이 경보를 남기고 그대로 띄운다.
 - `OOMPolicy=continue`는 정리 자식이 메모리 부족으로 죽어도 데몬과 다른 자식을 함께 내리지 않게 한다.
@@ -1040,7 +1038,7 @@ read -rs HOLIDAY_KEY && printf '%s' "$HOLIDAY_KEY" > ~/.config/vally/holiday-ser
 ```
 
 - 키 파일을 읽지 못해도 데몬은 뜬다. 그날은 캐시만 쓰고 경보(`stage_failed`)를 낸다. 캐시도 없는 해의 날짜는 판단이 "모름"이라 관측일로 보고 돈다.
-- 처음 켜기 전에 응답 모양을 한 번 직접 확인한다. 절차는 위 "특일정보 첫 실제 호출 확인"이다.
+- 응답 모양을 직접 확인하는 절차는 위 "특일정보 응답 직접 확인"이다.
 - 임시공휴일, 임시 휴장, 개장 시각이 바뀌는 날(수능일)은 `<데이터 폴더>/calendar/overrides.json`에 적는다. 형식은 위 "관측일 판단"이다. 데몬은 07:20에 이 파일을 읽으므로 그날 아침 전에 고쳐 두면 재시작이 필요 없다.
 
 ### 키를 더하는 절차
@@ -1142,7 +1140,7 @@ collector restart-window --data ~/vally-data/hoga
 | `--keep` | 그 뒤의 보관 관측일 | 1 |
 | `--early-period` | 첫 기간의 관측일 수 | 10 |
 
-- 감독 데몬은 이 세 값을 기본으로 `finalize`를 부르고 이를 바꾸는 데몬 옵션은 아직 없다. 값을 바꾸려면 코드(`ScheduleSettings`의 `retention`)가 바뀌어야 한다. 사람이 한 번 지우는 것은 `collector finalize --data <데이터 폴더> --date <오늘> --prune --keep-early N`처럼 직접 부른다.
+- 감독 데몬은 같은 이름의 데몬 옵션(`--keep-early`, `--keep`, `--early-period`)을 `finalize`에 넘긴다. 사람이 한 번 지우는 것은 `collector finalize --data <데이터 폴더> --date <오늘> --prune --keep-early N`처럼 직접 부른다.
 - 지워지지 않고 남은 날과 그 까닭은 결과 파일 `<데이터 폴더>/store/prune.log.jsonl`에서 본다. `action`이 `kept`인 줄의 `reason`이 까닭이다(`no_complete`, `complete_unreadable`, `verification_failed`, `unfinalized_count_missing`, `unfinalized`, `within_retention`, `observation_unknown`).
 
   ```sh
@@ -1153,7 +1151,7 @@ collector restart-window --data ~/vally-data/hoga
 - `observation_unknown`은 달력 캐시가 없어 관측일을 못 센 것이다. 서비스 키 파일을 점검하고 캐시(`calendar/holidays-<YYYY>.json`)가 채워지면 풀린다. 원문을 잃는 쪽이 아니라 남기는 쪽으로 실패한 것이다.
 - 지울 수 있는 조건을 채우지 못한 날의 원문을 손으로 지우지 않는다. 그 날의 원문은 다시 정리할 유일한 근거다.
 
-**하루 양 어림.** 종목 약 2,600개 기준으로 [ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)의 "하루 원문 양과 회선"은 원문(zstd 9)이 하루 19~34GB, 모든 FID Parquet이 15~28GB라고 어림한다. 소형주가 많아 실제는 더 작을 것이고 정규장 하루를 재서 확인해야 한다. 첫 기간(7관측일 보관)에는 원문이 최대 약 240GB까지 쌓이고, Parquet은 지우지 않으므로 관측일마다 15~28GB씩 는다(1년 약 250관측일이면 4~7TB). 원문 지우기는 Parquet을 줄이지 않는다.
+**하루 양 어림.** 종목 약 2,600개 기준으로 [ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)의 "하루 원문 양과 회선"은 원문(zstd 9)이 하루 19~34GB, 모든 FID Parquet이 15~28GB라고 어림한다. 첫 기간(7관측일 보관)에는 원문이 최대 약 240GB까지 쌓이고, Parquet은 지우지 않으므로 관측일마다 15~28GB씩 는다(1년 약 250관측일이면 4~7TB). 원문 지우기는 Parquet을 줄이지 않는다.
 
 **디스크가 모자랄 때.**
 
@@ -1162,13 +1160,9 @@ collector restart-window --data ~/vally-data/hoga
 3. 정리 결과가 차면 오래된 `store/<YYYYMMDD>/` 폴더를 다른 디스크로 옮긴다. 앱이 읽는 곳이므로 옮긴 날을 앱이 못 읽게 된다는 점을 알고 한다. 데이터 폴더 전체를 옮길 때는 데몬을 "데몬 재시작 규칙"대로 끄고 `VALLY_DATA`를 바꾼다.
 4. 장중에 디스크가 차면 원문 쓰기가 실패해 수집이 끊길 수 있다. 그 전에 정리하려고 오늘 원문이나 `store/<오늘>.tmp/`를 지우지 않는다.
 
-### 실측
-
-한 공인 IP에서 WebSocket 세션 15개가 되는지, 토큰 발급을 키 여럿에 잇달아 불러도 되는지는 아직 재 보지 않았다. 사용자가 장중에 직접 재는 절차는 [`collector-session-probe.md`](collector-session-probe.md)에 있다. 정규장 하루의 원문 양과 회선, 정리 시간도 실제 운영 첫 날에 재서 위 어림을 고친다.
-
 ## 실제 수집 절차
 
-사용자가 장중에 직접 따라 한다. 자동 시험과 자동 작업은 실제 키움에 접속하지 않는다. 한 IP에서 세션 여러 개와 연속 토큰 발급을 재는 절차는 [`collector-session-probe.md`](collector-session-probe.md)에 있다.
+사용자가 장중에 직접 따라 한다. 자동 시험과 자동 작업은 실제 키움에 접속하지 않는다.
 
 1. **수집기 전용 키를 저장소 밖 파일에 둔다.** 권한은 600이다.
 
@@ -1188,7 +1182,7 @@ collector restart-window --data ~/vally-data/hoga
    ```
 
    `python3 scripts/dev.py cargo build -p collector`는 빠르지만 DuckDB를 따로 둔 빌드라 `$PWD/target/debug/libduckdb.so`가 있어야 실행된다.
-5. **수집을 켠다.** 07:55쯤 켜고 20:00 뒤에 끈다. 종목은 20개 이하로 하고, KRX에만 상장된 종목 1~2개와 ETF를 섞는다(플랜 문서의 결정 2).
+5. **수집을 켠다.** 07:55쯤 켜고 20:00 뒤에 끈다. 종목은 20개 이하로 하고, KRX에만 상장된 종목 1~2개와 ETF를 섞는다.
 
    ```sh
    target/debug/collector collect --data data/hoga --items 005930,000660,069500

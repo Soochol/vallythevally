@@ -1,6 +1,6 @@
 # 서버 PC 실서버 운영
 
-실서버(`vally-server`, 키움 실계좌, 포트 8080)를 Tailscale 망의 별도 PC("서버 PC")에서 돌리고, 같은 망의 기기(개발 PC, 폰) 브라우저로 `https://server.<tailnet>.ts.net`에 접속하는 구성의 운영 절차다. 계획과 결정은 [서버 PC 이전 플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/server-pc.md), 보안 결정은 [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)이다. 개발 PC에서 실서버를 돌리던 때의 배포 설명은 [개발 빌드 문서](development-builds.md)의 "상시 운영"에 있다.
+실서버(`vally-server`, 키움 실계좌, 포트 8080)를 Tailscale 망의 별도 PC("서버 PC")에서 돌리고, 같은 망의 기기(개발 PC, 폰) 브라우저로 `https://server.<tailnet>.ts.net`에 접속하는 구성의 운영 절차다. 보안 결정은 [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)이다. 개발 PC에서 실서버를 돌리던 때의 배포 설명은 [개발 빌드 문서](development-builds.md)의 "상시 운영"에 있다.
 
 이 문서의 자리표시는 다음과 같다. 실제 값은 저장소에 적지 않는다.
 
@@ -14,7 +14,7 @@
 
 ## 구성
 
-> 운영자 리스너(`vally-server.service`, `tailscale serve :443 -> 127.0.0.1:8080`)는 [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)에 따라 퇴역 예정이다. 단계 A(리스너 내림)·단계 B(프로세스 정지) 절차와 판정은 [운영자 리스너·서버 퇴역 절차서](operator-retire.md)를 따른다.
+> 운영자도 `tikk.trading` 정문을 쓴다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 운영자 리스너를 내리고 `vally-server.service`를 멈출 수 있는지는 `deploy/operator-retire check --stage a|b`가 판정한다. `VALLY_DEPLOY_OPERATOR_SERVER=off`이면 배포가 `vally-server.service`를 설치하거나 재시작하지 않는다.
 
 ```
  Tailscale 망 (WireGuard로 암호화, 내 기기만)
@@ -30,6 +30,7 @@
  └───────────────────────────┘        └──────────────────────────────────────────────┘
 ```
 
+- 같은 키움 키로 두 서버를 동시에 붙이면 안 된다. 개발 PC의 실서버 서비스는 꺼 둔다.
 - 서버는 루프백(`127.0.0.1:8080`)에만 열린다. 공인 IP·LAN 주소·Tailscale IP의 8080은 연결 거부다.
 - 443은 `tailscale serve`가 Tailscale 인터페이스에만 연다. 페이지가 https라 `crypto.randomUUID`와 클립보드가 쓰이고, WebSocket은 `wss`로 붙는다.
 - Funnel(`tailscale funnel`)은 켜지 않는다. 켜면 공개 인터넷에 열린다.
@@ -37,7 +38,7 @@
 
 ## 서버 PC 준비
 
-서버 PC에서 한다. 실서버는 아직 켜지 않는다.
+서버 PC에서 한다.
 
 ### Tailscale
 
@@ -114,7 +115,7 @@ Environment=VALLY_TAILNET_HOSTS=server.<tailnet>.ts.net
 - `VALLY_HOGA_DATA_DIR`은 수집 데이터 폴더(`%h/vally-data/hoga`)다. 호가 복기(`store/`)와 수집 거래원 API(`store/`, [수집 거래원 API](collected-brokers-api.md))가 이 경로를 읽고, `VALLY_SHARED_DATA_DIR`이 없을 때는 분 호가 조회 API와 당일 종목 흐름(`symbol-flow/`)이 `<VALLY_HOGA_DATA_DIR>/shared`를 대체 폴더로 읽는다(다른 공용 자료 전환은 켜지 않는다).
 - `VALLY_TAILNET_HOSTS`는 포트 없는 MagicDNS 전체 이름이다. 쉼표로 여러 개를 적을 수 있다. `.ts.net`으로 끝나지 않는 값, 포트·스킴·경로가 붙은 값, 와일드카드, IP는 서버가 시작하지 않는다.
 - 이름이 `tailscale serve`가 쓰는 이름과 같아야 한다. 서버 PC에서 `tailscale status --json`의 `Self.DNSName`(끝의 점 제외)이 그 이름이다.
-- 이 단계에서는 `daemon-reload`만 한다. enable·start는 "전환 순서"에서 한다.
+- 이 단계에서는 `daemon-reload`만 한다. `enable --now`는 서버 PC 준비가 끝난 뒤 한다.
 
 ```sh
 systemctl --user daemon-reload
@@ -140,7 +141,7 @@ loginctl show-user <서버 PC 사용자> --property=Linger
 
 ### 재무 유닛 첫 설치
 
-재무자료는 수집기의 별도 프로세스 `collector financials run`이 모은다([수집기 문서](hoga-collector.md#재무-프로세스), [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). `collector-install`은 전제 키 파일이 필요한 `vally-financials.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 한다. 수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음에 한다. OpenDART 키 파일(`~/.config/vally/opendart-key`, 권한 600)이 먼저 있어야 한다("재무 수집 전환" 5단계).
+재무자료는 수집기의 별도 프로세스 `collector financials run`이 모은다([수집기 문서](hoga-collector.md#재무-프로세스), [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). `collector-install`은 전제 키 파일이 필요한 `vally-financials.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 한다. 수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음에 한다. OpenDART 키 파일(`~/.config/vally/opendart-key`, 권한 600)이 먼저 있어야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-financials.service ~/.config/systemd/user/
@@ -158,7 +159,7 @@ systemctl --user is-active vally-financials.service
 
 ### 스크리너 유닛 첫 설치
 
-스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 서버 모드 전환 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `vally-server`가 사본 모드(`VALLY_SCREENER_MODE=copy`)로 전환된 상태여야 한다("스크리너 수집 전환" 5단계).
+스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 서버 모드 전환 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `vally-server`가 사본 모드(`VALLY_SCREENER_MODE=copy`)로 전환된 상태여야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-screener.service ~/.config/systemd/user/
@@ -176,7 +177,7 @@ systemctl --user is-active vally-screener.service
 
 ### ETF 유닛 첫 설치
 
-ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일과 서버 수집 끔 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `vally-server`에 `VALLY_ETF_COLLECT=off`가 적용된 상태여야 한다("ETF 수집 전환" 5단계).
+ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일과 서버 수집 끔 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `vally-server`에 `VALLY_ETF_COLLECT=off`가 적용된 상태여야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-etf.service ~/.config/systemd/user/
@@ -193,9 +194,7 @@ systemctl --user is-active vally-etf.service
 
 ### tailscale serve
 
-> `tailscale serve :443 -> 127.0.0.1:8080`은 퇴역 예정이다. 내림·정지와 되돌리기는 [운영자 리스너·서버 퇴역 절차서](operator-retire.md)를 따른다.
-
-serve 설정은 전환 순서의 마지막에 한다. 명령과 확인은 다음과 같다.
+명령과 확인은 다음과 같다.
 
 ```sh
 tailscale serve --bg --https=443 http://127.0.0.1:8080
@@ -204,13 +203,13 @@ tailscale serve status
 
 `serve status`가 `https://server.<tailnet>.ts.net`을 `http://127.0.0.1:8080`으로 넘기는 것으로 보여야 한다. Funnel은 켜지 않는다. 이 tailnet은 HTTPS 인증서 기능이 켜져 있어야 한다. 인증서를 받으면 기기 이름과 tailnet 이름이 공개 인증서 기록(CT 로그)에 남는다.
 
-## 옮길 파일
+## 자료와 상태 파일
 
-| 원본(개발 PC) | 내용 | 비고 |
+| 경로 | 내용 | 비고 |
 |---|---|---|
-| `~/vally-data/server/vally.db`, `vally.db-wal`, `vally.db-shm` | 사용자 DB(SQLite WAL) | 서버를 멈춘 뒤 옮긴다 |
-| `~/vally-data/server/screener.duckdb` | 스크리너 저장소 | 서버를 멈춘 뒤 마지막으로 맞춘다 |
-| `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | 미리 복사한다 |
+| `~/vally-data/server/vally.db`, `vally.db-wal`, `vally.db-shm` | 사용자 DB(SQLite WAL) | |
+| `~/vally-data/server/screener.duckdb` | 스크리너 저장소 | |
+| `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | |
 | `~/vally-data/server/market-samples/` | 시장 표본 | 있으면 |
 | `~/.config/vally/server.env` | 설정과 비밀값 | 권한 600 |
 | `~/.local/state/vallythevally/kiwoom-keys.json` | 실전 키 목록(증권사마다 최대 5개)과 시세 공급원 키 표시. 항목마다 증권사 칸(`kiwoom`/`kis`)이 있고, 칸이 없는 옛 항목은 키움으로 읽는다. 옛 `kiwoom-key.json`은 처음 켤 때 이 파일로 옮겨지고 지워진다 | 권한 600 |
@@ -219,12 +218,10 @@ tailscale serve status
 | `~/.local/state/vallythevally/kis-token.json`, `kis-token.<해시>.json` | 한투 접근 토큰(한투 키마다 하나). 앱키 해시, 마지막 발급 요청 시각, 끊어 둠 기록이 함께 있다. 환경 한투 키는 `kis-token.json`(`VALLY_KIS_TOKEN_PATH`), 화면에서 저장한 한투 키는 앱키 해시 앞 8자를 붙인 이름이다 | 한투 키를 쓸 때만 있다. 권한 600 |
 | `~/.local/state/vallythevally/kiwoom-ip.json`, `kiwoom-ip.<키 ID>.json` | 등록 IP 확인 상태(키마다 하나) | 있으면 |
 
-옮기지 않는 것: 모의 서버의 `mock/`과 `collector/`(개발 PC에 남는다).
-
 비밀값 파일(`server.env`, `kiwoom-*.json`, `token*.json`, `kis-token*.json`)의 규칙:
 
-- `scp -p`나 `rsync -a`로 파일째 보낸다. `cat`, `diff`, `grep`, 로그 출력으로 내용을 보지 않는다.
-- 받은 쪽은 권한이 600인지 `stat`로만 확인한다.
+- 파일째 다룬다. `cat`, `diff`, `grep`, 로그 출력으로 내용을 보지 않는다.
+- 권한이 600인지 `stat`로만 확인한다.
 - 커밋하거나 이슈·PR·메신저에 적지 않는다.
 
 ### 한투 환경 변수
@@ -238,478 +235,6 @@ tailscale serve status
 | `VALLY_KIS_TOKEN_PATH` | 한투 토큰 파일 | 기본은 `VALLY_TOKEN_PATH`와 같은 폴더의 `kis-token.json`이다 |
 
 환경 한투 키는 키 목록에 읽기 전용 줄(키 ID `env-kis`)로 보이고 한투 키 5개 가운데 하나로 센다. 목록 순서는 키움 환경 키, 한투 환경 키, 파일 키다. 연결 규칙(자동 연결, 끊어 둠, 차단 기억, 발급 간격)은 키움 키와 같고, 한투 키가 멈춰도 키움 키는 연결된 채다([ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)).
-
-받는 쪽 폴더를 먼저 만든다.
-
-```sh
-ssh -o BatchMode=yes <서버 PC> 'mkdir -p ~/vally-data/server ~/.config/vally ~/.local/state/vallythevally && chmod 700 ~/.local/state/vallythevally'
-```
-
-## 전환 순서
-
-장이 끝난 뒤(평일 20시 이후나 주말)에 한다. 실서버가 수 분 멈춘다. 같은 키움 키로 두 서버가 동시에 붙으면 안 되므로 개발 PC 서버를 먼저 끄고 서버 PC 서버를 켠다. 순서를 바꾸지 않는다.
-
-사전 조건: 서버 PC 준비가 끝났고, `ssh -o BatchMode=yes <서버 PC> true`가 성공한다.
-
-### 1. 미리 복사 (서버 가동 중)
-
-큰 파일을 미리 보내 정지 시간을 줄인다. 가동 중이라 DB 파일이 일관되지 않을 수 있으므로 `vally.db`와 그 보조 파일은 보내지 않는다. 여기서 보낸 `screener.duckdb`는 어차피 마지막 단계에서 다시 맞춘다.
-
-```sh
-rsync -a --partial --info=progress2 --exclude='/mock/' --exclude='/collector/' --exclude='/vally.db*' ~/vally-data/server/ <서버 PC>:vally-data/server/
-```
-
-중간에 끊기면 같은 명령을 다시 돌린다.
-
-### 2. 개발 PC 배포 보류
-
-```sh
-python3 ~/.claude/skills/orch/orch.py deploy hold --repo vallythevally
-```
-
-### 3. 개발 PC 서버 정지
-
-```sh
-systemctl --user stop vally-server.service
-systemctl --user disable vally-server.service
-systemctl --user is-active vally-server.service
-ss -ltn 'sport = :8080'
-```
-
-`is-active`가 `inactive`이고 `ss`가 아무 줄도 보이지 않아야 한다. disable은 재부팅 뒤 개발 PC에서 서비스가 다시 뜨는 것을 막는다. 서비스 파일은 지우지 않는다(되돌리기 대비).
-
-### 4. 백업
-
-```sh
-~/.local/bin/vally-deploy-backup
-```
-
-정지 시점의 `vally.db`를 `~/vally-data/backups/`에 남긴다. 이 백업은 되돌리기의 안전망이다.
-
-### 5. 최종 복사 (정지 상태)
-
-정지 상태라 SQLite와 DuckDB 파일 복사가 일관된다. `--delete`는 필수다. 미리 복사 때 받은 보조 파일(`-wal`, `-shm`, DuckDB의 `.wal`)이 정지 뒤에는 개발 PC에서 사라지는데, 받는 쪽에 남으면 다른 DB 본체와 짝이 어긋난 보조 파일이 된다. `mock/`과 `collector/`는 제외 규칙으로 보호된다.
-
-```sh
-rsync -a --delete --info=progress2 --exclude='/mock/' --exclude='/collector/' ~/vally-data/server/ <서버 PC>:vally-data/server/
-```
-
-### 6. 설정과 상태 파일 복사
-
-```sh
-rsync -a ~/.config/vally/server.env <서버 PC>:.config/vally/server.env
-rsync -a --ignore-missing-args ~/.local/state/vallythevally/kiwoom-key.json ~/.local/state/vallythevally/kiwoom-keys.json ~/.local/state/vallythevally/kiwoom-orders.json ~/.local/state/vallythevally/token*.json ~/.local/state/vallythevally/kis-token*.json ~/.local/state/vallythevally/kiwoom-ip*.json <서버 PC>:.local/state/vallythevally/
-ssh -o BatchMode=yes <서버 PC> 'stat -c "%a %n" ~/.config/vally/server.env ~/.local/state/vallythevally/*.json'
-```
-
-`stat`가 보이는 권한이 모두 `600`이어야 한다. 아니면 `ssh <서버 PC> 'chmod 600 <파일>'`로 맞춘다. `server.env` 안에 절대 경로 설정이 있어 서버 PC에서 안 맞을 수 있다. 값은 보지 말고 키 이름만 본다.
-
-```sh
-awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/{print $1}' ~/.config/vally/server.env
-```
-
-### 7. 서버 PC 서비스 시작
-
-서버 PC에서 한다.
-
-```sh
-systemctl --user enable --now vally-server.service
-systemctl --user is-active vally-server.service
-tailscale serve --bg --https=443 http://127.0.0.1:8080
-tailscale serve status
-```
-
-서비스가 시작하지 않고 `VALLY_TAILNET_HOSTS` 오류가 보이면 이름 형식(위 "systemd 사용자 서비스")을 고친 뒤 `systemctl --user daemon-reload`와 `restart`를 한다.
-
-## 확인
-
-주문은 넣지 않는다. 전환 전 상태와 비교하려면 개발 PC를 멈추기 전에 `curl -sS http://127.0.0.1:8080/api/system/kiwoom`과 `curl -sS http://127.0.0.1:8080/api/system/orders`의 결과를 저장해 둔다. 응답에는 비밀값이 없어야 하지만 저장 전에 훑어본다.
-
-서버 PC에서:
-
-```sh
-systemctl --user is-active vally-server.service
-journalctl --user -u vally-server.service -n 200 --no-pager
-curl -sS http://127.0.0.1:8080/api/system/kiwoom
-curl -sS http://127.0.0.1:8080/api/system/orders
-```
-
-- `is-active`가 `active`다.
-- 로그에 키움 연결(토큰 발급과 연결 성공)이 보이고 반복되는 오류가 없다. 로그에 비밀값이 나오면 안 된다. 나오면 그 사실을 보고한다.
-- `/api/system/kiwoom`의 연결 상태와 `/api/system/orders`의 주문 사용 상태가 전환 전과 같다.
-
-개발 PC에서 serve를 거쳐:
-
-```sh
-curl -sS -i https://server.<tailnet>.ts.net/api/trading/account-number
-```
-
-- 응답 본문이 `Host가 이 서버의 주소가 아닙니다`가 아니어야 한다. 이 거절이 나오면 `tailscale serve`가 Host를 설정한 이름과 다르게 넘기는 것이므로 `VALLY_TAILNET_HOSTS` 값과 `tailscale serve status`의 이름을 맞춰 본다. 그래도 같으면 ADR 0036의 Host 규칙을 고쳐야 하니 전환을 멈추고 보고한다.
-
-serve가 Host와 Origin을 원래 이름으로 넘기는지는 서버 PC가 아닌 곳에서 쓰기 두 가지로 가른다. 둘 다 상태를 바꾸지 않는다.
-
-```sh
-curl -sS -i -X PUT -H 'Origin: https://example.invalid' -H 'Content-Type: application/json' -d '{' https://server.<tailnet>.ts.net/api/system/kiwoom/key
-curl -sS -i -X PUT -H 'Origin: https://server.<tailnet>.ts.net' -H 'Content-Type: application/json' -d '{' https://server.<tailnet>.ts.net/api/system/kiwoom/key
-```
-
-- 첫 요청은 `Origin이 이 서버가 아닙니다`로 거절돼야 한다(Host 검사를 통과했다는 뜻이다).
-- 둘째 요청은 Host·Origin 거절이 아니라 깨진 JSON에 대한 오류여야 한다. 가드를 통과해 본문 해석에서 멈추므로 키가 바뀌지 않는다. 본문을 유효한 JSON으로 바꿔 보내지 않는다.
-
-브라우저에서:
-
-- 개발 PC와 폰에서 `https://server.<tailnet>.ts.net`이 열리고 차트 화면이 보인다.
-- 개발자 도구의 네트워크에서 WebSocket이 `wss://server.<tailnet>.ts.net/…`로 연결돼 있다.
-- 관심종목 추가나 레이아웃 저장 같은 쓰기가 오류 없이 된다.
-
-닿지 않아야 하는 주소(서버 PC의 LAN IP와 Tailscale IP의 8080):
-
-```sh
-curl -sS --max-time 5 http://<서버 PC의 LAN IP>:8080/api/screener/status
-curl -sS --max-time 5 http://<서버 PC의 Tailscale IP>:8080/api/screener/status
-```
-
-두 명령 모두 연결 거부여야 한다. 응답이 오면 서버가 루프백이 아닌 주소에 바인드돼 있다는 뜻이니 즉시 서비스를 멈추고 `server.env`의 `VALLY_BIND`를 확인한다(서버는 루프백이 아닌 값을 거절하므로 일어나지 않는 것이 정상이다).
-
-## 재무 수집 전환
-
-재무 수집을 `vally-server`에서 수집기의 `vally-financials.service`로 옮기는 절차다([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/financials-collector.md), [ADR 0046](adr/0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)). 사용자 승인 뒤 서버 PC에서 한다. 2~6단계 사이에는 재무를 모으지 않는다. 서버의 차트 조회는 3단계 동안 계속된다. 디스크는 원본 약 77GB에 압축 사본 약 18GB가 더 든다. 키 값은 화면에 내지 않는다. 아래 명령은 값을 출력하지 않는다.
-
-아래에서 `~/vally-data/server`는 서버 PC의 재무 DB 폴더이고, 서버 주소는 `http://127.0.0.1:8080`이다.
-
-1. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 이 단계에서 재무 유닛은 설치하지 않는다. 새 `collector`가 제자리에 있는지 본다(수집 시간 안이면 마감 뒤 재시작이 옮긴다).
-
-   ```sh
-   ls ~/.local/bin/collector.next
-   ~/.local/bin/collector financials status; echo "종료 코드 $?"
-   ```
-
-   첫 명령은 파일이 없다고 나와야 하고, 둘째는 "재무 수집 프로세스가 꺼져 있습니다"와 0이 아닌 종료 코드를 내야 한다.
-
-2. **서버의 자동 확인을 끈다.** 먼저 전환 전 응답을 저장한다. 7단계가 이것과 견준다.
-
-   ```sh
-   mkdir -p ~/financials-before
-   curl -sS http://127.0.0.1:8080/api/financial-update > ~/financials-before/financial-update.json
-   for code in 005930 000660 005935; do
-       for period in Y Q; do
-           curl -sS "http://127.0.0.1:8080/api/symbols/$code/financials?period=$period" > ~/financials-before/$code-$period.json
-       done
-   done
-   ```
-
-   유닛 드롭인으로 `VALLY_FINANCIAL_AUTOMATIC=off`를 넣고 서버를 다시 띄운다. 프로세스 환경이 `server.env`를 덮는다.
-
-   ```sh
-   mkdir -p ~/.config/systemd/user/vally-server.service.d
-   printf '[Service]\nEnvironment=VALLY_FINANCIAL_AUTOMATIC=off\n' > ~/.config/systemd/user/vally-server.service.d/financials-off.conf
-   systemctl --user daemon-reload
-   systemctl --user restart vally-server.service
-   systemctl --user is-active vally-server.service
-   ```
-
-   진행 중이던 작업은 `interrupted`로 남고 일지는 그대로다. 이제 아무도 DB에 쓰지 않는다. 비어 있는 공간을 확인한다.
-
-   ```sh
-   df -h ~/vally-data/server
-   ```
-
-3. **압축 사본을 만든다.** 서버 PC에 `sqlite3`가 없을 수 있어 `python3 -I`를 쓴다. 원본은 읽기 전용으로 연다. 약 18GB를 읽고 쓰며, 걸린 시간을 잰다.
-
-   ```sh
-   cd ~/vally-data/server
-   rm -f financials.db.compact
-   started=$(date +%s)
-   python3 -I -c 'import sqlite3, sys; original = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True); original.execute("VACUUM INTO ?", (sys.argv[2],)); original.close()' financials.db financials.db.compact
-   echo "VACUUM INTO: $(( $(date +%s) - started ))초"
-   ls -l financials.db financials.db.compact
-   ```
-
-   사본에 `PRAGMA integrity_check`를 하고, 표마다 행 수를 원본과 대조한다. 하나라도 다르면 종료 코드 1이다. `time`으로 걸린 시간을 함께 잰다.
-
-   ```sh
-   time python3 -I -c '
-   import sqlite3, sys
-   copy = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
-   print("integrity_check:", copy.execute("PRAGMA integrity_check").fetchone()[0])
-   original = sqlite3.connect("file:" + sys.argv[2] + "?mode=ro", uri=True)
-   tables = [name for (name,) in original.execute("SELECT name FROM sqlite_master WHERE type = \"table\" AND name NOT LIKE \"sqlite_%\" ORDER BY name")]
-   different = False
-   for table in tables:
-       before = original.execute(f"SELECT count(*) FROM \"{table}\"").fetchone()[0]
-       after = copy.execute(f"SELECT count(*) FROM \"{table}\"").fetchone()[0]
-       different = different or before != after
-       print(table, before, after, "같음" if before == after else "다름")
-   sys.exit(1 if different else 0)
-   ' financials.db.compact financials.db; echo "종료 코드 $?"
-   ```
-
-   `integrity_check`가 `ok`가 아니거나 종료 코드가 0이 아니면 사본을 지우고 4단계로 가지 않는다.
-
-4. **바꿔 끼운다.** 서버가 옛 파일을 열고 있으므로 멈춘 채 바꾸고 다시 띄운다. 원본은 `financials.db.before-collector`로 남긴다.
-
-   ```sh
-   systemctl --user stop vally-server.service
-   cd ~/vally-data/server
-   ls financials.db-wal financials.db-shm 2>/dev/null
-   mv financials.db financials.db.before-collector
-   mv financials.db.compact financials.db
-   chmod --reference=financials.db.before-collector financials.db
-   systemctl --user start vally-server.service
-   systemctl --user is-active vally-server.service
-   ```
-
-   `ls`가 `-wal`·`-shm`을 보이면 서버가 정상 종료하지 않은 것이다. 멈추고 보고한다.
-
-5. **키 파일을 만든다.** `server.env`에서 `OPENDART_API_KEY` 줄의 값만 파일로 옮긴다. 값은 화면에 나오지 않는다. 크기와 권한만 본다.
-
-   ```sh
-   ( umask 077; grep '^OPENDART_API_KEY=' ~/.config/vally/server.env | cut -d= -f2- > ~/.config/vally/opendart-key )
-   chmod 600 ~/.config/vally/opendart-key
-   stat -c '%a %s' ~/.config/vally/opendart-key
-   ```
-
-   `600`과 0보다 큰 크기가 나와야 한다. 크기가 0이면 `server.env`에 그 이름이 없는 것이다.
-
-6. **재무 유닛을 설치하고 켠다.** "재무 유닛 첫 설치"를 따른다. 새 `collector`가 제자리에 들어간 뒤여야 한다. 첫 `run`이 저장소를 WAL로 바꾸고, 자동 확인이 `interrupted` 작업을 같은 세대로 이어 간다.
-
-   ```sh
-   ~/.local/bin/collector financials status
-   sleep 60
-   ~/.local/bin/collector financials status
-   ```
-
-   작업 번호와 세대가 `~/financials-before/financial-update.json`의 값과 같은지, 회사 수가 늘어나는지 본다.
-
-7. **확인한다.** 2단계에서 받은 응답과 지금 응답을 견준다. 수집이 그 회사를 바꾸기 전이라면 같아야 한다.
-
-   ```sh
-   for code in 005930 000660 005935; do
-       for period in Y Q; do
-           curl -sS "http://127.0.0.1:8080/api/symbols/$code/financials?period=$period" | cmp - ~/financials-before/$code-$period.json && echo "같음 $code $period"
-       done
-   done
-   ```
-
-   다르면 그 회사를 수집이 이미 갱신했는지 `collector financials status`로 본다. 갱신한 것이 아니면 4단계의 사본을 의심하고 되돌린다.
-
-8. **서버 쪽을 정리한다.** `fin-server-read`를 배포한 뒤에 한다. `server.env`에서 키 줄을 지우고(값은 출력하지 않는다) 드롭인을 걷는다.
-
-   ```sh
-   sed -i '/^OPENDART_API_KEY=/d' ~/.config/vally/server.env
-   stat -c '%a' ~/.config/vally/server.env
-   rm ~/.config/systemd/user/vally-server.service.d/financials-off.conf
-   rmdir ~/.config/systemd/user/vally-server.service.d
-   systemctl --user daemon-reload
-   systemctl --user restart vally-server.service
-   ```
-
-   `fin-server-read`를 배포한 서버는 `OPENDART_API_KEY`·`VALLY_FINANCIAL_AUTOMATIC`·`VALLY_DART_BASE_URL`·`VALLY_KIND_BASE_URL`을 읽지 않는다. 남아 있으면 시작은 하고 로그에 "재무 수집은 collector financials가 합니다" 경고 한 줄을 남긴다(값은 남기지 않는다). 키 줄과 드롭인을 지우면 경고가 사라진다. `stat`은 600이어야 한다. `~/financials-before`는 지운다. `financials.db.before-collector`는 전환이 끝났다고 확인한 뒤에 지운다.
-
-### 재무 수집 전환 되돌리기
-
-재무 유닛을 멈추고 드롭인을 걷어 서버를 다시 띄운다. 서버가 같은 파일로 다시 수집한다. 형식이 같으므로 옛 파일로 돌아갈 필요가 없다.
-
-```sh
-systemctl --user disable --now vally-financials.service
-rm ~/.config/systemd/user/vally-server.service.d/financials-off.conf
-systemctl --user daemon-reload
-systemctl --user restart vally-server.service
-```
-
-파일이 깨졌을 때만 `financials.db.before-collector`로 돌아간다. 서버와 재무 유닛을 모두 멈춘 뒤 한다. 깨진 파일의 `-wal`·`-shm`도 함께 치운다.
-
-```sh
-systemctl --user stop vally-server.service vally-financials.service
-cd ~/vally-data/server
-mv financials.db financials.db.broken
-for suffix in -wal -shm; do [ -e "financials.db$suffix" ] && mv "financials.db$suffix" "financials.db.broken$suffix"; done
-mv financials.db.before-collector financials.db
-systemctl --user start vally-server.service
-```
-
-`fin-server-read`를 배포한 뒤의 되돌리기는 그 커밋을 되돌린 배포다. 그때는 서버가 `OPENDART_API_KEY`를 다시 읽어야 하므로 키 파일의 값을 `server.env`에 되돌린다. 값은 화면에 나오지 않는다.
-
-```sh
-printf 'OPENDART_API_KEY=%s\n' "$(cat ~/.config/vally/opendart-key)" >> ~/.config/vally/server.env
-```
-
-## 스크리너 수집 전환
-
-스크리너 저장소 갱신과 사본 내보내기를 `vally-server`에서 수집기의 `vally-screener.service`로 옮기는 절차다([플랜](https://github.com/Soochol/vallythevally/blob/d3f6aca02bca62738092e5b483d9db6dd6cc6dde/docs/plans/screener-collector.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. 전환 중 갱신이 비는 창은 5단계와 6단계 사이의 몇 분이며, `tikk-api`는 그동안 같은 사본을 무중단으로 읽는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
-
-아래에서 `~/vally-data/server`는 서버 PC의 스크리너 DB 폴더(`/home/server/vally-data/server`)이고, 서버 주소는 `http://127.0.0.1:8080`이다.
-
-1. **전제를 확인한다.** 감독 데몬의 조회 풀(`--query-pool`) 차선이 건강한지, 공용 `snapshot-krx` 판이 쓰이고 있는지, `vally-server`의 `VALLY_SCREENER_COPY_PATH`와 `tikk-api`의 `TIKK_API_SCREENER_DB`가 모두 `/home/server/vally-data/server/screener-copy.duckdb`로 맞는지 확인한다.
-
-   ```sh
-   ~/.local/bin/collector status
-   ls -lt ~/vally-data/hoga/shared/snapshot-krx* | head -n 5
-   systemctl --user cat vally-server.service | grep -E 'VALLY_SCREENER_(COPY_PATH|MODE)'
-   systemctl --user cat tikk-api.service | grep 'TIKK_API_SCREENER_DB'
-   ```
-
-2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본 `writer` 모드이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-screener.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
-
-   ```sh
-   ls ~/.local/bin/collector.next
-   ~/.local/bin/collector screener status; echo "종료 코드 $?"
-   ```
-
-   첫 명령은 파일이 없다고 나와야 하고, 둘째는 스크리너 프로세스가 꺼져 있다는 메시지와 0이 아닌 종료 코드를 내야 한다.
-
-3. **전환 전 상태를 저장한다.** 7단계에서 대조할 상태와 고정 조건식 3개의 실행 결과를 저장한다.
-
-   ```sh
-   mkdir -p ~/screener-before
-   curl -sS http://127.0.0.1:8080/api/screener/status > ~/screener-before/status.json
-   for id in 1 2 3; do
-       curl -sS -X POST http://127.0.0.1:8080/api/screener/run \
-           -H 'content-type: application/json' \
-           -d @"~/screener-before/query-$id.json" > ~/screener-before/run-$id.json
-   done
-   ```
-
-4. **사본을 확보한다.** 장 마감 뒤 그날 갱신이 끝나고 사본이 최신인지 확인한다. 사본 경로가 빠져 있으면 드롭인에 `VALLY_SCREENER_COPY_PATH=/home/server/vally-data/server/screener-copy.duckdb`를 넣고 `vally-server`를 재시작해 시작 시 내보내기가 끝나기를 기다린다.
-
-   ```sh
-   ls -lh ~/vally-data/server/screener.duckdb ~/vally-data/server/screener-copy.duckdb
-   ```
-
-5. **서버를 사본 모드로 바꾼다.** 드롭인에 `VALLY_SCREENER_MODE=copy`를 넣고 `vally-server`를 재시작한다. 서버는 `screener.duckdb` 읽기·쓰기 잠금을 놓고 사본만 읽기 전용으로 연다.
-
-   ```sh
-   mkdir -p ~/.config/systemd/user/vally-server.service.d
-   printf '[Service]\nEnvironment=VALLY_SCREENER_MODE=copy\n' > ~/.config/systemd/user/vally-server.service.d/screener-copy.conf
-   systemctl --user daemon-reload
-   systemctl --user restart vally-server.service
-   systemctl --user is-active vally-server.service
-   ```
-
-6. **스크리너 유닛을 설치하고 켠다.** "스크리너 유닛 첫 설치" 절차를 따른다. `collector screener status`가 `idle`이고 `lastDay`가 `~/screener-before/status.json`의 값과 같아야 한다.
-
-7. **한 번 돌려 보고 대조한다.** 수동 1회 실행으로 내보내기, 사본 재열기, 결과 일치를 확인한다.
-
-   ```sh
-   ~/.local/bin/collector screener start
-   ~/.local/bin/collector screener status --json
-   ```
-
-   `idle`로 돌아오고 `lastExport.at`이 바뀐 뒤 60초 안에 `vally-server`와 `tikk-api` 저널에 사본 재열기 로그가 남는지 본다. 그다음 3단계 응답과 `status.lastDay` 및 조건식 결과 행 집합이 같은지 대조한다.
-
-   ```sh
-   curl -sS http://127.0.0.1:8080/api/screener/status | jq '{lastDay, writer}'
-   jq '{lastDay}' ~/screener-before/status.json
-   for id in 1 2 3; do
-       curl -sS -X POST http://127.0.0.1:8080/api/screener/run \
-           -H 'content-type: application/json' \
-           -d @"~/screener-before/query-$id.json" \
-           | jq -S '[.rows[].code] | sort' \
-           | cmp - <(jq -S '[.rows[].code] | sort' ~/screener-before/run-$id.json) \
-           && echo "같음 query-$id"
-   done
-   ```
-
-8. **다음 관측일 자동 갱신을 확인한다.** 마감 뒤 `snapshot-krx` 마감 판이 올라오면 자동 갱신과 내보내기가 돌고 텔레그램 경보가 없는지, 웹 스크리너 패널이 갱신 단추 대신 `ready` 상태를 보이는지 확인한다. 첫 주에는 `lastExport.millis`·`bytes`와 갱신 중 조회 풀 `/api/bars` p95 지연을 함께 기록한다. 확인이 끝나면 `~/screener-before`를 지운다.
-
-### 스크리너 수집 전환 되돌리기
-
-어느 단계에서든 1분 안에 되돌릴 수 있다. 스크리너 유닛을 멈추고 서버의 사본 모드 드롭인을 지운 뒤 `vally-server`를 재시작한다. 데몬이 쓴 파일이 같은 `~/vally-data/server/screener.duckdb`이므로 자료가 갈라지지 않으며, 서버가 쓰기와 사본 내보내기를 다시 맡는다.
-
-```sh
-systemctl --user disable --now vally-screener.service
-rm ~/.config/systemd/user/vally-server.service.d/screener-copy.conf
-rm -f ~/vally-data/server/screener-copy.status.json
-systemctl --user daemon-reload
-systemctl --user restart vally-server.service
-systemctl --user is-active vally-server.service
-```
-
-데몬이 남긴 상태 파일(`screener-copy.status.json`)이 있어야 사본을 읽는 서버가 상태의 `writer`를 싣는다. 파일이 없으면 `writer`를 싣지 않아 화면에 수집기 데몬 경고가 뜨지 않는다. 되돌린 뒤에도 파일이 남으면 하트비트가 낡아 `tikk-api` 사용자에게 응답 없음 배너가 계속 뜨므로 위 `rm -f`로 지운다.
-
-## ETF 수집 전환
-
-ETF 원자료 수집(구성내역 PDF, 상장좌수·백필)을 `vally-server`에서 수집기의 `vally-etf.service`로 옮기는 절차다([ETF API](etf-api.md#일별-구성내역-수집)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. `tikk-api`는 같은 폴더(`TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`)를 그대로 읽으므로 전환 중에도 조회가 끊기지 않는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
-
-아래에서 `~/vally-data/server`는 서버 PC의 ETF 폴더 부모이고, 서버 주소는 `http://127.0.0.1:8080`이다. 키 값은 화면에 내지 않는다.
-
-1. **전제를 확인한다.** 수집기 공용 자료에 `symbols` 파일이 쌓이고 있는지, `tikk-api`와 `vally-server`가 같은 ETF 폴더를 가리키는지 확인한다.
-
-   ```sh
-   ls -lt ~/vally-data/hoga/shared/symbols/ | head -n 5
-   systemctl --user cat tikk-api.service | grep -E 'TIKK_API_ETF_(PDF|SHARES)_DIR'
-   ls -ld ~/vally-data/server/etf-pdf ~/vally-data/server/etf-shares
-   ```
-
-2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본값(`VALLY_ETF_COLLECT=on`)이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-etf.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
-
-   ```sh
-   ls ~/.local/bin/collector.next
-   ```
-
-   파일이 없다고 나와야 한다.
-
-3. **전환 전 상태를 저장한다.** 7단계에서 대조할 고정 펀드 3개와 자금 흐름 응답을 저장한다.
-
-   ```sh
-   mkdir -p ~/etf-before
-   for code in 091160 445290 069500; do
-       curl -sS "http://127.0.0.1:8080/api/etf/funds/$code" > ~/etf-before/fund-$code.json
-   done
-   curl -sS 'http://127.0.0.1:8080/api/etf/flows?window=5&direction=all' > ~/etf-before/flows.json
-   ```
-
-4. **거래소 자료 키 파일을 만든다.** `server.env`에 `VALLY_KRX_API_KEY`가 있으면 값만 파일로 옮긴다. 값은 화면에 나오지 않는다. 권한과 크기만 본다.
-
-   ```sh
-   ( umask 077; grep '^VALLY_KRX_API_KEY=' ~/.config/vally/server.env | cut -d= -f2- > ~/.config/vally/krx-api-key )
-   chmod 600 ~/.config/vally/krx-api-key
-   stat -c '%a %s' ~/.config/vally/krx-api-key
-   ```
-
-   `600`과 0보다 큰 크기가 나와야 한다. 좌수 수집을 쓰지 않는 환경이면 유닛 드롭인에서 `--krx-key`를 뺀다.
-
-5. **서버의 ETF 수집을 끈다.** 드롭인에 `VALLY_ETF_COLLECT=off`를 넣고 `vally-server`를 재시작한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록 반드시 유닛을 켜기 전에 한다.
-
-   ```sh
-   mkdir -p ~/.config/systemd/user/vally-server.service.d
-   printf '[Service]\nEnvironment=VALLY_ETF_COLLECT=off\n' > ~/.config/systemd/user/vally-server.service.d/etf-off.conf
-   systemctl --user daemon-reload
-   systemctl --user restart vally-server.service
-   systemctl --user is-active vally-server.service
-   ```
-
-   저널에 `VALLY_ETF_COLLECT=off로 ETF 수집을 끄고 폴더만 읽습니다`가 남아야 한다.
-
-6. **ETF 유닛을 설치하고 켠다.** "ETF 유닛 첫 설치" 절차를 따른다.
-
-   ```sh
-   systemctl --user is-active vally-etf.service
-   journalctl --user -u vally-etf.service -n 50 --no-pager
-   ```
-
-7. **대조한다.** 3단계에서 저장한 고정 펀드 3개와 자금 흐름 응답이 전환 뒤에도 같은지 비교한다.
-
-   ```sh
-   for code in 091160 445290 069500; do
-       curl -sS "http://127.0.0.1:8080/api/etf/funds/$code" | cmp - ~/etf-before/fund-$code.json && echo "같음 $code"
-   done
-   curl -sS 'http://127.0.0.1:8080/api/etf/flows?window=5&direction=all' | cmp - ~/etf-before/flows.json && echo "같음 flows"
-   ```
-
-8. **다음 관측일 마감 뒤 자동 수집을 확인한다.** 장중에는 `vally-etf.service`가 외부 호출을 시작하지 않고, 마감 뒤(PDF 16:00, 좌수 19:10) 새 날짜 파일이 `etf-pdf/pdf/<YYYYMMDD>/`와 `etf-shares/days/<YYYYMMDD>.json`에 쓰이며 `tikk-api` ETF 페이지에 반영되는지 확인한다. 3거래일 무사히 지나면 `~/etf-before`를 지운다.
-
-### ETF 수집 전환 되돌리기
-
-어느 단계에서든 1분 안에 되돌릴 수 있다. ETF 유닛을 멈추고 서버의 수집 끔 드롭인을 지운 뒤 `vally-server`를 재시작한다. 폴더와 파일 형식이 같으므로 자료가 갈라지지 않는다.
-
-```sh
-systemctl --user disable --now vally-etf.service
-rm ~/.config/systemd/user/vally-server.service.d/etf-off.conf
-systemctl --user daemon-reload
-systemctl --user restart vally-server.service
-systemctl --user is-active vally-server.service
-```
 
 ## 키움 상류 상태 보기
 
@@ -774,8 +299,6 @@ journalctl --user -u vally-server.service -n 200 --no-pager
 
 배포 스크립트는 이 저장소의 `deploy/`에 있고 대상 SHA의 checkout에서 돈다. `orch deploy`가 대상 SHA를 정해 checkout을 pull하고, 단계마다 `deploy.json`의 `steps`·`restart`·`after`를 차례로 부른다. 스크립트는 fetch·merge를 하지 않는다. checkout 맞춤은 orch의 몫이고, `server-build`는 orch가 주는 `ORCH_DEPLOY_SHA`가 checkout HEAD와 같은지만 한 번 더 본다. 스크립트는 자기 위치(`deploy/`의 부모)를 checkout 뿌리로 쓰므로 checkout 경로를 박지 않는다.
 
-**전환 전까지는 지금의 개발 PC `~/.local/bin/vally-deploy-{server-build,web-build,backup,restart}` 래퍼가 그대로 쓰인다.** 아래 스크립트는 저장소에 올라가 있을 뿐 `orch deploy`가 아직 부르지 않는다. 래퍼를 `host` 설정과 이 스크립트로 바꾸는 전환과 되돌리기 순서는 orch 저장소 `docs/deploy.md`를 따른다. 실계좌 서버라 전환 시각과 첫 원격 배포는 사용자가 따로 승인한다.
-
 ### 스크립트와 환경 변수
 
 | 스크립트 | 하는 일 | 환경 변수(기본값) |
@@ -793,7 +316,7 @@ Node와 pnpm은 fnm으로 깔려 있어 비대화형 ssh의 PATH에 없다. `ls 
 
 ### orch PC별 설정
 
-orch를 돌리는 PC의 `~/.claude/orch/deploy.json`이다. 아래는 서버 PC에 ssh로 배포하는 예이고 `<...>`는 자리 표시 값이다. 항목의 뜻은 orch 저장소 `docs/deploy.md`에 있다.
+orch를 돌리는 PC의 `~/.claude/orch/deploy.json`이다. 아래는 서버 PC에 ssh로 배포하는 예이고 `<...>`는 자리 표시 값이다.
 
 ```json
 {"repos": {"vallythevally": {
@@ -839,70 +362,6 @@ ssh -o BatchMode=yes <서버 PC> true
 ```
 
 바로 끝나면 된다. 인증을 요구하는 안내가 나오거나 실패하면 ACL의 해당 규칙 `action`을 `accept`로 바꿀지 사용자에게 묻는다. 직접 ACL을 바꾸지 않는다.
-
-## 되돌리기
-
-개발 PC 서버를 켜기 전에 서버 PC 서버를 반드시 먼저 끈다. 같은 키움 키로 두 서버가 동시에 붙으면 안 된다.
-
-1. 서버 PC를 끈다.
-
-   ```sh
-   systemctl --user disable --now vally-server.service
-   tailscale serve --https=443 off
-   systemctl --user is-active vally-server.service
-   ```
-
-   `is-active`가 `inactive`인 것을 보고 다음으로 간다.
-
-2. 서버 PC에서 생긴 자료(관심종목, 레이아웃, 주문 명령 기록)를 살리려면 서버 PC가 멈춘 뒤 개발 PC로 거꾸로 복사한다. 개발 PC의 기존 파일은 지우지 않고 `*.before-rollback`으로 이름을 바꿔 둔다. 살릴 필요가 없으면 이 단계를 건너뛰고 개발 PC의 정지 시점 자료를 그대로 쓴다.
-
-   ```sh
-   cd ~/vally-data/server
-   for name in vally.db vally.db-wal vally.db-shm; do [ -e "$name" ] && mv "$name" "$name.before-rollback"; done
-   rsync -a --ignore-missing-args <서버 PC>:vally-data/server/vally.db <서버 PC>:vally-data/server/vally.db-wal <서버 PC>:vally-data/server/vally.db-shm ~/vally-data/server/
-   ```
-
-   상태 파일도 같은 방식으로 되돌린다. 주문 사용 스위치(`kiwoom-orders.json`), 시세 공급원 키 표시(`kiwoom-keys.json`), 키움·한투 토큰이 서버 PC에서 바뀌었을 수 있다.
-
-   ```sh
-   cd ~/.local/state/vallythevally
-   for name in kiwoom-key.json kiwoom-keys.json kiwoom-orders.json token*.json kis-token*.json kiwoom-ip*.json; do [ -e "$name" ] && mv "$name" "$name.before-rollback"; done
-   rsync -a --ignore-missing-args <서버 PC>:.local/state/vallythevally/kiwoom-key.json <서버 PC>:.local/state/vallythevally/kiwoom-keys.json <서버 PC>:.local/state/vallythevally/kiwoom-orders.json '<서버 PC>:.local/state/vallythevally/token*.json' '<서버 PC>:.local/state/vallythevally/kis-token*.json' '<서버 PC>:.local/state/vallythevally/kiwoom-ip*.json' ~/.local/state/vallythevally/
-   stat -c "%a %n" ~/.local/state/vallythevally/*.json
-   ```
-
-3. 서버 PC에서 더 새 버전이 돌며 DB를 옮겼다면 개발 PC의 옛 release 바이너리가 그 DB를 못 열 수 있다. 서버 PC에서 돌던 SHA를 확인하고 개발 PC 배포 checkout을 그 SHA로 맞춰 release 빌드를 다시 한다.
-
-   ```sh
-   ssh -o BatchMode=yes <서버 PC> 'git -C ~/apps/vallythevally rev-parse HEAD'
-   cd ~/apps/vallythevally
-   git fetch origin
-   git checkout --detach <그 SHA>
-   flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server
-   (cd web && pnpm install --frozen-lockfile && pnpm build)
-   git checkout main
-   ```
-
-   마지막 `git checkout main`은 `orch deploy`가 지정 브랜치를 요구하기 때문이다. 빌드 산출물은 Git이 무시하므로 checkout이 깨끗하게 남는다. 이후 배포 전까지 checkout을 다시 pull하지 않는다.
-
-4. 개발 PC 서버를 켠다.
-
-   ```sh
-   systemctl --user enable --now vally-server.service
-   curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/system/market-source
-   ```
-
-   `200`이어야 한다.
-
-5. 배포를 되돌린다. `*.local`로 보관한 개발 PC 스크립트를 제자리로 돌리고, orch 저장소의 `deploy.json` 커밋을 되돌린다. 배포 checkout 경로가 같아 배포 장부는 그대로 쓴다.
-
-   ```sh
-   cd ~/.local/bin
-   for name in server-build web-build backup restart; do mv vally-deploy-$name.local vally-deploy-$name; done
-   python3 ~/.claude/skills/orch/orch.py deploy resume --repo vallythevally
-   ```
-
-   `resume`은 `deploy.json`을 되돌린 뒤에 한다.
 
 ## 모의 서버
 

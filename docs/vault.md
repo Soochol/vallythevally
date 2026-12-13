@@ -1,25 +1,12 @@
-# 금고 출처(vault)와 키 봉투
+# 금고 출처(vault)
 
-멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))에서 증권사 키를 보관하고 직결 엔진 워커(`crates/direct-engine/`, `crates/engine-wasm/`)를 돌리는 `vault.tikk.trading`의 정적 번들이다. 코드는 `web/src/vault/`(번들 입구 `web/vault.html`)이고, 앱 화면 쪽은 `web/src/vault-client/`다. 아래 "흐름"·"봉투"·"모으기 임대"의 서버 게이트웨이 경로는 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역했으며, 웹에 남은 죽은 게이트웨이 경로는 2차 `gw-retire-b`에서 제거한다.
+멀티유저 구조([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))에서 증권사 키를 보관하고 직결 엔진 워커(`crates/direct-engine/`, `crates/engine-wasm/`)를 돌리는 `vault.tikk.trading`의 정적 번들이다. 코드는 `web/src/vault/`(번들 입구 `web/vault.html`)이고, 앱 화면 쪽은 `web/src/vault-client/`다.
 
 ## 흐름
 
-1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe과 "게이트웨이에 연결" 단추를 보인다. 없으면 지금 화면 그대로다.
-2. 사용자는 먼저 마법사의 첫 단계(증권사 고르기)에서 증권사를 고른다. 카드마다 프로필(`web/src/api/generated/brokerProfiles.ts`)에서 읽은 지원 칩(주문 유형 수, 체결 통보, NXT, 정정)과 주의 칩(IP 등록 필요·미확인, 연결 중 시크릿 보관, 토큰 하나만 유효)을 보인다. 켜지지 않은 증권사는 "준비 중"으로 누를 수 없다. 고른 뒤 포털 링크와 IP 등록 안내는 `web/src/lib/brokerGuides.ts`의 증권사별 문구를 쓰고, IP 등록이 필요 없는 증권사(`EgressRule::NotRequired`)는 IP 단계 항목을 접는다. 이어서 iframe 안(금고 출처)에서 키 이름, 앱키, 시크릿을 넣는다. 입력 칸은 고른 증권사 프로필의 `key_fields`가 정한다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)와 계좌번호(8-2자리)를 선택으로 넣는다. 한투는 토큰으로 계좌번호를 알려 주지 않아서, 계좌번호를 넣어야 앱 화면의 계좌 목록에 나온다. 게이트웨이는 이 값을 확인된 계좌로 쓰지 않는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
-3. "연결"을 누르면 앱 화면이 기기 서명으로 `gw` 입장권을 받아 금고에 `connect` 명령으로 넘긴다. 입장권은 60초짜리이고 비밀값이 아니다.
-4. 금고는 다음 순서로 키를 보낸다.
-   1. 같은 사이트의 `api`에 사용자 쿠키로 `GET {앱 출처}/v1/session`을 묻는다. 세션 계정이 입장권의 계정과 다르면 키를 보내지 않는다(`account_mismatch`). 로그인 상태를 모르면 보내지 않는다(`not_signed_in`). 앱 출처의 스크립트가 공격자 계정의 입장권을 넘겨 사용자의 키를 공격자 Actor로 보내는 길을 막는다. `api`는 `TIKK_API_VAULT_ORIGIN`으로 정한 금고 출처에만 이 응답의 자격 증명 CORS를 연다.
-   2. 게이트웨이 키 인증서(`GET {gw}/v1/gateway-key`)를 번들 설정의 루트 공개키(ECDSA P-256)로 확인한다.
-   3. 키 묶음(`KeyBundle`: 키, 아직 쓸 수 있는 되받은 토큰, 금고 되받기 공개키)을 HPKE로 봉한다. 묶음은 DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM이다.
-   4. 봉투를 `POST {gw}/v1/keys`에 `Authorization: Bearer <입장권>`, `application/octet-stream`으로 보낸다.
-5. 게이트웨이는 봉투를 열어 Actor를 만들고, 새로 발급한 토큰을 금고의 되받기 공개키로 봉해 돌려준다(`KeysAccepted.sealedTokens`). 금고는 그것을 열어 저장한다. 다음 연결에서는 토큰을 함께 보내 발급을 건너뛴다.
-6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 퇴역 전 게이트웨이 경로로, `web/src/gateway/`의 죽은 연결 워커 코드는 2차 `gw-retire-b`에서 제거한다. 현재 직결 모드에서는 아래 "엔진 워커" 경로만 사용한다.
-
-## 봉투
-
-- 형식과 AAD는 `crates/contract/src/envelope.rs`를 따른다. AAD는 용도, 수신 키 번호, 계정 ID, 기기 키 지문, 만료 시각, 일회용 값이다. 금고는 계정 ID와 기기 키 지문을 입장권의 claims에서 읽는다. 게이트웨이는 같은 값을 자기가 검증한 입장권에서 꺼내 AAD를 만든다. 그래서 다른 계정의 입장권으로 보낸 봉투는 열리지 않는다.
-- 만료는 최대 120초이고 금고는 60초로 봉한다. 게이트웨이는 연 봉투의 일회용 값을 만료까지 기억해 재전송을 거절한다. 열리지 않는 봉투는 일회용 값을 기억하지 않는다.
-- Rust(`hpke` 크레이트)와 TS(`web/src/vault/hpke.ts`, WebCrypto)가 서로 봉한 봉투를 여는지 `web/src/vault/hpke.fixture.json`으로 양쪽에서 시험한다.
+1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe을 보인다. 없으면 지금 화면 그대로다.
+2. 사용자는 먼저 마법사의 첫 단계(증권사 고르기)에서 증권사를 고른다. 카드마다 프로필(`web/src/api/generated/brokerProfiles.ts`)에서 읽은 지원 칩(주문 유형 수, 체결 통보, NXT, 정정)과 주의 칩(IP 등록 필요·미확인, 연결 중 시크릿 보관, 토큰 하나만 유효)을 보인다. 켜지지 않은 증권사는 "준비 중"으로 누를 수 없다. 고른 뒤 포털 링크와 IP 등록 안내는 `web/src/lib/brokerGuides.ts`의 증권사별 문구를 쓰고, IP 등록이 필요 없는 증권사(`EgressRule::NotRequired`)는 IP 단계 항목을 접는다. 이어서 iframe 안(금고 출처)에서 키 이름, 앱키, 시크릿을 넣는다. 입력 칸은 고른 증권사 프로필의 `key_fields`가 정한다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)와 계좌번호(8-2자리)를 선택으로 넣는다. 한투는 토큰으로 계좌번호를 알려 주지 않아서, 계좌번호를 넣어야 앱 화면의 계좌 목록에 나온다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
+3. 키는 금고 출처를 떠나지 않는다. 키움 연결은 금고의 엔진 워커가 증권사로 직접 한다(아래 "엔진 워커"). 서버는 키를 받지 않는다.
 
 ## 메시지
 
@@ -27,35 +14,29 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 여덟이다. `view { view: "list" | "keys" | "sync", broker? }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. `keys` 보기의 `broker`(프로필에 있는 증권사만, 아니면 `unknown_command`)는 그 보기에서 쓸 증권사이고, 증권사 고르기 칸은 목록 보기에만 있다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다), `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
-- 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다. 앱은 `key_removed`를 받으면 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
+- 금고 명령은 `disconnect`, `lock`, `status`, `view`, `sync_seal`, `sync_open`과 엔진 쪽 `engine_hello`·`shell_bridge`·`public_ip`다. 직결 모드(`direct: true`)에서 `connect`·`lease`는 `unknown_command`다. `view { view: "list" | "keys" | "sync", broker? }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. `keys` 보기의 `broker`(프로필에 있는 증권사만, 아니면 `unknown_command`)는 그 보기에서 쓸 증권사이고, 증권사 고르기 칸은 목록 보기에만 있다. 답은 키 수, 증권사, 연결 여부와 `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다.
 - 키 입력 폼은 순수 함수 `web/src/lib/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1`, `한투 1` 등)을 붙인다.
-- 게이트웨이 `POST {gw}/v1/keys` 거절 응답은 `refusal`(`ip_not_registered`·`key_rejected`·`broker_down`)과 상태 코드(`409 key_in_use`, `429 rate_limited`, `503 cell_full`)를 좁은 검증기(`mapGatewayRejection`)로 `VaultFailure`(`ip_not_registered`·`key_rejected`·`broker_unavailable`·`key_in_use`·`busy`·`cell_full`)에 옮긴다. 칸이 없으면 기존 `rejected`로 물러난다. 사용자에게 보이는 실패 문구는 증권사 이름과 점검·장애 표현 없이 "증권사가 …" 중립 문구만 쓴다.
+- 사용자에게 보이는 실패 문구는 증권사 이름과 점검·장애 표현 없이 "증권사가 …" 중립 문구만 쓴다.
 
-증권사 목록(금고 입력 칸, 토큰 증권사 검사, 고르기 카드)은 손으로 적은 표 없이 생성 프로필과 `Broker` 타입에서 나온다. 증권사별 이름·포털·발급 안내 문구는 `Record<Broker, BrokerGuide>`라서 새 증권사를 프로필에 넣으면 안내 문구가 빠진 채 컴파일되지 않는다. 키 지문에 들어가는 증권사 wire 값(`BROKER_WIRE`)만 `contract::Broker::wire`와 같게 손으로 맞춘다. 게이트웨이가 켠 증권사 목록(`GET {gw}/v1/brokers`)은 아직 게이트웨이에 없어서 고르기 카드는 `web/src/vault-client/brokers.ts`의 `enabledBrokers()`(지금은 생성 프로필 전부)를 쓴다. 게이트웨이 경로가 생기면 이 함수만 바꾼다.
-
-## 모으기 임대
-
-[ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대다. 앱 화면이 `lease` 명령(입장권, 만료 초, 주문 허용)을 보내면 금고는 연결 때와 같이 로그인 계정과 입장권 계정이 같은지 보고, `GET {gw}/v1/gateway-lease-key` 인증서를 루트 키로 검증한 뒤 `{keys, orderAllowed}`를 `lease_to_gateway` 봉투로 봉해 `leased` 답에 싣는다. 만료는 지금부터 90일 안이어야 한다(`bad_lease`). 앱은 봉투를 `PUT /v1/accumulate/lease`로 api에 맡긴다. api에는 임대 개인키가 없어 열 수 없고, 게이트웨이 셀만 매일 실행 때 연다.
+증권사 목록(금고 입력 칸, 토큰 증권사 검사, 고르기 카드)은 손으로 적은 표 없이 생성 프로필과 `Broker` 타입에서 나온다. 증권사별 이름·포털·발급 안내 문구는 `Record<Broker, BrokerGuide>`라서 새 증권사를 프로필에 넣으면 안내 문구가 빠진 채 컴파일되지 않는다. 키 지문에 들어가는 증권사 wire 값(`BROKER_WIRE`)만 `contract::Broker::wire`와 같게 손으로 맞춘다. 고르기 카드는 `web/src/vault-client/brokers.ts`의 `enabledBrokers()`(생성 프로필 전부)를 쓴다.
 
 ## 배포 설정
 
-- 금고는 같은 출처의 `vault-config.json`을 읽는다. 앱 출처와 게이트웨이 주소를 런타임 인수로 받지 않는 것은 다른 사이트가 금고를 끼워 자기 입장권으로 키를 빼 가지 못하게 하려는 것이다. 직결 모드(`direct: true`)에서는 `gatewayUrl`·`rootPublicKey`를 두지 않으며, 금고는 `connect`·`lease` 명령을 `unknown_command`로 거절한다.
+- 금고는 같은 출처의 `vault-config.json`을 읽는다. 앱 출처를 런타임 인수로 받지 않는 것은 다른 사이트가 금고를 끼워 키를 빼 가지 못하게 하려는 것이다. 직결 모드(`direct: true`)에는 `gatewayUrl`·`rootPublicKey`가 없다.
 
   ```json
   { "direct": true, "appOrigin": "https://tikk.trading" }
   ```
 
-  게이트웨이 모드(`TIKK_DIRECT=off`, `vault-csp-gateway`)는 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 폐지됐다.
-
-- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`·`vaultWorkerContentSecurityPolicy`가 변형(`"web"` | `"app"`)을 받아 한 곳에서 정하고, `deploy/multiuser-install`이 `vault-csp.caddy`에 `(vault-csp-direct)`(게이트웨이 출처 없음)를 쓰며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다. 앱 변형(`"app"`)은 `connect-src` 끝에만 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하고, 서버는 요청 `User-Agent`에 `TikkDesktop/<판>` 표식이 있을 때만 `/app/*` 경로(`/app/vault.html`, `/app/assets/*`, `/app/vault-config.json`)에 `(vault-csp-direct-app)`·`(vault-worker-csp-app)`과 `Cache-Control: private`, `Vary: User-Agent`를 붙여 응답한다. `User-Agent` 표식이 없는 `/app/*` 요청은 404다. 저장소의 Caddyfile은 표식 파일을 보지 않는다. 다만 설치는 `/vault-app-direct` 표식 파일을 계속 게시한다. 서버의 Caddyfile이 이 파일을 보는 옛 판(`try_files /vault-app-direct`)이어도 `/app/*`가 동작해야 해서다. 교체 절차와 표식을 없앨 조건은 [여러 사용자 서비스 배포](multiuser-deploy.md#서버-caddyfile-교체와-vault-app-direct-표식)에 있다. `src/vault/headers.test.ts`가 네 조각(문서·워커 × 웹·앱)을 Caddyfile과 바이트로 대조한다:
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`·`vaultWorkerContentSecurityPolicy`가 변형(`"web"` | `"app"`)을 받아 한 곳에서 정하고, `deploy/multiuser-install`이 `vault-csp.caddy`에 `(vault-csp-direct)`를 쓰며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다. 앱 변형(`"app"`)은 `connect-src` 끝에만 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하고, 서버는 요청 `User-Agent`에 `TikkDesktop/<판>` 표식이 있을 때만 `/app/*` 경로(`/app/vault.html`, `/app/assets/*`, `/app/vault-config.json`)에 `(vault-csp-direct-app)`·`(vault-worker-csp-app)`과 `Cache-Control: private`, `Vary: User-Agent`를 붙여 응답한다. `User-Agent` 표식이 없는 `/app/*` 요청은 404다. `src/vault/headers.test.ts`가 네 조각(문서·워커 × 웹·앱)을 Caddyfile과 바이트로 대조한다:
 
   ```text
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
   Origin-Agent-Cluster: ?1
   ```
 
-  웹 브라우저의 금고 헤더는 바뀌지 않는다. e2e(`web/e2e/vault.spec.ts`)는 웹 헤더에서 `127.0.0.1` 연결이 CSP로 막히고 앱 헤더에서는 합성 다리에 닿음을 확인한다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
+  e2e(`web/e2e/vault.spec.ts`)는 웹 헤더에서 `127.0.0.1` 연결이 CSP로 막히고 앱 헤더에서는 합성 다리에 닿음을 확인한다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
 - 번들은 Vite의 둘째 입구(`vault.html`)다. 금고 청크는 앱 코드를 import하지 않는다(생성 타입은 타입 전용 import).
 
 ## 금고 동기화(기본 꺼짐)
@@ -102,7 +83,7 @@
 - 구간 측정 시각 칸: 문서에 `<meta name="tikk-measure" content="on">`이 있을 때만 `engine_hello`에 `measure: true`를 싣는다. 이 포트에 나가는 `market` 메시지에만 `timing {t1, t2, t3}`(소켓 수신·엔진 출력·포트 전송, `performance.timeOrigin + performance.now()`)이 붙고, 앱이 `t4`(포트 수신)·`t5`(스토어 반영)를 붙여 `window.__tikkMeasure.market`에 쌓는다. 주문도 같은 방식으로 `tClick`·`tWorker`·`tAuditStart`·`tAuditEnd`·`tEngineSend`·`tAppResult`를 `window.__tikkMeasure.orders`에 쌓는다. meta가 없으면 시각 칸도 버퍼도 만들지 않는다.
 - claim 먼저(`claimFirst`): 키움 토큰은 키당 하나만 살아서, 엔진이 토큰을 받으면 다른 곳(앱·다른 브라우저)의 토큰이 무효가 된다. 어느 포트든 `engine_hello`에 `claimFirst: true`를 실으면 그 워커는 키 주인(`key_owner`)이 확인되기 전까지 모든 키를 꺼진 키로 넣는다(`add_key` 앞의 `set_key_disabled(true)`). 없는 인사는 바로 켠다.
 - `key_owner {id, owned}`: 앱이 키 주인 claim 결과를 알린다. `owned: true`이면 주인으로 표시하고 꺼짐을 풀어 토큰을 받는다(앞서 `owned: false`로 막힌 키면 `retry_key`도 함께 보낸다). `owned: false`이면 엔진에 `key_in_use_elsewhere`를 보내고 꺼진 채로 둔다. 저장된 `쓰지 않기` 키는 주인이어도 꺼져 있다. 주인 상태는 워커 메모리에 하나만 두고 저장하지 않으며, `lock`과 목록에서 빠진 키는 다시 "아직 주인 아님"이다.
-- 브라우저에서 연속조회 헤더를 읽을 수 있음을 2026-12-06에 실제 키움 REST로 확인했다(키 없는 요청). 사전 요청은 200이고 `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers`에 `authorization`·`api-id`·`cont-yn`·`next-key`, 응답에 `Access-Control-Expose-Headers: api-id,cont-yn,next-key,resp-cnt,user-data`가 있다. 그래서 엔진의 쪽 읽기(`cont-yn`·`next-key`)가 금고 출처 fetch에서 그대로 된다.
+- 브라우저에서 연속조회 헤더를 읽을 수 있다. 키움 REST의 사전 요청은 200이고 `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers`에 `authorization`·`api-id`·`cont-yn`·`next-key`, 응답에 `Access-Control-Expose-Headers: api-id,cont-yn,next-key,resp-cnt,user-data`가 있다(키 없는 요청으로 확인한 응답). 그래서 엔진의 쪽 읽기(`cont-yn`·`next-key`)가 금고 출처 fetch에서 그대로 된다.
 - `event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
 - 8050이면 엔진이 풀 전체를 멈추고 `event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
 
@@ -147,7 +128,7 @@
 
 - 증권사 고르기 카드는 프로필 `placement.web`에서 칩을 만든다. `direct`는 "웹에서 주문 가능", `app_only`는 "앱에서 주문"이다.
 - 준비 단계(`IpRegisterCard`)는 증권사 안내 두 줄(`BROKER_GUIDE`의 `placementNote`·`accountNote`)을 보인다. 키움은 "계좌 하나에 앱키 하나, 실시간 자리는 계좌마다 198개, 늘리려면 계좌를 더 만들고 그 계좌의 키를 등록", 한국투자는 "웹에서는 시세·조회만, 주문은 데스크톱 앱"이다.
-- `placement.web`이 `direct`인 증권사는 게이트웨이 출구 IP 아래에 "이 PC에서 직접 연결하는 IP" 칸을 더한다. 문장은 "이 PC의 공인 IP를 증권사 포털에 한 번 등록하면 모든 키에 적용됩니다. 다른 PC에서도 쓰려면 그 PC에서도 IP를 확인해 같은 목록에 더하세요"이고, 단추를 눌렀을 때만 위 `public_ip`로 확인하며 "외부 확인 서비스(api.ipify.org)를 부릅니다"를 적는다.
+- `placement.web`이 `direct`인 증권사는 준비 단계에 "이 PC에서 직접 연결하는 IP" 칸 하나만 보인다. 문구는 "이 PC의 공인 IP를 증권사 포털에 한 번 등록하면 모든 키에 적용됩니다. 다른 PC에서도 쓰려면 그 PC에서도 IP를 확인해 같은 목록에 더하세요"이고, 단추를 눌렀을 때만 위 `public_ip`로 확인하며 "외부 확인 서비스(api.ipify.org)를 부릅니다"를 적는다.
 
 ### CSP
 
@@ -161,8 +142,6 @@
 | 앱 출처 스크립트가 금고 입력 값·IndexedDB를 읽지 못함 | `e2e/vault.spec.ts` "앱 화면의 스크립트는…"(`SecurityError`, 앱 출처 DB 목록에 `tikk-vault` 없음) |
 | 금고 동기화: 평문 키·비밀번호가 요청에 0회, 틀린 비밀번호는 서버 요청 0회 | `e2e/vault.spec.ts` "금고 동기화는…", `src/vault/sync.test.ts`, `crates/api/tests/vault_blob.rs` |
 | 금고 명령에 키·토큰 반환 없음 | 같은 e2e와 `src/vault/connect.test.ts` "금고 메시지" |
-| 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts`, `crates/contract/src/envelope.rs` |
-| 다른 계정 입장권으로 키를 보내지 않음 | `e2e/vault.spec.ts` 마지막 시험, `src/vault/connect.test.ts`, `crates/api/tests/tickets.rs`(세션 CORS) |
 | 두 키 토큰·소켓·종목 등록·체결/호가 전달, 이 키 쓰지 않기, 8050 정지·재연결, 버전 불일치, 잠금, 명령 허용 목록, 저장소 | `e2e/vault-engine.spec.ts`(합성 TLS 서버, 시험은 `--ignore-certificate-errors`와 로컬망 검사 끔) |
 | 서명된 주문: 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
 | 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
@@ -170,7 +149,3 @@
 | 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(한가할 때 즉시·4ms 모으기·마지막 호가)·직통 포트 입구 검증 | `src/vault/engine/*.test.ts`, `src/feed/enginePort.test.ts` |
 | 금고 CSP 두 변형(문서·워커 × 웹·앱) 바이트 대조, 표식 없는 `/app/*` 404, 웹 CSP 루프백 차단 vs 앱 다리 연결 | `src/vault/headers.test.ts`, `scripts/test-deploy-scripts.py`, `e2e/vault.spec.ts` |
 | 한투 다리 운반·`shell_bridge`·`origin: app`·모으기 빈 훅·앱 안 합성 한투 조회·주문 | `src/vault/engine/kisBridge.test.ts`, `src/vault/engine/accumulateHook.test.ts`, `e2e/desktop-kis.spec.ts` |
-
-## 아직 없는 것
-
-- 선택 잠금 비밀번호(PBKDF2-SHA256 600,000회). `lock` 명령은 지금 `unsupported`다.

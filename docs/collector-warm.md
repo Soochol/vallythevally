@@ -142,8 +142,7 @@ VM에 실제로 설치하고 R2 토큰을 발급하는 일은 사용자 승인�
    - 읽기 토큰 설정을 `/etc/tikk/warm-r2-read`(root, 600)에 하나 더 둔다.
    - 그룹 `tikk-warm`을 만들고 수집기 사용자를 넣는다. 캐시 뿌리는 `/srv/tikk/warm-cache`(그룹 `tikk-warm`, 2770)로 둔다.
    - [`tikk-api-warm-cache.conf`](../deploy/multiuser/tikk-api-warm-cache.conf)를 `/etc/systemd/system/tikk-api.service.d/`에 복사하고 `systemctl daemon-reload` 뒤 다시 띄운다.
-   - 데이터 폴더(`TIKK_API_HOGA_DIR`)도 `/home` 밖에 두고 `tikk-api`가 읽을 수 있어야 한다. 이 배치는 실제 호스트에서 아직 돌려 보지 않았다.
-
+   - 데이터 폴더(`TIKK_API_HOGA_DIR`)도 `/home` 밖에 두고 `tikk-api`가 읽을 수 있어야 한다.
 캐시의 `cache.json`과 내려받은 파일은 644로 둔다. 접근은 캐시 뿌리 폴더의 권한이 가른다.
 
 캐시에 쓰지 못하거나 토큰을 열지 못하면 아직 받지 않은 파일이 필요한 요청이 오류가 된다.

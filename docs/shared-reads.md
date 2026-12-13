@@ -1,6 +1,6 @@
 # 공용 읽기(shared-reads)
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 `tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 사용자 키를 쓰지 않는다. 증권사를 부르는 곳은 운영자 REST 키를 줬을 때의 시세 경로(`MarketReads`: 봉, 시세, 일 요약, 펀더멘털, 호가, 체결, 키움 테마)뿐이다(Q71).
+`tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 사용자 키를 쓰지 않는다. 증권사를 부르는 곳은 운영자 REST 키를 줬을 때의 시세 경로(`MarketReads`: 봉, 시세, 일 요약, 펀더멘털, 호가, 체결, 키움 테마)뿐이다.
 
 ## 구조
 
@@ -18,8 +18,7 @@
   - 장 마감 뒤에 보여 줄 마지막 값(거래소 비중, 시총 기여, 세션 DNA, 호가 장부, 장중 수급)은 `SnapshotStore`에 둔다. 기존 서버는 운영자 SQLite(`market_overview_snapshots`)에, 공용 읽기는 프로세스 메모리(`MemorySnapshots`)에 둔다. 디스크와 운영자 DB에 쓰지 않는다. 같은 지표·범위는 거래일이 같거나 새로울 때만 바꾸고, 5분 쓰로틀도 같다.
   - 공시 레이더는 `TIKK_API_FINANCIAL_DB`를 읽기 전용으로 연다(`Store::open_read_only`). 주지 않으면 공시 칸은 `not_prepared`다.
 - **히트맵**은 계정의 `heatmap_themes` 문서를 쓴다. `api`가 `AccountDocuments`로 자기 문서 저장소를 넘기고, 세션 확인이 요청에 계정(`ReadAccount`)을 붙인다.
-  - 문서가 없으면 빈 테마다. 기존 공개 리스너는 운영자 자신의 테마를 기본값으로 주지만, 그린필드에는 운영자 문서가 없어서 다르다.
-  - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
+  - 문서가 없으면 빈 테마다.  - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
 - **스크리너 저장소 사본**: 스크리너 일봉 저장소는 DuckDB라 두 프로세스가 읽기·쓰기로 함께 열 수 없다([ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 그래서 공용 읽기와 사본 모드(`VALLY_SCREENER_MODE=copy`)의 `vally-server`는 운영 저장소를 열지 않는다.
   - 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이 `screener.duckdb`를 갱신하고, 갱신 성공·재조회 끝·`daily_micro` 적재 뒤마다 `COPY FROM DATABASE`로 사본(`screener-copy.duckdb`)을 만들어 원자적으로 바꾼다(`Store::export_copy`). `vally-server`가 `writer` 모드이고 `VALLY_SCREENER_COPY_PATH`를 줄 때도 같은 방식으로 내보낸다.
   - 공용 읽기와 사본 모드 서버는 그 사본을 읽기 전용으로 연다(`Store::open_read_only`). 파일이 없으면 열지 않는다. 스키마 판은 현재 판과 직전 판(`SCHEMA_VERSION - 1`)까지 허용해 서버 즉시 배포와 수집기 마감 뒤 교체 사이의 어긋남을 견딘다. 스키마를 올리거나 파일을 만들거나 지우지 않는다.
@@ -106,7 +105,7 @@
 
 ## 계정별 읽기 한도
 
-계정 한도(Q57)는 `api`의 `read_limit.rs` 한 곳에서 건다. 계정과 묶음마다 토큰 버킷 하나다.
+계정 한도는 `api`의 `read_limit.rs` 한 곳에서 건다. 계정과 묶음마다 토큰 버킷 하나다.
 
 | 묶음 | 경로 | 초당·몰아 | 거절 사유 |
 |---|---|---|---|
@@ -133,9 +132,8 @@
 - 웹 공개 모드는 [계정별 읽기 한도](#계정별-읽기-한도)에 걸리면 `retryAt`까지 같은 요청을 다시 보내지 않는다(`RetryHold`). 응답 캐시와 같은 요청 합치기는 아직 없다. 체결·이전 체결·프로그램매매 쪽 수 상한과 캐시, 투자자별 일별 캐시(`InvestorDayCache`, 기간 366일 하한 포함)가 있고, 같은 요청이 동시에 오면 합치지 않는다. 외국인 보유(`foreign-holdings`)는 기간 상한만 있고 캐시가 없다. 이전 체결은 캐시가 없고, 연속조회 키가 만료되면 처음부터 다시 받아 한 요청이 4쪽까지 쓸 수 있다. 수집 파일을 읽지 못한 오류도 `503 kiwoom_unavailable`로 가려져 다시 시도하게 된다. 웹은 공개 모드에서 주문 창만 잠그고 나머지 창을 연다(14e-3). 공개 모드에는 `/api/ws`가 없으므로 `marketSocket.serveWithoutSocket`으로 연결을 연 상태로 두고, 시세 허브가 맡지 않는 구독을 REST 경로가 받는다(`web/src/session/restFeeds.ts`). 창 코드는 로컬과 같은 실시간 메시지를 받는다. 봉은 `/api/bars?limit=2`를 분봉 5초·일봉 이상 30초마다 읽어 `subscribed`·`bar`·`confirmed`·`reload`로 바꾸고, 호가는 `order-book`을 5초마다 `feed_book`(시간외 잔량이 있으면 `feed_after_hours`도)으로, 체결은 체결 창과 같은 `trades?limit=500&pages=1`을 3초마다 읽어 새 체결만 `feed_trades`로, 프로그램매매는 `program-trades`를 10초마다 새 시점만 `feed_program`으로, 거래원은 오늘 `brokers`를 `after` 커서로 5초마다 이어 읽어 새 스냅샷을 모두 `feed_brokers`로 보낸다(다시 처음부터 오면 `resync`). 변환은 `restFrames.ts`다. 체결·프로그램은 첫 조회로 기준(날짜·초·행 수)만 잡고, 날짜가 바뀌면 스스로 기준을 새로 잡는다. 첫 조회가 비었거나 전일 폴백이면 이후 당일 체결·시점을 처음부터 보낸다. 체결 창의 처음 받은 행을 가리지 않도록 첫 묶음에서는 기준 초에 새로 붙은 체결을 보내지 않는다. 일시 오류는 `feed_link`로 끊김과 회복을 알리고 15초 뒤 다시 묻는다. 없는 종목·잘못된 요청은 `sub_error`로 알리고 멈춘다. 숨은 탭에서는 첫 조회 뒤로 묻지 않는다. 미시 피드처럼 REST가 없는 종류는 구독 완료만 알린다. 웹은 미시 지표를 10일, 관심종목 미시를 40종목씩 나눠 묻고, 투자자별 자료는 서버 시각으로 오늘부터 365일 전까지만 묻는다(서버 하한 366일보다 하루 안쪽, `web/src/session/sharedLimits.ts`). 허브가 없을 때 체결 매트릭스는 종목마다 호가를 5초마다 읽으므로 12종목이면 운영자 키로 초당 2.4건이고, 호가 창 하나는 호가와 체결을 함께 읽어 초당 약 0.53건이다. 관심종목 현재가는 보이는 목록을 200종목씩 `/api/quotes`로 5초마다 읽어 실시간 `quotes` 메시지로 바꾼다(`restWatchRoute`, `MarketSocket.routeWatch`).
 - 호가 자료 폴더와 보관소는 `api`가 같은 PC에서 읽기 전용으로 붙인다고 본다. 다른 PC에서 돌면 복제가 필요하다(PR 15 배포).
 
-- 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 게이트웨이 폴백은 게이트웨이 퇴역([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))으로 두지 않고, 상류 장애·닫힌 관문이면 저장 자료로 답한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
-- 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다. 수집기가 빈 구간을 알려 주는 표시가 생기면 그 구간만 키움으로 메운다.
-- 운영자 키 토큰을 파일에 남기지 않아 `api`를 다시 띄울 때마다 새 토큰을 받는다. 같은 키를 다른 프로세스가 쓰면 그쪽 토큰이 무효가 될 수 있으니 운영자 키는 `api` 전용으로 둔다.
+- 봉 경로에서 운영자 키가 한도에 걸리거나 실패해도 사용자 키로 다시 읽지 않는다([ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 상류 장애·닫힌 관문이면 저장 자료로 답한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
+- 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다.- 운영자 키 토큰을 파일에 남기지 않아 `api`를 다시 띄울 때마다 새 토큰을 받는다. 같은 키를 다른 프로세스가 쓰면 그쪽 토큰이 무효가 될 수 있으니 운영자 키는 `api` 전용으로 둔다.
 
 - 종목 펀더멘털과 키움 테마는 지금 키움을 직접 부르므로 PR 14가 수집 쪽으로 옮긴다.
 - 사본을 `api`가 도는 곳으로 옮기는 일(같은 PC가 아니면 복제)은 PR 15에서 정한다.

@@ -1,6 +1,6 @@
 # 공개 리스너 운영
 
-`vally-server`는 운영자 리스너와 따로 **공개 리스너**를 같은 프로세스에 열 수 있다. 공개 리스너는 Cloudflare Tunnel로 `https://tikk.trading`에 내놓는다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)). 공개 리스너 구조는 [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)과 [ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)를 따른다. 이 문서는 켜고 조정하고 되돌리는 절차를 적는다.
+`vally-server`는 운영자 리스너와 따로 **공개 리스너**를 같은 프로세스에 열 수 있다. 공개 리스너는 루프백에만 묶이고, `https://tikk.trading`으로 내놓는 입구는 [공개 입구](cloud-entry.md)가 맡는다. 공개 리스너 구조는 [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)을 따른다. 이 문서는 켜고 조정하고 되돌리는 절차를 적는다.
 
 공개 리스너가 주는 것은 로그인한 사용자에게 보이는 공용 자료(종목 목록·검색, 스크리너, 재무 읽기, ETF, 순위, 시장 개요)와 로그인·세션 경로다. 운영자 라우트(`/api/ws`, `/api/system/*`, `/api/trading/*`, `/api/account/*`, 차트 봉, 시세, 스크리너·재무 갱신 `POST` 같은 것)는 공개 리스너에 없다. 로그인한 요청에는 404이고, 로그인하지 않은 `/api/*` 요청에는 401이다. 수집 현황(`/api/collector/*`)은 로그인한 세션의 계정이 `VALLY_COLLECTOR_ADMINS`에 있을 때만 열린다.
 
@@ -104,9 +104,9 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 `VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
 
-## 공개 입구: Cloudflare Tunnel (ADR 0059)
+## 공개 입구
 
-공개 리스너는 루프백 포트(`VALLY_PUBLIC_BIND`)만 연다. 인터넷 입구는 서버 PC에서 바깥으로 연결하는 `cloudflared`가 맡고, 서버 PC에 외부 인바운드 포트를 열지 않는다. 운영자 리스너(`VALLY_BIND`)는 `tailscale serve`(tailnet 전용, [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md))로만 두고 `cloudflared` ingress에 넣지 않는다. 웹 공개판은 운영하지 않는다([ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)). 과거 시험으로 브라우저에 키를 넣어 둔 적이 있으면 그 출처의 브라우저 자료(IndexedDB `vally-key-vault`)를 지워 없앤다.
+공개 리스너는 루프백 포트(`VALLY_PUBLIC_BIND`)만 연다. 인터넷에서 오는 요청은 [공개 입구](cloud-entry.md)의 Caddy가 받아 넘긴다. 운영자 리스너(`VALLY_BIND`)는 `tailscale serve`(tailnet 전용, [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md))로만 두고 공개 입구에 넣지 않는다.
 
 ### 출처와 IdP 등록값
 
@@ -118,7 +118,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 ### 개인정보 처리 안내
 
-랜딩 화면의 "키와 개인정보" 칸(`web/src/features/landing/slides.ts`의 `SERVER_NOTES`)과 로그인 창 안내가 사용자에게 보이는 처리 안내다. 별도의 개인정보처리방침 화면은 아직 없다.
+랜딩 화면의 "키와 개인정보" 칸(`web/src/features/landing/slides.ts`의 `SERVER_NOTES`)과 로그인 창 안내가 사용자에게 보이는 처리 안내다. 개인정보처리방침과 이용약관은 `web/public/privacy.html`·`terms.html`이다.
 
 | 로그인 | 받는 정보 | 쓰임 |
 |---|---|---|
@@ -127,16 +127,13 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 커넥터 계정 서버(`account-server`)는 기존처럼 `openid`만 쓰고 이름·이메일을 저장하지 않는다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
 
-### `cloudflared`와 Cloudflare 엣지 설정
+### 입구 설정
 
-- **터널 ingress**: `tikk.trading`을 `http://127.0.0.1:<공개 포트>`로만 연결하고 원래 `Host: tikk.trading` 헤더를 그대로 넘긴다. 공개 리스너는 모든 요청의 `Host`가 `tikk.trading`과 일치하는지 확인한다.
-- **자격 증명 보호**: `cloudflared` 자격 증명 파일은 권한 `600`, 서비스 사용자 소유로 둔다. 유출이 의심되면 Cloudflare 대시보드에서 터널 토큰과 자격 증명을 즉시 폐기하고 재발급한다.
-- **DNS와 TLS**: 네임서버를 Cloudflare로 옮기고 DNSSEC와 CAA 레코드를 켠다. TLS 최소 버전은 1.2, HTTP 요청은 HTTPS로 301 리다이렉트, HSTS는 `max-age=31536000`으로 둔다.
-- **캐시 금지**: `/v1/*`와 `/api/*`는 Cloudflare 엣지에서 캐시하지 않는다. 302 응답과 `Set-Cookie`가 캐시되면 세션이나 로그인 흐름이 섞일 수 있다.
-- **엣지 속도 제한**: `/v1/auth/*/start`, `/v1/session/*/start`, `/v1/app-login/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
-- **집 IP 직접 입구**: [공개 입구](cloud-entry.md)로 DNS를 전환한 이름에는 위의 Cloudflare 엣지 설정(HTTP 리다이렉트, 캐시, 속도 제한)이 걸리지 않는다. 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 두 입구 모두에서 그 헤더를 덮어쓴다(guard G1 배포 뒤).
+- **Host 확인**: 공개 리스너는 모든 요청의 `Host`가 `tikk.trading`과 일치하는지 확인한다.
+- **로그인 시작 제한**: 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)과 IP별 버킷(`VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE`)을 둔다. IP별 버킷은 `VALLY_PUBLIC_CLIENT_IP_HEADER`가 가리키는 헤더 하나만 읽고 `X-Forwarded-For` 등 다른 헤더는 무시한다.
+- **클라이언트 IP**: 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 직접 입구와 터널 입구 모두에서 그 헤더를 덮어쓴다.
 
-공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 대안인 VPS + Caddy(Let's Encrypt) 구성은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)와 [계정 서버 운영](account-server-operations.md)을 본다.
+공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 별도 서버에 계정 서버를 직접 띄우는 구성은 [계정 서버 운영](account-server-operations.md)을 본다.
 
 ## 데스크톱 앱 로그인 넘겨주기(`tikk-api`)
 
@@ -217,35 +214,6 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 `scripts/themes.py`([히트맵 테마 CLI](heatmap-themes-cli.md))가 쓰는 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)다. `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정 하나, 운영자나 카탈로그 편집자)를 주고 재시작한다. `/internal/*`은 공개 호스트에서 404이므로 개발 PC에서는 SSH 포워드로 닿는다.
 
-## 운영 단계 P0~P5
-
-★는 사용자 승인이 필요하다.
-
-| 단계 | 누가 | 내용 |
-|---|---|---|
-| P0 ★ | 사용자 | 도메인 `tikk.trading` 소유와 자동 갱신을 확인하고 네임서버를 Cloudflare로 옮겨 DNSSEC·CAA를 켠다. Google OAuth 동의 화면(홈페이지·개인정보처리방침·이용약관 URL, `tikk.trading` 도메인 확인)과 네이버 검수 조건을 콘솔에서 확인한다 |
-| P1 ★ | 사용자 | Google Cloud OAuth 클라이언트와 네이버 앱을 운영용으로 등록한다. callback은 `https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`이다. client id·secret은 서버 PC의 env 파일(권한 600)에만 둔다 |
-| P2 ★ | 오케스트레이터 | 서버 PC 배포 env에 `VALLY_PUBLIC_ORIGIN=https://tikk.trading` 등 공개 설정을 더하고, 승인 뒤 `orch deploy run`으로 반영한다 |
-| P3 | 오케스트레이터 | 터널을 인터넷에 열기 전 서버 PC 루프백에서 `Host: tikk.trading` 요청으로 공개 리스너, 운영자 라우트 404, `GET /api/public-usage` 계수를 확인한다 |
-| P4 ★ | 사용자·오케스트레이터 | 사용자가 Cloudflare Tunnel(`cloudflared`)과 엣지 규칙(TLS 1.2+, HSTS, `/v1/*`·`/api/*` 캐시 끄기, 로그인 시작 IP당 분당 10회)을 켠다 |
-| P5 | 오케스트레이터 | 되돌리기를 확인한다 |
-
-P3 확인 목록:
-
-- `Host: tikk.trading`으로 로그인 시작, 셋업 저장, 공용 자료 읽기가 동작하고 운영자 라우트(`/api/system/*`, `/api/trading/*`, `/api/ws`)가 404인지 본다.
-- 공개 출처에서 운영자 `/api/ws`, 단순 `POST`, `no-cors` `GET`이 거절되는지 본다.
-- `GET /api/public-usage`(운영자 리스너)의 계수가 쌓이는지 본다.
-
-P4 확인 목록:
-
-- `https://tikk.trading`으로 들어오는 요청의 `Host` 모양과 `CF-Connecting-IP` 헤더를 확인한다. `VALLY_PUBLIC_CLIENT_IP_HEADER=CF-Connecting-IP`로 앱 안 IP별 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE`)을 켜고 `X-Forwarded-For` 등 다른 헤더는 무시한다.
-- 테스트 계정으로 Google·네이버 로그인 왕복과 실패 경로(취소, state 재사용, 만료 state, 다른 브라우저 callback), 탈퇴 뒤 재가입을 확인한다.
-- 응답 헤더(`Set-Cookie`의 `__Host-`·`Secure`·`HttpOnly`·`SameSite=Lax`, HSTS)와 `journalctl` 로그에 secret·code·state·토큰이 남지 않는지 확인한다.
-- 바깥망에서 운영자 라우트가 404이고 운영자 주소(`*.ts.net`)는 tailnet 전용으로 남아 있는지 확인한다.
-- 터널 너머의 보드·스크리너 결과 전송 시간과 `GET /api/public-usage` 계수를 확인한다.
-
-P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBLIC_*`)을 지우고, `vally-server`를 재시작한다. 지금과 같아야 한다.
-
 ## 계수 읽는 법
 
 한도를 바꿀 근거는 두 곳에 있다.
@@ -271,8 +239,8 @@ P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBL
 ## 받아들일 한계
 
 - **같은 프로세스.** 공개 처리 중 panic이 운영자 쪽과 나눠 쓰는 `std::sync::Mutex`를 오염시키면 운영자 쪽도 계속 실패할 수 있다. 공개 라우터는 panic을 잡고(`500`), 동시 처리와 시간 상한으로 자원 고갈을 막지만 구조로 없애지는 못한다.
-- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: Cloudflare Tunnel의 `CF-Connecting-IP`)만 연결해야 한다. 다중 사용자 구성에서는 `deploy/multiuser/Caddyfile`이 그 프록시다. 직접 연결이면 원격 주소로, 루프백 터널이면 터널이 준 값으로 `CF-Connecting-IP`와 `X-Tikk-Client-Ip`를 덮어쓴다.
-- **엣지 TLS 종료.** Cloudflare Tunnel은 Cloudflare 엣지에서 TLS를 끝낸다. 쿠키와 토큰이 Cloudflare 엣지를 평문으로 지나고 서울 PoP 경유 구간이 더해진다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)). [집 IP 직접 입구](cloud-entry.md)로 전환한 이름은 서버 PC의 Caddy가 TLS를 끝내며, 방패 모드일 때만 이 한계가 돌아온다.
+- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: 터널이 주는 `CF-Connecting-IP`)만 연결해야 한다. 다중 사용자 구성에서는 `deploy/multiuser/Caddyfile`이 그 프록시다. 직접 연결이면 원격 주소로, 루프백 터널이면 터널이 준 값으로 `CF-Connecting-IP`와 `X-Tikk-Client-Ip`를 덮어쓴다.
+- **터널 입구의 TLS 종료.** [직접 입구](cloud-entry.md)는 서버 PC의 Caddy가 TLS를 끝낸다. 방패 모드로 터널을 쓰는 동안에는 Cloudflare 엣지가 TLS를 끝내므로 쿠키와 토큰이 엣지를 평문으로 지난다.
 - **오래된 브라우저의 `no-cors` `GET`.** `Sec-Fetch-Site`를 보내지 않는 브라우저의 Origin 없는 `GET`은 운영자 리스너에 닿는다. 응답은 읽히지 않는다.
 - **가입 상한 선점.** 가입 100명이 차면 새 가입이 막힌다. 차단 목록이 있으므로 받아들인다.
 - **시작 시간.** 공개 리스너는 시작할 때 화면 파일을 읽고 br·gzip 사본을 만든다. 걸린 시간은 시작 로그의 `공개 화면 파일을 메모리에 올렸습니다`에 `elapsed_ms`로 남는다.
