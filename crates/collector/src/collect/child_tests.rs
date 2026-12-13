@@ -8,7 +8,7 @@ use server::config::Secret;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use super::child::{ChildParts, connector, heartbeat, is_loopback_ws, read_commands, run_session, write_events};
+use super::child::{ChildParts, CLOCK_START_VARIABLE, WS_URL_VARIABLE, clock_start, connector, heartbeat, is_loopback_ws, read_commands, run_session, write_events};
 use super::link::{Events, Incoming, LoopProgress};
 use super::output::Throughput;
 use super::session::{Finish, Halt, Timings, WallClock};
@@ -515,6 +515,18 @@ fn only_loopback_addresses_may_replace_the_kiwoom_address() {
     assert!(connector(&variables("ws://127.0.0.1:1")).is_ok());
     assert!(connector(&variables("ws://example.com:1")).is_err());
     assert!(connector(&Default::default()).is_ok());
+}
+
+#[test]
+fn clock_start_requires_loopback_ws_and_valid_kst_timestamp() {
+    let vars = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+    assert_eq!(clock_start(&Default::default()), Ok(None));
+    assert_eq!(clock_start(&vars(&[(CLOCK_START_VARIABLE, "")])), Ok(None));
+    assert!(clock_start(&vars(&[(CLOCK_START_VARIABLE, "20261123150000")])).is_err());
+    assert!(clock_start(&vars(&[(CLOCK_START_VARIABLE, "20261123150000"), (WS_URL_VARIABLE, "ws://example.com:1")])).is_err());
+    assert!(clock_start(&vars(&[(CLOCK_START_VARIABLE, "2026-11-23"), (WS_URL_VARIABLE, "ws://127.0.0.1:1")])).is_err());
+    let parsed = clock_start(&vars(&[(CLOCK_START_VARIABLE, "20261123150000"), (WS_URL_VARIABLE, "ws://127.0.0.1:1")])).unwrap().unwrap();
+    assert_eq!(parsed.to_string(), "2026-11-23 15:00:00 KST");
 }
 
 #[tokio::test]

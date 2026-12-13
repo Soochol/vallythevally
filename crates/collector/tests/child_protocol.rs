@@ -28,6 +28,8 @@ const NEW_TOKEN: &str = "FAKE-INTEGRATION-TOKEN-0002";
 const REAL_FRAME: &str = r#"{"trnm":"REAL","data":[{"type":"0B","item":"000001_AL","name":"주식체결","values":{"20":"090001","10":"-71000"}}]}"#;
 const TRADE_FRAME: &str = r#"{"trnm":"REAL","data":[{"type":"0B","item":"000001_AL","name":"주식체결","values":{"20":"090001","10":"-71000","15":"+5","9081":"KRX"}}]}"#;
 const MARKET_FRAME: &str = r#"{"trnm":"REAL","data":[{"type":"0s","item":"","name":"장시작시간","values":{"215":"3","20":"090000","214":"000000"}}]}"#;
+const MARKET_HOURS_CLOCK: &str = "20261123150000";
+const PRE_OPEN_CLOCK: &str = "20261123003000";
 const WAIT: Duration = Duration::from_secs(30);
 
 struct Kiwoom {
@@ -114,13 +116,18 @@ struct Collector {
     data: tempfile::TempDir,
 }
 
-fn spawn_child(kiwoom: &Kiwoom, extra: &[&str]) -> Collector {
+fn spawn_child_at(kiwoom: &Kiwoom, extra: &[&str], clock_start: Option<&str>) -> Collector {
     let data = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_collector"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_collector"));
+    command
         .args(["collect", "--child", "--key", "k1", "--data", data.path().to_str().unwrap()])
         .args(extra)
         .env_clear()
-        .env("VALLY_COLLECTOR_WS_URL", &kiwoom.url)
+        .env("VALLY_COLLECTOR_WS_URL", &kiwoom.url);
+    if let Some(start) = clock_start {
+        command.env("VALLY_CLOCK_START", start);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -136,6 +143,10 @@ fn spawn_child(kiwoom: &Kiwoom, extra: &[&str]) -> Collector {
         text
     });
     Collector { child, stdin, lines, stderr, seen: Vec::new(), data }
+}
+
+fn spawn_child(kiwoom: &Kiwoom, extra: &[&str]) -> Collector {
+    spawn_child_at(kiwoom, extra, None)
 }
 
 impl Collector {
@@ -210,7 +221,7 @@ fn only_day(data: &Path) -> u32 {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_child_walks_hello_token_login_register_live_and_stores_a_frame_in_its_key_folder() {
     let kiwoom = Kiwoom::start().await;
-    let mut child = spawn_child(&kiwoom, &[]);
+    let mut child = spawn_child_at(&kiwoom, &[], Some(MARKET_HOURS_CLOCK));
     let child_pid = child.child.id().unwrap();
     match child.next_event().await {
         Event::Hello { key, pid } => assert_eq!((key, pid), (KeyName::parse("k1").unwrap(), child_pid)),
@@ -266,7 +277,7 @@ async fn the_child_walks_hello_token_login_register_live_and_stores_a_frame_in_i
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_market_hours_frame_becomes_a_market_open_event() {
     let kiwoom = Kiwoom::start().await;
-    let mut child = spawn_child(&kiwoom, &[]);
+    let mut child = spawn_child_at(&kiwoom, &[], Some(MARKET_HOURS_CLOCK));
     child.until("hello", |event| matches!(event, Event::Hello { .. })).await;
     child.send(&token_command(TOKEN, 1)).await;
     child.send(&DaemonCommand::Register(Registration::new("m", vec![String::new()], vec![RealType::MarketHours]).unwrap())).await;
@@ -309,7 +320,7 @@ async fn a_rejected_token_is_reported_and_a_new_token_logs_in_again() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_token_value_reaches_stdout_stderr_or_the_raw_files() {
     let kiwoom = Kiwoom::start().await;
-    let mut child = spawn_child(&kiwoom, &[]);
+    let mut child = spawn_child_at(&kiwoom, &[], Some(MARKET_HOURS_CLOCK));
     child.send(&token_command(TOKEN, 1)).await;
     child.send(&stock_registration("r1", 2)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
@@ -435,6 +446,23 @@ async fn a_remote_websocket_address_is_refused() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clock_start_without_loopback_websocket_or_with_bad_format_is_refused() {
+    for (ws_url, clock_start) in [
+        (None, MARKET_HOURS_CLOCK),
+        (Some("ws://127.0.0.1:8080"), "2026-11-23"),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_collector"));
+        command.args(["collect", "--child", "--key", "k1"]).env_clear().env("VALLY_CLOCK_START", clock_start);
+        if let Some(url) = ws_url {
+            command.env("VALLY_COLLECTOR_WS_URL", url);
+        }
+        let output = command.stdin(Stdio::null()).output().await.unwrap();
+        assert_eq!(output.status.code(), Some(2), "{ws_url:?} {clock_start}");
+        assert!(output.stdout.is_empty(), "{ws_url:?} {clock_start}");
+    }
+}
+
 fn only_child_of(folder: &Path) -> PathBuf {
     let entries: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
     assert_eq!(entries.len(), 1, "{entries:?}");
@@ -445,7 +473,7 @@ fn only_child_of(folder: &Path) -> PathBuf {
 async fn a_child_given_a_shared_folder_writes_its_one_minute_bars_before_it_exits() {
     let kiwoom = Kiwoom::start().await;
     let shared = tempfile::tempdir().unwrap();
-    let mut child = spawn_child(&kiwoom, &["--shared", shared.path().to_str().unwrap()]);
+    let mut child = spawn_child_at(&kiwoom, &["--shared", shared.path().to_str().unwrap()], Some(MARKET_HOURS_CLOCK));
     child.send(&token_command(TOKEN, 1)).await;
     child.send(&stock_registration("r1", 1)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
@@ -467,9 +495,25 @@ async fn a_child_given_a_shared_folder_writes_its_one_minute_bars_before_it_exit
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_child_discards_future_minute_bars_when_clock_is_before_frame_time() {
+    let kiwoom = Kiwoom::start().await;
+    let shared = tempfile::tempdir().unwrap();
+    let mut child = spawn_child_at(&kiwoom, &["--shared", shared.path().to_str().unwrap()], Some(PRE_OPEN_CLOCK));
+    child.send(&token_command(TOKEN, 1)).await;
+    child.send(&stock_registration("r1", 1)).await;
+    child.until("live", |event| matches!(event, Event::Live)).await;
+    kiwoom.push(TRADE_FRAME);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    child.send(&DaemonCommand::Shutdown).await;
+    let (status, stderr, ..) = child.finish().await;
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(!shared.path().join("minute").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_child_without_a_shared_folder_writes_no_minute_bars() {
     let kiwoom = Kiwoom::start().await;
-    let mut child = spawn_child(&kiwoom, &[]);
+    let mut child = spawn_child_at(&kiwoom, &[], Some(MARKET_HOURS_CLOCK));
     child.send(&token_command(TOKEN, 1)).await;
     child.send(&stock_registration("r1", 1)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
@@ -493,7 +537,7 @@ async fn the_shared_option_belongs_to_the_child_only() {
 async fn a_child_writes_all_new_flow_kinds_readable_by_collected() {
     let kiwoom = Kiwoom::start().await;
     let shared = tempfile::tempdir().unwrap();
-    let mut child = spawn_child(&kiwoom, &["--shared", shared.path().to_str().unwrap()]);
+    let mut child = spawn_child_at(&kiwoom, &["--shared", shared.path().to_str().unwrap()], Some(MARKET_HOURS_CLOCK));
     child.send(&token_command(TOKEN, 1)).await;
     let reg = Registration::new("r1", vec!["005930".to_owned()], vec![RealType::Trade, RealType::ProgramTrade, RealType::ExpectedTrade]).unwrap();
     child.send(&DaemonCommand::Register(reg)).await;
