@@ -32,6 +32,7 @@ export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: []
 export const CODE = "005930";
 export const ACCOUNT = "synthetic-account";
 export const DIRECT_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT}`;
+export const DIRECT_SECOND_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT.slice(0, 6)}05${ENGINE_ACCOUNT.slice(8)}`;
 export const BASE = 70_000;
 export const FUNDAMENTAL_FIGURES = { marketCap: 82_400_000_000, listedShares: null, per: 14.21, pbr: 1.1, roe: null, eps: null, bps: null, foreignExhaustionRate: 54.12, high52w: 88_000, low52w: 51_000 };
 
@@ -56,6 +57,7 @@ export type Seen = { path: string; account: string | null };
 
 export interface Api {
   open: TradingOpenOrder[];
+  openOrdersFail?: boolean;
   blocked: boolean;
   writes: Write[];
   placeReply: Partial<OrderCommand>;
@@ -303,6 +305,18 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
     }
     if (frame.type === "vi_update") {
       rig.hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, { channel: "vi", data: { reset: false, rows: [toViRow(frame.state)] } });
+      return;
+    }
+    if (frame.type === "feed_after_hours") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      rig.hub.push(
+        { channel: "after_hours", venue: "combined", symbol: stream.symbol },
+        { channel: "after_hours", data: { atMs: frame.totals.t * 1000, totalAsk: frame.totals.askQty, totalBid: frame.totals.bidQty } },
+      );
       return;
     }
     if (frame.type === "feed_book") {
@@ -614,12 +628,23 @@ export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void
     scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
     return;
   }
+  const hasOpen = rig.api?.open.some((order) => order.orderNo === orderNo) ?? false;
+  const side = rig.api?.open.find((order) => order.orderNo === orderNo)?.side ?? "buy";
   sendTo(
     rig.kiwoom,
     KEY_ONE.appKey,
     JSON.stringify({
       trnm: "REAL",
-      data: [{ type: "00", item: "", values: { "9201": accountTailFor(rig, KEY_ONE.appKey), "9203": orderNo, "913": "접수" } }],
+      data: [{
+        type: "00",
+        item: hasOpen ? CODE : "",
+        values: {
+          "9201": accountTailFor(rig, KEY_ONE.appKey),
+          "9203": orderNo,
+          "913": "접수",
+          ...(hasOpen ? { "905": side === "buy" ? "+매수" : "-매도", "902": String(rig.api?.open.find((order) => order.orderNo === orderNo)?.openQuantity ?? 0) } : {}),
+        },
+      }],
     }),
   );
 }
@@ -660,6 +685,9 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
     }
     if (request.apiId === "ka10075") {
       api.seen.push({ path: "/api/trading/open-orders", account: ref });
+      if (api.openOrdersFail) {
+        return { status: 200, body: JSON.stringify({ return_code: 20, return_msg: "조회 실패[2000:조회 실패]" }) };
+      }
       for (const order of data.open) rig.lastOrderByNo.set(order.orderNo, { ...order });
       const held = rig.heldOpenOrders.shift();
       if (held) {
