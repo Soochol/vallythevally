@@ -5,6 +5,10 @@ __pycache__/
 .env.*
 .DS_Store
 
+# 설계·계획·리뷰 문서와 조사 도구는 저장소 밖(~/code/vallythevally-handoffs)에 둔다
+/handoffs
+/research/
+
 # Rust 빌드 산출물, 버릴 실측 프로그램
 target/
 tools/kiwoom-probe/

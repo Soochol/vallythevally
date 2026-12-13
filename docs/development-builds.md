@@ -70,7 +70,7 @@ python3 -I scripts/check-test-features.py
 
 ## 크레이트 층 검사
 
-실행 파일을 가진 워크스페이스 크레이트는 다른 워크스페이스 크레이트의 normal 의존 대상이 되지 않는다. dev·build 의존은 괜찮다. 실행 파일 크레이트를 라이브러리처럼 쓰면 그 크레이트를 쓰는 모든 실행 파일이 전체를 링크하고 빌드 범위가 커지기 때문이다([설계](../handoffs/architecture/design.md) B1, [server 모듈 의존 조사](../handoffs/architecture/server-modules.md)).
+실행 파일을 가진 워크스페이스 크레이트는 다른 워크스페이스 크레이트의 normal 의존 대상이 되지 않는다. dev·build 의존은 괜찮다. 실행 파일 크레이트를 라이브러리처럼 쓰면 그 크레이트를 쓰는 모든 실행 파일이 전체를 링크하고 빌드 범위가 커지기 때문이다.
 
 ```sh
 python3 -I scripts/check-crate-layers.py
