@@ -94,4 +94,57 @@ describe("엔진 포트 켜고 끄기", () => {
       for (const spy of spies) spy.mockRestore();
     }
   });
+
+  test("시세 허브가 켜져 있으면 local 시작과 public→local 복귀 모두 hubBars·hubFeeds를 유지한다", async () => {
+    vi.resetModules();
+    const hubSubs: string[] = [];
+    const hubFeed = {
+      subscribe: vi.fn((ref: { channel: string; venue: string; symbol: string }) => {
+        hubSubs.push(`${ref.channel}|${ref.venue}|${ref.symbol}`);
+        return () => {};
+      }),
+    };
+    const readFeedHubUrl = vi.fn(() => "wss://rt.example.test/v1/feed");
+    const startHubFeed = vi.fn(() => hubFeed);
+    vi.doMock("../feed/config", () => ({ readFeedHubUrl }));
+    vi.doMock("../feed/start", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../feed/start")>();
+      return { ...actual, startHubFeed };
+    });
+    try {
+      const mod = await import("./realtime");
+      const startSpy = vi.spyOn(mod.marketSocket, "start").mockImplementation(() => {});
+      const routeBarsSpy = vi.spyOn(mod.marketSocket, "routeBars");
+      const routeFeedsSpy = vi.spyOn(mod.marketSocket, "routeFeeds");
+      try {
+        mod.startRealtime("local");
+        expect(routeBarsSpy.mock.calls.at(-1)?.[0]).not.toBeNull();
+        expect(routeFeedsSpy.mock.calls.at(-1)?.[0]).not.toBeNull();
+
+        const stopBar = mod.marketSocket.subscribe({ symbol: "005930", venue: "combined", period: "1m" }, () => {});
+        const stopFeed = mod.marketSocket.subscribeFeed({ symbol: "005930", kind: "trades" }, () => {});
+        expect(hubSubs).toContain("bars|combined|005930");
+        expect(hubSubs).toContain("trades|combined|005930");
+
+        hubSubs.length = 0;
+        mod.startRealtime("public");
+        mod.startRealtime("local");
+        expect(routeBarsSpy.mock.calls.at(-1)?.[0]).not.toBeNull();
+        expect(routeFeedsSpy.mock.calls.at(-1)?.[0]).not.toBeNull();
+        expect(hubSubs).toContain("bars|combined|005930");
+        expect(hubSubs).toContain("trades|combined|005930");
+
+        stopBar();
+        stopFeed();
+      } finally {
+        startSpy.mockRestore();
+        routeBarsSpy.mockRestore();
+        routeFeedsSpy.mockRestore();
+      }
+    } finally {
+      vi.doUnmock("../feed/config");
+      vi.doUnmock("../feed/start");
+      vi.resetModules();
+    }
+  });
 });
