@@ -1,5 +1,5 @@
-import { expect, pollSaved, test } from "./harness";
-import { BASE, cellAt, openOrderWindow, ordersOn, tradingApi, writesTo } from "./order-window";
+import { expect, pollSaved } from "./harness";
+import { BASE, cellAt, openOrderWindow, ordersOn, test, tradingApi, writesTo } from "./order-window";
 
 test("인접한 주문 칸 사이에 빈 틈이 없고 경계선 위에서도 손 모양 커서와 더블클릭 주문이 동작한다", async ({ page, scenario }) => {
   ordersOn(scenario);

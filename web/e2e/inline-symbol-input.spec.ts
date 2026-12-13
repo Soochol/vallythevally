@@ -5,8 +5,8 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
-import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
+import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const BARE_SETTINGS = { ...SETTINGS, showLegend: false };
@@ -432,7 +432,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   await expect(chartTrigger).toHaveAttribute("draggable", "true");
   await expect(chartTrigger).toHaveCSS("cursor", "grab");
   await chartTrigger.dragTo(dropArea);
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930"]);
+  await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as ReturnType<typeof scenario.documents.watchlists>).lists[0]!.symbols).toEqual(["005930"]);
   await expect(watchPanel.locator('li[data-code="005930"]')).toBeVisible();
   await expect(page.getByTestId("inline-symbol-input")).toHaveCount(0);
 
@@ -457,7 +457,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   await expect(popover).toHaveCount(0);
   await expect(page.getByTestId("inline-symbol-input")).toHaveCount(0);
   await expect(page.locator("[data-symbol-drag-chip]")).toHaveCount(0);
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["035720"]);
+  await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as ReturnType<typeof scenario.documents.watchlists>).lists[0]!.groups[0]!.symbols).toEqual(["035720"]);
   await expect(watchPanel.locator('li[data-code="035720"]')).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
 

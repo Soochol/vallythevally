@@ -3,8 +3,8 @@ import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { BASE, CODE, cellAt, openOrderWindow, ordersOn, tradingApi } from "./order-window";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { BASE, CODE, cellAt, openOrderWindow, ordersOn, test, tradingApi } from "./order-window";
 import { RenderProbe } from "./render-probe";
 
 const LEVELS = 10;
@@ -68,7 +68,7 @@ async function openLiveOrderWindow(page: Page, scenario: Scenario): Promise<{ pr
   await expect(askQuantity(page, 0)).toHaveText("10");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-writable", "");
   await expect(page.getByTestId("order-summary")).toContainText("100,000");
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByTestId("order-status")).toHaveCount(0);
   await probe.watch(WATCHED);
   await afterFrames(page);
   await probe.reset();
@@ -93,7 +93,6 @@ test("같은 프레임 안에 호가 프레임 다섯 개가 오면 첫 것은 �
   const { probe, book, sub } = await openLiveOrderWindow(page, scenario);
   const pauseAt = await page.evaluate(() => Math.ceil((Date.now() + 1000) / 1000) * 1000 + 200);
   await page.clock.pauseAt(pauseAt);
-  await page.waitForLoadState("networkidle");
   await probe.holdFrames();
   await probe.reset();
   const before = await probe.messages();

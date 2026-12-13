@@ -10,8 +10,8 @@ import { encodeHogaSpan } from "../src/replay/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
-import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
-import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, tradingApi } from "./order-window";
+import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
+import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1600, height: 960 } });
 

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
-import { ACCOUNT, cellAt, center, chipAt, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
-import { openSystemSettings } from "./system-menu";
-import { expect, pollSaved, type Scenario, test } from "./harness";
+import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
+import { ACCOUNT, cellAt, center, chipAt, dragChip, holdOpenOrders, openOrder, openOrderWindow, ordersOn, status, test, tradingApi, win, writesTo } from "./order-window";
+import { expect, pollSaved, type Scenario } from "./harness";
 
 const ghostOf = (page: Page): Locator => page.getByTestId("order-ghost");
 const SAMPLE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7), openOrder("0000003", "buy", 69_900, 3)];
@@ -240,14 +240,14 @@ test("이미 그 가격인 주문은 빼고 정정한다", async ({ page, scenar
 test("일부가 거절되면 원래 가격에 남았다고 알리고 다시 보내기는 실패한 주문만 보낸다", async ({ page, scenario }) => {
   const api = await openWithOrders(page, scenario);
   const rejected = new Set(["0000003"]);
-  scenario.on((url) => url.pathname === "/api/trading/commands/modify", (request) => {
-    const body = request.postDataJSON() as { orderNo: string; price: number };
-    api.writes.push({ path: "/api/trading/commands/modify", body, header: undefined, account: null });
-    const refused = rejected.delete(body.orderNo);
-    return { body: commandOf("modify", { price: body.price, targetOrderNo: body.orderNo, ...(refused ? { state: "rejected", reason: "buy_over_buying_power", orderNo: null } : { orderNo: `9${body.orderNo.slice(1)}` }) }) };
-  });
+  api.onModify = ({ orderNo, price }) => {
+    const refused = rejected.delete(orderNo);
+    return refused
+      ? { state: "rejected", reason: "buy_over_buying_power", orderNo: null }
+      : { orderNo: `9${orderNo.slice(1)}`, price, targetOrderNo: orderNo };
+  };
   await dragTotal(page, 69_800);
-  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건 실패(69,900에 그대로) · 매수 가능 금액을 넘습니다");
+  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건 실패(69,900에 그대로) · 주문이 받아들여지지 않았습니다");
   await expect(chipAt(page, "buy", 69_900)).toHaveAttribute("data-failed", "");
   await status(page).getByRole("button", { name: "1건 다시 보내기" }).click();
   await expect.poll(() => modifies(api).slice(3)).toEqual([["0000003", 69_800]]);
@@ -258,15 +258,12 @@ test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 
   await dragTotal(page, 69_800, false);
   const filled = api.open.find((order) => order.orderNo === "0000002")!;
   const remaining = api.open.filter((order) => order !== filled);
-  const listing = () => scenario.hold((url) => url.pathname === "/api/trading/open-orders");
-  const listedBeforeSending = listing();
-  let listedAfterSending: ReturnType<typeof listing> | undefined;
-  scenario.on((url) => url.pathname === "/api/trading/commands/modify", (request) => {
-    listedAfterSending ??= listing();
-    const body = request.postDataJSON() as { orderNo: string; price: number };
-    api.writes.push({ path: "/api/trading/commands/modify", body, header: undefined, account: null });
-    return { body: commandOf("modify", { price: body.price, targetOrderNo: body.orderNo }) };
-  });
+  const listedBeforeSending = holdOpenOrders(scenario);
+  let listedAfterSending: ReturnType<typeof holdOpenOrders> | undefined;
+  api.onModify = ({ orderNo, price }) => {
+    listedAfterSending ??= holdOpenOrders(scenario);
+    return { price, targetOrderNo: orderNo };
+  };
   api.executions = [{ orderNo: filled.orderNo, code: filled.code, name: filled.name, side: filled.side, quantity: filled.quantity, price: filled.price, time: "100100", venue: filled.venue }];
   await page.mouse.up();
   listedBeforeSending.reply({ body: { accountRef: ACCOUNT, orders: remaining } });
@@ -280,24 +277,19 @@ test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 
   await expect(status(page)).toContainText(summary);
 });
 
-async function turnOnConfirm(page: Page): Promise<void> {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await dialog.getByRole("tab", { name: /^일반/ }).click();
-  const toggle = dialog.getByRole("switch", { name: "주문 확인" });
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-}
-
 const confirmDialog = (page: Page) => page.getByRole("dialog").filter({ has: page.getByTestId("order-confirm") });
 
+async function openWithConfirmOn(page: Page, scenario: Scenario) {
+  scenario.documents.saveUiState({
+    ...scenario.documents.uiState(),
+    orderSettings: { ...DEFAULT_ORDER_SETTINGS, confirmOrders: true },
+  });
+  return openWithOrders(page, scenario);
+}
+
 test("주문 확인을 켜면 저장되어 새로 고쳐도 남고 전체 정정은 확인해야 나간다", async ({ page, scenario }) => {
-  const api = await openWithOrders(page, scenario);
-  await turnOnConfirm(page);
-  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ confirmOrders: true });
+  const api = await openWithConfirmOn(page, scenario);
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ confirmOrders: true });
   await page.reload();
   await expect(chipAt(page, "buy", 70_000)).toBeVisible();
   await dragTotal(page, 69_800);
@@ -314,12 +306,11 @@ const CONFIRMED_SENDS = [
   { name: "신규 주문", write: "place", button: "매수 주문 보내기", act: async (page: Page) => cellAt(page, "buy", 69_800).dblclick() },
   { name: "끌기 정정", write: "modify", button: "매수 2건 정정 보내기", act: async (page: Page) => dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800))) },
   { name: "목록 취소", write: "cancel", button: "매수 취소 보내기", act: async (page: Page) => { await chipAt(page, "buy", 70_000).click({ button: "right" }); await page.getByRole("menuitem", { name: "7 취소" }).click(); } },
-  { name: "끌어 놓아 취소", write: "cancel-batch", button: "매수 2건 취소 보내기", act: async (page: Page) => dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 }) },
+  { name: "끌어 놓아 취소", write: "cancel", button: "매수 2건 취소 보내기", act: async (page: Page) => dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 }) },
 ];
 
 for (const send of CONFIRMED_SENDS) test(`주문 확인을 켜면 ${send.name}은 확인한 뒤에만 나간다`, async ({ page, scenario }) => {
-  const api = await openWithOrders(page, scenario);
-  await turnOnConfirm(page);
+  const api = await openWithConfirmOn(page, scenario);
   await send.act(page);
   await expect(page.getByTestId("order-confirm")).toBeVisible();
   expect(api.writes).toHaveLength(0);

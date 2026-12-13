@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi, win } from "./order-window";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue } from "./harness";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi, win } from "./order-window";
 
 const RATE_WIDTH = 48;
 const LIMITS = { upper: 91_000, lower: 49_000 };

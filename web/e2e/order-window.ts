@@ -1,5 +1,7 @@
-import type { Locator, Page, Request } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
+import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { FeedKind } from "../src/api/generated/FeedKind";
+import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderCommand } from "../src/api/generated/OrderCommand";
 import type { MarginPolicy } from "../src/api/generated/MarginPolicy";
@@ -10,14 +12,27 @@ import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingOrderable } from "../src/api/generated/TradingOrderable";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { Venue } from "../src/api/generated/Venue";
+import type { ViState } from "../src/api/generated/ViState";
+import type { BookState } from "../src/api/generated/contract/BookState";
+import type { TradePrint } from "../src/api/generated/contract/TradePrint";
+import type { ViRow } from "../src/api/generated/contract/ViRow";
+import { VI_STREAM_SYMBOL } from "../src/feed/frame";
+import type { StreamRef } from "../src/feed/protocol";
 import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
+import { APP_ORIGIN, type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, sendTo, showDirectMeta, storeVaultKey, test as directAppTest } from "./fixtures/direct-app";
+import type { FakeFeedHub } from "./fixtures/feed-hub";
+import { ACK_OK, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { daySummaryOf } from "./fixtures/scenario";
+import type { SyntheticGateway } from "./fixtures/vault";
+import { ACCOUNT as ENGINE_ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect } from "./harness";
 
 export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 export const CODE = "005930";
 export const ACCOUNT = "synthetic-account";
+export const DIRECT_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT}`;
+export const DIRECT_SECOND_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT.slice(0, 6)}05${ENGINE_ACCOUNT.slice(8)}`;
 export const BASE = 70_000;
 export const FUNDAMENTAL_FIGURES = { marketCap: 82_400_000_000, listedShares: null, per: 14.21, pbr: 1.1, roe: null, eps: null, bps: null, foreignExhaustionRate: 54.12, high52w: 88_000, low52w: 51_000 };
 
@@ -42,11 +57,14 @@ export type Seen = { path: string; account: string | null };
 
 export interface Api {
   open: TradingOpenOrder[];
+  openOrdersFail?: boolean;
   blocked: boolean;
   writes: Write[];
   placeReply: Partial<OrderCommand>;
   batchFailures: number;
+  onModify?: (request: { orderNo: string; price: number; quantity: number }) => Partial<OrderCommand> | void;
   holdings: TradingHolding[];
+  balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number };
   orderableQueries: string[];
   buyableFailure: { status: number; body: unknown } | null;
   policy: MarginPolicy;
@@ -126,15 +144,674 @@ export const KIS_ACCOUNT = "synthetic-account-kis";
 
 export const kisAccount = (patch: Partial<OrdersAccount> = {}): OrdersAccount => ({ keyId: "kis1", broker: "kis", alias: "한투 1", market: false, state: "on", accountRef: KIS_ACCOUNT, accountTail: "34", ...patch });
 
-export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01"): void {
+export interface HeldOrderAction {
+  readonly received: Promise<unknown>;
+  reply(response: { readonly status?: number; readonly body: unknown }): void;
+}
+
+interface PendingKiwoomHold {
+  resolveReceived(): void;
+  readonly replyPromise: Promise<ApiAnswer>;
+  resolveReply(answer: ApiAnswer): void;
+}
+
+interface DirectRig {
+  readonly context: BrowserContext;
+  readonly kiwoom: SyntheticKiwoom;
+  readonly gateway: SyntheticGateway;
+  readonly hub: FakeFeedHub;
+  readonly owners: KeyOwnerDesk;
+  readonly audits: OrderAuditDesk;
+  readonly seededKeys: Set<string>;
+  readonly keyAccounts: Record<string, string>;
+  readonly desiredAccounts: Record<string, { label: string; accountNo: string }>;
+  firstKeyLabel?: string;
+  readonly heldWrites: Map<string, PendingKiwoomHold[]>;
+  readonly heldOpenOrders: PendingKiwoomHold[];
+  readonly lastOrderByNo: Map<string, TradingOpenOrder>;
+  readonly subToStream: Map<string, StreamRef>;
+  readonly recordedSubs: Set<string>;
+  ordersEnabled: boolean;
+  api: Api | null;
+}
+
+const directRigs = new WeakMap<Scenario, DirectRig>();
+
+const toKstHhmmss = (unixSec: number): string => new Date((unixSec + 9 * 3600) * 1000).toISOString().slice(11, 19).replaceAll(":", "");
+
+const toViRow = (state: ViState): ViRow => ({
+  code: state.symbol,
+  market: state.market,
+  active: state.active,
+  direction: state.direction,
+  triggerPrice: state.triggerPrice,
+  base: state.base,
+  triggeredAtMs: state.triggeredAt === null ? null : state.triggeredAt * 1000,
+  releasedAtMs: state.releasedAt === null ? null : state.releasedAt * 1000,
+});
+
+const toBookState = (book: FeedBook): BookState => ({
+  atMs: book.t * 1000,
+  asks: book.asks.filter((level): level is NonNullable<typeof level> => level !== null).map((level) => ({ price: level.price, quantity: level.qty })),
+  bids: book.bids.filter((level): level is NonNullable<typeof level> => level !== null).map((level) => ({ price: level.price, quantity: level.qty })),
+  totalAskQuantity: book.totalAskQty,
+  totalBidQuantity: book.totalBidQty,
+  expected: book.expected ? { price: book.expected.price, quantity: book.expected.qty } : null,
+});
+
+const toTradePrint = (trade: FeedTrade): TradePrint => ({
+  atMs: trade.t * 1000,
+  price: trade.price,
+  quantity: Math.abs(trade.qty),
+  side: trade.qty > 0 ? "buy" : trade.qty < 0 ? "sell" : "unknown",
+  venue: trade.venue === "krx" || trade.venue === "nxt" ? trade.venue : "unknown",
+});
+
+function toKiwoomBookMessage(symbol: string, book: FeedBook): string {
+  const values: Record<string, string> = {
+    "21": toKstHhmmss(book.t),
+    "121": String(book.totalAskQty),
+    "125": String(book.totalBidQty),
+  };
+  if (book.expected) {
+    values["23"] = String(book.expected.price);
+    values["24"] = String(book.expected.qty);
+  }
+  for (let depth = 1; depth <= 10; depth += 1) {
+    const ask = book.asks[depth - 1];
+    const bid = book.bids[depth - 1];
+    values[String(40 + depth)] = ask ? `+${ask.price}` : "0";
+    values[String(60 + depth)] = ask ? String(ask.qty) : "0";
+    values[String(50 + depth)] = bid ? `-${bid.price}` : "0";
+    values[String(70 + depth)] = bid ? String(bid.qty) : "0";
+  }
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${symbol}_AL`, values }] });
+}
+
+function toKiwoomTradeMessage(symbol: string, trade: FeedTrade): string {
+  const sign = trade.qty >= 0 ? "+" : "-";
+  return JSON.stringify({
+    trnm: "REAL",
+    data: [{
+      type: "0B",
+      item: `${symbol}_AL`,
+      values: {
+        "20": toKstHhmmss(trade.t),
+        "10": `+${trade.price}`,
+        "15": `${sign}${Math.abs(trade.qty)}`,
+        "13": "1000",
+        "11": "0",
+        "9081": trade.venue === "nxt" ? "NXT" : "KRX",
+      },
+    }],
+  });
+}
+
+function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
+  const recordSubscribe = (kind: FeedKind, venue: Venue, symbol: string): void => {
+    const sub = `${kind}:${venue}:${symbol}`;
+    rig.subToStream.set(sub, { channel: kind as StreamRef["channel"], venue, symbol });
+    if (rig.recordedSubs.has(sub)) return;
+    rig.recordedSubs.add(sub);
+    scenario.live.messages.push({ type: "subscribe_feed", sub, kind, symbol, venue });
+  };
+  const recordUnsubscribe = (sub: string): void => {
+    if (!rig.recordedSubs.has(sub)) return;
+    rig.recordedSubs.delete(sub);
+    scenario.live.messages.push({ type: "unsubscribe", sub });
+  };
+  rig.hub.onClientMessage = (message) => {
+    if (message.channel !== "book" && message.channel !== "trades" && message.channel !== "program" && message.channel !== "brokers") return;
+    const sub = `${message.channel}:${message.venue}:${message.symbol}`;
+    if (message.type === "subscribe") {
+      recordSubscribe(message.channel, message.venue, message.symbol);
+      return;
+    }
+    const stillOnKiwoom = message.venue === "combined"
+      && (message.channel === "book" || message.channel === "trades")
+      && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`${message.channel === "book" ? "0D" : "0B"}:${message.symbol}_AL`));
+    if (!stillOnKiwoom) recordUnsubscribe(sub);
+  };
+  rig.kiwoom.onWsMessage = (message) => {
+    const trnm = message.trnm;
+    if (trnm !== "REG" && trnm !== "REMOVE") return;
+    const entries = (message.data as { type?: string[]; item?: string[] }[] | undefined) ?? [];
+    for (const entry of entries) {
+      const types = entry.type ?? [];
+      const items = entry.item ?? [];
+      for (const item of items) {
+        if (!item.endsWith("_AL")) continue;
+        const symbol = item.slice(0, -3);
+        for (const realType of types) {
+          const kind: FeedKind | null = realType === "0D" ? "book" : realType === "0B" ? "trades" : null;
+          if (!kind) continue;
+          const sub = `${kind}:combined:${symbol}`;
+          if (trnm === "REG") {
+            recordSubscribe(kind, "combined", symbol);
+          } else {
+            const hubKey = `${kind}|combined|${symbol}`;
+            const onHub = rig.hub.open().some((conn) => conn.streams.has(hubKey));
+            if (!onHub) recordUnsubscribe(sub);
+          }
+        }
+      }
+    }
+  };
+  const rawEmit = scenario.live.emit.bind(scenario.live);
+  scenario.live.emit = (frame) => {
+    if (frame.type === "vi_snapshot") {
+      rig.hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, { channel: "vi", data: { reset: true, rows: frame.states.map(toViRow) } });
+      return;
+    }
+    if (frame.type === "vi_update") {
+      rig.hub.push({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, { channel: "vi", data: { reset: false, rows: [toViRow(frame.state)] } });
+      return;
+    }
+    if (frame.type === "feed_after_hours") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      rig.hub.push(
+        { channel: "after_hours", venue: "combined", symbol: stream.symbol },
+        { channel: "after_hours", data: { atMs: frame.totals.t * 1000, totalAsk: frame.totals.askQty, totalBid: frame.totals.bidQty } },
+      );
+      return;
+    }
+    if (frame.type === "feed_book") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      const key = `${stream.channel}|${stream.venue}|${stream.symbol}`;
+      if (rig.hub.open().some((conn) => conn.streams.has(key))) {
+        rig.hub.push(stream, { channel: "book", data: toBookState(frame.book) });
+      }
+      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0D:${stream.symbol}_AL`))) {
+        sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomBookMessage(stream.symbol, frame.book));
+      }
+      return;
+    }
+    if (frame.type === "feed_trades") {
+      const stream = rig.subToStream.get(frame.sub);
+      if (!stream) {
+        rawEmit(frame);
+        return;
+      }
+      const key = `${stream.channel}|${stream.venue}|${stream.symbol}`;
+      if (rig.hub.open().some((conn) => conn.streams.has(key))) {
+        rig.hub.push(stream, { channel: "trades", data: frame.trades.map(toTradePrint) });
+      }
+      if (stream.venue === "combined" && rig.kiwoom.liveSockets().some((s) => rig.kiwoom.registered(s).includes(`0B:${stream.symbol}_AL`))) {
+        for (const trade of frame.trades) {
+          sendTo(rig.kiwoom, KEY_ONE.appKey, toKiwoomTradeMessage(stream.symbol, trade));
+        }
+      }
+      return;
+    }
+    rawEmit(frame);
+  };
+}
+
+async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: typeof KEY_ONE; readonly accountNo: string }[], force = false): Promise<void> {
+  const missing = force ? keys : keys.filter((entry) => !rig.seededKeys.has(entry.key.appKey));
+  if (missing.length === 0) return;
+  const seedPage = await rig.context.newPage();
+  await seedPage.route(`${APP_ORIGIN}/__e2e_seed__`, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><html><head></head><body></body></html>" }),
+  );
+  await seedPage.goto(`${APP_ORIGIN}/__e2e_seed__`);
+  for (const entry of missing) {
+    rig.kiwoom.accounts[entry.key.appKey] = entry.accountNo;
+    await storeVaultKey(seedPage, entry.key);
+    rig.seededKeys.add(entry.key.appKey);
+  }
+  await seedPage.close();
+}
+
+export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
+  directOrderRig: [
+    async ({ context, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
+      await showDirectMeta(context, gateway);
+      await context.addInitScript(() => {
+        try {
+          if (localStorage.getItem("tikk.directLight") === null) localStorage.setItem("tikk.directLight", "on");
+        } catch {
+          return;
+        }
+      });
+      const rig: DirectRig = {
+        context,
+        kiwoom,
+        gateway,
+        hub,
+        owners,
+        audits,
+        seededKeys: new Set(),
+        keyAccounts: { [KEY_ONE.appKey]: ENGINE_ACCOUNT },
+        desiredAccounts: {},
+        heldWrites: new Map(),
+        heldOpenOrders: [],
+        lastOrderByNo: new Map(),
+        subToStream: new Map(),
+        recordedSubs: new Set(),
+        ordersEnabled: false,
+        api: null,
+      };
+      kiwoom.accounts = rig.keyAccounts;
+      bridgeScenarioLive(rig, scenario);
+      await seedVaultKeys(rig, [{ key: KEY_ONE, accountNo: ENGINE_ACCOUNT }]);
+      directRigs.set(scenario, rig);
+      await use(rig);
+      hub.onClientMessage = undefined;
+      kiwoom.onWsMessage = undefined;
+      directRigs.delete(scenario);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
+
+function accountTailFor(rig: DirectRig, appKey: string): string {
+  return rig.keyAccounts[appKey] ?? ENGINE_ACCOUNT;
+}
+
+function accountRefFor(rig: DirectRig, appKey: string): string {
+  return `kiwoom:${accountTailFor(rig, appKey)}`;
+}
+
+function scopeDataFor(rig: DirectRig, api: Api, appKey: string): { ref: string; data: AccountData } {
+  const ref = accountRefFor(rig, appKey);
+  const directMatch = api.accounts[ref];
+  if (directMatch !== undefined) return { ref, data: directMatch };
+  if (appKey === KEY_ONE.appKey) {
+    return {
+      ref,
+      data: api.accounts[ACCOUNT] ?? { open: api.open, holdings: api.holdings, executions: api.executions, orderable: api.orderable },
+    };
+  }
+  return {
+    ref,
+    data: api.accounts[SECOND_ACCOUNT] ?? { open: api.open, holdings: api.holdings, executions: api.executions, orderable: api.orderable },
+  };
+}
+
+function kiwoomVenueCode(venue: Venue): string {
+  if (venue === "nxt") return "2";
+  if (venue === "combined") return "0";
+  return "1";
+}
+
+function venueFromKiwoomOrder(code: string | undefined): Venue {
+  if (code === "NXT" || code === "2") return "nxt";
+  if (code === "SOR" || code === "0") return "combined";
+  return "krx";
+}
+
+function toKiwoomOpenRow(order: TradingOpenOrder) {
+  return {
+    ord_no: order.orderNo,
+    stk_cd: order.code,
+    ord_qty: String(order.quantity),
+    ord_pric: String(order.price),
+    oso_qty: String(order.openQuantity),
+    io_tp_nm: order.side === "buy" ? "+매수" : "-매도",
+    trde_tp: "보통",
+    tm: order.orderedAt.replaceAll(":", "") || "100000",
+    stex_tp: kiwoomVenueCode(order.venue),
+  };
+}
+
+function toKiwoomBalanceRow(holding: TradingHolding) {
+  return {
+    stk_cd: `A${holding.code}`,
+    stk_nm: holding.name,
+    evltv_prft: String(holding.evaluationProfit),
+    prft_rt: holding.profitRateCenti === null ? "0.00" : (holding.profitRateCenti / 100).toFixed(2),
+    pur_pric: String(holding.averagePrice),
+    rmnd_qty: String(holding.quantity),
+    trde_able_qty: String(holding.sellableQuantity),
+    cur_prc: String(holding.currentPrice),
+    crd_tp: "00",
+  };
+}
+
+function toKiwoomFillRow(execution: TradingExecution) {
+  return {
+    ord_no: execution.orderNo,
+    stk_cd: `A${execution.code}`,
+    io_tp_nm: execution.side === "buy" ? "+매수" : "-매도",
+    cntr_qty: String(execution.quantity),
+    cntr_uv: String(execution.price),
+    cnfm_tm: execution.time,
+    dmst_stex_tp: execution.venue === "nxt" ? "NXT" : execution.venue === "combined" ? "SOR" : "KRX",
+  };
+}
+
+function toKiwoomOrderAnswer(reply: { readonly status?: number; readonly body: unknown }): ApiAnswer {
+  if (reply.status !== undefined && reply.status >= 500) {
+    return { status: 200, body: JSON.stringify({ return_code: 99, return_msg: "처리를 확인하지 못했습니다" }) };
+  }
+  const body = reply.body as Partial<OrderCommand> | null;
+  if (body && body.state === "unknown") {
+    return { status: 200, body: JSON.stringify({ return_code: 0 }) };
+  }
+  if (body && body.state === "rejected") {
+    if (body.reason === "buy_over_buying_power") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "매수 가능 금액을 넘습니다[2000:매수 가능 금액을 넘습니다]" }) };
+    }
+    if (body.reason === "order_not_found") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "정정·취소할 주문을 찾지 못했습니다[2000:정정·취소할 주문을 찾지 못했습니다]" }) };
+    }
+    if (body.reason === "invalid_order") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "주문 내용이 올바르지 않습니다[2000:주문 내용이 올바르지 않습니다]" }) };
+    }
+    if (body.reason === "out_of_limit") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "상·하한가 범위를 벗어난 가격입니다[2000:상·하한가 범위를 벗어난 가격입니다]" }) };
+    }
+    if (body.reason === "off_tick") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "호가 단위에 맞지 않는 가격입니다[2000:호가 단위에 맞지 않는 가격입니다]" }) };
+    }
+    return { body: NXT_UNORDERABLE };
+  }
+  return { body: ACK_OK(body?.orderNo ?? "0000099") };
+}
+
+function toKiwoomOpenOrdersAnswer(reply: { readonly status?: number; readonly body: unknown }): ApiAnswer {
+  if (reply.status !== undefined && reply.status >= 500) {
+    return { status: reply.status, body: JSON.stringify(reply.body) };
+  }
+  const body = reply.body as { readonly orders?: readonly TradingOpenOrder[]; readonly oso?: unknown[] } | null;
+  if (body && Array.isArray(body.oso)) return { body: JSON.stringify(body) };
+  const orders = body?.orders ?? [];
+  return { body: JSON.stringify({ oso: orders.map(toKiwoomOpenRow), return_code: 0, return_msg: "정상" }) };
+}
+
+function createHold(
+  queue: PendingKiwoomHold[],
+  toAnswer: (response: { readonly status?: number; readonly body: unknown }) => ApiAnswer = toKiwoomOrderAnswer,
+): HeldOrderAction {
+  let resolveReceived!: () => void;
+  let resolveReply!: (answer: ApiAnswer) => void;
+  const received = new Promise<void>((resolve) => {
+    resolveReceived = resolve;
+  });
+  const replyPromise = new Promise<ApiAnswer>((resolve) => {
+    resolveReply = resolve;
+  });
+  queue.push({ resolveReceived, replyPromise, resolveReply });
+  return {
+    received,
+    reply(response) {
+      resolveReply(toAnswer(response));
+    },
+  };
+}
+
+export function holdOrderWrite(scenario: Scenario, name: "place" | "modify" | "cancel"): HeldOrderAction {
+  const rig = directRigs.get(scenario);
+  if (!rig) return scenario.hold((url) => url.pathname === `/api/trading/commands/${name}`);
+  const queue = rig.heldWrites.get(name) ?? [];
+  rig.heldWrites.set(name, queue);
+  return createHold(queue);
+}
+
+export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
+  const rig = directRigs.get(scenario);
+  if (!rig) return scenario.hold((url) => url.pathname === "/api/trading/open-orders");
+  return createHold(rig.heldOpenOrders, toKiwoomOpenOrdersAnswer);
+}
+
+export function holdOrderIntent(scenario: Scenario): HeldAuditCall {
+  const rig = directRigs.get(scenario);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  return rig.audits.holdIntent();
+}
+
+export function intentIds(scenario: Scenario): string[] {
+  const rig = directRigs.get(scenario);
+  if (!rig) return [];
+  return rig.audits.of("intent").map((call) => String((call.body as { order?: { idempotencyKey?: string } })?.order?.idempotencyKey ?? ""));
+}
+
+export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: number, cumulativeQuantity: number): void {
+  const rig = directRigs.get(scenario);
+  if (!rig) {
+    scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT, fill: { orderNo, quantity: filledNow, cumulativeQuantity } });
+    return;
+  }
+  const open = rig.api?.open.find((order) => order.orderNo === orderNo);
+  const remembered = open ?? rig.lastOrderByNo.get(orderNo);
+  const remaining = open?.openQuantity ?? Math.max(0, (remembered?.quantity ?? cumulativeQuantity) - cumulativeQuantity);
+  const total = Math.max(remembered?.quantity ?? cumulativeQuantity, remaining + cumulativeQuantity);
+  const price = remembered?.price ?? BASE;
+  const code = remembered?.code ?? CODE;
+  const side = remembered?.side ?? "buy";
+  sendTo(
+    rig.kiwoom,
+    KEY_ONE.appKey,
+    JSON.stringify({
+      trnm: "REAL",
+      data: [
+        {
+          type: "00",
+          item: code,
+          values: {
+            "9201": accountTailFor(rig, KEY_ONE.appKey),
+            "9203": orderNo,
+            "9001": `A${code}`,
+            "913": "체결",
+            "900": String(total),
+            "901": String(price),
+            "902": String(remaining),
+            "904": "0000000",
+            "905": side === "buy" ? "+매수" : "-매도",
+            "906": "보통",
+            "907": side === "buy" ? "2" : "1",
+            "914": String(price),
+            "915": `+${filledNow}`,
+            "911": String(cumulativeQuantity),
+            "909": String(Date.now() % 100_000).padStart(5, "0"),
+          },
+        },
+      ],
+    }),
+  );
+}
+
+export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void {
+  const rig = directRigs.get(scenario);
+  if (!rig) {
+    scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
+    return;
+  }
+  const hasOpen = rig.api?.open.some((order) => order.orderNo === orderNo) ?? false;
+  const side = rig.api?.open.find((order) => order.orderNo === orderNo)?.side ?? "buy";
+  sendTo(
+    rig.kiwoom,
+    KEY_ONE.appKey,
+    JSON.stringify({
+      trnm: "REAL",
+      data: [{
+        type: "00",
+        item: hasOpen ? CODE : "",
+        values: {
+          "9201": accountTailFor(rig, KEY_ONE.appKey),
+          "9203": orderNo,
+          "913": "접수",
+          ...(hasOpen ? { "905": side === "buy" ? "+매수" : "-매도", "902": String(rig.api?.open.find((order) => order.orderNo === orderNo)?.openQuantity ?? 0) } : {}),
+        },
+      }],
+    }),
+  );
+}
+
+export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01", firstAlias?: string): void {
+  const rig = directRigs.get(scenario);
+  if (rig) {
+    rig.ordersEnabled = true;
+    const marketAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${marketTail}${ENGINE_ACCOUNT.slice(8)}`;
+    rig.keyAccounts[KEY_ONE.appKey] = marketAccountNo;
+    if (firstAlias !== undefined) rig.firstKeyLabel = firstAlias;
+    const second = others.find((other) => other.broker === "kiwoom" && other.state === "on");
+    if (second) {
+      const tail = second.accountTail ?? "05";
+      const secondAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${tail}${ENGINE_ACCOUNT.slice(8)}`;
+      rig.keyAccounts[KEY_TWO.appKey] = secondAccountNo;
+      rig.desiredAccounts[KEY_TWO.appKey] = { label: second.alias, accountNo: secondAccountNo };
+    }
+    return;
+  }
   const market: OrdersAccount = { keyId: MARKET_KEY, broker: "kiwoom", alias: "키 1", market: true, state: "on", accountRef: ACCOUNT, accountTail: marketTail };
   scenario.live.orders = { state: "on", accountRef: ACCOUNT, accountTail: marketTail, message: "주문 사용이 켜져 있습니다", accounts: [market, ...others] };
 }
 
 export const accountData = (patch: Partial<AccountData> = {}): AccountData => ({ open: [], holdings: [], executions: [], orderable: {}, ...patch });
 
+function installDirectTradingApi(rig: DirectRig, api: Api): void {
+  rig.api = api;
+  for (const order of api.open) rig.lastOrderByNo.set(order.orderNo, { ...order });
+  const latestCommandId = (): string => {
+    const last = rig.audits.of("intent").at(-1)?.body as { order?: { idempotencyKey?: string } } | undefined;
+    return last?.order?.idempotencyKey ?? "cmd-synthetic-0001";
+  };
+  rig.kiwoom.apiAnswer = async (request: ApiRequest): Promise<ApiAnswer | undefined> => {
+    const { ref, data } = scopeDataFor(rig, api, request.appKey);
+    if (request.apiId === "ka00001") {
+      return { body: JSON.stringify({ acctNo: accountTailFor(rig, request.appKey), return_code: 0, return_msg: "정상" }) };
+    }
+    if (request.apiId === "ka10075") {
+      api.seen.push({ path: "/api/trading/open-orders", account: ref });
+      if (api.openOrdersFail) {
+        return { status: 200, body: JSON.stringify({ return_code: 20, return_msg: "조회 실패[2000:조회 실패]" }) };
+      }
+      for (const order of data.open) rig.lastOrderByNo.set(order.orderNo, { ...order });
+      const held = rig.heldOpenOrders.shift();
+      if (held) {
+        held.resolveReceived();
+        return held.replyPromise;
+      }
+      return { body: JSON.stringify({ oso: data.open.map(toKiwoomOpenRow), return_code: 0, return_msg: "정상" }) };
+    }
+    if (request.apiId === "kt00018") {
+      api.seen.push({ path: "/api/trading/balance", account: ref });
+      return {
+        body: JSON.stringify({
+          tot_pur_amt: String(api.balanceTotals?.totalPurchase ?? 0),
+          tot_evlt_amt: String(api.balanceTotals?.totalEvaluation ?? 0),
+          tot_evlt_pl: String(api.balanceTotals?.totalProfit ?? 0),
+          acnt_evlt_remn_indv_tot: data.holdings.map(toKiwoomBalanceRow),
+          return_code: 0,
+          return_msg: "정상",
+        }),
+      };
+    }
+    if (request.apiId === "kt00007") {
+      api.seen.push({ path: "/api/trading/executions", account: ref });
+      return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: data.executions.map(toKiwoomFillRow), return_code: 0, return_msg: "정상" }) };
+    }
+    if (request.apiId === "kt00011") {
+      api.seen.push({ path: "/api/trading/orderable", account: ref });
+      api.orderableQueries.push("buy");
+      if (api.buyableFailure) {
+        return { status: api.buyableFailure.status, body: JSON.stringify(api.buyableFailure.body) };
+      }
+      const figures = { cashAmount: 500_000_000, cashQuantity: 100_000, marginAmount: 1_500_000_000, marginQuantity: 300_000, deposit: 520_000_000, unpaid: 0, stockRate: 100, accountRate: 40, appliedRate: 100, ...data.orderable };
+      return {
+        body: JSON.stringify({
+          stk_profa_rt: `${(figures.stockRate ?? 100).toFixed(2)}`,
+          profa_rt: `${(figures.accountRate ?? 40).toFixed(2)}`,
+          aplc_rt: `${(figures.appliedRate ?? 100).toFixed(2)}`,
+          min_ord_alow_amt: String(figures.cashAmount ?? 500_000_000),
+          min_ord_alowq: String(figures.cashQuantity ?? 100_000),
+          profa_100ord_alow_amt: String(figures.marginAmount ?? 1_500_000_000),
+          profa_100ord_alowq: String(figures.marginQuantity ?? 300_000),
+          entr: String(figures.deposit ?? 520_000_000),
+          uncla: String(figures.unpaid ?? 0),
+          return_code: 0,
+          return_msg: "정상",
+        }),
+      };
+    }
+    if (request.apiId === "kt10000" || request.apiId === "kt10001") {
+      const writeBody = {
+        commandId: latestCommandId(),
+        account: ref,
+        side: request.apiId === "kt10000" ? "buy" : "sell",
+        code: request.body.stk_cd ?? CODE,
+        price: Number(request.body.ord_uv ?? 0),
+        quantity: Number(request.body.ord_qty ?? 0),
+        venue: venueFromKiwoomOrder(request.body.dmst_stex_tp),
+      };
+      api.writes.push({ path: "/api/trading/commands/place", body: writeBody, header: "1", account: ref });
+      const held = rig.heldWrites.get("place")?.shift();
+      if (held) {
+        held.resolveReceived();
+        return held.replyPromise;
+      }
+      if (api.placeReply.state === "rejected") return toKiwoomOrderAnswer({ body: api.placeReply });
+      if (api.placeReply.state === "unknown") return { status: 200, body: JSON.stringify({ return_code: 0 }) };
+      return { body: ACK_OK(api.placeReply.orderNo ?? "0000099") };
+    }
+    if (request.apiId === "kt10002") {
+      const writeBody = {
+        commandId: latestCommandId(),
+        account: ref,
+        orderNo: request.body.orig_ord_no ?? "",
+        code: request.body.stk_cd ?? CODE,
+        price: Number(request.body.mdfy_uv ?? 0),
+        quantity: Number(request.body.mdfy_qty ?? 0),
+      };
+      api.writes.push({ path: "/api/trading/commands/modify", body: writeBody, header: "1", account: ref });
+      if (api.onModify) {
+        const custom = api.onModify({ orderNo: writeBody.orderNo, price: writeBody.price, quantity: writeBody.quantity });
+        if (custom) return toKiwoomOrderAnswer({ body: custom });
+      }
+      const held = rig.heldWrites.get("modify")?.shift();
+      if (held) {
+        held.resolveReceived();
+        return held.replyPromise;
+      }
+      return { body: ACK_OK("0000099") };
+    }
+    if (request.apiId === "kt10003") {
+      const targetOrderNo = request.body.orig_ord_no ?? "";
+      const matchedOrder = data.open.find((order) => order.orderNo === targetOrderNo) ?? rig.lastOrderByNo.get(targetOrderNo);
+      const writeBody = {
+        commandId: latestCommandId(),
+        account: ref,
+        orderNo: targetOrderNo,
+        code: request.body.stk_cd ?? CODE,
+        quantity: Number(request.body.cncl_qty ?? 0),
+        side: matchedOrder?.side,
+        price: matchedOrder?.price,
+      };
+      api.writes.push({ path: "/api/trading/commands/cancel", body: writeBody, header: "1", account: ref });
+      const held = rig.heldWrites.get("cancel")?.shift();
+      if (held) {
+        held.resolveReceived();
+        return held.replyPromise;
+      }
+      if (api.batchFailures > 0) {
+        api.batchFailures -= 1;
+        return { status: 200, body: JSON.stringify({ return_code: 99, return_msg: "처리를 확인하지 못했습니다" }) };
+      }
+      return { body: ACK_OK(request.body.orig_ord_no ?? "0000099") };
+    }
+    return undefined;
+  };
+}
+
 export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): Api {
   const api: Api = { open, blocked: false, writes: [], placeReply: {}, batchFailures: 0, holdings: [HELD], orderableQueries: [], buyableFailure: null, policy: "cash_only", orderable: {}, policyWrites: [], policyFailure: null, executions: [], accounts: {}, seen: [] };
+  const rig = directRigs.get(scenario);
+  if (rig) {
+    installDirectTradingApi(rig, api);
+    return api;
+  }
   const apiError = (message: string) => ({ status: 503, body: { error: { code: "internal", message, reason: null, retryAt: null, manualActionRequired: false } } });
   const scopeOf = (request: Request) => {
     const url = new URL(request.url());
@@ -220,6 +897,24 @@ function ordersBelowCharts(windows: readonly LayoutWindow[]): DockTree {
 }
 
 export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
+  const rig = directRigs.get(scenario);
+  if (rig) {
+    if (rig.firstKeyLabel !== undefined) {
+      await seedVaultKeys(rig, [{ key: { ...KEY_ONE, label: rig.firstKeyLabel }, accountNo: rig.keyAccounts[KEY_ONE.appKey] ?? ENGINE_ACCOUNT }], true);
+    }
+    const extra = Object.entries(rig.desiredAccounts).map(([appKey, info]) => ({
+      key: { ...KEY_TWO, appKey, label: info.label },
+      accountNo: info.accountNo,
+    }));
+    await seedVaultKeys(rig, extra);
+    if (rig.api && rig.api.policy === "allow_margin") {
+      const ref = accountRefFor(rig, KEY_ONE.appKey);
+      await page.addInitScript((targetRef: string) => {
+        const key = `tikk-gw-margin:${targetRef}`;
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, "allow_margin");
+      }, ref);
+    }
+  }
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },

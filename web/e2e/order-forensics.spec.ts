@@ -1,6 +1,6 @@
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { cell, expect, test } from "./harness";
-import { CODE, openOrderWindow, ordersOn, SETTINGS, tradingApi } from "./order-window";
+import { cell, expect } from "./harness";
+import { CODE, openOrderWindow, ordersOn, SETTINGS, test, tradingApi } from "./order-window";
 
 function intradayArrangement(windows: LayoutWindow[]): LayoutWindow[] {
   return windows.map((window) => {

@@ -4,7 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
-import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
+import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test as directTest, tradingApi } from "./order-window";
 
 const HYNIX = "000660";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -88,7 +88,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("호가주문창에서 종목을 전환했다 돌아와도 VI 예상체결 히스토리와 서버 스냅샷이 유지되고 해제 시 숨긴다", async ({ page, scenario }) => {
+directTest("호가주문창에서 종목을 전환했다 돌아와도 VI 예상체결 히스토리와 서버 스냅샷이 유지되고 해제 시 숨긴다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   setupLayout(scenario, "order");

@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi } from "./order-window";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
@@ -69,5 +69,5 @@ test("등락률을 끈 캔버스에서 호가주문과 10호가 창을 옮겨도
   await dragBy(page, { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 }, { x: 0, y: 60 });
   await expect.poll(async () => (await boxOf(order)).height).toBeGreaterThan(tall + 30);
   await expectWidths();
-  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ rate: false });
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ rate: false });
 });

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { cell, expect, type Scenario, test, windowHeader } from "./harness";
-import { openOrderWindow, ordersOn, tradingApi, win } from "./order-window";
+import { openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -49,7 +49,7 @@ test("위 막대와 상태 줄에서도 Tab은 초점을 옮기지 않는다", a
   await keepsFocus(page, page.locator("footer.status-bar").locator("button:not(:disabled), a[href]").first());
 });
 
-test("주문 수량 칸에서 Tab을 눌러도 수량 칸에 남고 값은 그대로다", async ({ page, scenario }) => {
+directTest("주문 수량 칸에서 Tab을 눌러도 수량 칸에 남고 값은 그대로다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);

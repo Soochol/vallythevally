@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, activateWindow, expect, test } from "./harness";
-import { type Api, BASE, openOrderWindow, ordersOn, snapshot, tradingApi, win, writesTo } from "./order-window";
+import { type Scenario, activateWindow, expect } from "./harness";
+import { type Api, BASE, openOrderWindow, ordersOn, snapshot, test, tradingApi, win, writesTo } from "./order-window";
 
 const book = (page: Page) => page.getByTestId("book-window");
 const rows = (area: Locator) => area.getByTestId("price-ladder").locator(".mw-lr");

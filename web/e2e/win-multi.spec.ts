@@ -5,7 +5,7 @@ import type { Quote } from "../src/api/generated/Quote";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { CREATABLE_WINDOW_KINDS } from "../src/layout/kinds";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { BASE, CODE, ordersOn, pinQuote, snapshot, tradingApi, win } from "./order-window";
+import { BASE, CODE, ordersOn, pinQuote, snapshot, test as directTest, tradingApi, win } from "./order-window";
 import { readyStatus, resultRows } from "./fixtures/screener";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -140,7 +140,7 @@ test("지표는 메뉴에 열림 표시가 없고 다시 골라도 하나다", a
   await pollSaved(() => savedWindows(scenario, "indicators")).toHaveLength(1);
 });
 
-test("같은 종류 호가주문 창 둘의 수량 칸은 label 없이 이름이 수량이고 따로 움직인다", async ({ page, scenario }) => {
+directTest("같은 종류 호가주문 창 둘의 수량 칸은 label 없이 이름이 수량이고 따로 움직인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   pinQuote(scenario, CODE, BASE);

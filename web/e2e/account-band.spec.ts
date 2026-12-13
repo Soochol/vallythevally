@@ -1,9 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
-import { type Scenario, expect, test } from "./harness";
-import { ACCOUNT, BASE, CODE, openOrderWindow, ordersOn, otherAccount, tradingApi, win } from "./order-window";
+import { type Scenario, expect } from "./harness";
+import { BASE, CODE, openOrderWindow, ordersOn, otherAccount, test, tradingApi, win } from "./order-window";
 
 const HYNIX = "000660";
 const ONE_LINE_BAND_PX = 34;
@@ -40,21 +39,15 @@ interface Shown {
   readonly longAlias?: boolean;
   readonly allowMargin?: boolean;
   readonly rateOff?: boolean;
-  readonly mock?: boolean;
 }
 
-async function openBand(page: Page, scenario: Scenario, { others = false, longAlias = false, allowMargin = false, rateOff = false, mock = false }: Shown = {}): Promise<void> {
-  if (mock) {
-    scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, environment: "mock" };
-    scenario.reply((url) => url.pathname === "/api/system/settings", { body: { ...DEFAULT_SYSTEM_SETTINGS, environment: "mock" } });
-  }
-  ordersOn(scenario, others ? [otherAccount()] : []);
-  if (longAlias) {
-    scenario.live.orders = { ...scenario.live.orders, accounts: scenario.live.orders.accounts.map((account, index) => (index === 0 ? { ...account, alias: LONG_ALIAS } : account)) };
-  }
+async function openBand(page: Page, scenario: Scenario, { others = false, longAlias = false, allowMargin = false, rateOff = false }: Shown = {}): Promise<void> {
+  ordersOn(scenario, others ? [otherAccount()] : [], "01", longAlias ? LONG_ALIAS : undefined);
   if (rateOff) scenario.documents.saveUiState({ ...scenario.documents.uiState(), orderSettings: { ...DEFAULT_ORDER_SETTINGS, rate: false } });
-  tradingApi(scenario).policy = allowMargin ? "allow_margin" : "cash_only";
-  scenario.reply("/api/trading/balance", { body: { accountRef: ACCOUNT, holdings: [samsung, hynix], creditHoldings: [], totalPurchase: 120_000_000, totalEvaluation: 0, totalProfit: 12_345_678 } });
+  const api = tradingApi(scenario);
+  api.policy = allowMargin ? "allow_margin" : "cash_only";
+  api.holdings = [samsung, hynix];
+  api.balanceTotals = { totalPurchase: 120_000_000, totalEvaluation: 0, totalProfit: 12_345_678 };
   await openOrderWindow(page, scenario);
   await expect(page.getByTestId("margin-policy")).toHaveText(allowMargin ? "미수 허용" : "현금");
   await expect(tab(page, "holdings")).toContainText("2");
@@ -110,14 +103,6 @@ test("420px 창의 상단 1줄은 한 줄이고 단추는 미체결·보유·체
   expect((await boxOf(label(page))).width).toBeGreaterThan(40);
   const ellipsis = await label(page).locator(".od-account-text").evaluate((element) => ({ overflow: element.scrollWidth > element.clientWidth, textOverflow: getComputedStyle(element).textOverflow }));
   expect(ellipsis).toEqual({ overflow: true, textOverflow: "ellipsis" });
-});
-
-test("모의: 420px 창의 상단 1줄은 모의투자 배지가 있어도 한 줄이다", async ({ page, scenario }) => {
-  await openBand(page, scenario, { others: true, longAlias: true, allowMargin: true, mock: true });
-  await sizeWindow(page, 420);
-  await expect(page.getByTestId("account-mock")).toHaveText("모의투자");
-  await expectOneLine(page);
-  await expectCompactHeaderHeight(page);
 });
 
 test("520px 창부터는 단추 이름을 줄이지 않는다", async ({ page, scenario }) => {

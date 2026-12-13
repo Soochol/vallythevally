@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { type Scenario, expect, test } from "./harness";
-import { ACCOUNT, BASE, chipAt, cellAt, commandOf, openOrder, openOrderWindow, ordersOn, status, tradingApi } from "./order-window";
+import type { Scenario } from "./harness";
+import { BASE, chipAt, cellAt, commandOf, emitAccountUpdate, emitOrderFill, expect, holdOrderWrite, openOrder, openOrderWindow, ordersOn, status, test, tradingApi } from "./order-window";
 
 const ORDER_NO = "0000001";
 
@@ -13,7 +13,7 @@ async function ready(page: Page, scenario: Scenario) {
 }
 
 const emitFill = (scenario: Scenario, quantity: number, cumulativeQuantity: number) =>
-  scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT, fill: { orderNo: ORDER_NO, quantity, cumulativeQuantity } });
+  emitOrderFill(scenario, ORDER_NO, quantity, cumulativeQuantity);
 
 test("부분 체결이면 칩에 체결 비율 막대가 붙는다", async ({ page, scenario }) => {
   const api = await ready(page, scenario);
@@ -39,13 +39,13 @@ test("완전 체결이면 칩이 체결 표시로 한 번 바뀐 뒤 사라진�
 test("체결 알림 없이 사라진 주문은 체결로 그리지 않는다", async ({ page, scenario }) => {
   const api = await ready(page, scenario);
   api.open.length = 0;
-  scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
+  emitAccountUpdate(scenario, ORDER_NO);
   await expect(chipAt(page, "buy", BASE)).toHaveCount(0);
 });
 
 test("접수 응답이 오면 칩이 한 번 접수 표시를 보인 뒤 가라앉는다", async ({ page, scenario }) => {
   const api = await ready(page, scenario);
-  const place = scenario.hold((url) => url.pathname === "/api/trading/commands/place");
+  const place = holdOrderWrite(scenario, "place");
   await cellAt(page, "buy", BASE + 100).dblclick();
   await place.received;
   const chip = chipAt(page, "buy", BASE + 100);
@@ -72,20 +72,20 @@ test.describe("진동", () => {
 
   test("접수는 짧게, 체결은 세 번 끊어 진동한다", async ({ page, scenario }) => {
     const api = await ready(page, scenario);
-    const place = scenario.hold((url) => url.pathname === "/api/trading/commands/place");
+    const place = holdOrderWrite(scenario, "place");
     await cellAt(page, "buy", BASE + 100).dblclick();
     await place.received;
     api.open.push(openOrder("0000099", "buy", BASE + 100, 10));
     place.reply({ body: commandOf("buy", { orderNo: "0000099" }) });
     await expect.poll(() => vibrations(page)).toEqual([10]);
     api.open.length = 0;
-    emitFill(scenario, 10, 10);
+    emitOrderFill(scenario, "0000099", 10, 10);
     await expect.poll(() => vibrations(page)).toEqual([10, [20, 40, 20]]);
   });
 
   test("거절은 한 번 길게 진동한다", async ({ page, scenario }) => {
     await ready(page, scenario);
-    const place = scenario.hold((url) => url.pathname === "/api/trading/commands/place");
+    const place = holdOrderWrite(scenario, "place");
     await cellAt(page, "buy", BASE + 100).dblclick();
     await place.received;
     place.reply({ body: commandOf("buy", { state: "rejected", reason: "off_tick" }) });
