@@ -17,10 +17,16 @@ use crate::kiwoom::keys::{Connection, KeyError, KeyRing};
 use crate::kiwoom::link::Link;
 use crate::trading::{Accounts, KisAccountSettings};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloseAction {
+    Stop,
+    Resubscribe,
+}
+
 type Wait = Pin<Box<dyn Future<Output = bool> + Send>>;
 
-fn watch_changed<T: Send + Sync + 'static>(mut rx: watch::Receiver<T>) -> Wait {
-    Box::pin(async move { rx.changed().await.is_ok() })
+fn watch_changed<T: Send + Sync + 'static>(mut rx: watch::Receiver<T>, on_close: CloseAction) -> Wait {
+    Box::pin(async move { rx.changed().await.is_ok() || on_close == CloseAction::Resubscribe })
 }
 
 struct FollowWatches {
@@ -80,7 +86,7 @@ impl FollowWatches {
         self.source_changes.borrow_and_update();
         self.kiwoom_link.borrow_and_update();
         for rx in self.key_links.values_mut() {
-            if rx.has_changed().unwrap_or(false) {
+            if rx.has_changed().unwrap_or(true) {
                 changed = true;
             }
             rx.borrow_and_update();
@@ -90,15 +96,15 @@ impl FollowWatches {
 
     async fn wait_for_change(&self) -> bool {
         let mut waits = vec![
-            watch_changed(self.key_changes.clone()),
-            watch_changed(self.source_changes.clone()),
-            watch_changed(self.kiwoom_link.clone()),
+            watch_changed(self.key_changes.clone(), CloseAction::Stop),
+            watch_changed(self.source_changes.clone(), CloseAction::Stop),
+            watch_changed(self.kiwoom_link.clone(), CloseAction::Stop),
         ];
         for rx in self.key_links.values() {
-            waits.push(watch_changed(rx.clone()));
+            waits.push(watch_changed(rx.clone(), CloseAction::Resubscribe));
         }
-        let (ok, _, _) = futures::future::select_all(waits).await;
-        ok
+        let (keep_running, _, _) = futures::future::select_all(waits).await;
+        keep_running
     }
 }
 
@@ -110,10 +116,16 @@ pub struct MarketControl {
     status: watch::Sender<MarketSourceStatus>,
     #[cfg(test)]
     sync_delay_after_reconcile: std::sync::Mutex<Option<std::time::Duration>>,
+    #[cfg(test)]
+    wait_probe: watch::Sender<(usize, Vec<(KeyId, LinkState)>)>,
 }
 
 impl MarketControl {
     pub fn start(parts: SwitchParts, route: Arc<FeatureRoute>) -> Arc<Self> {
+        Self::start_with_follow(parts, route).0
+    }
+
+    fn start_with_follow(parts: SwitchParts, route: Arc<FeatureRoute>) -> (Arc<Self>, JoinHandle<()>) {
         let keys = parts.keys.clone();
         let kiwoom_link = parts.kiwoom_link.clone();
         let switch = Arc::new(SourceSwitch::new(parts));
@@ -126,9 +138,11 @@ impl MarketControl {
             status: watch::channel(first).0,
             #[cfg(test)]
             sync_delay_after_reconcile: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            wait_probe: watch::channel((0, Vec::new())).0,
         });
-        drop(control.follow());
-        control
+        let follow = control.follow();
+        (control, follow)
     }
 
     pub fn snapshot(&self) -> MarketSourceStatus {
@@ -266,6 +280,16 @@ impl MarketControl {
                 subscriptions_changed || pending
             };
             if !needs_sync {
+                #[cfg(test)]
+                {
+                    let snapshot: Vec<(KeyId, LinkState)> = watches.key_links.iter().map(|(id, rx)| (id.clone(), rx.borrow().clone())).collect();
+                    if let Some(strong) = control.upgrade() {
+                        strong.wait_probe.send_modify(|(seq, keys)| {
+                            *seq += 1;
+                            *keys = snapshot;
+                        });
+                    }
+                }
                 if !watches.wait_for_change().await {
                     return;
                 }
@@ -320,6 +344,12 @@ mod tests {
     fn control_rig(
         reply: impl Fn(&crate::kiwoom::rest::testing::Sent) -> Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError> + Send + Sync + 'static,
     ) -> ControlRig {
+        control_rig_with_follow(reply).0
+    }
+
+    fn control_rig_with_follow(
+        reply: impl Fn(&crate::kiwoom::rest::testing::Sent) -> Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError> + Send + Sync + 'static,
+    ) -> (ControlRig, JoinHandle<()>) {
         let dir = tempfile::tempdir().unwrap();
         let lock = InstanceLock::acquire(&dir.path().join("vally.lock")).unwrap();
         let clock = Clock::system();
@@ -355,7 +385,7 @@ mod tests {
         let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: startup.keys, factory }, None, market_lane));
         route.bind(&keys);
         let generation = symbols.generation();
-        let control = MarketControl::start(
+        let (control, follow) = MarketControl::start_with_follow(
             SwitchParts {
                 keys: keys.clone(),
                 kiwoom_source: source,
@@ -372,7 +402,7 @@ mod tests {
             },
             route,
         );
-        ControlRig { _dir: dir, _lock: lock, control, keys, link }
+        (ControlRig { _dir: dir, _lock: lock, control, keys, link }, follow)
     }
 
     #[tokio::test]
@@ -422,5 +452,109 @@ mod tests {
         })
         .await
         .expect("k2 8050 transition during sync must still spread ip_halt to k1");
+    }
+
+    #[tokio::test]
+    async fn follow_watches_keeps_running_when_key_link_closes_and_stops_when_control_channel_closes() {
+        let (_key_tx, key_changes) = watch::channel(0_u64);
+        let (source_tx, source_changes) = watch::channel(MarketSourceState {
+            broker: Broker::Kiwoom,
+            key_id: None,
+            alias: None,
+            link_state: LinkState::Disconnected,
+            features: crate::market_source::MarketFeatures::NONE,
+            switches: 0,
+        });
+        let (_kiwoom_tx, kiwoom_link) = watch::channel(LinkState::Disconnected);
+        let (k2_tx, k2_rx) = watch::channel(LinkState::Disconnected);
+        let mut key_links = HashMap::new();
+        let k2 = KeyId::numbered(2);
+        key_links.insert(k2.clone(), k2_rx);
+        let mut watches = FollowWatches { key_changes, source_changes, kiwoom_link, key_links };
+
+        drop(k2_tx);
+        assert!(tokio::time::timeout(Duration::from_secs(1), watches.wait_for_change()).await.unwrap());
+
+        watches.key_links.remove(&k2);
+        drop(source_tx);
+        assert!(!tokio::time::timeout(Duration::from_secs(1), watches.wait_for_change()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn run_follow_keeps_running_after_key_link_channel_closes_and_recreates() {
+        let (rig, mut follow_handle) = control_rig_with_follow(move |req| {
+            if req.api_id.as_str() == "au10001" && req.body.contains("APPKEY-3") {
+                return ok(serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None);
+            }
+            if req.api_id.as_str() == "au10001" {
+                return ok(serde_json::json!({"return_code": 0, "token": "FAKE-TOKEN-1", "expires_dt": "20991231235959", "return_msg": "정상"}), None);
+            }
+            ok(serde_json::json!({"return_code": 0, "list": [], "return_msg": "정상"}), None)
+        });
+
+        rig.control.save_market_credentials(credentials("APPKEY-1")).await.unwrap();
+        assert_eq!(rig.link.connect(false).await, LinkState::Connected);
+
+        let k2 = rig.control.add_key(Broker::Kiwoom, "둘째", credentials("APPKEY-2"), KisAccountSettings::default()).await.unwrap();
+        let k2_old = match rig.keys.listed_key(&k2).unwrap().connection {
+            Connection::Kiwoom { lane, .. } => lane.link,
+            Connection::Kis(_) => unreachable!(),
+        };
+        assert_eq!(k2_old.connect(false).await, LinkState::Connected);
+        let mut closed_probe = k2_old.subscribe();
+        closed_probe.borrow_and_update();
+        drop(k2_old);
+
+        let mut wait_probe = rig.control.wait_probe.subscribe();
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            wait_probe.wait_for(|(_, entries)| entries.iter().any(|(id, state)| id == &k2 && *state == LinkState::Connected)),
+        )
+        .await
+        .expect("run_follow must enter wait_for_change with k2 connected")
+        .unwrap();
+        let seq_before = wait_probe.borrow().0;
+
+        let k2_new = rig.keys.replace_account_lane_for_test(&k2).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(1), closed_probe.changed()).await.unwrap().is_err());
+
+        tokio::select! {
+            result = &mut follow_handle => panic!("run_follow exited when a key_links channel closed: {result:?}"),
+            waited = tokio::time::timeout(Duration::from_secs(2), wait_probe.wait_for(|(seq, entries)| *seq > seq_before && entries.iter().any(|(id, _)| id == &k2))) => {
+                waited.expect("run_follow must resubscribe and continue waiting after key_links closes").unwrap();
+            }
+        }
+
+        let seq_after_resubscribe = wait_probe.borrow().0;
+        assert_eq!(k2_new.connect(false).await, LinkState::Connected);
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            wait_probe.wait_for(|(seq, entries)| *seq > seq_after_resubscribe && entries.iter().any(|(id, state)| id == &k2 && *state == LinkState::Connected)),
+        )
+        .await
+        .expect("run_follow must observe state changes on recreated key_links channel")
+        .unwrap();
+
+        let k3 = rig.control.add_key(Broker::Kiwoom, "셋째", credentials("APPKEY-3"), KisAccountSettings::default()).await.unwrap();
+        let k3_link = match rig.keys.listed_key(&k3).unwrap().connection {
+            Connection::Kiwoom { lane, .. } => lane.link,
+            Connection::Kis(_) => unreachable!(),
+        };
+        assert!(matches!(k3_link.settled().await, LinkState::Failed(_)));
+
+        let spread = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if rig.keys.ip_halt_since().is_some() && matches!(rig.link.state(), LinkState::Failed(_)) {
+                    return;
+                }
+                if follow_handle.is_finished() {
+                    panic!("run_follow exited unexpectedly while handling new key_links channel");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        spread.await.expect("run_follow must remain alive and spread 8050 from newly created key_links channel");
+        assert!(!follow_handle.is_finished());
+        follow_handle.abort();
     }
 }

@@ -205,6 +205,17 @@ impl KeyRing {
         self.lock().reconnecting_ip_halt += 1;
         ReconnectIpHaltGuard(self)
     }
+
+    #[cfg(test)]
+    pub(crate) fn replace_account_lane_for_test(&self, id: &KeyId) -> Option<super::link::Link> {
+        let factory = self.factory.as_ref()?;
+        let mut inner = self.lock();
+        let entry = inner.entries.iter_mut().find(|entry| entry.id == *id)?;
+        let lane = factory.account_lane(&entry.paths, &entry.credentials);
+        let link = lane.link.clone();
+        entry.lane = EntryLane::Kiwoom(lane);
+        Some(link)
+    }
 }
 
 pub(super) struct ReconnectIpHaltGuard<'a>(&'a KeyRing);
