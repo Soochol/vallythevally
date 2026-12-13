@@ -6,7 +6,7 @@ use std::time::Duration;
 fn values(extra: &[(&str, &str)]) -> HashMap<String, String> {
     let base = [
         ("TIKK_API_PUBLIC_ORIGIN", "https://tikk.example"),
-        ("TIKK_API_DEV_MEMORY_STORE", "1"),
+        ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"),
         ("TIKK_API_TICKET_SEED", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
         ("TIKK_API_GOOGLE_CLIENT_ID", "client"),
         ("TIKK_API_GOOGLE_CLIENT_SECRET", "secret"),
@@ -23,19 +23,16 @@ fn refusal(extra: &[(&str, &str)]) -> String {
 
 fn database(extra: &[(&str, &str)]) -> Result<StoreSetting, String> {
     let mut values = values(&[]);
-    values.remove("TIKK_API_DEV_MEMORY_STORE");
+    values.remove("TIKK_API_DB_PATH");
     values.extend(extra.iter().map(|(key, value)| (key.to_string(), value.to_string())));
     Settings::from_values(&values).map(|settings| settings.store).map_err(|error| error.to_string())
 }
 
 #[test]
-fn exactly_one_store_is_chosen_and_the_database_file_is_absolute() {
+fn the_database_file_is_required_and_must_be_absolute() {
     let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
     assert!(matches!(database(&[path]), Ok(StoreSetting::Sqlite { path, .. }) if path == std::path::Path::new("/var/lib/tikk-api/api.db")));
-    assert!(matches!(database(&[("TIKK_API_DEV_MEMORY_STORE", "1")]), Ok(StoreSetting::Memory)));
-    for both in [&[path, ("TIKK_API_DEV_MEMORY_STORE", "1")][..], &[]] {
-        assert!(database(both).err().expect("하나가 아니면 거절한다").contains("TIKK_API_DB_PATH"), "{both:?}");
-    }
+    assert!(database(&[]).err().expect("경로 없으면 거절한다").contains("TIKK_API_DB_PATH"));
     assert!(database(&[("TIKK_API_DB_PATH", "api.db")]).err().expect("상대 경로").contains("절대 경로"));
 }
 
@@ -45,7 +42,6 @@ fn retired_database_url_is_refused_alone_and_alongside_other_store_settings_with
     for extra in [
         &[("TIKK_API_DATABASE_URL", secret_url)][..],
         &[("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"), ("TIKK_API_DATABASE_URL", secret_url)],
-        &[("TIKK_API_DEV_MEMORY_STORE", "1"), ("TIKK_API_DATABASE_URL", secret_url)],
         &[("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"), ("TIKK_API_DATABASE_URL", "")],
     ] {
         let error = database(extra).err().expect("퇴역한 Postgres 주소는 거절한다");
@@ -55,11 +51,10 @@ fn retired_database_url_is_refused_alone_and_alongside_other_store_settings_with
 }
 
 #[test]
-fn group_commit_is_on_by_default_and_only_the_database_file_takes_its_knobs() {
+fn group_commit_is_on_by_default_and_the_database_file_takes_its_knobs() {
     let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
     let chosen = |extra: &[(&str, &str)]| match database(&[&[path], extra].concat()) {
         Ok(StoreSetting::Sqlite { group_commit, .. }) => Ok(group_commit),
-        Ok(_) => panic!("파일 저장소여야 한다"),
         Err(error) => Err(error),
     };
     let on = |millis| GroupCommit::On { wait: Duration::from_millis(millis) };
@@ -68,9 +63,6 @@ fn group_commit_is_on_by_default_and_only_the_database_file_takes_its_knobs() {
     assert_eq!(chosen(&[("TIKK_API_DB_GROUP_COMMIT", "off")]), Ok(GroupCommit::Off));
     for bad in [&[("TIKK_API_DB_GROUP_COMMIT", "yes")][..], &[("TIKK_API_DB_GROUP_WAIT_MS", "21")], &[("TIKK_API_DB_GROUP_WAIT_MS", "-1")], &[("TIKK_API_DB_GROUP_COMMIT", "off"), ("TIKK_API_DB_GROUP_WAIT_MS", "1")]] {
         assert!(chosen(bad).is_err(), "{bad:?}");
-    }
-    for name in ["TIKK_API_DB_GROUP_COMMIT", "TIKK_API_DB_GROUP_WAIT_MS"] {
-        assert!(refusal(&[(name, "1")]).contains("TIKK_API_DB_PATH"), "{name}");
     }
 }
 
@@ -185,7 +177,8 @@ fn max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup() {
 
 #[tokio::test]
 async fn stored_max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup() {
-    let store = api::store::Store::memory();
+    let folder = tempfile::Builder::new().prefix("api-settings-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let store = api::store::Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: Duration::ZERO }).await.unwrap();
     store
         .set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(150) }, 1)
         .await

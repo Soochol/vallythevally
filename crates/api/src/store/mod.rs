@@ -1,12 +1,10 @@
 pub mod ai;
 mod account_closure_sqlite;
-mod ai_memory;
 mod ai_sqlite;
 mod audit_sqlite;
 mod documents_sqlite;
 mod key_owner;
 mod key_owner_sqlite;
-mod memory;
 mod order_intents;
 mod order_intents_sqlite;
 mod sqlite;
@@ -16,28 +14,19 @@ mod sqlite_restore;
 mod sqlite_stats;
 mod sqlite_writer;
 
-use ai::{AiAdmission, AiBudget, AiLimitOverride, AiQuotaKey, AiReserveRequest, AiUsage};
-use server::script_assist::ledger::Spend;
-use crate::documents::{DocumentRow, Mutation};
+use crate::documents::DocumentRow;
 use crate::secrets::Secret;
-use contract::accumulate::AccumulateRunRecord;
-use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
-use contract::order_diagnostic::OrderDiagnostic;
-use contract::gateway::IdempotencyKey;
+use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
-use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
-use tokio::sync::broadcast;
 use contract::session::LoginProvider;
-use contract::Broker;
 use contract::ticket::AccountId;
-use contract::vault_blob::{VaultBlob, VaultBlobView};
+use contract::vault_blob::VaultBlobView;
 
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
-pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
-pub use sqlite::SqliteStore;
+pub use sqlite::SqliteStore as Store;
 pub use sqlite_check::{CheckError, Verified, verify_database};
 pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
 pub use sqlite_stats::{Histogram, StorageStats};
@@ -129,14 +118,6 @@ impl FieldUpdate {
         }
     }
 
-    pub(crate) fn apply(self, target: &mut Option<String>) {
-        match self {
-            FieldUpdate::Clear => *target = None,
-            FieldUpdate::Keep => {}
-            FieldUpdate::Set(value) => *target = Some(value),
-        }
-    }
-
     pub(crate) fn into_sql(self) -> (bool, Option<String>) {
         match self {
             FieldUpdate::Clear => (true, None),
@@ -165,11 +146,6 @@ pub struct ProfileUpdate {
 impl ProfileUpdate {
     pub fn from_profile(profile: AccountProfile) -> Self {
         Self { nickname: FieldUpdate::from_option(profile.nickname), email: FieldUpdate::from_option(profile.email) }
-    }
-
-    pub(crate) fn apply(self, target: &mut AccountProfile) {
-        self.nickname.apply(&mut target.nickname);
-        self.email.apply(&mut target.email);
     }
 }
 
@@ -461,299 +437,4 @@ fn audit_page_of(mut records: Vec<contract::audit::AuditRecord>, after: i64, lim
 
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {
     now - last_used_at >= SESSION_IDLE_SECONDS || now - created_at >= SESSION_ABSOLUTE_SECONDS
-}
-
-#[derive(Clone)]
-pub enum Store {
-    Memory(MemoryStore),
-    Sqlite(SqliteStore),
-}
-
-macro_rules! dispatch {
-    ($self:ident.$method:ident($($arg:expr),*)) => {
-        match $self {
-            Store::Memory(store) => Ok(store.$method($($arg),*)),
-            Store::Sqlite(store) => store.$method($($arg),*).await,
-        }
-    };
-}
-
-impl Store {
-    pub fn memory() -> Store {
-        Store::Memory(MemoryStore::default())
-    }
-
-    pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
-        SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
-    }
-
-    pub fn storage_stats(&self) -> Option<StorageStats> {
-        match self {
-            Store::Memory(_) => None,
-            Store::Sqlite(store) => Some(store.stats()),
-        }
-    }
-
-    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
-        dispatch!(self.account_count())
-    }
-
-    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
-        dispatch!(self.account_created_at(account))
-    }
-
-    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
-        dispatch!(self.signup_settings())
-    }
-
-    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
-        dispatch!(self.set_signup_settings(settings, now))
-    }
-
-    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
-        dispatch!(self.terms_acceptance(account))
-    }
-
-    pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
-        dispatch!(self.purge_expired(now))
-    }
-
-    pub async fn insert_pending_login(&self, pending: NewPendingLogin<'_>, now: i64, limit: u32) -> Result<PendingLoginSlot, sqlx::Error> {
-        dispatch!(self.insert_pending_login(pending, now, limit))
-    }
-
-    pub async fn take_pending_login(&self, provider: LoginProvider, idp_state: &str, browser_secret: &str, now: i64) -> Result<Option<PendingLogin>, sqlx::Error> {
-        dispatch!(self.take_pending_login(provider, idp_state, browser_secret, now))
-    }
-
-    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
-        dispatch!(self.enter_identity(provider, subject, now, default_max_accounts, terms_version))
-    }
-
-    pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {
-        dispatch!(self.insert_session(session, account, now))
-    }
-
-    pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {
-        dispatch!(self.update_profile(account, profile))
-    }
-
-    pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
-        dispatch!(self.touch_session(session, now))
-    }
-
-    pub async fn bind_device_key(&self, session: &str, key: DevicePublicKey) -> Result<DeviceBind, sqlx::Error> {
-        dispatch!(self.bind_device_key(session, key))
-    }
-
-    pub async fn register_device_key(&self, account: AccountId, key: DevicePublicKey, at_ms: i64) -> Result<(), sqlx::Error> {
-        dispatch!(self.register_device_key(account, key, at_ms))
-    }
-
-    pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
-        dispatch!(self.device_key(account, fingerprint))
-    }
-
-    pub async fn vault_blob(&self, account: AccountId) -> Result<Option<VaultBlobView>, sqlx::Error> {
-        dispatch!(self.vault_blob(account))
-    }
-
-    pub async fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: VaultBlob, at_ms: i64) -> Result<VaultBlobWrite, sqlx::Error> {
-        dispatch!(self.put_vault_blob(account, read_version, blob, at_ms))
-    }
-
-    pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
-        dispatch!(self.delete_vault_blob(account, read_version))
-    }
-
-    pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
-        dispatch!(self.vault_blob_rows())
-    }
-
-    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
-        dispatch!(self.record_accumulate_run(account, record))
-    }
-
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
-        dispatch!(self.accumulate_claim(account, rule_id, run_date))
-    }
-
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
-        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, claim, stale, at_ms))
-    }
-
-    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
-        dispatch!(self.release_app_accumulate_claim(account, rule_id, run_date))
-    }
-
-    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
-        dispatch!(self.accumulate_run_recorded(account, rule_id, run_date))
-    }
-
-    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
-        dispatch!(self.accumulate_runs(account, limit))
-    }
-
-    pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.advance_mark(session, mark, signed_at_ms))
-    }
-
-    pub async fn revoke_session(&self, session: &str) -> Result<(), sqlx::Error> {
-        dispatch!(self.revoke_session(session))
-    }
-
-    pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
-        dispatch!(self.delete_account(account))
-    }
-}
-
-impl Store {
-    pub async fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Result<Option<StoredDocument>, sqlx::Error> {
-        dispatch!(self.document(account, kind, id))
-    }
-
-    pub async fn documents(&self, account: AccountId, kind: DocumentKind) -> Result<Vec<StoredDocument>, sqlx::Error> {
-        dispatch!(self.documents(account, kind))
-    }
-
-    pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {
-        dispatch!(self.mutate_document(account, kind, id, mutation, now_ms))
-    }
-
-    pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
-        dispatch!(self.changes(account, after, limit))
-    }
-
-    pub async fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
-        dispatch!(self.append_audit(account, at_ms, device_key, event))
-    }
-
-    pub async fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.claim_refusal_audit(session, now_ms, window_ms))
-    }
-
-    pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
-        dispatch!(self.audit_page(account, after, limit))
-    }
-
-    pub async fn heatmap_catalog(&self) -> Result<HeatmapCatalog, sqlx::Error> {
-        dispatch!(self.heatmap_catalog())
-    }
-
-    pub async fn publish_heatmap_catalog(&self, base_version: i64, themes: Vec<CatalogTheme>, note: Option<String>, publisher: CatalogPublisher, at_ms: i64) -> Result<CatalogPublishOutcome, sqlx::Error> {
-        dispatch!(self.publish_heatmap_catalog(base_version, themes, note, publisher, at_ms))
-    }
-
-    pub async fn heatmap_catalog_versions(&self) -> Result<Vec<CatalogVersionRecord>, sqlx::Error> {
-        dispatch!(self.heatmap_catalog_versions())
-    }
-
-    pub async fn ai_quota_key_of(&self, account: AccountId) -> Result<Option<AiQuotaKey>, sqlx::Error> {
-        dispatch!(self.ai_quota_key_of(account))
-    }
-
-    pub async fn ai_set_limits(&self, key: AiQuotaKey, limits: AiLimitOverride, now_ms: i64) -> Result<(), sqlx::Error> {
-        match self {
-            Store::Memory(store) => {
-                store.ai_set_limits(key, limits);
-                Ok(())
-            }
-            Store::Sqlite(store) => store.ai_set_limits(key, limits, now_ms).await,
-        }
-    }
-
-    pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
-        dispatch!(self.ai_usage(key, now_ms))
-    }
-
-    pub async fn ai_reserve(&self, request: AiReserveRequest) -> Result<AiAdmission, sqlx::Error> {
-        dispatch!(self.ai_reserve(request))
-    }
-
-    pub async fn ai_settle(&self, reservation: i64, spend: Spend, now_ms: i64) -> Result<bool, sqlx::Error> {
-        match self {
-            Store::Memory(store) => Ok(store.ai_settle(reservation, spend)),
-            Store::Sqlite(store) => store.ai_settle(reservation, spend, now_ms).await,
-        }
-    }
-
-    pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
-        dispatch!(self.ai_budget(now_ms))
-    }
-
-    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
-        dispatch!(self.ai_budget_month(now_ms))
-    }
-
-    pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.ai_claim_budget_alert(now_ms, alert_percent, budget_micros))
-    }
-
-    pub async fn ai_expire(&self, now_ms: i64) -> Result<u64, sqlx::Error> {
-        dispatch!(self.ai_expire(now_ms))
-    }
-
-    pub async fn claim_key_owner(&self, request: KeyOwnerRequest, now_ms: i64) -> Result<KeyOwnerClaimOutcome, sqlx::Error> {
-        dispatch!(self.claim_key_owner(request, now_ms))
-    }
-
-    pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
-        dispatch!(self.beat_key_owner(account, broker, key_fingerprint, holder, now_ms))
-    }
-
-    pub async fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Result<Option<KeyOwnerPlace>, sqlx::Error> {
-        dispatch!(self.release_key_owner(account, broker, key_fingerprint, holder))
-    }
-
-    pub async fn key_owners(&self, account: AccountId) -> Result<Vec<KeyOwnerView>, sqlx::Error> {
-        dispatch!(self.key_owners(account))
-    }
-
-    pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
-        match self {
-            Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Sqlite(store) => store.key_owner_rows_of(account).await,
-        }
-    }
-
-    pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
-        dispatch!(self.record_order_intent(account, device_key, intent, at_ms))
-    }
-
-    pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
-        dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
-    }
-
-    pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
-        dispatch!(self.mark_order_send_started(account, key, at_ms))
-    }
-
-    pub async fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<OrderDiagnosticOutcome, sqlx::Error> {
-        dispatch!(self.record_order_diagnostic(account, device_key, key, diagnostic, at_ms))
-    }
-
-    pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
-        dispatch!(self.order_ledger(account, asked, now_ms))
-    }
-
-    pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
-        match self {
-            Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Sqlite(store) => store.open_order_rows_of(account).await,
-        }
-    }
-
-    pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
-        match self {
-            Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
-            Store::Sqlite(store) => store.order_rows_of(account).await,
-        }
-    }
-
-    pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
-        match self {
-            Store::Memory(store) => store.subscribe_changes(),
-            Store::Sqlite(store) => store.subscribe_changes(),
-        }
-    }
 }

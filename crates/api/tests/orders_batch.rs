@@ -1,7 +1,7 @@
 mod common;
 
 use api::store::{IdentityEntry, NewOrderIntent, OrderIntentOutcome, OrderResultOutcome, TermsVersion};
-use common::{Browser, Device, Harness, TestStore, fresh_store, memory_store};
+use common::{Browser, Device, Harness, TestStore, fresh_store};
 use contract::audit::{AuditEvent, AuditPage, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::orders_user::{ORDER_BATCH_MAX, OrderAuditResultRequest, OrderIntentBatchItem, OrderIntentBatchReply, OrderIntentOpen, OrderIntentRequest, OrderIntentState, OrderLedgerView, OrderResultBatchItem, OrderResultBatchReply};
@@ -312,11 +312,6 @@ async fn a_batch_leaves_the_ledger_a_run_of_single_calls_would(open: impl AsyncF
     let after_window = batched.record_order_intents(many, None, vec![intent(1, place(8))], later).await.unwrap();
     assert_eq!(after_window, vec![OrderIntentOutcome::Recorded]);
     assert_eq!(batched.order_rows_of(many).await.unwrap(), 1);
-}
-
-#[tokio::test]
-async fn the_memory_store_judges_a_batch_like_single_calls() {
-    a_batch_leaves_the_ledger_a_run_of_single_calls_would(async || memory_store()).await;
 }
 
 #[tokio::test]

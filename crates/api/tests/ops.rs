@@ -241,7 +241,7 @@ fn a_broken_operator_list_refuses_to_start() {
     let values = |operators: &str| -> HashMap<String, String> {
         [
             ("TIKK_API_PUBLIC_ORIGIN", "https://tikk.example"),
-            ("TIKK_API_DEV_MEMORY_STORE", "1"),
+            ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"),
             ("TIKK_API_TICKET_SEED", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
             ("TIKK_API_GOOGLE_CLIENT_ID", "client"),
             ("TIKK_API_GOOGLE_CLIENT_SECRET", "secret"),

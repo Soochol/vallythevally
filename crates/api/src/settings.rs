@@ -8,7 +8,6 @@ use std::net::SocketAddr;
 
 pub enum StoreSetting {
     Sqlite { path: std::path::PathBuf, group_commit: GroupCommit },
-    Memory,
 }
 
 pub struct Settings {
@@ -76,16 +75,10 @@ impl Settings {
         if values.contains_key("TIKK_API_DATABASE_URL") {
             return Err(ConfigError("TIKK_API_DATABASE_URL은 Postgres 제거로 폐지됐습니다. env 파일에서 지우고 TIKK_API_DB_PATH만 두세요".into()));
         }
-        let store = match (get("TIKK_API_DB_PATH"), get("TIKK_API_DEV_MEMORY_STORE").map(String::as_str)) {
-            (Some(path), None) => StoreSetting::Sqlite { path: absolute("TIKK_API_DB_PATH", path)?, group_commit: group_commit(values)? },
-            (None, Some("1")) => StoreSetting::Memory,
-            _ => return Err(ConfigError("TIKK_API_DB_PATH를 주거나, 개발용으로 TIKK_API_DEV_MEMORY_STORE=1만 줍니다".into())),
+        let store = match get("TIKK_API_DB_PATH") {
+            Some(path) => StoreSetting::Sqlite { path: absolute("TIKK_API_DB_PATH", path)?, group_commit: group_commit(values)? },
+            None => return Err(ConfigError("TIKK_API_DB_PATH가 필요합니다".into())),
         };
-        if !matches!(store, StoreSetting::Sqlite { .. })
-            && let Some(dependent) = ["TIKK_API_DB_GROUP_COMMIT", "TIKK_API_DB_GROUP_WAIT_MS"].into_iter().find(|name| get(name).is_some())
-        {
-            return Err(ConfigError(format!("{dependent}는 TIKK_API_DB_PATH와 함께 줍니다")));
-        }
         let ticket_seed: [u8; 32] = URL_SAFE_NO_PAD
             .decode(required("TIKK_API_TICKET_SEED")?)
             .ok()

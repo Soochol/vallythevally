@@ -34,11 +34,6 @@ async fn signup_settings_and_terms_acceptance_round_trip_in_the_default_store() 
     walk_signup_and_terms(common::fresh_store().await).await;
 }
 
-#[tokio::test]
-async fn signup_settings_and_terms_acceptance_round_trip_in_the_memory_store() {
-    walk_signup_and_terms(common::memory_store()).await;
-}
-
 #[test]
 fn a_terms_version_is_short_printable_text() {
     assert!(TermsVersion::parse(&"가".repeat(TERMS_VERSION_MAX_CHARS)).is_some());

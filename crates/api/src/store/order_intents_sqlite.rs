@@ -255,11 +255,11 @@ impl SqliteStore {
         self.synced(move |connection| Box::pin(record_result_in(connection, account, device_key, key, result, at_ms))).await
     }
 
-    pub(super) async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
+    pub async fn record_order_intents(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intents: Vec<NewOrderIntent>, at_ms: i64) -> Result<Vec<OrderIntentOutcome>, sqlx::Error> {
         self.synced(move |connection| Box::pin(record_intents_in(connection, account, device_key, intents, at_ms))).await
     }
 
-    pub(super) async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
+    pub async fn record_order_results(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, results: Vec<(IdempotencyKey, OrderAuditResult)>, at_ms: i64) -> Result<Vec<OrderResultOutcome>, sqlx::Error> {
         self.synced(move |connection| Box::pin(record_results_in(connection, account, device_key, results, at_ms))).await
     }
 

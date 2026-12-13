@@ -6,7 +6,7 @@
 
 | 환경변수 | 뜻 |
 |---|---|
-| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로. `TIKK_API_DEV_MEMORY_STORE`와 둘 중 하나만 준다 |
+| `TIKK_API_DB_PATH` | 저장 파일의 절대 경로(필수) |
 | `TIKK_API_DB_GROUP_COMMIT` | `on`(기본) 또는 `off`. `off`면 작업 하나가 트랜잭션 하나다 |
 | `TIKK_API_DB_GROUP_WAIT_MS` | 묶음을 모으려고 일부러 기다리는 시간. 0~20, 기본 0. `off`와 함께 주지 않는다 |
 
