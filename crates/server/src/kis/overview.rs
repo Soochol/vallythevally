@@ -612,7 +612,7 @@ struct StockInvestorBody {
     output2: Vec<StockInvestorRow>,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Clone, Deserialize, Default)]
 #[serde(default)]
 struct StockInvestorRow {
     stck_bsop_date: String,
@@ -636,15 +636,33 @@ struct StockInvestorRow {
 
 impl StockInvestorRow {
     fn investor_day(&self, day: KstDate) -> Result<InvestorDay, api::SkippedDay> {
+        let skipped = |field: &'static str, text: &str| api::SkippedDay {
+            day: api::KstDate(day),
+            field: field.to_owned(),
+            reason: format!("한투 {field} 열을 읽지 못했습니다: {:?}", text.trim()),
+        };
         let read = |field: &'static str, text: &str| {
-            signed_whole(text).ok_or_else(|| api::SkippedDay { day: api::KstDate(day), field: field.to_owned(), reason: format!("한투 {field} 열을 읽지 못했습니다: {:?}", text.trim()) })
+            signed_whole(text).ok_or_else(|| skipped(field, text))
+        };
+        let read_optional = |field: &'static str, text: &str| {
+            if text.trim().is_empty() {
+                Ok(0)
+            } else {
+                whole(text).ok_or_else(|| skipped(field, text))
+            }
+        };
+        let change_rate_bp = if self.prdy_ctrt.trim().is_empty() {
+            0
+        } else {
+            let rate = signed_rate(&self.prdy_ctrt, &self.prdy_vrss_sign).ok_or_else(|| skipped("changeRateBp", &self.prdy_ctrt))?;
+            (rate * 100.0).round() as i32
         };
         Ok(InvestorDay {
             day: api::KstDate(day),
-            close_won: whole(&self.stck_clpr).unwrap_or(0),
-            change_rate_bp: signed_rate(&self.prdy_ctrt, &self.prdy_vrss_sign).map(|r| (r * 100.0).round() as i32).unwrap_or(0),
-            volume: whole(&self.acml_vol).unwrap_or(0),
-            turnover_million_won: whole(&self.acml_tr_pbmn).map(|won| won / WON_PER_MILLION).unwrap_or(0),
+            close_won: read_optional("closeWon", &self.stck_clpr)?,
+            change_rate_bp,
+            volume: read_optional("volume", &self.acml_vol)?,
+            turnover_million_won: read_optional("turnoverMillionWon", &self.acml_tr_pbmn)? / WON_PER_MILLION,
             individual: read("individual", &self.prsn_ntby_qty)?,
             foreign: read("foreign", &self.frgn_ntby_qty)?,
             institution: read("institution", &self.orgn_ntby_qty)?,
@@ -732,9 +750,21 @@ mod tests {
             prdy_vrss_sign: String::new(),
             acml_vol: String::new(),
             acml_tr_pbmn: String::new(),
-            ..full
+            ..full.clone()
         };
         let mapped = minimal.investor_day(day).unwrap();
         assert_eq!((mapped.close_won, mapped.change_rate_bp, mapped.volume, mapped.turnover_million_won), (0, 0, 0, 0));
+
+        let bad_close = StockInvestorRow { stck_clpr: "N/A".to_owned(), ..full.clone() };
+        assert_eq!(bad_close.investor_day(day).unwrap_err().field, "closeWon");
+
+        let bad_rate = StockInvestorRow { prdy_ctrt: "bad".to_owned(), ..full.clone() };
+        assert_eq!(bad_rate.investor_day(day).unwrap_err().field, "changeRateBp");
+
+        let bad_vol = StockInvestorRow { acml_vol: "--".to_owned(), ..full.clone() };
+        assert_eq!(bad_vol.investor_day(day).unwrap_err().field, "volume");
+
+        let bad_turnover = StockInvestorRow { acml_tr_pbmn: "oops".to_owned(), ..full };
+        assert_eq!(bad_turnover.investor_day(day).unwrap_err().field, "turnoverMillionWon");
     }
 }
