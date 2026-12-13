@@ -40,8 +40,6 @@
 
 ## 공개 전 필수
 
-설계: [`handoffs/public-open-sqlite/design.md`](handoffs/public-open-sqlite/design.md)
-
 - [ ] [`web/public/legal-operator.json`](web/public/legal-operator.json)의 빈 칸 4개를 채운다(2026-12-07 공개 설계 Q9, 사용자):
   - `operatorName`: 운영 주체 이름(개인 또는 법인)
   - `privacyOfficer`: 개인정보 보호책임자 이름
