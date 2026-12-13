@@ -20,7 +20,13 @@ export function timelineOf(bars: readonly Bar[], period: Period): Timeline {
     timelineCache.set(bars, byPeriod);
   }
   let cached = byPeriod.get(period);
-  if (!cached) {
+  const firstT = bars[0]?.t;
+  const lastT = bars[bars.length - 1]?.t;
+  if (
+    !cached
+    || cached.starts.length !== bars.length
+    || (bars.length > 0 && (cached.starts[0] !== firstT || cached.starts[cached.starts.length - 1] !== lastT))
+  ) {
     cached = { period, starts: bars.map((b) => b.t) };
     byPeriod.set(period, cached);
   }

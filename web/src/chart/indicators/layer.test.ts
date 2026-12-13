@@ -2038,3 +2038,51 @@ test("B10: 워커가 깨져도 새 차트의 create에서 허브가 워커를 �
   layer1.dispose();
   layer2.dispose();
 });
+
+test("IndicatorLayer.advance는 실시간 틱·확정·새 봉 전환에서 전체 봉 배열을 복사하지 않고 tail preview·confirm과 create fallback을 유지한다", () => {
+  const f = fixture("1m", [ICHIMOKU], []);
+  const bars = Array.from({ length: 1_000 }, (_, i) => bar(i, 70_000 + i));
+  f.layer.reset({ bars, current: null, nextBefore: null });
+  f.reply(created(1));
+
+  let fullCopies = 0;
+  const origConcat = Array.prototype.concat;
+  const origSlice = Array.prototype.slice;
+  const concatSpy = vi.spyOn(Array.prototype, "concat").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+    if (Array.isArray(this) && this.length >= 1_000) fullCopies++;
+    return (origConcat as (...a: unknown[]) => unknown[]).apply(this, args);
+  });
+  const sliceSpy = vi.spyOn(Array.prototype, "slice").mockImplementation(function (this: unknown[], ...args: unknown[]) {
+    if (Array.isArray(this) && this.length >= 1_000) fullCopies++;
+    return (origSlice as (...a: unknown[]) => unknown[]).apply(this, args);
+  });
+
+  try {
+    const startMsgs = f.sent.length;
+    for (let i = 1; i <= 180; i++) {
+      const live = bar(1_000, 71_000 + i);
+      f.layer.advance({ bars, current: live, nextBefore: null }, live, "live");
+    }
+    const closed = bar(1_000, 71_200);
+    const afterClose = [...bars, closed];
+    f.layer.advance({ bars: afterClose, current: null, nextBefore: null }, closed, "confirmed");
+    const nextBar = bar(1_001, 71_300);
+    f.layer.advance({ bars: afterClose, current: nextBar, nextBefore: null }, nextBar, "live");
+
+    expect(fullCopies).toBe(0);
+    const barMsgs = f.sent.slice(startMsgs).filter((m): m is Extract<ToWorker, { type: "bar" }> => m.type === "bar");
+    expect(barMsgs).toHaveLength(182);
+    expect(barMsgs[179]?.kind).toBe("preview");
+    expect(barMsgs[180]?.kind).toBe("confirm");
+    expect(barMsgs[181]?.kind).toBe("preview");
+    expect(f.sent.slice(startMsgs).filter((m) => m.type === "create")).toHaveLength(0);
+
+    const jumped = bar(1_002, 72_000);
+    f.layer.advance({ bars: afterClose, current: jumped, nextBefore: null }, jumped, "live");
+    expect(f.sent.slice(startMsgs).filter((m) => m.type === "create")).toHaveLength(1);
+  } finally {
+    concatSpy.mockRestore();
+    sliceSpy.mockRestore();
+    f.layer.dispose();
+  }
+});

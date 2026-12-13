@@ -22,7 +22,7 @@ import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice, formatVolume } from "../../lib/format";
-import { displayBars, type History } from "../barFeed";
+import { copyDisplayBars, displayBarAt, displayLength, type History } from "../barFeed";
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
@@ -47,7 +47,7 @@ import type { BarTuple, Columns, EngineErrorKind, EngineResult, FromWorker, Line
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
 import { avgTurnoverPerMinAt, buildAvgTurnoverPerMin, quoteTotalValue } from "./quoteTotals";
 import { priceScaleIdFor, type ResolvedAxisSlot, type ResolvedScale, resolvePanelScales, scaleDomainOf } from "./scales";
-import { syncOp } from "./sync";
+import { syncHistoryOp } from "./sync";
 
 type Status = { kind: "pending" } | { kind: "ready" } | { kind: "hidden" } | { kind: "error"; error: EngineErrorKind; message: string };
 
@@ -182,11 +182,12 @@ function firstAtOrAfter(bars: readonly { t: UnixSeconds }[], t: UnixSeconds): nu
   return lo;
 }
 
-function isQuoteTail(prev: readonly Bar[], next: readonly Bar[], bar: Bar): boolean {
-  if (next[next.length - 1] !== bar) return false;
-  const kept = next.length - 1;
+function isQuoteHistoryTail(prev: readonly Bar[], next: History, bar: Bar): boolean {
+  const nextLen = displayLength(next);
+  if (displayBarAt(next, nextLen - 1) !== bar) return false;
+  const kept = nextLen - 1;
   if (kept !== prev.length && !(kept === prev.length - 1 && prev[kept]?.t === bar.t)) return false;
-  for (let i = 0; i < kept; i++) if (next[i]?.t !== prev[i]?.t) return false;
+  for (let i = 0; i < kept; i++) if (displayBarAt(next, i)?.t !== prev[i]?.t) return false;
   return true;
 }
 
@@ -711,7 +712,7 @@ export class IndicatorLayer {
 
   private load(h: History, keepQuotes = false): void {
     this.history = h;
-    this.display = displayBars(h);
+    this.display = copyDisplayBars(h);
     this.timesDirty = true;
     this.lastVisibleBounds = null;
     if (!keepQuotes) this.quotes.markDepthLegendsDirty();
@@ -824,11 +825,12 @@ export class IndicatorLayer {
 
   advance(h: History, bar: Bar, kind: "live" | "confirmed"): void {
     const prev = this.display;
-    const next = displayBars(h);
-    const op = syncOp(prev, next, bar, kind, this.committedT);
+    const prevLen = prev.length;
+    const prevLast = prev[prevLen - 1];
+    const op = syncHistoryOp(prev, h, bar, kind, this.committedT);
     if (op === "create" || !this.history) {
-      const keepQuotes = this.history !== null && isQuoteTail(prev, next, bar);
-      const wrap = prev.length > 0 ? (draw: () => void) => this.preserveTime(draw) : (draw: () => void) => this.host.guard(draw);
+      const keepQuotes = this.history !== null && isQuoteHistoryTail(prev, h, bar);
+      const wrap = prevLen > 0 ? (draw: () => void) => this.preserveTime(draw) : (draw: () => void) => this.host.guard(draw);
       wrap(() => {
         this.resetNow(h, keepQuotes);
         if (keepQuotes) {
@@ -840,16 +842,20 @@ export class IndicatorLayer {
       return;
     }
     this.history = h;
-    this.display = next;
-    if (next.length > prev.length) {
-      this.quotes.cover(next);
+    const nextLen = displayLength(h);
+    const grew = nextLen > prevLen;
+    const closeChanged = grew || bar.c !== prevLast?.c;
+    if (grew) prev.push(bar);
+    else prev[prevLen - 1] = bar;
+    if (grew) {
+      this.quotes.cover(prev);
       this.quotes.redrawWalls();
-      this.micro.cover(next);
-      this.investors.cover(next);
+      this.micro.cover(prev);
+      this.investors.cover(prev);
     }
     if (!this.timesDirty) this.allTimes.add(bar.t);
     if (op === "confirm") this.committedT = bar.t;
-    if (next.length > prev.length || next.at(-1)?.c !== prev.at(-1)?.c) {
+    if (closeChanged) {
       this.rebaseLeadingSpans(bar);
       for (const s of this.shown.values()) {
         if (s.config.visible && isInvestorFlow(s.config.spec)) this.syncInvestorFlow(s);

@@ -413,6 +413,8 @@ function targetKey(target: MicroTarget): string {
 interface ProgramSeriesCacheEntry {
   readonly rev: number;
   readonly bars: readonly Bar[];
+  readonly barsLen: number;
+  readonly lastBar: Bar | undefined;
   readonly period: Period;
   readonly regularHoursOnly: boolean;
   readonly spec: ProgramFlowSpec;
@@ -422,6 +424,8 @@ interface ProgramSeriesCacheEntry {
 interface ForeignBrokerSeriesCacheEntry {
   readonly rev: number;
   readonly bars: readonly Bar[];
+  readonly barsLen: number;
+  readonly lastBar: Bar | undefined;
   readonly period: Period;
   readonly regularHoursOnly: boolean;
   readonly spec: ForeignBrokerFlowSpec;
@@ -829,11 +833,14 @@ export class MicroIndicatorController {
     const bars = this.host.bars();
     const period = this.target?.period ?? "1m";
     const regularHoursOnly = this.regularFilterActive();
+    const lastBar = bars[bars.length - 1];
     const cached = this.programSeriesCache.get(config.id);
     if (
       cached
       && cached.rev === this.programRev
       && cached.bars === bars
+      && cached.barsLen === bars.length
+      && cached.lastBar === lastBar
       && cached.period === period
       && cached.regularHoursOnly === regularHoursOnly
       && cached.spec === config.spec
@@ -841,7 +848,7 @@ export class MicroIndicatorController {
       return cached.data;
     }
     const data = buildProgramFlowSeries(bars, period, this.program.points, this.programLiveLatestT(), config.spec);
-    this.programSeriesCache.set(config.id, { rev: this.programRev, bars, period, regularHoursOnly, spec: config.spec, data });
+    this.programSeriesCache.set(config.id, { rev: this.programRev, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
     return data;
   }
 
@@ -942,11 +949,14 @@ export class MicroIndicatorController {
     const bars = this.host.bars();
     const period = this.target?.period ?? "1m";
     const regularHoursOnly = this.regularFilterActive();
+    const lastBar = bars[bars.length - 1];
     const cached = this.foreignBrokerSeriesCache.get(config.id);
     if (
       cached
       && cached.rev === this.foreignBrokerRev
       && cached.bars === bars
+      && cached.barsLen === bars.length
+      && cached.lastBar === lastBar
       && cached.period === period
       && cached.regularHoursOnly === regularHoursOnly
       && cached.spec === config.spec
@@ -954,7 +964,7 @@ export class MicroIndicatorController {
       return cached.data;
     }
     const data = buildForeignBrokerFlowSeries(bars, this.foreignBroker.points, this.foreignBrokerLiveLatestT(), config.spec);
-    this.foreignBrokerSeriesCache.set(config.id, { rev: this.foreignBrokerRev, bars, period, regularHoursOnly, spec: config.spec, data });
+    this.foreignBrokerSeriesCache.set(config.id, { rev: this.foreignBrokerRev, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
     return data;
   }
 

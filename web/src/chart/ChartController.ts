@@ -46,7 +46,7 @@ import type { ReplayEngine, ReplayEngineFrame } from "../replay/replayEngine";
 import type { ReplaySession } from "../replay/replayModel";
 import { planTickReplayTransition, projectTickReplayBars } from "../replay/chartBars";
 import { preservesTickReplay } from "../features/tick-replay/scope";
-import { displayBars, type FetchPage, filterRegularHistory, type History } from "./barFeed";
+import { copyDisplayBars, displayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
 import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
@@ -72,7 +72,7 @@ import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
 import { type IndicatorCommand, IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
-import { isTailChange } from "./indicators/sync";
+import { isHistoryTailChange, isTailChange } from "./indicators/sync";
 import type { QuoteKey, QuoteRange } from "./quotes/feed";
 import { Legend, type LegendBar, legendParts } from "./legend";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
@@ -329,6 +329,7 @@ export class ChartController {
   private rawHistory: History | null = null;
   private history: History | null = null;
   private bars: Bar[] = [];
+  private barsOwned = true;
   private hoverIndex: number | null = null;
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
@@ -717,7 +718,7 @@ export class ChartController {
         this.ready = null;
         this.legend.setNotice(null);
         this.savedMode.reset();
-        this.setBars([]);
+        this.setBars([], true);
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
         this.pendingEnd = null;
@@ -1068,6 +1069,7 @@ export class ChartController {
     const lastNext = next[next.length - 1];
     if (plan.kind === "tail") {
       this.bars = next;
+      this.barsOwned = false;
       for (const bar of plan.drawBars) {
         this.pendingDraw.set(bar.t, bar);
       }
@@ -1472,12 +1474,13 @@ export class ChartController {
       this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
-      this.setBars(this.bars);
+      this.setBars(this.bars, this.barsOwned);
     });
   }
 
-  private setBars(bars: Bar[]): void {
+  private setBars(bars: Bar[], owned = false): void {
     this.bars = bars;
+    this.barsOwned = owned;
     this.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
     this.pendingViewportNotify = false;
@@ -1531,11 +1534,11 @@ export class ChartController {
     if (!raw) return;
     const h = this.deriveHistory(raw);
     this.history = h;
-    const bars = displayBars(h);
+    const bars = copyDisplayBars(h);
     this.hoverIndex = null;
     this.financialHoverTime = null;
     this.withDataGuard(() => {
-      this.setBars(bars);
+      this.setBars(bars, true);
       this.indicators.refilter(h);
       if (bars.length > 0) this.fitInitialRange();
     });
@@ -1583,33 +1586,39 @@ export class ChartController {
     }
     const h = this.deriveHistory(raw);
     const prev = this.bars;
-    const next = displayBars(h);
+    const prevLen = prev.length;
+    const prevLastT = prev[prevLen - 1]?.t;
     const prevRealtimeSeen = this.realtimeSeen;
     const prevStalledAt = this.stalledAt;
     this.history = h;
     this.realtimeSeen = true;
     this.lastRealtimeAt = nowSeconds();
     if (this.realtimeLive) this.stalledAt = null;
-    const tail = prev.length > 0 && isTailChange(prev, next, bar);
+    const tail = prevLen > 0 && isHistoryTailChange(prev, h, bar);
     if (tail) {
-      const appendedBar = next.length !== prev.length || prev[prev.length - 1]?.t !== next[next.length - 1]?.t;
-      this.bars = next;
+      const nextLen = displayLength(h);
+      const appendedBar = nextLen !== prevLen || prevLastT !== bar.t;
+      const target = this.barsOwned ? prev : prev.slice();
+      this.bars = target;
+      this.barsOwned = true;
+      if (nextLen > prevLen) target.push(bar);
+      else target[prevLen - 1] = bar;
       this.pendingDraw.set(bar.t, bar);
       if (appendedBar) this.pendingViewportNotify = true;
     } else {
       this.withDataGuard(() => {
-        this.setBars(next);
-        if (prev.length === 0) this.fitInitialRange();
+        this.setBars(copyDisplayBars(h), true);
+        if (prevLen === 0) this.fitInitialRange();
       });
     }
     this.indicators.advance(h, bar, kind);
     if (tail && prevRealtimeSeen === this.realtimeSeen && prevStalledAt === this.stalledAt) {
-      this.requestTailLegendSources(next.length - 1);
+      this.requestTailLegendSources(this.bars.length - 1);
     } else {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
-    if (!tail && prev.length === 0 && next.length > 0) this.notifyViewport();
+    if (!tail && prevLen === 0 && this.bars.length > 0) this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {
@@ -1973,9 +1982,9 @@ export class ChartController {
     this.financialHoverTime = null;
     this.realtimeSeen = false;
     if (this.realtimeLive) this.stalledAt = null;
-    const bars = displayBars(h);
+    const bars = copyDisplayBars(h);
     const applyBars = (): void => {
-      this.setBars(bars);
+      this.setBars(bars, true);
       this.indicators.reset(h);
       this.syncFinancials();
     };
@@ -2079,9 +2088,9 @@ export class ChartController {
     if (hadDayCutoff && this.rawHistory !== null) {
       const h = this.deriveHistory(this.rawHistory);
       this.history = h;
-      const bars = displayBars(h);
+      const bars = copyDisplayBars(h);
       this.withDataGuard(() => {
-        this.setBars(bars);
+        this.setBars(bars, true);
         this.indicators.reset(h);
         this.syncFinancials();
       });
@@ -2220,6 +2229,7 @@ export class ChartController {
     const tail = next !== null && addedBar !== undefined && prev.length > 0 && isTailChange(prev, bars, addedBar);
     if (tail) {
       this.bars = bars;
+      this.barsOwned = false;
       this.pendingDraw.clear();
       this.pendingViewportNotify = false;
       this.withDataGuard(() => {
@@ -2233,7 +2243,7 @@ export class ChartController {
       this.requestTailLegendSources(bars.length - 1);
     } else {
       this.withDataGuard(() => {
-        this.setBars(bars);
+        this.setBars(copyDisplayBars(h), true);
         this.indicators.reset(h);
         this.syncFinancials();
         if (bars.length > 0) {
@@ -2267,11 +2277,11 @@ export class ChartController {
       const next = this.deriveHistory(raw);
       if (next !== this.history) {
         this.history = next;
-        const bars = displayBars(next);
+        const bars = copyDisplayBars(next);
         this.hoverIndex = null;
         this.financialHoverTime = null;
         this.preserveTime(() => {
-          this.setBars(bars);
+          this.setBars(bars, true);
           this.indicators.reset(next);
           this.syncFinancials();
         });
@@ -2621,9 +2631,9 @@ export class ChartController {
     this.realtimeSeen = false;
     this.stalledAt = null;
     this.syncMicroFeeds();
-    const bars = displayBars(h);
+    const bars = copyDisplayBars(h);
     this.withDataGuard(() => {
-      this.setBars(bars);
+      this.setBars(bars, true);
       this.indicators.reset(h);
     });
     if (fromEnterMode) {
@@ -2852,14 +2862,14 @@ export class ChartController {
     const prevLen = this.bars.length;
     const h = this.deriveHistory(raw);
     this.history = h;
-    const bars = displayBars(h);
+    const bars = copyDisplayBars(h);
     if (bars.length > prevLen) this.soughtPast = false;
     if (wasLoadingEmpty) {
       if (this.enteringJump !== null) return;
       if (this.extendingJump) {
         if (bars.length > 0) {
           this.withDataGuard(() => {
-            this.setBars(bars);
+            this.setBars(bars, true);
             this.indicators.reset(h);
           });
         }
@@ -2870,7 +2880,7 @@ export class ChartController {
       if (latest) {
         this.pendingKeep = null;
         this.withDataGuard(() => {
-          this.setBars(bars);
+          this.setBars(bars, true);
           this.indicators.reset(h);
           if (pendingKeep === null) this.fitInitialRange();
         });
@@ -2909,7 +2919,7 @@ export class ChartController {
     if (added === 0) return this.updateHistoryEnd();
     if (bars.length === prevLen) return this.updateHistoryEnd();
     this.preserveTime(() => {
-      this.setBars(bars);
+      this.setBars(bars, true);
       this.indicators.prepend(h);
     });
     if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
