@@ -1,26 +1,35 @@
 import { getJson } from "../api/http";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import { readFeedHubUrl } from "../feed/config";
+import { readDirectEnabled } from "../feed/direct/config";
 import { DAY_SECONDS, kstIsoDate, KST_OFFSET_SECONDS } from "../lib/kst";
 import { serverNow, useServerClock } from "../api/serverClock";
 import {
   extractServerCalendar,
-  parseServerModePayload,
   SERVER_MODE_PATH,
   tryParseServerModePayload,
   useServerCalendarStore,
   useServerModeStore,
   type ServerModePayload,
 } from "../api/serverMode";
+import { readVaultLocation } from "../vault-client/config";
 
 export const SERVER_MODE_TIMEOUT_MS = 5_000;
 const MIDNIGHT_BUFFER_MS = 500;
+const INITIAL_RETRY_AFTER_FAILURE_MS = 5_000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 const DAY_MS = DAY_SECONDS * 1000;
 
+let initialModeConfirmed = true;
+
 type ReadMode = (signal: AbortSignal) => Promise<unknown>;
 
 const readFromServer: ReadMode = (signal) => getJson<unknown>(SERVER_MODE_PATH, signal);
+
+function inferServerModeFromMeta(): ServerModeKind {
+  return readDirectEnabled() || readFeedHubUrl() !== null || readVaultLocation() !== null ? "public" : "local";
+}
 
 export function msUntilNextKstMidnight(nowMs: number): number {
   const kstMs = nowMs + KST_OFFSET_MS;
@@ -29,18 +38,20 @@ export function msUntilNextKstMidnight(nowMs: number): number {
 }
 
 export async function loadServerMode(read: ReadMode = readFromServer): Promise<ServerModeKind> {
-  let parsed: ServerModePayload = { kind: "local", marketClosedToday: null };
+  let parsed: ServerModePayload | null = null;
   let calendar = { closedDays: [] as readonly string[], openOverrides: [] as readonly string[] };
   try {
     const raw = await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS));
-    parsed = parseServerModePayload(raw);
+    parsed = tryParseServerModePayload(raw);
     calendar = extractServerCalendar(raw) ?? calendar;
   } catch {
-    parsed = { kind: "local", marketClosedToday: null };
+    parsed = null;
   }
-  useServerModeStore.setState(parsed);
+  initialModeConfirmed = parsed !== null;
+  const resolved = parsed ?? { kind: inferServerModeFromMeta(), marketClosedToday: null };
+  useServerModeStore.setState(resolved);
   useServerCalendarStore.setState(calendar);
-  return parsed.kind;
+  return resolved.kind;
 }
 
 export async function refreshServerMode(read: ReadMode = readFromServer): Promise<boolean> {
@@ -51,6 +62,7 @@ export async function refreshServerMode(read: ReadMode = readFromServer): Promis
       useServerModeStore.setState({ marketClosedToday: null });
       return false;
     }
+    initialModeConfirmed = true;
     useServerModeStore.setState(parsed);
     const calendar = extractServerCalendar(raw);
     if (calendar !== null) useServerCalendarStore.setState(calendar);
@@ -61,17 +73,24 @@ export async function refreshServerMode(read: ReadMode = readFromServer): Promis
   }
 }
 
+export interface ServerModeRefreshOptions {
+  readonly onModeChange?: (kind: ServerModeKind) => void;
+}
+
 type RefreshPhase =
   | { kind: "settled"; day: string }
   | { kind: "inFlight"; startedDay: string; queuedDay: string | null }
   | { kind: "retrying"; day: string };
 
-export function startServerModeMidnightRefresh(read: ReadMode = readFromServer): () => void {
+export function startServerModeMidnightRefresh(
+  read: ReadMode = readFromServer,
+  options: ServerModeRefreshOptions = {},
+): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   const currentNowMs = () => serverNow(useServerClock.getState().serverTimeOrigin);
   const currentDay = () => kstIsoDate(Math.floor(currentNowMs() / 1000));
-  let phase: RefreshPhase = { kind: "settled", day: currentDay() };
+  let phase: RefreshPhase = initialModeConfirmed ? { kind: "settled", day: currentDay() } : { kind: "retrying", day: currentDay() };
 
   const clearTimer = () => {
     if (timer !== null) {
@@ -93,8 +112,14 @@ export function startServerModeMidnightRefresh(read: ReadMode = readFromServer):
   const startAttempt = (startedDay: string) => {
     clearTimer();
     phase = { kind: "inFlight", startedDay, queuedDay: null };
+    const previousKind = useServerModeStore.getState().kind;
     void refreshServerMode(read).then((ok) => {
       if (stopped || phase.kind !== "inFlight") return;
+      if (ok) {
+        const nextKind = useServerModeStore.getState().kind;
+        if (nextKind !== previousKind) options.onModeChange?.(nextKind);
+      }
+      if (stopped) return;
       const { startedDay: completedDay, queuedDay } = phase;
       const nowDay = currentDay();
       if (nowDay !== completedDay || (queuedDay !== null && queuedDay !== completedDay)) {
@@ -123,7 +148,8 @@ export function startServerModeMidnightRefresh(read: ReadMode = readFromServer):
     startAttempt(startedDay);
   };
 
-  schedule();
+  if (phase.kind === "retrying") schedule(INITIAL_RETRY_AFTER_FAILURE_MS);
+  else schedule();
   const unsubscribeClock = useServerClock.subscribe((state, prev) => {
     if (stopped || state.serverTimeOrigin === prev.serverTimeOrigin) return;
     const nowDay = kstIsoDate(Math.floor(serverNow(state.serverTimeOrigin) / 1000));

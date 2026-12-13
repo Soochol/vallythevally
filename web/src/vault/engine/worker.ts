@@ -20,6 +20,17 @@ function ownEngine(): Promise<boolean> {
   });
 }
 
+function waitEngineOwnership(): Promise<boolean> {
+  return new Promise((resolve) => {
+    void navigator.locks
+      .request(ENGINE_LOCK, { mode: "exclusive" }, () => {
+        resolve(true);
+        return new Promise<never>(() => undefined);
+      })
+      .catch(() => resolve(false));
+  });
+}
+
 function watchTab(lockName: string, onGone: () => void): () => void {
   const controller = new AbortController();
   void navigator.locks
@@ -46,6 +57,7 @@ const service = new EngineService({
   now: () => Date.now(),
   epochNow: () => performance.timeOrigin + performance.now(),
   ownEngine,
+  waitEngineOwnership,
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (handle) => clearTimeout(handle as number),
   openStore: () => VaultStore.open(),

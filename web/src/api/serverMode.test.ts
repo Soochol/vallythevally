@@ -238,4 +238,79 @@ describe("서버 모드 읽기", () => {
       stop();
     }
   });
+
+  test("B1: 공개 배포 메타 태그가 있으면 첫 /api/server-mode 실패 시 로컬로 가두지 않고 public으로 잡는다", async () => {
+    const meta = { name: "tikk-direct", content: "on" };
+    const origDoc = globalThis.document;
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) =>
+        selector === `meta[name="${meta.name}"]` ? { content: meta.content } : null,
+    });
+    try {
+      expect(await loadServerMode(async () => null)).toBe("public");
+      expect(isPublicMode()).toBe(true);
+      expect(await loadServerMode(async () => { throw new Error("timeout"); })).toBe("public");
+      expect(isPublicMode()).toBe(true);
+    } finally {
+      vi.stubGlobal("document", origDoc);
+    }
+  });
+
+  test("B1: 첫 조회가 실패하면 자정까지 기다리지 않고 다시 조회해 모드가 확정되면 콜백을 부른다", async () => {
+    vi.useFakeTimers();
+    const morning = Date.parse("2026-11-09T10:00:00+09:00");
+    vi.setSystemTime(morning);
+
+    expect(await loadServerMode(async () => null)).toBe("local");
+    let calls = 0;
+    const changes: string[] = [];
+    const stop = startServerModeMidnightRefresh(
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("still down");
+        return { mode: "public", marketClosedToday: false };
+      },
+      { onModeChange: (kind) => changes.push(kind) },
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toBe(1);
+      expect(isPublicMode()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toBe(2);
+      expect(isPublicMode()).toBe(true);
+      expect(changes).toEqual(["public"]);
+    } finally {
+      stop();
+    }
+  });
+
+  test("L1: 비행 중 자정을 넘겨 재시도가 곧장 이어져도 방금 바뀐 onModeChange 통지를 놓치지 않는다", async () => {
+    vi.useFakeTimers();
+    const beforeMidnight = Date.parse("2026-11-09T23:59:58+09:00");
+    vi.setSystemTime(beforeMidnight);
+
+    expect(await loadServerMode(async () => null)).toBe("local");
+    let calls = 0;
+    const changes: string[] = [];
+    const stop = startServerModeMidnightRefresh(
+      async () => {
+        calls += 1;
+        if (calls === 1) {
+          vi.setSystemTime(Date.parse("2026-11-10T00:00:01+09:00"));
+          return { mode: "public", marketClosedToday: false };
+        }
+        return { mode: "public", marketClosedToday: false };
+      },
+      { onModeChange: (kind) => changes.push(kind) },
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(isPublicMode()).toBe(true);
+      expect(changes).toEqual(["public"]);
+    } finally {
+      stop();
+    }
+  });
 });

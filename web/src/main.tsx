@@ -13,9 +13,12 @@ import { ALL_PAGES, JOURNAL_ANALYTICS_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
 import { initJournalHistoryCacheLifecycle } from "./journal/historyCache";
+import { boot } from "./persist/boot";
 import { scriptCompiles } from "./public-mode/sourceCheck";
+import { loadAccount } from "./session/accountApi";
 import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
+import { usePersistStore } from "./stores/persist";
 import { startRealtime } from "./stores/realtime";
 
 const CollectorPage = lazy(() => import("./features/collector-board/CollectorPage").then((module) => ({ default: module.CollectorPage })));
@@ -46,7 +49,20 @@ installBrowserContextMenuGuard();
 void start();
 initJournalHistoryCacheLifecycle();
 startRealtime(serverMode);
-startServerModeMidnightRefresh();
+startServerModeMidnightRefresh(undefined, {
+  onModeChange: (kind) => {
+    startRealtime(kind);
+    if (kind === "public") {
+      void loadAccount()
+        .then(() => {
+          if (useAccountStore.getState().status?.state === "signed_in" && usePersistStore.getState().phase.kind === "offline") {
+            void boot();
+          }
+        })
+        .catch(() => {});
+    }
+  },
+});
 
 const registeredPages = ALL_PAGES;
 

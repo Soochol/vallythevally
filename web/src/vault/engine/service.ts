@@ -56,6 +56,7 @@ export type VaultSignal = "changed" | "lock";
 export interface ServiceDeps extends BatcherDeps {
   readonly epochNow?: () => number;
   readonly ownEngine: () => Promise<boolean>;
+  readonly waitEngineOwnership?: () => Promise<boolean>;
   readonly startEngine: (
     bytes: ArrayBuffer,
     endpoints: EngineEndpoints,
@@ -147,6 +148,7 @@ export class EngineService {
   private kisBridge: KisBridgeConfig | null = null;
   private orderOrigin: EnginePlace = "web";
   private ownership: Promise<boolean> | null = null;
+  private waitingOwnership: Promise<void> | null = null;
   private storePromise: Promise<WorkerStore> | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
@@ -335,9 +337,20 @@ export class EngineService {
       this.claimFirst = true;
       this.reconcile();
     }
-    this.ownership ??= this.deps.ownEngine();
-    const owns = await this.ownership;
-    if (this.stage.name === "idle") this.stage = owns ? { name: "loading", relay: new ModuleRelay({ type: "need_module" }), waitingApps: new Set() } : { name: "other_engine" };
+    if (this.stage.name === "idle" || (this.stage.name === "other_engine" && this.waitingOwnership === null)) {
+      if (this.stage.name === "other_engine") this.ownership = null;
+      this.ownership ??= this.deps.ownEngine();
+      const owns = await this.ownership;
+      if (this.stage.name === "idle" || this.stage.name === "other_engine") {
+        if (owns) {
+          this.stage = { name: "loading", relay: new ModuleRelay({ type: "need_module" }), waitingApps: new Set() };
+        } else {
+          this.ownership = null;
+          this.stage = { name: "other_engine" };
+          this.waitForOtherEngine();
+        }
+      }
+    }
     switch (this.stage.name) {
       case "other_engine":
         return appPort.postMessage({ type: "unavailable", reason: "other_engine" });
@@ -350,6 +363,22 @@ export class EngineService {
         await this.settleOpening();
         if (!this.locked) this.readyUnready();
     }
+  }
+
+  private waitForOtherEngine(): void {
+    if (!this.deps.waitEngineOwnership || this.waitingOwnership !== null) return;
+    const wait = this.deps.waitEngineOwnership().then(
+      (acquired) => {
+        if (this.waitingOwnership === wait) this.waitingOwnership = null;
+        if (!acquired) return;
+        this.ownership = Promise.resolve(true);
+        if (this.stage.name === "other_engine") this.stage = { name: "idle" };
+      },
+      () => {
+        if (this.waitingOwnership === wait) this.waitingOwnership = null;
+      },
+    );
+    this.waitingOwnership = wait;
   }
 
   private async settleOpening(): Promise<void> {

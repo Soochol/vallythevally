@@ -652,4 +652,45 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.attach(new FakeControl(), late);
     expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_ledger", ledger: r.audit.snapshot() } });
   });
+
+  test("B2: other_engine 판정 뒤 소유 락을 얻으면 새 앱 연결 시 로딩으로 넘어가 엔진을 띄운다", async () => {
+    let owns = false;
+    let grantWait!: (value: boolean) => void;
+    const waited = new Promise<boolean>((resolve) => {
+      grantWait = resolve;
+    });
+    const clock = new FakeClock();
+    const store = new MemoryStore();
+    store.storedKeys = [STORED_A];
+    const audit = new FakeAudit();
+    const service = new EngineService({
+      now: () => clock.nowMs,
+      epochNow: () => clock.nowMs,
+      ownEngine: () => Promise.resolve(owns),
+      waitEngineOwnership: () => waited,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      openStore: () => Promise.resolve(store),
+      createAudit: () => audit,
+      startEngine: async () => ({ command: () => {}, dispose: () => {} }),
+    });
+
+    const first = new FakeAppPort();
+    const control1 = new FakeControl();
+    await service.receiveControl(control1, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, first);
+    expect(first.got).toContainEqual({ type: "unavailable", reason: "other_engine" });
+    expect(control1.got).toEqual([]);
+
+    owns = true;
+    grantWait(true);
+    await flushMicrotasks();
+
+    const second = new FakeAppPort();
+    const control2 = new FakeControl();
+    await service.receiveControl(control2, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN }, second);
+    expect(control2.got).toEqual([{ type: "need_module" }]);
+    await service.receiveControl(control2, { type: "module", bytes: new ArrayBuffer(8) });
+    await flushMicrotasks();
+    expect(second.types()).toContain("ready");
+  });
 });

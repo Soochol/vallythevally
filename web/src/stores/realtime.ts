@@ -136,7 +136,14 @@ export function startRealtime(mode: ServerModeKind): void {
   stopPublicWhaleGate = null;
   stopEnginePortGate?.();
   stopEnginePortGate = null;
-  if (mode === "local") return marketSocket.start();
+  if (mode === "local") {
+    marketSocket.routeBars(null);
+    marketSocket.routeFeeds(null);
+    marketSocket.routeWatch(null);
+    marketSocket.routeVi(null);
+    marketSocket.routeWhales(null);
+    return marketSocket.start();
+  }
   const vault = readDirectEnabled() ? readVaultLocation() : null;
   if (vault !== null) directRuntime ??= startEnginePort(vault, () => serverNow(useServerClock.getState().serverTimeOrigin));
   const direct = vault !== null ? directRuntime : null;
