@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ExpectedPoint } from "../api/generated/ExpectedPoint";
 import type { FeedExpected } from "../api/generated/FeedExpected";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -7,7 +7,7 @@ import type { ViDirection } from "../api/generated/ViDirection";
 import type { ViState } from "../api/generated/ViState";
 import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
-import { serverNow, useServerClock } from "../api/serverClock";
+import { serverNow, useServerClock, useServerSeconds } from "../api/serverClock";
 
 export { appendExpectedPoint, MAX_EXPECTED_POINTS };
 export type ViExpectedPoint = ExpectedPoint;
@@ -16,7 +16,6 @@ export const VI_DURATION_SEC = 120;
 export const VI_LATE_WINDOW_ELAPSED_SEC = 105;
 export const VI_TRAP_PRICE_PCT = 0.5;
 export const VI_TRAP_VOLUME_SHRINK_PCT = 30;
-const TICK_INTERVAL_MS = 1000;
 
 export type ViTrapReason = "price_drop" | "volume_shrink";
 
@@ -155,19 +154,12 @@ export function useViSession(
   const market = vi?.market ?? "krx";
   const triggeredAt = vi?.triggeredAt ?? null;
 
-  const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
+  const nowSec = useServerSeconds(visible);
   const subscribeExpected = useCallback((listener: () => void) => expectedHistoryStore.subscribe(code, listener), [code]);
   const expectedSeries = useSyncExternalStore(
     subscribeExpected,
     () => (trackingActive && vi !== null ? expectedHistoryStore.get(code, vi.market, vi.triggeredAt) : EMPTY_EXPECTED_POINTS),
   );
-
-  useEffect(() => {
-    if (!visible) return;
-    setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    const timer = setInterval(() => setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000)), TICK_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [visible, sessionKey, serverTimeOrigin]);
 
   useEffect(() => {
     if (!trackingActive) return;
@@ -177,7 +169,6 @@ export function useViSession(
   useEffect(() => {
     if (!trackingActive || vi === null || expected === null) return;
     const now = Math.floor(serverNow(serverTimeOrigin) / 1000);
-    setNowSec(now);
     const stamp = expectedAt ?? now;
     expectedHistoryStore.record(code, market, triggeredAt, expected, stamp);
   }, [trackingActive, code, market, triggeredAt, expected?.price, expected?.qty, expectedAt, serverTimeOrigin]);

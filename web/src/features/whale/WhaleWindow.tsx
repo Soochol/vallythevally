@@ -13,6 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
+import { useLiveGate } from "../workspace/windowVisibility";
 import { Popover } from "../../ui/Popover";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
@@ -255,9 +256,17 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const watched = useWatched(id);
   const [paused, setPaused] = useState(false);
   const [frozenSnapshot, setFrozenSnapshot] = useState(() => whaleBook.getSnapshot());
+  const live = useLiveGate(!paused);
+  const lastSnapshotRef = useRef<ReturnType<typeof whaleBook.getSnapshot> | null>(null);
   const snapshot = useSyncExternalStore(
-    paused ? NOOP_SUBSCRIBE : subscribeWhaleBook,
-    () => (paused ? frozenSnapshot : whaleBook.getSnapshot()),
+    live ? subscribeWhaleBook : NOOP_SUBSCRIBE,
+    () => {
+      if (paused) return frozenSnapshot;
+      if (!live && lastSnapshotRef.current !== null) return lastSnapshotRef.current;
+      const current = whaleBook.getSnapshot();
+      lastSnapshotRef.current = current;
+      return current;
+    },
   );
   const availability = snapshot.availability;
   const [presetMinWon, setPresetMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);

@@ -1212,3 +1212,30 @@ test("주문 중 409 account_changed가 오면 주문 상태를 다시 읽어 �
   await expect(rowOrders.getByRole("switch", { name: "주문 사용" })).toHaveAttribute("aria-checked", "false");
   await expect(rowOrders.getByRole("button", { name: "주문 끄기" })).toBeVisible();
 });
+
+test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창은 폴링 요청을 보내지 않고 돌아오면 즉시 다시 받는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: new Date("2026-11-18T10:00:00+09:00") });
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await expect(page.getByTestId("order-gate")).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "ETF", exact: true }).click();
+  await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
+
+  const tradingBeforeHide = api.seen.length;
+  const keysBeforeHide = scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/system/kiwoom/keys").length;
+  await page.clock.runFor(30_000);
+  expect(api.seen).toHaveLength(tradingBeforeHide);
+  expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/system/kiwoom/keys")).toHaveLength(keysBeforeHide);
+
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();
+  await expect(win(page)).toBeVisible();
+  await page.clock.runFor(100);
+  await expect.poll(() => api.seen.filter((s) => s.path === "/api/trading/open-orders").length).toBeGreaterThan(
+    api.seen.slice(0, tradingBeforeHide).filter((s) => s.path === "/api/trading/open-orders").length,
+  );
+  await expect.poll(() => api.seen.filter((s) => s.path === "/api/trading/balance").length).toBeGreaterThan(
+    api.seen.slice(0, tradingBeforeHide).filter((s) => s.path === "/api/trading/balance").length,
+  );
+});

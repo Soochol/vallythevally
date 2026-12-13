@@ -11,7 +11,8 @@ import { useVenue } from "../../stores/ui";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { NOT_PREPARED_NOTICE, UNLISTED_NOTICE } from "../ranking/RankingWindow";
-import { useDocumentVisible, useRankingFeed } from "../ranking/useRankingFeed";
+import { useRankingFeed } from "../ranking/useRankingFeed";
+import { useLiveGate } from "../workspace/windowVisibility";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { FEED_UNAVAILABLE_TEXT, rankingKindOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
@@ -68,12 +69,12 @@ export function ScannerWindow({ id }: { id: WindowId }) {
   const source = useMarketSource();
   const venue = useVenue();
   const watched = useWatched(id);
-  const visible = useDocumentVisible();
 
   const [filter, setFilter] = useState<SignalFilter>("ALL");
   const [sort, setSort] = useState<ScannerSortKey>("strength");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [stopped, setStopped] = useState(false);
+  const live = useLiveGate(!stopped);
 
   const rankings = useMemo(() => scannerRankings(venue), [venue]);
   const volOn = rankingKindOn(source, rankings.VOL.kind);
@@ -150,7 +151,7 @@ export function ScannerWindow({ id }: { id: WindowId }) {
           cadence="ranking"
           failure={refreshFailure}
           loading={loading}
-          live={connected && anyActiveKindOn && !stopped && visible}
+          live={connected && anyActiveKindOn && live}
           stopped={stopped}
           loadingLabel="실시간 스캐너 데이터를 받는 중"
           statusTestId="scanner-status"

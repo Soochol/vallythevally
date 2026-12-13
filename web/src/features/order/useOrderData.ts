@@ -22,6 +22,7 @@ import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQ
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
 import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
+import { useLiveGate } from "../workspace/windowVisibility";
 
 const POLL_MS = 5000;
 
@@ -55,8 +56,9 @@ export function orderAccessOf(
 
 export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
   const queryClient = useQueryClient();
+  const live = useLiveGate();
   const link = useKiwoomOnlyLink();
-  const keys = useKiwoomKeys(POLL_MS).data?.keys;
+  const keys = useKiwoomKeys(live ? POLL_MS : false, live).data?.keys;
   const needsReconnect = useKeyPresenceStore((state) => accountNeedsReconnect(state, choice.current?.ref ?? null));
   const lastLinkState = useRef(link?.state);
   useEffect(() => {
@@ -105,9 +107,10 @@ export function useOrderData(
   balanceState: AccountBalanceState,
 ): OrderBoardData {
   const client = useQueryClient();
+  const live = useLiveGate(open);
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useGatewayAccountUpdates(open ? account : null, (notice?: AccountUpdate) => {
+  useGatewayAccountUpdates(live ? account : null, (notice?: AccountUpdate) => {
     const detail = detailOf(notice);
     if (detail === null || account === null) {
       refreshOrderQueries(client, accountQueryKey(account));
@@ -121,8 +124,8 @@ export function useOrderData(
       invalidateOrdersOnStaleError(client, error);
       throw error;
     });
-  const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
-  const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, ...ORDER_READ_RETRY });
+  const openOrders = useQuery({ queryKey: openOrdersQueryKey(account), queryFn: ({ signal }) => guardOrders(() => (account === null ? fetchOpenOrders(account, signal) : noticesOf(client).openAfter(account, () => fetchOpenOrders(account, signal)))), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
+  const commands = useQuery({ queryKey: commandsQueryKey(account), queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: live, refetchInterval: live ? pollMs : false, staleTime: 0, ...ORDER_READ_RETRY });
   const executions = useQuery({
     queryKey: executionsQueryKey(account),
     queryFn: ({ signal }) =>
@@ -131,13 +134,23 @@ export function useOrderData(
         observeOrderExecutions(client, data);
         return data;
       }),
-    enabled: open,
-    refetchInterval: slowPollMs,
+    enabled: live,
+    refetchInterval: live ? slowPollMs : false,
     staleTime: POLL_MS,
     ...ORDER_READ_RETRY,
   });
-  const orderableEnabled = open && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const orderableEnabled = live && referencePrice !== null;
+  const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const wasLiveRef = useRef(live);
+  useEffect(() => {
+    if (!wasLiveRef.current && live) {
+      if (!executions.isStale) void client.invalidateQueries({ queryKey: executionsQueryKey(account) });
+      if (referencePrice !== null && !buyable.isStale) {
+        void client.invalidateQueries({ queryKey: [...orderableAccountQueryKey(account), code, "buy"] });
+      }
+    }
+    wasLiveRef.current = live;
+  }, [live, client, account, code, referencePrice, executions.isStale, buyable.isStale]);
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);

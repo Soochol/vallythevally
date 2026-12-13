@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ExpectedPoint } from "../api/generated/ExpectedPoint";
 import type { FeedExpected } from "../api/generated/FeedExpected";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -15,11 +15,9 @@ import {
   kstDayOf,
 } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
-import { serverNow, useServerClock } from "../api/serverClock";
+import { serverNow, useMarketSessionSeconds, useServerClock, useServerSeconds } from "../api/serverClock";
 
 export { activeCallAuction, type CallAuctionKind, type CallAuctionWindow };
-
-const TICK_INTERVAL_MS = 1000;
 
 export type CallAuctionViewState =
   | { readonly kind: "inactive" }
@@ -46,7 +44,10 @@ export function useCallAuctionSession(
   expectedAt: UnixSeconds | null = null,
 ): CallAuctionViewState {
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
+  const boundarySec = useMarketSessionSeconds(enabled, false);
+  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled) !== null;
+  const fastSec = useServerSeconds(inAuction);
+  const nowSec = inAuction ? fastSec : boundarySec;
 
   const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled) : null;
   const kstDay = kstDayOf(nowSec);
@@ -57,15 +58,6 @@ export function useCallAuctionSession(
     subscribeExpected,
     () => (auction === null ? EMPTY_EXPECTED_POINTS : expectedHistoryStore.getCallAuction(code, auction.market, kstDay, auction.kind)),
   );
-
-  useEffect(() => {
-    if (!enabled) return;
-    setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    const timer = setInterval(() => {
-      setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    }, TICK_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [enabled, serverTimeOrigin]);
 
   useEffect(() => {
     expectedHistoryStore.setNxtEnabled(code, nxtEnabled);

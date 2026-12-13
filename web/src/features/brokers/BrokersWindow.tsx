@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router";
 import { useBrokerDays } from "../../api/brokers";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -22,8 +21,7 @@ import { feedDownText } from "../market-window/feedStatus";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { pageOfPath } from "../page-rail/pages";
-import { useWindowVisible } from "../workspace/windowVisibility";
+import { useLiveGate } from "../workspace/windowVisibility";
 import { BoardView } from "./BoardView";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
@@ -206,9 +204,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     setLocalCursor(null);
   }, [replayEnabled, replayCursor.kind, replayAt]);
 
-  const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const windowVisible = useWindowVisible();
-  const feedActive = onWorkspace && windowVisible;
+  const feedActive = useLiveGate();
 
   useEffect(() => {
     if (!feedActive) return;
