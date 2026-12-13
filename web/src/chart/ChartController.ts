@@ -24,13 +24,12 @@ import { ApiRequestError } from "../api/http";
 import { formatPrice } from "../lib/format";
 import type { Connection } from "../api/connection";
 import type { MarketSocketLike } from "../feed/marketSocket";
-import { isIndexCode, isMinutePeriod, type MinutePeriod, PERIOD_LABEL, symbolSub } from "../lib/symbol";
+import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { type ShownVenue, venueLabel } from "../lib/venue";
-import type { ReplayEngineFrame } from "../replay/replayEngine";
-import { planTickReplayTransition, projectTickReplayBars } from "../replay/chartBars";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
+import { ChartTickReplay } from "./chartTickReplay";
 import {
   barIndexAfter,
   barIndexAt,
@@ -48,7 +47,7 @@ import { compareEntries, LegendScheduler } from "./legendScheduler";
 import { CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
-import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, PERIOD_ORDER, type PointedBar } from "./crosshairSync";
+import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar } from "./crosshairSync";
 import { DaySeparators } from "./daySeparators";
 import { cutHistory, cutoffAt, type DayCutoff, stepCutoff } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
@@ -102,12 +101,6 @@ const PRICE_MODE: Record<PriceScale, PriceScaleMode> = {
   log: PriceScaleMode.Logarithmic,
   percent: PriceScaleMode.Percentage,
 };
-
-interface ActiveChartTickReplay extends ChartTickReplayConfig {
-  readonly priorBars: readonly Bar[];
-  readonly priorPeriod: MinutePeriod | null;
-  readonly unsub: () => void;
-}
 
 type DayCutoffState =
   | { readonly kind: "live" }
@@ -231,7 +224,7 @@ export class ChartController {
   private tradeFeedSub: { symbol: SymbolCode; venue: ShownVenue | null; stop: () => void } | null = null;
   private programFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
   private brokerFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
-  private tickReplay: ActiveChartTickReplay | null = null;
+  private readonly tickReplay: ChartTickReplay;
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
@@ -283,6 +276,54 @@ export class ChartController {
       refitInitialRange: () => this.refitInitialRange(),
       markPaneLayoutDirty: () => this.legendScheduler.markPaneLayoutDirty(),
       scheduleFrame: () => this.legendScheduler.scheduleFrame(),
+    });
+    this.tickReplay = new ChartTickReplay({
+      el,
+      disposed: () => this.disposed,
+      view: () => this.view,
+      bars: () => this.bars,
+      setBarsRef: (bars, owned) => {
+        this.bars = bars;
+        this.barsOwned = owned;
+      },
+      rawHistory: () => this.rawHistory,
+      history: () => this.history,
+      setHistory: (h) => { this.history = h; },
+      ready: () => this.ready,
+      setReady: (ready) => { this.ready = ready; },
+      setHoverIndex: (index) => { this.hoverIndex = index; },
+      financialHoverTime: () => this.financialHoverTime,
+      setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
+      regularFilterActive: () => this.regularFilterActive(),
+      clearPendingKeep: () => { this.pendingKeep = null; },
+      clearPendingDraw: () => {
+        this.pendingDraw.clear();
+        this.pendingViewportNotify = false;
+      },
+      queuePendingDraw: (t, bar) => { this.pendingDraw.set(t, bar); },
+      exposeBarsToE2e: () => this.exposeBarsToE2e(),
+      withDataGuard: (f) => this.withDataGuard(f),
+      preserveTime: (change) => this.preserveTime(change),
+      setBars: (bars) => this.setBars(bars),
+      fitInitialRange: () => this.fitInitialRange(),
+      fitEndingAt: (endT) => this.fitEndingAt(endT),
+      clearPendingEnd: () => { this.pendingEnd = null; },
+      hideOlderLoading: () => this.hideOlderLoading(),
+      emitReady: () => this.emitReady(),
+      refreshReady: () => this.refreshReady(),
+      updateHistoryEnd: () => this.updateHistoryEnd(),
+      onStatus: (status) => this.onStatus(status),
+      initialRange: () => this.initialRange,
+      feed: () => this.feed,
+      fineBars: () => this.fineBars,
+      indicators: () => this.indicators,
+      compare: () => this.compare,
+      daySeparators: () => this.daySeparators,
+      legendScheduler: () => this.legendScheduler,
+      syncCompare: () => this.syncCompare(),
+      syncMicroFeeds: () => this.syncMicroFeeds(),
+      stopMicroFeeds: () => this.stopMicroFeeds(),
+      renderBadge: () => this.renderBadge(),
     });
     this.initialRange = new InitialRange(
       () => this.chart.timeScale(),
@@ -406,7 +447,7 @@ export class ChartController {
         return view ? fetchLatest({ symbol: view.symbol, venue: view.venue, period: view.period }, signal) : Promise.reject(new ApiRequestError("internal", "열린 봉 열이 없습니다"));
       },
       replace: () => {
-        if (this.disposed || this.tickReplay !== null || this.feed.activeDate !== null || this.view === null) {
+        if (this.disposed || this.tickReplay.isActive() || this.feed.activeDate !== null || this.view === null) {
           this.savedMode.replaceFailed();
           return;
         }
@@ -537,11 +578,11 @@ export class ChartController {
     }
     const targetChanged = prev?.symbol !== next.symbol || prev.venue !== next.venue || prev.period !== next.period;
     if ((prev !== null && targetChanged) || !next.settings.showLegend) this.indicatorLegend.closeFold();
-    const preserveTickReplay = this.tickReplay !== null && preservesTickReplay(prev, next);
+    const preserveTickReplay = this.tickReplay.isActive() && preservesTickReplay(prev, next);
     if (targetChanged) {
-      const wasArchiveTickReplay = this.tickReplay !== null && this.tickReplay.isArchive;
-      if (this.tickReplay !== null && !preserveTickReplay) {
-        this.detachTickReplayState();
+      const wasArchiveTickReplay = this.tickReplay.isArchive();
+      if (this.tickReplay.isActive() && !preserveTickReplay) {
+        this.tickReplay.detach();
       }
       if (!preserveTickReplay) {
         const prevPendingKeep = this.pendingKeep;
@@ -647,11 +688,11 @@ export class ChartController {
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();
     if (prev !== null && prev.settings.scalePriceOnly !== next.settings.scalePriceOnly) this.indicators.syncPriceScale();
     if (targetChanged || configsChanged) this.syncMicroFeeds();
-    if (preserveTickReplay && this.tickReplay !== null) {
-      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), true);
+    if (preserveTickReplay && this.tickReplay.isActive()) {
+      this.tickReplay.applyCurrentFrame(true);
     } else if (!targetChanged && prev !== null && prev.settings.regularHoursOnly !== next.settings.regularHoursOnly && isIntraday(next.period)) {
-      if (this.tickReplay !== null) {
-        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), true);
+      if (this.tickReplay.isActive()) {
+        this.tickReplay.applyCurrentFrame(true);
       } else if (this.rawHistory !== null) {
         this.reapplyHistory();
       }
@@ -745,18 +786,7 @@ export class ChartController {
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
-    if (this.tickReplay !== null) {
-      if (!isMinutePeriod(this.view.period)) return;
-      const reloadPrior = !this.tickReplay.isArchive && this.tickReplay.priorBars.length === 0;
-      if (reloadPrior) {
-        this.feed.reload();
-      }
-      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-      if (this.ready === null && (reloadPrior || this.tickReplay.isArchive)) {
-        this.onStatus({ kind: "loading" });
-      }
-      return;
-    }
+    if (this.tickReplay.reload(this.view.period)) return;
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
@@ -826,188 +856,11 @@ export class ChartController {
   }
 
   setTickReplay(config: ChartTickReplayConfig | null): void {
-    if (this.disposed) return;
-    if (config === null) {
-      if (this.tickReplay === null) return;
-      this.detachTickReplayState();
-      const view = this.view;
-      if (!view) return;
-      this.hoverIndex = null;
-      this.financialHoverTime = null;
-      this.pendingKeep = null;
-      this.initialRange.release();
-      this.ready = null;
-      this.pendingDraw.clear();
-      this.pendingViewportNotify = false;
-      this.onStatus({ kind: "loading" });
-      this.feed.open({ symbol: view.symbol, venue: view.venue, period: view.period });
-      this.fineBars.open({ symbol: view.symbol, venue: view.venue, period: view.period });
-      this.syncCompare();
-      this.syncMicroFeeds();
-      this.renderBadge();
-      this.daySeparators.sync();
-      return;
-    }
-
-    if (
-      this.tickReplay !== null
-      && this.tickReplay.engine === config.engine
-    ) {
-      if (this.tickReplay.session !== config.session || this.tickReplay.isArchive !== config.isArchive) {
-        this.tickReplay = { ...this.tickReplay, session: config.session, isArchive: config.isArchive };
-        this.applyTickReplayFrame(config.engine.getFrame(), false);
-      }
-      return;
-    }
-
-    const priorBars = this.tickReplay !== null
-      ? this.tickReplay.priorBars
-      : this.view !== null && isMinutePeriod(this.view.period)
-        ? (this.rawHistory ? displayBars(this.rawHistory) : [...this.bars])
-        : [];
-    const priorPeriod = this.tickReplay !== null
-      ? this.tickReplay.priorPeriod
-      : this.view !== null && isMinutePeriod(this.view.period)
-        ? this.view.period
-        : null;
-
-    if (this.tickReplay !== null) {
-      this.tickReplay.unsub();
-    }
-
-    this.el.dataset.tickReplay = "active";
-    this.stopMicroFeeds();
-    this.indicators.setReplayCursor(config.session.dayStartUnix * 1000 + config.engine.getFrame().cursorMs);
-    let initialApplied = false;
-    const active: ActiveChartTickReplay = {
-      ...config,
-      priorBars,
-      priorPeriod,
-      unsub: () => {},
-    };
-    this.tickReplay = active;
-    this.syncCompare();
-    this.syncMicroFeeds();
-    this.renderBadge();
-    const unsub = config.engine.subscribeFrame((frame) => {
-      const refit = !initialApplied;
-      initialApplied = true;
-      this.applyTickReplayFrame(frame, refit);
-    });
-    if (this.tickReplay === active) {
-      this.tickReplay = { ...active, unsub };
-      if (config.isArchive && this.ready === null && this.view !== null && isMinutePeriod(this.view.period)) {
-        this.onStatus({ kind: "loading" });
-      }
-    } else {
-      unsub();
-    }
+    this.tickReplay.setTickReplay(config);
   }
 
   isTickReplayActive(): boolean {
-    return this.tickReplay !== null;
-  }
-
-  private detachTickReplayState(): void {
-    if (this.tickReplay === null) return;
-    this.tickReplay.unsub();
-    this.tickReplay = null;
-    this.indicators.setReplayCursor(null);
-    delete this.el.dataset.tickReplay;
-  }
-
-  private tickReplayCanLoadPrior(): boolean {
-    const tr = this.tickReplay;
-    const view = this.view;
-    if (!tr || !view || tr.isArchive || !isMinutePeriod(view.period)) return false;
-    const sourceMins = tr.priorPeriod !== null ? PERIOD_ORDER[tr.priorPeriod] : PERIOD_ORDER[view.period];
-    const targetMins = PERIOD_ORDER[view.period];
-    return targetMins >= sourceMins && targetMins % sourceMins === 0;
-  }
-
-  private tickReplayNextBefore(): UnixSeconds | null {
-    return this.tickReplayCanLoadPrior() ? (this.rawHistory?.nextBefore ?? null) : null;
-  }
-
-  private applyTickReplayFrame(frame: ReplayEngineFrame, refit: boolean, preserveRange = false): void {
-    const view = this.view;
-    const tr = this.tickReplay;
-    if (this.disposed || !view || !tr || !isMinutePeriod(view.period)) return;
-
-    this.indicators.setReplayCursor(tr.session.dayStartUnix * 1000 + frame.cursorMs);
-
-    const { bars, current } = projectTickReplayBars({
-      session: tr.session,
-      frame,
-      period: view.period,
-      priorBars: tr.priorBars,
-      priorPeriod: tr.priorPeriod,
-      regularHoursOnly: this.regularFilterActive(),
-      isArchive: tr.isArchive,
-    });
-    const prev = this.bars;
-    const plan = planTickReplayTransition({
-      prevHistory: this.history,
-      prevBars: prev,
-      nextBars: bars,
-      nextCurrent: current,
-      nextBefore: this.tickReplayNextBefore(),
-      refit,
-      preserveRange,
-    });
-    this.history = plan.history;
-
-    if (plan.kind === "noop") {
-      return;
-    }
-
-    const next = plan.bars;
-    const lastNext = next[next.length - 1];
-    if (plan.kind === "tail") {
-      this.bars = next;
-      this.barsOwned = false;
-      for (const bar of plan.drawBars) {
-        this.pendingDraw.set(bar.t, bar);
-      }
-      this.exposeBarsToE2e();
-      for (const step of plan.steps) {
-        this.indicators.advance(step.history, step.bar, step.kind);
-      }
-      this.legendScheduler.requestTailLegendSources(next.length - 1);
-    } else if (plan.preserveRange) {
-      this.preserveTime(() => {
-        this.setBars(next);
-        this.indicators.reset(plan.history);
-      });
-      if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
-      this.legendScheduler.renderLegend();
-    } else {
-      this.hoverIndex = null;
-      this.financialHoverTime = null;
-      this.withDataGuard(() => {
-        this.setBars(next);
-        this.indicators.reset(plan.history);
-        if ((refit || prev.length === 0) && next.length > 0) this.fitInitialRange();
-      });
-      this.legendScheduler.renderLegend();
-    }
-
-    this.daySeparators.sync();
-    if (lastNext !== undefined) {
-      const wasNull = this.ready === null;
-      this.ready = {
-        kind: "ready",
-        latest: lastNext,
-        prev: next[next.length - 2] ?? null,
-        isCurrent: plan.history.current !== null && lastNext.t === plan.history.current.t,
-        olderError: this.ready?.olderError ?? null,
-        olderLoading: this.ready?.olderLoading ?? false,
-        historyEnd: this.ready?.historyEnd ?? null,
-      };
-      if (wasNull) this.emitReady();
-      else this.refreshReady();
-    }
-    this.updateHistoryEnd();
+    return this.tickReplay.isActive();
   }
 
   dispose(): void {
@@ -1016,7 +869,7 @@ export class ChartController {
     this.returningToLive = false;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     this.rawFinancials = null;
-    this.detachTickReplayState();
+    this.tickReplay.detach();
     this.axisSizer.dispose();
     this.initialRange.forget();
     this.clearPointedBar();
@@ -1319,12 +1172,12 @@ export class ChartController {
   }
 
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
-    if (this.tickReplay === null && this.savedMode.active) {
+    if (!this.tickReplay.isActive() && this.savedMode.active) {
       useOutageStore.getState().noteRecovery();
       return;
     }
     this.rawHistory = raw;
-    if (this.tickReplay !== null) return;
+    if (this.tickReplay.isActive()) return;
     useOutageStore.getState().noteServed();
     if (this.dayCutoffState.kind !== "live") {
       this.realtimeSeen = true;
@@ -1575,21 +1428,7 @@ export class ChartController {
   private onReset(raw: History): void {
     this.returningToLive = false;
     this.rawHistory = raw;
-    if (this.tickReplay !== null) {
-      if (this.tickReplay.priorBars.length === 0 && this.view !== null && isMinutePeriod(this.view.period)) {
-        this.tickReplay = {
-          ...this.tickReplay,
-          priorBars: displayBars(raw),
-          priorPeriod: this.tickReplay.priorPeriod ?? this.view.period,
-        };
-        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-      } else if (this.ready === null) {
-        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-      } else {
-        this.updateHistoryEnd();
-      }
-      return;
-    }
+    if (this.tickReplay.onReset(raw)) return;
     const fromExitingJump = this.exitingJump !== null && this.exitingJump === this.jumpToken;
     if (fromExitingJump) this.exitingJump = null;
     const pendingDayCutoff = this.dayCutoffState.kind === "pendingLoad" ? this.dayCutoffState.date : null;
@@ -1693,7 +1532,7 @@ export class ChartController {
 
   private withFirstPageLimit<Q extends BarsQuery>(q: Q): Q {
     const settings = this.view?.settings;
-    if (q.before !== undefined || q.limit !== undefined || !settings || settings.visibleBars !== null || this.tickReplay !== null || !isIntraday(q.period)) return q;
+    if (q.before !== undefined || q.limit !== undefined || !settings || settings.visibleBars !== null || this.tickReplay.isActive() || !isIntraday(q.period)) return q;
     const measured = this.el.clientWidth;
     return { ...q, limit: minuteBarsFitting(measured > 0 ? measured : window.innerWidth) };
   }
@@ -1705,7 +1544,7 @@ export class ChartController {
       visibleBars: this.view?.settings.visibleBars ?? null,
       narrow: this.axisSizer.narrow,
       rightOffset,
-      replaying: this.tickReplay !== null,
+      replaying: this.tickReplay.isActive(),
     };
   }
 
@@ -1771,7 +1610,7 @@ export class ChartController {
 
   async jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {
     const view = this.view;
-    if (!view || this.disposed || this.tickReplay !== null) return "cancelled";
+    if (!view || this.disposed || this.tickReplay.isActive()) return "cancelled";
     const today = kstDateOf(nowSeconds());
     if (date >= today) {
       if (this.dayCutoffState.kind !== "live" || this.feed.mode !== null) this.endJumpMode();
@@ -1785,7 +1624,7 @@ export class ChartController {
   async stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
     const today = kstDateOf(nowSeconds());
     const view = this.view;
-    if (!view || this.disposed || this.tickReplay !== null) return { date: today, outcome: "cancelled" };
+    if (!view || this.disposed || this.tickReplay.isActive()) return { date: today, outcome: "cancelled" };
     const mode = this.feed.mode;
     if (mode === null) {
       if (view.period === "D") {
@@ -1945,7 +1784,7 @@ export class ChartController {
 
   private async enterDayCutoff(date: KstDate): Promise<JumpOutcome> {
     const view = this.view;
-    if (!view || view.period !== "D" || this.disposed || this.tickReplay !== null) return "cancelled";
+    if (!view || view.period !== "D" || this.disposed || this.tickReplay.isActive()) return "cancelled";
     if (this.dayCutoffState.kind === "pendingLoad" && this.rawHistory === null) return "cancelled";
     const previous = activeCutoffOf(this.dayCutoffState);
     this.pendingKeep = null;
@@ -2250,18 +2089,12 @@ export class ChartController {
   private onJumpEntered(raw: History): void {
     this.returningToLive = false;
     this.rawHistory = raw;
-    if (this.tickReplay !== null) {
+    if (this.tickReplay.isActive()) {
       if (this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true) {
         this.jumpInterval = this.enteringJump.interval;
         this.enteringJump = null;
       }
-      this.pendingEnd = null;
-      this.tickReplay = { ...this.tickReplay, priorBars: displayBars(raw) };
-      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false);
-      const end = this.jumpInterval ? lastBarBefore(this.bars, this.jumpInterval) : null;
-      if (end) this.fitEndingAt(this.bars[end.index]!.t);
-      this.compare.coverFrom(this.legendScheduler.leftT());
-      this.updateHistoryEnd();
+      this.tickReplay.onJumpEntered(raw, this.jumpInterval);
       return;
     }
     const fromEnterMode = this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true;
@@ -2372,7 +2205,7 @@ export class ChartController {
   private syncMicroFeeds(): void {
     const view = this.view;
     const socket = this.socket;
-    const liveAllowed = this.feed.activeDate === null && this.tickReplay === null;
+    const liveAllowed = this.feed.activeDate === null && !this.tickReplay.isActive();
     this.indicators.setMicroLive(liveAllowed);
     const eligible = this.legendScheduler.isActive() && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
     const wantTrades = eligible && view.settings.indicators.some(
@@ -2425,7 +2258,7 @@ export class ChartController {
   private syncCompare(): void {
     const view = this.view;
     if (!view) return;
-    const shown = this.feed.activeDate === null && this.tickReplay === null ? compareEntries(view) : [];
+    const shown = this.feed.activeDate === null && !this.tickReplay.isActive() ? compareEntries(view) : [];
     this.compare.setCodes(shown, { period: view.period, venueFor: (code) => compareVenue(code, view) });
   }
 
@@ -2433,7 +2266,7 @@ export class ChartController {
     const mode = this.feed.mode;
     const view = this.view;
     let next: JumpBadgeState | null = null;
-    if (view !== null && this.tickReplay === null) {
+    if (view !== null && !this.tickReplay.isActive()) {
       const enteringDay = enteringDateOf(this.dayCutoffState);
       const activeCutoff = activeCutoffOf(this.dayCutoffState);
       if (mode !== null) {
@@ -2494,17 +2327,7 @@ export class ChartController {
   private onPrepended(raw: History, added: number, more = false): void {
     this.rawHistory = raw;
     if (added > 0) this.olderFill.coverNextFrame();
-    if (this.tickReplay !== null) {
-      if (!more) this.hideOlderLoading();
-      if (added === 0) {
-        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-        return;
-      }
-      this.tickReplay = { ...this.tickReplay, priorBars: displayBars(raw) };
-      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-      this.compare.coverFrom(this.legendScheduler.leftT());
-      return;
-    }
+    if (this.tickReplay.onPrepended(raw, added, more)) return;
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
       return;
     }
@@ -2583,7 +2406,7 @@ export class ChartController {
     if (this.disposed || this.el.clientWidth === 0) return;
     if (this.enteringJump !== null || this.extendingJump || this.settlingKeep) return;
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") return;
-    if (this.tickReplay !== null && !this.tickReplayCanLoadPrior()) return;
+    if (this.tickReplay.isActive() && !this.tickReplay.canLoadPrior()) return;
     const nextBefore = this.history?.nextBefore;
     this.feed.fillOlder(olderCover({
       scale: this.chart.timeScale(),
@@ -2607,7 +2430,7 @@ export class ChartController {
   private updateHistoryEnd(): void {
     if (!this.ready || !this.view) return;
     const r = this.chart.timeScale().getVisibleLogicalRange();
-    const canHitEnd = this.tickReplay === null || this.tickReplayCanLoadPrior();
+    const canHitEnd = !this.tickReplay.isActive() || this.tickReplay.canLoadPrior();
     const reached = this.soughtPast && canHitEnd && this.history?.nextBefore === null && r !== null && r.from < 0.5;
     const end: HistoryEnd | null = !reached ? null : isIntraday(this.view.period) ? "intraday" : "longer";
     if (end !== this.ready.historyEnd) this.patchReady({ historyEnd: end });
@@ -2616,18 +2439,7 @@ export class ChartController {
   private onFailed(error: ApiRequestError, clearRaw = true): void {
     const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
-    if (this.tickReplay !== null) {
-      if (
-        this.ready === null
-        && !this.tickReplay.isArchive
-        && this.tickReplay.priorBars.length === 0
-        && this.view !== null
-        && isMinutePeriod(this.view.period)
-      ) {
-        this.onStatus({ kind: "error", error });
-      }
-      return;
-    }
+    if (this.tickReplay.onFailed(error)) return;
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");
       return;
