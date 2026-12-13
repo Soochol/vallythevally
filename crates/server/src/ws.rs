@@ -20,6 +20,9 @@ use crate::market::{ConnId, SubId};
 /// 구독 하나에 `bar`는 초당 10회까지다.
 pub const BAR_FLUSH: Duration = Duration::from_millis(100);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const WS_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(15);
+const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 pub(crate) const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -119,6 +122,8 @@ where
     let mut market_source_changes = st.market_control.subscribe();
     let mut market_source_sent = st.market_control.snapshot();
     hub.send_to(conn, ServerMessage::MarketSource { status: market_source_sent.clone() });
+    let idle = tokio::time::sleep(WS_IDLE_TIMEOUT);
+    tokio::pin!(idle);
     let exit = loop {
         tokio::select! {
             _ = wait_for_shutdown(&mut shutdown) => break LoopExit::DrainPeer,
@@ -144,10 +149,14 @@ where
                 }
             }
             msg = incoming.next() => match msg {
-                Some(Ok(Message::Text(text))) => on_text(&hub, &outbox, conn, text.as_str()),
+                Some(Ok(Message::Text(text))) => {
+                    idle.as_mut().reset(tokio::time::Instant::now() + WS_IDLE_TIMEOUT);
+                    on_text(&hub, &outbox, conn, text.as_str());
+                }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break LoopExit::CloseWriterOnly,
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => idle.as_mut().reset(tokio::time::Instant::now() + WS_IDLE_TIMEOUT),
             },
+            _ = &mut idle => break LoopExit::CloseWriterOnly,
             _ = &mut writer => break LoopExit::WriterExited,
         }
     };
@@ -198,20 +207,35 @@ fn send_collector_notice(st: &AppState, hub: &HubHandle, conn: ConnId, notice: D
     }
 }
 
+async fn send_timed<S>(sink: &mut S, msg: Message) -> bool
+where
+    S: Sink<Message> + Unpin,
+{
+    matches!(tokio::time::timeout(WS_WRITE_TIMEOUT, sink.send(msg)).await, Ok(Ok(())))
+}
+
 async fn write<S>(mut sink: S, outbox: Arc<Outbox>, write_hook: Option<testing::WsWriteHook>)
 where
     S: Sink<Message> + Unpin,
 {
     let mut tick = tokio::time::interval(BAR_FLUSH);
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + WS_PING_INTERVAL, WS_PING_INTERVAL);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let with_bars = tokio::select! {
             _ = outbox.notified() => false,
             _ = tick.tick() => true,
+            _ = ping.tick() => {
+                if !send_timed(&mut sink, Message::Ping(Vec::new().into())).await {
+                    return;
+                }
+                continue;
+            }
         };
         let batch = outbox.take(with_bars);
         for m in &batch.messages {
             let text = serde_json::to_string(m).expect("ServerMessage는 언제나 직렬화된다");
-            if sink.send(Message::Text(text.into())).await.is_err() {
+            if !send_timed(&mut sink, Message::Text(text.into())).await {
                 return;
             }
             if let Some(hook) = &write_hook {
@@ -219,8 +243,8 @@ where
             }
         }
         if batch.closed {
-            let _ = sink.send(Message::Close(None)).await;
-            let _ = sink.close().await;
+            let _ = tokio::time::timeout(WS_CLOSE_TIMEOUT, sink.send(Message::Close(None))).await;
+            let _ = tokio::time::timeout(WS_CLOSE_TIMEOUT, sink.close()).await;
             return;
         }
     }

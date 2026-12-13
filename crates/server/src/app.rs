@@ -49,6 +49,7 @@ pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
     None => unreachable!(),
 };
 const DAILY_LIST_RETRY: Duration = Duration::from_secs(5 * 60);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTEN_BACKLOG: u32 = 1024;
 
 pub(crate) fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<TcpListener> {
@@ -88,15 +89,17 @@ pub fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    run_with_lock(lock, runtime, move |lock| Box::pin(serve(config, lock)))
+    run_with_lock(lock, runtime, SHUTDOWN_TIMEOUT, move |lock| Box::pin(serve(config, lock)))
 }
 
 fn run_with_lock(
     lock: InstanceLock,
     runtime: tokio::runtime::Runtime,
+    shutdown_timeout: Duration,
     body: impl FnOnce(&InstanceLock) -> std::pin::Pin<Box<dyn std::future::Future<Output = ExitCode> + '_>>,
 ) -> ExitCode {
     let code = runtime.block_on(body(&lock));
+    runtime.shutdown_timeout(shutdown_timeout);
     drop(lock);
     code
 }
@@ -806,7 +809,7 @@ mod tests {
         let _guard = ReleaseOnDrop(Some(release_tx.clone()));
 
         let worker = std::thread::spawn(move || {
-            run_with_lock(lock, runtime, |_| {
+            run_with_lock(lock, runtime, SHUTDOWN_TIMEOUT, |_| {
                 Box::pin(async move {
                     tokio::task::spawn_blocking(move || {
                         let _ = started_tx.send(());

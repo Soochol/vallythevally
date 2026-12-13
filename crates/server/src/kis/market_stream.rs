@@ -523,18 +523,25 @@ impl Bridge {
 
     fn program(&mut self, record: &Record, received_at: KstTime) -> Option<StreamEvent> {
         let symbol = Symbol::parse(record.text(0)?).ok().filter(|s| matches!(s, Symbol::Stock(_)))?;
-        let million_won = |index: usize| record.signed(index).map_or(0, |won| won / WON_PER_MILLION);
-        let net_qty = record.signed(6).unwrap_or(0);
-        let net_amount = million_won(7);
+        let unsigned_million_won = |index: usize| {
+            let won = u64::try_from(record.signed(index)?).ok()?;
+            Some(won / u64::try_from(WON_PER_MILLION).expect("양수 상수"))
+        };
+        let sell_qty = Volume(record.quantity(2)?);
+        let sell_amount_million_won = unsigned_million_won(3)?;
+        let buy_qty = Volume(record.quantity(4)?);
+        let buy_amount_million_won = unsigned_million_won(5)?;
+        let net_qty = record.signed(6)?;
+        let net_amount = record.signed(7)? / WON_PER_MILLION;
         let last = self.program_last.insert(symbol, ProgramLast { net_qty, net_amount_million_won: net_amount }).unwrap_or_default();
         let row = RealProgramTrade {
             symbol,
             hhmmss: record.time(1).unwrap_or_else(|| received_at.kst_time_of_day()),
             price: None,
-            sell_qty: Volume(record.quantity(2).unwrap_or(0)),
-            sell_amount_million_won: u64::try_from(million_won(3)).unwrap_or(0),
-            buy_qty: Volume(record.quantity(4).unwrap_or(0)),
-            buy_amount_million_won: u64::try_from(million_won(5)).unwrap_or(0),
+            sell_qty,
+            sell_amount_million_won,
+            buy_qty,
+            buy_amount_million_won,
             net_buy_qty: net_qty,
             net_buy_qty_change: net_qty.saturating_sub(last.net_qty),
             net_buy_amount_million_won: net_amount,
