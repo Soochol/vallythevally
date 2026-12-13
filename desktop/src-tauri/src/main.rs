@@ -30,7 +30,7 @@ fn main() {
         return bench::run(request, context);
     }
     let policy = NavigationPolicy::resolve();
-    let bridge = kis_bridge::start_from_policy(&policy).expect("한투 다리를 시작할 수 없습니다");
+    let bridge = kis_bridge::start_optional_from_policy(&policy);
     let setup_policy = policy.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

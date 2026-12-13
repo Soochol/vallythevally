@@ -420,3 +420,88 @@ fn path_and_header_guards_reject_encoded_traversal_controls_and_duplicate_header
     dup_ticket.append(TICKET_HEADER, HeaderValue::from_static("ticket-2"));
     assert!(!has_valid_rest_ticket(&dup_ticket, "ticket-1"));
 }
+
+#[test]
+fn accept_loop_survives_transient_error_and_serves_next_connection() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct FlakyAcceptor {
+        listener: TcpListener,
+        calls: AtomicUsize,
+    }
+
+    impl AcceptClient for FlakyAcceptor {
+        async fn accept(&self) -> std::io::Result<TcpStream> {
+            match self.calls.fetch_add(1, Ordering::SeqCst) {
+                0 => Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "transient accept failure")),
+                1 => {
+                    let (stream, _) = self.listener.accept().await?;
+                    Ok(stream)
+                }
+                _ => std::future::pending().await,
+            }
+        }
+    }
+
+    tauri::async_runtime::block_on(async {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let logs = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log_ref = logs.clone();
+        let state = Arc::new(BridgeState {
+            allowed_origin: DEFAULT_VAULT_ORIGIN.to_string(),
+            ticket: "test-ticket".to_string(),
+            targets: BridgeTargets::production(),
+            client: reqwest::Client::new(),
+            log: Arc::new(move |line| log_ref.lock().unwrap().push(line.to_string())),
+        });
+        let handle = tauri::async_runtime::spawn(serve_loop(
+            FlakyAcceptor { listener, calls: AtomicUsize::new(0) },
+            state,
+        ));
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(2)).build().unwrap();
+        let response = client
+            .get(format!("http://127.0.0.1:{port}/kis/real/rest/uapi/test"))
+            .send()
+            .await
+            .expect("일시적 accept 오류 뒤에도 다음 연결을 받아야 한다");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        handle.abort();
+        let recorded = logs.lock().unwrap();
+        assert!(recorded.iter().any(|line| line.contains("accept")), "{recorded:?}");
+    });
+}
+
+#[test]
+fn startup_failure_falls_back_to_none_and_shell_info_reports_no_bridge() {
+    let mut logged = Vec::new();
+    let bridge = start_optional_with(
+        || Err("address in use".to_string()),
+        |line| logged.push(line.to_string()),
+    );
+    assert!(bridge.is_none());
+    assert_eq!(logged.len(), 1);
+    assert!(logged[0].contains("[kis-bridge]"));
+
+    let without_bridge = serde_json::to_value(shell_info_from("0.1.0".to_string(), bridge.as_ref())).unwrap();
+    assert_eq!(
+        without_bridge,
+        serde_json::json!({
+            "version": "0.1.0",
+            "kisBridgePort": null,
+            "kisBridgeTicket": null,
+        })
+    );
+
+    let active = KisBridgeHandle { port: 41234, ticket: "ticket-abc".to_string() };
+    let with_bridge = serde_json::to_value(shell_info_from("0.1.0".to_string(), Some(&active))).unwrap();
+    assert_eq!(
+        with_bridge,
+        serde_json::json!({
+            "version": "0.1.0",
+            "kisBridgePort": 41234,
+            "kisBridgeTicket": "ticket-abc",
+        })
+    );
+}

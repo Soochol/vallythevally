@@ -22,7 +22,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, State, Url};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use ws::handle_ws_upgrade;
 
 pub const REAL_REST_BASE: &str = "https://openapi.koreainvestment.com:9443";
@@ -43,6 +43,7 @@ const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const UPSTREAM_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(50);
 
 type LogSink = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -188,17 +189,28 @@ impl KisBridgeHandle {
 #[serde(rename_all = "camelCase")]
 pub struct ShellInfo {
     pub version: String,
-    pub kis_bridge_port: u16,
-    pub kis_bridge_ticket: String,
+    pub kis_bridge_port: Option<u16>,
+    pub kis_bridge_ticket: Option<String>,
+}
+
+pub fn shell_info_from(version: String, bridge: Option<&KisBridgeHandle>) -> ShellInfo {
+    match bridge {
+        Some(bridge) => ShellInfo {
+            version,
+            kis_bridge_port: Some(bridge.port()),
+            kis_bridge_ticket: Some(bridge.ticket().to_string()),
+        },
+        None => ShellInfo {
+            version,
+            kis_bridge_port: None,
+            kis_bridge_ticket: None,
+        },
+    }
 }
 
 #[tauri::command]
-pub fn shell_info(app: AppHandle, bridge: State<'_, KisBridgeHandle>) -> ShellInfo {
-    ShellInfo {
-        version: app.package_info().version.to_string(),
-        kis_bridge_port: bridge.port(),
-        kis_bridge_ticket: bridge.ticket().to_string(),
-    }
+pub fn shell_info(app: AppHandle, bridge: State<'_, Option<KisBridgeHandle>>) -> ShellInfo {
+    shell_info_from(app.package_info().version.to_string(), bridge.inner().as_ref())
 }
 
 struct BridgeState {
@@ -214,6 +226,23 @@ pub fn start_from_policy(policy: &NavigationPolicy) -> Result<KisBridgeHandle, S
     let targets = BridgeTargets::resolve();
     let log: LogSink = Arc::new(|line| eprintln!("{line}"));
     tauri::async_runtime::block_on(start_with(allowed_origin, targets, log))
+}
+
+pub fn start_optional_from_policy(policy: &NavigationPolicy) -> Option<KisBridgeHandle> {
+    start_optional_with(|| start_from_policy(policy), |line| eprintln!("{line}"))
+}
+
+fn start_optional_with(
+    start: impl FnOnce() -> Result<KisBridgeHandle, String>,
+    log: impl FnOnce(&str),
+) -> Option<KisBridgeHandle> {
+    match start() {
+        Ok(bridge) => Some(bridge),
+        Err(error) => {
+            log(&format!("[kis-bridge] 다리를 시작하지 못해 비활성 상태로 둡니다: {error}"));
+            None
+        }
+    }
 }
 
 async fn start_with(allowed_origin: String, targets: BridgeTargets, log: LogSink) -> Result<KisBridgeHandle, String> {
@@ -234,10 +263,26 @@ async fn start_with(allowed_origin: String, targets: BridgeTargets, log: LogSink
     Ok(KisBridgeHandle { port, ticket })
 }
 
-async fn serve_loop(listener: TcpListener, state: Arc<BridgeState>) {
+trait AcceptClient: Send + 'static {
+    fn accept(&self) -> impl std::future::Future<Output = std::io::Result<TcpStream>> + Send;
+}
+
+impl AcceptClient for TcpListener {
+    async fn accept(&self) -> std::io::Result<TcpStream> {
+        let (stream, _) = TcpListener::accept(self).await?;
+        Ok(stream)
+    }
+}
+
+async fn serve_loop<A: AcceptClient>(listener: A, state: Arc<BridgeState>) {
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
-            break;
+        let stream = match listener.accept().await {
+            Ok(stream) => stream,
+            Err(error) => {
+                (state.log)(&format!("[kis-bridge] accept error: {error}"));
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                continue;
+            }
         };
         let _ = stream.set_nodelay(true);
         let state = state.clone();
