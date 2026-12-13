@@ -364,3 +364,57 @@ async fn daemon_starts_in_feed_unavailable_when_query_socket_is_absent() {
     let _ = stop_tx.send(true);
     assert_eq!(daemon_task.await.unwrap(), ExitCode::SUCCESS);
 }
+
+#[tokio::test]
+async fn daemon_stops_with_failure_and_preserves_store_when_schema_version_is_newer() {
+    let root = tempfile::tempdir().unwrap();
+    let sockets = socket_dir();
+    let shared_dir = root.path().join("shared");
+    let state_dir = sockets.path().join("state");
+    let db_path = root.path().join("server/screener.duckdb");
+    let copy_path = root.path().join("server/screener-copy.duckdb");
+
+    {
+        let _store = server::screener::store::Store::open(&db_path).unwrap();
+    }
+    let newer_version = {
+        let conn = duckdb::Connection::open(&db_path).unwrap();
+        let current: i32 = conn.query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
+        let newer = current + 1;
+        conn.execute_batch(&format!(
+            "UPDATE store_meta SET schema_version = {newer};
+             INSERT INTO daily VALUES ('005930', '2026-11-06', 7000000, 7100000, 6950000, 7050000, 100000, 7050);"
+        ))
+        .unwrap();
+        newer
+    };
+
+    let code = run_daemon(
+        DaemonRuntime {
+            config: RunConfig {
+                database: db_path.clone(),
+                copy_path: copy_path.clone(),
+                shared_dir,
+                state_folder: state_dir.clone(),
+                query_socket: sockets.path().join("absent-query.sock"),
+                telegram: None,
+                duckdb_threads: 2,
+            },
+            clock: Clock::frozen(KstTime::from_kst_civil(day(2026, 11, 6), TimeOfDay::hms(12, 0, 0).unwrap())),
+            poll_interval: Duration::from_millis(50),
+            heartbeat_interval: Duration::from_millis(100),
+        },
+        watch::channel(false).1,
+    )
+    .await;
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(db_path.is_file());
+    assert!(!copy_path.exists());
+    assert!(!state_dir.join(SOCKET_FILE_NAME).exists());
+
+    let conn = duckdb::Connection::open(&db_path).unwrap();
+    let version_after: i32 = conn.query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
+    let rows_after: i64 = conn.query_row("SELECT count(*) FROM daily WHERE code = '005930'", [], |row| row.get(0)).unwrap();
+    assert_eq!(version_after, newer_version);
+    assert_eq!(rows_after, 1);
+}

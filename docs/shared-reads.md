@@ -20,7 +20,7 @@
 - **히트맵**은 계정의 `heatmap_themes` 문서를 쓴다. `api`가 `AccountDocuments`로 자기 문서 저장소를 넘기고, 세션 확인이 요청에 계정(`ReadAccount`)을 붙인다.
   - 문서가 없으면 빈 테마다.  - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
 - **스크리너 저장소 사본**: 스크리너 일봉 저장소는 DuckDB라 두 프로세스가 읽기·쓰기로 함께 열 수 없다([ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 그래서 공용 읽기와 사본 모드(`VALLY_SCREENER_MODE=copy`)의 `vally-server`는 운영 저장소를 열지 않는다.
-  - 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이 `screener.duckdb`를 갱신하고, 갱신 성공·재조회 끝·`daily_micro` 적재 뒤마다 `COPY FROM DATABASE`로 사본(`screener-copy.duckdb`)을 만들어 원자적으로 바꾼다(`Store::export_copy`). `vally-server`가 `writer` 모드이고 `VALLY_SCREENER_COPY_PATH`를 줄 때도 같은 방식으로 내보낸다.
+  - 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이 `screener.duckdb`를 갱신하고, 갱신 성공·재조회 끝·`daily_micro` 적재 뒤마다 `COPY FROM DATABASE`로 `.staging` 사본을 만든 뒤 `.wal`이 남지 않았는지 확인하고 `sync_all`·`rename`·폴더 동기화를 거쳐 사본(`screener-copy.duckdb`)을 원자적으로 바꾼다(`Store::export_copy`). 쓰는 쪽은 자기보다 높은 스키마 판을 만나면 파일을 지우지 않고 오류로 멈추며, 이주 경로가 없는 옛 판은 `.old-v<판>`으로 이름을 바꿔 남긴다. `vally-server`가 `writer` 모드이고 `VALLY_SCREENER_COPY_PATH`를 줄 때도 같은 방식으로 내보낸다.
   - 공용 읽기와 사본 모드 서버는 그 사본을 읽기 전용으로 연다(`Store::open_read_only`). 파일이 없으면 열지 않는다. 스키마 판은 현재 판과 직전 판(`SCHEMA_VERSION - 1`)까지 허용해 서버 즉시 배포와 수집기 마감 뒤 교체 사이의 어긋남을 견딘다. 스키마를 올리거나 파일을 만들거나 지우지 않는다.
   - 열지 못하면 스크리너와 ETF만 끄고 나머지는 뜬다.
   - 1분마다 사본의 크기와 수정 시각을 보고 바뀌었으면 다시 여는 감시 루프(`server::screener::follow`)를 `vally-server`(`copy` 모드)와 공용 읽기가 함께 쓴다. 세대 번호가 올라 메모리 판과 ETF 캐시를 새로 만든다.

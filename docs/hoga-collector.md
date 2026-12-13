@@ -901,7 +901,7 @@ collector screener start [--full] [--state <폴더>]
 collector screener cancel|pause|resume [--state <폴더>]
 ```
 
-- `run`은 스크리너 저장소(`--db`)를 읽기·쓰기로 열어 스케줄과 수정주가 감시 루프를 돌고, 갱신·재조회·`daily_micro` 적재 뒤 사본(`--copy`)을 원자적으로 내보낸다. 유닛은 [`vally-screener.service`](../deploy/systemd/vally-screener.service)다.
+- `run`은 스크리너 저장소(`--db`)를 읽기·쓰기로 열어 스케줄과 수정주가 감시 루프를 돌고, 갱신·재조회·`daily_micro` 적재 뒤 사본(`--copy`)을 원자적으로 내보낸다. `--db`가 현재 지원하는 스키마 판보다 높은 판이면 파일을 지우지 않고 오류로 종료하며(`ExecStopPost`로 경보), 이주할 수 없는 옛 판은 `<파일명>.old-v<판>`으로 이름을 바꿔 남긴다. 유닛은 [`vally-screener.service`](../deploy/systemd/vally-screener.service)다.
 - `--state`의 기본은 감독 데몬과 같다. `$XDG_STATE_HOME/vallythevally/collector`이고, `XDG_STATE_HOME`이 없으면 `~/.local/state/vallythevally/collector`다. 조회 풀 소켓은 `<state>/query.sock`에서 찾는다.
 - `--telegram`의 기본은 데몬과 같은 `~/.config/vally/telegram`이다.
 - 통합 시험은 `python3 scripts/dev.py cargo test -p collector --test screener_daemon`이다. 임시 공용 자료와 합성 키움을 단 조회 풀 자식으로 `collector screener run`의 사본 생성, `shared-reads` 재열기, 중복 실행 종료 코드 2를 확인한다.
@@ -912,7 +912,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 |---|---|
 | `--db` | 스크리너 운영 저장소(`screener.duckdb`). `collector screener run`만 읽기·쓰기로 연다 |
 | `<--db>.writer.lock` | 쓰는 쪽 잠금. 아래 "잠금" |
-| `--copy` | 읽는 쪽 사본(`screener-copy.duckdb`). `staging`에 `COPY FROM DATABASE`로 쓴 뒤 `rename`으로 원자 교체한다 |
+| `--copy` | 읽는 쪽 사본(`screener-copy.duckdb`). `staging`에 `COPY FROM DATABASE`로 쓴 뒤 남은 `.wal`이 없는지 확인하고 `sync_all`·`rename`·대상 폴더 동기화로 원자 교체한다 |
 | `screener-copy.status.json` | `--copy` 옆에 원자적으로 쓰는 상태 파일. 단계 전이와 30초 심장박동을 기록해 읽는 쪽 UI에 `writer` 상태를 전한다 |
 | `<--data>/shared` | 공용 자료 폴더. `symbols`(종목 목록), `snapshot-krx`(마감 판 최근 시세·장중 수정주가 감시), `daily_micro`(일일 미시 parquet 적재)를 읽는다 |
 | `<state>/query.sock` | 감독 데몬 `--query-pool` 소켓. 꺼져 있거나 닿지 않으면 데몬은 시작하되 `feed_unavailable` 상태로 대기한다 |
