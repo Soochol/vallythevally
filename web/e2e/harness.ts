@@ -61,47 +61,6 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
-      (url) => url.pathname === "/api/trading/executions/history",
-      (request) => {
-        if (scenario.publicMode.kind === "public") {
-          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
-        }
-        const url = new URL(request.url());
-        const today = "2026-11-27";
-        return {
-          body: {
-            accountRef: url.searchParams.get("account") ?? "",
-            today,
-            from: url.searchParams.get("from") ?? today,
-            to: url.searchParams.get("to") ?? today,
-            days: [],
-            pendingDays: 0,
-          },
-        };
-      },
-    );
-    scenario.on(
-      (url) => url.pathname === "/api/trading/executions/forensics",
-      (request) => {
-        if (scenario.publicMode.kind === "public") {
-          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
-        }
-        const url = new URL(request.url());
-        return { body: { date: url.searchParams.get("date") ?? "", account: url.searchParams.get("account"), items: [] } };
-      },
-    );
-    scenario.on(
-      (url) => url.pathname === "/api/trading/executions/context",
-      (request) => {
-        if (scenario.publicMode.kind === "public") {
-          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
-        }
-        const url = new URL(request.url());
-        const today = "2026-11-27";
-        return { body: { accountRef: url.searchParams.get("account") ?? "", from: url.searchParams.get("from") ?? today, to: url.searchParams.get("to") ?? today, items: [], pendingDays: 0 } };
-      },
-    );
-    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/expected-history$/.test(url.pathname),
       (request) => {
         const symbol = decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "");
@@ -231,32 +190,6 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       (url) => url.pathname === "/api/watch/micro",
       () => {
         return { body: { state: "disabled", rows: [] } };
-      },
-    );
-    scenario.on(
-      (url) => url.pathname === "/api/accumulate",
-      () => {
-        if (scenario.publicMode.kind === "public") {
-          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
-        }
-        return {
-          body: {
-            settings: { paused: false, dailyLimitWon: 1_000_000, updatedAt: 1700000000 },
-            rules: [],
-            accounts: [],
-            todaySpentWon: 0,
-            monthFilledWon: 0,
-          },
-        };
-      },
-    );
-    scenario.on(
-      (url) => url.pathname === "/api/accumulate/runs",
-      () => {
-        if (scenario.publicMode.kind === "public") {
-          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
-        }
-        return { body: { runs: [], nextBeforeId: null } };
       },
     );
     scenario.bootDelayMs = envNumberAtLeast("VALLY_E2E_BOOT_DELAY_MS", 0) ?? 0;

@@ -9,12 +9,10 @@ import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import type { EntryContext } from "../api/generated/EntryContext";
-import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
 import { RATE_LIMITED_TEXT } from "../lib/loginFailure";
 import { DEFAULT_WATCH_PACK } from "../lib/watchPacks";
-import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
@@ -30,7 +28,6 @@ const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 const NO_SUCH_STRATEGY = "전략이 없습니다";
 const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
-const EXECUTION_CONTEXT_PATH = "/api/trading/executions/context";
 const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
 
@@ -224,9 +221,6 @@ export class DocumentAdapter {
     if (drawingId !== null) {
       if (method === "PUT") return (init) => this.putDrawing(drawingId, init);
       if (method === "DELETE") return (init) => this.deleteDrawing(drawingId, init);
-    }
-    if (url.pathname === EXECUTION_CONTEXT_PATH && method === "GET") {
-      return (init) => this.getExecutionContexts(url.searchParams, init);
     }
     return null;
   }
@@ -533,31 +527,6 @@ export class DocumentAdapter {
     this.drawingSymbols.delete(id);
     return this.noContent();
   }
-
-  private async getExecutionContexts(params: URLSearchParams, options: SendOptions): Promise<Response> {
-    const from = params.get("from") ?? "";
-    const to = params.get("to") ?? "";
-    const account = params.get("account") ?? "";
-    if (!ISO_DAY_PATTERN.test(from) || !ISO_DAY_PATTERN.test(to) || from > to) {
-      return legacyFailure(400, "bad_request", "조회 기간(from, to)이 올바르지 않습니다");
-    }
-    const months = monthsInRange(from, to);
-    const opaqueAccount = account !== "" ? await opaqueAccountRef(account) : null;
-    const items: EntryContext[] = [];
-    for (const month of months) {
-      const document = await this.readDocument("journal", month, options);
-      if (document === null || !isRecord(document.body) || !Array.isArray(document.body.entries)) continue;
-      for (const raw of document.body.entries) {
-        if (!isJournalEntryRecord(raw)) continue;
-        if (raw.day < from || raw.day > to) continue;
-        if (account !== "" && raw.accountRef !== account && raw.accountRef !== opaqueAccount) continue;
-        items.push(journalEntryToContext(raw));
-      }
-    }
-    items.sort((a, b) => a.day.localeCompare(b.day) || a.orderNo.localeCompare(b.orderNo));
-    const response: EntryContexts = { accountRef: account, from, to, items, pendingDays: 0 };
-    return this.ok(response);
-  }
 }
 
 export function monthsInRange(from: string, to: string): string[] {
@@ -576,15 +545,6 @@ export function monthsInRange(from: string, to: string): string[] {
     }
   }
   return out;
-}
-
-function isJournalEntryRecord(value: unknown): value is JournalEntry {
-  return (
-    isRecord(value) &&
-    typeof value.accountRef === "string" &&
-    typeof value.day === "string" &&
-    typeof value.orderNo === "string"
-  );
 }
 
 export function journalEntryToContext(entry: JournalEntry): EntryContext {

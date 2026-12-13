@@ -179,19 +179,13 @@ describe("연결 상태·끊김 문구", () => {
 
 describe("시세 중단을 푸는 경로", () => {
   test("증권사에 닿는 경로의 성공만 센다", () => {
-    for (const path of ["/api/quotes?symbols=005930", "/api/bars", "/api/trading/open-orders", "/api/trading/balance", "/api/trading/orderable", "/api/trading/executions?account=a"]) {
+    for (const path of ["/api/quotes?symbols=005930", "/api/bars", "/api/watch/micro", "/api/rankings", "/api/market-overview/indices", "/api/heatmap/board", "/api/premarket/board"]) {
       expect(isUpstreamPath(path), path).toBe(true);
     }
   });
 
-  test("주문을 보내는 쓰기는 같은 경로여도 센다", () => {
-    for (const path of ["/api/trading/commands/place", "/api/trading/commands/cancel"]) {
-      expect(isUpstreamPath(path, "POST"), path).toBe(true);
-    }
-  });
-
-  test("로컬 저널과 저장 자료만 읽는 주문 경로는 세지 않는다", () => {
-    for (const path of ["/api/trading/commands", "/api/trading/commands/7", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/trading/executions/forensics", "/api/trading/executions/context"]) {
+  test("문서·설정 등 비시세 경로는 세지 않는다", () => {
+    for (const path of ["/api/layouts", "/api/watchlists", "/api/trading/commands", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/system/orders"]) {
       expect(isUpstreamPath(path), path).toBe(false);
     }
   });

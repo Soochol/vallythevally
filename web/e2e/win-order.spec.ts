@@ -1054,3 +1054,22 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창
     api.seen.slice(0, tradingBeforeHide).filter((s) => s.path === "/api/trading/balance").length,
   );
 });
+
+test("362px 호가주문창에서 수량 바가 가로로 넘치지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await page.evaluate(() => {
+    document.documentElement.dataset.density = "normal";
+  });
+  const orderHost = win(page).locator("xpath=ancestor::*[@data-window-kind='order']").first();
+  await expect(orderHost).toBeVisible();
+  await orderHost.evaluate((el) => {
+    (el as HTMLElement).style.width = "362px";
+  });
+  const qtyOverflow = await win(page).locator(".od-qty").evaluate((bar) => ({
+    scrollWidth: bar.scrollWidth,
+    clientWidth: bar.clientWidth,
+  }));
+  expect(qtyOverflow.scrollWidth).toBeLessThanOrEqual(qtyOverflow.clientWidth);
+});

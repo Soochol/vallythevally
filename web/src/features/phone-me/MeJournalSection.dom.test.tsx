@@ -2,8 +2,12 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { useServerModeStore } from "../../api/serverMode";
+import * as gatewayStart from "../../gateway/start";
+import * as journalDocs from "../../journal/journalDocuments";
+import * as publicHistory from "../../journal/publicHistory";
+import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { MeJournalSection, type MeJournalViewState } from "./MeJournalSection";
 import PhoneMeScreen from "./screen";
 
@@ -18,64 +22,64 @@ afterEach(() => {
 });
 
 const ORDERS_BODY = {
+  state: "on" as const,
+  accountRef: "acc-1",
+  accountTail: "12",
+  message: "",
   accounts: [
     {
-      ref: "acc-1",
-      broker: "kiwoom",
+      accountRef: "acc-1",
+      broker: "kiwoom" as const,
       keyId: "k1",
       alias: "주계좌",
-      tail: "12",
-      state: "on",
-      message: "",
+      accountTail: "12",
+      state: "on" as const,
       market: true,
     },
   ],
-  capabilities: {},
 };
+
+function installGateway(getStatus = () => ORDERS_BODY) {
+  useServerModeStore.setState({ kind: "public" });
+  return vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: {
+      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+      watch: () => () => {},
+      watchEvents: () => () => {},
+    },
+    orders: {
+      status: async () => getStatus(),
+    },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+}
 
 test("F21: history와 entry-contexts가 pendingDays>0을 반환하면 0이 될 때까지 후속 backfill을 이어간다", async () => {
   let novHistoryCalls = 0;
   let contextCalls = 0;
 
-  stubFetch((call) => {
-    if (call.pathname === "/api/system/orders") return { body: ORDERS_BODY };
-    if (call.pathname === "/api/trading/executions/history") {
-      const to = call.url.searchParams.get("to") ?? "";
-      if (!to.startsWith("2026-11")) {
-        return {
-          body: {
-            accountRef: "acc-1",
-            today: "2026-11-27",
-            from: call.url.searchParams.get("from") ?? "2026-12-01",
-            to: to || "2026-12-31",
-            days: [],
-            pendingDays: 0,
-          },
-        };
-      }
-      novHistoryCalls += 1;
-      if (novHistoryCalls === 1) {
-        return {
-          body: {
-            accountRef: "acc-1",
-            today: "2026-11-27",
-            from: "2026-11-01",
-            to: "2026-11-27",
-            days: [
-              {
-                day: "2026-11-26",
-                executions: [
-                  { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
-                  { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
-                ],
-              },
-            ],
-            pendingDays: 2,
-          },
-        };
-      }
+  installGateway();
+  vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (_accountRef, range) => {
+    const to = range?.[1] ?? "";
+    if (!to.startsWith("2026-11")) {
       return {
-        body: {
+        history: {
+          accountRef: "acc-1",
+          today: "2026-11-27",
+          from: range?.[0] ?? "2026-12-01",
+          to: to || "2026-12-31",
+          days: [],
+          pendingDays: 0,
+        },
+        past: { kind: "full" },
+      };
+    }
+    novHistoryCalls += 1;
+    if (novHistoryCalls === 1) {
+      return {
+        history: {
           accountRef: "acc-1",
           today: "2026-11-27",
           from: "2026-11-01",
@@ -88,42 +92,45 @@ test("F21: history와 entry-contexts가 pendingDays>0을 반환하면 0이 될 �
                 { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
               ],
             },
-            {
-              day: "2026-11-27",
-              executions: [
-                { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "10:05:00", venue: "krx" },
-                { orderNo: "S2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 205_000, time: "10:15:00", venue: "krx" },
-              ],
-            },
           ],
-          pendingDays: 0,
+          pendingDays: 2,
         },
+        past: { kind: "full" },
       };
     }
-    if (call.pathname === "/api/trading/executions/context") {
-      contextCalls += 1;
-      if (contextCalls === 1) {
-        return {
-          body: {
-            accountRef: "acc-1",
-            from: "2026-11-01",
-            to: "2026-11-27",
-            items: [],
-            pendingDays: 1,
+    return {
+      history: {
+        accountRef: "acc-1",
+        today: "2026-11-27",
+        from: "2026-11-01",
+        to: "2026-11-27",
+        days: [
+          {
+            day: "2026-11-26",
+            executions: [
+              { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+              { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
+            ],
           },
-        };
-      }
-      return {
-        body: {
-          accountRef: "acc-1",
-          from: "2026-11-01",
-          to: "2026-11-27",
-          items: [],
-          pendingDays: 0,
-        },
-      };
+          {
+            day: "2026-11-27",
+            executions: [
+              { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "10:05:00", venue: "krx" },
+              { orderNo: "S2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 205_000, time: "10:15:00", venue: "krx" },
+            ],
+          },
+        ],
+        pendingDays: 0,
+      },
+      past: { kind: "full" },
+    };
+  });
+  vi.spyOn(journalDocs, "fetchPublicEntryContexts").mockImplementation(async () => {
+    contextCalls += 1;
+    if (contextCalls === 1) {
+      return { accountRef: "acc-1", from: "2026-11-01", to: "2026-11-27", items: [], pendingDays: 1 };
     }
-    return undefined;
+    return { accountRef: "acc-1", from: "2026-11-01", to: "2026-11-27", items: [], pendingDays: 0 };
   });
 
   renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
@@ -137,68 +144,63 @@ test("F21: history와 entry-contexts가 pendingDays>0을 반환하면 0이 될 �
 });
 
 test("F26: 매매 차트를 열었다가 뒤로 돌아와도 이동한 월과 일자 필터가 유지된다", async () => {
-  stubFetch((call) => {
-    if (call.pathname === "/api/system/orders") return { body: ORDERS_BODY };
-    if (call.pathname === "/api/trading/executions/history") {
-      const to = call.url.searchParams.get("to") ?? "";
-      if (to.startsWith("2026-10")) {
-        return {
-          body: {
-            accountRef: "acc-1",
-            today: "2026-11-27",
-            from: "2026-10-01",
-            to: "2026-10-31",
-            days: [
-              {
-                day: "2026-10-15",
-                executions: [
-                  { orderNo: "OB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 68_000, time: "09:15:00", venue: "krx" },
-                  { orderNo: "OS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 69_500, time: "09:40:00", venue: "krx" },
-                ],
-              },
-              {
-                day: "2026-10-20",
-                executions: [
-                  { orderNo: "OB2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 190_000, time: "10:15:00", venue: "krx" },
-                  { orderNo: "OS2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 195_000, time: "10:40:00", venue: "krx" },
-                ],
-              },
-            ],
-            pendingDays: 0,
-          },
-        };
-      }
+  installGateway();
+  vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (_accountRef, range) => {
+    const to = range?.[1] ?? "";
+    if (to.startsWith("2026-10")) {
       return {
-        body: {
+        history: {
           accountRef: "acc-1",
           today: "2026-11-27",
-          from: "2026-11-01",
-          to: "2026-11-27",
+          from: "2026-10-01",
+          to: "2026-10-31",
           days: [
             {
-              day: "2026-11-27",
+              day: "2026-10-15",
               executions: [
-                { orderNo: "NB1", code: "035420", name: "NAVER", side: "buy", quantity: 3, price: 210_000, time: "11:00:00", venue: "krx" },
-                { orderNo: "NS1", code: "035420", name: "NAVER", side: "sell", quantity: 3, price: 215_000, time: "11:30:00", venue: "krx" },
+                { orderNo: "OB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 68_000, time: "09:15:00", venue: "krx" },
+                { orderNo: "OS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 69_500, time: "09:40:00", venue: "krx" },
+              ],
+            },
+            {
+              day: "2026-10-20",
+              executions: [
+                { orderNo: "OB2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 190_000, time: "10:15:00", venue: "krx" },
+                { orderNo: "OS2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 195_000, time: "10:40:00", venue: "krx" },
               ],
             },
           ],
           pendingDays: 0,
         },
+        past: { kind: "full" },
       };
     }
-    if (call.pathname === "/api/trading/executions/context") {
-      return {
-        body: {
-          accountRef: "acc-1",
-          from: call.url.searchParams.get("from") ?? "2026-11-01",
-          to: call.url.searchParams.get("to") ?? "2026-11-27",
-          items: [],
-          pendingDays: 0,
-        },
-      };
-    }
-    return undefined;
+    return {
+      history: {
+        accountRef: "acc-1",
+        today: "2026-11-27",
+        from: "2026-11-01",
+        to: "2026-11-27",
+        days: [
+          {
+            day: "2026-11-27",
+            executions: [
+              { orderNo: "NB1", code: "035420", name: "NAVER", side: "buy", quantity: 3, price: 210_000, time: "11:00:00", venue: "krx" },
+              { orderNo: "NS1", code: "035420", name: "NAVER", side: "sell", quantity: 3, price: 215_000, time: "11:30:00", venue: "krx" },
+            ],
+          },
+        ],
+        pendingDays: 0,
+      },
+      past: { kind: "full" },
+    };
+  });
+  vi.spyOn(journalDocs, "fetchPublicEntryContexts").mockResolvedValue({
+    accountRef: "acc-1",
+    from: "2026-11-01",
+    to: "2026-11-27",
+    items: [],
+    pendingDays: 0,
   });
 
   renderWithProviders(
@@ -261,57 +263,16 @@ test("F8: pendingDays 백필 중 일시적 오류 뒤 재시도·복구 시 pend
   let recoveredCalls = 0;
   let contextCalls = 0;
 
-  stubFetch((call) => {
-    if (call.pathname === "/api/system/orders") return { body: ORDERS_BODY };
-    if (call.pathname === "/api/trading/executions/history") {
-      if (failHistory) {
-        failedCalls += 1;
-        return { status: 500, body: { error: "temporary" } };
-      }
-      if (failedCalls === 0) {
-        failHistory = true;
-        return {
-          body: {
-            accountRef: "acc-1",
-            today: "2026-11-27",
-            from: "2026-11-01",
-            to: "2026-11-27",
-            days: [
-              {
-                day: "2026-11-26",
-                executions: [
-                  { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
-                  { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
-                ],
-              },
-            ],
-            pendingDays: 2,
-          },
-        };
-      }
-      recoveredCalls += 1;
-      if (recoveredCalls === 1) {
-        return {
-          body: {
-            accountRef: "acc-1",
-            today: "2026-11-27",
-            from: "2026-11-01",
-            to: "2026-11-27",
-            days: [
-              {
-                day: "2026-11-26",
-                executions: [
-                  { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
-                  { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
-                ],
-              },
-            ],
-            pendingDays: 2,
-          },
-        };
-      }
+  installGateway();
+  vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async () => {
+    if (failHistory) {
+      failedCalls += 1;
+      throw new Error("temporary");
+    }
+    if (failedCalls === 0) {
+      failHistory = true;
       return {
-        body: {
+        history: {
           accountRef: "acc-1",
           today: "2026-11-27",
           from: "2026-11-01",
@@ -321,34 +282,67 @@ test("F8: pendingDays 백필 중 일시적 오류 뒤 재시도·복구 시 pend
               day: "2026-11-26",
               executions: [
                 { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
-                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
-              ],
-            },
-            {
-              day: "2026-11-27",
-              executions: [
-                { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 180_000, time: "10:10:00", venue: "krx" },
-                { orderNo: "S2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 185_000, time: "10:30:00", venue: "krx" },
+                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
               ],
             },
           ],
-          pendingDays: 0,
+          pendingDays: 2,
         },
+        past: { kind: "full" },
       };
     }
-    if (call.pathname === "/api/trading/executions/context") {
-      contextCalls += 1;
+    recoveredCalls += 1;
+    if (recoveredCalls === 1) {
       return {
-        body: {
+        history: {
           accountRef: "acc-1",
+          today: "2026-11-27",
           from: "2026-11-01",
           to: "2026-11-27",
-          items: [],
-          pendingDays: 0,
+          days: [
+            {
+              day: "2026-11-26",
+              executions: [
+                { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
+              ],
+            },
+          ],
+          pendingDays: 2,
         },
+        past: { kind: "full" },
       };
     }
-    return undefined;
+    return {
+      history: {
+        accountRef: "acc-1",
+        today: "2026-11-27",
+        from: "2026-11-01",
+        to: "2026-11-27",
+        days: [
+          {
+            day: "2026-11-26",
+            executions: [
+              { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+              { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
+            ],
+          },
+          {
+            day: "2026-11-27",
+            executions: [
+              { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 180_000, time: "10:10:00", venue: "krx" },
+              { orderNo: "S2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 185_000, time: "10:30:00", venue: "krx" },
+            ],
+          },
+        ],
+        pendingDays: 0,
+      },
+      past: { kind: "full" },
+    };
+  });
+  vi.spyOn(journalDocs, "fetchPublicEntryContexts").mockImplementation(async () => {
+    contextCalls += 1;
+    return { accountRef: "acc-1", from: "2026-11-01", to: "2026-11-27", items: [], pendingDays: 0 };
   });
 
   function ToggleActiveHarness() {
@@ -396,86 +390,75 @@ test("F23: 계좌 전환 시 직전 계좌의 과거 월 범위로 새 계좌 �
   let currentAccount = "acc-1";
   const acc2ToDates: string[] = [];
 
-  stubFetch((call) => {
-    if (call.pathname === "/api/system/orders") {
-      return {
-        body: {
-          state: "on",
-          accountRef: currentAccount,
-          accountTail: currentAccount === "acc-1" ? "12" : "34",
-          message: "",
-          accounts: [
-            {
-              accountRef: currentAccount,
-              broker: "kiwoom",
-              keyId: "k1",
-              alias: currentAccount === "acc-1" ? "주계좌" : "부계좌",
-              accountTail: currentAccount === "acc-1" ? "12" : "34",
-              state: "on",
-              market: true,
-            },
-          ],
-          capabilities: {},
-        },
-      };
+  installGateway(() => ({
+    state: "on",
+    accountRef: currentAccount,
+    accountTail: currentAccount === "acc-1" ? "12" : "34",
+    message: "",
+    accounts: [
+      {
+        accountRef: currentAccount,
+        broker: "kiwoom",
+        keyId: "k1",
+        alias: currentAccount === "acc-1" ? "주계좌" : "부계좌",
+        accountTail: currentAccount === "acc-1" ? "12" : "34",
+        state: "on",
+        market: true,
+      },
+    ],
+  }));
+  vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (account, range) => {
+    const accountRef = account ?? "";
+    const from = range?.[0] ?? "";
+    const to = range?.[1] ?? "";
+    if (accountRef === "acc-2") {
+      acc2ToDates.push(to);
     }
-    if (call.pathname === "/api/trading/executions/history") {
-      const accountRef = call.url.searchParams.get("account") ?? "";
-      const from = call.url.searchParams.get("from") ?? "";
-      const to = call.url.searchParams.get("to") ?? "";
-      if (accountRef === "acc-2") {
-        acc2ToDates.push(to);
-      }
-      return {
-        body: {
-          accountRef,
-          today: "2026-11-27",
-          from: from || "2026-11-01",
-          to: to || "2026-11-27",
-          days: [
-            {
-              day: to.startsWith("2026-10") ? "2026-10-15" : "2026-11-27",
-              executions: [
-                {
-                  orderNo: `${accountRef}-B1`,
-                  code: "005930",
-                  name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
-                  side: "buy",
-                  quantity: 10,
-                  price: 70_000,
-                  time: "09:15:00",
-                  venue: "krx",
-                },
-                {
-                  orderNo: `${accountRef}-S1`,
-                  code: "005930",
-                  name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
-                  side: "sell",
-                  quantity: 10,
-                  price: 71_000,
-                  time: "09:30:00",
-                  venue: "krx",
-                },
-              ],
-            },
-          ],
-          pendingDays: 0,
-        },
-      };
-    }
-    if (call.pathname === "/api/trading/executions/context") {
-      return {
-        body: {
-          accountRef: call.url.searchParams.get("account") ?? "acc-1",
-          from: call.url.searchParams.get("from") ?? "2026-11-01",
-          to: call.url.searchParams.get("to") ?? "2026-11-27",
-          items: [],
-          pendingDays: 0,
-        },
-      };
-    }
-    return undefined;
+    return {
+      history: {
+        accountRef,
+        today: "2026-11-27",
+        from: from || "2026-11-01",
+        to: to || "2026-11-27",
+        days: [
+          {
+            day: to.startsWith("2026-10") ? "2026-10-15" : "2026-11-27",
+            executions: [
+              {
+                orderNo: `${accountRef}-B1`,
+                code: "005930",
+                name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
+                side: "buy",
+                quantity: 10,
+                price: 70_000,
+                time: "09:15:00",
+                venue: "krx",
+              },
+              {
+                orderNo: `${accountRef}-S1`,
+                code: "005930",
+                name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
+                side: "sell",
+                quantity: 10,
+                price: 71_000,
+                time: "09:30:00",
+                venue: "krx",
+              },
+            ],
+          },
+        ],
+        pendingDays: 0,
+      },
+      past: { kind: "full" },
+    };
   });
+  vi.spyOn(journalDocs, "fetchPublicEntryContexts").mockImplementation(async (account) => ({
+    accountRef: account ?? "acc-1",
+    from: "2026-11-01",
+    to: "2026-11-27",
+    items: [],
+    pendingDays: 0,
+  }));
 
   const view = renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
 

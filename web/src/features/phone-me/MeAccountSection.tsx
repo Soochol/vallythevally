@@ -101,7 +101,7 @@ export function MeAccountSection({ active, liveActive, onOpenStock }: MeAccountS
         data-leased-quotes="0"
         data-rendered-holdings="0"
       >
-        <EmptyState kind="none" title={ACCOUNT_UNAVAILABLE_TEXT}>
+        <EmptyState kind="none" title={publicMode ? ACCOUNT_UNAVAILABLE_TEXT : "연결 안 됨"}>
           개인 엔진에 연결된 기기에서 보유 종목과 미체결 내역을 확인합니다.
         </EmptyState>
       </div>

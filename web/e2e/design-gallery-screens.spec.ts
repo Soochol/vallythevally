@@ -204,6 +204,7 @@ async function openPage(page: Page, scenario: Scenario, name: string, url: strin
   serveMarketRankings(scenario);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   if (name === "backtest") serveBacktest(scenario);
+  if (url === "/accumulate") await page.addInitScript(() => { (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {}; });
   await page.goto(url);
   await expect(page.getByRole("main").first()).toBeVisible();
   await page.waitForLoadState("networkidle");

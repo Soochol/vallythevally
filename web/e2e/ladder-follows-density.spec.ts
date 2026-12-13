@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
-import { densityStep, type Density } from "../src/persist/density";
+import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -189,3 +189,55 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
   await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
   await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 });
+
+async function applyDensity(page: Page, density: Density) {
+  await page.evaluate(
+    ([key, value]) => {
+      localStorage.setItem(key, value);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+    },
+    [DENSITY_STORAGE_KEY, density] as const,
+  );
+  await expect(page.locator("html")).toHaveAttribute("data-density", density);
+}
+
+const heightOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+
+test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않는다(F4)", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  const odWin = page.locator(".od").first();
+  await expect(odWin).toBeVisible();
+  await odWin.locator(".od-gear").click();
+  const odPop = page.locator(".od-settings-pop");
+  await expect(odPop).toBeVisible();
+  await pickLadderSpacing(odPop, "micro");
+  await page.keyboard.press("Escape");
+  await expect(odPop).toHaveCount(0);
+  await applyDensity(page, "max");
+  await expect(odWin).toHaveAttribute("data-ladder-density", "micro");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "max");
+  const summaryH = await heightOf(odWin.locator(".od-summary"));
+  const kvH = await heightOf(odWin.locator(".od-kv").first());
+  expect(summaryH).toBeGreaterThanOrEqual(kvH);
+  const footerH = await heightOf(odWin.locator(".mw-footer"));
+  const ratioBtnH = await heightOf(odWin.locator(".mw-strip-ratio-btn"));
+  expect(footerH).toBeGreaterThanOrEqual(ratioBtnH + 3);
+  const statusH = await heightOf(odWin.locator(".mw-status-slot"));
+  expect(statusH).toBeGreaterThanOrEqual(24);
+  const accountH = await heightOf(odWin.locator(".od-account"));
+  const tabH = await heightOf(odWin.locator(".od-tab").first());
+  expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
+  const colheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
+  const explorerH = await heightOf(odWin.locator(".od-colhead-explorer"));
+  expect(colheadInnerH).toBeGreaterThanOrEqual(explorerH);
+  await applyDensity(page, "micro");
+  const microColheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
+  const microExplorerH = await heightOf(odWin.locator(".od-colhead-explorer"));
+  expect(microColheadInnerH).toBeGreaterThanOrEqual(microExplorerH);
+  expect(await heightOf(odWin.locator(".od-total").first())).toBeGreaterThanOrEqual(24);
+  expect(await heightOf(odWin.locator(".od-qty .od-preset").first())).toBeGreaterThanOrEqual(24);
+  expect(await heightOf(odWin.locator(".od-qty .od-preset-cycle, .od-qty .ui-seg-item").locator("visible=true").first())).toBeGreaterThanOrEqual(24);
+});
+

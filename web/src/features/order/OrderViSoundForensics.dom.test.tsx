@@ -120,11 +120,7 @@ test("매수·매도 접수·실시간 체결 소리 및 음소거 토글 동작
   const soundCheck = within(await screen.findByTestId("order-settings")).getByRole("checkbox", { name: new RegExp(ORDER_SOUND_LABEL) });
   fireEvent.click(soundCheck);
   await act(async () => {
-    env.socket.emit({
-      type: "trading_account_changed",
-      accountRef: ACCOUNT,
-      fill: { orderNo: "fill-1", quantity: 5, cumulativeQuantity: 5 },
-    });
+    env.emitAccountUpdate();
   });
   expect(tones).toHaveLength(afterSell);
   client.clear();

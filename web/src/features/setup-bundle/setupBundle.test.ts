@@ -136,11 +136,11 @@ describe("셋업 묶음 코덱과 왕복", () => {
     expect(parsed.items).toEqual([]);
     expect(parsed.desktopOnly).toEqual([
       { wireKind: "accumulate_rules", label: "모으기 규칙", count: 1, message: DESKTOP_ONLY_MESSAGE },
-      { wireKind: "auto_orders", label: "자동감시 규칙", count: 1, message: DESKTOP_ONLY_MESSAGE },
       { wireKind: "order_commands", label: "주문 명령", count: 1, message: DESKTOP_ONLY_MESSAGE },
     ]);
     expect(parsed.unimported.map((u) => [u.label, u.count])).toEqual([
       ["extraMeta", 1],
+      ["auto_orders", 1],
       ["future_widget", 1],
       ["deleted", 1],
     ]);

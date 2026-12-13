@@ -459,14 +459,13 @@ test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보�
   });
 });
 
-test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적용되고 팝오버로 끄면 사라지며 새로고침 후에도 유지된다", async ({ page, scenario }) => {
+test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝오버로 끄면 사라지며 새로고침 후에도 유지된다", async ({ page, scenario }) => {
   await page.clock.setFixedTime(new Date(scenario.now));
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
     { id: "trades", link: "a", kind: "trades" },
     { id: "book", link: "a", kind: "book" },
-    { id: "order", link: "a", kind: "order", venue: "krx" },
   ];
   scenario.documents.saveLayout({
     ...layout,
@@ -484,13 +483,7 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
             dir: "row",
             ratio: 0.34,
             first: { kind: "group", id: "g-trades", tabs: ["trades"], active: "trades" },
-            second: {
-              kind: "split",
-              dir: "row",
-              ratio: 0.5,
-              first: { kind: "group", id: "g-book", tabs: ["book"], active: "book" },
-              second: { kind: "group", id: "g-order", tabs: ["order"], active: "order" },
-            },
+            second: { kind: "group", id: "g-book", tabs: ["book"], active: "book" },
           },
         },
         floats: [],
@@ -523,9 +516,8 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
 
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await expect(page.getByTestId("book-window")).toBeVisible();
-  await expect(page.getByTestId("order-window")).toBeVisible();
 
-  await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930").length).toBeGreaterThanOrEqual(3);
+  await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930").length).toBeGreaterThanOrEqual(2);
   const subs = scenario.live.messages.flatMap((m) => (m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930" ? [m.sub] : []));
   for (const sub of subs) {
     scenario.live.emit({
@@ -538,7 +530,6 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).toHaveAttribute("data-hl", "");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "");
-  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "");
 
   await page.getByTestId("trades-settings-button").click();
   const pop = page.getByTestId("trades-settings");
@@ -575,7 +566,6 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
-  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
   await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean; thresholdWon: number; sound: boolean } }).tradeHighlight).toEqual({
     enabled: false,
     thresholdWon: 30_000_000,

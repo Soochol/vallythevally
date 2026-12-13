@@ -39,7 +39,7 @@ export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVis
   const operator = visibility.operator ?? false;
   const desktopApp = visibility.desktopApp ?? isDesktopApp();
   if (id === "ops") return publicMode && operator;
-  if (id === "accumulate") return !publicMode || desktopApp;
+  if (id === "accumulate") return desktopApp;
   return true;
 };
 

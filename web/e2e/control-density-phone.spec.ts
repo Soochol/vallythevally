@@ -1,9 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import type { OrdersStatus } from "../src/api/generated/OrdersStatus";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
-import { CONNECTED_KIWOOM, keyEntry, keyListOf, ORDERS_OFF_MESSAGE } from "./fixtures/scenario";
+import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
@@ -21,14 +20,6 @@ const BLOCKED_8050_LINK: KiwoomLinkStatus = {
   retryAt: null,
   needsAcknowledgement: true,
   registeredIp: { ip: "203.0.113.7", at: 1 },
-};
-
-const ACCOUNT_ORDERS: OrdersStatus = {
-  state: "off",
-  accountRef: null,
-  accountTail: null,
-  message: ORDERS_OFF_MESSAGE,
-  accounts: [{ keyId: "k1", broker: "kiwoom", alias: "키 1", market: true, state: "off", accountRef: null, accountTail: null }],
 };
 
 function bookSnapshot(base: number): OrderBook {
@@ -70,9 +61,7 @@ function seedAccountSettings(scenario: Scenario) {
   const keys = keyListOf(keyEntry("k1", "키 1", BLOCKED_8050_LINK, { market: true }));
   scenario.live.kiwoomLink = BLOCKED_8050_LINK;
   scenario.live.kiwoomKeys = keys;
-  scenario.live.orders = ACCOUNT_ORDERS;
   scenario.reply((url, request) => url.pathname === "/api/system/kiwoom/keys" && request.method() === "GET", { body: keys });
-  scenario.reply((url, request) => url.pathname === "/api/system/orders" && request.method() === "GET", { body: ACCOUNT_ORDERS });
 }
 
 function seedScreener(scenario: Scenario) {
@@ -109,7 +98,7 @@ async function openPhoneScreener(page: Page) {
 test.describe("390×844 폰 셸", () => {
   test.use(PHONE);
 
-  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 계좌 8050 확인과 주문 사용 스위치 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("micro 밀도가 저장되어 있어도 폰 시스템 설정 계좌 8050 확인과 키 동작 단추 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedAccountSettings(scenario);
     await openAccountSettings(page);
@@ -126,10 +115,10 @@ test.describe("390×844 폰 셸", () => {
     await expect(keyRowToggle).toBeVisible();
     await keyRowToggle.click();
 
-    const orderSwitch = accountsRegion(page).getByRole("switch", { name: "주문 사용" });
-    await expect(orderSwitch).toBeVisible();
-    const switchBox = await orderSwitch.boundingBox();
-    expect(Math.round(switchBox!.height)).toBeGreaterThanOrEqual(44);
+    const disableBtn = accountsRegion(page).getByRole("button", { name: "이 키 쓰지 않기" });
+    await expect(disableBtn).toBeVisible();
+    const btnBox = await disableBtn.boundingBox();
+    expect(Math.round(btnBox!.height)).toBeGreaterThanOrEqual(44);
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });

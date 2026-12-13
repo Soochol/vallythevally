@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
-import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
-import { addKiwoomKey, checkOrdersAccount, loadKiwoomLink, storeKiwoomKeys } from "../../session/system";
+import { addKiwoomKey, loadKiwoomLink, storeKiwoomKeys } from "../../session/system";
 import { BROKERS, brokerOrder, takesAccountNumber } from "../../lib/brokers";
-import { type AccountCheck, accountCheckLine, kisListingOf, kisMissingHtsId } from "./kisAccount";
+import { kisListingOf, kisMissingHtsId } from "./kisAccount";
 import { CommandAlert, FormActions, KeyFields, KeyPortalNote, KisAccountFields } from "./KiwoomKeyFields";
 import { SaveNote } from "./KiwoomKeyForm";
 import { addedKey, addInput, addResult, addSteps, atLimit, brokerKeys, canAdd, defaultAlias, emptyEntry, fieldErrors, keyEntryReducer } from "./kiwoomKeys";
@@ -15,7 +14,7 @@ type Phase = { step: "closed" } | { step: "broker" } | { step: "input"; broker: 
 
 const CLOSED: Phase = { step: "closed" };
 
-export function AddKeyPanel({ list, now, onOpenIpHelp, onOpenOrders }: { list: KiwoomKeyList; now: number; onOpenIpHelp(): void; onOpenOrders(keyId: string): void }) {
+export function AddKeyPanel({ list, now, onOpenIpHelp }: { list: KiwoomKeyList; now: number; onOpenIpHelp(): void; onOpenOrders?: (keyId: string) => void }) {
   const queryClient = useQueryClient();
   const command = useCommand();
   const brokers = brokerOrder();
@@ -69,10 +68,9 @@ export function AddKeyPanel({ list, now, onOpenIpHelp, onOpenOrders }: { list: K
     return (
       <div role="status" className="flex flex-col gap-2" data-testid="add-result">
         {added && result && <p className="text-m text-text"><span className="font-semibold">{added.alias}</span> · <span data-tone={result.tone} className="data-[tone=error]:text-danger data-[tone=ok]:text-success data-[tone=wait]:text-warning">{result.text}</span></p>}
-        {added && kisListingOf(added) !== null && <KisAccountResult added={added} />}
+        {added && kisListingOf(added) !== null && kisMissingHtsId(kisListingOf(added)) && <p className="text-s text-text-2">HTS ID가 없어 체결 알림은 받지 않습니다</p>}
         <FormActions>
           <button type="button" className="btn" onClick={close}>닫기</button>
-          {added && kisListingOf(added) !== null && <button type="button" className="btn-primary" onClick={() => { const keyId = added.keyId; close(); onOpenOrders(keyId); }}>주문 사용 켜기로</button>}
         </FormActions>
       </div>
     );
@@ -120,30 +118,4 @@ export function AddKeyPanel({ list, now, onOpenIpHelp, onOpenOrders }: { list: K
 
 function firstInputPhase(steps: readonly string[], brokers: readonly Broker[]): Phase {
   return steps[0] === "broker" ? { step: "broker" } : { step: "input", broker: brokers[0]! };
-}
-
-function KisAccountResult({ added }: { added: KiwoomKey }) {
-  const [check, setCheck] = useState<AccountCheck>({ state: "waiting" });
-  const connected = added.link.state === "connected";
-  const settled = added.link.state === "failed" || added.link.state === "disconnected" || added.link.state === "noKey";
-
-  useEffect(() => {
-    if (!connected) return;
-    let live = true;
-    setCheck({ state: "checking" });
-    checkOrdersAccount(added.keyId).then(
-      (result) => { if (live) setCheck({ state: "ok", tail: result.accountTail }); },
-      (error: unknown) => { if (live) setCheck({ state: "failed", message: error instanceof Error ? error.message : "계좌를 확인하지 못했습니다" }); },
-    );
-    return () => { live = false; };
-  }, [added.keyId, connected]);
-
-  const line = accountCheckLine(check);
-  return (
-    <>
-      {!settled && <p className="text-m text-text data-[tone=error]:text-danger data-[tone=ok]:text-success" data-testid="kis-account-check" data-tone={line.tone}>{line.text}</p>}
-      {kisMissingHtsId(kisListingOf(added)) && <p className="text-s text-text-2">HTS ID가 없어 체결 알림은 받지 않습니다</p>}
-      <p className="text-s text-text-2">주문은 아직 꺼져 있습니다</p>
-    </>
-  );
 }

@@ -11,7 +11,6 @@ import { Badge, type BadgeTone } from "../ui/Badge";
 import { ENV_ACCOUNT_NOTE, kisAccountText, kisListingOf, kisMissingHtsId, NO_HTS_ID_NOTE } from "./kisAccount";
 import { CommandAlert, FormActions, KeyFields, KisAccountFields } from "./KiwoomKeyFields";
 import { ReadOnlyRow, SaveNote } from "./KiwoomKeyForm";
-import { KiwoomRowOrders } from "./KiwoomRowOrders";
 import { Confirm } from "./KiwoomStatusCard";
 import { accountRequest, disableText, editRequest, emptyEntry, fieldErrors, keyEntryReducer, keyReason, reasonTone, reconnectNotice, removeText } from "./kiwoomKeys";
 import { connectBlockReason, IN_USE_ELSEWHERE_NOTICE, keySaveNote, maskedAppKey, NO_CONFIRMATIONS } from "./kiwoomPanel";
@@ -56,7 +55,7 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
           <span aria-hidden="true" className={`ml-auto flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
         </span>
       </button>
-      {expanded && <KeyDetails entry={entry} order={order} keys={keys} mock={mock} now={now} onOpenIpHelp={onOpenIpHelp} />}
+      {expanded && <KeyDetails entry={entry} order={order} keys={keys} now={now} onOpenIpHelp={onOpenIpHelp} />}
     </li>
   );
 }
@@ -70,7 +69,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function KeyDetails({ entry, order, keys, mock, now, onOpenIpHelp }: { entry: KiwoomKey; order: OrdersAccount | undefined; keys: readonly KiwoomKey[]; mock: boolean; now: number; onOpenIpHelp(): void }) {
+function KeyDetails({ entry, order, keys, now, onOpenIpHelp }: { entry: KiwoomKey; order: OrdersAccount | undefined; keys: readonly KiwoomKey[]; now: number; onOpenIpHelp(): void }) {
   const queryClient = useQueryClient();
   const command = useCommand();
   const [editing, setEditing] = useState(false);
@@ -125,7 +124,6 @@ function KeyDetails({ entry, order, keys, mock, now, onOpenIpHelp }: { entry: Ki
         {listing && <KisAccountSection entry={entry} listing={listing} keep={keep} locked={locked} />}
       </Part>
       <UseOnThisPc entry={entry} keep={keep} />
-      {order && !entry.disabled && <KiwoomRowOrders entry={entry} order={order} mock={mock} />}
       {!entry.market && !entry.disabled && <RowConnection entry={entry} now={now} keep={keep} />}
       <CommandAlert error={command.error} mapped={Object.keys(errors).length > 0} />
       {entry.source !== "env" && !editing && (

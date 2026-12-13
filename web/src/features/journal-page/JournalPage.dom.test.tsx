@@ -133,52 +133,57 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
 });
 
 test("JournalPage waits for useOrdersStatus before calling execution history and forensics with the selected account", async () => {
+  useServerModeStore.setState({ kind: "public" });
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "acc-second" });
 
-  let resolveOrders!: (reply: { body: OrdersStatus }) => void;
+  let resolveOrders!: (reply: OrdersStatus) => void;
   const historyAccounts: (string | null)[] = [];
   const forensicsAccounts: (string | null)[] = [];
 
-  stubFetch(({ pathname, url }) => {
-    if (pathname === "/api/system/orders") {
-      return new Promise<{ body: OrdersStatus }>((resolve) => {
-        resolveOrders = resolve;
-      });
-    }
-    if (pathname === "/api/trading/executions/history") {
-      historyAccounts.push(url.searchParams.get("account"));
-      return {
-        body: {
-          accountRef: url.searchParams.get("account") ?? "",
-          today: "2026-11-27",
-          from: "2026-11-27",
-          to: "2026-11-27",
-          days: [],
-          pendingDays: 0,
-        },
-      };
-    }
-    if (pathname === "/api/trading/executions/forensics") {
-      forensicsAccounts.push(url.searchParams.get("account"));
-      return {
-        body: {
-          date: "20261127",
-          account: url.searchParams.get("account") ?? "",
-          items: [],
-        },
-      };
-    }
-    return { body: {} };
+  const publicHistory = await import("../../journal/publicHistory");
+  const publicForensics = await import("../../journal/publicForensics");
+  const histSpy = vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (account) => {
+    historyAccounts.push(account);
+    return {
+      history: {
+        accountRef: account ?? "",
+        today: "2026-11-27",
+        from: "2026-11-27",
+        to: "2026-11-27",
+        days: [],
+        pendingDays: 0,
+      },
+      past: { kind: "full" },
+    };
   });
+  const forSpy = vi.spyOn(publicForensics, "computePublicExecutionForensics").mockImplementation(async (account, date) => {
+    forensicsAccounts.push(account);
+    return { date: date ?? "20261127", account: account ?? "", items: [] };
+  });
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: {
+      watchLink(listener: (view: LinkView) => void) {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+    },
+    orders: {
+      status: () =>
+        new Promise<OrdersStatus>((resolve) => {
+          resolveOrders = resolve;
+        }),
+    },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  stubFetch(() => ({ body: {} }));
 
-  const view = renderWithProviders(<JournalPage />, { route: "/journal" });
-  await waitFor(() => expect(resolveOrders).toBeDefined());
-  expect(historyAccounts).toEqual([]);
-  expect(forensicsAccounts).toEqual([]);
+  try {
+    const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+    await waitFor(() => expect(resolveOrders).toBeDefined());
+    expect(historyAccounts).toEqual([]);
+    expect(forensicsAccounts).toEqual([]);
 
-  await act(async () => {
-    resolveOrders({
-      body: {
+    await act(async () => {
+      resolveOrders({
         state: "on",
         accountRef: "acc-market",
         accountTail: "01",
@@ -187,59 +192,66 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
           { keyId: "k1", broker: "kiwoom", alias: "시세", market: true, state: "on", accountRef: "acc-market", accountTail: "01" },
           { keyId: "k2", broker: "kis", alias: "한투", market: false, state: "on", accountRef: "acc-second", accountTail: "02" },
         ],
-      },
+      });
     });
-  });
 
-  await waitFor(() => expect(historyAccounts).toEqual(["acc-second"]));
-  await waitFor(() => expect(forensicsAccounts).toEqual(["acc-second"]));
-  view.client.clear();
+    await waitFor(() => expect(historyAccounts).toEqual(["acc-second"]));
+    expect(forensicsAccounts).toEqual([]);
+    view.client.clear();
+  } finally {
+    spy.mockRestore();
+    histSpy.mockRestore();
+    forSpy.mockRestore();
+  }
 });
 
-function stubJournalTradeFetch() {
+async function stubJournalTradeFetch() {
+  useServerModeStore.setState({ kind: "public" });
+  const status: OrdersStatus = {
+    state: "on",
+    accountRef: "acc-1",
+    accountTail: "01",
+    message: "",
+    accounts: [
+      { keyId: "k1", broker: "kiwoom", alias: "시세", market: true, state: "on", accountRef: "acc-1", accountTail: "01" },
+    ],
+  };
+  const publicHistory = await import("../../journal/publicHistory");
+  const publicForensics = await import("../../journal/publicForensics");
+  const histSpy = vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (_account, range) => ({
+    history: {
+      accountRef: "acc-1",
+      today: "2026-11-27",
+      from: range?.[0] ?? "2026-11-01",
+      to: range?.[1] ?? "2026-11-30",
+      days: [
+        {
+          day: "2026-11-27",
+          executions: [
+            { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 70_000, time: "09:05:00", venue: "krx" },
+            { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 72_000, time: "09:22:00", venue: "krx" },
+          ],
+        },
+      ],
+      pendingDays: 0,
+    },
+    past: { kind: "full" },
+  }));
+  const forSpy = vi.spyOn(publicForensics, "computePublicExecutionForensics").mockResolvedValue({
+    date: "20261127",
+    account: "acc-1",
+    items: [],
+  });
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: {
+      watchLink(listener: (view: LinkView) => void) {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+    },
+    orders: { status: async () => status },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
   stubFetch(({ pathname, url }) => {
-    if (pathname === "/api/system/orders") {
-      return {
-        body: {
-          state: "on",
-          accountRef: "acc-1",
-          accountTail: "01",
-          message: "",
-          accounts: [
-            { keyId: "k1", broker: "kiwoom", alias: "시세", market: true, state: "on", accountRef: "acc-1", accountTail: "01" },
-          ],
-        } satisfies OrdersStatus,
-      };
-    }
-    if (pathname === "/api/trading/executions/history") {
-      return {
-        body: {
-          accountRef: "acc-1",
-          today: "2026-11-27",
-          from: url.searchParams.get("from") ?? "2026-11-01",
-          to: url.searchParams.get("to") ?? "2026-11-30",
-          days: [
-            {
-              day: "2026-11-27",
-              executions: [
-                { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 70_000, time: "09:05:00", venue: "krx" },
-                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 72_000, time: "09:22:00", venue: "krx" },
-              ],
-            },
-          ],
-          pendingDays: 0,
-        },
-      };
-    }
-    if (pathname === "/api/trading/executions/forensics") {
-      return {
-        body: {
-          date: url.searchParams.get("date") ?? "20261127",
-          account: "acc-1",
-          items: [],
-        },
-      };
-    }
     if (pathname === "/api/bars") {
       return {
         body: {
@@ -255,62 +267,76 @@ function stubJournalTradeFetch() {
     }
     return { body: {} };
   });
+  return () => {
+    spy.mockRestore();
+    histSpy.mockRestore();
+    forSpy.mockRestore();
+  };
 }
 
 test("JournalPage restores a saved timeframe from localStorage on mount", async () => {
   localStorage.setItem(JOURNAL_TF_STORAGE_KEY, "10");
   useJournalStore.setState({ tf: loadJournalTf(), selection: null });
-  stubJournalTradeFetch();
+  const cleanup = await stubJournalTradeFetch();
+  try {
+    const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const chart = await screen.findByTestId("journal-candle-chart");
+    expect(chart.getAttribute("data-tf")).toBe("10");
+    expect(chart.getAttribute("data-period")).toBe("10m");
 
-  const view = renderWithProviders(<JournalPage />, { route: "/journal" });
-  const chart = await screen.findByTestId("journal-candle-chart");
-  expect(chart.getAttribute("data-tf")).toBe("10");
-  expect(chart.getAttribute("data-period")).toBe("10m");
-
-  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
-  expect(within(tfGroup).getByRole("button", { name: "10분" }).getAttribute("aria-pressed")).toBe("true");
-  view.client.clear();
+    const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+    expect(within(tfGroup).getByRole("button", { name: "10분" }).getAttribute("aria-pressed")).toBe("true");
+    view.client.clear();
+  } finally {
+    cleanup();
+  }
 });
 
 test("JournalPage falls back to autoTfForTrades when stored timeframe is invalid", async () => {
   localStorage.setItem(JOURNAL_TF_STORAGE_KEY, "invalid");
   useJournalStore.setState({ tf: loadJournalTf(), selection: null });
-  stubJournalTradeFetch();
+  const cleanup = await stubJournalTradeFetch();
+  try {
+    const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const chart = await screen.findByTestId("journal-candle-chart");
+    expect(chart.getAttribute("data-tf")).toBe("3");
+    expect(chart.getAttribute("data-period")).toBe("3m");
 
-  const view = renderWithProviders(<JournalPage />, { route: "/journal" });
-  const chart = await screen.findByTestId("journal-candle-chart");
-  expect(chart.getAttribute("data-tf")).toBe("3");
-  expect(chart.getAttribute("data-period")).toBe("3m");
-
-  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
-  expect(within(tfGroup).getByRole("button", { name: "3분" }).getAttribute("aria-pressed")).toBe("true");
-  view.client.clear();
+    const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+    expect(within(tfGroup).getByRole("button", { name: "3분" }).getAttribute("aria-pressed")).toBe("true");
+    view.client.clear();
+  } finally {
+    cleanup();
+  }
 });
 
 test("JournalPage keeps the selected timeframe across unmount and remount", async () => {
-  stubJournalTradeFetch();
+  const cleanup = await stubJournalTradeFetch();
+  try {
+    const first = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const firstChart = await screen.findByTestId("journal-candle-chart");
+    expect(firstChart.getAttribute("data-tf")).toBe("3");
 
-  const first = renderWithProviders(<JournalPage />, { route: "/journal" });
-  const firstChart = await screen.findByTestId("journal-candle-chart");
-  expect(firstChart.getAttribute("data-tf")).toBe("3");
+    const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+    fireEvent.click(within(tfGroup).getByRole("button", { name: "일봉" }));
 
-  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
-  fireEvent.click(within(tfGroup).getByRole("button", { name: "일봉" }));
+    await waitFor(() => expect(screen.getByTestId("journal-candle-chart").getAttribute("data-tf")).toBe("D"));
+    expect(localStorage.getItem(JOURNAL_TF_STORAGE_KEY)).toBe("D");
 
-  await waitFor(() => expect(screen.getByTestId("journal-candle-chart").getAttribute("data-tf")).toBe("D"));
-  expect(localStorage.getItem(JOURNAL_TF_STORAGE_KEY)).toBe("D");
+    first.unmount();
+    first.client.clear();
 
-  first.unmount();
-  first.client.clear();
-
-  const second = renderWithProviders(<JournalPage />, { route: "/journal" });
-  const secondChart = await screen.findByTestId("journal-candle-chart");
-  expect(secondChart.getAttribute("data-tf")).toBe("D");
-  expect(secondChart.getAttribute("data-period")).toBe("D");
-  expect(
-    within(screen.getByRole("group", { name: "봉 주기" })).getByRole("button", { name: "일봉" }).getAttribute("aria-pressed"),
-  ).toBe("true");
-  second.client.clear();
+    const second = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const secondChart = await screen.findByTestId("journal-candle-chart");
+    expect(secondChart.getAttribute("data-tf")).toBe("D");
+    expect(secondChart.getAttribute("data-period")).toBe("D");
+    expect(
+      within(screen.getByRole("group", { name: "봉 주기" })).getByRole("button", { name: "일봉" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    second.client.clear();
+  } finally {
+    cleanup();
+  }
 });
 
 test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 볼 수 있다는 안내가 되고 오늘로 돌아가면 조회가 이어진다", async () => {

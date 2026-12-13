@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { FeedTrade } from "../src/api/generated/FeedTrade";
@@ -553,7 +553,7 @@ function createHold(
 
 export function holdOrderWrite(scenario: Scenario, name: "place" | "modify" | "cancel"): HeldOrderAction {
   const rig = directRigs.get(scenario);
-  if (!rig) return scenario.hold((url) => url.pathname === `/api/trading/commands/${name}`);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
   const queue = rig.heldWrites.get(name) ?? [];
   rig.heldWrites.set(name, queue);
   return createHold(queue);
@@ -561,7 +561,7 @@ export function holdOrderWrite(scenario: Scenario, name: "place" | "modify" | "c
 
 export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
   const rig = directRigs.get(scenario);
-  if (!rig) return scenario.hold((url) => url.pathname === "/api/trading/open-orders");
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
   return createHold(rig.heldOpenOrders, toKiwoomOpenOrdersAnswer);
 }
 
@@ -579,10 +579,7 @@ export function intentIds(scenario: Scenario): string[] {
 
 export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: number, cumulativeQuantity: number): void {
   const rig = directRigs.get(scenario);
-  if (!rig) {
-    scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT, fill: { orderNo, quantity: filledNow, cumulativeQuantity } });
-    return;
-  }
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
   const open = rig.api?.open.find((order) => order.orderNo === orderNo);
   const remembered = open ?? rig.lastOrderByNo.get(orderNo);
   const remaining = open?.openQuantity ?? Math.max(0, (remembered?.quantity ?? cumulativeQuantity) - cumulativeQuantity);
@@ -624,10 +621,7 @@ export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: nu
 
 export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void {
   const rig = directRigs.get(scenario);
-  if (!rig) {
-    scenario.live.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
-    return;
-  }
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
   const hasOpen = rig.api?.open.some((order) => order.orderNo === orderNo) ?? false;
   const side = rig.api?.open.find((order) => order.orderNo === orderNo)?.side ?? "buy";
   sendTo(
@@ -651,22 +645,18 @@ export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void
 
 export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01", firstAlias?: string): void {
   const rig = directRigs.get(scenario);
-  if (rig) {
-    rig.ordersEnabled = true;
-    const marketAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${marketTail}${ENGINE_ACCOUNT.slice(8)}`;
-    rig.keyAccounts[KEY_ONE.appKey] = marketAccountNo;
-    if (firstAlias !== undefined) rig.firstKeyLabel = firstAlias;
-    const second = others.find((other) => other.broker === "kiwoom" && other.state === "on");
-    if (second) {
-      const tail = second.accountTail ?? "05";
-      const secondAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${tail}${ENGINE_ACCOUNT.slice(8)}`;
-      rig.keyAccounts[KEY_TWO.appKey] = secondAccountNo;
-      rig.desiredAccounts[KEY_TWO.appKey] = { label: second.alias, accountNo: secondAccountNo };
-    }
-    return;
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  rig.ordersEnabled = true;
+  const marketAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${marketTail}${ENGINE_ACCOUNT.slice(8)}`;
+  rig.keyAccounts[KEY_ONE.appKey] = marketAccountNo;
+  if (firstAlias !== undefined) rig.firstKeyLabel = firstAlias;
+  const second = others.find((other) => other.broker === "kiwoom" && other.state === "on");
+  if (second) {
+    const tail = second.accountTail ?? "05";
+    const secondAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${tail}${ENGINE_ACCOUNT.slice(8)}`;
+    rig.keyAccounts[KEY_TWO.appKey] = secondAccountNo;
+    rig.desiredAccounts[KEY_TWO.appKey] = { label: second.alias, accountNo: secondAccountNo };
   }
-  const market: OrdersAccount = { keyId: MARKET_KEY, broker: "kiwoom", alias: "키 1", market: true, state: "on", accountRef: ACCOUNT, accountTail: marketTail };
-  scenario.live.orders = { state: "on", accountRef: ACCOUNT, accountTail: marketTail, message: "주문 사용이 켜져 있습니다", accounts: [market, ...others] };
 }
 
 export const accountData = (patch: Partial<AccountData> = {}): AccountData => ({ open: [], holdings: [], executions: [], orderable: {}, ...patch });
@@ -808,60 +798,8 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
 export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): Api {
   const api: Api = { open, blocked: false, writes: [], placeReply: {}, batchFailures: 0, holdings: [HELD], orderableQueries: [], buyableFailure: null, policy: "cash_only", orderable: {}, policyWrites: [], policyFailure: null, executions: [], accounts: {}, seen: [] };
   const rig = directRigs.get(scenario);
-  if (rig) {
-    installDirectTradingApi(rig, api);
-    return api;
-  }
-  const apiError = (message: string) => ({ status: 503, body: { error: { code: "internal", message, reason: null, retryAt: null, manualActionRequired: false } } });
-  const scopeOf = (request: Request) => {
-    const url = new URL(request.url());
-    const account = url.searchParams.get("account");
-    api.seen.push({ path: url.pathname, account });
-    const other = account === null ? undefined : api.accounts[account];
-    return { ref: account ?? ACCOUNT, data: other ?? { open: api.open, holdings: api.holdings, executions: api.executions, orderable: api.orderable } };
-  };
-  scenario.on((url) => url.pathname === "/api/trading/open-orders", (request) => { const { ref, data } = scopeOf(request); return { body: { accountRef: ref, orders: data.open } }; });
-  scenario.on((url) => url.pathname === "/api/trading/balance", (request) => { const { ref, data } = scopeOf(request); return { body: { accountRef: ref, holdings: data.holdings, creditHoldings: [], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 } }; });
-  scenario.on((url) => url.pathname === "/api/trading/executions", (request) => { const { ref, data } = scopeOf(request); return { body: { accountRef: ref, day: "2026-11-18", executions: data.executions } }; });
-  scenario.on((url) => url.pathname === "/api/trading/commands", (request) => ({ body: { accountRef: scopeOf(request).ref, blocked: api.blocked, commands: [] } }));
-  scenario.on((url) => url.pathname === "/api/trading/orderable", (request) => {
-    const { ref, data } = scopeOf(request);
-    const side = new URL(request.url()).searchParams.get("side") ?? "";
-    api.orderableQueries.push(side);
-    if (side === "buy" && api.buyableFailure) return api.buyableFailure;
-    const figures = { amount: 0, quantity: 0, cashAmount: 500_000_000, cashQuantity: 100_000, marginAmount: 1_500_000_000, marginQuantity: 300_000, ...data.orderable };
-    const margined = api.policy === "allow_margin" && figures.marginAmount !== null && figures.marginQuantity !== null;
-    const body: TradingOrderable = {
-      accountRef: ref, code: CODE, side: side as OrderSide, price: BASE, deposit: 520_000_000, unpaid: 0, stockRate: 100, accountRate: 40, appliedRate: 100, ...figures,
-      policy: api.policy, amount: margined ? figures.marginAmount! : figures.cashAmount, quantity: margined ? figures.marginQuantity! : figures.cashQuantity,
-    };
-    return { body };
-  });
-  scenario.on((url) => url.pathname === "/api/system/orders/margin", (request) => {
-    if (request.method() === "GET") return { body: { policy: api.policy } };
-    const input = request.postDataJSON() as Record<string, unknown>;
-    api.policyWrites.push(input);
-    if (api.policyFailure) return api.policyFailure;
-    api.policy = input.policy as MarginPolicy;
-    return { body: { policy: api.policy } };
-  });
-  scenario.on((url, request) => url.pathname.startsWith("/api/trading/commands/") && request.method() === "POST", (request) => {
-    const url = new URL(request.url());
-    const path = url.pathname;
-    const body = request.postDataJSON() as Record<string, unknown>;
-    const account = typeof body.account === "string" ? body.account : url.searchParams.get("account");
-    const ref = account ?? ACCOUNT;
-    api.writes.push({ path, body, header: request.headers()["x-vally-order"], account });
-    if (path.endsWith("/place")) {
-      if (api.placeReply.state === "unknown") api.blocked = true;
-      return { body: commandOf(body.side === "sell" ? "sell" : "buy", { accountRef: ref, quantity: Number(body.quantity), price: Number(body.price), ...api.placeReply }) };
-    }
-    if (path.endsWith("/modify")) return { body: commandOf("modify", { accountRef: ref, price: Number(body.price), targetOrderNo: String(body.orderNo) }) };
-    if (path.endsWith("/cancel")) return { body: commandOf("cancel", { accountRef: ref, targetOrderNo: String(body.orderNo) }) };
-    if (path.endsWith("/reconcile")) { api.blocked = false; return { body: { accountRef: ref, cleared: 1, openOrders: api.open, executions: [] } }; }
-    if (api.batchFailures > 0) { api.batchFailures -= 1; return apiError("서버가 응답하지 못했습니다"); }
-    return { body: { accountRef: ref, blocked: false, commands: [commandOf("cancel", { accountRef: ref })] } };
-  });
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  installDirectTradingApi(rig, api);
   return api;
 }
 

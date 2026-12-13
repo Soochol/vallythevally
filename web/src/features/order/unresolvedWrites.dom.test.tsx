@@ -2,8 +2,9 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import * as gatewayStart from "../../gateway/start";
 import { marketSocket } from "../../stores/realtime";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { CurrentAccount } from "./orderAccount";
 import { ACCOUNT, BASE, CODE } from "./orderTestHarness";
@@ -48,14 +49,16 @@ const makeCommand = (kind: OrderCommand["kind"], state: OrderCommand["state"], e
 
 test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해결 목록에 넣지 않으며, 미체결을 한 번 다시 부르고 새 주문이 통과한다", async () => {
   const placed: unknown[] = [];
-  stubFetch(({ method, pathname, json }) => {
-    if (method === "POST" && pathname === "/api/trading/commands/cancel") return { body: makeCommand("cancel", "unknown") };
-    if (method === "POST" && pathname === "/api/trading/commands/place") {
-      placed.push(json());
-      return { body: makeCommand("buy", "accepted", { orderNo: "0000201", targetOrderNo: null }) };
-    }
-    return { body: {} };
-  });
+  const spy1 = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: { watchLink: () => () => {}, watch: () => () => {}, watchEvents: () => () => {} },
+    orders: {
+      cancel: async () => makeCommand("cancel", "unknown"),
+      place: async (input: unknown) => {
+        placed.push(input);
+        return makeCommand("buy", "accepted", { orderNo: "0000201", targetOrderNo: null });
+      },
+    },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
 
   let writes: OrderWrites | null = null;
   function Harness() {
@@ -83,17 +86,20 @@ test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해�
 
   unmount();
   client.clear();
+  spy1.mockRestore();
 });
 
 test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기 문구도 사라지고, 다른 주문이 풀리는 것으로는 사라지지 않는다", async () => {
   const placed: { commandId: string }[] = [];
-  stubFetch(({ method, pathname, json }) => {
-    if (method === "POST" && pathname === "/api/trading/commands/place") {
-      placed.push(json() as { commandId: string });
-      return { status: 500, body: {} };
-    }
-    return { body: {} };
-  });
+  const spy2 = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: { watchLink: () => () => {}, watch: () => () => {}, watchEvents: () => () => {} },
+    orders: {
+      place: async (input: { commandId: string }) => {
+        placed.push(input);
+        throw new Error("네트워크 오류");
+      },
+    },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
 
   let writes: OrderWrites | null = null;
   function Harness() {
@@ -124,6 +130,7 @@ test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기
 
   unmount();
   client.clear();
+  spy2.mockRestore();
 });
 
 test("정정·일괄 취소의 결과 모름 상태 문구는 울타리 플래그 없이 안내한다", () => {

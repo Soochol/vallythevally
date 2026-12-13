@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
+import { gatewayRuntime } from "../../gateway/start";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -415,6 +416,13 @@ export function OrderWindow({ id }: { id: WindowId }) {
   const infoPager = useInfoPager();
   if (code === null || isIndexCode(code)) {
     return <StockSymbolGate id={id} code={code} testId="order-symbol-name" />;
+  }
+  if (gatewayRuntime() === null) {
+    return (
+      <div className="od" data-testid="order-window" data-symbol={code}>
+        <EmptyState title="연결 안 됨" />
+      </div>
+    );
   }
   return <OrderStockWindow id={id} code={code} infoPager={infoPager} />;
 }

@@ -5,6 +5,7 @@ import { useOrdersStatus } from "../../session/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../../public-mode/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
+import { gatewayRuntime } from "../../gateway/start";
 import { useAccountStore } from "../../stores/account";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -74,7 +75,8 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const orderAccount = useOrderAccount();
   const accountStatus = useAccountStore((s) => s.status);
   const accountId = accountStatus?.state === "signed_in" && accountStatus.accountId !== "" ? accountStatus.accountId : null;
-  const accountReady = publicMode ? orderAccount.current !== null : orderAccount.current !== null || ordersStatus.isError;
+  const engineConnected = gatewayRuntime() !== null;
+  const accountReady = orderAccount.current !== null;
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "";
 
@@ -113,7 +115,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
     }
     return computeHistoryQueryRange(period, fallbackToday);
   }, [publicMode, period, fallbackToday]);
-  const historyEnabled = !demoMode && accountReady;
+  const historyEnabled = !demoMode && engineConnected && accountReady;
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
   const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
   const historyData = historyResult?.history;
@@ -296,7 +298,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
   const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
   const pastCut = !demoMode && !todayOnly && historyResult?.past.kind === "cut" ? historyResult.past : null;
-  const isInitialLoading = !demoMode && (historyPending || (publicMode && !accountReady && ordersStatus.isPending)) && realTrades.length === 0;
+  const isInitialLoading = !demoMode && historyEnabled && (historyPending || (!accountReady && ordersStatus.isPending)) && realTrades.length === 0;
   const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
   const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
   const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";

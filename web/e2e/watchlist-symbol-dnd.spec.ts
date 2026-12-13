@@ -9,7 +9,6 @@ async function dragSymbolTo(source: Locator, target: Locator) {
 }
 
 async function seedLayout(scenario: Scenario) {
-  scenario.reply("/api/trading/auto-orders", { body: { masterEnabled: false, rules: [], events: [] } });
   for (const code of ["005930", "086520", "005935", "000660", "035420", "035720"]) {
     scenario.reply(`/api/symbols/${code}/order-book`, {
       body: { symbol: code, venue: "krx", asks: [], bids: [], totalAsk: 0, totalBid: 0, t: 1793952000 },

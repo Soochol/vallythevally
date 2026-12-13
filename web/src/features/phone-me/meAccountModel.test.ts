@@ -71,23 +71,33 @@ const SAMPLE_OPEN_ORDERS: readonly TradingOpenOrder[] = [
 ];
 
 describe("meAccountModel", () => {
-  it("공개 모드이거나 연결이 닫히면 개인 엔진에 닿지 않는 것으로 판정한다", () => {
+  it("게이트웨이가 없거나 연결이 닫히면 개인 엔진에 닿지 않는 것으로 판정한다", () => {
     expect(
       isPersonalEngineReachable({
         publicMode: true,
         connection: { socket: "open", status: { realtime: "live", since: 0, backfilling: false } },
+        hasGateway: false,
+      }),
+    ).toBe(false);
+    expect(
+      isPersonalEngineReachable({
+        publicMode: false,
+        connection: { socket: "open", status: { realtime: "live", since: 0, backfilling: false } },
+        hasGateway: false,
       }),
     ).toBe(false);
     expect(
       isPersonalEngineReachable({
         publicMode: false,
         connection: { socket: "closed" },
+        hasGateway: true,
       }),
     ).toBe(false);
     expect(
       isPersonalEngineReachable({
-        publicMode: false,
+        publicMode: true,
         connection: { socket: "open", status: { realtime: "live", since: 0, backfilling: false } },
+        hasGateway: true,
       }),
     ).toBe(true);
   });

@@ -2,13 +2,11 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect } from "react";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { invalidateOrdersOnStaleError } from "../../session/system";
-import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../journal/tradingApi";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
 import { noticesOf } from "./orderLive";
-import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./orderRefresh";
-import { observeOrderFill } from "../../stores/orderSound";
-import { balanceQueryKey, ORDER_QUERY_KEY } from "./orderQueryKeys";
+import { isRetryingRateLimit, ORDER_READ_RETRY } from "./orderRefresh";
+import { balanceQueryKey } from "./orderQueryKeys";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { useLiveGate } from "../workspace/windowVisibility";
 
@@ -37,7 +35,7 @@ class BalanceHub {
 
   private start(): void {
     this.wasClosed = false;
-    const stopWatch = marketSocket.watch((connection) => {
+    this.stop = marketSocket.watch((connection) => {
       if (connection.socket === "closed") {
         this.wasClosed = true;
       } else if (connection.socket === "open" && this.wasClosed) {
@@ -47,18 +45,6 @@ class BalanceHub {
         }
       }
     });
-    const stopAccount = marketSocket.watchTradingAccount((changed) => {
-      if (this.accounts.has(changed.accountRef)) {
-        if (changed.fill) observeOrderFill(this.client, changed.accountRef, changed.fill);
-        refreshOrderQueries(this.client, ORDER_QUERY_KEY);
-        void this.client.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
-        void this.client.invalidateQueries({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY });
-      }
-    });
-    this.stop = () => {
-      stopWatch();
-      stopAccount();
-    };
   }
 
   private teardown(): void {

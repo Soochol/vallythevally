@@ -2,11 +2,10 @@ import { queryOptions, type QueryClient, useQuery, useQueryClient } from "@tanst
 import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
 import { gatewayRuntime } from "../gateway/start";
 import { isPublicMode } from "../api/serverMode";
-import { ApiRequestError, getJson } from "../api/http";
+import { ApiRequestError } from "../api/http";
 import type { ExecutionHistory } from "../api/executionHistory";
 
 const STALE_MS = 15_000;
@@ -17,19 +16,13 @@ export const TRADING_EXECUTIONS_QUERY_KEY = ["trading", "executions"] as const;
 export const TRADING_EXECUTION_HISTORY_QUERY_KEY = ["trading", "executions", "history"] as const;
 export const ENTRY_CONTEXTS_QUERY_KEY = ["trading", "executions", "context"] as const;
 
-export function fetchTradingExecutions(accountRef: string | null, signal?: AbortSignal, date?: string): Promise<TradingExecutions> {
-  if (isPublicMode()) {
-    const runtime = gatewayRuntime();
-    if (runtime === null) {
-      return Promise.reject(new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" }));
-    }
-    return runtime.orders.executions(accountRef);
-  }
-  const params = new URLSearchParams();
-  if (date !== undefined && date !== "") params.set("date", date);
-  if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
-  const query = params.toString();
-  return getJson<TradingExecutions>(`/api/trading/executions${query === "" ? "" : `?${query}`}`, signal);
+const notConnected = (): ApiRequestError =>
+  new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" });
+
+export function fetchTradingExecutions(accountRef: string | null, _signal?: AbortSignal, _date?: string): Promise<TradingExecutions> {
+  const runtime = gatewayRuntime();
+  if (runtime === null) return Promise.reject(notConnected());
+  return runtime.orders.executions(accountRef);
 }
 
 export function tradingExecutionsQuery(accountRef: string | null, enabled: boolean, date?: string) {
@@ -52,18 +45,9 @@ export async function fetchTradingExecutionHistory(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
 ): Promise<ExecutionHistory> {
-  if (isPublicMode() || gatewayRuntime() !== null) {
-    const { fetchPublicExecutionHistory } = await import("./publicHistory");
-    return fetchPublicExecutionHistory(accountRef, range, signal);
-  }
-  const params = new URLSearchParams();
-  if (range !== null) {
-    params.set("from", range[0]);
-    params.set("to", range[1]);
-  }
-  if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
-  const query = params.toString();
-  return { history: await getJson<TradingExecutionHistory>(`/api/trading/executions/history${query === "" ? "" : `?${query}`}`, signal), past: { kind: "full" } };
+  if (!isPublicMode() && gatewayRuntime() === null) throw notConnected();
+  const { fetchPublicExecutionHistory } = await import("./publicHistory");
+  return fetchPublicExecutionHistory(accountRef, range, signal);
 }
 
 export function tradingExecutionHistoryQuery(
@@ -101,15 +85,11 @@ export async function fetchExecutionForensics(
   executions?: readonly TradingExecution[],
   queryClient?: QueryClient,
 ): Promise<ExecutionForensics> {
-  if (isPublicMode()) {
-    const { computePublicExecutionForensics } = await import("./publicForensics");
-    return computePublicExecutionForensics(accountRef, date, executions ?? [], queryClient, signal);
+  if (!isPublicMode() && gatewayRuntime() === null) {
+    return { date: date ?? "", account: accountRef ?? "", items: [] };
   }
-  const params = new URLSearchParams();
-  if (date !== undefined && date !== "") params.set("date", date);
-  if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
-  const query = params.toString();
-  return getJson<ExecutionForensics>(`/api/trading/executions/forensics${query === "" ? "" : `?${query}`}`, signal);
+  const { computePublicExecutionForensics } = await import("./publicForensics");
+  return computePublicExecutionForensics(accountRef, date, executions ?? [], queryClient, signal);
 }
 
 export function executionForensicsQuery(
@@ -124,7 +104,7 @@ export function executionForensicsQuery(
       ...EXECUTION_FORENSICS_QUERY_KEY,
       accountRef ?? "",
       date ?? "",
-      isPublicMode() ? executionsSignature(executions) : "",
+      executionsSignature(executions),
     ],
     queryFn: ({ signal }) => fetchExecutionForensics(accountRef, date, signal, executions, queryClient),
     enabled,
@@ -150,18 +130,11 @@ export async function fetchEntryContexts(
   signal?: AbortSignal,
   queryClient?: QueryClient,
 ): Promise<EntryContexts> {
-  if (isPublicMode()) {
-    const { fetchPublicEntryContexts } = await import("./journalDocuments");
-    return fetchPublicEntryContexts(accountRef, range, signal, fetch, queryClient);
+  if (!isPublicMode() && gatewayRuntime() === null) {
+    return { accountRef: accountRef ?? "", from: range?.[0] ?? "", to: range?.[1] ?? "", items: [], pendingDays: 0 };
   }
-  const params = new URLSearchParams();
-  if (range !== null) {
-    params.set("from", range[0]);
-    params.set("to", range[1]);
-  }
-  if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
-  const query = params.toString();
-  return getJson<EntryContexts>(`/api/trading/executions/context${query === "" ? "" : `?${query}`}`, signal);
+  const { fetchPublicEntryContexts } = await import("./journalDocuments");
+  return fetchPublicEntryContexts(accountRef, range, signal, fetch, queryClient);
 }
 
 export function useEntryContexts(

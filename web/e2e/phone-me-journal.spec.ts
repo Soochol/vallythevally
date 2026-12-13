@@ -1,4 +1,8 @@
-import { expect, type Scenario, test } from "./harness";
+import type { FillDay } from "../src/api/generated/contract/FillDay";
+import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { kiwoomFillsOf } from "./fixtures/journal-direct";
+import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { expect, type Scenario } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 interface MarkerPoint {
@@ -8,8 +12,22 @@ interface MarkerPoint {
   readonly y: number;
 }
 
-const TRADE_DAY = "2026-11-27";
+const TRADE_DAY = "20261127";
 const BASE_T = Math.floor(Date.parse("2026-11-27T09:00:00+09:00") / 1000);
+const kstMs = (clock: string): number => Date.parse(`2026-11-27T${clock}+09:00`);
+
+const FILL_DAYS: readonly FillDay[] = [
+  {
+    day: TRADE_DAY,
+    items: [
+      { orderNo: "B1", symbol: "000660", side: "buy", quantity: 40, price: 212_500, filledAtMs: kstMs("10:11:42"), venue: "krx" },
+      { orderNo: "B2", symbol: "000660", side: "buy", quantity: 20, price: 212_200, filledAtMs: kstMs("10:13:05"), venue: "krx" },
+      { orderNo: "S1", symbol: "000660", side: "sell", quantity: 60, price: 215_500, filledAtMs: kstMs("11:05:18"), venue: "krx" },
+      { orderNo: "SB1", symbol: "005930", side: "buy", quantity: 10, price: 70_000, filledAtMs: kstMs("09:11:10"), venue: "krx" },
+      { orderNo: "SS1", symbol: "005930", side: "sell", quantity: 10, price: 71_000, filledAtMs: kstMs("09:13:45"), venue: "krx" },
+    ],
+  },
+];
 
 function makeIntradayBars(startT: number, stepSec: number, count: number, basePrice = 212_000) {
   return Array.from({ length: count }, (_, idx) => {
@@ -26,69 +44,7 @@ function makeIntradayBars(startT: number, stepSec: number, count: number, basePr
   });
 }
 
-function seedJournalChartScenario(scenario: Scenario) {
-  scenario.on(
-    (url) => url.pathname === "/api/system/orders",
-    () => ({
-      status: 200,
-      body: {
-        accounts: [
-          {
-            ref: "acc-1",
-            broker: "kiwoom",
-            keyId: "k1",
-            alias: "주계좌",
-            tail: "12",
-            state: "on",
-            message: "",
-            market: true,
-          },
-        ],
-        capabilities: {},
-      },
-    }),
-  );
-
-  scenario.on(
-    (url) => url.pathname === "/api/trading/executions/history",
-    () => ({
-      status: 200,
-      body: {
-        accountRef: "acc-1",
-        today: TRADE_DAY,
-        from: "2026-11-01",
-        to: TRADE_DAY,
-        days: [
-          {
-            day: TRADE_DAY,
-            executions: [
-              { orderNo: "B1", code: "000660", name: "SK하이닉스", side: "buy", quantity: 40, price: 212_500, time: "10:11:42", venue: "krx" },
-              { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 20, price: 212_200, time: "10:13:05", venue: "krx" },
-              { orderNo: "S1", code: "000660", name: "SK하이닉스", side: "sell", quantity: 60, price: 215_500, time: "11:05:18", venue: "krx" },
-              { orderNo: "SB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:11:10", venue: "krx" },
-              { orderNo: "SS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:13:45", venue: "krx" },
-            ],
-          },
-        ],
-        pendingDays: 0,
-      },
-    }),
-  );
-
-  scenario.on(
-    (url) => url.pathname === "/api/trading/executions/context",
-    () => ({
-      status: 200,
-      body: {
-        accountRef: "acc-1",
-        from: "2026-11-01",
-        to: TRADE_DAY,
-        items: [],
-        pendingDays: 0,
-      },
-    }),
-  );
-
+function seedJournalBars(scenario: Scenario) {
   scenario.on(
     (url) => url.pathname === "/api/bars",
     (request) => {
@@ -117,13 +73,22 @@ function seedJournalChartScenario(scenario: Scenario) {
   );
 }
 
+test.use({ clockStart: "20261127103000" });
+
 test.describe("폰 일지 차트 매수·매도 표시와 체결 상세 (세로 390×844)", () => {
   test.use(PHONE);
 
-  test("일지 매매를 누르면 PC JournalCandleChart로 열리고 표시를 누르면 체결 상세가 자료와 같으며 빈 봉을 누르면 닫힌다", async ({ page, scenario }) => {
-    seedJournalChartScenario(scenario);
+  test("일지 매매를 누르면 PC JournalCandleChart로 열리고 표시를 누르면 체결 상세가 자료와 같으며 빈 봉을 누르면 닫힌다", async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.clock.setSystemTime(new Date("2026-11-27T10:30:00+09:00"));
+    await showDirectMeta(context, gateway);
+    kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+    kiwoom.apiAnswer = kiwoomFillsOf(FILL_DAYS);
+    seedJournalBars(scenario);
 
     await page.goto("/?tab=me&section=journal");
+    await storeVaultKey(page, KEY_ONE);
+    await page.reload();
+    await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane.getByTestId("phone-me-trade-row")).toHaveCount(2);
 
@@ -190,10 +155,17 @@ test.describe("폰 일지 차트 매수·매도 표시와 체결 상세 (세로 
     await expect(sheet).toHaveCount(0);
   });
 
-  test("한 봉에 매수와 매도가 함께 있으면 체결 상세에 둘 다 보인다", async ({ page, scenario }) => {
-    seedJournalChartScenario(scenario);
+  test("한 봉에 매수와 매도가 함께 있으면 체결 상세에 둘 다 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.clock.setSystemTime(new Date("2026-11-27T10:30:00+09:00"));
+    await showDirectMeta(context, gateway);
+    kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+    kiwoom.apiAnswer = kiwoomFillsOf(FILL_DAYS);
+    seedJournalBars(scenario);
 
     await page.goto("/?tab=me&section=journal");
+    await storeVaultKey(page, KEY_ONE);
+    await page.reload();
+    await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
     const mePane = page.locator("[data-phone-pane='me']");
     await mePane.getByTestId("phone-me-trade-row").filter({ hasText: "삼성전자" }).click();
 
@@ -228,10 +200,17 @@ test.describe("폰 일지 차트 매수·매도 표시와 체결 상세 (세로 
 test.describe("폰 일지 차트 가로 (844×390)", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("가로 화면에서도 일지 차트와 체결 상세가 넘치지 않는다", async ({ page, scenario }) => {
-    seedJournalChartScenario(scenario);
+  test("가로 화면에서도 일지 차트와 체결 상세가 넘치지 않는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.clock.setSystemTime(new Date("2026-11-27T10:30:00+09:00"));
+    await showDirectMeta(context, gateway);
+    kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+    kiwoom.apiAnswer = kiwoomFillsOf(FILL_DAYS);
+    seedJournalBars(scenario);
 
     await page.goto("/?tab=me&section=journal");
+    await storeVaultKey(page, KEY_ONE);
+    await page.reload();
+    await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
     const mePane = page.locator("[data-phone-pane='me']");
     await mePane.getByTestId("phone-me-trade-row").filter({ hasText: "SK하이닉스" }).click();
 

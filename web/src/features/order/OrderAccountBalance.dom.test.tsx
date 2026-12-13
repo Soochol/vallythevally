@@ -89,7 +89,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
   const afterMount = env.balanceCalls();
 
   await act(async () => {
-    env.socket.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
+    env.emitAccountUpdate();
   });
   await waitFor(() => expect(env.balanceCalls()).toBe(afterMount + 1));
 
@@ -116,7 +116,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
   await act(async () => {
     void client.refetchQueries({ queryKey: ["order", ACCOUNT, "balance"] });
     await Promise.resolve();
-    env.socket.emit({ type: "trading_account_changed", accountRef: ACCOUNT });
+    env.emitAccountUpdate();
   });
   await waitFor(() => expect(screen.getAllByTestId("summary-quantity")[0]!.textContent).toContain("200"));
 

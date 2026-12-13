@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { useOutageStore } from "./outage/outageStore";
 import { resetSourceHealth, SOURCE_HEALTH_HEADER } from "./outage/sourceHealth";
 import { useServerClock } from "./serverClock";
-import { getJson, sendJson } from "./http";
+import { getJson } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,10 +27,10 @@ test("잔고 조회가 점검으로 실패해 켜진 시세 중단은 다른 시
   expect(useOutageStore.getState().outage).toBeNull();
 });
 
-test("주문 성공도 시세 중단을 걷는다", async () => {
+test("순위 조회 성공도 시세 중단을 걷는다", async () => {
   await failBalanceOnce();
   respond(200, {});
-  await sendJson("POST", "/api/trading/commands/place", "{}");
+  await getJson("/api/rankings");
   expect(useOutageStore.getState().outage).toBeNull();
 });
 

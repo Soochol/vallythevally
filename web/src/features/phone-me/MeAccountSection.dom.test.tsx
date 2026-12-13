@@ -62,60 +62,67 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
 
   let accountState: "off" | "on" = "off";
   const balanceBody = {
-    cash: 1_000_000,
+    accountRef: "acc-1",
+    totalPurchase: 1_900_000,
     totalEvaluation: 2_000_000,
     totalProfit: 100_000,
+    creditHoldings: [],
     holdings: [
       {
         code: "005930",
         name: "삼성전자",
         quantity: 10,
-        availableQuantity: 10,
+        sellableQuantity: 10,
         averagePrice: 70_000,
         currentPrice: 75_000,
         evaluationProfit: 50_000,
-        profitRate: 7.14,
+        profitRateCenti: 714,
       },
       {
         code: "000660",
         name: "SK하이닉스",
         quantity: 5,
-        availableQuantity: 5,
+        sellableQuantity: 5,
         averagePrice: 200_000,
         currentPrice: 210_000,
         evaluationProfit: 50_000,
-        profitRate: 5.0,
+        profitRateCenti: 500,
       },
     ],
   };
 
-  stubFetch((call) => {
-    if (call.pathname === "/api/system/orders") {
-      return {
-        body: {
-          state: accountState,
-          accountRef: "acc-1",
-          accountTail: "12",
-          message: "",
-          accounts: [
-            {
-              accountRef: "acc-1",
-              broker: "kiwoom",
-              keyId: "k1",
-              alias: "주계좌",
-              accountTail: "12",
-              state: accountState,
-              market: true,
-            },
-          ],
-          capabilities: {},
-        },
-      };
-    }
-    if (call.pathname === "/api/orders/balance") return { body: balanceBody };
-    if (call.pathname === "/api/orders/open") return { body: { orders: [] } };
-    return undefined;
-  });
+  const spy = vi.spyOn(await import("../../gateway/start"), "gatewayRuntime").mockReturnValue({
+    client: {
+      watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+      watch: () => () => {},
+      watchEvents: () => () => {},
+    },
+    orders: {
+      status: async () => ({
+        state: accountState,
+        accountRef: "acc-1",
+        accountTail: "12",
+        message: "",
+        accounts: [
+          {
+            accountRef: "acc-1",
+            broker: "kiwoom",
+            keyId: "k1",
+            alias: "주계좌",
+            accountTail: "12",
+            state: accountState,
+            market: true,
+          },
+        ],
+      }),
+      balance: async () => balanceBody,
+      openOrders: async () => ({ accountRef: "acc-1", orders: [] }),
+    },
+  } as unknown as ReturnType<typeof import("../../gateway/start").gatewayRuntime>);
+  stubFetch(() => undefined);
 
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -164,4 +171,5 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
     expect(screen.getByTestId("phone-me-holdings")).toBeTruthy();
     expect(screen.getByTestId("phone-me-account-section").getAttribute("data-leased-quotes")).toBe("2");
   });
+  spy.mockRestore();
 });
