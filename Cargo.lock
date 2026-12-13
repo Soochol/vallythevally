@@ -1093,6 +1093,7 @@ dependencies = [
 name = "engine-wasm"
 version = "0.1.0"
 dependencies = [
+ "contract",
  "direct-engine",
  "serde_json",
  "wasm-bindgen",

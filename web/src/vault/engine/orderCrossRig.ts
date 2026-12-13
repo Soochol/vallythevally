@@ -613,7 +613,7 @@ export class CrossRun {
         this.vaultSignal = onSignal;
         return () => undefined;
       },
-      startEngine: (_bytes, endpoints, onEvent, hooks) => {
+      startEngine: (_bytes, endpoints, onEvent, onMarket, hooks) => {
         const deps = this.deps;
         const host = new EngineHost(
           {
@@ -630,11 +630,12 @@ export class CrossRun {
             clearTimer: (handle) => clearTimeout(handle as number),
             beforeOrderSend: hooks.beforeOrderSend,
           },
-          (event, timing) => {
+          (event) => {
             if (gate.dead) return;
             this.engineEvent(event);
-            onEvent(event, timing);
+            onEvent(event);
           },
+          onMarket,
         );
         return Promise.resolve({
           command: (command: EngineCommandWire) => {

@@ -31,7 +31,7 @@ export type EngineAppEvent =
   | { readonly type: "seats"; readonly subscribe: readonly (readonly [string, string])[]; readonly release: readonly (readonly [string, string])[]; readonly overflow: readonly string[]; readonly pool: EnginePoolView }
   | { readonly type: "session"; readonly key: string; readonly state: BrokerSessionState };
 
-export type EngineEvent = EngineAppEvent | { readonly type: "market"; readonly key: string; readonly data: readonly EngineMarketData[] } | { readonly type: string };
+export type EngineEvent = EngineAppEvent | { readonly type: string };
 
 export type EngineFailStage = "connect" | "await_response" | "read_body";
 
@@ -113,15 +113,21 @@ export type EngineCommandWire =
   | { readonly type: "want_symbols"; readonly symbols: readonly string[] }
   | { readonly type: "reconnect" };
 
+export const FRAME_MARKET = 1;
+export const FRAME_OUTPUTS = 2;
+export const FRAME_BAD_KEY = 4;
+
 export type EngineInput =
   | { readonly type: "command"; readonly value: EngineCommandWire }
   | { readonly type: "http"; readonly value: { readonly id: number; readonly result: EngineHttpResult } }
   | { readonly type: "ws_opened"; readonly value: { readonly key: string } }
-  | { readonly type: "ws_frame"; readonly value: { readonly key: string; readonly text: string } }
   | { readonly type: "ws_closed"; readonly value: { readonly key: string } }
   | { readonly type: "tick" };
 
 export interface EngineLike {
   step(nowMs: number, input: string): string;
+  wsFrame(nowMs: number, key: string, text: string): number;
+  takeMarket(): Uint8Array;
+  takeOutputs(): string;
   nextWakeMs(): number | undefined;
 }

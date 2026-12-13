@@ -1,4 +1,4 @@
-import type { EngineMarketData } from "./types";
+import type { MarketItemRef } from "./marketWire";
 
 export const MARKET_COALESCE_MS = 4;
 
@@ -13,34 +13,33 @@ export interface BatcherDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
-function appendMarketItem(target: (EngineMarketData | null)[], bookSlot: Map<string, number>, item: EngineMarketData): boolean {
+function appendMarketItem(target: (MarketItemRef | null)[], bookSlot: Map<string, number>, item: MarketItemRef): boolean {
   let replaced = false;
-  if (item.type === "book") {
-    const slotKey = `${item.symbol}|${item.venue}`;
-    const previous = bookSlot.get(slotKey);
+  if (item.bookSlot !== null) {
+    const previous = bookSlot.get(item.bookSlot);
     if (previous !== undefined) {
       target[previous] = null;
       replaced = true;
     }
-    bookSlot.set(slotKey, target.length);
+    bookSlot.set(item.bookSlot, target.length);
   }
   target.push(item);
   return replaced;
 }
 
-function collapseBooks(data: readonly EngineMarketData[]): readonly EngineMarketData[] {
+function collapseBooks(data: readonly MarketItemRef[]): readonly MarketItemRef[] {
   if (data.length <= 1) return data;
-  const out: (EngineMarketData | null)[] = [];
+  const out: (MarketItemRef | null)[] = [];
   const bookSlot = new Map<string, number>();
   let collapsed = false;
   for (const item of data) {
     if (appendMarketItem(out, bookSlot, item)) collapsed = true;
   }
-  return collapsed ? out.filter((item): item is EngineMarketData => item !== null) : data;
+  return collapsed ? out.filter((item): item is MarketItemRef => item !== null) : data;
 }
 
 export class MarketBatcher {
-  private pending: (EngineMarketData | null)[] = [];
+  private pending: (MarketItemRef | null)[] = [];
   private bookSlot = new Map<string, number>();
   private hasCollapsed = false;
   private timer: unknown = null;
@@ -49,10 +48,10 @@ export class MarketBatcher {
 
   constructor(
     private readonly deps: BatcherDeps,
-    private readonly flush: (data: readonly EngineMarketData[], timing?: BatcherTiming) => void,
+    private readonly flush: (data: readonly MarketItemRef[], timing?: BatcherTiming) => void,
   ) {}
 
-  push(data: readonly EngineMarketData[], timing?: BatcherTiming): void {
+  push(data: readonly MarketItemRef[], timing?: BatcherTiming): void {
     if (data.length === 0) return;
     const now = this.deps.now();
     if (this.timer === null && this.pending.length === 0 && now - this.lastFlushMs >= MARKET_COALESCE_MS) {
@@ -92,7 +91,7 @@ export class MarketBatcher {
     this.bookSlot.clear();
     this.hasCollapsed = false;
     this.pendingTiming = null;
-    const ready = collapsed ? pending.filter((item): item is EngineMarketData => item !== null) : (pending as EngineMarketData[]);
+    const ready = collapsed ? pending.filter((item): item is MarketItemRef => item !== null) : (pending as MarketItemRef[]);
     if (ready.length > 0) this.flush(ready, timing);
   }
 }

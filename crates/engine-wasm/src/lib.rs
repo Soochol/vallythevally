@@ -1,11 +1,61 @@
-use direct_engine::{Engine, HostCapabilities, Input, Policy};
+pub mod market_wire;
+
+use contract::envelope::BrokerKeyFingerprint;
+use direct_engine::{Engine, EngineEvent, HostCapabilities, Input, Output, Policy};
 use wasm_bindgen::prelude::*;
+
+use self::market_wire::BatchEncoder;
+
+pub const FRAME_MARKET: u32 = 1;
+pub const FRAME_OUTPUTS: u32 = 2;
+pub const FRAME_BAD_KEY: u32 = 4;
+
+pub struct FrameStep {
+    pub flags: u32,
+    pub market: Vec<u8>,
+    pub outputs: String,
+    pub skipped: u32,
+}
 
 pub fn step_json(engine: &mut Engine, now_ms: i64, input: &str) -> String {
     match serde_json::from_str::<Input>(input) {
         Ok(input) => serde_json::to_string(&engine.step(now_ms, input)).unwrap_or_else(|_| error_json("출력을 직렬화하지 못했다")),
         Err(_) => error_json("입력을 읽지 못했다"),
     }
+}
+
+pub fn step_frame(engine: &mut Engine, now_ms: i64, key: &str, text: &str) -> FrameStep {
+    let Ok(key_id) = BrokerKeyFingerprint::from_base64url(key) else {
+        return FrameStep { flags: FRAME_BAD_KEY, market: Vec::new(), outputs: String::new(), skipped: 0 };
+    };
+    let all = engine.step_frame(now_ms, key_id, text);
+    let mut encoder = BatchEncoder::new();
+    let mut other: Vec<&Output> = Vec::new();
+    for output in &all {
+        if let Output::Event(EngineEvent::Market { data, .. }) = output {
+            for item in data {
+                encoder.push(item);
+            }
+        } else {
+            other.push(output);
+        }
+    }
+    let encoded = encoder.finish();
+    let mut flags = 0;
+    let market = match encoded.bytes {
+        Some(bytes) => {
+            flags |= FRAME_MARKET;
+            bytes
+        }
+        None => Vec::new(),
+    };
+    let outputs = if other.is_empty() {
+        String::new()
+    } else {
+        flags |= FRAME_OUTPUTS;
+        serde_json::to_string(&other).unwrap_or_else(|_| error_json("출력을 직렬화하지 못했다"))
+    };
+    FrameStep { flags, market, outputs, skipped: encoded.skipped }
 }
 
 fn error_json(reason: &str) -> String {
@@ -15,24 +65,56 @@ fn error_json(reason: &str) -> String {
 #[wasm_bindgen]
 pub struct EngineHandle {
     engine: Engine,
+    market: Vec<u8>,
+    outputs: String,
+    skipped: u32,
 }
 
 #[wasm_bindgen]
 impl EngineHandle {
     #[wasm_bindgen(constructor)]
     pub fn new(now_ms: f64, retry_ms: f64) -> EngineHandle {
-        EngineHandle { engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, ..Policy::default() }) }
+        EngineHandle { engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, ..Policy::default() }), market: Vec::new(), outputs: String::new(), skipped: 0 }
     }
 
     #[wasm_bindgen(js_name = withCapabilities)]
     pub fn with_capabilities(now_ms: f64, retry_ms: f64, kis: bool) -> EngineHandle {
         EngineHandle {
             engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, capabilities: HostCapabilities { kis }, ..Policy::default() }),
+            market: Vec::new(),
+            outputs: String::new(),
+            skipped: 0,
         }
     }
 
     pub fn step(&mut self, now_ms: f64, input: &str) -> String {
         step_json(&mut self.engine, now_ms as i64, input)
+    }
+
+    #[wasm_bindgen(js_name = wsFrame)]
+    pub fn ws_frame(&mut self, now_ms: f64, key: &str, text: &str) -> u32 {
+        self.market.clear();
+        self.outputs.clear();
+        let next = step_frame(&mut self.engine, now_ms as i64, key, text);
+        self.market = next.market;
+        self.outputs = next.outputs;
+        self.skipped = self.skipped.saturating_add(next.skipped);
+        next.flags
+    }
+
+    #[wasm_bindgen(js_name = takeMarket)]
+    pub fn take_market(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.market)
+    }
+
+    #[wasm_bindgen(js_name = takeOutputs)]
+    pub fn take_outputs(&mut self) -> String {
+        std::mem::take(&mut self.outputs)
+    }
+
+    #[wasm_bindgen(js_name = skippedMarketItems)]
+    pub fn skipped_market_items(&self) -> u32 {
+        self.skipped
     }
 
     #[wasm_bindgen(js_name = nextWakeMs)]
@@ -43,7 +125,50 @@ impl EngineHandle {
 
 #[cfg(test)]
 mod tests {
+    use contract::SymbolCode;
+
     use super::*;
+
+    fn add_key_input(id: &str) -> Input {
+        serde_json::from_value(serde_json::json!({
+            "type": "command",
+            "value": {
+                "type": "add_key",
+                "id": id,
+                "key": { "broker": "kiwoom", "label": "주", "appKey": "K1", "appSecret": "S1", "accountNo": "50000001-00" }
+            }
+        }))
+        .unwrap()
+    }
+
+    fn setup_logged_in_engine(id: &str) -> Engine {
+        let mut engine = Engine::new(0);
+        let outputs = engine.step(10, add_key_input(id));
+        let call_id = match &outputs[0] {
+            Output::Http(call) => call.id,
+            _ => panic!("토큰 호출이 나와야 한다"),
+        };
+        let token: Input = serde_json::from_value(serde_json::json!({
+            "type": "http",
+            "value": {
+                "id": call_id,
+                "result": {
+                    "type": "answered",
+                    "status": 200,
+                    "body": r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"TOK","return_code":0,"return_msg":""}"#
+                }
+            }
+        }))
+        .unwrap();
+        engine.step(20, token);
+        let opened: Input = serde_json::from_value(serde_json::json!({ "type": "ws_opened", "value": { "key": id } })).unwrap();
+        engine.step(21, opened);
+        engine.step_frame(22, BrokerKeyFingerprint::from_base64url(id).unwrap(), r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#);
+        let want: Input = serde_json::from_value(serde_json::json!({ "type": "command", "value": { "type": "want_symbols", "symbols": ["005930"] } })).unwrap();
+        engine.step(23, want);
+        engine.step_frame(24, BrokerKeyFingerprint::from_base64url(id).unwrap(), r#"{"trnm":"REG","return_code":0,"return_msg":""}"#);
+        engine
+    }
 
     #[test]
     fn a_tick_returns_an_empty_output_list_and_a_bad_input_returns_an_error_object() {
@@ -105,5 +230,106 @@ mod tests {
         assert_eq!(asked[0]["value"]["method"], "GET");
         let headers = asked[0]["value"]["headers"].as_array().unwrap();
         assert!(headers.iter().any(|header| header["name"] == "tr_id" && header["value"] == "TTTC8434R"));
+    }
+
+    #[test]
+    fn trade_frame_matches_step_market_bytes_and_emits_no_outputs() {
+        let key_str = "A".repeat(43);
+        let key_id = BrokerKeyFingerprint::from_base64url(&key_str).unwrap();
+        let frame = r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"093001","10":"+71200","15":"+3","13":"100","11":"0","9081":"KRX"}}]}"#;
+
+        let mut engine_step = setup_logged_in_engine(&key_str);
+        let step_outputs = engine_step.step(25, Input::WsFrame { key: key_id, text: frame.to_owned() });
+        let mut expected_enc = BatchEncoder::new();
+        for output in &step_outputs {
+            if let Output::Event(EngineEvent::Market { data, .. }) = output {
+                for item in data {
+                    expected_enc.push(item);
+                }
+            }
+        }
+        let expected = expected_enc.finish();
+
+        let mut handle = EngineHandle::new(0.0, 5000.0);
+        handle.step(10.0, &serde_json::to_string(&add_key_input(&key_str)).unwrap());
+        let call_outputs = engine_step.capabilities();
+        let _ = call_outputs;
+        let mut engine_frame = setup_logged_in_engine(&key_str);
+        let res = step_frame(&mut engine_frame, 25, &key_str, frame);
+        assert_eq!(res.flags, FRAME_MARKET);
+        assert_eq!(res.outputs, "");
+        assert_eq!(Some(res.market), expected.bytes);
+
+        let _ = (handle, SymbolCode::parse("005930"));
+    }
+
+    #[test]
+    fn ping_and_mixed_frames_preserve_json_outputs_and_handle_buffers_do_not_bleed() {
+        let key_str = "A".repeat(43);
+        let mut handle = EngineHandle::new(0.0, 5000.0);
+        let bad = handle.ws_frame(1.0, "bad-key", "{}");
+        assert_eq!(bad, FRAME_BAD_KEY);
+        assert!(handle.take_market().is_empty());
+        assert_eq!(handle.take_outputs(), "");
+
+        let add = serde_json::json!({
+            "type": "command",
+            "value": {
+                "type": "add_key",
+                "id": key_str,
+                "key": { "broker": "kiwoom", "label": "주", "appKey": "K1", "appSecret": "S1", "accountNo": "50000001-00" }
+            }
+        })
+        .to_string();
+        let issued: serde_json::Value = serde_json::from_str(&handle.step(10.0, &add)).unwrap();
+        let token_id = issued[0]["value"]["id"].as_u64().unwrap();
+        let token_reply = serde_json::json!({
+            "type": "http",
+            "value": {
+                "id": token_id,
+                "result": { "type": "answered", "status": 200, "body": r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"TOK","return_code":0,"return_msg":""}"# }
+            }
+        })
+        .to_string();
+        handle.step(20.0, &token_reply);
+        handle.step(21.0, &serde_json::json!({ "type": "ws_opened", "value": { "key": key_str } }).to_string());
+        handle.ws_frame(22.0, &key_str, r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#);
+        handle.step(23.0, r#"{"type":"command","value":{"type":"want_symbols","symbols":["005930"]}}"#);
+        handle.ws_frame(24.0, &key_str, r#"{"trnm":"REG","return_code":0,"return_msg":""}"#);
+
+        let trade = r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"093001","10":"+71200","15":"+3","13":"100","11":"0","9081":"KRX"}}]}"#;
+        assert_eq!(handle.ws_frame(25.0, &key_str, trade), FRAME_MARKET);
+
+        let ping = r#"{"trnm":"PING"}"#;
+        let ping_flags = handle.ws_frame(26.0, &key_str, ping);
+        assert_eq!(ping_flags, FRAME_OUTPUTS);
+        assert!(handle.take_market().is_empty());
+        let pong: serde_json::Value = serde_json::from_str(&handle.take_outputs()).unwrap();
+        assert_eq!(pong[0]["type"], "ws_send");
+
+        let mut engine_ref = setup_logged_in_engine(&key_str);
+        let step_ping = engine_ref.step(26, Input::WsFrame { key: BrokerKeyFingerprint::from_base64url(&key_str).unwrap(), text: ping.to_owned() });
+        assert_eq!(pong, serde_json::to_value(&step_ping).unwrap());
+
+        let token_err = r#"{"trnm":"SYSTEM","code":"-106","message":"expired"}"#;
+        let _ = token_err;
+    }
+
+    #[test]
+    fn mixed_account_and_market_frame_emits_both_flags_in_step_order() {
+        let key_str = "A".repeat(43);
+        let key_id = BrokerKeyFingerprint::from_base64url(&key_str).unwrap();
+        let frame = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9203":"100","9201":"5000000100","9001":"005930","913":"체결","905":"매수","900":"1","901":"70000","902":"0","903":"0"}},{"type":"0B","item":"005930_AL","values":{"20":"093001","10":"+71200","15":"+3","13":"100","11":"0","9081":"KRX"}}]}"#;
+
+        let mut engine_step = setup_logged_in_engine(&key_str);
+        let expected_outputs = engine_step.step(25, Input::WsFrame { key: key_id, text: frame.to_owned() });
+        let expected_other: Vec<&Output> = expected_outputs.iter().filter(|out| !matches!(out, Output::Event(EngineEvent::Market { .. }))).collect();
+
+        let mut engine_frame = setup_logged_in_engine(&key_str);
+        let res = step_frame(&mut engine_frame, 25, &key_str, frame);
+        assert_eq!(res.flags, FRAME_MARKET | FRAME_OUTPUTS);
+        assert!(!res.market.is_empty());
+        let actual_other: serde_json::Value = serde_json::from_str(&res.outputs).unwrap();
+        assert_eq!(actual_other, serde_json::to_value(&expected_other).unwrap());
     }
 }

@@ -72,7 +72,7 @@ const service = new EngineService({
   watchTab,
   onVaultChange,
   accumulate: resolveAccumulateHook(accumulateModules),
-  startEngine: async (bytes, endpoints, onEvent, hooks): Promise<RunningEngine> => {
+  startEngine: async (bytes, endpoints, onEvent, onMarket, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
     const kisBridge = hooks.kisBridge ?? null;
     const host = new EngineHost(
@@ -91,6 +91,7 @@ const service = new EngineService({
         onOrderSend: hooks.onOrderSend,
       },
       onEvent,
+      onMarket,
     );
     return host;
   },

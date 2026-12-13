@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
 import { useUnresolvedStore } from "../gateway/order/unresolved";
 import { installLedgerWatch, installedLedgerWatch } from "../gateway/unresolvedWatch";
-import { encodeMarketBatch } from "../vault/engine/marketWire";
+import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
 import { installDirectControls, installedDirectControls } from "./direct/controls";
 import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
