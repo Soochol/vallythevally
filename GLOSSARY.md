@@ -257,19 +257,19 @@ _Avoid_: 창별 기준점, 브레이크포인트
 _Avoid_: 회원, 유저, 방문자, 고객, 운영자
 
 **계정**:
-사용자가 Google이나 Naver로 로그인해 갖는 신원 하나. `(provider, subject)`로 식별하고, 이메일로 다른 계정과 이어 주지 않는다. 정문 `tikk-api`의 Google·네이버 로그인은 이름(닉네임)·이메일을 선택값으로 받아 계정 행에 두고 화면 표시·알림·계정 찾기에만 쓰며, 옛 **계정 서버**(`vally-account`, `account-server`)는 고유 번호만 쓴다. 계정에는 **셋업**이 붙는다. 키움 키와 시세는 계정에 붙지 않는다.
+사용자가 Google이나 Naver로 로그인해 갖는 신원 하나. `(provider, subject)`로 식별하고, 이메일로 다른 계정과 이어 주지 않는다. 정문 `tikk-api`의 Google·네이버 로그인은 이름(닉네임)·이메일을 선택값으로 받아 계정 행에 두고 화면 표시·알림·계정 찾기에만 쓴다(퇴역한 `account-server`는 고유 번호만 썼다). 계정에는 **셋업**이 붙는다. 키움 키와 시세는 계정에 붙지 않는다.
 _Avoid_: 회원, 프로필, 아이디
 
 **공개 모드**:
-서버가 **공개 리스너**를 더 열어 여러 **사용자**가 웹 화면만 열어 쓰게 하는 운영. `VALLY_PUBLIC_BIND`와 `VALLY_PUBLIC_ORIGIN`이 둘 다 있을 때만 켜지고, 없으면 지금과 같다. 사용자는 브라우저로 **계정 서버** 기능에 직접 로그인하고, 키움 키는 자기 브라우저에만 둔다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)).
+다중 사용자 정문 `tikk-api`(`crates/api`)를 통해 여러 **사용자**가 웹 화면으로 로그인·공용 자료·개인 문서 저장을 쓰는 운영. 키움 키는 자기 브라우저 금고에만 둔다([ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
 _Avoid_: 서비스 모드, 호스팅 모드
 
-**공개 리스너**:
-**공개 모드**에서 인터넷으로 나가는 입구([`docs/cloud-entry.md`](docs/cloud-entry.md)) 뒤에 두는 두 번째 리스너. 라우터를 허용 목록으로 만들어 화면 파일, 로그인, **공용 자료** 읽기, **계정**별 **셋업**만 받는다. 주문·시스템·`/api/ws` 라우트는 없다.
+**공개 리스너** *(퇴역)*:
+예전 `vally-server` 프로세스에 두 번째로 열던 공용 입구. `tikk-api`로 옮기면서 제거되었다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
-운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다. 운영자도 정문을 쓰므로 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 내린다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+운영자가 로컬·개발 환경의 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 `vally-server` 리스너. 운영자도 정문을 쓰므로 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 내린다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 내부 서버, 관리자 서버
 
 **운영 라우트**:
@@ -311,7 +311,7 @@ _Avoid_: 호가 봉, 호가 스냅샷, 분별 호가
 _Avoid_: 프레시 월, 허매도 벽
 
 **세션**:
-**공개 모드**에서 브라우저가 로그인한 뒤 쿠키(`__Host-vally_session`)로 가리키는 로그인 상태. 값의 SHA-256만 서버에 두고, 30일 안 쓰거나 만든 지 90일이 지나면 만료한다. 로그아웃과 계정 삭제가 폐기한다.
+**공개 모드**에서 브라우저가 로그인한 뒤 쿠키(`__Host-tikk_session`)로 가리키는 로그인 상태. 값의 SHA-256만 `tikk-api` DB에 두고, 30일 안 쓰거나 만든 지 90일이 지나면 만료한다. 로그아웃과 계정 삭제가 폐기한다.
 _Avoid_: 토큰, 로그인 쿠키
 
 **데스크톱 앱**:
@@ -331,23 +331,23 @@ _Avoid_: 프록시, 한투 게이트웨이, 한투 서버
 _Avoid_: 커넥터 로그인, 웹뷰 로그인
 
 **공용 서버**:
-운영자가 한 곳에서 돌리며 로그인, **계정**별 **셋업**, **공용 자료**만 맡는 서버. 사용자 키를 받지 않는다. **계정 서버**와 **공개 리스너**가 그 입구다.
+운영자가 한 곳에서 돌리며 로그인, **계정**별 **셋업**, **공용 자료**만 맡는 서버(`tikk-api`). 사용자 키를 받지 않는다.
 _Avoid_: 백엔드, 중계 서버
 
 **커넥터**:
-사용자 PC에서 도는 `vally-server`. 키움 키와 시세를 다루고 화면을 서빙한다. **계정 서버** 주소가 없으면 로컬 전용 모드로 돈다. **공개 모드**에서는 사용자가 커넥터 없이 브라우저만 쓴다.
+사용자 PC에서 도는 `vally-server`의 옛 이름. 현재는 로컬 전용 모드로 동작하며 **공개 모드**에서는 사용자가 `vally-server` 없이 브라우저만 쓴다.
 _Avoid_: 에이전트, 클라이언트, 로컬 서버, 연결
 
-**계정 서버**:
-공개 주소에서 받는 `vally-account`. 로그인과 커넥터 토큰, **계정**별 **셋업** 저장만 맡고 시세는 거치거나 저장하지 않는다. **공개 모드**에서는 라이브러리로 **공개 리스너** 안에 붙어 브라우저 로그인과 **세션**도 맡는다.
+**계정 서버** *(퇴역)*:
+예전에 로그인·커넥터 토큰·**계정**별 **셋업** 저장을 맡던 `vally-account`(`crates/account-server`). `tikk-api`(`crates/api`)로 통합되며 퇴역했다([ADR 0084](docs/adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
 _Avoid_: 백엔드, 인증 서버, 클라우드
 
 **셋업**:
 한 **계정**의 관심종목(그룹 포함), 조건식, 화면 상태, 레이아웃, 드로잉 문서 모음. 키움 키·토큰, 스크리너 저장소, 재무자료, 시세는 들지 않는다.
 _Avoid_: 설정, 환경설정, 프리셋, 프로필
 
-**동기화**:
-**커넥터**의 로컬 셋업 사본과 **계정 서버**의 셋업을 문서 단위로 맞추는 일. 충돌하면 revision이 큰 쪽이 이긴다. 시세는 동기화하지 않는다.
+**동기화** *(퇴역)*:
+예전 **커넥터**의 로컬 셋업 사본과 **계정 서버**의 셋업을 맞추던 기능. `vally-server` 동기화 경로와 `account-server` 퇴역과 함께 제거되었다.
 _Avoid_: 백업, 업로드, 복제
 
 **공용 시세 평면**:

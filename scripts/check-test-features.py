@@ -20,7 +20,6 @@ UNIFIER = "crates/test-features/Cargo.toml"
 TEST_STAGES = {
     "core-test": "-p domain -p indicators -p indicators-wasm -p journal-core -p journal-wasm -p pattern -p hub-tap -p broker-core -p kiwoom-core -p kis-core -p direct-engine -p engine-wasm -p accumulate-core -p accumulate-wasm -p market-time",
     "collector-test": "-p hoga-format -p collector -p rest-pool",
-    "account-server-test": "-p account-server",
     "script-test": "-p script",
     "script-wasm-test": "-p script-wasm",
     "backtest-test": "-p backtest",

@@ -4,4 +4,3 @@ feed-hub -> server
 feed-ingest -> server
 rest-pool -> server
 shared-reads -> server
-test-features -> account-server
