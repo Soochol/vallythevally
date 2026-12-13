@@ -71,10 +71,22 @@ export interface AuditCall {
   readonly query: string;
 }
 
+export interface HeldAuditCall {
+  readonly received: Promise<void>;
+  release(answer?: OwnerAnswer): void;
+}
+
+interface PendingAuditHold {
+  resolveReceived(): void;
+  readonly replyPromise: Promise<OwnerAnswer>;
+  resolveReply(answer: OwnerAnswer): void;
+}
+
 export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
   readonly sequence: string[] = [];
   overrides: Partial<Record<AuditPath, OwnerAnswer>> = {};
+  private readonly heldIntents: PendingAuditHold[] = [];
   private readonly ledger = new FakeLedgerServer();
   private server: Server | null = null;
   private port = 0;
@@ -120,12 +132,37 @@ export class OrderAuditDesk {
     }
   }
 
+  holdIntent(): HeldAuditCall {
+    let resolveReceived!: () => void;
+    let resolveReply!: (answer: OwnerAnswer) => void;
+    const received = new Promise<void>((resolve) => {
+      resolveReceived = resolve;
+    });
+    const replyPromise = new Promise<OwnerAnswer>((resolve) => {
+      resolveReply = resolve;
+    });
+    this.heldIntents.push({ resolveReceived, replyPromise, resolveReply });
+    return {
+      received,
+      release(answer = { status: 503, body: {} }) {
+        resolveReply(answer);
+      },
+    };
+  }
+
   private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): Promise<OwnerAnswer> {
     const single = path === "intents" ? "intent" : path === "results" ? "result" : null;
     const recorded = single === null ? path : single;
     for (const item of single === null ? [body] : (body as readonly unknown[])) {
       this.calls.push({ path: recorded, method, body: item, origin, query: query.toString() });
       this.sequence.push(recorded);
+    }
+    if (recorded === "intent") {
+      const held = this.heldIntents.shift();
+      if (held) {
+        held.resolveReceived();
+        return held.replyPromise;
+      }
     }
     const override = this.overrides[recorded];
     if (override !== undefined) return Promise.resolve(override);

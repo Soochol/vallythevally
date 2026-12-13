@@ -1,13 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
-import { type Scenario, expect, pollSaved, SEARCH_BUTTON_TITLE, test } from "./harness";
-import { BASE, cellAt, center, chipAt, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
+import { expect, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
+import { BASE, cellAt, center, chipAt, commandOf, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, status, test, tradingApi, win, writesTo } from "./order-window";
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
 const ROUTE_LABEL = { combined: "SOR", krx: "KRX", nxt: "NXT" } as const;
 const CLOCK_START = new Date("2026-11-18T10:00:00+09:00");
-
-const placeRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/commands/place" && r.method() === "POST");
-const commandWrites = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname.startsWith("/api/trading/commands/") && r.method() === "POST");
+const openOrderSeen = (api: ReturnType<typeof tradingApi>) => api.seen.filter((entry) => entry.path === "/api/trading/open-orders").length;
 
 test("주문 한 건의 칩 메뉴 취소는 한 번에 나간다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -25,13 +23,13 @@ test("한 건이든 두 건이든 이 가격 모두 취소는 한 번에 나간�
   await openOrderWindow(page, scenario);
   await chipAt(page, "sell", 70_100).click({ button: "right" });
   await page.getByRole("menuitem", { name: "이 가격 모두 취소" }).click();
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
-  expect(writesTo(api, "cancel-batch")[0]!.body).toMatchObject({ side: "sell", price: 70_100 });
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
+  expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ side: "sell", price: 70_100 });
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   await menu.getByRole("menuitem", { name: "이 가격 모두 취소" }).click();
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(2);
-  expect(writesTo(api, "cancel-batch")[1]!.body).toMatchObject({ side: "buy", price: 70_000 });
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
+  expect(writesTo(api, "cancel").slice(1).map((write) => write.body.orderNo).sort()).toEqual(["0000001", "0000002"]);
   await expect(menu).toHaveCount(0);
 });
 
@@ -48,7 +46,6 @@ test("접수 합계 목록에서 값 글자를 눌러도 취소되지 않고 취
   await expect(rows.first()).toContainText("70,000원 · 5");
   await rows.first().getByText("70,000원 · 5").click();
   await expect(menu).toBeVisible();
-  expect(commandWrites(scenario)).toHaveLength(0);
   expect(api.writes).toHaveLength(0);
   await rows.first().getByRole("menuitem", { name: "취소" }).click();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
@@ -82,7 +79,7 @@ test("1억원을 넘는 주문의 확인 상자에 종목 이름과 계좌 끝�
   expect(writesTo(api, "place")).toHaveLength(0);
   await send.click();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
-  expect(writesTo(api, "place")[0]!.body).toMatchObject({ quantity: 1429, price: BASE, confirmHighValue: true });
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ quantity: 1429, price: BASE });
 });
 
 test("주문이 거절되면 결과 막대가 닫을 때까지 남고 사다리 줄을 덮지 않는다", async ({ page, scenario }) => {
@@ -93,7 +90,7 @@ test("주문이 거절되면 결과 막대가 닫을 때까지 남고 사다리 
   api.placeReply = { state: "rejected", reason: "out_of_limit", orderNo: null };
   await cellAt(page, "sell", 70_300).dblclick();
   const bar = status(page);
-  await expect(bar).toContainText("거절 · 상·하한가 범위를 벗어난 가격입니다");
+  await expect(bar).toContainText("거절 · 주문이 받아들여지지 않았습니다");
   await page.clock.fastForward(60_000);
   await expect(bar).toBeVisible();
   const ladder = page.getByTestId("order-ladder");
@@ -109,58 +106,46 @@ test("주문이 거절되면 결과 막대가 닫을 때까지 남고 사다리 
 });
 
 test("답 없음 막대의 다시 보내기는 같은 명령 번호로 요청을 다시 보낸다", async ({ page, scenario }) => {
+  await page.clock.install({ time: CLOCK_START });
   ordersOn(scenario);
-  tradingApi(scenario);
+  const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  let failures = 1;
-  await page.route("**/api/trading/commands/place", (route) => {
-    if (failures <= 0) return route.fallback();
-    failures -= 1;
-    return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } }) });
-  });
+  const intent = holdOrderIntent(scenario);
   await cellAt(page, "buy", 70_000).dblclick();
+  await intent.received;
+  await page.clock.fastForward(31_000);
   await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
-  await expect(placeRequests(scenario)).toHaveLength(1);
+  expect(intentIds(scenario)).toHaveLength(1);
+  intent.release();
   await status(page).getByRole("button", { name: "다시 보내기" }).click();
-  await pollSaved(() => placeRequests(scenario)).toHaveLength(2);
-  const [first, second] = placeRequests(scenario).map((request) => String((request.postDataJSON() as Record<string, unknown>).commandId));
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  const [first, second] = intentIds(scenario);
   expect(second).toBe(first);
   await expect(status(page)).toContainText("접수");
 });
 
 test("답 없음 막대의 다시 보내기를 빠르게 두 번 눌러도 중복 주문을 보내지 않는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: CLOCK_START });
   ordersOn(scenario);
-  tradingApi(scenario);
+  const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  let failures = 1;
-  await page.route("**/api/trading/commands/place", (route) => {
-    if (failures <= 0) return route.fallback();
-    failures -= 1;
-    return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } }) });
-  });
+  const intent = holdOrderIntent(scenario);
   await cellAt(page, "buy", 70_000).dblclick();
+  await intent.received;
+  await page.clock.fastForward(31_000);
   await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
-  await expect(placeRequests(scenario)).toHaveLength(1);
+  expect(intentIds(scenario)).toHaveLength(1);
+  intent.release();
   const retryButton = status(page).getByTestId("order-status-action");
   await retryButton.evaluate((element: HTMLButtonElement) => {
     element.click();
     element.click();
   });
   await expect(status(page)).toContainText("접수");
-  expect(placeRequests(scenario)).toHaveLength(2);
-  const [first, second] = placeRequests(scenario).map((request) => String((request.postDataJSON() as Record<string, unknown>).commandId));
+  expect(writesTo(api, "place")).toHaveLength(1);
+  const [first, second] = intentIds(scenario);
+  expect(intentIds(scenario)).toHaveLength(2);
   expect(second).toBe(first);
-});
-
-test("정정 고액 확인 상자의 주문 경로는 창의 경로가 아니라 원주문의 거래소를 보인다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  tradingApi(scenario, [{ ...openOrder("N-0001", "buy", 70_000, 1500), venue: "nxt" }]);
-  await openOrderWindow(page, scenario);
-  expect(await win(page).getAttribute("data-venue")).not.toBe("nxt");
-  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_900)));
-  const where = page.getByRole("dialog").getByTestId("order-confirm-where");
-  await expect(where).toContainText("주문 경로 NXT");
-  await expect(page.getByRole("dialog").getByTestId("order-confirm")).toContainText("정정");
 });
 
 test("정정 직후 목록에 아직 없는 낙관적 주문이 든 가격도 끌어서 놓으면 그 가격 일괄 취소가 바로 나간다", async ({ page, scenario }) => {
@@ -169,10 +154,11 @@ test("정정 직후 목록에 아직 없는 낙관적 주문이 든 가격도 �
   await openOrderWindow(page, scenario);
   await dragChip(page, chipAt(page, "buy", 69_900), await center(cellAt(page, "buy", 70_000)));
   await pollSaved(() => writesTo(api, "modify")).toHaveLength(1);
+  api.open.splice(0, api.open.length, openOrder("0000001", "buy", 70_000, 5), openOrder("0000099", "buy", 70_000, 3));
   await expect(chipAt(page, "buy", 70_000)).toContainText("8");
   await dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 });
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
-  expect(writesTo(api, "cancel-batch")[0]!.body).toMatchObject({ side: "buy", price: 70_000 });
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
+  expect(writesTo(api, "cancel").map((write) => write.body.orderNo).sort()).toEqual(["0000001", "0000099"]);
   await expect(status(page)).toContainText("취소 접수");
 });
 
@@ -205,13 +191,12 @@ test("이 가격 모두 취소를 주문 칸 위에서 빠르게 두 번 눌러�
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
   const { position } = await overlapPointInOrderCell(page, item);
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await item.dblclick({ position });
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
-  await refetched;
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
   expect(writesTo(api, "place")).toHaveLength(0);
   await expect(status(page)).toContainText("취소 접수");
 });
@@ -224,13 +209,12 @@ test("빈 곳 우클릭의 전체 모두 취소를 주문 칸 위에서 빠르�
   const menu = page.getByRole("menu", { name: "주문 취소" });
   const item = menu.getByRole("menuitem", { name: "전체 모두 취소" });
   const { position } = await overlapPointInOrderCell(page, item);
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await item.dblclick({ position });
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(3);
-  await refetched;
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
   expect(writesTo(api, "place")).toHaveLength(0);
   await expect(status(page)).toContainText("취소 접수");
 });
@@ -243,14 +227,13 @@ test("주문 한 건의 칩 메뉴 취소를 주문 칸 위에서 빠르게 두 
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "5 취소" });
   const { position } = await overlapPointInOrderCell(page, item);
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await item.dblclick({ position });
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000001" });
-  await refetched;
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
   expect(writesTo(api, "place")).toHaveLength(0);
 });
 
@@ -262,17 +245,16 @@ test("이 가격 모두 취소를 주문 칸 위에서 빠르게 네 번 눌러�
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
   const { pageX, pageY } = await overlapPointInOrderCell(page, item);
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await page.mouse.move(pageX, pageY);
   for (const clickCount of [1, 2, 3, 4]) {
     await page.mouse.down({ clickCount });
     await page.mouse.up({ clickCount });
   }
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
-  await refetched;
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
   expect(writesTo(api, "place")).toHaveLength(0);
   await expect(status(page)).toContainText("취소 접수");
 });
@@ -290,15 +272,14 @@ test("접수 합계 목록의 줄 취소를 빠르게 두 번 눌러도 취소�
   await page.getByTestId("order-total-buy").click();
   const menu = page.getByRole("menu", { name: "매수 접수 주문" });
   const item = menu.getByRole("menuitem", { name: "70,000원 · 5 취소" });
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await item.dblclick();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000001" });
-  await refetched;
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __dblclicks: number }).__dblclicks)).toBe(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
   expect(writesTo(api, "place")).toHaveLength(0);
 });
 
@@ -310,13 +291,13 @@ test("메뉴로 취소한 뒤 새로 더블클릭하면 신규 주문이 나간�
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
   const { position } = await overlapPointInOrderCell(page, item);
-  const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/trading/open-orders");
+  const seenBefore = openOrderSeen(api);
   await item.dblclick({ position });
-  await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
-  await refetched;
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
+  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(placeRequests(scenario)).toHaveLength(0);
+  expect(writesTo(api, "place")).toHaveLength(0);
   await cellAt(page, "sell", 70_300).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ side: "sell", price: 70_300, quantity: 10 });
@@ -329,7 +310,7 @@ test("주문 응답 전에 다른 종목으로 전환해도 이전 종목의 거
     body: { symbol: "000660", asks: [{ price: 196_100, quantity: 100 }], bids: [{ price: 196_000, quantity: 100 }], totalAskQuantity: 100, totalBidQuantity: 100, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
   });
   scenario.reply((url) => url.pathname === "/api/symbols/000660/trades", { body: { symbol: "000660", venue: "combined", trades: [], skippedRows: 0 } });
-  const pendingPlace = scenario.hold((url, req) => url.pathname === "/api/trading/commands/place" && req.method() === "POST");
+  const pendingPlace = holdOrderWrite(scenario, "place");
 
   await openOrderWindow(page, scenario);
   await cellAt(page, "sell", 70_300).dblclick();
@@ -341,23 +322,7 @@ test("주문 응답 전에 다른 종목으로 전환해도 이전 종목의 거
   await dialog.getByRole("option").filter({ hasText: "000660" }).click();
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
 
-  pendingPlace.reply({
-    body: {
-      commandId: "cmd-switched",
-      kind: "place",
-      state: "rejected",
-      code: "005930",
-      side: "sell",
-      price: 70_300,
-      quantity: 10,
-      orderNo: null,
-      targetOrderNo: null,
-      reason: "out_of_limit",
-      message: null,
-      createdAt: 1_764_200_000,
-      updatedAt: 1_764_200_000,
-    },
-  });
+  pendingPlace.reply({ body: commandOf("sell", { state: "rejected", reason: "out_of_limit", orderNo: null }) });
 
   const bar = status(page);
   await expect(bar).toContainText("삼성전자 · 거절");

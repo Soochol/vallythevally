@@ -3,8 +3,8 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
-import { cell, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
-import { cellAt, center, chipAt, CODE, dragChip, openOrder, openOrderWindow, ordersOn, SETTINGS, status, tradingApi, win, writesTo, type Api } from "./order-window";
+import { cell, expect, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
+import { cellAt, center, chipAt, CODE, commandOf, dragChip, holdOrderIntent, holdOrderWrite, openOrder, openOrderWindow, ordersOn, SETTINGS, status, test, tradingApi, win, writesTo, type Api } from "./order-window";
 
 test.use({ clockStart: "20261123140000" });
 
@@ -290,18 +290,17 @@ test.describe("호가 복기 주문 추가", () => {
   });
 
   test("503 실패 뒤 호가 복기를 켜면 상태 막대의 다시 보내기와 접수 직후 되돌리기가 모두 차단된다", async ({ page, scenario }) => {
+    await page.clock.install({ time: new Date("2026-11-23T14:00:00+09:00") });
     const api = await openReady(page, scenario, { replayOn: false });
-    let failOnce = true;
-    await page.route("**/api/trading/commands/place", (route) => {
-      if (!failOnce) return route.fallback();
-      failOnce = false;
-      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } }) });
-    });
+    const intent = holdOrderIntent(scenario);
 
     await cellAt(page, "buy", 70_100).dblclick();
+    await intent.received;
+    await page.clock.fastForward(31_000);
     await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
     const retryButton = status(page).getByRole("button", { name: /다시 보내기/ });
     await expect(retryButton).toBeVisible();
+    intent.release();
 
     await replayToggle(page).click();
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
@@ -314,6 +313,7 @@ test.describe("호가 복기 주문 추가", () => {
     await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
     const undoButton = status(page).getByRole("button", { name: "되돌리기" });
     await expect(undoButton).toBeVisible();
+    api.open.push(openOrder("0000099", "buy", 70_100, 10));
 
     await replayToggle(page).click();
     await undoButton.click();
@@ -322,9 +322,9 @@ test.describe("호가 복기 주문 추가", () => {
   });
 
   test("첫 주문의 답을 기다리는 동안 다음 주문은 바로 나가고 호가 복기를 켠 뒤의 주문만 차단한다", async ({ page, scenario }) => {
-    await openReady(page, scenario, { replayOn: false });
-    const places = scenario.hold((url, request) => url.pathname === "/api/trading/commands/place" && request.method() === "POST");
-    const placePosts = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/commands/place" && r.method() === "POST").length;
+    const api = await openReady(page, scenario, { replayOn: false });
+    const places = holdOrderWrite(scenario, "place");
+    const placePosts = () => writesTo(api, "place").length;
 
     await cellAt(page, "buy", 70_100).dblclick();
     await places.received;
@@ -335,7 +335,7 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
     await cellAt(page, "buy", 70_000).dblclick();
     await expect(status(page)).toContainText(LOCK_TEXT);
-    places.reply({ body: { commandId: "cmd-first", kind: "buy", state: "accepted", orderNo: "0000010", targetOrderNo: null, price: 70_100, quantity: 10, reason: null } });
+    places.reply({ body: commandOf("buy", { orderNo: "0000010", price: 70_100 }) });
 
     await expect(page.getByTestId("order-queue")).toHaveCount(0);
     expect(placePosts()).toBe(2);
@@ -343,7 +343,7 @@ test.describe("호가 복기 주문 추가", () => {
 
   test("새로고침 뒤에도 호가 복기가 켜져 있으면 접근 확인 전부터 차트 미가리킴까지 주문이 잠긴다", async ({ page, scenario }) => {
     const api = await openReady(page, scenario);
-    await pollSaved(() => scenario.documents.uiPrefs().bookReplay).toBe(true);
+    await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>).bookReplay).toBe(true);
 
     const heldAccess = scenario.hold("/api/book-replay/access");
     await page.reload();

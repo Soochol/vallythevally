@@ -20,7 +20,7 @@ import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
 import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
-import { APP_ORIGIN, type KeyOwnerDesk, type OrderAuditDesk, sendTo, showDirectMeta, storeVaultKey, test as directAppTest } from "./fixtures/direct-app";
+import { APP_ORIGIN, type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, sendTo, showDirectMeta, storeVaultKey, test as directAppTest } from "./fixtures/direct-app";
 import type { FakeFeedHub } from "./fixtures/feed-hub";
 import { ACK_OK, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { daySummaryOf } from "./fixtures/scenario";
@@ -163,6 +163,7 @@ interface DirectRig {
   readonly seededKeys: Set<string>;
   readonly keyAccounts: Record<string, string>;
   readonly desiredAccounts: Record<string, { label: string; accountNo: string }>;
+  firstKeyLabel?: string;
   readonly heldWrites: Map<string, PendingKiwoomHold[]>;
   readonly heldOpenOrders: PendingKiwoomHold[];
   readonly lastOrderByNo: Map<string, TradingOpenOrder>;
@@ -340,8 +341,8 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
   };
 }
 
-async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: typeof KEY_ONE; readonly accountNo: string }[]): Promise<void> {
-  const missing = keys.filter((entry) => !rig.seededKeys.has(entry.key.appKey));
+async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: typeof KEY_ONE; readonly accountNo: string }[], force = false): Promise<void> {
+  const missing = force ? keys : keys.filter((entry) => !rig.seededKeys.has(entry.key.appKey));
   if (missing.length === 0) return;
   const seedPage = await rig.context.newPage();
   await seedPage.route(`${APP_ORIGIN}/__e2e_seed__`, (route) =>
@@ -494,6 +495,12 @@ function toKiwoomOrderAnswer(reply: { readonly status?: number; readonly body: u
     if (body.reason === "invalid_order") {
       return { body: JSON.stringify({ return_code: 20, return_msg: "주문 내용이 올바르지 않습니다[2000:주문 내용이 올바르지 않습니다]" }) };
     }
+    if (body.reason === "out_of_limit") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "상·하한가 범위를 벗어난 가격입니다[2000:상·하한가 범위를 벗어난 가격입니다]" }) };
+    }
+    if (body.reason === "off_tick") {
+      return { body: JSON.stringify({ return_code: 20, return_msg: "호가 단위에 맞지 않는 가격입니다[2000:호가 단위에 맞지 않는 가격입니다]" }) };
+    }
     return { body: NXT_UNORDERABLE };
   }
   return { body: ACK_OK(body?.orderNo ?? "0000099") };
@@ -542,6 +549,18 @@ export function holdOpenOrders(scenario: Scenario): HeldOrderAction {
   const rig = directRigs.get(scenario);
   if (!rig) return scenario.hold((url) => url.pathname === "/api/trading/open-orders");
   return createHold(rig.heldOpenOrders, toKiwoomOpenOrdersAnswer);
+}
+
+export function holdOrderIntent(scenario: Scenario): HeldAuditCall {
+  const rig = directRigs.get(scenario);
+  if (!rig) throw new Error("directOrderRig가 필요합니다");
+  return rig.audits.holdIntent();
+}
+
+export function intentIds(scenario: Scenario): string[] {
+  const rig = directRigs.get(scenario);
+  if (!rig) return [];
+  return rig.audits.of("intent").map((call) => String((call.body as { order?: { idempotencyKey?: string } })?.order?.idempotencyKey ?? ""));
 }
 
 export function emitOrderFill(scenario: Scenario, orderNo: string, filledNow: number, cumulativeQuantity: number): void {
@@ -605,12 +624,13 @@ export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void
   );
 }
 
-export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01"): void {
+export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01", firstAlias?: string): void {
   const rig = directRigs.get(scenario);
   if (rig) {
     rig.ordersEnabled = true;
     const marketAccountNo = `${ENGINE_ACCOUNT.slice(0, 6)}${marketTail}${ENGINE_ACCOUNT.slice(8)}`;
     rig.keyAccounts[KEY_ONE.appKey] = marketAccountNo;
+    if (firstAlias !== undefined) rig.firstKeyLabel = firstAlias;
     const second = others.find((other) => other.broker === "kiwoom" && other.state === "on");
     if (second) {
       const tail = second.accountTail ?? "05";
@@ -704,7 +724,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
         held.resolveReceived();
         return held.replyPromise;
       }
-      if (api.placeReply.state === "rejected") return { body: NXT_UNORDERABLE };
+      if (api.placeReply.state === "rejected") return toKiwoomOrderAnswer({ body: api.placeReply });
       if (api.placeReply.state === "unknown") return { status: 200, body: JSON.stringify({ return_code: 0 }) };
       return { body: ACK_OK(api.placeReply.orderNo ?? "0000099") };
     }
@@ -851,6 +871,9 @@ function ordersBelowCharts(windows: readonly LayoutWindow[]): DockTree {
 export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
   const rig = directRigs.get(scenario);
   if (rig) {
+    if (rig.firstKeyLabel !== undefined) {
+      await seedVaultKeys(rig, [{ key: { ...KEY_ONE, label: rig.firstKeyLabel }, accountNo: rig.keyAccounts[KEY_ONE.appKey] ?? ENGINE_ACCOUNT }], true);
+    }
     const extra = Object.entries(rig.desiredAccounts).map(([appKey, info]) => ({
       key: { ...KEY_TWO, appKey, label: info.label },
       accountNo: info.accountNo,
