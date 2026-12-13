@@ -3,10 +3,10 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature};
-use crate::envelope::BrokerKey;
+use crate::device::{DeviceKeyFingerprint, DeviceSignature};
+#[cfg(feature = "sign")]
+use crate::device::DevicePublicKey;
 use crate::gateway::{BrokerAccountRef, GatewayError, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
-use crate::ticket::{AccountId, CellId};
 use crate::{DecodeError, SymbolCode};
 
 pub const ACCUMULATE_RULE_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=40;
@@ -259,41 +259,6 @@ impl AccumulateRule {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LeaseBundle {
-    pub keys: Vec<BrokerKey>,
-    pub order_allowed: bool,
-}
-
-impl std::fmt::Debug for LeaseBundle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LeaseBundle").field("keys", &self.keys.len()).field("order_allowed", &self.order_allowed).finish()
-    }
-}
-
-#[cfg(feature = "sign")]
-impl LeaseBundle {
-    pub fn valid(&self) -> bool {
-        crate::envelope::validate_keys(&self.keys).is_ok()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "contract/")]
-pub struct AccumulateRunRequest {
-    #[ts(type = "string")]
-    pub account: AccountId,
-    pub cell: CellId,
-    #[ts(type = "string")]
-    pub device_key: DevicePublicKey,
-    pub lease: String,
-    pub rule: SignedAccumulateRule,
-    pub plan: AccumulatePlan,
-    pub run_date: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "contract/")]
@@ -301,27 +266,6 @@ pub enum AccumulateRunReply {
     Accepted { order_no: OrderNo, duplicate: bool },
     Skipped { reason: AccumulateSkip },
     Refused { error: GatewayError },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "contract/")]
-pub struct AccumulateLeaseGrant {
-    pub envelope: String,
-    #[ts(type = "number")]
-    pub expires_at_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct AccumulateLeaseView {
-    #[ts(type = "number")]
-    pub expires_at_ms: i64,
-    #[ts(type = "string")]
-    pub device_key: DeviceKeyFingerprint,
-    #[ts(type = "number")]
-    pub granted_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -333,10 +277,4 @@ pub struct AccumulateRunRecord {
     #[ts(type = "number")]
     pub at_ms: i64,
     pub reply: AccumulateRunReply,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GatewayRevoke {
-    pub account: AccountId,
 }

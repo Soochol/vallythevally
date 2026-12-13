@@ -21,7 +21,6 @@ pub const HPKE_KDF_HKDF_SHA256: u16 = 0x0001;
 pub const HPKE_AEAD_AES_256_GCM: u16 = 0x0002;
 pub const HPKE_ENC_BYTES: usize = 65;
 pub const ENVELOPE_MAX_LIFETIME_SECS: i64 = 120;
-pub const LEASE_MAX_LIFETIME_SECS: i64 = 90 * 24 * 60 * 60;
 pub const ENVELOPE_MAX_CIPHERTEXT_BYTES: usize = 16 * 1024;
 pub const ENVELOPE_HEADER_BYTES: usize = 1 + 1 + 2 + 2 + 2 + 4 + 8 + 16 + HPKE_ENC_BYTES + 4;
 pub const MAX_BROKER_KEYS: usize = 10;
@@ -33,40 +32,31 @@ const BROKER_KEY_CONTEXT: &[u8] = b"tikk-broker-key-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SealPurpose {
-    KeysToGateway,
     TokensToVault,
-    LeaseToGateway,
 }
 
 impl SealPurpose {
     pub const fn wire(self) -> u8 {
         match self {
-            SealPurpose::KeysToGateway => 1,
             SealPurpose::TokensToVault => 2,
-            SealPurpose::LeaseToGateway => 3,
         }
     }
 
     pub const fn max_lifetime_secs(self) -> i64 {
         match self {
-            SealPurpose::LeaseToGateway => LEASE_MAX_LIFETIME_SECS,
-            SealPurpose::KeysToGateway | SealPurpose::TokensToVault => ENVELOPE_MAX_LIFETIME_SECS,
+            SealPurpose::TokensToVault => ENVELOPE_MAX_LIFETIME_SECS,
         }
     }
 
     pub const fn hpke_info(self) -> &'static [u8] {
         match self {
-            SealPurpose::KeysToGateway => b"tikk-envelope-v1 keys-to-gateway",
             SealPurpose::TokensToVault => b"tikk-envelope-v1 tokens-to-vault",
-            SealPurpose::LeaseToGateway => b"tikk-envelope-v1 lease-to-gateway",
         }
     }
 
     fn from_wire(value: u8) -> Result<Self, DecodeError> {
         match value {
-            1 => Ok(SealPurpose::KeysToGateway),
             2 => Ok(SealPurpose::TokensToVault),
-            3 => Ok(SealPurpose::LeaseToGateway),
             _ => Err(DecodeError::UnknownTag { field: "purpose", value }),
         }
     }
@@ -83,53 +73,6 @@ base64url_bytes!(EnvelopeNonce, 16, "nonce");
 pub struct RecipientKeyId(pub u32);
 
 pub const VAULT_RECIPIENT: RecipientKeyId = RecipientKeyId(0);
-const GATEWAY_KEY_CONTEXT: &[u8] = b"tikk-gateway-key-v1\0";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GatewayPublicKey([u8; HPKE_ENC_BYTES]);
-
-base64url_bytes!(GatewayPublicKey, 65, "publicKey");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RootPublicKey([u8; HPKE_ENC_BYTES]);
-
-base64url_bytes!(RootPublicKey, 65, "rootPublicKey");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RootSignature([u8; 64]);
-
-base64url_bytes!(RootSignature, 64, "signature");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "contract/")]
-pub struct GatewayKeyCertificate {
-    pub recipient: RecipientKeyId,
-    #[ts(type = "string")]
-    pub public_key: GatewayPublicKey,
-    #[ts(type = "number")]
-    pub not_after: i64,
-    #[ts(type = "string")]
-    pub signature: RootSignature,
-}
-
-impl GatewayKeyCertificate {
-    pub fn signing_input(recipient: RecipientKeyId, public_key: &GatewayPublicKey, not_after: i64) -> Vec<u8> {
-        let mut out = Vec::with_capacity(GATEWAY_KEY_CONTEXT.len() + 4 + HPKE_ENC_BYTES + 8);
-        let mut w = Writer(&mut out);
-        w.bytes(GATEWAY_KEY_CONTEXT);
-        w.u32(recipient.0);
-        w.bytes(public_key.as_bytes());
-        w.i64(not_after);
-        out
-    }
-
-    #[cfg(feature = "sign")]
-    pub fn verify(&self, root: &RootPublicKey, now: i64) -> bool {
-        let signed = GatewayKeyCertificate::signing_input(self.recipient, &self.public_key, self.not_after);
-        now < self.not_after && ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, root.as_bytes()).verify(&signed, self.signature.as_bytes()).is_ok()
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvelopeError {

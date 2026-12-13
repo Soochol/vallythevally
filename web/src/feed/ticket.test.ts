@@ -26,7 +26,7 @@ const signer: DeviceSigner = {
   },
 };
 
-const grant = { status: 200, body: { ticket: "T", audience: "rt", expiresAt: 1, cell: null } };
+const grant = { status: 200, body: { ticket: "T", audience: "rt", expiresAt: 1 } };
 
 describe("rt 입장권", () => {
   test("기기 서명으로 rt 입장권을 받는다", async () => {

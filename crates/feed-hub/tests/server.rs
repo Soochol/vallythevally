@@ -4,7 +4,7 @@ use std::sync::Arc;
 use contract::device::DeviceKeyFingerprint;
 use contract::feed::*;
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, TicketSigner};
+use contract::ticket::{AccountId, Audience, TicketClaims, TicketId, TicketSigner};
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_hub::collected::spawn_collected_watcher;
@@ -36,8 +36,7 @@ fn ticket(audience: Audience, issued_at: i64) -> String {
 }
 
 fn ticket_for(account: AccountId, audience: Audience, issued_at: i64) -> String {
-    let cell = (audience == Audience::Gw).then_some(CellId(0));
-    let claims = TicketClaims::new(audience, cell, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), issued_at).unwrap();
+    let claims = TicketClaims::new(audience, account, DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), issued_at).unwrap();
     signer().sign(&claims)
 }
 
@@ -124,9 +123,8 @@ async fn connect_to(base: &str, ticket: &str) -> Result<tokio_tungstenite::WebSo
 async fn the_feed_needs_a_fresh_rt_ticket() {
     let running = start().await;
     assert_eq!(connect(&running, "not-a-ticket").await.err(), Some(401));
-    assert_eq!(connect(&running, &ticket(Audience::Gw, NOW)).await.err(), Some(401));
     assert_eq!(connect(&running, &ticket(Audience::Rt, NOW - 60)).await.err(), Some(401));
-    let forged = TicketSigner::from_seed(&[9; 32]).unwrap().sign(&TicketClaims::new(Audience::Rt, None, AccountId::from_bytes([1; 16]), DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap());
+    let forged = TicketSigner::from_seed(&[9; 32]).unwrap().sign(&TicketClaims::new(Audience::Rt, AccountId::from_bytes([1; 16]), DeviceKeyFingerprint::from_bytes([2; 32]), TicketId::from_bytes([3; 16]), NOW).unwrap());
     assert_eq!(connect(&running, &forged).await.err(), Some(401));
     assert!(connect(&running, &ticket(Audience::Rt, NOW - 59)).await.is_ok());
 }

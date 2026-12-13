@@ -13,7 +13,7 @@ use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
 use crate::ops::OpsSurface;
 use crate::session::LoginProvider;
-use crate::ticket::{AccountId, Audience};
+use crate::ticket::Audience;
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
@@ -231,22 +231,6 @@ pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEve
     }
     open.retain(|order| now_ms.saturating_sub(order.at_ms) <= UNRESOLVED_ORDER_WINDOW_MS);
     open
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GatewayAuditRecord {
-    pub account: AccountId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_key: Option<DeviceKeyFingerprint>,
-    pub at_ms: i64,
-    pub event: AuditEvent,
-}
-
-impl GatewayAuditRecord {
-    pub fn from_gateway(&self) -> bool {
-        matches!(self.event, AuditEvent::BrokerConnected { .. } | AuditEvent::BrokerDisconnected { .. } | AuditEvent::OrderSwitch { .. } | AuditEvent::OrderIntent { .. } | AuditEvent::OrderResult { .. })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

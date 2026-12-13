@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateLeaseGrant, AccumulateLeaseView, AccumulateOrderKind, AccumulatePlan, AccumulateRunRecord, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulatePlan, AccumulateRunRecord, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateSkip, SignedAccumulateRule};
 use contract::audit::*;
 use contract::broker_profile::*;
 use contract::documents::*;
@@ -80,7 +80,6 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<SourceState>(),
         generated::<FeedCloseReason>(),
         generated::<FeedServerMessage>(),
-        generated::<CellId>(),
         generated::<Audience>(),
         generated::<TicketRequest>(),
         generated::<TicketGrant>(),
@@ -89,8 +88,6 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<KeyBundle>(),
         generated::<TokenReturn>(),
         generated::<RecipientKeyId>(),
-        generated::<GatewayKeyCertificate>(),
-        generated::<KeysAccepted>(),
         generated::<GatewayAccount>(),
         generated::<BuyingPower>(),
         generated::<Fill>(),
@@ -108,7 +105,6 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<SignedOrderResolution>(),
         generated::<LeaseUntil>(),
         generated::<GatewayCall>(),
-        generated::<GatewayRequest>(),
         generated::<AccountBalance>(),
         generated::<Holding>(),
         generated::<OpenOrder>(),
@@ -120,15 +116,10 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<GatewayResponse>(),
         generated::<AccountUpdate>(),
         generated::<AccountUpdateOrderState>(),
-        generated::<AccountUpdateOrder>(),        generated::<AccountUpdateHolding>(),
+        generated::<AccountUpdateOrder>(),
+        generated::<AccountUpdateHolding>(),
         generated::<BrokerSessionState>(),
-        generated::<GatewayEvent>(),
-        generated::<GatewayServerMessage>(),
-        generated::<ConnectReply>(),
         generated::<BrokerRefusal>(),
-        generated::<ConnectRejected>(),
-        generated::<GatewayEgress>(),
-        generated::<GatewayBrokers>(),
         generated::<OrderUnresolved>(),
         generated::<OrderUnresolvedList>(),
         generated::<DeviceKeyBinding>(),
@@ -162,10 +153,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<SignedAccumulateRule>(),
         generated::<AccumulatePlan>(),
         generated::<AccumulateSkip>(),
-        generated::<AccumulateRunRequest>(),
         generated::<AccumulateRunReply>(),
-        generated::<AccumulateLeaseGrant>(),
-        generated::<AccumulateLeaseView>(),
         generated::<AccumulateRunRecord>(),
         generated::<FillDay>(),
         generated::<VaultKdf>(),
@@ -324,7 +312,6 @@ fn field_names(declaration: &str) -> Vec<String> {
 fn client_requests_have_no_account_identifier_field() {
     let requests = [
         FeedClientMessage::decl(),
-        GatewayRequest::decl(),
         GatewayCall::decl(),
         BrokerAccountRef::decl(),
         OrderCommand::decl(),

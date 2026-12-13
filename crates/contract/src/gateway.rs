@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::audit::OrderResolvedBy;
 use crate::broker_profile::TradingCapabilities;
 use crate::device::{DevicePublicKey, DeviceSignature};
 use crate::{Broker, DecodeError, SymbolCode};
@@ -362,14 +361,6 @@ pub struct GatewayAccount {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "contract/")]
-pub struct GatewayRequest {
-    pub id: RequestId,
-    pub call: GatewayCall,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct AccountBalance {
@@ -577,41 +568,6 @@ pub enum BrokerSessionState {
     Closed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub enum GatewayEvent {
-    Account { target: BrokerAccountRef, update: AccountUpdate },
-    Session { broker: Broker, state: BrokerSessionState },
-    TokenReturn { sealed: String },
-    LeaseEnding { #[ts(type = "number")] at_ms: i64 },
-    OrderResolved {
-        target: BrokerAccountRef,
-        idempotency_key: IdempotencyKey,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        order_no: Option<OrderNo>,
-        by: OrderResolvedBy,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[ts(export, export_to = "contract/")]
-pub enum GatewayServerMessage {
-    Response(GatewayResponse),
-    Event(GatewayEvent),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct ConnectReply {
-    pub brokers: Vec<Broker>,
-    pub order_switch: bool,
-    pub lease: LeaseUntil,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -619,46 +575,4 @@ pub enum BrokerRefusal {
     IpNotRegistered,
     KeyRejected,
     BrokerDown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct ConnectRejected {
-    pub code: GatewayErrorCode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub refusal: Option<BrokerRefusal>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct KeysAccepted {
-    pub reply: ConnectReply,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub sealed_tokens: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum EgressAssignment {
-    RegisterAll,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct GatewayBrokers {
-    pub brokers: Vec<Broker>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "contract/")]
-pub struct GatewayEgress {
-    pub ips: Vec<String>,
-    #[ts(inline)]
-    pub assignment: EgressAssignment,
 }

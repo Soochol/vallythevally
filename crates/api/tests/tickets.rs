@@ -2,7 +2,7 @@ mod common;
 
 use common::{Device, Harness, Options};
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
-use contract::ticket::{Audience, CellId, TicketError, TicketGrant, TicketTarget};
+use contract::ticket::{Audience, TicketError, TicketGrant, TicketTarget};
 use reqwest::Method;
 
 async fn error_code(response: reqwest::Response) -> (u16, String) {
@@ -85,7 +85,7 @@ async fn ticket_requests_without_a_valid_device_signature_are_refused() {
     assert_eq!(error_code(browser.post("/v1/tickets", &zero_signature).await).await, (401, "bad_signature".to_owned()));
     let stranger = Device::new();
     assert_eq!(error_code(browser.post("/v1/tickets", &stranger.ticket_request(Audience::Rt, now)).await).await, (401, "bad_signature".to_owned()));
-    let swapped = device.ticket_request(Audience::Gw, now).replace(r#""audience":"gw""#, r#""audience":"rt""#);
+    let swapped = device.ticket_request(Audience::Rt, now + 1).replace(&(now + 1).to_string(), &now.to_string());
     assert_eq!(error_code(browser.post("/v1/tickets", &swapped).await).await, (401, "bad_signature".to_owned()));
     let stale = device.ticket_request(Audience::Rt, now - 30_001);
     assert_eq!(error_code(browser.post("/v1/tickets", &stale).await).await, (401, "stale_signature".to_owned()));
@@ -119,19 +119,18 @@ async fn issued_tickets_verify_only_for_their_audience_cell_and_lifetime() {
     let now_ms = harness.now_ms();
     let now = now_ms / 1000;
     let rt = grant(&mut browser, &device.ticket_request(Audience::Rt, now_ms)).await;
-    assert_eq!((rt.audience, rt.cell, rt.expires_at), (Audience::Rt, None, now + 60));
+    assert_eq!((rt.audience, rt.expires_at), (Audience::Rt, now + 60));
     let rt_claims = harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now).unwrap();
     assert_eq!(rt_claims.device_key(), device.public_key().fingerprint());
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 59).map(|claims| claims.account()), Ok(rt_claims.account()));
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 60), Err(TicketError::Expired));
-    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Gw(CellId(0)), now), Err(TicketError::WrongAudience));
 
-    assert_eq!(error_code(browser.post("/v1/tickets", &device.ticket_request(Audience::Gw, now_ms + 1)).await).await, (400, "invalid_request".to_owned()));
+    let gw_json = serde_json::json!({ "audience": "gw", "signedAtMs": now_ms + 1, "signature": "A".repeat(86) }).to_string();
+    assert_eq!(error_code(browser.post("/v1/tickets", &gw_json).await).await, (400, "invalid_request".to_owned()));
 
     harness.clock.advance_ms(60_000);
     assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, harness.now_ms() / 1000), Err(TicketError::Expired));
     let fresh = grant(&mut browser, &device.ticket_request(Audience::Rt, harness.now_ms())).await;
-    assert_eq!(fresh.cell, None);
     assert!(harness.ticket_key.verify(fresh.ticket.expose(), TicketTarget::Rt, harness.now_ms() / 1000).is_ok());
 
     let published: serde_json::Value = browser.get(&format!("{}/v1/ticket-key", harness.base)).await.json().await.unwrap();
