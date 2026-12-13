@@ -77,9 +77,6 @@ jobs:
       - name: Check deploy bundle collector-build
         if: ${{ !cancelled() }}
         run: python3 scripts/dev.py cargo check -p collector --lib --bins
-      - name: Report disk usage
-        if: always()
-        run: df -h / && du -sh target desktop/src-tauri/target 2>/dev/null || true
 
   test:
     name: test (${{ matrix.group.name }})
@@ -132,9 +129,6 @@ jobs:
         if: ${{ matrix.group.desktop && !cancelled() }}
         run: cargo check --locked
         working-directory: desktop/src-tauri
-      - name: Report disk usage
-        if: always()
-        run: df -h / && du -sh target desktop/src-tauri/target 2>/dev/null || true
 
   ci-ok:
     name: ci-ok
