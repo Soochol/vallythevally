@@ -1000,3 +1000,24 @@ test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·
   await page.keyboard.press("ArrowRight");
   await expect(cell(page, 1)).toHaveCSS("outline-style", "none");
 });
+
+test("다른 페이지로 이동해 작업 영역이 가려진 동안 순위 창은 갱신 요청을 보내지 않고 돌아오면 다시 보낸다", async ({ page, scenario }) => {
+  const server = serveRankings(scenario);
+  openLayout(scenario);
+  const pause = await pauseClock(page);
+  await open(page);
+  await expect(rows(page)).toHaveCount(100);
+  await pause();
+
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "ETF", exact: true }).click();
+  await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
+
+  const beforeHide = server.calls().length;
+  await page.clock.runFor(30_000);
+  expect(server.calls()).toHaveLength(beforeHide);
+
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();
+  await expect(page.getByTestId("ranking-window")).toBeVisible();
+  await page.clock.runFor(100);
+  await expect.poll(() => server.calls().length).toBe(beforeHide + 1);
+});

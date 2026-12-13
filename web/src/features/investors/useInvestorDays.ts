@@ -14,7 +14,9 @@ import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { apiUnitOf } from "./columns";
 
-export const CHUNK_CALENDAR_DAYS = 90;
+import { useLiveGate } from "../workspace/windowVisibility";
+
+const CHUNK_CALENDAR_DAYS = 90;
 export const INTRADAY_POLL_MS = 60_000;
 
 export interface DateChunkParam {
@@ -124,19 +126,6 @@ export function isAmountUnsupportedError(error: unknown): boolean {
   );
 }
 
-function useDocumentVisible(): boolean {
-  const [visible, setVisible] = useState(
-    () => typeof document === "undefined" || document.visibilityState !== "hidden",
-  );
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onVisibilityChange = () => setVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, []);
-  return visible;
-}
-
 export interface UseInvestorDaysResult {
   readonly rows: readonly InvestorDay[];
   readonly estimatedDays: ReadonlySet<KstDate>;
@@ -161,7 +150,6 @@ export function useInvestorDays(
   windowVisible: boolean,
 ): UseInvestorDaysResult {
   const queryClient = useQueryClient();
-  const tabVisible = useDocumentVisible();
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const nowMs = serverNow(serverTimeOrigin);
   const today = kstIsoDate(Math.floor(nowMs / 1000));
@@ -205,7 +193,7 @@ export function useInvestorDays(
   }, [effectiveApiUnit, query.error, sourceRevision]);
 
   const hasInitialPages = (query.data?.pages.length ?? 0) > 0;
-  const pollActive = enabled && windowVisible && tabVisible && hasInitialPages;
+  const pollActive = useLiveGate(enabled && windowVisible && hasInitialPages);
 
   useEffect(() => {
     if (!pollActive) return;

@@ -10,6 +10,7 @@ import { isRetryingRateLimit, ORDER_READ_RETRY, refreshOrderQueries } from "./or
 import { observeOrderFill } from "../../stores/orderSound";
 import { balanceQueryKey, ORDER_QUERY_KEY } from "./orderQueryKeys";
 import { useOutagePausedInterval } from "../status/useOutagePause";
+import { useLiveGate } from "../workspace/windowVisibility";
 
 export const BALANCE_POLL_MS = 15_000;
 
@@ -88,6 +89,7 @@ export interface AccountBalanceState {
 
 export function useAccountBalance(account: string | null, enabled: boolean): AccountBalanceState {
   const client = useQueryClient();
+  const live = useLiveGate(enabled);
   const pollMs = useOutagePausedInterval(BALANCE_POLL_MS);
   const balance = useQuery({
     queryKey: balanceQueryKey(account),
@@ -96,8 +98,8 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
         invalidateOrdersOnStaleError(client, error);
         throw error;
       }),
-    enabled,
-    refetchInterval: pollMs,
+    enabled: live,
+    refetchInterval: live ? pollMs : false,
     refetchOnMount: "always",
     staleTime: 0,
     ...ORDER_READ_RETRY,
@@ -108,7 +110,7 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
     return hubOf(client).acquire(account);
   }, [client, enabled, account]);
 
-  const codesKey = enabled ? (balance.data?.holdings ?? []).map((holding) => holding.code).join("\0") : "";
+  const codesKey = live ? (balance.data?.holdings ?? []).map((holding) => holding.code).join("\0") : "";
   useEffect(() => {
     if (codesKey === "") return;
     return quoteBook.lease(codesKey.split("\0"), { front: true });

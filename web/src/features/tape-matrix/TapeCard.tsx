@@ -2,13 +2,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
 import { viForExpected } from "../../stores/expectedHistory";
 import { quoteBook } from "../../stores/realtime";
-import { serverNow, useServerClock } from "../../api/serverClock";
+import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
@@ -18,7 +17,7 @@ import { feedDownText } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
-import { useWindowVisible } from "../workspace/windowVisibility";
+import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 
 export const TAPE_CARD_DRAG_MIME = "application/x-vally-tape-card";
@@ -156,7 +155,6 @@ export const TapeCard = memo(function TapeCard({
 }: TapeCardProps) {
   const queryClient = useQueryClient();
   const venue = useVenue();
-  const windowVisible = useWindowVisible();
   const cardRef = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(true);
 
@@ -174,7 +172,7 @@ export const TapeCard = memo(function TapeCard({
     return () => observer.disconnect();
   }, [scrollRoot]);
 
-  const active = windowVisible && inView;
+  const active = useLiveGate(inView);
   useEffect(() => (active ? quoteBook.lease([code]) : undefined), [code, active]);
 
   const info = useSymbolInfo(code).data;
@@ -182,14 +180,7 @@ export const TapeCard = memo(function TapeCard({
   const feed = useBookFeed(code, venue, null, active, { summary: false });
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
-  useEffect(() => {
-    if (!active || venue !== "combined" || !nxtVi?.active) return;
-    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), 1_000);
-    return () => clearInterval(timer);
-  }, [active, venue, nxtVi?.active, serverTimeOrigin]);
+  const nowSeconds = useMarketSessionSeconds(active, venue === "combined" && nxtVi?.active === true);
 
   const view = feed.book.phase === "empty" ? null : feed.book.view;
   const activeVi = viForExpected(venue, krxVi, nxtVi, nowSeconds, view?.t ?? null);

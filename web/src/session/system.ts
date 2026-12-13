@@ -82,9 +82,9 @@ export const KIWOOM_KEYS_QUERY_KEY = ["system", "kiwoom-keys"] as const;
 const KEYS = `${KIWOOM}/keys`;
 const keyPath = (keyId: string, tail = "") => `${KEYS}/${encodeURIComponent(keyId)}${tail}`;
 
-export function useKiwoomKeys(refreshMs: number) {
+export function useKiwoomKeys(refreshMs: number | false, enabled = true) {
   const publicMode = usePublicMode();
-  return useQuery({ queryKey: KIWOOM_KEYS_QUERY_KEY, queryFn: ({ signal }) => getJson<KiwoomKeyList>(KEYS, signal), enabled: !publicMode, refetchInterval: refreshMs, staleTime: 0 });
+  return useQuery({ queryKey: KIWOOM_KEYS_QUERY_KEY, queryFn: ({ signal }) => getJson<KiwoomKeyList>(KEYS, signal), enabled: !publicMode && enabled, refetchInterval: refreshMs, staleTime: 0 });
 }
 export async function storeKiwoomKeys(queryClient: QueryClient, list: KiwoomKeyList): Promise<void> {
   await queryClient.cancelQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });

@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useFundamentals } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
-import { serverNow, useServerClock } from "../../api/serverClock";
+import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
@@ -27,7 +26,6 @@ import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { ColHead } from "../ui/ColHead";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
-const CLOCK_MS = 1000;
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_PX = 10;
 
@@ -107,18 +105,10 @@ function StockBookContent({
 
   const feed = useBookFeed(code, venue, null, liveBookEnabled);
 
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
-  useEffect(() => {
-    if (!liveBookEnabled && replay.kind !== "past") return;
-    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    if (!liveBookEnabled) return;
-    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), CLOCK_MS);
-    return () => clearInterval(timer);
-  }, [liveBookEnabled, replay.kind, serverTimeOrigin]);
-
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
+  const viActive = krxVi?.active === true || nxtVi?.active === true;
+  const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
   const nxtEnabled = info?.nxtEnabled === true;
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({

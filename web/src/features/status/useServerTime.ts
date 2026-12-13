@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
-import { serverNow, useServerClock } from "../../api/serverClock";
+import { serverNow, useServerClock, useServerSeconds } from "../../api/serverClock";
 
 const MINUTE_MS = 60_000;
 
 export type ServerTimeTick = "second" | "minute";
 
-export function useServerTime(tick: ServerTimeTick = "second"): number {
+function useServerMinuteTime(enabled: boolean): number {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const [now, setNow] = useState(() => serverNow(origin) / 1000);
   useEffect(() => {
+    if (!enabled) return;
     const read = () => setNow(serverNow(origin) / 1000);
     read();
-    if (tick === "second") {
-      const timer = setInterval(read, 1000);
-      return () => clearInterval(timer);
-    }
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
       timer = setTimeout(() => {
@@ -24,6 +21,12 @@ export function useServerTime(tick: ServerTimeTick = "second"): number {
     };
     schedule();
     return () => clearTimeout(timer);
-  }, [origin, tick]);
+  }, [origin, enabled]);
   return now;
+}
+
+export function useServerTime(tick: ServerTimeTick = "second"): number {
+  const secondNow = useServerSeconds(tick === "second");
+  const minuteNow = useServerMinuteTime(tick === "minute");
+  return tick === "second" ? secondNow : minuteNow;
 }

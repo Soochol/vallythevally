@@ -12,13 +12,13 @@ import { LiveStatus } from "../ui/LiveStatus";
 import { adaptRanking, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
 import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
-import { useWindowVisible } from "../workspace/windowVisibility";
+import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { RankingHead } from "./RankingConditions";
 import { RankingTable } from "./RankingTable";
 import { choiceLabel, VENUE_LABEL } from "./rankingChoices";
 import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
-import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
+import { useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
 import { linkUserText } from "../status/linkText";
 
@@ -51,7 +51,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const feedActive = connected && kindOn;
   const windowVisible = useWindowVisible();
   const [stopped, setStopped] = useState(false);
-  const visible = useDocumentVisible();
+  const live = useLiveGate(!stopped);
   const scroller = useRef<HTMLDivElement>(null);
   const activeRow = useMemo(() => createRankingActiveRowStore(id), [id]);
   useLayoutEffect(() => activeRow.connect(), [activeRow]);
@@ -99,7 +99,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
             cadence="ranking"
             failure={feed.failure}
             loading={feedActive && ((page === null && feed.error === null && !feed.notPrepared) || feed.loadingMore)}
-            live={connected && !stopped && visible}
+            live={connected && live}
             stopped={stopped}
             loadingLabel="순위를 받는 중"
             statusTestId="ranking-status"

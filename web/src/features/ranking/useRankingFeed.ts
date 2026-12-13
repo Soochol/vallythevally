@@ -6,6 +6,7 @@ import { ApiRequestError } from "../../api/http";
 import { fetchRanking } from "../../api/rankings";
 import { serverSecondsNow, shownFailureDetail } from "../../api/outage/upstreamOutage";
 import { capRankingPage } from "../../session/rankingPages";
+import { useLiveGate } from "../workspace/windowVisibility";
 
 export const REFRESH_MS = 10_000;
 
@@ -25,16 +26,6 @@ const isNotPrepared = (e: unknown) => e instanceof ApiRequestError && e.code ===
 export const RANKING_FAILED_TEXT = "순위를 받지 못했습니다";
 export const rankingFailureDetail = (e: unknown, now = serverSecondsNow()) => (isNotPrepared(e) ? NOT_PREPARED_REASON : e instanceof ApiRequestError ? shownFailureDetail(e, now) : "잠시 뒤 다시 시도하세요");
 const errorTextOf = (e: unknown) => (isNotPrepared(e) ? NOT_PREPARED_REASON : `${RANKING_FAILED_TEXT}. ${rankingFailureDetail(e)}`);
-
-export function useDocumentVisible(): boolean {
-  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
-  useEffect(() => {
-    const onChange = () => setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
-  }, []);
-  return visible;
-}
 
 export interface RankingFeed extends Feed {
   more(): void;
@@ -56,7 +47,7 @@ export function useRankingFeed(
   onResetRef.current = onReset;
   const current = useRef({ ranking, feed });
   current.current = { ranking, feed };
-  const visible = useDocumentVisible();
+  const live = useLiveGate();
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -91,23 +82,23 @@ export function useRankingFeed(
   }, [key, enabled, clearTimer]);
 
   useEffect(() => {
-    if (!enabled || paused) return;
+    if (!enabled || paused || !live) return;
     if (loadedKeyRef.current === key) return;
     loadedKeyRef.current = key;
     run(1, "user");
-  }, [key, enabled, paused, run]);
+  }, [key, enabled, paused, live, run]);
 
   useEffect(() => {
     clearTimer();
     const { page, loadingMore, settledAt } = feed;
-    if (!enabled || paused || !refreshing || !visible || page === null || loadingMore || settledAt === null) return;
+    if (!enabled || paused || !refreshing || !live || page === null || loadingMore || settledAt === null) return;
     const wait = Math.max(0, REFRESH_MS - (Date.now() - settledAt));
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       run(page.pages, "refresh");
     }, wait);
     return clearTimer;
-  }, [enabled, paused, refreshing, visible, feed, run, clearTimer]);
+  }, [enabled, paused, refreshing, live, feed, run, clearTimer]);
 
   const more = useCallback(() => {
     const { page, loadingMore } = current.current.feed;
