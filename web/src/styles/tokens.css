@@ -14,7 +14,7 @@
   --ctrl-row: 32px; --menu-row: var(--ctl-m);
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);
   --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--s2); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220);
-  --z-chart-extreme: 3; --z-chart-hud: 6; --z-chart-drawing: 7; --z-chart-quickbar: 9; --z-chart-panel: 10; --z-chart-guard: 14; --z-chart-state: 15;
+  --z-chart-extreme: 3; --z-chart-hud: 6; --z-chart-drawing: 7; --z-chart-quickbar: 9; --z-chart-panel: 10; --z-chart-state: 15;
   --z-dock-divider: 20; --z-dock-junction: 21; --z-dock-floats: 25; --z-dock-overlay: 40; --z-dock-drag: 110;
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
   --z-sticky: 5; --z-rail: var(--z-chrome); --z-pop: 40; --z-dialog: var(--z-modal); --z-toast: 70;
