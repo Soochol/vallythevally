@@ -1,16 +1,17 @@
+use super::change_hub::ChangeHub;
 use super::sqlite::BUSY_TIMEOUT;
 use super::sqlite_stats::{BatchEnd, BatchSample, Recorder, StorageStats};
-use super::{AccountChange, ChangeSignal};
+use super::AccountChange;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 
 const QUEUE_CAPACITY: usize = 1024;
 const MAX_BATCH_JOBS: usize = 64;
@@ -74,9 +75,14 @@ enum Savepoint {
 
 type Work<T> = Box<dyn for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send>;
 
+pub(super) struct AfterCommit {
+    pub(super) changes: ChangeHub,
+    pub(super) change_deliveries: Arc<AtomicU64>,
+}
+
 trait Job: Send {
     fn run<'a>(&'a mut self, connection: &'a mut SqliteConnection) -> BoxFuture<'a, Savepoint>;
-    fn answer(self: Box<Self>, committed: Result<(), &str>, changes: &broadcast::Sender<ChangeSignal>);
+    fn answer(self: Box<Self>, committed: Result<(), &str>, after: &AfterCommit);
 }
 
 struct Pending<T> {
@@ -99,13 +105,14 @@ impl<T: Send + 'static> Job for Pending<T> {
         })
     }
 
-    fn answer(self: Box<Self>, committed: Result<(), &str>, changes: &broadcast::Sender<ChangeSignal>) {
+    fn answer(self: Box<Self>, committed: Result<(), &str>, after: &AfterCommit) {
         let answer = match (self.outcome, committed) {
             (Some(Err(error)), _) => Err(error),
             (_, Err(reason)) => Err(sqlx::Error::Protocol(format!("저장소 묶음 확정에 실패했다: {reason}"))),
             (Some(Ok(Verdict::Commit(value) | Verdict::Rollback(value))), Ok(())) => Ok(value),
             (Some(Ok(Verdict::CommitAndAnnounce(value, change))), Ok(())) => {
-                let _ = changes.send(ChangeSignal::Change(change));
+                let delivered = after.changes.announce(change);
+                after.change_deliveries.fetch_add(u64::try_from(delivered).unwrap_or(u64::MAX), Ordering::Relaxed);
                 Ok(value)
             }
             (None, Ok(())) => Err(sqlx::Error::WorkerCrashed),
@@ -156,11 +163,11 @@ impl LogKeeper {
 }
 
 impl Writer {
-    pub(super) fn start(connection: SqliteConnection, options: SqliteConnectOptions, group_commit: GroupCommit, changes: broadcast::Sender<ChangeSignal>) -> Writer {
+    pub(super) fn start(connection: SqliteConnection, options: SqliteConnectOptions, group_commit: GroupCommit, after: AfterCommit) -> Writer {
         let (queue, jobs) = mpsc::channel(QUEUE_CAPACITY);
         let meter = Meter { origin: Instant::now(), recorder: Arc::default() };
         let restart_due: Arc<AtomicBool> = Arc::default();
-        let worker = Worker { connection: Some(connection), options, group_commit, changes, jobs, waiting: VecDeque::new(), meter: meter.clone(), restart_due: restart_due.clone() };
+        let worker = Worker { connection: Some(connection), options, group_commit, after, jobs, waiting: VecDeque::new(), meter: meter.clone(), restart_due: restart_due.clone() };
         tokio::spawn(worker.run());
         Writer { queue, meter, restart_due }
     }
@@ -189,7 +196,7 @@ struct Worker {
     connection: Option<SqliteConnection>,
     options: SqliteConnectOptions,
     group_commit: GroupCommit,
-    changes: broadcast::Sender<ChangeSignal>,
+    after: AfterCommit,
     jobs: mpsc::Receiver<Queued>,
     waiting: VecDeque<Queued>,
     meter: Meter,
@@ -240,7 +247,7 @@ impl Worker {
                 let waits = batch.iter().map(|queued| queued.since.elapsed()).collect();
                 self.meter.recorder().record(BatchSample { started, ended: self.meter.origin.elapsed(), waits, end: BatchEnd::Failed });
                 for queued in batch {
-                    queued.job.answer(Err(&reason), &self.changes);
+                    queued.job.answer(Err(&reason), &self.after);
                 }
                 return;
             }
@@ -286,7 +293,7 @@ impl Worker {
         }
         let reason = committed.map_err(|error| error.to_string());
         for job in ran {
-            job.answer(reason.as_ref().map(|_| ()).map_err(String::as_str), &self.changes);
+            job.answer(reason.as_ref().map(|_| ()).map_err(String::as_str), &self.after);
         }
     }
 
@@ -336,10 +343,12 @@ async fn run_in_savepoint(connection: &mut SqliteConnection, job: &mut dyn Job) 
 
 #[cfg(test)]
 mod tests {
+    use super::super::change_hub::ChangeSubscription;
     use super::*;
     use contract::documents::{DocumentChange, DocumentKind};
     use contract::ticket::AccountId;
     use sqlx::sqlite::SqliteJournalMode;
+    use tokio::sync::broadcast;
     use tokio::task::JoinHandle;
 
     const ON: GroupCommit = GroupCommit::On { wait: Duration::ZERO };
@@ -347,7 +356,7 @@ mod tests {
     struct Bench {
         writer: Writer,
         outside: SqliteConnection,
-        changes: broadcast::Receiver<ChangeSignal>,
+        changes: ChangeSubscription,
         _folder: tempfile::TempDir,
     }
 
@@ -362,8 +371,9 @@ mod tests {
             let options = SqliteConnectOptions::new().filename(folder.path().join("writer.db")).create_if_missing(true).journal_mode(SqliteJournalMode::Wal).foreign_keys(true);
             let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
             sqlx::raw_sql("CREATE TABLE marks (name TEXT NOT NULL); CREATE TABLE parents (id INTEGER PRIMARY KEY); CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)").execute(&mut connection).await.unwrap();
-            let (announce, changes) = broadcast::channel(16);
-            let writer = Writer::start(connection, options.clone(), group_commit, announce);
+            let hub = ChangeHub::default();
+            let changes = hub.subscribe(AccountId::from_bytes([1; 16]));
+            let writer = Writer::start(connection, options.clone(), group_commit, AfterCommit { changes: hub, change_deliveries: Arc::default() });
             let outside = SqliteConnection::connect_with(&options).await.unwrap();
             Bench { writer, outside, changes, _folder: folder }
         }
@@ -515,7 +525,7 @@ mod tests {
         gate.release().await;
         assert!(announced.await.unwrap().is_err());
         assert!(orphan.await.unwrap().is_err());
-        assert!(bench.changes.try_recv().is_err());
+        assert_eq!(bench.changes.try_recv(), Err(broadcast::error::TryRecvError::Empty));
         bench.writer.submit(Durability::Synced, Batching::Grouped, mark("next")).await.unwrap();
         assert_eq!(bench.marks().await, ["next"]);
     }
