@@ -176,7 +176,7 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
 });
 
-test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 4단계 마법사와 출구 IP를 표시한다", async () => {
+test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고·직결 메타가 있으면 4단계 마법사와 직결 경로를 표시한다", async () => {
   sessionStorage.clear();
   useWizardStore.getState().show();
   const { client, unmount } = renderWithProviders(<PublicSetupWizard />);
@@ -186,31 +186,27 @@ test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금�
   const vaultMeta = document.createElement("meta");
   vaultMeta.name = "tikk-vault";
   vaultMeta.content = "https://vault.tikk.test/vault.html";
-  const gwMeta = document.createElement("meta");
-  gwMeta.name = "tikk-gw";
-  gwMeta.content = "wss://gw.tikk.test/v1/gateway";
-  document.head.append(vaultMeta, gwMeta);
+  const directMeta = document.createElement("meta");
+  directMeta.name = "tikk-direct";
+  directMeta.content = "on";
+  document.head.append(vaultMeta, directMeta);
 
   try {
-    stubFetch(({ pathname }) => {
-      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24", "203.0.113.25"], assignment: "register_all" } };
-      return { body: {} };
-    });
+    stubFetch(() => ({ body: {} }));
 
     const rendered = renderWithProviders(<PublicSetupWizard />);
     expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /^키움증권/ }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
-    expect(screen.getByText("203.0.113.25")).toBeTruthy();
+    expect(await screen.findByText("내 브라우저")).toBeTruthy();
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(false);
     rendered.client.clear();
   } finally {
     vaultMeta.remove();
-    gwMeta.remove();
+    directMeta.remove();
   }
   client.clear();
 });

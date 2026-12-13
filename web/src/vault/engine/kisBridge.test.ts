@@ -35,14 +35,14 @@ describe("한투 다리 운반 규칙", () => {
     expect(parseKisBridgeConfig({ port: 43210, ticket: "" })).toBeNull();
     expect(parseKisBridgeConfig({ port: 43210, ticket: "has space" })).toBeNull();
     expect(parseKisBridgeConfig({ port: 43210, ticket: "abc", env: "other" })).toBeNull();
-    expect(parseCommand({ type: "shell_bridge", id: 3, port: 43210, ticket: "tok_1" }, "direct")).toEqual({
+    expect(parseCommand({ type: "shell_bridge", id: 3, port: 43210, ticket: "tok_1" })).toEqual({
       type: "shell_bridge",
       id: 3,
       port: 43210,
       ticket: "tok_1",
     });
-    expect(parseCommand({ type: "shell_bridge", id: 4, port: 0, ticket: "tok_1" }, "direct")).toEqual({ type: "unknown", id: 4 });
-    expect(parseCommand({ type: "engine_hello", id: 5, version: ENGINE_VERSION, place: "app" }, "direct")).toEqual({
+    expect(parseCommand({ type: "shell_bridge", id: 4, port: 0, ticket: "tok_1" })).toEqual({ type: "unknown", id: 4 });
+    expect(parseCommand({ type: "engine_hello", id: 5, version: ENGINE_VERSION, place: "app" })).toEqual({
       type: "engine_hello",
       id: 5,
       version: ENGINE_VERSION,

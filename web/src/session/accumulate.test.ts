@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ruleFromDraft } from "../features/accumulate-page/PublicAccumulatePage";
-import { leaseExpiry, newRuleId, runText } from "./accumulate";
+import { newRuleId, runText } from "./accumulate";
 import { useServerModeStore } from "../api/serverMode";
 
 test("실행 결과를 사람이 읽을 문장으로 바꾼다", () => {
@@ -9,8 +9,7 @@ test("실행 결과를 사람이 읽을 문장으로 바꾼다", () => {
   expect(runText({ type: "refused", error: { code: "rate_limited", manualActionRequired: false } })).toBe("거절 · rate_limited");
 });
 
-test("임대 만료는 초 단위이고 규칙 id는 계약의 형식을 지킨다", () => {
-  expect(leaseExpiry(1_000_000, 30)).toBe(Math.floor((1_000_000 + 30 * 86_400_000) / 1000));
+test("규칙 id는 계약의 형식을 지킨다", () => {
   expect(newRuleId(() => 0.5)).toMatch(/^rule-[0-9a-z]{8}$/);
 });
 

@@ -5,10 +5,8 @@ import {
   nextWizardStep,
   parseWizardProgress,
   prevWizardStep,
-  publicConnectFailureStage,
   readWizardProgress,
   refusalFromLocalProblem,
-  refusalFromVaultFailure,
   resumeStep,
   resumeStepNumber,
   stepMark,
@@ -110,30 +108,6 @@ describe("거절 사유와 진행 저장 검증", () => {
     expect(refusalFromLocalProblem("network", "OPSP8996 오류", "kis")).toBe("key_in_use");
     expect(refusalFromLocalProblem("pathStopped", "중단됨", "kiwoom", true)).toBe("unknown");
     expect(refusalFromLocalProblem(null)).toBe("unknown");
-  });
-
-  test("금고 실패 코드를 원인별 복구 코드와 정확한 연결 단계 인덱스로 옮긴다", () => {
-    expect(refusalFromVaultFailure("ip_not_registered")).toBe("ip_not_registered");
-    expect(refusalFromVaultFailure("key_rejected")).toBe("key_rejected");
-    expect(refusalFromVaultFailure("broker_unavailable")).toBe("broker_unavailable");
-    expect(refusalFromVaultFailure("gateway_unreachable")).toBe("gateway_unavailable");
-    expect(refusalFromVaultFailure("gateway_key_untrusted")).toBe("gateway_unavailable");
-    expect(refusalFromVaultFailure("key_in_use")).toBe("key_in_use");
-    expect(refusalFromVaultFailure("busy")).toBe("busy");
-    expect(refusalFromVaultFailure("cell_full")).toBe("cell_full");
-    expect(refusalFromVaultFailure("not_signed_in")).toBe("signed_out");
-    expect(refusalFromVaultFailure("account_mismatch")).toBe("signed_out");
-    expect(refusalFromVaultFailure("bad_ticket")).toBe("signed_out");
-    expect(refusalFromVaultFailure("ticket")).toBe("signed_out");
-    expect(refusalFromVaultFailure("rejected")).toBe("unknown");
-
-    expect(publicConnectFailureStage("ticket")).toBe(0);
-    expect(publicConnectFailureStage("bad_ticket")).toBe(0);
-    expect(publicConnectFailureStage("gateway_key_untrusted")).toBe(1);
-    expect(publicConnectFailureStage("gateway_unreachable")).toBe(2);
-    expect(publicConnectFailureStage("key_in_use")).toBe(2);
-    expect(publicConnectFailureStage("ip_not_registered")).toBe(3);
-    expect(publicConnectFailureStage("key_rejected")).toBe(3);
   });
 
   test("진행 저장은 accountId별로 분리되고 clearWizardProgress로 지워진다", () => {

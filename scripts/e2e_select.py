@@ -56,7 +56,7 @@ FEATURE_SPEC_PREFIXES = {
     "market-page": ("market-page", "market-rrg", "quote-"),
     "market-window": ("market-window", "market-windows", "mw-render"),
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
-    "order": ("win-order", "order-", "multi-broker-order", "gateway-orders"),
+    "order": ("win-order", "order-", "multi-broker-order"),
     "overlay": ("overlay-input", "shared-overlays", "tooltip"),
     "page-rail": ("page-frame", "page-rail"),
     "pages": ("page-frame",),
@@ -235,7 +235,7 @@ def domain_prefixes_for(path):
                 return ("financial", "quarter-year")
             return ("chart-", "legend-", "axis-", "compare", "day-separators", "regular-hours")
         if area == "gateway":
-            return ("gateway-", "direct-", "order-lock", "portfolio", "sunset", "vault")
+            return ("direct-", "order-lock", "portfolio", "sunset", "vault")
         if area in ("vault", "vault-client"):
             return ("vault", "direct-")
         if area == "public-mode":

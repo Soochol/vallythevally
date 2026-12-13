@@ -44,8 +44,7 @@ test.beforeEach(({ kiwoom }) => answering(kiwoom, () => undefined));
 
 const LEFT_OVER_MS = 25_000;
 
-test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대조에서 주문번호가 나오면 저절로 주문됨이 되며 다시 보내지 않는다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
-  void orderGateway;
+test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대조에서 주문번호가 나오면 저절로 주문됨이 되며 다시 보내지 않는다", async ({ page, context, scenario, kiwoom, owners }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? "reset" : undefined));
   await ready(page, scenario, context, kiwoom);
@@ -68,8 +67,7 @@ test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대�
   expect(count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("미체결과 체결에 후보가 없으면 두 번 확인한 뒤 주문되지 않음으로 확정되고 울타리가 풀린다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
-  void orderGateway;
+test("미체결과 체결에 후보가 없으면 두 번 확인한 뒤 주문되지 않음으로 확정되고 울타리가 풀린다", async ({ page, context, scenario, kiwoom, owners }) => {
   void owners;
   answering(kiwoom, (request) => lostOrder(request.apiId));
   await ready(page, scenario, context, kiwoom);
@@ -79,8 +77,7 @@ test("미체결과 체결에 후보가 없으면 두 번 확인한 뒤 주문되
   expect(count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("후보가 둘이면 수동 줄이 되고 사용자가 후보를 골라 확정하면 해소 서명이 감사에 실리고 사용자가 확정함으로 보인다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("후보가 둘이면 수동 줄이 되고 사용자가 후보를 골라 확정하면 해소 서명이 감사에 실리고 사용자가 확정함으로 보인다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
   await ready(page, scenario, context, kiwoom);
@@ -106,8 +103,7 @@ test("후보가 둘이면 수동 줄이 되고 사용자가 후보를 골라 확
   expect(count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("수동 줄의 주문 안 됨 확정은 한 번 더 눌러야 나가고 번호 없이 서명되어 주문되지 않음이 된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("수동 줄의 주문 안 됨 확정은 한 번 더 눌러야 나가고 번호 없이 서명되어 주문되지 않음이 된다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
   await ready(page, scenario, context, kiwoom);
@@ -124,8 +120,7 @@ test("수동 줄의 주문 안 됨 확정은 한 번 더 눌러야 나가고 번
   expect(signed?.resolution).not.toHaveProperty("orderNo");
 });
 
-test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 주문은 증권사로 나가지 않고 띠가 보인다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
-  void orderGateway;
+test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 주문은 증권사로 나가지 않고 띠가 보인다", async ({ page, context, scenario, kiwoom, owners }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
   await ready(page, scenario, context, kiwoom);
@@ -140,8 +135,7 @@ test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 
   expect(count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있는 주문도 다시 열면 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있는 주문도 다시 열면 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   audits.open("order-key-0000000777", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now() - LEFT_OVER_MS, true);
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? "reset" : undefined));
@@ -156,8 +150,7 @@ test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있
   expect(count(kiwoom, "kt10000")).toBe(0);
 });
 
-test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종목·수량·가격의 미체결이 있어도 번호를 붙이지 않고 수동 확인으로 둔다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종목·수량·가격의 미체결이 있어도 번호를 붙이지 않고 수동 확인으로 둔다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   audits.open("order-key-0000000778", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now() - LEFT_OVER_MS);
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000556") } : undefined));
@@ -171,8 +164,7 @@ test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종�
   expect(count(kiwoom, "kt10000")).toBe(0);
 });
 
-test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·코드·점검·장애·게이트웨이 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
-  void orderGateway;
+test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·코드·점검·장애·게이트웨이 표현이 없다", async ({ page, context, scenario, kiwoom, owners }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
   await ready(page, scenario, context, kiwoom);
@@ -185,8 +177,7 @@ test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·�
   expect(await page.getByTestId("order-status").innerText()).not.toMatch(FORBIDDEN);
 });
 
-test("F70·Q2 다른 기기의 열린 Place는 409 응답 스냅샷만으로 줄이 되고, [확인했어요]는 탭이 한 번 직접 보내 확인함으로 닫히며 새 주문이 나간다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("F70·Q2 다른 기기의 열린 Place는 409 응답 스냅샷만으로 줄이 되고, [확인했어요]는 탭이 한 번 직접 보내 확인함으로 닫히며 새 주문이 나간다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   const otherKey = "order-key-other-device-01";
   await ready(page, scenario, context, kiwoom);
@@ -222,8 +213,7 @@ test("F70·Q2 다른 기기의 열린 Place는 409 응답 스냅샷만으로 줄
   await expect.poll(() => count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("앞 주문의 결과 기록이 끝나지 않은 진행 중에는 같은 계좌의 다음 새 주문이 바로 증권사로 나가고 띠가 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
-  void orderGateway;
+test("앞 주문의 결과 기록이 끝나지 않은 진행 중에는 같은 계좌의 다음 새 주문이 바로 증권사로 나가고 띠가 없다", async ({ page, context, scenario, kiwoom, owners, audits }) => {
   void owners;
   await ready(page, scenario, context, kiwoom);
   audits.overrides.result = { status: 503 };
@@ -236,8 +226,7 @@ test("앞 주문의 결과 기록이 끝나지 않은 진행 중에는 같은 �
   await expect(bandOf(page)).toHaveCount(0);
 });
 
-test("취소 결과 모름은 미해결 목록에 넣지 않고 안내 뒤 새 주문이 통과한다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
-  void orderGateway;
+test("취소 결과 모름은 미해결 목록에 넣지 않고 안내 뒤 새 주문이 통과한다", async ({ page, context, scenario, kiwoom, owners }) => {
   void owners;
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000701") } : request.apiId === "kt10003" ? LOST : undefined));
   await ready(page, scenario, context, kiwoom);

@@ -13,39 +13,32 @@ import { WizardShell } from "../features/key-wizard/WizardShell";
 import {
   canAdvanceStep,
   clearWizardProgress,
-  type IpToRegister,
   nextWizardStep,
   prevWizardStep,
-  publicConnectFailureStage,
   readWizardProgress,
-  refusalFromVaultFailure,
   resumeStep,
   stepsFor,
   stepTitle,
-  type WizardRefusal,
   type WizardStepId,
   writeWizardProgress,
 } from "../vault-client/keyFlow";
 import { conditionOfKey } from "../vault-client/keyStates";
 import { useWizardStore } from "../stores/setupWizardOpen";
-import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
-import { gatewayRuntime } from "../gateway/start";
+import { browserDeviceSigner } from "../feed/ticket";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { useAccountStore } from "../stores/account";
 import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { BROKERS_IN_ORDER } from "../vault/brokerKeys";
 import { enabledBrokers } from "../vault-client/brokers";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
-import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egress";
 import { isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp } from "../shell";
 import { readDirectEnabled } from "../feed/direct/config";
 import { installedDirectControls } from "../feed/direct/controls";
-import { endActorAndLease, FAILURE_TEXT } from "../vault-client/KeyConnectPanel";
-import { LEASE_QUERY_KEY } from "../vault-client/LeaseControls";
+import { FAILURE_TEXT } from "../vault-client/failures";
 import { fetchBlob, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "../vault-client/sync";
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { VaultSyncControls } from "../vault-client/VaultSyncControls";
-import { DIRECT_CONNECT_STAGES, directConnectSummary, PUBLIC_CONNECT_STAGES, publicWizardFacts } from "../vault-client/vaultDriver";
+import { DIRECT_CONNECT_STAGES, directConnectSummary, publicWizardFacts } from "../vault-client/vaultDriver";
 import { useVaultFrame, VaultFrame } from "../vault-client/vaultFrame";
 
 const STEPS = stepsFor("public");
@@ -55,7 +48,7 @@ export function PublicSetupWizard() {
   const hide = useWizardStore((s) => s.hide);
   const vault = readVaultLocation();
   if (account?.state !== "signed_in") return null;
-  if (!vault) {
+  if (!vault || !readDirectEnabled()) {
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
         <div className="mx-auto flex min-h-full w-full max-w-140 flex-col gap-4 px-4 py-6 md:py-8">
@@ -86,8 +79,6 @@ function PublicVaultWizard({
 
   const initialProgress = useMemo(() => readWizardProgress(accountId), [accountId]);
   const [broker, setBroker] = useState<Broker | null>(() => initialProgress.broker ?? null);
-  const [ipInfo, setIpInfo] = useState<IpToRegister>({ kind: "gateway_unavailable" });
-  const [loadingIp, setLoadingIp] = useState(true);
   const [directIp, setDirectIp] = useState<string | null>(null);
   const [directIpError, setDirectIpError] = useState<string | null>(null);
   const [directIpChecking, setDirectIpChecking] = useState(false);
@@ -102,10 +93,6 @@ function PublicVaultWizard({
   const [resetDone, setResetDone] = useState(false);
 
   const [step, setStep] = useState<WizardStepId>(() => ((initialProgress.broker ?? null) === null ? "broker" : initialProgress.ipConfirmedAt !== null ? "keys" : "prepare"));
-  const [connectState, setConnectState] = useState<"idle" | "running" | "connected" | "failed">("idle");
-  const [connectStage, setConnectStage] = useState(0);
-  const [refusal, setRefusal] = useState<WizardRefusal | null>(null);
-  const [connectDetail, setConnectDetail] = useState<string | null>(null);
 
   const initialized = useRef(false);
   const remoteBlobChecked = useRef(false);
@@ -119,67 +106,33 @@ function PublicVaultWizard({
     };
   }, []);
 
-  const resetConnect = () => {
-    setConnectState("idle");
-    setConnectStage(0);
-    setRefusal(null);
-    setConnectDetail(null);
-  };
-
   const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, promptOpen } = useVaultFrame(vault.origin, {
     onReady: (status) => {
-      if (status.connected) setConnectState("connected");
       if (initialized.current) return;
       initialized.current = true;
       setStep(resumeStep("public", publicWizardFacts(status, readWizardProgress(accountId), null)));
-    },
-    onKeySaved: resetConnect,
-    onKeyRemoved: () => {
-      resetConnect();
-      if (directMode) return;
-      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
     },
   });
 
   const vaultReady = vaultStatus !== null;
   const hasKeys = (vaultStatus?.keys ?? 0) > 0;
-  const loadEgress = async () => {
-    setLoadingIp(true);
-    const result = await fetchGatewayEgress(readGatewayHttpOrigin());
-    setIpInfo(result);
-    setLoadingIp(false);
-  };
 
-  const directMode = readDirectEnabled();
-  const directOnly = directMode;
   const engine = useKeyPresenceStore((s) => s.engine);
   const pool = useKeyPresenceStore((s) => s.pool);
   const presenceKeys = useKeyPresenceStore((s) => s.keys);
   const appOnlyKeys = useKeyPresenceStore((s) => s.appOnlyAccounts);
-  const keyBrokers: readonly Broker[] = [...(vaultStatus?.brokers ?? []), ...(directMode ? [...presenceKeys, ...appOnlyKeys].map((key) => key.broker) : [])];
+  const keyBrokers: readonly Broker[] = [...(vaultStatus?.brokers ?? []), ...[...presenceKeys, ...appOnlyKeys].map((key) => key.broker)];
   const keyBroker: Broker | null = broker !== null && (keyBrokers.length === 0 || keyBrokers.includes(broker)) ? broker : (keyBrokers[0] ?? null);
   const stepBroker: Broker | null = step === "connect" ? keyBroker : broker;
   const activeBroker: Broker = stepBroker ?? keyBroker ?? BROKERS_IN_ORDER[0]!;
   const accountSignature = useKeyPresenceStore(accountSignatureOf);
-  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys, step === "connect" ? keyBroker : activeBroker) : null;
-  const egressAsked = useRef(false);
+  const directSummary = directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys, step === "connect" ? keyBroker : activeBroker);
 
   useEffect(() => {
-    if (directMode) {
-      setLoadingIp(false);
-      return;
-    }
-    if (egressAsked.current) return;
-    egressAsked.current = true;
-    void loadEgress();
-  }, [directMode]);
-
-  useEffect(() => {
-    if (!directMode) return;
-    if (directSummary?.state === "connected" || accountSignature !== "") {
+    if (directSummary.state === "connected" || accountSignature !== "") {
       void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
     }
-  }, [accountSignature, directMode, directSummary?.state, queryClient]);
+  }, [accountSignature, directSummary.state, queryClient]);
 
   useEffect(() => {
     if (!vaultReady) return;
@@ -199,15 +152,9 @@ function PublicVaultWizard({
     );
   }, [hasKeys, resetDone, signer, step, vaultReady]);
 
-  const effectiveConnectState = directSummary ? directSummary.state : connectState;
-  const effectiveConnectStage = directSummary ? directSummary.stage : connectStage;
-  const effectiveRefusal = directSummary ? directSummary.refusal : refusal;
-  const effectiveConnectDetail = directSummary ? directSummary.detail : connectDetail;
-  const connectStages = directMode ? DIRECT_CONNECT_STAGES : PUBLIC_CONNECT_STAGES;
-
   const progress = { broker, ipConfirmedAt: ipConfirmed ? (initialProgress.ipConfirmedAt ?? Date.now()) : null };
-  const facts = publicWizardFacts(vaultStatus, progress, effectiveRefusal, directSummary?.state === "connected");
-  const egressIps = directOnly ? (directIp === null ? [] : [directIp]) : ipInfo.kind === "gateway" ? ipInfo.ips : [];
+  const facts = publicWizardFacts(vaultStatus, progress, directSummary.refusal, directSummary.state === "connected");
+  const egressIps = directIp === null ? [] : [directIp];
 
   const cancelVaultPrompt = (targetView: "keys" | "list" = "keys") => {
     if (!syncBusy && !syncOpen) return;
@@ -329,46 +276,15 @@ function PublicVaultWizard({
 
   const handleRetryDirect = () => {
     const controls = installedDirectControls();
-    if (!controls || !directSummary) return;
+    if (!controls) return;
     if (directSummary.retryKind === "reconnect") controls.reconnect();
     else if (directSummary.retryKind === "takeover" && directSummary.targetKeyId) controls.takeover(directSummary.targetKeyId);
     else if (directSummary.retryKind === "retry" && directSummary.targetKeyId) controls.retry(directSummary.targetKeyId);
   };
 
-  const handleConnect = async () => {
-    if (directMode) return handleRetryDirect();
-    setConnectState("running");
-    setConnectStage(0);
-    setRefusal(null);
-    setConnectDetail(null);
-    try {
-      const grant = await fetchTicket(signer, "gw");
-      setConnectStage(2);
-      const reply = await client.request({ type: "connect", ticket: grant.ticket });
-      setVaultStatus(reply.status);
-      if (reply.type === "failed") {
-        setRefusal(refusalFromVaultFailure(reply.code));
-        setConnectDetail(FAILURE_TEXT[reply.code]);
-        setConnectStage(publicConnectFailureStage(reply.code));
-        setConnectState("failed");
-        return;
-      }
-      setConnectStage(PUBLIC_CONNECT_STAGES.length);
-      setConnectState("connected");
-      gatewayRuntime()?.client.retry();
-      void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
-    } catch (error) {
-      const code = error instanceof TicketError ? "ticket" : "gateway_unreachable";
-      setRefusal(refusalFromVaultFailure(code));
-      setConnectDetail(FAILURE_TEXT[code]);
-      setConnectStage(publicConnectFailureStage(code));
-      setConnectState("failed");
-    }
-  };
-
   const showVaultFrame = step === "keys" || (step === "connect" && promptOpen);
   const place = isDesktopApp() ? "이 앱" : "이 브라우저";
-  const readyAccounts = directMode ? presenceKeys.filter((key) => isBrokerDirectHere(key.broker) && conditionOfKey(key) === "active") : [];
+  const readyAccounts = presenceKeys.filter((key) => isBrokerDirectHere(key.broker) && conditionOfKey(key) === "active");
 
   let footerActions: ReactNode = null;
   if (step === "broker") {
@@ -389,7 +305,7 @@ function PublicVaultWizard({
         다음
       </button>
     );
-  } else if (step === "connect" && effectiveConnectState === "connected") {
+  } else if (step === "connect" && directSummary.state === "connected") {
     footerActions = (
       <button type="button" className="btn-primary" onClick={handleFinish}>
         완료
@@ -401,7 +317,7 @@ function PublicVaultWizard({
     <>
       <WizardShell
         kicker="처음 설정 · 증권사 키"
-        title={step === "connect" && effectiveConnectState === "connected" ? `${keyBroker === null ? "증권사" : BROKER_GUIDE[keyBroker].shortName}에 연결했습니다` : stepTitle(step, stepBroker)}
+        title={step === "connect" && directSummary.state === "connected" ? `${keyBroker === null ? "증권사" : BROKER_GUIDE[keyBroker].shortName}에 연결했습니다` : stepTitle(step, stepBroker)}
         subtitle={step === "keys" ? "포털의 앱 관리에서 복사한 값을 그대로 붙여 넣으세요." : undefined}
         steps={STEPS}
         current={step}
@@ -423,12 +339,9 @@ function PublicVaultWizard({
           <IpRegisterCard
             mode="public"
             broker={activeBroker}
-            ipInfo={ipInfo}
             ipConfirmed={ipConfirmed}
             onIpConfirmed={handleIpConfirmed}
             keysStored={facts.keysStored}
-            onRetryGatewayIp={() => void loadEgress()}
-            checkingIp={loadingIp}
             directIp={vaultReady ? { ip: directIp, error: directIpError, checking: directIpChecking, onCheck: () => void handleCheckDirectIp() } : undefined}
           />
         )}
@@ -466,13 +379,13 @@ function PublicVaultWizard({
         {step === "connect" && (
           <div className="flex flex-col gap-4">
             <ol aria-label="연결 단계" className="flex flex-col gap-2 text-s">
-              {connectStages.map((label, index) => {
+              {DIRECT_CONNECT_STAGES.map((label, index) => {
                 const state =
-                  effectiveConnectState === "connected" || index < effectiveConnectStage
+                  directSummary.state === "connected" || index < directSummary.stage
                     ? "done"
-                    : effectiveConnectState === "running" && index === effectiveConnectStage
+                    : directSummary.state === "running" && index === directSummary.stage
                       ? "run"
-                      : effectiveConnectState === "failed" && index === effectiveConnectStage
+                      : directSummary.state === "failed" && index === directSummary.stage
                         ? "fail"
                         : "idle";
                 return (
@@ -488,30 +401,23 @@ function PublicVaultWizard({
               })}
             </ol>
 
-            {!directMode && effectiveConnectState === "idle" && (
-              <button type="button" className="btn-primary self-start" disabled={!vaultReady} onClick={() => void handleConnect()}>
-                주문 서버에 연결
-              </button>
-            )}
-
-            {effectiveConnectState === "failed" && effectiveRefusal && (
+            {directSummary.state === "failed" && directSummary.refusal && (
               <RecoveryCard
                 mode="public"
                 broker={activeBroker}
-                refusal={effectiveRefusal}
+                refusal={directSummary.refusal}
                 ips={egressIps}
-                direct={directOnly}
-                checkingIp={directOnly ? directIpChecking : undefined}
-                ipError={directOnly ? directIpError : undefined}
-                onCheckLocalIp={directOnly ? () => void handleCheckDirectIp() : undefined}
-                detail={effectiveConnectDetail}
-                onRetry={() => (directMode ? handleRetryDirect() : void handleConnect())}
+                checkingIp={directIpChecking}
+                ipError={directIpError}
+                onCheckLocalIp={() => void handleCheckDirectIp()}
+                detail={directSummary.detail}
+                onRetry={handleRetryDirect}
                 onEditKeys={() => goToStep("keys")}
                 onRelogin={() => window.location.reload()}
               />
             )}
 
-            {effectiveConnectState === "connected" && (
+            {directSummary.state === "connected" && (
               <>
                 <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
                   <strong className="text-m font-semibold text-text">연결했습니다</strong>
@@ -519,11 +425,9 @@ function PublicVaultWizard({
                     <ConnectedAccounts accounts={readyAccounts} place={place} />
                   ) : (
                     <p className="text-s text-text-2">
-                      {directMode
-                        ? isBrokerAppOnlyHere(activeBroker)
-                          ? "키를 저장했습니다. 주문은 데스크톱 앱에서 진행합니다."
-                          : `${place}에서 증권사 토큰과 연결을 확인했습니다.`
-                        : "주문 서버가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다."}
+                      {isBrokerAppOnlyHere(activeBroker)
+                        ? "키를 저장했습니다. 주문은 데스크톱 앱에서 진행합니다."
+                        : `${place}에서 증권사 토큰과 연결을 확인했습니다.`}
                     </p>
                   )}
                 </div>

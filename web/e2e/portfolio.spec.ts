@@ -86,7 +86,7 @@ async function screenWithoutNames(page: Page): Promise<string> {
   });
 }
 
-test("직결 계좌 둘과 금고 앱 전용 계좌 하나가 줄 셋으로 모이고 합계와 종목 합계가 맞는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+test("직결 계좌 둘과 금고 앱 전용 계좌 하나가 줄 셋으로 모이고 합계와 종목 합계가 맞는다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await showDirectMeta(context);
   await markSunsetSeen(context);
   answering(kiwoom);
@@ -100,12 +100,10 @@ test("직결 계좌 둘과 금고 앱 전용 계좌 하나가 줄 셋으로 모�
   await expect(page.getByTestId("portfolio-total-deposit")).toHaveText("426,000원");
   await expect(page.getByTestId("portfolio-holding")).toHaveCount(2);
   await expect(page.locator('[data-testid="portfolio-holding"][data-code="005930"]')).toContainText("40");
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
-test("계좌 사건이 온 계좌만 다시 조회하고 사건이 없으면 조회가 늘지 않는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("계좌 사건이 온 계좌만 다시 조회하고 사건이 없으면 조회가 늘지 않는다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);
@@ -118,8 +116,7 @@ test("계좌 사건이 온 계좌만 다시 조회하고 사건이 없으면 조
   expect(balanceReads(kiwoom, KEY_TWO.appKey)).toBe(before.two);
 });
 
-test("같은 종목을 가진 계좌가 둘이면 종목 줄은 하나이고 누르면 계좌를 고른 뒤 호가주문창이 그 계좌로 열린다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("같은 종목을 가진 계좌가 둘이면 종목 줄은 하나이고 누르면 계좌를 고른 뒤 호가주문창이 그 계좌로 열린다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom, { order: true });
@@ -134,7 +131,7 @@ test("같은 종목을 가진 계좌가 둘이면 종목 줄은 하나이고 누
   await expect(page.getByTestId("account-label")).toContainText("보조계좌");
 });
 
-test("앱 전용 계좌는 게이트웨이로 조회하지 않고 안내 줄로 보이며 오류 표시가 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+test("앱 전용 계좌는 게이트웨이로 조회하지 않고 안내 줄로 보이며 오류 표시가 없다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await showDirectMeta(context);
   await markSunsetSeen(context);
   answering(kiwoom);
@@ -144,12 +141,10 @@ test("앱 전용 계좌는 게이트웨이로 조회하지 않고 안내 줄로 
   await expect(line.getByTestId("portfolio-connection")).toHaveCount(0);
   await expect(page.getByTestId("portfolio-window").getByRole("alert")).toHaveCount(0);
   await expect(lineOf(page, "주계좌").getByTestId("portfolio-connection")).toHaveText("연결됨");
-  expect(orderGateway.seen).toEqual([]);
-  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
-test("토큰이 거절되면 그 계좌 줄은 다시 연결 필요로 바뀌고 마지막 값은 흐려진 채 남는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("토큰이 거절되면 그 계좌 줄은 다시 연결 필요로 바뀌고 마지막 값은 흐려진 채 남는다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);
@@ -163,8 +158,7 @@ test("토큰이 거절되면 그 계좌 줄은 다시 연결 필요로 바뀌고
   await expect(lineOf(page, "보조계좌").getByTestId("portfolio-connection")).toHaveText("연결됨");
 });
 
-test("끊김·다시 연결 필요·앱 전용이 섞인 화면에도 증권사 코드나 점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
-  void orderGateway;
+test("끊김·다시 연결 필요·앱 전용이 섞인 화면에도 증권사 코드나 점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   await markSunsetSeen(context);
   answering(kiwoom);
@@ -178,13 +172,10 @@ test("끊김·다시 연결 필요·앱 전용이 섞인 화면에도 증권사 
   expect(text).not.toMatch(/키움|한투|한국투자/);
 });
 
-test("직결 meta가 없으면 창은 게이트웨이 계좌만으로 동작하고 직결 줄이 없다", async ({ page, scenario, kiwoom, orderGateway }) => {
-  orderGateway.rejectNoKeys = false;
+test("직결 meta가 없으면 창은 게이트웨이 없이 빈 계좌 상태이고 증권사 요청이 없다", async ({ page, scenario, kiwoom, gateway }) => {
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom, { keys: false });
-  await expect(accounts(page)).toHaveCount(1);
-  await expect(accounts(page).first()).toContainText("키움 합성");
-  await expect(page.getByText("주계좌")).toHaveCount(0);
+  await expect(accounts(page)).toHaveCount(0);
   expect(kiwoom.apiRequests).toEqual([]);
-  expect(orderGateway.calls("balance").length).toBeGreaterThan(0);
+  expect(gateway.gatewayRequests).toEqual([]);
 });

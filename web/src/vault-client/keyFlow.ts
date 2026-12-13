@@ -3,7 +3,6 @@ import type { Broker } from "../api/generated/contract/Broker";
 import type { KiwoomLinkProblem } from "../api/generated/KiwoomLinkProblem";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { isBroker } from "../vault/brokerKeys";
-import type { VaultFailure } from "../vault/protocol";
 
 export type WizardMode = "public" | "local";
 
@@ -20,10 +19,7 @@ export type WizardRefusal =
   | "ip_not_registered"
   | "key_rejected"
   | "broker_unavailable"
-  | "gateway_unavailable"
   | "key_in_use"
-  | "busy"
-  | "cell_full"
   | "signed_out"
   | "unknown";
 
@@ -37,8 +33,6 @@ export interface WizardFacts {
 }
 
 export type IpToRegister =
-  | { readonly kind: "gateway"; readonly ips: readonly string[]; readonly assignment: "register_all" }
-  | { readonly kind: "gateway_unavailable" }
   | { readonly kind: "local"; readonly ip: string | null; readonly checkedAt: number | null; readonly registeredIp: string | null; readonly differs: boolean };
 
 const STEP_BROKER: WizardStep = { id: "broker", label: "증권사" };
@@ -191,83 +185,6 @@ export function refusalFromLocalProblem(
     case "pathStopped":
     case null:
       return "unknown";
-  }
-}
-
-export function refusalFromVaultFailure(code: VaultFailure | "ticket"): WizardRefusal {
-  switch (code) {
-    case "ip_not_registered":
-      return "ip_not_registered";
-    case "key_rejected":
-      return "key_rejected";
-    case "broker_unavailable":
-      return "broker_unavailable";
-    case "gateway_unreachable":
-    case "gateway_key_untrusted":
-      return "gateway_unavailable";
-    case "key_in_use":
-      return "key_in_use";
-    case "busy":
-      return "busy";
-    case "cell_full":
-      return "cell_full";
-    case "not_signed_in":
-    case "account_mismatch":
-    case "ticket":
-    case "bad_ticket":
-      return "signed_out";
-    case "cancelled":
-    case "reset_requested":
-    case "wrong_password":
-    case "weak_kdf":
-    case "bad_blob":
-    case "bad_lease":
-    case "no_keys":
-    case "rejected":
-    case "ip_check_failed":
-    case "unsupported":
-    case "unknown_command":
-      return "unknown";
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
-  }
-}
-
-export function publicConnectFailureStage(code: VaultFailure | "ticket"): number {
-  switch (code) {
-    case "ticket":
-    case "bad_ticket":
-    case "not_signed_in":
-    case "account_mismatch":
-      return 0;
-    case "gateway_key_untrusted":
-      return 1;
-    case "gateway_unreachable":
-    case "key_in_use":
-    case "busy":
-    case "cell_full":
-    case "no_keys":
-    case "bad_lease":
-      return 2;
-    case "ip_not_registered":
-    case "key_rejected":
-    case "broker_unavailable":
-    case "rejected":
-    case "ip_check_failed":
-    case "cancelled":
-    case "reset_requested":
-    case "wrong_password":
-    case "weak_kdf":
-    case "bad_blob":
-    case "unsupported":
-    case "unknown_command":
-      return 3;
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
   }
 }
 

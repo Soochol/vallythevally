@@ -30,7 +30,6 @@ const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
   "/src/features/setup-wizard/SetupWizard.tsx": "key_wizard",
   "/src/public-mode/PublicSetupWizard.tsx": "key_wizard",
   "/src/vault/main.ts": "key_entry",
-  "/src/vault-client/KeyConnectPanel.tsx": "key_entry",
   "/src/lib/keyShape.ts": "account_name_tag",
   "/src/features/direct-feed/DirectKeysPanel.tsx": "account_name_tag",
   "/src/features/system-settings/AddKeyPanel.tsx": "broker_picker",

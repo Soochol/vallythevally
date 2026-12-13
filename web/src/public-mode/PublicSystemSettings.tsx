@@ -17,7 +17,6 @@ import { useSelectionStore } from "../stores/selection";
 import { BrokerHeadMenu } from "../features/direct-feed/BrokerHeadMenu";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { readDirectEnabled } from "../feed/direct/config";
-import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
@@ -70,7 +69,7 @@ function renderMenuContent(
       return <PublicAccountMenu />;
     case "kiwoom":
       if (!vault) return null;
-      return readDirectEnabled() ? <DirectKeysPanel vault={vault} /> : <KeyConnectPanel vault={vault} />;
+      return <DirectKeysPanel vault={vault} />;
     default: {
       const _exhaustive: never = id;
       return _exhaustive;
@@ -86,7 +85,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   const ids = useId();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
-  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || vault !== null));
+  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || (vault !== null && readDirectEnabled())));
   const [selected, setSelected] = useState<PublicMenuId>(() => MENUS.find((m) => m.id === (menu ?? shortcutMenu(true)))?.id ?? "general");
   const [view, setView] = useState<"list" | "content">(() => (menu !== null ? "content" : "list"));
   const title = useRef<HTMLHeadingElement>(null);

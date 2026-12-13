@@ -1,6 +1,6 @@
 import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
-import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { decodeMarketBatch } from "../src/vault/engine/marketWire";
 import { expect, fixedWait, test as base } from "./harness";
 
@@ -160,7 +160,7 @@ test("금고 저장소에는 토큰이나 시세 연결 정보가 평문으로 �
         };
       }),
   );
-  expect(stored.sort()).toEqual(["keys", "return", "wrap"]);
+  expect(stored.sort()).toEqual(["keys", "wrap"]);
 });
 
 test("직결 모드 금고는 connect·lease를 unknown_command로 거절하고 CSP에 게이트웨이 출처가 없으며 게이트웨이 요청이 0건이다", async ({ page, kiwoom, gateway }) => {
@@ -172,7 +172,7 @@ test("직결 모드 금고는 connect·lease를 unknown_command로 거절하고 
   });
   await openVaultWithTwoKeys(page);
   expect(vaultCsp).toContain("connect-src");
-  expect(vaultCsp).not.toContain(GATEWAY_ORIGIN);
+  expect(vaultCsp).not.toContain("https://gw.tikk.test");
 
   await post(page, { type: "connect", id: 30, ticket: "fake-ticket" });
   await post(page, { type: "lease", id: 31, ticket: "fake-ticket", expiresAt: Math.floor(Date.now() / 1000) + 60, orderAllowed: false });

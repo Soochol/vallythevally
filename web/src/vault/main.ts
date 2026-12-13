@@ -1,5 +1,5 @@
 import "./vault.css";
-import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig } from "./connect";
+import { parseConfig, sessionAccount, type VaultConfig } from "./config";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
@@ -8,7 +8,7 @@ import { VAULT_CHANGED_CHANNEL, vaultChangeOf } from "./engine/keys";
 import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
-import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultChangeReason, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultChangeReason, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
@@ -19,17 +19,6 @@ const MAX_KEYS = 10;
 type FormIntent = "append" | "replace" | null;
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
-
-const CONNECT_FAIL_NOTE: Partial<Record<VaultFailure, string>> = {
-  key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
-  account_mismatch: "로그인한 계정과 다른 계정으로 온 요청이라 키를 보내지 않았습니다.",
-  ip_not_registered: "증권사가 이 IP를 거절했습니다.",
-  key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다.",
-  broker_unavailable: "증권사가 지금 응답하지 않습니다.",
-  gateway_unreachable: "지금 연결할 수 없습니다.",
-  busy: "다른 탭에서 연결하고 있습니다.",
-  cell_full: "지금 연결 자리가 없습니다.",
-};
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -48,8 +37,6 @@ async function loadConfig(): Promise<VaultConfig | null> {
 }
 
 export class Vault {
-  private connected = false;
-  private brokers: VaultBroker[] = [];
   private keyCount = 0;
   private storedBrokers: VaultBroker[] = [];
   private formIntent: FormIntent = null;
@@ -142,7 +129,7 @@ export class Vault {
   }
 
   private status(): VaultStatus {
-    return { keys: this.keyCount, brokers: [...this.brokers], connected: this.connected };
+    return { keys: this.keyCount, brokers: [], connected: false };
   }
 
   private reply(message: VaultReply, transfer?: Transferable[]): void {
@@ -163,33 +150,8 @@ export class Vault {
 
   private async onMessage(event: MessageEvent): Promise<void> {
     if (event.origin !== this.config.appOrigin || event.source !== window.parent) return;
-    if (this.config.direct) {
-      const command = parseCommand(event.data, "direct");
-      if (!command) return;
-      return this.handleCommon(command);
-    }
-    const command = parseCommand(event.data, "gateway");
+    const command = parseCommand(event.data);
     if (!command) return;
-    if (command.type === "connect") {
-      const outcome = await connectKeys(this.config, this.store, command.ticket).catch(() => ({ ok: false as const, code: "rejected" as const }));
-      if (outcome.ok) {
-        this.connected = true;
-        this.brokers = outcome.brokers;
-        this.note.textContent = "연결했습니다.";
-        return this.reply({ type: "result", id: command.id, status: this.status() });
-      }
-      this.note.textContent = CONNECT_FAIL_NOTE[outcome.code] ?? "연결하지 못했습니다.";
-      return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
-    }
-    if (command.type === "lease") {
-      const outcome = await sealLease(this.config, this.store, command.ticket, command.expiresAt, command.orderAllowed).catch(() => ({ ok: false as const, code: "rejected" as const }));
-      if (outcome.ok) {
-        this.note.textContent = "모으기 임대용 키 봉투를 만들었습니다.";
-        return this.reply({ type: "leased", id: command.id, envelope: outcome.envelope, expiresAt: command.expiresAt, status: this.status() });
-      }
-      this.note.textContent = "모으기 임대 봉투를 만들지 못했습니다.";
-      return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
-    }
     return this.handleCommon(command);
   }
 
@@ -230,16 +192,12 @@ export class Vault {
         const stored = await this.store.keys();
         const restored = new Set(opened.keys.map((key) => `${key.broker}|${key.appKey}`));
         await this.store.saveKeys([...stored.filter((key) => !restored.has(`${key.broker}|${key.appKey}`)), ...opened.keys].slice(-MAX_KEYS));
-        this.connected = false;
-        this.brokers = [];
         await this.refresh();
         this.notifyVaultChanged("key_saved");
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "disconnect":
-        this.connected = false;
-        this.brokers = [];
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "status":
         return this.reply({ type: "result", id: command.id, status: this.status() });
@@ -372,7 +330,6 @@ export class Vault {
     const keys = await this.store.keys();
     keys.splice(index, 1);
     await this.store.saveKeys(keys);
-    this.connected = false;
     await this.refresh();
     this.notifyVaultChanged("key_removed");
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
@@ -572,8 +529,6 @@ export class Vault {
         ? keys.filter((stored) => stored.broker !== normalized.broker)
         : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
     await this.store.saveKeys([...remaining, normalized]);
-    this.connected = false;
-    this.brokers = [];
     this.formIntent = null;
     this.syncBrokerFields();
     await this.refresh();

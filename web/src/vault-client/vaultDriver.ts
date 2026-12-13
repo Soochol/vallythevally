@@ -7,14 +7,6 @@ import type { PresenceKey } from "../stores/keyPresence";
 import type { EnginePoolView } from "../vault/engine/types";
 import type { VaultStatus } from "../vault/protocol";
 
-export const PUBLIC_CONNECT_STAGES: readonly string[] = [
-  "로그인 확인",
-  "주문 서버 키 확인",
-  "키 봉투 보냄",
-  "증권사 토큰 발급",
-  "계좌 읽기",
-];
-
 export const DIRECT_CONNECT_STAGES: readonly string[] = [
   "키 확인",
   "증권사 토큰 발급",

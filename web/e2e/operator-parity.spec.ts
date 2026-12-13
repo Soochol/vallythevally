@@ -406,7 +406,7 @@ test("차단: 비운영자 세션은 /ops 접근 시 작업 영역으로 이동�
 });
 
 directTest.describe("주문 길", () => {
-  directTest("운영자 직결 주문은 /api/trading/*과 게이트웨이를 거치지 않고 엔진 포트로 나간다", async ({ page, context, scenario, kiwoom, gateway, orderGateway }) => {
+  directTest("운영자 직결 주문은 /api/trading/*과 게이트웨이를 거치지 않고 엔진 포트로 나간다", async ({ page, context, scenario, kiwoom, gateway }) => {
     await overlayOperatorDirectSession(context, APP_ORIGIN, gateway);
     await showDirectMeta(context, gateway);
 
@@ -430,7 +430,6 @@ directTest.describe("주문 길", () => {
 
     expect(kiwoom.apiRequests.filter((request) => request.apiId === "kt10000")).toHaveLength(1);
     expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading/"))).toEqual([]);
-    expect(orderGateway.seen).toEqual([]);
     expect(gateway.gatewayRequests).toEqual([]);
     await expect(orderWin(page).getByTestId("account-label")).toHaveText(`****-**${userTail(ACCOUNT)}`);
     await assertNoForbiddenCopy(page);

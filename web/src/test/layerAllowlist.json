@@ -5,7 +5,6 @@
   "features/system-settings/SystemSettingsDialog.tsx -> public-mode",
   "features/workspace/WindowHost.tsx -> public-mode",
   "feed/start.ts -> accumulate-engine",
-  "gateway/bars.ts -> chart",
   "layout/chartDefaults.ts -> chart",
   "layout/presets.ts -> chart",
   "layout/windows/indexSeries.ts -> chart",

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { parseConfig } from "../connect";
+import { parseConfig } from "../config";
 import { ENGINE_MAX_SYMBOLS, ENGINE_VERSION, parseCommand } from "../protocol";
 import { KIWOOM_REST_URL, KIWOOM_WS_URL, overrideEndpoints, parseEndpoints } from "./endpoints";
 import { parseAppPortMessage, type AppToWorker, type ControlToWorker, type WorkerToApp, type WorkerToControl } from "./portProtocol";
@@ -65,7 +65,7 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
 });
 
 describe("키움 주소", () => {
-  const base = { appOrigin: "https://app.synthetic.test", gatewayUrl: "https://gw.synthetic.test", rootPublicKey: "A".repeat(87) };
+  const base = { direct: true, appOrigin: "https://app.synthetic.test" };
 
   test("기본 주소는 상수이고, 재정의는 https/wss만 받는다", () => {
     expect(overrideEndpoints(undefined, undefined)).toEqual({ restUrl: KIWOOM_REST_URL, wsUrl: KIWOOM_WS_URL });

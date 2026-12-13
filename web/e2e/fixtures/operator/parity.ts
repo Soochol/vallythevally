@@ -347,7 +347,6 @@ export async function overlayOperatorDirectSession(
 export function installOperatorContextRoutes(scenario: Scenario, account: string): void {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"], account });
   scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));
-  scenario.on("/v1/accumulate/lease", () => ({ status: 404, body: { code: "not_found", message: "임대가 없습니다" } }));
   scenario.on("/v1/accumulate/runs", () => ({ body: [] }));
   scenario.on("/v1/device-key", () => ({ body: {} }));
   scenario.on("/api/book-replay/catalog", () => ({ body: { items: [] } }));

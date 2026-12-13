@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { GatewayClient } from "./client";
 import { CLOSED_OUTCOME, closedGatewayLink, closedPageLife } from "./closed";
-import { runtimeKindOf } from "./start";
+import { gatewayRuntime, runtimeKindOf } from "./start";
 
 const doc = (metas: Record<string, string>): Pick<Document, "querySelector"> => ({
   querySelector: ((selector: string) => {
@@ -16,17 +16,27 @@ const VAULT = "https://vault.example/";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("게이트웨이 런타임 종류", () => {
-  test("직결이 꺼져 있을 때만 게이트웨이 meta로 게이트웨이 런타임을 띄운다", () => {
-    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY }))).toBe("gateway");
-    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-vault": VAULT }))).toBe("gateway");
-  });
-
-  test("직결이 켜져 있으면 게이트웨이 meta가 있어도 게이트웨이 런타임을 띄우지 않고 닫힌 런타임을 쓴다", () => {
+  test("tikk-gw meta가 있어도 게이트웨이 런타임을 띄우지 않는다", () => {
+    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY }))).toBe("none");
+    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-vault": VAULT }))).toBe("none");
     expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-direct": "on", "tikk-vault": VAULT }))).toBe("closed");
     expect(runtimeKindOf(doc({ "tikk-direct": "on", "tikk-vault": VAULT }))).toBe("closed");
     expect(runtimeKindOf(doc({ "tikk-vault": VAULT }))).toBe("none");
     expect(runtimeKindOf(doc({ "tikk-direct": "on" }))).toBe("none");
     expect(runtimeKindOf(doc({}))).toBe("none");
+  });
+
+  test("tikk-gw meta가 있어도 직결 런타임만 뜨고 WebSocket이나 SharedWorker를 만들지 않는다", async () => {
+    const socket = vi.fn();
+    const worker = vi.fn();
+    vi.stubGlobal("WebSocket", socket);
+    vi.stubGlobal("SharedWorker", worker);
+    vi.stubGlobal("document", doc({ "tikk-gw": GATEWAY, "tikk-direct": "on", "tikk-vault": VAULT }));
+    const rt = gatewayRuntime();
+    expect(rt).not.toBeNull();
+    expect(socket).not.toHaveBeenCalled();
+    expect(worker).not.toHaveBeenCalled();
+    expect(await rt!.client.call({ type: "accounts" })).toEqual(CLOSED_OUTCOME);
   });
 });
 

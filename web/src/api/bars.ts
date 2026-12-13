@@ -7,8 +7,8 @@ import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
 import { originOf, withoutCurrent } from "./savedSource";
 import { useOutageStore } from "./outage/outageStore";
-import { isUpstreamMaintenance, serverSecondsNow } from "./outage/upstreamOutage";
-import { ApiRequestError, getJson } from "./http";
+import { serverSecondsNow } from "./outage/upstreamOutage";
+import { getJson } from "./http";
 
 /** 칸 하나가 그리는 봉 열. 이것이 바뀌면 시리즈 세대를 올린다(D1). */
 export interface SeriesKey {
@@ -24,20 +24,6 @@ export interface BarsQuery extends SeriesKey {
   limit?: number;
 }
 
-type BarsFallback = (q: BarsQuery) => Promise<BarsPage> | null;
-
-let userKeyBars: BarsFallback | null = null;
-
-export function setUserKeyBars(fallback: BarsFallback | null): void {
-  userKeyBars = fallback;
-}
-
-function userKeyFallbackFor(error: unknown, q: BarsQuery): Promise<BarsPage> | null {
-  if (!(error instanceof ApiRequestError) || error.code !== "kiwoom_unavailable") return null;
-  if (error.reason === "rate_limited" || error.reason === "account_read_limit" || isUpstreamMaintenance(error)) return null;
-  return userKeyBars?.(q) ?? null;
-}
-
 function noteServed(page: BarsPage): BarsPage {
   const outage = useOutageStore.getState();
   if (originOf(page) === "saved") {
@@ -47,15 +33,6 @@ function noteServed(page: BarsPage): BarsPage {
   outage.clearOutage();
   outage.noteRecovery();
   return page;
-}
-
-async function settleUserKey(fallback: Promise<BarsPage>): Promise<BarsPage> {
-  try {
-    return noteServed(await fallback);
-  } catch (error) {
-    if (error instanceof ApiRequestError && isUpstreamMaintenance(error)) useOutageStore.getState().reportOutage(serverSecondsNow(), error.retryAt);
-    throw error;
-  }
 }
 
 type LatestBarsObserver = (q: BarsQuery, page: Promise<BarsPage>) => void;
@@ -77,13 +54,7 @@ async function requestBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<Bars
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
-  try {
-    return noteServed(await getJson<BarsPage>(`/api/bars?${params}`, signal));
-  } catch (error) {
-    const fallback = userKeyFallbackFor(error, q);
-    if (!fallback) throw error;
-    return settleUserKey(fallback);
-  }
+  return noteServed(await getJson<BarsPage>(`/api/bars?${params}`, signal));
 }
 
 export interface JumpQuery extends BarsQuery {
