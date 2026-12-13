@@ -263,9 +263,7 @@ rsync -a --partial --info=progress2 --exclude='/mock/' --exclude='/collector/' -
 
 ### 2. 개발 PC 배포 보류
 
-```sh
-# 배포 명령(scripts/deploy.py)을 돌리지 않는다
-```
+이 동안 배포 명령(`scripts/deploy.py`)을 돌리지 않는다.
 
 ### 3. 개발 PC 서버 정지
 
@@ -788,7 +786,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 |---|---|---|
 | 1 | `deploy/multiuser-build` | `tikk-api`·`feed-hub` release 빌드 |
 | 2 | `deploy/web-build` | 화면 빌드 |
-| 3 | `deploy/backup` | `vally.db`·`api.db` 백업 |
+| 3 | `deploy/backup` | `vally.db` 백업(`api.db`가 있으면 그 스냅샷도). 지금 정문 DB는 Postgres라 이 단계가 다루지 않는다 |
 | 4 | `deploy/collector-build` | 수집기 빌드 |
 | 5 | `deploy/collector-install` | 수집기 실행 파일·유닛 맞춤(수집 시간 안이면 `.next`) |
 | 6 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |

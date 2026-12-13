@@ -4,7 +4,9 @@ import datetime
 import json
 import shlex
 import subprocess
+import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +19,8 @@ CONFIG_PATH = Path.home() / ".config/vally/deploy.json"
 E2E_RUNS = ROOT / "target/web-runs"
 LOGS = ROOT / "target/deploy-logs"
 SUBSET_FLAGS = ("--quick", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
+VALUE_OPTIONS = ("--workers", "-j")
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 CHECK_WAIT_SECONDS = 30
 EXIT_STOPPED = 1
 
@@ -82,7 +86,7 @@ def remote_command(config, sha, argv):
 
 
 def ssh_argv(config, command):
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", config.host, command]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", config.host, command]
 
 
 def in_checkout(config, command):
@@ -103,13 +107,24 @@ def full_e2e_pass(runs_dir, sha):
             manifest = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        source = manifest.get("source") or {}
         command = manifest.get("command") or []
-        options = command[2:]
-        full_run = command[:2] == ["web.py", "e2e"] and all(option.startswith("-") and not option.startswith(SUBSET_FLAGS) for option in options)
-        if manifest.get("status") == "passed" and source.get("head") == sha and source.get("dirty") is False and full_run:
+        clean_at = [manifest.get(key) or {} for key in ("source", "source_after")]
+        same_clean_tree = all(source.get("head") == sha and source.get("dirty") is False for source in clean_at)
+        if manifest.get("status") == "passed" and same_clean_tree and command[:2] == ["web.py", "e2e"] and only_tuning_options(command[2:]):
             return path
     return None
+
+
+def only_tuning_options(options):
+    pending_value = False
+    for option in options:
+        if pending_value:
+            pending_value = False
+            continue
+        if not option.startswith("-") or option.startswith(SUBSET_FLAGS):
+            return False
+        pending_value = option in VALUE_OPTIONS
+    return not pending_value
 
 
 def ci_ok_passed(check_runs):
@@ -131,7 +146,11 @@ def target_sha():
     fetched = run_captured(["git", "-C", str(ROOT), "fetch", "--quiet", "origin", "main"], 120)
     if fetched.code != 0:
         raise DeployStopped(f"origin/main을 받지 못했습니다: {fetched.err.strip()}")
-    return run_captured(["git", "-C", str(ROOT), "rev-parse", "origin/main"], 30).out.strip()
+    resolved = run_captured(["git", "-C", str(ROOT), "rev-parse", "origin/main"], 30)
+    sha = resolved.out.strip()
+    if resolved.code != 0 or not FULL_SHA.match(sha):
+        raise DeployStopped(f"origin/main 커밋을 읽지 못했습니다: {resolved.err.strip() or sha}")
+    return sha
 
 
 def check_server(config, sha, runner, say):
@@ -160,18 +179,22 @@ def align_server(config, sha, runner):
 
 
 def stream_step(argv, timeout, say):
-    started = time.monotonic()
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    try:
+
+    def relay():
         for line in process.stdout:
             say("  │ " + line.rstrip("\n"))
-            if time.monotonic() - started > timeout:
-                process.kill()
-                return 124
-        return process.wait(timeout=max(1, timeout - (time.monotonic() - started)))
+
+    reader = threading.Thread(target=relay, daemon=True)
+    reader.start()
+    try:
+        code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         process.kill()
-        return 124
+        process.wait()
+        code = 124
+    reader.join(timeout=5)
+    return code
 
 
 def wait_for_url(url, wait):
@@ -196,18 +219,18 @@ def changed_commits(current, sha):
     return [line for line in ran.out.splitlines() if line.strip()]
 
 
-def deploy(arguments, say):
+def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs):
     config = load_config(arguments.config)
-    sha = target_sha()
+    sha = resolve()
     say(f"배포 대상: origin/main {sha[:9]}")
-    if not ci_ok_passed(ci_check_runs(sha)):
+    if not ci_ok_passed(check_runs(sha)):
         raise DeployStopped(f"{sha[:9]}의 CI(ci-ok)가 초록이 아닙니다. CI가 통과한 커밋만 배포합니다")
     say("확인: CI(ci-ok) 초록")
     e2e = full_e2e_pass(arguments.e2e_runs, sha)
     if e2e is None:
         raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·spec 지정 실행은 세지 않습니다)")
     say(f"확인: 전체 e2e 통과 ({e2e.parent.name})")
-    current = check_server(config, sha, run_captured, say)
+    current = check_server(config, sha, runner, say)
     commits = changed_commits(current, sha)
     say(f"바뀌는 커밋(main 기준 {len(commits)}건):")
     for line in commits[:30]:
@@ -225,13 +248,13 @@ def deploy(arguments, say):
         return 0
     if not confirmed(arguments.confirm, sha):
         raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
-    align_server(config, sha, run_captured)
+    align_server(config, sha, runner)
     say(f"서버 checkout: {sha[:9]}")
     for step in plan_steps():
         say(f"▶ {step.name}")
-        code = stream_step(ssh_argv(config, remote_command(config, sha, step.argv)), step.timeout, say)
+        code = stream(ssh_argv(config, remote_command(config, sha, step.argv)), step.timeout, say)
         if code != 0:
-            raise DeployStopped(f"{step.name}이 실패했습니다(종료 {code}). 위 출력을 보고 고친 뒤 다시 배포하세요. 서버 checkout은 {sha[:9]}에 있습니다")
+            raise DeployStopped(failure_guidance(step, code, sha))
         say(f"✔ {step.name}")
     reachable, status = wait_for_url(config.check_url, CHECK_WAIT_SECONDS)
     if not reachable:
@@ -239,6 +262,18 @@ def deploy(arguments, say):
     say(f"상태 확인: {config.check_url} 200")
     say(f"배포 끝: {sha[:9]}")
     return 0
+
+
+def failure_guidance(step, code, sha):
+    names = [item.name for item in plan_steps()]
+    later = names[names.index(step.name) + 1:]
+    lines = [f"{step.name}이 실패했습니다(종료 {code}{', 제한 시간 넘음. 서버에서 그 단계가 아직 돌 수 있다' if code == 124 else ''}). 서버 checkout은 {sha[:9]}에 있습니다."]
+    if later:
+        lines.append(f"돌지 않은 단계: {', '.join(later)}.")
+    if "collector-install" in names[: names.index(step.name)] and "collector-restart" in later:
+        lines.append("수집기 실행 파일은 이미 바뀌었을 수 있습니다. 고친 뒤 다시 배포하거나 서버에서 deploy/collector-restart를 돌리세요.")
+    lines.append("원인을 고친 뒤 같은 커밋으로 다시 배포하면 됩니다(빌드는 이어서 재사용됩니다).")
+    return " ".join(lines)
 
 
 def parser():
