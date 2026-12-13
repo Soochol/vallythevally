@@ -40,6 +40,21 @@ fn exactly_one_store_is_chosen_and_the_database_file_is_absolute() {
 }
 
 #[test]
+fn retired_database_url_is_refused_alone_and_alongside_other_store_settings_without_echoing_its_value() {
+    let secret_url = "postgres://tikk:super-secret-pg-password@127.0.0.1:5432/tikk";
+    for extra in [
+        &[("TIKK_API_DATABASE_URL", secret_url)][..],
+        &[("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"), ("TIKK_API_DATABASE_URL", secret_url)],
+        &[("TIKK_API_DEV_MEMORY_STORE", "1"), ("TIKK_API_DATABASE_URL", secret_url)],
+        &[("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db"), ("TIKK_API_DATABASE_URL", "")],
+    ] {
+        let error = database(extra).err().expect("퇴역한 Postgres 주소는 거절한다");
+        assert!(error.contains("TIKK_API_DATABASE_URL"), "{error}");
+        assert!(!error.contains("super-secret-pg-password") && !error.contains("postgres://"), "{error}");
+    }
+}
+
+#[test]
 fn group_commit_is_on_by_default_and_only_the_database_file_takes_its_knobs() {
     let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
     let chosen = |extra: &[(&str, &str)]| match database(&[&[path], extra].concat()) {

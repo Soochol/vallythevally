@@ -81,6 +81,9 @@ impl Settings {
             .map_or("127.0.0.1:8790", String::as_str)
             .parse()
             .map_err(|_| ConfigError("TIKK_API_BIND를 읽을 수 없습니다".into()))?;
+        if values.contains_key("TIKK_API_DATABASE_URL") {
+            return Err(ConfigError("TIKK_API_DATABASE_URL은 Postgres 제거로 폐지됐습니다. env 파일에서 지우고 TIKK_API_DB_PATH만 두세요".into()));
+        }
         let store = match (get("TIKK_API_DB_PATH"), get("TIKK_API_DEV_MEMORY_STORE").map(String::as_str)) {
             (Some(path), None) => StoreSetting::Sqlite { path: absolute("TIKK_API_DB_PATH", path)?, group_commit: group_commit(values)? },
             (None, Some("1")) => StoreSetting::Memory,

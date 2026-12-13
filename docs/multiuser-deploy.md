@@ -205,7 +205,7 @@ tar -xzf litestream-0.5.19-linux-x86_64.tar.gz litestream && install -m 755 lite
 
 | 대상 | 알리는 조건 |
 |---|---|
-| 유닛 | `tikk-api`·`tikk-feed`·`cloudflared-tikk`, SQLite면 `tikk-litestream`·`tikk-backup.timer`가 `active`가 아님 |
+| 유닛 | `tikk-api`·`tikk-feed`·`cloudflared-tikk`·`tikk-litestream`·`tikk-backup.timer`가 `active`가 아님 |
 | `api` health | 응답 없음 |
 | 저장소 | 쓰기 점유율 50% 초과 또는 쓰기 대기 p99 10ms 초과가 5번 연속(p99는 직전 확인 뒤 작업이 100건 이상일 때), 묶음 확정 실패 |
 | 크기 | DB 5,120MB 초과, WAL 파일 512MB 초과 |

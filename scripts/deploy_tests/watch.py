@@ -248,12 +248,14 @@ class TikkWatchTest(unittest.TestCase):
     def test_replication_path_that_differs_from_the_api_database_is_reported(self):
         self.assertIn("다릅니다", self.only_message(TIKK_API_DB_PATH=str(self.home / "other.db")))
 
-    def test_a_host_still_on_postgres_skips_database_checks(self):
+    def test_missing_db_path_and_null_storage_alert_and_still_check_sqlite(self):
         self.storage = None
         self.api_env.write_text("".join(line for line in self.api_env.read_text().splitlines(keepends=True) if not line.startswith("TIKK_API_DB_PATH")))
         self.inactive.write_text("tikk-litestream.service\n")
         shutil.rmtree(self.backups)
-        self.assertEqual(self.run_quietly(), [])
+        messages = "\n".join(self.run_quietly())
+        for expected in ("TIKK_API_DB_PATH", "storage가 없습니다", "tikk-litestream.service", "로컬 스냅샷이 하나도 없습니다", "로컬 복제본이"):
+            self.assertIn(expected, messages)
 
     def test_corrupt_deflate_snapshot_reports_outage_and_saves_state_without_crashing(self):
         self.snapshot.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xff\xff\xff\xff\xff\xff")
@@ -303,12 +305,14 @@ class TikkWatchTest(unittest.TestCase):
         messages = "\n".join(self.run_quietly(TIKK_API_DB_PATH=str(self.db)))
         self.assertIn("tikk-litestream.service", messages)
 
-    def test_postgres_host_with_unit_default_db_path_env_skips_sqlite_checks(self):
+    def test_ops_db_path_does_not_suppress_missing_api_env_db_path_or_sqlite_checks(self):
         self.storage = None
         self.api_env.write_text("".join(line for line in self.api_env.read_text().splitlines(keepends=True) if not line.startswith("TIKK_API_DB_PATH")))
         self.inactive.write_text("tikk-litestream.service\n")
         shutil.rmtree(self.backups)
-        self.assertEqual(self.run_quietly(TIKK_API_DB_PATH=str(self.db)), [])
+        messages = "\n".join(self.run_quietly(TIKK_API_DB_PATH=str(self.db)))
+        for expected in ("TIKK_API_DB_PATH", "storage가 없습니다", "tikk-litestream.service"):
+            self.assertIn(expected, messages)
 
     def test_restorable_rechecks_same_day_snapshot_when_overwritten_with_corrupt_backup(self):
         self.assertEqual(self.run_quietly(), [])
@@ -330,13 +334,15 @@ class TikkWatchTest(unittest.TestCase):
         self.storage = self.storage_stats(counts=(10, 0), uptime=12_000_000, failed=2, instance="boot-b")
         self.assertIn("2번 실패", self.only_message())
 
-    def test_postgres_host_still_checks_assist_budget(self):
+    def test_missing_db_path_still_checks_assist_budget_alongside_storage_alerts(self):
         self.storage = None
         self.api_env.write_text("".join(line for line in self.api_env.read_text().splitlines(keepends=True) if not line.startswith("TIKK_API_DB_PATH")))
         self.inactive.write_text("tikk-litestream.service\n")
         shutil.rmtree(self.backups)
         self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 8_200_000, "heldMicros": 0, "calls": 4, "alerted": True}
-        self.assertIn("8.20달러", self.only_message())
+        messages = "\n".join(self.run_quietly())
+        for expected in ("8.20달러", "TIKK_API_DB_PATH", "storage가 없습니다", "tikk-litestream.service"):
+            self.assertIn(expected, messages)
 
     def test_replica_check_falls_back_when_newest_ltx_vanishes_during_compaction(self):
         import importlib.machinery

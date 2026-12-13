@@ -301,6 +301,9 @@ class MultiuserInstallTest(unittest.TestCase):
 
     def test_api_tools_are_installed_after_the_services_answer(self):
         tools_dir = Path(self.temp.name) / ".local" / "bin"
+        tools_dir.mkdir(parents=True)
+        stub(self.root / "target" / "release", "tikk-api-migrate", "exit 0\n")
+        stub(tools_dir, "tikk-api-migrate", "exit 0\n")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([path.name for path in tools_dir.iterdir()], ["tikk-api-restore"])

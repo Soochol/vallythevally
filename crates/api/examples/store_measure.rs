@@ -21,28 +21,21 @@ const M3_EXPIRED_ROWS: i64 = 10_000;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-#[derive(Clone, Copy)]
-enum Backend {
-    Sqlite(GroupCommit),
+fn parse_backend(name: &str) -> Result<GroupCommit, Failure> {
+    let waiting = |millis| GroupCommit::On { wait: Duration::from_millis(millis) };
+    match name {
+        "off" => Ok(GroupCommit::Off),
+        "on0" => Ok(waiting(0)),
+        "on1" => Ok(waiting(1)),
+        "on2" => Ok(waiting(2)),
+        other => Err(format!("알 수 없는 저장소: {other}").into()),
+    }
 }
 
-impl Backend {
-    fn parse(name: &str) -> Result<Backend, Failure> {
-        let waiting = |millis| Backend::Sqlite(GroupCommit::On { wait: Duration::from_millis(millis) });
-        match name {
-            "off" => Ok(Backend::Sqlite(GroupCommit::Off)),
-            "on0" => Ok(waiting(0)),
-            "on1" => Ok(waiting(1)),
-            "on2" => Ok(waiting(2)),
-            other => Err(format!("알 수 없는 저장소: {other}").into()),
-        }
-    }
-
-    fn label(self) -> String {
-        match self {
-            Backend::Sqlite(GroupCommit::Off) => "sqlite 끔".to_owned(),
-            Backend::Sqlite(GroupCommit::On { wait }) => format!("sqlite 켬 {}ms", wait.as_millis()),
-        }
+fn backend_label(group_commit: GroupCommit) -> String {
+    match group_commit {
+        GroupCommit::Off => "sqlite 끔".to_owned(),
+        GroupCommit::On { wait } => format!("sqlite 켬 {}ms", wait.as_millis()),
     }
 }
 
@@ -52,8 +45,7 @@ struct Opened {
 }
 
 impl Opened {
-    async fn new(backend: Backend, folder: &Path, run: usize) -> Result<Opened, Failure> {
-        let Backend::Sqlite(group_commit) = backend;
+    async fn new(group_commit: GroupCommit, folder: &Path, run: usize) -> Result<Opened, Failure> {
         let run_folder = folder.join(format!("run-{}-{run}", std::process::id()));
         let store = Store::sqlite(&run_folder.join("api.db"), group_commit).await?;
         Ok(Opened { store, folder: run_folder })
@@ -169,8 +161,8 @@ fn percentile_ms(sorted: &[Duration], percent: usize) -> f64 {
 struct Measured {
     latencies: Latencies,
     elapsed: Duration,
-    before: Option<StorageStats>,
-    after: Option<StorageStats>,
+    before: StorageStats,
+    after: StorageStats,
 }
 
 struct Row {
@@ -202,13 +194,9 @@ impl Measured {
         self.latencies.intent.sort_unstable();
         self.latencies.result.sort_unstable();
         let pairs = self.latencies.result.len() as f64;
-        let (batch, syncs) = match (&self.before, &self.after) {
-            (Some(before), Some(after)) => {
-                let batches = after.batches - before.batches;
-                (format!("{:.1}", (after.jobs - before.jobs) as f64 / batches.max(1) as f64), (after.synced_batches - before.synced_batches).to_string())
-            }
-            _ => ("-".to_owned(), "-".to_owned()),
-        };
+        let batches = self.after.batches - self.before.batches;
+        let batch = format!("{:.1}", (self.after.jobs - self.before.jobs) as f64 / batches.max(1) as f64);
+        let syncs = (self.after.synced_batches - self.before.synced_batches).to_string();
         let figures = [
             pairs * 2.0 / self.elapsed.as_secs_f64(),
             percentile_ms(&self.latencies.intent, 50),
@@ -288,19 +276,19 @@ async fn paced(store: &Store, accounts: &Arc<Vec<AccountId>>, writes_per_second:
     Ok(all)
 }
 
-async fn measure(backend: Backend, folder: &Path, run: usize, load: Load) -> Result<Row, Failure> {
-    let opened = Opened::new(backend, folder, run).await?;
+async fn measure(group_commit: GroupCommit, folder: &Path, run: usize, load: Load) -> Result<Row, Failure> {
+    let opened = Opened::new(group_commit, folder, run).await?;
     let accounts = create_accounts(&opened.store, ACCOUNTS).await?;
     let seats = claim_seats(&opened.store, &accounts).await?;
     let beats = Beats::start(opened.store.clone(), seats);
-    let before = opened.store.storage_stats();
+    let before = opened.store.storage_stats().ok_or("SQLite 통계가 없습니다")?;
     let started = Instant::now();
     let latencies = match load {
         Load::Closed { concurrency, pairs } => closed(&opened.store, &accounts, concurrency, pairs).await?,
         Load::Paced { writes_per_second, seconds } => paced(&opened.store, &accounts, writes_per_second, seconds).await?,
     };
     let elapsed = started.elapsed();
-    let after = opened.store.storage_stats();
+    let after = opened.store.storage_stats().ok_or("SQLite 통계가 없습니다")?;
     beats.stop().await?;
     opened.close().await?;
     Ok(Measured { latencies, elapsed, before, after }.row())
@@ -386,7 +374,7 @@ async fn main() -> Result<(), Failure> {
     }
     std::fs::create_dir_all(&folder)?;
     let folder = folder.canonicalize()?;
-    let backends: Vec<Backend> = backends.split(',').map(Backend::parse).collect::<Result<_, _>>()?;
+    let backends: Vec<GroupCommit> = backends.split(',').map(parse_backend).collect::<Result<_, _>>()?;
     let loads: Vec<Load> = match scenario.as_str() {
         "m1" => concurrency.into_iter().map(|concurrency| Load::Closed { concurrency, pairs }).collect(),
         "paced" => rates.into_iter().map(|writes_per_second| Load::Paced { writes_per_second, seconds }).collect(),
@@ -401,13 +389,13 @@ async fn main() -> Result<(), Failure> {
             for (backend, measured) in backends.iter().zip(&mut rows) {
                 run += 1;
                 let row = measure(*backend, &folder, run, *load).await?;
-                println!("{}", row.line(&backend.label(), &load.label()));
+                println!("{}", row.line(&backend_label(*backend), &load.label()));
                 measured.push(row);
             }
         }
         if repeat.get() > 1 {
             for (backend, measured) in backends.iter().zip(&rows) {
-                println!("{}", Row::median(measured).line(&format!("{} 중앙값({repeat}회)", backend.label()), &load.label()));
+                println!("{}", Row::median(measured).line(&format!("{} 중앙값({repeat}회)", backend_label(*backend)), &load.label()));
             }
         }
     }
