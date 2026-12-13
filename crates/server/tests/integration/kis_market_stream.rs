@@ -642,7 +642,7 @@ async fn frames_with_unreadable_keys_or_extreme_numbers_are_dropped_and_the_sess
     let mut rig = rig();
     let peer = rig.connector.queue_connection();
     peer.say(&frame("H0UPCNT0", 30, &[(0, "é01"), (1, "093001"), (2, "2650.12")]));
-    let program = |net: &'static str| frame("H0UNPGM0", 11, &[(0, "005930"), (1, "093001"), (6, net)]);
+    let program = |net: &'static str| frame("H0UNPGM0", 11, &[(0, "005930"), (1, "093001"), (2, "0"), (3, "0"), (4, "0"), (5, "0"), (6, net), (7, "0")]);
     for net in ["9223372036854775807", "-9223372036854775807", "5"] {
         peer.say(&program(net));
     }

@@ -49,6 +49,7 @@ pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
     None => unreachable!(),
 };
 const DAILY_LIST_RETRY: Duration = Duration::from_secs(5 * 60);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTEN_BACKLOG: u32 = 1024;
 
 pub(crate) fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<TcpListener> {
@@ -88,7 +89,17 @@ pub fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let code = runtime.block_on(serve(config, &lock));
+    run_with_lock(lock, runtime, SHUTDOWN_TIMEOUT, move |lock| Box::pin(serve(config, lock)))
+}
+
+fn run_with_lock(
+    lock: InstanceLock,
+    runtime: tokio::runtime::Runtime,
+    shutdown_timeout: Duration,
+    body: impl FnOnce(&InstanceLock) -> std::pin::Pin<Box<dyn std::future::Future<Output = ExitCode> + '_>>,
+) -> ExitCode {
+    let code = runtime.block_on(body(&lock));
+    runtime.shutdown_timeout(shutdown_timeout);
     drop(lock);
     code
 }
@@ -776,5 +787,46 @@ mod tests {
 
         started.state.screener.fill_lost_listing().await;
         assert!(!db.exists());
+    }
+
+    #[test]
+    fn instance_lock_stays_held_until_runtime_shutdown_completes() {
+        struct ReleaseOnDrop(Option<std::sync::mpsc::Sender<()>>);
+        impl Drop for ReleaseOnDrop {
+            fn drop(&mut self) {
+                if let Some(tx) = self.0.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let lock_path = dir.path().join("server.lock");
+        let lock = InstanceLock::acquire(&lock_path).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let _guard = ReleaseOnDrop(Some(release_tx.clone()));
+
+        let worker = std::thread::spawn(move || {
+            run_with_lock(lock, runtime, SHUTDOWN_TIMEOUT, |_| {
+                Box::pin(async move {
+                    tokio::task::spawn_blocking(move || {
+                        let _ = started_tx.send(());
+                        let _ = release_rx.recv();
+                    });
+                    ExitCode::SUCCESS
+                })
+            })
+        });
+
+        started_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        let during_blocking = InstanceLock::acquire(&lock_path);
+        let _ = release_tx.send(());
+        let code = worker.join().unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(matches!(during_blocking, Err(crate::instance::LockError::Held { .. })), "spawn_blocking 작업이 끝날 때까지 인스턴스 잠금을 유지해야 한다");
+        assert!(InstanceLock::acquire(&lock_path).is_ok());
     }
 }

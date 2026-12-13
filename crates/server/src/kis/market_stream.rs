@@ -523,18 +523,25 @@ impl Bridge {
 
     fn program(&mut self, record: &Record, received_at: KstTime) -> Option<StreamEvent> {
         let symbol = Symbol::parse(record.text(0)?).ok().filter(|s| matches!(s, Symbol::Stock(_)))?;
-        let million_won = |index: usize| record.signed(index).map_or(0, |won| won / WON_PER_MILLION);
-        let net_qty = record.signed(6).unwrap_or(0);
-        let net_amount = million_won(7);
+        let unsigned_million_won = |index: usize| {
+            let won = u64::try_from(record.signed(index)?).ok()?;
+            Some(won / u64::try_from(WON_PER_MILLION).expect("양수 상수"))
+        };
+        let sell_qty = Volume(record.quantity(2)?);
+        let sell_amount_million_won = unsigned_million_won(3)?;
+        let buy_qty = Volume(record.quantity(4)?);
+        let buy_amount_million_won = unsigned_million_won(5)?;
+        let net_qty = record.signed(6)?;
+        let net_amount = record.signed(7)? / WON_PER_MILLION;
         let last = self.program_last.insert(symbol, ProgramLast { net_qty, net_amount_million_won: net_amount }).unwrap_or_default();
         let row = RealProgramTrade {
             symbol,
             hhmmss: record.time(1).unwrap_or_else(|| received_at.kst_time_of_day()),
             price: None,
-            sell_qty: Volume(record.quantity(2).unwrap_or(0)),
-            sell_amount_million_won: u64::try_from(million_won(3)).unwrap_or(0),
-            buy_qty: Volume(record.quantity(4).unwrap_or(0)),
-            buy_amount_million_won: u64::try_from(million_won(5)).unwrap_or(0),
+            sell_qty,
+            sell_amount_million_won,
+            buy_qty,
+            buy_amount_million_won,
             net_buy_qty: net_qty,
             net_buy_qty_change: net_qty.saturating_sub(last.net_qty),
             net_buy_amount_million_won: net_amount,
@@ -860,5 +867,38 @@ mod tests {
             assert!(rig.bridge.registered.contains(&notice), "reserved={reserved}에서 체결통보가 등록돼야 한다");
             assert_eq!(rig.bridge.registered.len(), capacity);
         }
+    }
+
+    #[tokio::test]
+    async fn program_trade_drops_malformed_or_negative_rows_without_zeroing_baseline() {
+        let mut rig = BridgeRig::new();
+        let program_frame = |sell_qty: &str, sell_amt: &str, buy_qty: &str, buy_amt: &str, net_qty: &str, net_amt: &str| {
+            frame("H0UNPGM0", 11, &[(2, sell_qty), (3, sell_amt), (4, buy_qty), (5, buy_amt), (6, net_qty), (7, net_amt)])
+        };
+        assert!(rig.bridge.on_frame(&program_frame("100", "7000000", "300", "21000000", "200", "14000000")).await);
+        let Some(StreamEvent::Program { row: first, .. }) = rig.out.try_recv().ok() else {
+            panic!("첫 정상 프로그램매매 이벤트가 와야 한다");
+        };
+        assert_eq!((first.net_buy_qty, first.net_buy_qty_change, first.net_buy_amount_million_won, first.net_buy_amount_change_million_won), (200, 200, 14, 14));
+
+        let malformed = [
+            program_frame("100", "7000000", "300", "21000000", "", "14000000"),
+            program_frame("100", "7000000", "300", "21000000", "abc", "14000000"),
+            program_frame("100", "7000000", "300", "21000000", "250", ""),
+            program_frame("", "7000000", "300", "21000000", "250", "14000000"),
+            program_frame("100", "-1000000", "300", "21000000", "250", "14000000"),
+            program_frame("100", "7000000", "", "21000000", "250", "14000000"),
+            program_frame("100", "7000000", "300", "-1", "250", "14000000"),
+        ];
+        for bad in malformed {
+            assert!(rig.bridge.on_frame(&bad).await);
+        }
+        assert!(rig.out.try_recv().is_err(), "숫자 해석 실패·음수 매도매수금액 프레임은 버려야 한다");
+
+        assert!(rig.bridge.on_frame(&program_frame("120", "8000000", "380", "26000000", "260", "18000000")).await);
+        let Some(StreamEvent::Program { row: second, .. }) = rig.out.try_recv().ok() else {
+            panic!("둘째 정상 프로그램매매 이벤트가 와야 한다");
+        };
+        assert_eq!((second.net_buy_qty, second.net_buy_qty_change, second.net_buy_amount_million_won, second.net_buy_amount_change_million_won), (260, 60, 18, 4));
     }
 }
