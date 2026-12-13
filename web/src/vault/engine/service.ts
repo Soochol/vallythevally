@@ -75,6 +75,7 @@ type PortTarget = OrderTarget & QueryTarget;
 
 interface AppPortState {
   wants: readonly string[];
+  wantSet: ReadonlySet<string>;
   tabLock: string | null;
   measure: boolean;
   cancelWatch: (() => void) | null;
@@ -278,7 +279,7 @@ export class EngineService {
     let state = this.appPorts.get(port);
     if (!state) {
       const target = makeTarget(port, () => this.appPorts.get(port)?.measure === true);
-      state = { wants: [], tabLock: null, measure, cancelWatch: null, target };
+      state = { wants: [], wantSet: new Set(), tabLock: null, measure, cancelWatch: null, target };
       this.appPorts.set(port, state);
     } else if (measure) {
       state.measure = true;
@@ -559,7 +560,10 @@ export class EngineService {
   private async appCommand(port: AppPort, command: EngineAppCommand): Promise<void> {
     if (command.type === "want_symbols") {
       const state = this.appPorts.get(port);
-      if (state) state.wants = command.symbols;
+      if (state) {
+        state.wants = command.symbols;
+        state.wantSet = new Set(command.symbols);
+      }
       return this.reconcile();
     }
     if (command.type === "key_owner") return this.keyOwner(command.id, command.owned);
@@ -828,15 +832,48 @@ export class EngineService {
   }
 
   private broadcastMarket(data: readonly EngineMarketData[], timing?: BatcherTiming): void {
-    const count = this.appPorts.size;
-    if (count === 0) return;
-    const encoded = encodeMarketBatch(data);
-    let index = 0;
+    if (this.appPorts.size === 0 || data.length === 0) return;
+    if (data.length === 1) {
+      const symbol = data[0]!.symbol;
+      const ports: { readonly port: AppPort; readonly measure: boolean }[] = [];
+      for (const [port, state] of this.appPorts) {
+        if (state.wantSet.has(symbol)) ports.push({ port, measure: state.measure });
+      }
+      if (ports.length > 0) this.sendMarketGroup(data, ports, timing);
+      return;
+    }
+    const groups = new Map<string, { readonly items: readonly EngineMarketData[]; readonly ports: { readonly port: AppPort; readonly measure: boolean }[] }>();
     for (const [port, state] of this.appPorts) {
-      index += 1;
-      const buffer = index < count ? encoded.slice(0) : encoded;
-      if (state.measure && timing !== undefined) {
-        port.postMessage({ type: "market_bin", buffer, timing: { t1: timing.t1, t2: timing.t2, t3: this.epochNow() } }, [buffer]);
+      if (state.wantSet.size === 0) continue;
+      const matched: EngineMarketData[] = [];
+      let key = "";
+      for (let i = 0; i < data.length; i += 1) {
+        const item = data[i]!;
+        if (!state.wantSet.has(item.symbol)) continue;
+        matched.push(item);
+        key = key === "" ? String(i) : `${key},${i}`;
+      }
+      if (matched.length === 0) continue;
+      const allMatched = matched.length === data.length;
+      const groupKey = allMatched ? "*" : key;
+      let group = groups.get(groupKey);
+      if (!group) {
+        group = { items: allMatched ? data : matched, ports: [] };
+        groups.set(groupKey, group);
+      }
+      group.ports.push({ port, measure: state.measure });
+    }
+    for (const group of groups.values()) this.sendMarketGroup(group.items, group.ports, timing);
+  }
+
+  private sendMarketGroup(items: readonly EngineMarketData[], ports: readonly { readonly port: AppPort; readonly measure: boolean }[], timing?: BatcherTiming): void {
+    const encoded = encodeMarketBatch(items);
+    const t3 = timing !== undefined && ports.some((entry) => entry.measure) ? this.epochNow() : undefined;
+    for (let i = 0; i < ports.length; i += 1) {
+      const { port, measure } = ports[i]!;
+      const buffer = i < ports.length - 1 ? encoded.slice(0) : encoded;
+      if (measure && timing !== undefined && t3 !== undefined) {
+        port.postMessage({ type: "market_bin", buffer, timing: { t1: timing.t1, t2: timing.t2, t3 } }, [buffer]);
       } else {
         port.postMessage({ type: "market_bin", buffer }, [buffer]);
       }

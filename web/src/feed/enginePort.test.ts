@@ -197,6 +197,27 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["035420"] } });
   });
 
+  test("숨긴 뒤 want_symbols를 비운 동안 도착한 market_bin은 버리고, 다시 보이면 정상 전달한다", () => {
+    const rig = new Rig();
+    const delivered: unknown[] = [];
+    rig.port.subscribe({ market: (data) => delivered.push(data) });
+    rig.port.start();
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+    rig.port.command({ type: "want_symbols", symbols: ["005930"] });
+    const batch = () => encodeMarketBatch([{ type: "program", symbol: "005930", rows: [] }]);
+
+    rig.setHidden(true);
+    rig.advance(HIDDEN_RELEASE_MS);
+    rig.workerPort.fromWorker({ type: "market_bin", buffer: batch() });
+    expect(delivered).toHaveLength(0);
+
+    rig.setHidden(false);
+    rig.workerPort.fromWorker({ type: "market_bin", buffer: batch() });
+    expect(delivered).toHaveLength(1);
+  });
+
   test("키 목록·사건·시세를 워커 포트에서 직접 받고, 측정 표시가 있을 때만 t4·t5를 기록한다", () => {
     const plain = new Rig();
     const got: unknown[] = [];
