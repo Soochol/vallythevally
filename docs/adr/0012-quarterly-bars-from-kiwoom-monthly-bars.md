@@ -7,5 +7,3 @@
 주식 연봉은 `ka10094`, 업종지수 연봉은 `ka20019`를 사용한다. 근거는 [키움 공식 API 스펙](https://github.com/Kiwoom-Securities/Kiwoom-REST-API/blob/c7a3d25449ed4b4238bef378780c41103c67b9e9/kiwoom/_data/kiwoom_api_spec.json)이다.
 
 현재 분기봉·연봉도 실시간 체결로 갱신한다. 분기봉에 필요한 과거 월봉 조회가 실패하면 불완전한 값을 완성된 봉처럼 표시하지 않고 재시도 상태를 보여 준다. 상장 전처럼 원래 자료가 없는 기간과 조회 실패를 구분한다.
-
-이 결정은 2026-11-11 차트 재무지표 설계 인터뷰에서 확정했다. 기능 규칙은 [spec #155](https://github.com/Soochol/vallythevally/issues/155), 인터뷰 이력은 [설계 맵 #154](https://github.com/Soochol/vallythevally/issues/154)에 둔다.

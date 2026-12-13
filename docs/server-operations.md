@@ -319,7 +319,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 | 6 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
 | 7 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
 
-운영자 서버(`vally-server`)는 퇴역해서(#1704) 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
+운영자 서버(`vally-server`)는 퇴역해서 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
 
 출력은 화면과 `target/deploy-logs/<시각>-<dry-run|deploy>.log`에 함께 남는다.
 
