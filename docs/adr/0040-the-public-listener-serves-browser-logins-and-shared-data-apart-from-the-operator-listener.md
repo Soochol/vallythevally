@@ -1,5 +1,7 @@
 # 공개 리스너는 운영자 리스너와 따로 열려 브라우저 로그인과 공용 자료를 주고, 계정 기능은 라이브러리로 붙인다
 
+> **대체됨**: `vally-server`의 공개 리스너(`crates/server/src/public/`)와 `account-server` 크레이트 의존은 퇴역했습니다. 공개 브라우저 로그인·세션·사용자 문서와 운영자 상태 조회(`/v1/ops/*`)는 별도 정문 프로세스 `tikk-api`(`crates/api`)가 맡습니다([ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+
 `vally-server`는 여러 사람이 웹 화면만 열어 쓰는 입구를 운영자 리스너와 분리해 같은 프로세스에 둘 수 있다. 켜고 조정하는 절차와 설정 표는 [공개 리스너 운영](../public-operations.md)에, 인터넷 쪽 입구(`https://tikk.trading`)는 [공개 입구](../cloud-entry.md)에 있다. 운영자가 쓰는 입구는 [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)이 정한다.
 
 공개 리스너는 웹 공개판의 입구가 아니라 공용 서버의 입구다. 공개 요청은 키움 transport를 한 번도 부르지 않고, 수집 데몬이 `VALLY_SHARED_DATA_DIR`에 쓴 공용 자료([ADR 0043](0043-collector-makes-shared-data-and-the-server-only-reads-it.md))만 읽는다. 브라우저 직접 경로는 없고 CSP `connect-src`는 `'self'`뿐이다. 운영자 리스너에는 사람을 가리는 계층이 없고 같은 프로세스에 운영자의 키와 주문 라우트가 있으므로, 공개 라우터는 허용 목록으로 따로 만든다.

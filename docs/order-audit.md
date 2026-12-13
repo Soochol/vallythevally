@@ -4,7 +4,7 @@
 
 ## 경로
 
-모든 POST는 세션과 JSON 본문을 요구하며, 앱 출처와 설정된 금고 출처(`TIKK_API_VAULT_ORIGIN`)를 허용한다. 금고 출처의 사전 요청(`OPTIONS`, `content-type`·자격 증명 허용)과 본 요청 응답에는 CORS 자격 증명 헤더를 붙인다. 금고 출처가 설정에 없으면 앱 출처만 받는다. JSON 칸 이름은 camelCase다. 로그인한 앱은 계정 서버 토큰을 세션으로 바꿔 부른다(아래 「앱 세션 교환」).
+모든 POST는 세션과 JSON 본문을 요구하며, 앱 출처와 설정된 금고 출처(`TIKK_API_VAULT_ORIGIN`)를 허용한다. 금고 출처의 사전 요청(`OPTIONS`, `content-type`·자격 증명 허용)과 본 요청 응답에는 CORS 자격 증명 헤더를 붙인다. 금고 출처가 설정에 없으면 앱 출처만 받는다. JSON 칸 이름은 camelCase다. 커넥터 토큰으로 세션을 여는 호환 경로는 아래 「앱 세션 교환」을 본다.
 
 | 경로 | 본문 → 응답 |
 |---|---|
@@ -100,17 +100,17 @@
 
 ## 앱 세션 교환
 
-`api`는 계정 서버의 Bearer 토큰(커넥터 토큰)을 받지 않는다. 로그인한 앱은 먼저 `POST /v1/session/connector`로 그 토큰을 `api` 세션으로 바꾼다.
+`api`는 커넥터 Bearer 토큰을 직접 세션으로 받지 않고, `POST /v1/session/connector`로 `api` 세션을 발급하는 호환 경로를 둔다.
 
-- 요청: `Authorization: Bearer <앱의 계정 서버 토큰>`, 본문 없음. 같은 출처 검사를 거치지 않는다(앱은 브라우저가 아니다).
-- `api`는 그 토큰으로 계정 서버의 `/v1/me`를 불러 `provider`와 `subject`를 얻고, 로그인 콜백과 같은 `account_for_identity`로 계정을 찾거나 만든다. 같은 `provider:subject`는 웹 로그인과 같은 계정이다.
+- 요청: `Authorization: Bearer <커넥터 토큰>`, 본문 없음. 같은 출처 검사를 거치지 않는다(앱은 브라우저가 아니다).
+- `api`는 설정된 검증 주소(`TIKK_API_ACCOUNT_SERVER_URL`)의 `/v1/me`를 불러 `provider`와 `subject`를 얻고, 로그인 콜백과 같은 `account_for_identity`로 계정을 찾거나 만든다. 같은 `provider:subject`는 웹 로그인과 같은 계정이다.
 - 응답: `200 {sessionToken, cookieName, deviceKeyBound:false}`. 앱은 `cookieName=sessionToken`을 쿠키로 보내고, 이어서 `POST /v1/device-key`로 기기 키를 묶는다.
 - 감사에는 `Login{provider}`가 남는다.
-- 실패: 토큰이 없거나 계정 서버가 거절(401·403)하면 `401`, 계정 서버에 닿지 못하면 `503 connector_unavailable`, 가입 상한이면 `403 account_limit`. 계정 서버 주소(`TIKK_API_ACCOUNT_SERVER_URL`)를 주지 않으면 이 경로는 `404`다.
+- 실패: 토큰이 없거나 검증 서버가 거절(401·403)하면 `401`, 검증 서버에 닿지 못하면 `503 connector_unavailable`, 가입 상한이면 `403 account_limit`. `TIKK_API_ACCOUNT_SERVER_URL`을 주지 않으면(기본 비활성) 이 경로는 `404`다.
 
 ## 앱 쪽 순서
 
-`VALLY_API_URL`(https 또는 루프백 http의 출처)을 주고 계정 서버에 로그인한 앱만 이 경로를 쓴다. 로그인하지 않았거나 주소가 없으면 서버를 부르지 않고 PC의 저널(`order_commands`)만 쓴다.
+데스크톱 앱은 로그인 세션(`/v1/app-login/*`)과 기기 키를 사용해 아래 순서로 주문 감사 경로를 호출한다(`vally-server`에는 `VALLY_API_URL`과 감사 설치 경로가 없다).
 
 1. 저널에 명령을 시작하고(`prepared`), 점검을 마친 뒤, **`POST /v1/orders/intent`에 기기 키로 서명한 의도(`origin: app`)를 기록한다.** 기록하지 못하면 증권사를 부르지 않고 `not_sent`로 거절한다. 서버가 `409 unknown_pending`이면 `unknown_pending`으로 거절한다. `duplicate`는 기록된 것으로 본다.
 2. 증권사로 보내고 저널에 결과를 쓴 뒤 `POST /v1/orders/result`로 `Accepted`·`Refused`·`Unknown`을 남긴다. 이 보고는 주문 응답을 기다리게 하지 않고, 실패하면 다음 되살리기가 다시 보낸다.

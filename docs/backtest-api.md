@@ -10,7 +10,7 @@
 |---|---|
 | `source` | 전략 코드 글자 |
 | `params` | 선택. `[{ id, value }]`. 코드의 `param()` 기본값 대신 쓸 값. `id`는 코드에 나온 순서(0부터)다. 스윕이 쓴다 |
-| `session` | 선택. 운영자 리스너에서 같은 화면(탭)을 가리키는 64자 이하 글자. 같은 `session`의 새 요청이 이전 실행을 멈춘다. 공개 리스너에서는 무시하고 계정을 쓴다 |
+| `session` | 선택. 운영자 리스너(`vally-server`)에서 같은 화면(탭)을 가리키는 64자 이하 글자. 같은 `session`의 새 요청이 이전 실행을 멈춘다. 공용 정문(`tikk-api`)에서는 계정을 쓴다 |
 
 ## 응답
 
@@ -43,14 +43,14 @@
 - 종목별 신호 계산은 코어 수(최대 8)만큼 나눠 돌리고, 시뮬레이션은 메모리 판의 열을 그대로 읽는다. 종목 전체 봉을 실수로 복사해 두지 않는다.
 - 캐시는 `(컴파일한 전략의 정규 표현 SHA-256, 저장소 세대)`가 키다. 정규 표현은 규칙 값(주기·기간·자본·비중·손절 등), 진입·순위·청산 식을 펼친 글자, 실제로 쓴 `param` 값이다. 최근 64개를 메모리에 둔다. 서식·주석·빈 줄·쓰지 않는 변수만 다른 코드와, `param` 값으로 같은 숫자를 준 코드는 같은 캐시를 쓴다. 세대가 바뀌면 다시 계산한다. 계정 정보는 키와 결과에 들지 않으므로 같은 코드는 계정이 달라도 같은 캐시를 쓴다.
 - 서버 전체 동시 실행은 2건이다. 넘으면 앞 실행이 끝날 때까지 기다린다.
-- 같은 실행 주체(공개 리스너는 계정, 운영자 리스너는 `session`, 없으면 운영자 하나)의 새 요청은 이전 실행을 멈추고 그 뒤에 돈다. 연결이 끊긴 요청도 멈춘다. 멈춘 실행과 한도로 멈춘 실행은 캐시에 넣지 않는다.
+- 같은 실행 주체(`tikk-api`는 계정, `vally-server`는 `session`, 없으면 운영자 하나)의 새 요청은 이전 실행을 멈추고 그 뒤에 돈다. 연결이 끊긴 요청도 멈춘다. 멈춘 실행과 한도로 멈춘 실행은 캐시에 넣지 않는다.
 - 실행 한 건의 시간 한도는 10초다. 넘으면 그 실행만 멈춘다.
 
 ## 판정 `POST /api/backtest/verdict`
 
 전략의 표본 밖 유지력, 비용 2배 내성, 파라미터 둘레 지형을 한 번에 낸다.
 
-- 요청: `BacktestRequest`(`source`, `params`, `session`). 실행 자리·시간 한도(10초)·멈춤 규칙·공개 리스너 관문은 `/api/backtest/run`과 같다. 코드 오류·분봉 전략·구간 분할 불가(`holdout` 기준일이 기간 밖이거나 봉이 2개 미만)는 400 `bad_request`다.
+- 요청: `BacktestRequest`(`source`, `params`, `session`). 실행 자리·시간 한도(10초)·멈춤 규칙·`tikk-api` 로그인 요구는 `/api/backtest/run`과 같다. 코드 오류·분봉 전략·구간 분할 불가(`holdout` 기준일이 기간 밖이거나 봉이 2개 미만)는 400 `bad_request`다.
 - 응답 `BacktestVerdict`:
   - `splitDay`: 봉인 구간이 시작하는 날짜(`YYYY-MM-DD`). 코드의 `holdout(pct)` 또는 `holdout(from="YYYY-MM-DD")`를 따르며, 생략하면 마지막 30%(봉 수 기준)를 쓴다.
   - `inSample`, `outOfSample`: 같은 `Simulation`을 `splitDay` 앞·뒤로 잘라 추가 시뮬레이션 없이 낸 `BacktestMetrics`.
@@ -62,7 +62,7 @@
 
 시뮬레이션을 돌리지 않고 신호만 계산해, 마지막 봉에서 진입 신호가 참이고 `universe(where=)`를 지난 종목을 `rank` 내림차순(동점은 종목코드 오름차순)으로 최대 50건 낸다.
 
-- 요청: `BacktestRequest`(`source`, `params`, `session`). 코드 오류·분봉 전략은 400 `bad_request`이고, 공개 리스너 관문·실행 자리·시간 한도(10초)는 `/api/backtest/run`과 같다.
+- 요청: `BacktestRequest`(`source`, `params`, `session`). 코드 오류·분봉 전략은 400 `bad_request`이고, `tikk-api` 로그인 요구·실행 자리·시간 한도(10초)는 `/api/backtest/run`과 같다.
 - 응답 `BacktestCandidates`:
   - `day`: 마지막 봉의 날짜(`YYYY-MM-DD`, 판에 해당 주기 봉이 없으면 `null`).
   - `generation`: 계산에 쓴 스크리너 저장소 세대.
@@ -75,7 +75,7 @@
 
 - 요청 `BacktestTraceRequest`: `source`, `params`(실행과 같음), `code`(종목코드).
 - 응답 `BacktestTrace`: `code`, `name`, `period`, `bars`(`date`·`open`·`high`·`low`·`close`, 전략의 `start`~`end` 안, 최근 5,000봉까지), `plots`(`label`, 봉마다 값 또는 결측 `null`).
-- 같은 메모리 판에서 그 종목 하나만 계산한다. 캐시하지 않는다. 코드 오류는 400, 판에 없는 종목은 404 `not_found`, 공개 리스너에서 로그인하지 않으면 401이다.
+- 같은 메모리 판에서 그 종목 하나만 계산한다. 캐시하지 않는다. 코드 오류는 400, 판에 없는 종목은 404 `not_found`, `tikk-api`에서 로그인하지 않으면 401이다.
 - 타점(매수·매도 화살표)은 화면이 실행 결과의 `trades`에서 그 종목 줄을 골라 그린다.
 
 ## 체결 제약과 환상 곡선
@@ -84,7 +84,7 @@
 - 결과의 `ghost`는 같은 신호를 비용(`costs`)과 체결 제약을 끄고 돌린 수익곡선이다(환상 곡선). 화면은 수익곡선에 점선으로 겹치고 마지막 날 차이를 %p로 보인다. 상장폐지 종목은 스크리너 저장소의 상장 이력 표(`listing_history`)에 남아 백테스트 판에 오르고(스크리너에는 나오지 않는다), 결과의 `delisted`가 그 수다. 이력은 스키마 9로 올린 때부터 쌓이므로 그 전 상장폐지분이 빠진 동안 `survivorsOnly`는 참이고 화면이 배지로 알린다.
 - 분봉 전략(`strategy(period="60m")` 등)은 `/api/backtest/run`·`trace`·`sweep`이 `bad_request`("브라우저 실행기에서 돕니다")로 거절한다. 브라우저는 `crates/script-wasm`의 `runBacktest`(웹 워커 `web/src/features/backtest-page/minute/worker.ts`)로 같은 `crates/backtest` 코어를 돌려 `BacktestResult`와 같은 모양으로 답한다. 같은 봉이면 서버 결과와 같다(`backtest_run` 시험 `the_browser_runner_gives_the_server_core_result_on_the_same_bars`). 브라우저 봉에는 거래대금이 없어 `value`는 종가 × 거래량이다.
 - 분봉 화면: `/backtest`는 코드의 `strategy(period=)`가 분봉이면 서버 실행을 건너뛰고 "분봉 받기" 칸을 보인다. 종목코드를 적으면 기간(코드의 `start`·`end`, 없으면 오늘까지 1년)과 예상 조회 수(`/api/bars` 1,000봉 쪽 기준)를 보이고, 20종목·1년·1년보다 오래된 시작·틀린 코드는 이유를 적어 막는다. 받기는 종목마다 `GET /api/bars?venue=krx&period=…&limit=1000&before=…`를 시작일보다 오래된 쪽이 나올 때까지 거슬러 부르며 종목별 진행률(쪽·봉 수)을 보인다. 받은 뒤에는 코드를 고칠 때마다 워커가 다시 돌린다. 스윕과 거래 추적은 분봉 전략에서 숨긴다.
-- `GET /api/backtest/vi?code=005930&from=YYYY-MM-DD&to=YYYY-MM-DD`(공개 리스너는 로그인 필요): 수집 저장소의 KRX VI 기록으로 만든 단일가 구간. `covered`는 기록이 있는 날, `days[].intervals`는 `[시작, 끝]` 유닉스 초(같은 발동 시각끼리 짝짓고, 해제가 없으면 150초, 겹치면 합침). 기간은 1년 안. 분봉 받기가 종목마다 부르고 받은 구간을 워커에 넘긴다.
+- `GET /api/backtest/vi?code=005930&from=YYYY-MM-DD&to=YYYY-MM-DD`(`tikk-api`는 로그인 필요): 수집 저장소의 KRX VI 기록으로 만든 단일가 구간. `covered`는 기록이 있는 날, `days[].intervals`는 `[시작, 끝]` 유닉스 초(같은 발동 시각끼리 짝짓고, 해제가 없으면 150초, 겹치면 합침). 기간은 1년 안. 분봉 받기가 종목마다 부르고 받은 구간을 워커에 넘긴다.
 - 결과의 `badges`는 쓰인 계열의 한계를 알린다. `approximate`는 `market_cap`(오늘 상장주식수로 계산), `range`는 `program_net`·`whale_net`·`vi_count`(수집 시작일부터라 실행 범위를 그날부터로 줄임), `missing`은 자료가 아직 없는 계열(지수 일봉 미저장, 수집 자료 없음)이다. 화면은 상태 줄 아래에 배지로 보인다.
 - 지수 일봉(`kospi`·`kosdaq`)은 스크리너 업데이트가 끝날 때 저장소 `index_daily`(스키마 10)에 받아 둔다. 코스피는 관측일 달력을 받는 같은 응답에서 저장한다.
 - 거래세는 매도일의 법정 세율표(D9, [`strategy-python.md`](strategy-python.md) 8절 `costs`)를 기본으로 쓰고, `costs(tax=)`를 쓰면 그 값으로 덮어쓴다. ETF·ETN은 법정 세율이 0이다.
@@ -127,7 +127,7 @@
 | `ai_quota_exceeded` | 429 | 개인 한도. `scope`는 `dayCalls` · `dayTokens` · `monthCalls` · `monthTokens` | 안 줄어든다 |
 | `ai_blocked` | 403 | 차단된 계정 | 안 줄어든다 |
 
-- 사용자: 공개 리스너와 `tikk-api`는 로그인한 계정(없으면 401 `signed_out`), 운영자 리스너는 `local` 하나다.
+- 사용자: `tikk-api`는 로그인한 계정(없으면 401 `signed_out`), `vally-server`는 `local` 하나다.
 - 시간: 요청 마감 90초, 시도 한 번 40초(`VALLY_LLM_*`·`TIKK_API_AI_*`로 바꾼다. 마감 최대 95초). 남은 시간이 시도 한 번 미만이면 다음 시도를 하지 않는다.
 - 취소: 화면이 연결을 끊으면 진행 중인 시도는 `cancelled`로 정산되고(이미 보낸 1회는 사용량에 들어간다) 다음 시도는 하지 않는다.
 
@@ -212,7 +212,7 @@
 - 멈춤
   - 연결이 끊기거나(화면의 "취소"), 같은 실행 주체의 새 스윕이 오면 멈춘다. 이때 지금 묶음 안에서도 종목 사이·시뮬레이션 봉 사이에서 멈추고, 남은 칸은 계산하지 않는다.
   - 시간 한도는 180초다.
-- 공개 리스너는 로그인한 계정만 받는다(401 `signed_out`).
+- `tikk-api`는 로그인한 계정만 받는다(401 `signed_out`).
 
 ### 감도 지도(화면)
 
@@ -225,7 +225,7 @@
 
 ## 전략 저장 `/api/strategies`
 
-셋업 문서 종류 `strategy`([ADR 0062](adr/0062-strategy-is-python-subset-code-stored-as-a-setup-document.md))다. 운영자 리스너는 사용자 자료 DB의 `strategies` 표에, 공개 리스너는 계정 서버의 셋업 문서에 둔다. 경로와 본문은 둘이 같다.
+셋업 문서 종류 `strategy`([ADR 0062](adr/0062-strategy-is-python-subset-code-stored-as-a-setup-document.md))다. `vally-server`는 사용자 자료 DB의 `strategies` 표에 두고, 공용 정문(`tikk-api`)에서는 `/v1/documents`에 저장한다.
 
 - `GET /api/strategies`: `StrategySummary[]`. 최근 저장 순이다. 코드 글자는 싣지 않고, 저장한 코드가 컴파일 검사를 통과하는지(`compiles`)를 싣는다.
 - `GET /api/strategies/{id}`: `Strategy { id, name, source, lastRun, revision, updatedAt }`. 없으면 404 `not_found`.
@@ -233,13 +233,9 @@
   - id는 영문자·숫자·`-`·`_` 1~64바이트다. 이름은 앞뒤 공백 없이 1~40자, 코드는 64KB까지다. 본문은 `2 * JSON_LIMIT + 16KB`까지다.
   - 컴파일 오류가 있는 코드도 저장한다(작성 중일 수 있다).
   - `revision`이 저장된 값 이하면 409 `stale_revision`이다. 지운 문서는 지운 시각(밀리초)보다 작은 revision으로 되살리지 못한다.
-- `DELETE /api/strategies/{id}`: 204. 동기화에는 삭제 표시로 간다.
+- `DELETE /api/strategies/{id}`: 204.
 - `lastRun`은 마지막 실행의 요약이다(`cagr`, `maxDrawdown`, `sharpe`, `trades`, `generation`, `ranAt`). 수익곡선, 거래 내역, 대화는 넣지 않는다.
-- 셋업 묶음 내보내기·가져오기와 계정 동기화에 함께 실린다.
-
-### 배포 순서
-
-`DocumentKind`는 닫혀 있어서 옛 계정 서버는 `strategy` 문서를 모르는 종류로 거절한다. 계정 서버(마이그레이션 `0007_strategy_documents`)를 먼저 배포하고, 그 뒤에 커넥터·서버를 배포한다. 거꾸로 배포하면 그동안 전략 문서가 동기화에서 거절돼 쌓였다가 계정 서버가 바뀐 뒤 다시 올라간다.
+- 셋업 묶음 내보내기·가져오기에 함께 실린다.
 
 ### 화면
 
@@ -272,8 +268,8 @@
 | 실행 시간 한도를 넘음 | 400 | `bad_request` |
 | 같은 실행 주체의 새 요청이 이 실행을 멈춤 | 409 | `conflict` |
 | 스크리너 저장소가 비어 있음 | 409 | `screener_not_ready` |
-| 공개 리스너에서 로그인하지 않음(백테스트, AI 도우미) | 401 | `signed_out` |
+| `tikk-api`에서 로그인하지 않음(백테스트, AI 도우미) | 401 | `signed_out` |
 
-## 공개 리스너
+## 공용 정문(`tikk-api`)
 
-공개 리스너(`tikk.trading`)에도 연다(제안서 D4). 로그인한 계정만 받고, 계정당 동시 1건이다. 같은 계정의 새 요청은 이전 실행을 멈춘다. 키움을 부르지 않는다.
+`tikk-api`(`tikk.trading`)에서도 `/api/backtest/*`를 연다. 로그인한 계정만 받고, 계정당 동시 1건이다. 같은 계정의 새 요청은 이전 실행을 멈춘다. 키움을 부르지 않는다.

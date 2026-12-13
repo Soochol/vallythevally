@@ -1,120 +1,12 @@
-# 공개 리스너 운영
+# 공용 서비스 운영(`tikk-api`)
 
-`vally-server`는 운영자 리스너와 따로 **공개 리스너**를 같은 프로세스에 열 수 있다. 공개 리스너는 루프백에만 묶이고, `https://tikk.trading`으로 내놓는 입구는 [공개 입구](cloud-entry.md)가 맡는다. 공개 리스너 구조는 [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)을 따른다. 이 문서는 켜고 조정하고 되돌리는 절차를 적는다.
-
-공개 리스너가 주는 것은 로그인한 사용자에게 보이는 공용 자료(종목 목록·검색, 스크리너, 재무 읽기, ETF, 순위, 시장 개요)와 로그인·세션 경로다. 운영자 라우트(`/api/ws`, `/api/system/*`, `/api/trading/*`, `/api/account/*`, 차트 봉, 시세, 스크리너·재무 갱신 `POST` 같은 것)는 공개 리스너에 없다. 로그인한 요청에는 404이고, 로그인하지 않은 `/api/*` 요청에는 401이다. 수집 현황(`/api/collector/*`)은 로그인한 세션의 계정이 `VALLY_COLLECTOR_ADMINS`에 있을 때만 열린다.
-
-## 켜기와 끄기
-
-공개 리스너는 `VALLY_PUBLIC_BIND`와 `VALLY_PUBLIC_ORIGIN`이 **둘 다** 있을 때만 뜬다. 하나만 있으면 설정 오류로 시작하지 않는다. 둘 다 없으면 지금과 같고 두 번째 포트를 열지 않는다.
-
-- `VALLY_PUBLIC_BIND`: 루프백 주소만 받는다(`VALLY_BIND`와 같은 규칙). `VALLY_BIND`와 같은 주소면 설정 오류다.
-- `VALLY_PUBLIC_ORIGIN`: `https://<이름>` 또는 `https://<이름>:<포트>`다. 경로, 질의, 와일드카드, IP는 설정 오류다. 시험용으로 루프백 IP의 `http`만 더 받는다.
-- 공개 리스너는 `VALLY_ACCOUNT_SERVER_URL`(커넥터 계정 모드), `VALLY_KIWOOM_ENV=mock`과 함께 쓸 수 없다. 둘 다 설정 오류다.
-- 공개 설정이 있으면 `VALLY_SHARED_DATA_DIR`(절대 경로)도 있어야 한다. 없으면 서버가 뜨지 않고 그 이유를 한 줄로 낸다. 공개 요청은 그 폴더의 공용 자료에서만 답하고 키움을 부르지 않는다.
-
-끄려면 공개 설정을 지우고 재시작한다. 지금과 같은 동작으로 돌아간다.
-
-## 설정
-
-값을 바꾸려면 env(`VALLY_ENV_FILE`이나 서비스 환경)를 고치고 **재시작**한다. 값이 틀리면 설정 오류로 시작하지 않는다. "한도 없음"은 `0`이고, `0`을 받는 항목은 표에서 `0 = 한도 없음`이라고 적은 것뿐이다.
-
-### 계정과 로그인
-
-| 설정 | 기본값 | 뜻 |
-|---|---|---|
-| `VALLY_PUBLIC_ACCOUNT_DB_PATH` | `VALLY_DB_PATH`와 같은 폴더의 `public-accounts.db` | 계정·세션 SQLite |
-| `VALLY_PUBLIC_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET` | 필수 | Google OAuth 클라이언트 |
-| `VALLY_PUBLIC_NAVER_CLIENT_ID`, `_CLIENT_SECRET` | 필수 | Naver 앱 |
-| `VALLY_PUBLIC_GOOGLE_AUTHORIZE_URL`, `_TOKEN_URL`, `VALLY_PUBLIC_NAVER_AUTHORIZE_URL`, `_TOKEN_URL`, `_PROFILE_URL` | 각 IdP의 실제 주소 | 시험용 IdP 주소 바꾸기. 운영에서는 쓰지 않는다 |
-| `VALLY_PUBLIC_ACCOUNT_LIMIT` | 100 | 새 계정 수 상한. 차면 새 가입을 거절하고 기존 계정의 로그인은 받는다 |
-| `VALLY_PUBLIC_PENDING_LOGIN_LIMIT` | 10000 | 대기 중인 로그인 흐름 수 |
-| `VALLY_PUBLIC_BLOCKED_ACCOUNTS` | 없음 | 차단 계정. `provider:subject`를 쉼표로 잇는다 |
-
-시크릿은 `VALLY_ENV_FILE`로도 읽는다. 파일 권한은 600으로 둔다. 시크릿은 로그에 나오지 않는다.
-
-### 요청 제한과 동시 처리 (D7a)
-
-| 설정 | 기본값 | 뜻 |
-|---|---|---|
-| `VALLY_PUBLIC_ACCOUNT_RATE`, `_ACCOUNT_BURST` | 초당 20, 100 | 계정 버킷. 같은 계정의 세션 여럿이 한 버킷을 쓴다 |
-| `VALLY_PUBLIC_LIGHT_COST` | 0.1 | 메모리만 읽는 경로(종목 하나 조회, 종목 검색, 스크리너 상태, 스크리너 자동 갱신 `unchanged`, 서버 모드)가 한 번에 쓰는 양 |
-| `VALLY_PUBLIC_TOTAL_RATE`, `_TOTAL_BURST` | 초당 200, 400 | 로그인한 요청 전체 버킷 |
-| `VALLY_PUBLIC_ANON_RATE`, `_ANON_BURST` | 초당 5, 20 | 익명 요청 전체 버킷(로그인 시작, callback, 세션 조회, 401 응답) |
-| `VALLY_PUBLIC_LOGIN_PER_MINUTE` | 30 | 로그인 시작 전체 버킷 |
-| `VALLY_PUBLIC_CLIENT_IP_HEADER` | 없음 | 프록시가 채우는 단일 클라이언트 IP 헤더 이름(예: `CF-Connecting-IP`). 비어 있거나 없으면 IP 헤더를 읽지 않는다. 설정한 헤더 하나만 읽고 `X-Forwarded-For` 같은 다른 헤더는 무시한다 |
-| `VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE` | 10 | `VALLY_PUBLIC_CLIENT_IP_HEADER`가 설정됐을 때 같은 IP의 로그인 시작 분당 한도 |
-| `VALLY_PUBLIC_MAX_IN_FLIGHT` | 64 | 전체 동시 처리 |
-| `VALLY_PUBLIC_ACCOUNT_IN_FLIGHT` | 8 | 계정당 동시 처리 |
-| `VALLY_PUBLIC_ANON_IN_FLIGHT` | 16 | 익명 동시 처리 |
-| `VALLY_PUBLIC_REQUEST_TIMEOUT_SECS` | 60 | 요청 시간 상한 |
-
-넘으면 기다리지 않고 바로 거절한다. 버킷이 모자라면 `429`, 동시 처리 자리나 시간이 모자라면 `503`이다. 두 경우 모두 `Retry-After` 헤더와 본문 `error.retryAt`(유닉스 초)이 같은 시각을 가리킨다. 화면 파일은 어느 한도에도 세지 않는다.
-
-### 공용 자료만 읽는 경로
-
-공개 리스너의 공용 자료 라우트(종목 검색, 스크리너 실행·상태, ETF, 재무 읽기, 순위, 시장 개요 여섯 칸, 히트맵 보드·흐름)는 수집 데몬이 `VALLY_SHARED_DATA_DIR`에 쓴 자료만 읽는다. **공개 요청은 키움 transport를 한 번도 부르지 않는다.** 그래서 공개 부하가 운영자 화면의 키움 요청을 늦추지 않고, 경로 묶음 동시 한도, 계정당 키움 경로 동시 1, TR 예산, 흐름 요청 안 동시 5, 흐름 분 맞춤 캐시, 시장 개요 응답 캐시, 순위 쪽 수 줄이기, `Gated` 처리, 스크리너 동시·전체 분당 한도는 없다. 코드는 `crates/server/src/public/shared_guard.rs`에 남은 것만 있다.
-
-| 설정 | 기본값 | 뜻 |
-|---|---|---|
-| `VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE` | 2 | 계정당 스크리너 1회 실행(`/api/screener/run`). 넘으면 `429` |
-| `VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE` | 8 | 계정당 유사 패턴 검색(`/api/patterns/similar`). 전 종목 계산이라 따로 센다. 넘으면 `429` |
-| `VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE` | 12 | 계정당 판정을 일으킨 스크리너 자동 갱신(`/api/screener/live`). 자료 세대가 같아 `unchanged`이거나 다른 요청의 판정 결과를 공유하면 세지 않는다. 넘으면 `429` |
-| `VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT` | 4 | 계정당 최근 60초 안에 자동 갱신할 수 있는 서로 다른 조건식 수. 넘으면 `429` |
-| `VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS` | 2 | 스크리너 상태 공용 캐시 |
-
-- 걷은 한도의 설정 변수(`VALLY_PUBLIC_KIWOOM_ACCOUNT_IN_FLIGHT`, `_MARKET_CONCURRENCY`, `_RANKINGS_CONCURRENCY`, `_BOARD_CONCURRENCY`, `_FLOW_CONCURRENCY`, `_FLOW_TR_PER_MINUTE`, `_FLOW_ACCOUNT_TR_PER_MINUTE`, `_FLOW_FETCH_CONCURRENCY`, `_BOARD_TR_PER_WINDOW`, `_KIWOOM_SENDS_PER_WINDOW`, `_MARKET_CACHE_SECS`, `_RANKING_MAX_PAGES`, `_SCREENER_CONCURRENCY`, `_SCREENER_TOTAL_PER_MINUTE`)가 남아 있으면 시작할 때 경고 한 줄을 내고 무시한다. 설정에서 지운다.
-- 스크리너 상태와 실행이 쓰는 거래일 달력은 공개 요청이 키움에서 받지 않는다. 서버가 5분마다 스스로 받아 두고(운영자 쪽 호출이 먼저 받아도 된다), 달력이 아직 없으면 공개 실행은 `404 not_prepared`다.
-- 순위는 수집 데몬이 미리 만든 조건과 쪽 수(기본 5쪽)만 답한다. 판에 없는 조건이나 더 많은 쪽 수는 공개 리스너에서 `404 not_prepared`다. 시장 개요 칸이 판에 없어도 `404 not_prepared`다.
-- 공개 오류 응답에는 키움 오류 원문이나 `manualActionRequired`가 없고 고정 문구와 `retryAt`만 있다. 시장 개요 응답 안의 실패한 칸의 `error`도 같은 고정 문구로 바뀐다.
-- 흐름의 `symbols`는 세션 계정의 히트맵 테마 문서에 있는 종목만 받고, 없는 종목은 응답의 `notInThemes`로 돌려준다(운영자 리스너 응답에는 이 칸이 없다). 수집 데몬이 분봉을 모으지 않은 종목은 `notCollected`다.
-
-### 본문 크기
-
-공개 리스너는 모든 요청 본문을 8 MiB로 자른다. 넘으면 `413`이다. 라우트마다 더 작은 한도가 따로 있다.
-
-### 계정별 사용자 자료
-
-공개 리스너의 관심종목, 조건식, 히트맵 테마, 화면 상태, 레이아웃, 드로잉 라우트(`GET`·`PUT`·`DELETE`)는 운영자 리스너와 같은 경로·본문·응답이다. 저장은 로컬 SQLite가 아니라 세션 계정의 셋업 문서(`crates/account-server`의 `setup_documents`)에 하며, 코드는 `crates/server/src/public/user_data.rs`에 있다. 두 리스너의 저장소는 서로 보이지 않는다.
-
-- 검증 함수와 크기 한도는 운영자 리스너와 같은 함수(`setup_documents.rs`)를 쓴다. 계정 전체 본문이 32MB를 넘으면 `413 payload_too_large`다.
-- revision 규칙은 같다. 같거나 작으면 `409 stale_revision`이다. 삭제는 revision을 가진 삭제 표시이고, 삭제 revision은 `max(저장된 revision + 1, 서버 시각 밀리초)`다. 삭제 표시보다 크지 않은 revision은 다시 저장하지 못한다.
-- 저장된 적 없는 계정은 새 로컬 DB와 같은 기본값(기본 레이아웃 하나, 빈 목록, 화면 상태 `dark`)을 본다. 기본 레이아웃은 그 계정이 레이아웃 라우트를 처음 쓸 때 셋업 문서로 저장되고, 마지막 레이아웃은 지울 수 없다. 레이아웃 목록은 만든 순서다.
-- 드로잉 질의(`symbol=`)는 SQLite 표현식 색인(`setup_drawings_by_symbol`, 종목·`z`·`id`)으로 그 종목의 문서만 읽는다. 계정 전체 드로잉을 해석하지 않고 정렬도 색인 순서다. 레이아웃 이름 중복 검사도 색인(`setup_layouts_by_name`)을 쓴다.
-- 운영자 리스너와 다르다: 레이아웃을 저장할 때 창이 사라진 칸 범위 드로잉을 레이아웃 범위로 넓히는 일, 드로잉이 걸린 레이아웃을 지울 때의 거절은 하지 않는다. 드로잉의 `scope`가 가리키는 레이아웃·차트 창이 있는지는 저장할 때 확인한다.
-
-## 서버 PC 배포에 더할 값
-
-서버 PC의 env 파일(권한 600)에 다음을 더한다. 값 자리는 자리 표시다.
-
-```sh
-VALLY_SHARED_DATA_DIR=<수집 데몬이 공용 자료를 쓰는 절대 경로>
-VALLY_PUBLIC_BIND=127.0.0.1:<공개 포트>
-VALLY_PUBLIC_ORIGIN=https://tikk.trading
-VALLY_PUBLIC_CLIENT_IP_HEADER=CF-Connecting-IP
-VALLY_PUBLIC_GOOGLE_CLIENT_ID=<Google client id>
-VALLY_PUBLIC_GOOGLE_CLIENT_SECRET=<Google client secret>
-VALLY_PUBLIC_NAVER_CLIENT_ID=<Naver client id>
-VALLY_PUBLIC_NAVER_CLIENT_SECRET=<Naver client secret>
-VALLY_COLLECTOR_ADMINS=<provider:subject>
-ANTHROPIC_API_KEY=<운영자 Anthropic 키>
-```
-
-다중 사용자 `tikk-api`의 env 파일에는 `TIKK_API_ANTHROPIC_API_KEY`를 둔다(예: `deploy/multiuser/api.env.example`). 이 키도 서버 PC 환경에만 있다.
-
-`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `scripts/deploy.py`로 반영한다.
-
-## 공개 입구
-
-공개 리스너는 루프백 포트(`VALLY_PUBLIC_BIND`)만 연다. 인터넷에서 오는 요청은 [공개 입구](cloud-entry.md)의 Caddy가 받아 넘긴다. 운영자 리스너(`VALLY_BIND`)는 `tailscale serve`(tailnet 전용, [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md))로만 두고 공개 입구에 넣지 않는다.
+다중 사용자 정문 `tikk-api`(`crates/api`)의 로그인·한도·AI 보조·운영 경로 절차입니다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 전체 배포 설정은 [다중 사용자 배포](multiuser-deploy.md)와 [공개 입구](cloud-entry.md)를 따릅니다.
 
 ### 출처와 IdP 등록값
 
-- **공용 서버 출처**: `VALLY_PUBLIC_ORIGIN=https://tikk.trading` (데스크톱 앱 개인 엔진의 `VALLY_ACCOUNT_SERVER_URL`도 같은 값)
-- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 정문 `tikk-api` 기준 범위 `openid profile email` 요청(`name`·`given_name`과 `email_verified=true`인 `email`만 저장, `picture` 무시. 커넥터 계정 서버 `account-server`는 기존처럼 `openid`만 유지)
+- **공용 서버 출처**: `TIKK_API_PUBLIC_ORIGIN=https://tikk.trading`
+- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 정문 `tikk-api` 기준 범위 `openid profile email` 요청(`name`·`given_name`과 `email_verified=true`인 `email`만 저장, `picture` 무시)
 - **네이버 개발자센터(PC 웹)**: 서비스 URL `https://tikk.trading`, Callback URL `https://tikk.trading/v1/auth/naver/callback`, 제공 정보는 회원 고유 번호(`response.id`)와 별명(`response.nickname`)·이메일(`response.email`) 세 가지다. 성별·연령대는 받지 않는다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
-
-공개 리스너 문(`crates/server/src/public/gate.rs`)이 `/api/*`를 세션 필요 경로로 분류하므로 callback은 `/api/auth/...`가 아니라 `/v1/auth/{provider}/callback`으로 등록한다. 커넥터 흐름, 브라우저 흐름, 데스크톱 앱 로그인 넘겨주기(`/v1/app-login/start`)는 모두 같은 callback을 쓴다.
 
 ### 개인정보 처리 안내
 
@@ -125,15 +17,10 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 | 네이버 | 고유 식별자, 닉네임, 이메일 | 계정 표시, 알림, 계정 찾기 |
 | Google | 고유 번호(`sub`), 이름(`name`/`given_name`), 확인된 이메일(`email`) | 계정 표시, 알림, 계정 찾기 |
 
-정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 커넥터 계정 서버(`account-server`)는 기존처럼 `openid`만 쓰고 이름·이메일을 저장하지 않는다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
+정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
 
-### 입구 설정
-
-- **Host 확인**: 공개 리스너는 모든 요청의 `Host`가 `tikk.trading`과 일치하는지 확인한다.
-- **로그인 시작 제한**: 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)과 IP별 버킷(`VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE`)을 둔다. IP별 버킷은 `VALLY_PUBLIC_CLIENT_IP_HEADER`가 가리키는 헤더 하나만 읽고 `X-Forwarded-For` 등 다른 헤더는 무시한다.
 - **클라이언트 IP**: 다중 사용자 `tikk-api`의 IP 한도는 `TIKK_API_CLIENT_IP_HEADER=CF-Connecting-IP`로 켜며, `deploy/multiuser/Caddyfile`이 직접 입구와 터널 입구 모두에서 그 헤더를 덮어쓴다.
-
-공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 별도 서버에 계정 서버를 직접 띄우는 구성은 [계정 서버 운영](account-server-operations.md)을 본다.
+- **터널 입구의 TLS 종료**: [직접 입구](cloud-entry.md)는 서버 PC의 Caddy가 TLS를 끝낸다. 방패 모드로 터널을 쓰는 동안에는 Cloudflare 엣지가 TLS를 끝내므로 쿠키와 토큰이 엣지를 평문으로 지난다.
 
 ## 데스크톱 앱 로그인 넘겨주기(`tikk-api`)
 
@@ -214,33 +101,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 `scripts/themes.py`([히트맵 테마 CLI](heatmap-themes-cli.md))가 쓰는 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)다. `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정 하나, 운영자나 카탈로그 편집자)를 주고 재시작한다. `/internal/*`은 공개 호스트에서 404이므로 개발 PC에서는 SSH 포워드로 닿는다.
 
-## 계수 읽는 법
-
-한도를 바꿀 근거는 두 곳에 있다.
-
-- **운영자 리스너 전용 `GET /api/public-usage`.** 공개 리스너에서는 세션이 없으면 401, 세션이 있으면 404다. 시작 뒤 누적값을 낸다.
-  - `bundles`: 묶음별 계수. 묶음은 `rankings`, `market_overview`, `screener_run`, `screener_live`, `board`, `flow`, `shared`(그 밖 공용 자료), `user_data`, `login`이다. 값은 `responses`(응답 수), `tooManyRequests`(429 횟수), `unavailable`(503 횟수), `rejectedSymbols`(테마에 없어 거절한 종목 수, 흐름만, 0이면 나오지 않는다).
-  - `cacheHits`: 스크리너 상태 캐시의 적중 수(`screenerStatus`).
-  - `screenerLive`: 스크리너 자동 갱신 계수. `unchanged`(자료 세대가 같아 판정 없이 돌려준 수), `judged`(이 요청이 판정한 수), `shared`(같은 자료 세대의 다른 요청 판정을 공유한 수), `rejected`(조건식 수·분당 판정 한도로 `429` 거절한 수).
-  - `sharedData`: 공용 자료 종류별(`probe`, `kiwoom-themes`, `market-overview`, `snapshot-krx`, `snapshot-combined`, `snapshot-nxt`, `minute`, `rankings`) `ageSecs`(지금 쓰는 판의 기준 시각부터 흐른 초. 아직 읽은 판이 없으면 `null`. `minute`은 늘 `null`)와 `readErrors`(읽지 못해 이전 판을 둔 횟수).
-  - `screenerResults`: 스크리너 결과 재사용 `hits`(다른 요청이 판정한 결과를 다시 쓴 횟수)와 `misses`(이 요청이 판정한 횟수). 공용 자료를 읽을 때만 있다.
-  - `topAccounts`: 요청 수 상위 계정 10개(`provider:subject`).
-  - `operatorKiwoomLatency`: 운영자 리스너의 키움 경로 응답 시간. 이번 분(`current`)과 지난 분(`lastMinute`)의 표본 수, p50, 최대(밀리초).
-- **분마다 로그 한 줄.** 그 분에 공개 요청이 하나라도 있었을 때만 `공개 사용량 {…}` 한 줄에 위 JSON을 담는다.
-
-429가 자주 나오는 묶음은 그 묶음의 한도를 올리거나 사용 패턴을 본다. 503이 늘면 동시 처리 한도를 본다. 자료 종류의 `ageSecs`가 그 자료의 주기(순위 10초, 보드 30초, 흐름·시장 개요 60초)의 몇 배를 넘거나 `readErrors`가 늘면 수집 데몬을 확인한다. `screenerResults`의 `hits`가 낮으면 사용자가 서로 다른 조건식으로 실행한다는 뜻이다.
-
-### 차단 계정 넣는 법
-
-1. `topAccounts`에서 요청이 유난히 많은 계정을 찾는다. 값이 `provider:subject`다.
-2. env의 `VALLY_PUBLIC_BLOCKED_ACCOUNTS`에 쉼표로 이어 적는다. 예: `google:1234567890,naver:abcdefg`.
-3. 재시작한다. 목록의 계정은 세션 확인에서 401이고 로그인도 거절된다.
-
 ## 받아들일 한계
 
-- **같은 프로세스.** 공개 처리 중 panic이 운영자 쪽과 나눠 쓰는 `std::sync::Mutex`를 오염시키면 운영자 쪽도 계속 실패할 수 있다. 공개 라우터는 panic을 잡고(`500`), 동시 처리와 시간 상한으로 자원 고갈을 막지만 구조로 없애지는 못한다.
-- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: 터널이 주는 `CF-Connecting-IP`)만 연결해야 한다. 다중 사용자 구성에서는 `deploy/multiuser/Caddyfile`이 그 프록시다. 직접 연결이면 원격 주소로, 루프백 터널이면 터널이 준 값으로 `CF-Connecting-IP`와 `X-Tikk-Client-Ip`를 덮어쓴다.
 - **터널 입구의 TLS 종료.** [직접 입구](cloud-entry.md)는 서버 PC의 Caddy가 TLS를 끝낸다. 방패 모드로 터널을 쓰는 동안에는 Cloudflare 엣지가 TLS를 끝내므로 쿠키와 토큰이 엣지를 평문으로 지난다.
-- **오래된 브라우저의 `no-cors` `GET`.** `Sec-Fetch-Site`를 보내지 않는 브라우저의 Origin 없는 `GET`은 운영자 리스너에 닿는다. 응답은 읽히지 않는다.
-- **가입 상한 선점.** 가입 100명이 차면 새 가입이 막힌다. 차단 목록이 있으므로 받아들인다.
-- **시작 시간.** 공개 리스너는 시작할 때 화면 파일을 읽고 br·gzip 사본을 만든다. 걸린 시간은 시작 로그의 `공개 화면 파일을 메모리에 올렸습니다`에 `elapsed_ms`로 남는다.
+- **가입 상한 선점.** `TIKK_API_MAX_ACCOUNTS` 정원이 차면 새 가입이 막힌다. 차단 목록(`blocked_identities`)이 있으므로 받아들인다.

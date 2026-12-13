@@ -9,8 +9,8 @@ build = "build.rs"
 path = "src/lib.rs"
 
 [dependencies]
-account-server = { path = "../account-server", features = ["fake-idp"] }
 futures-util = "0.3"
+reqwest = { version = "0.13", default-features = false, features = ["form", "json"] }
 rustix = { version = "1", features = ["process", "fs", "net"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 subtle = "2"

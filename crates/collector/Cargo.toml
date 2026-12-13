@@ -44,7 +44,6 @@ arrow-schema = "60"
 
 [dev-dependencies]
 test-features = { path = "../test-features" }
-account-server = { path = "../account-server", features = ["fake-idp"] }
 tokio = { version = "1", features = ["test-util", "process", "io-util"] }
 http-body-util = "0.1"
 duckdb = { version = "~1.20000.1", default-features = false }
