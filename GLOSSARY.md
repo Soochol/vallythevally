@@ -1118,7 +1118,7 @@ _Avoid_: 크롤링 자료, 캐시
 ## 주식 모으기
 
 **주식 모으기**:
-국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). 로컬 서버에서는 서버 스케줄러가 실행하고([ADR 0052](docs/adr/0052-stock-accumulation-runs-in-the-server-scheduler.md)), **데스크톱 앱**에서는 앱이 켜져 있는 동안 **엔진 워커**가 서버 문서 규칙으로 실행한다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 웹 브라우저에서는 열지 않는다.
+국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). **데스크톱 앱**에서 앱이 켜져 있는 동안 **엔진 워커**가 서버 문서 규칙으로 실행한다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 웹 브라우저에서는 열지 않는다.
 _Avoid_: DCA, 적립식, 자동매수, 정기매수
 
 **모으기 규칙**:
@@ -1134,7 +1134,7 @@ _Avoid_: 적립 이력, 실행 로그, 회차
 _Avoid_: 드라이런, 모의 모드, 페이퍼, 시뮬레이션
 
 **실주문**:
-**모으기 규칙**의 실행 모드 가운데 예정 시각에 지정한 계좌로 실제 매수 주문을 보내는 모드. **모의 실행**에서 바꾸거나 처음부터 실주문으로 만들 때는 사용자의 명시적 확인이 필요하며, **투자구분**이 모의인 서버에서는 키움 모의투자로 주문이 나간다.
+**모으기 규칙**의 실행 모드 가운데 예정 시각에 지정한 계좌로 실제 매수 주문을 보내는 모드. **모의 실행**에서 바꾸거나 처음부터 실주문으로 만들 때는 사용자의 명시적 확인이 필요하다.
 _Avoid_: 실거래, 라이브 모드
 
 **이월 잔여금**:

@@ -171,10 +171,6 @@ impl KeyFile {
         self.list.path()
     }
 
-    pub fn order_switch_store(&self) -> crate::trading::SwitchStore {
-        crate::trading::SwitchStore::file(PrivateFile::new(self.path().with_file_name(crate::trading::ORDER_SWITCH_FILE_NAME)), self.environment)
-    }
-
     pub fn load(&self) -> Result<KeyList, FileError> {
         match self.list.read()? {
             Some(text) => self.parse(&text),

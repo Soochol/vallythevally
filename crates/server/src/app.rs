@@ -137,7 +137,7 @@ pub fn application_with_system(inputs: ApplicationInputs, system: impl Into<Syst
 }
 
 pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<SystemStartup>, source: Arc<dyn MarketSource>) -> Arc<AppState> {
-    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads, ws_seams } = startup.into();
+    let SystemStartup { state: system, key_setup, kis_factory, duckdb_threads, ws_seams } = startup.into();
     let ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, events), static_dir, screener_update_on_connect } = inputs;
     let generation = symbols.generation();
     let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -176,25 +176,9 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         },
         route.clone(),
     );
-    let accounts = crate::trading::Accounts::new(keys.clone(), rest.clone(), account_feed, clock.clone(), order_switch.unwrap_or_else(crate::trading::SwitchStore::memory), db.clone(), symbols.clone());
     let collector_paths = Arc::new(crate::shared_data::CollectorPathsSlot::new());
     let calendar_paths = collector_paths.clone();
     hub.install_trading_calendar(Arc::new(move |day| crate::calendar::is_trading_day(&calendar_paths.snapshot(), day)));
-    let accumulate_env = Arc::new(crate::accumulate::LiveAccumulateEnv::new(
-        collector_paths.clone(),
-        accounts.clone(),
-        symbols.clone(),
-        hub.clone(),
-        shared_source.clone(),
-    ));
-    let accumulate = crate::accumulate::AccumulateService::new(crate::accumulate::AccumulateStore::new(db.clone()), clock.clone(), accumulate_env, None);
-    let auto_orders = crate::trading::AutoOrderEngine::new(db.clone(), clock.clone());
-    let auto_orders_boot = auto_orders.clone();
-    tokio::spawn(async move {
-        if let Err(error) = auto_orders_boot.load_from_db().await {
-            tracing::warn!(error, "자동감시 규칙 초기 로드 실패");
-        }
-    });
     let collected_store = crate::collected_store::CollectedStore::with_threads(duckdb_threads);
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
@@ -218,9 +202,6 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         system,
         registered,
         seat_rules,
-        accounts,
-        accumulate,
-        auto_orders,
         rankings: RankingCache::with_generation(generation.clone()),
         market_overview: MarketOverview::with_generation(generation.clone()),
         etf: Default::default(),
@@ -326,7 +307,6 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     let operator = axum::serve(started.listener, started.router).with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown())).await;
     started.state.wait_for_ws_drain(crate::ws::WS_DRAIN_TIMEOUT).await;
     started.state.wait_for_shutdown_tasks(crate::ws::WS_DRAIN_TIMEOUT).await;
-    started.state.keys.release_key_owners().await;
     if let Some(guard) = watchdog {
         guard.stop();
     }
@@ -441,15 +421,6 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         Some(key) => KiwoomAuth::new(key.credentials.app_key.clone(), key.credentials.app_secret.clone(), Some(token_file_for(&key.paths))),
         None => KiwoomAuth::keyless(Some(TokenFile::new(config.token_path.clone(), lock).with_environment(config.kiwoom_environment))),
     };
-    let key_owner_slot: crate::key_owner_client::KeyOwnerSlot = Arc::default();
-    let (kiwoom, _engine_handle): (Arc<dyn Transport>, Option<crate::engine_host::EngineHandle>) = if config.engine_token_host {
-        let host = crate::engine_host::EngineHost::spawn(clock.clone(), Arc::new(crate::engine_host::TransportIo::new(kiwoom.clone())), None);
-        let handle = host.handle.clone();
-        (Arc::new(crate::engine_host::LeaseTransport::new(kiwoom, host.handle)), Some(handle))
-    } else {
-        (kiwoom, None)
-    };
-    let kiwoom: Arc<dyn Transport> = Arc::new(crate::key_owner_client::KeyOwnerTransport::new(kiwoom, key_owner_slot.clone()));
     let lane_transport = kiwoom.clone();
     let rest = match kiwoom_spacing {
         None => KiwoomRest::for_environment(kiwoom, auth, clock.clone(), config.kiwoom_environment),
@@ -525,10 +496,8 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     if let Some(telegram) = accumulate_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
-        tokio::spawn(crate::kiwoom::upstream::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone()))));
-        state.accumulate.set_alert_sink(Some(Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
+        tokio::spawn(crate::kiwoom::upstream::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }
-    state.accumulate.spawn_scheduler();
     if let Some(shared_dir) = state.collector_paths.shared_dir() {
         state.screener.read_daily_micro(shared_dir.to_path_buf());
     }

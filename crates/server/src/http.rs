@@ -19,7 +19,7 @@ use crate::bars::{BarError, BarService, DEFAULT_LIMIT, MAX_LIMIT};
 use crate::clock::Clock;
 use crate::db::AppDb;
 use crate::kiwoom::link::Link;
-use crate::kiwoom::rest::{KiwoomError, KiwoomRest};
+use crate::kiwoom::rest::KiwoomRest;
 use crate::market::hub::{HubHandle, HubSnapshot};
 use crate::market_source::route::FeatureRoute;
 use crate::market_source::{MarketSource, SourceFailure};
@@ -45,9 +45,6 @@ pub struct AppState {
     pub system: crate::system_routes::SystemState,
     pub registered: tokio::sync::watch::Receiver<crate::market_source::stream::DesiredFeeds>,
     pub seat_rules: Arc<dyn crate::market_source::stream::SeatRules>,
-    pub accounts: Arc<crate::trading::Accounts>,
-    pub accumulate: Arc<crate::accumulate::AccumulateService>,
-    pub auto_orders: Arc<crate::trading::AutoOrderEngine>,
     pub rankings: crate::rankings::RankingCache,
     pub market_overview: crate::market_overview::MarketOverview,
     pub etf: crate::etf::EtfBook,
@@ -182,8 +179,6 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::system_routes::routes(state.clone()))
         .merge(crate::kiwoom::operations::routes())
         .merge(crate::collector::routes())
-        .merge(crate::trading::routes(state.clone()))
-        .merge(crate::accumulate::routes(state.clone()))
         .route("/api", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
         .method_not_allowed_fallback(method_not_allowed)
@@ -229,49 +224,9 @@ impl ApiFailure {
         ApiFailure { code, message: message.into(), reason: None, retry_at: None, manual_action_required: false, link_closure: api::LinkClosure::NotClosed }
     }
 
-    fn kiwoom(e: &KiwoomError) -> Self {
-        let shown = e.shown();
-        ApiFailure { code: shown.code, message: e.user_message(), reason: Some(shown.reason), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required, link_closure: e.link_closure() }
-    }
-
     fn source(failure: &SourceFailure) -> Self {
         let message = failure.reason.upstream_message(None, failure.retry_at).unwrap_or_else(|| failure.message.clone());
         ApiFailure { code: failure.code, message, reason: Some(failure.reason), retry_at: failure.retry_at, manual_action_required: failure.manual_action_required, link_closure: failure.link_closure }
-    }
-
-    pub(crate) fn trading(e: crate::trading::TradingError) -> Self {
-        use crate::trading::TradingError as T;
-        use api::ApiErrorCode::*;
-        let with_reason = |code, reason: api::ApiErrorReason| ApiFailure { reason: Some(reason), ..ApiFailure::new(code, reason.upstream_message(None, None).unwrap_or_else(|| e.to_string())) };
-        match &e {
-            T::Kiwoom(kiwoom) => {
-                let failure = ApiFailure::kiwoom(kiwoom);
-                tracing::warn!(reason = %kiwoom, "계좌 조회에 답하지 못했습니다");
-                failure
-            }
-            T::Kis(kis) => {
-                tracing::warn!(reason = %kis, "한투 계좌 요청에 답하지 못했습니다");
-                match crate::kis::market_rest::failure_of(kis) {
-                    crate::market_source::SourceError::Failed(failure) => ApiFailure::source(&failure),
-                    _ => with_reason(KiwoomUnavailable, api::ApiErrorReason::UnknownFailure),
-                }
-            }
-            T::KisNotConnected => with_reason(KiwoomUnavailable, api::ApiErrorReason::NotConnected),
-            T::NoKisAccount => ApiFailure::bad_request(e.to_string()),
-            T::Off | T::FileUnusable(_) => with_reason(Conflict, api::ApiErrorReason::OrdersOff),
-            T::AccountChanged => with_reason(Conflict, api::ApiErrorReason::AccountChanged),
-            T::TailMismatch | T::BadRequest(_) => ApiFailure::bad_request(e.to_string()),
-            T::CommandNotFound | T::UnknownAccount | T::UnknownKey => ApiFailure::new(NotFound, e.to_string()),
-            T::SameAccount(_) => ApiFailure::new(Conflict, e.to_string()),
-            T::Journal(_) => {
-                tracing::error!(reason = %e, "주문 명령 저널 오류");
-                ApiFailure::new(Internal, "명령 저널을 쓰거나 읽지 못했습니다. 명령 상태를 조회해 확인하세요")
-            }
-            T::Unreadable(_) => {
-                tracing::error!(reason = %e, "키움 계좌 응답을 읽지 못했습니다");
-                with_reason(KiwoomUnavailable, api::ApiErrorReason::Protocol)
-            }
-        }
     }
 
     pub(crate) fn kiwoom_protocol(message: impl Into<String>) -> Self {
@@ -613,9 +568,6 @@ pub(crate) async fn symbol(State(st): State<Arc<AppState>>, Path(code): Path<Str
 
 async fn fundamentals(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::Fundamentals>, ApiFailure> {
     let fundamentals = fundamentals_from(&SourceReads::of(&st), &code).await?;
-    if let Ok(Symbol::Stock(stock)) = Symbol::parse(&code) {
-        st.accounts.remember_price_band(stock, fundamentals.upper_limit, fundamentals.lower_limit);
-    }
     Ok(Json(fundamentals))
 }
 
@@ -871,8 +823,17 @@ mod tests {
     #[test]
     fn a_link_interrupted_by_the_upstream_counts_as_the_broker_being_absent() {
         use crate::kiwoom::rest::KiwoomError;
-        assert!(ApiFailure::kiwoom(&KiwoomError::NotConnected).kiwoom_absent());
-        assert!(ApiFailure::kiwoom(&KiwoomError::Interrupted { retry_at: None }).kiwoom_absent());
+        let from_kiwoom = |e: &KiwoomError| {
+            let shown = e.shown();
+            ApiFailure::source(
+                &SourceFailure::new(shown.code, shown.reason, e.user_message())
+                    .retrying_at(shown.retry_at)
+                    .requiring_manual_action_if(shown.manual_action_required)
+                    .closed_as(e.link_closure()),
+            )
+        };
+        assert!(from_kiwoom(&KiwoomError::NotConnected).kiwoom_absent());
+        assert!(from_kiwoom(&KiwoomError::Interrupted { retry_at: None }).kiwoom_absent());
     }
 
     use axum::body::Body;

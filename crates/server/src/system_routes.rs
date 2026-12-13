@@ -24,14 +24,12 @@ pub struct SystemStartup {
     pub state: SystemState,
     pub key_setup: Option<KeySetup>,
     pub kis_factory: Option<KisFactory>,
-    pub order_switch: Option<crate::trading::SwitchStore>,
     pub duckdb_threads: usize,
     pub ws_seams: crate::ws::WsSeams,
 }
 
 impl SystemStartup {
     pub fn new(key_setup: KeySetup, key_file_problem: Option<FileError>, settings: api::SystemSettings) -> Self {
-        let order_switch = Some(key_setup.store.order_switch_store());
         Self {
             state: SystemState {
                 environment: settings.environment,
@@ -46,7 +44,6 @@ impl SystemStartup {
             },
             key_setup: Some(key_setup),
             kis_factory: None,
-            order_switch,
             duckdb_threads: crate::config::default_duckdb_threads(),
             ws_seams: Default::default(),
         }
@@ -84,7 +81,6 @@ impl From<SystemState> for SystemStartup {
             state,
             key_setup: None,
             kis_factory: None,
-            order_switch: None,
             duckdb_threads: crate::config::default_duckdb_threads(),
             ws_seams: Default::default(),
         }
@@ -375,7 +371,7 @@ async fn put_kis_account(State(st): State<Arc<AppState>>, Path(id): Path<String>
     let _write = st.system.write.lock().await;
     refuse_mock(&st)?;
     let account = checked_kis_account(Some(&input.account_no), input.hts_id.as_deref())?;
-    st.market_control.set_kis_account(&id, account, &st.accounts).await.map_err(key_failure)?;
+    st.market_control.set_kis_account(&id, account).await.map_err(key_failure)?;
     tracing::info!("한투 키의 계좌번호·HTS ID를 바꿨습니다");
     Ok(Json(key_list(&st)))
 }
@@ -409,9 +405,6 @@ async fn connect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>, bo
     if key.disabled {
         return Err(key_disabled_conflict());
     }
-    if input.acknowledged || key.block == Some(KeyBlock::TokenRejected) {
-        st.keys.arm_takeover_for(Some(&key.id));
-    }
     match key.connection {
         Connection::Kiwoom { .. } if st.keys.ip_halt_since().is_some() => st.market_control.reconnect_all_kiwoom(input.acknowledged).await,
         Connection::Kiwoom { lane, .. } => drop(lane.link.connect_until_waiting(input.acknowledged || key.block == Some(KeyBlock::TokenRejected)).await),
@@ -432,9 +425,6 @@ async fn disconnect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>)
 async fn connect(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<KiwoomLinkStatus>, ApiFailure> {
     let input: api::KiwoomConnectInput = read_body(body).await?;
     tracing::info!(acknowledged = input.acknowledged, "키움 연결을 요청받았습니다");
-    if input.acknowledged {
-        st.keys.arm_takeover_for(None);
-    }
     if st.keys.ip_halt_since().is_some() {
         st.market_control.reconnect_all_kiwoom(input.acknowledged).await;
     } else {

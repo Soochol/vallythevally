@@ -51,7 +51,6 @@ impl KeyRing {
 
     pub fn add_for(&self, broker: Broker, alias: &str, credentials: KiwoomCredentials, account: KisAccountSettings) -> Result<KeyId, KeyError> {
         let alias = checked_alias(alias).map_err(KeyError::Alias)?;
-        let new_app_key = credentials.app_key.expose().clone();
         let factory = self.factory.as_ref().ok_or(KeyError::NoStore)?;
         match broker {
             Broker::Kiwoom if account != KisAccountSettings::default() => return Err(KeyError::NotKis),
@@ -122,7 +121,6 @@ impl KeyRing {
             EntryLane::Kiwoom(lane) => lane.link.connect_in_background(),
             EntryLane::Kis(lane) => lane.link.connect_in_background(),
         }
-        self.claim_owner_in_background(broker, &new_app_key);
         self.announce_change();
         Ok(id)
     }
@@ -192,10 +190,9 @@ impl KeyRing {
     }
 
     pub fn replace_credentials(&self, id: &KeyId, credentials: KiwoomCredentials) -> Result<(), KeyError> {
-        let new_app_key = credentials.app_key.expose().clone();
         let factory = self.factory.as_ref().ok_or(KeyError::NoStore)?;
         let _mutate = self.lock_mutation();
-        let (at, kis, old_paths, proposed, disabled, old_owner) = {
+        let (at, kis, old_paths, proposed, disabled) = {
             let inner = self.lock();
             let at = inner.file_position(id)?;
             let broker = inner.entries[at].broker;
@@ -210,7 +207,7 @@ impl KeyRing {
             if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
                 key.credentials = credentials.clone();
             }
-            (at, kis, inner.entries[at].paths.clone(), proposed, inner.entries[at].disabled, (broker, inner.entries[at].credentials.app_key.expose().clone()))
+            (at, kis, inner.entries[at].paths.clone(), proposed, inner.entries[at].disabled)
         };
         self.persist_list(&proposed)?;
         if let Some(kis) = kis {
@@ -261,12 +258,6 @@ impl KeyRing {
             lane.link.record_key_in_token_file();
             if !disabled {
                 lane.link.connect_in_background();
-            }
-        }
-        if old_owner.1 != new_app_key {
-            self.release_owner_if_installed(old_owner.0, &old_owner.1);
-            if !disabled {
-                self.claim_owner_in_background(old_owner.0, &new_app_key);
             }
         }
         self.apply_ip_halt();
@@ -331,7 +322,6 @@ impl KeyRing {
         if !(was_lane_holder && next_holder_is_none) {
             removed.lane.disconnect();
         }
-        self.release_owner_if_installed(removed.broker, removed.credentials.app_key.expose());
         if moved {
             self.market_lane.link.connect_at_start();
         }
@@ -382,17 +372,11 @@ impl KeyRing {
         self.lock().entries[at].disabled = disabled;
         self.apply_ip_halt();
         self.settle_market_lane(true);
-        let (lane, broker, app_key) = {
-            let inner = self.lock();
-            let entry = &inner.entries[at];
-            (entry.lane.clone(), entry.broker, entry.credentials.app_key.expose().clone())
-        };
+        let lane = self.lock().entries[at].lane.clone();
         if disabled {
             lane.disconnect();
-            self.release_owner_if_installed(broker, &app_key);
         } else {
             lane.connect_at_start();
-            self.claim_owner_in_background(broker, &app_key);
         }
         self.announce_change();
         Ok(())

@@ -15,7 +15,6 @@ use crate::config::KiwoomCredentials;
 use crate::kiwoom::key_file::{KeyId, MIGRATED_KEY_ALIAS};
 use crate::kiwoom::keys::{Connection, KeyError, KeyRing, KisAccountSettings};
 use crate::kiwoom::link::Link;
-use crate::trading::Accounts;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CloseAction {
@@ -222,9 +221,8 @@ impl MarketControl {
         Ok(())
     }
 
-    pub async fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings, accounts: &Accounts) -> Result<(), KeyError> {
+    pub async fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings) -> Result<(), KeyError> {
         self.keys.set_kis_account_async(id.clone(), account).await?;
-        accounts.forget_verified_of(id);
         self.publish();
         Ok(())
     }

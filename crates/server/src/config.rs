@@ -211,7 +211,6 @@ pub struct Config {
     pub kis_token_path: Option<PathBuf>,
     /// 시험용. 서버 시계가 이 KST 시각에서 시작해 실제 시간만큼 흐른다. 실제 키움 주소와 함께 주면 시작하지 않는다.
     pub clock_start: Option<KstTime>,
-    pub engine_token_host: bool,
     pub lock_path: PathBuf,
     pub token_path: PathBuf,
     pub kiwoom_key_path: PathBuf,
@@ -580,11 +579,6 @@ impl Config {
             kis_ws_url,
             kis_token_path: None,
             clock_start,
-            engine_token_host: match vars.get("VALLY_ENGINE_TOKEN").map(String::as_str) {
-                None | Some("on") => true,
-                Some("off") => false,
-                Some(other) => return Err(ConfigError(format!("VALLY_ENGINE_TOKEN은 on이나 off입니다: {other}"))),
-            },
             lock_path: match vars.get("VALLY_LOCK_PATH") {
                 Some(p) => PathBuf::from(p),
                 None => state_default(default_lock())?,
@@ -663,10 +657,6 @@ impl Config {
         }
         if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.kis_token_path.as_ref()) {
             return Err(ConfigError(format!("{key}가 한투 토큰 파일(VALLY_KIS_TOKEN_PATH)과 같은 파일입니다")));
-        }
-        let order_switch_path = config.kiwoom_key_path.with_file_name(crate::trading::ORDER_SWITCH_FILE_NAME);
-        if let Some((key, _)) = other_files.iter().find(|(_, path)| **path == order_switch_path) {
-            return Err(ConfigError(format!("{key}가 주문 사용 스위치 파일({}, 키 파일과 같은 폴더)과 같은 파일입니다", crate::trading::ORDER_SWITCH_FILE_NAME)));
         }
         if let Some((key, _)) = other_files.iter().find(|(_, path)| **path == registered_ip_path) {
             return Err(ConfigError(format!("{key}가 포털에 등록한 IP 기록 파일({REGISTERED_IP_FILE_NAME}, 키 파일과 같은 폴더)과 같은 파일입니다")));

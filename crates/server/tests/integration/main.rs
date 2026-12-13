@@ -2,12 +2,8 @@
 mod common;
 use common::support;
 
-mod accumulate_api;
-mod accumulate_executor;
-mod accumulate_live;
 mod adjustment_basis;
 mod allowlist;
-mod auto_orders_api;
 mod book_replay;
 mod book_replay_live;
 mod brokers_window_view;
@@ -86,7 +82,6 @@ mod symbol_flow;
 mod symbol_flow_errors;
 mod system_api;
 mod token;
-mod trading_forensics;
 mod vi_markets;
 mod watch_expected;
 mod watch_expected_close;

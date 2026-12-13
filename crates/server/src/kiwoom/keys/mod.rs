@@ -2,14 +2,11 @@ mod factory;
 mod handover;
 mod kis_account;
 mod mutations;
-mod owner;
-#[cfg(test)]
-mod owner_tests;
 mod state;
 mod views;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
 
@@ -17,7 +14,6 @@ use super::auth::Halt;
 use super::key_file::{KeyFile, KeyId, kiwoom_lane_key, registered_ip_file};
 use super::private_file::FileError;
 use crate::api::Broker;
-use crate::key_owner_client::KeyOwnerClient;
 
 pub use factory::{KeySetup, KisFactory, Lane, LaneFactory};
 pub use kis_account::{HtsId, KisAccountNumber, KisAccountSettings};
@@ -34,12 +30,11 @@ pub struct KeyRing {
     factory: Option<LaneFactory>,
     kis: Option<KisFactory>,
     market_lane: Lane,
-    key_owner: Arc<OnceLock<Arc<KeyOwnerClient>>>,
 }
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane, key_owner: Arc::default() }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -75,7 +70,7 @@ impl KeyRing {
             })
             .collect();
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane, key_owner: Arc::default() };
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new(), reconnecting_ip_halt: 0 }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
         ring.apply_ip_halt();
         ring.settle_market_lane(false);
         ring
@@ -217,6 +212,18 @@ impl KeyRing {
         let link = lane.link.clone();
         entry.lane = EntryLane::Kiwoom(lane);
         Some(link)
+    }
+
+    pub async fn reconnect_all_kiwoom(self: &Arc<Self>, acknowledged: bool) {
+        let lanes: Vec<Lane> = {
+            let inner = self.lock();
+            inner.entries.iter().filter(|entry| !entry.disabled).filter_map(|entry| entry.kiwoom_lane().cloned()).collect()
+        };
+        {
+            let _guard = self.begin_ip_halt_reconnect();
+            futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
+        }
+        self.reconcile_async().await;
     }
 }
 

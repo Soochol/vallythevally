@@ -47,7 +47,7 @@
 
 ## 순수 계산 코어와 WASM 경계 (`journal-core` · `journal-wasm`)
 
-체결 포렌식과 진입 장중 맥락의 순수 계산은 `crates/journal-core`에 두고, 서버(`crates/server/src/trading/{forensics,entry_intraday}.rs`)는 입출력만 모아 같은 코어를 참조로 호출한다. 코어는 `domain`과 `serde`만 쓰며 `tokio`·`reqwest`·`Instant`·파일·환경 변수를 쓰지 않고 체결 내역을 로그나 전역 상태에 남기지 않는다.
+체결 포렌식과 진입 장중 맥락의 순수 계산은 `crates/journal-core`에 둔다. 코어는 `domain`과 `serde`만 쓰며 `tokio`·`reqwest`·`Instant`·파일·환경 변수를 쓰지 않고 체결 내역을 로그나 전역 상태에 남기지 않는다.
 
 브라우저용 WASM 묶음 `crates/journal-wasm`은 `scripts/web.py`가 `web/src/wasm/journal/`에 빌드하며 두 함수를 내보낸다.
 

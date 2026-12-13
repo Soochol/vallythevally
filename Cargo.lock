@@ -3083,7 +3083,6 @@ dependencies = [
  "brotli",
  "cbc",
  "contract",
- "direct-engine",
  "domain",
  "duckdb",
  "encoding_rs",

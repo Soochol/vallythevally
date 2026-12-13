@@ -353,22 +353,6 @@ fn screener_update_on_start_is_on_or_off() {
 }
 
 #[test]
-fn the_engine_owns_tokens_unless_switched_off() {
-    let base = [("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
-    let start = |extra: Option<&str>| {
-        let mut pairs = base.to_vec();
-        if let Some(value) = extra {
-            pairs.push(("VALLY_ENGINE_TOKEN", value));
-        }
-        Config::from_vars(vars(&pairs), vars(&REAL), lock, token, key)
-    };
-    assert!(start(None).unwrap().0.engine_token_host);
-    assert!(start(Some("on")).unwrap().0.engine_token_host);
-    assert!(!start(Some("off")).unwrap().0.engine_token_host);
-    assert!(start(Some("maybe")).is_err());
-}
-
-#[test]
 fn screener_mode_defaults_to_writer_and_accepts_copy() {
     let mode = |value: Option<&str>| {
         let mut pairs = vec![("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
@@ -535,14 +519,4 @@ fn no_other_file_can_be_the_registered_ip_file_next_to_the_key_file() {
         assert!(error.contains(key_name) && error.contains("kiwoom-ip.json"), "{error}");
     }
     assert!(start(&[("VALLY_KIWOOM_KEY_PATH", "/state/vally/kiwoom-key.json"), ("VALLY_TOKEN_PATH", "/elsewhere/kiwoom-ip.json")]).is_ok(), "다른 폴더의 같은 이름은 겹치지 않는다");
-}
-
-#[test]
-fn no_other_file_can_be_the_order_switch_file_next_to_the_key_file() {
-    let start = |pairs: &[(&str, &str)]| Config::from_vars(vars(&[]), vars(pairs), lock, token, key).map(|_| ());
-    for key_name in ["VALLY_TOKEN_PATH", "VALLY_LOCK_PATH", "VALLY_DB_PATH", "VALLY_SCREENER_DB_PATH", "VALLY_FINANCIAL_DB_PATH"] {
-        let error = start(&[("VALLY_KIWOOM_KEY_PATH", "/state/vally/kiwoom-key.json"), (key_name, "/state/vally/kiwoom-orders.json")]).expect_err(key_name).to_string();
-        assert!(error.contains(key_name) && error.contains("kiwoom-orders.json"), "{error}");
-    }
-    assert!(start(&[("VALLY_KIWOOM_KEY_PATH", "/state/vally/kiwoom-key.json"), ("VALLY_TOKEN_PATH", "/elsewhere/kiwoom-orders.json")]).is_ok());
 }
