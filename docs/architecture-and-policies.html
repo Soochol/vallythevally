@@ -298,19 +298,15 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
         <svg class="mini" viewBox="0 0 520 250" aria-label="현재 구조 그림">
           <rect x="8" y="96" width="98" height="56" rx="10" fill="var(--ext-soft)" stroke="var(--ext)"/>
           <text x="57" y="121" text-anchor="middle">키움</text><text class="m" x="57" y="138" text-anchor="middle">운영자 키 1벌</text>
-          <rect x="160" y="40" width="200" height="170" rx="12" fill="var(--surface-2)" stroke="var(--line-strong)"/>
-          <text x="260" y="64" text-anchor="middle" font-weight="700">vally-server</text>
-          <text class="m" x="260" y="82" text-anchor="middle">127.0.0.1:8080 · 서버 PC</text>
-          <rect x="178" y="96" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="116" text-anchor="middle">시세 WS · REST · 주문 · 모으기</text>
-          <rect x="178" y="134" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="154" text-anchor="middle">SQLite vally.db · DuckDB 스크리너</text>
-          <rect x="178" y="172" width="164" height="28" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="191" text-anchor="middle">공개 리스너(공용 자료 읽기)</text>
-          <rect x="410" y="60" width="102" height="56" rx="10" fill="var(--user-soft)" stroke="var(--user)"/>
-          <text x="461" y="84" text-anchor="middle">운영자</text><text class="m" x="461" y="101" text-anchor="middle">tailscale serve</text>
-          <rect x="410" y="140" width="102" height="56" rx="10" fill="var(--acct-soft)" stroke="var(--acct)"/>
-          <text x="461" y="164" text-anchor="middle">공개 사용자</text><text class="m" x="461" y="181" text-anchor="middle">Caddy 입구</text>
+          <rect x="160" y="46" width="200" height="142" rx="12" fill="var(--surface-2)" stroke="var(--line-strong)"/>
+          <text x="260" y="70" text-anchor="middle" font-weight="700">vally-server</text>
+          <text class="m" x="260" y="88" text-anchor="middle">127.0.0.1:8080 · 로컬·프리뷰</text>
+          <rect x="178" y="102" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="122" text-anchor="middle">시세 WS · REST · 주문 · 모으기</text>
+          <rect x="178" y="140" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="160" text-anchor="middle">SQLite vally.db · DuckDB 스크리너</text>
+          <rect x="410" y="96" width="102" height="56" rx="10" fill="var(--user-soft)" stroke="var(--user)"/>
+          <text x="461" y="120" text-anchor="middle">로컬·운영자</text><text class="m" x="461" y="137" text-anchor="middle">127.0.0.1 · tailnet</text>
           <path d="M106,124 L160,124" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
-          <path d="M360,96 C385,96 385,88 410,88" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
-          <path d="M360,186 C385,186 385,168 410,168" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
+          <path d="M360,124 L410,124" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
           <text class="m" x="10" y="232">collector 데몬은 별도 프로세스로 수집 파일·공용 자료를 씁니다.</text>
         </svg>
       </div>
@@ -339,13 +335,13 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
         <thead><tr><th>관점</th><th>현재 · <code>vally-server</code></th><th>다중 사용자 · <code>tikk.trading</code> + 직결 엔진</th></tr></thead>
         <tbody>
           <tr><th>프로세스</th><td>서버 하나가 화면·시세·조회·주문·모으기를 모두 처리 (<code>crates/server</code>)</td><td>서버: <code>feed-hub</code>(<code>feed-ingest</code>)·<code>tikk-api</code>·수집 데몬 조회 풀 / 사용자 PC: 금고 WASM 엔진 워커</td></tr>
-          <tr><th>입구</th><td>운영자: <code>tailscale serve</code> → <code>127.0.0.1:8080</code><br>공개 리스너: 입구 Caddy → <code>VALLY_PUBLIC_BIND</code></td><td>세 호스트 모두 <code>deploy/multiuser/Caddyfile</code> 입구(직접 TLS <code>:8444</code>, Cloudflare 터널 예비)</td></tr>
+          <tr><th>입구</th><td>로컬·운영자 리스너: <code>127.0.0.1:8080</code> (원격 프리뷰는 <code>tailscale serve</code>)</td><td>세 호스트 모두 <code>deploy/multiuser/Caddyfile</code> 입구(직접 TLS <code>:8444</code>, Cloudflare 터널 예비)</td></tr>
           <tr><th>실시간 시세</th><td>운영자 키 WS를 서버가 받아 <code>/api/ws</code>로 전달</td><td>수집기 수집 탭 → <code>feed-ingest</code> 1회 정규화 → <code>feed-hub</code> 100ms 묶음 (5개 추가 채널 지수 <code>0J</code>·프로그램 <code>0w</code>·거래원 <code>0F</code>·장후시간외 <code>0E</code>·VI <code>1h</code>, <code>NxtListing</code>, 계정당 WS 5개 상한 <code>4029</code>)</td></tr>
           <tr><th>조회·공용 자료</th><td>서버의 키움 REST 큐 하나 (TR별 1초 5회), 공용 자료 폴더·DuckDB 직접 읽기</td><td>수집 키 10차선 × 8칸(15% 공용 보장), L0 → L1 3초 → 동시 합류, <code>daily-micro-live</code> 5초 오버레이, 예상체결 <code>0H</code> 백필·도킹(ADR 0067), 전종목 고래 JSONL, 닫힌 날 분봉 아카이브·분봉 스크리너(ADR 0068)</td></tr>
           <tr><th>사용자 키·마법사</th><td>운영자 키 하나(서버)</td><td>금고 출처 보관 + 사용자 PC 직결 엔진 직접 연결 (서버는 사용자 키·토큰을 받지 않음, 4단계 키 등록 마법사·<code>8050</code> 복구 카드·금고 동기화 UI)</td></tr>
           <tr><th>차트·워크스페이스</th><td>일봉 과거 보기에서 미래 봉이 보일 수 있음</td><td>일봉 클라이언트 시점 차단 과거 보기·고스트 인라인 컨트롤(ADR 0070), 색상 팝오버 즉시 적용·Esc 복구, 검색 단축키 <code>/</code>, 인라인 종목 드래그 앤 드롭</td></tr>
-          <tr><th>사용자 자료</th><td>SQLite <code>data/vally.db</code>, 공개 계정은 <code>public-accounts.db</code></td><td>계정·세션·문서 10종·감사 체인·주문 장부(<code>order_intents</code>)·<code>device_keys</code>·<code>vault_blobs</code>. 증권사 비밀값 열 없음</td></tr>
-          <tr><th>가입·한도</th><td>공개 리스너 가입 상한 100, 계정 20/s·버스트 100, 동시 64 / 계정 8 / 익명 16</td><td><code>tikk-api</code> 가입 상한 기본 10 (<code>TIKK_API_MAX_ACCOUNTS</code>), <code>read_limit.rs</code> 운영자 경유 읽기 20/s·버스트 120, 공용 읽기 30/s·버스트 150 (<code>query.sock</code> 버킷 기본값은 운영자 경유 읽기와 같음)</td></tr>
+          <tr><th>사용자 자료</th><td>SQLite <code>data/vally.db</code></td><td>계정·세션·문서 10종·감사 체인·주문 장부(<code>order_intents</code>)·<code>device_keys</code>·<code>vault_blobs</code>. 증권사 비밀값 열 없음</td></tr>
+          <tr><th>가입·한도</th><td>로컬 전용 (가입·공개 한도 없음)</td><td><code>tikk-api</code> 가입 상한 기본 10 (<code>TIKK_API_MAX_ACCOUNTS</code>), <code>read_limit.rs</code> 운영자 경유 읽기 20/s·버스트 120, 공용 읽기 30/s·버스트 150 (<code>query.sock</code> 버킷 기본값은 운영자 경유 읽기와 같음)</td></tr>
           <tr><th>침해 반경 · 키 격리</th><td>프로세스 하나 = 모든 사용자</td><td>사용자 키·토큰은 각 사용자 PC의 금고·직결 엔진 메모리에만 머뭅니다</td></tr>
         </tbody>
       </table>

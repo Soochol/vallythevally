@@ -1,6 +1,6 @@
 # 공용 서비스 운영(`tikk-api`)
 
-> **참고**: `vally-server` 안의 옛 공개 리스너(`crates/server/src/public/`, `VALLY_PUBLIC_*`, `GET /api/public-usage`)와 커넥터 계정 서버(`crates/account-server`)는 퇴역했습니다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)). 아래는 현재 다중 사용자 정문 `tikk-api`(`crates/api`)의 로그인·한도·AI 보조·운영 경로 절차입니다. 전체 배포 설정은 [다중 사용자 배포](multiuser-deploy.md)와 [공개 입구](cloud-entry.md)를 따릅니다.
+다중 사용자 정문 `tikk-api`(`crates/api`)의 로그인·한도·AI 보조·운영 경로 절차입니다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 전체 배포 설정은 [다중 사용자 배포](multiuser-deploy.md)와 [공개 입구](cloud-entry.md)를 따릅니다.
 
 ### 출처와 IdP 등록값
 

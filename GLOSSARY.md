@@ -261,11 +261,11 @@ _Avoid_: 회원, 유저, 방문자, 고객, 운영자
 _Avoid_: 회원, 프로필, 아이디
 
 **공개 모드**:
-다중 사용자 정문 `tikk-api`(`crates/api`)를 통해 여러 **사용자**가 웹 화면으로 로그인·공용 자료·개인 문서 저장을 쓰는 운영. 키움 키는 자기 브라우저 금고에만 둔다([ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
+다중 사용자 정문 `tikk-api`(`crates/api`)를 통해 여러 **사용자**가 웹 화면으로 로그인·공용 자료·개인 문서 저장을 쓰는 운영. 키움 키는 자기 브라우저 금고에만 둔다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 서비스 모드, 호스팅 모드
 
 **공개 리스너** *(퇴역)*:
-예전 `vally-server` 프로세스에 두 번째로 열던 공용 입구. `tikk-api`로 옮기면서 제거되었다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
+예전 `vally-server` 프로세스에 두 번째로 열던 공용 입구. `tikk-api`로 옮기면서 제거되었다([ADR 0040](docs/adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
@@ -339,7 +339,7 @@ _Avoid_: 백엔드, 중계 서버
 _Avoid_: 에이전트, 클라이언트, 로컬 서버, 연결
 
 **계정 서버** *(퇴역)*:
-예전에 로그인·커넥터 토큰·**계정**별 **셋업** 저장을 맡던 `vally-account`(`crates/account-server`). `tikk-api`(`crates/api`)로 통합되며 퇴역했다([ADR 0084](docs/adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](docs/adr/0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)).
+예전에 로그인·커넥터 토큰·**계정**별 **셋업** 저장을 맡던 `vally-account`(`crates/account-server`). `tikk-api`(`crates/api`)로 통합되며 퇴역했다([ADR 0084](docs/adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 백엔드, 인증 서버, 클라우드
 
 **셋업**:

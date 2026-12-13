@@ -1,6 +1,6 @@
 # 분 호가 조회 API
 
-차트 보조지표(총잔량, 호가 잔량 히트맵)가 공용 자료 **분 호가**([ADR 0050](adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md))를 차트 **봉 주기** 단위로 묶어 받는 경로다. **운영자 리스너**와 **공개 리스너** 둘 다 제공하며, 키움 REST를 부르지 않는다.
+차트 보조지표(총잔량, 호가 잔량 히트맵)가 공용 자료 **분 호가**([ADR 0050](adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md))를 차트 **봉 주기** 단위로 묶어 받는 경로다. **운영자 리스너**(`vally-server`)와 공용 정문(`tikk-api`)이 제공하며, 키움 REST를 부르지 않는다.
 
 ## 요청
 
@@ -62,5 +62,4 @@
 ## 시험
 
 - 경로·규칙: `python3 scripts/dev.py cargo test -p server --test quote_routes`
-- 공개 리스너: `python3 scripts/dev.py cargo test -p server --test public_shared`
 - TypeScript 계약: `python3 scripts/dev.py cargo test -p server --test contract`

@@ -24,7 +24,6 @@ VALLY_KIWOOM_MOCK_APP_SECRET=<모의 시크릿>
 - 키움 주소 변수(`VALLY_KIWOOM_BASE_URL`, `VALLY_KIWOOM_WS_URL`)는 비워 둔다. 비우면 모의 공식 주소(`https://mockapi.kiwoom.com`, `wss://mockapi.kiwoom.com:10000/api/dostk/websocket`)를 쓴다. 적으려면 `mockapi.kiwoom.com`이거나 루프백이어야 한다.
 - 프로세스 환경의 값이 설정 파일 값을 덮는다. 셸에 실전 `VALLY_*` 변수가 남아 있으면 먼저 지운다.
 - 모의 키는 환경에서만 받는다. 화면의 키 저장·삭제는 거절하고, 키 목록 파일(`kiwoom-keys.json`)과 옛 `kiwoom-key.json`은 읽지 않는다.
-- `VALLY_ACCOUNT_SERVER_URL`은 모의와 함께 쓸 수 없다.
 
 ## 켜기
 
@@ -53,7 +52,7 @@ VALLY_ENV_FILE=$HOME/.config/vallythevally/mock.env target/dev/bin/vally-server
 | `VALLY_BIND` | `127.0.0.1:8080` | `127.0.0.1:8081` |
 | `VALLY_SCREENER_UPDATE_ON_START` | `on` | `off` |
 
-`XDG_RUNTIME_DIR`이 없으면 잠금은 `/tmp/vallythevally-<uid>/` 아래, `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다. 주문 사용 스위치(`kiwoom-orders.json`)와 등록 IP 기록(`kiwoom-ip.json`)은 키 파일과 같은 폴더다. 모의에는 기본 계정 상태 파일이 없다.
+`XDG_RUNTIME_DIR`이 없으면 잠금은 `/tmp/vallythevally-<uid>/` 아래, `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다. 주문 사용 스위치(`kiwoom-orders.json`)와 등록 IP 기록(`kiwoom-ip.json`)은 키 파일과 같은 폴더다.
 
 ## 실전과 함께 띄우기
 

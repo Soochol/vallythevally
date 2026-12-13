@@ -1,6 +1,6 @@
 # 셋업은 문서 단위로 계정 서버에 두고, 커넥터가 로컬 사본과 동기화한다
 
-> **대체됨**: `account-server` 크레이트와 `vally-server`의 셋업 동기화·로컬 소유 표시 표(`0046_drop_setup_sync.sql`)는 퇴역했습니다. 사용자 계정과 문서 저장소는 정문 `tikk-api`(`crates/api`)가 맡습니다([ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](0087-the-gateway-runs-as-a-separate-process-tikk-api-and-postgres-stores-account-data.md)). 셋업 문서 형식(`crates/setup`)과 로컬 내보내기·가져오기(`/api/setup/export`, `/api/setup/import`)만 남았습니다.
+> **대체됨**: `account-server` 크레이트와 `vally-server`의 셋업 동기화·로컬 소유 표시 표(`0046_drop_setup_sync.sql`)는 퇴역했습니다. 사용자 계정과 문서 저장소는 정문 `tikk-api`(`crates/api`)가 맡습니다([ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md), [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)). 셋업 문서 형식(`crates/setup`)과 로컬 내보내기·가져오기(`/api/setup/export`, `/api/setup/import`)만 남았습니다.
 
 **커넥터**는 사용자 PC에서 도는 `vally-server`이고 **계정 서버**(`crates/account-server`)는 로그인과 계정별 셋업 저장만 맡는다([GLOSSARY](../../GLOSSARY.md)). 커넥터의 로컬 SQLite에 사용자 자료가 있고, 계정 서버에 계정별 사본이 더해진다. 키움 키와 시세는 계정 서버에 올리지 않는다.
 

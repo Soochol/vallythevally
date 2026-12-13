@@ -110,7 +110,7 @@
 
 ## 앱 쪽 순서
 
-이전에는 `VALLY_API_URL`을 준 `vally-server`가 이 경로를 호출할 수 있었으나, `account-server` 퇴역과 함께 `vally-server`의 `VALLY_API_URL` 설정과 자동 감사 설치 경로는 제거되었다. 데스크톱 앱은 웹과 같이 로그인 세션(`/v1/app-login/*`)을 사용한다.
+데스크톱 앱은 로그인 세션(`/v1/app-login/*`)과 기기 키를 사용해 아래 순서로 주문 감사 경로를 호출한다(`vally-server`에는 `VALLY_API_URL`과 감사 설치 경로가 없다).
 
 1. 저널에 명령을 시작하고(`prepared`), 점검을 마친 뒤, **`POST /v1/orders/intent`에 기기 키로 서명한 의도(`origin: app`)를 기록한다.** 기록하지 못하면 증권사를 부르지 않고 `not_sent`로 거절한다. 서버가 `409 unknown_pending`이면 `unknown_pending`으로 거절한다. `duplicate`는 기록된 것으로 본다.
 2. 증권사로 보내고 저널에 결과를 쓴 뒤 `POST /v1/orders/result`로 `Accepted`·`Refused`·`Unknown`을 남긴다. 이 보고는 주문 응답을 기다리게 하지 않고, 실패하면 다음 되살리기가 다시 보낸다.

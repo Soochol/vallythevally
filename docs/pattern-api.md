@@ -13,7 +13,7 @@
 | `untilDate` | 선택. `YYYY-MM-DD`. 이 날짜 이하에 끝나는 구간만 탐색한다. 판의 첫 거래일보다 이른 날짜면 0건으로 답한다 |
 | `minScore` | 선택. 최소 일치도(0~100, 기본 60.0) |
 | `maxResults` | 선택. 최대 결과 수(1~50, 기본 30) |
-| `session` | 선택. 운영자 리스너에서 같은 화면(탭)을 가리키는 64바이트 이하 글자. 같은 `session`의 새 요청이 이전 실행을 멈춘다. 공개 리스너에서는 무시하고 계정을 쓴다 |
+| `session` | 선택. 운영자 리스너(`vally-server`)에서 같은 화면(탭)을 가리키는 64바이트 이하 글자. 같은 `session`의 새 요청이 이전 실행을 멈춘다. 공용 정문(`tikk-api`)에서는 무시하고 계정을 쓴다 |
 
 ### `ref`(`PatternReferenceInput`)
 
@@ -64,7 +64,7 @@ HTTP 200으로 `PatternSimilarResponse`를 돌려준다.
 - 파생 인덱스(`pattern::PatternIndex`)는 첫 요청 때 현재 `Edition` 세대에 대해 지연 생성하고, 같은 세대의 후속 요청은 이를 재사용한다. 세대가 바뀌면 새 인덱스를 한 번만 다시 만든다.
 - 결과 캐시 키는 `(정규 요청 SHA-256, 세대)`다. `session`은 키에 넣지 않으며, `minScore`·`maxResults`·`excludeSelf`의 생략과 기본값은 같은 키로 정규화한다. 최근 64건을 메모리에 보관한다.
 - 서버 전체 동시 탐색은 4건까지다. 넘으면 앞 실행이 끝날 때까지 기다린다.
-- 같은 실행 주체(공개 리스너는 계정, 운영자 리스너는 `session` 또는 기본 운영자 레인)의 새 요청은 이전 실행을 취소하고 차례로 실행한다. 요청 연결이 끊겨도 실행을 멈춘다.
+- 같은 실행 주체(`tikk-api`는 계정, `vally-server`는 `session` 또는 기본 운영자 레인)의 새 요청은 이전 실행을 취소하고 차례로 실행한다. 요청 연결이 끊겨도 실행을 멈춘다.
 - 탐색 한 건의 시간 한도는 5초다. 취소되거나 시간 한도를 넘긴 실행은 캐시에 넣지 않는다.
 
 ## 레이아웃 창 `WindowContent::Similar`
@@ -104,23 +104,23 @@ HTTP 200으로 `PatternSimilarResponse`를 돌려준다.
 | 상황 | HTTP 상태 | `error.code` |
 |---|---|---|
 | JSON 본문 오류, 날짜·종목코드 형식 오류, 3~15봉 범위 밖, 이력 부족, `minScore`·`maxResults` 범위 밖, `scope` 전제 부족, 시간 한도(5초) 초과 | 400 | `bad_request` |
-| 공개 리스너에서 로그인하지 않음 | 401 | `signed_out` |
+| `tikk-api`에서 로그인하지 않음 | 401 | `signed_out` |
 | `ref.kind = "bars"`의 종목 또는 시작·종료일 일봉이 판에 없음 | 404 | `not_found` |
 | 같은 실행 주체의 새 요청이 이 실행을 취소함 | 409 | `conflict` |
 | 스크리너 저장소가 비어 있음 | 409 | `screener_not_ready` |
 | 요청 본문이 64KB(`setup::JSON_LIMIT`)를 넘음 | 413 | `payload_too_large` |
 
-## 공개 리스너
+## 공용 정문(`tikk-api`)
 
-공개 리스너에도 `POST /api/patterns/similar`를 연다. 로그인한 계정만 호출할 수 있으며, 계정 단위로 취소 레인을 분리한다. 키움 API는 호출하지 않는다. 계정마다 분당 8건(`VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE`)이 넘으면 `429`와 `Retry-After`다. 여러 사용자 서버(`api` + `shared-reads`)도 같은 경로를 같은 한도(분당 8건·몰아 4건)로 연다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)).
+공용 정문(`api` + `shared-reads`)에서도 `POST /api/patterns/similar`를 연다. 로그인한 계정만 호출할 수 있으며, 계정 단위로 취소 레인을 분리한다. 키움 API는 호출하지 않는다. 계정마다 분당 8건·몰아 4건 한도가 넘으면 `429`다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)).
 
 ## 저장 패턴 셋업 문서 `/api/setup/similar-patterns`
 
-`DocumentKind::SimilarPattern`(`"similar_pattern"`)으로 내 패턴 라이브러리를 저장·동기화한다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)). 운영자 리스너와 공개 리스너(로그인 필수) 모두 같은 경로를 제공한다.
+`DocumentKind::SimilarPattern`(`"similar_pattern"`)으로 `vally-server` 로컬 저장소에 내 패턴 라이브러리를 저장한다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)). 공용 정문(`tikk-api`)에서는 `/v1/documents`를 쓴다.
 
 | 경로 | 응답 |
 |---|---|
 | `GET /api/setup/similar-patterns` | `SimilarPatternSummary[]` (수정 시각 내림차순) |
 | `GET /api/setup/similar-patterns/{id}` | `SimilarPattern` (없으면 404 `not_found`) |
 | `PUT /api/setup/similar-patterns/{id}` | `SimilarPatternInput` 저장 후 `SimilarPattern` 반환 (본문 한도 64KB, 계정당 최대 200개, 구 revision은 409 `stale_revision`) |
-| `DELETE /api/setup/similar-patterns/{id}` | 204 No Content (삭제 표시로 동기화) |
+| `DELETE /api/setup/similar-patterns/{id}` | 204 No Content |
