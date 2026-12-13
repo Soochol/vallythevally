@@ -23,14 +23,14 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { formatPrice } from "../lib/format";
 import type { Connection } from "../api/connection";
-import type { MarketSocketLike } from "../feed/marketSocket";
 import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
-import { type ShownVenue, venueLabel } from "../lib/venue";
+import { venueLabel } from "../lib/venue";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import type { JumpAnchor, JumpOutcome } from "./barJump";
 import { ChartTickReplay } from "./chartTickReplay";
 import { ChartTimeTravel } from "./chartTimeTravel";
+import { ChartMicroFeeds } from "./microFeeds";
 import {
   barIndexAfter,
   barIndexAt,
@@ -60,7 +60,6 @@ import { type FetchJump, JumpableFeed } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
 import { openIndicatorPort } from "./indicators/client";
 import { cutFinancialsPage } from "./indicators/financialFamily";
-import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
@@ -153,10 +152,7 @@ export class ChartController {
   private stalledAt: UnixSeconds | null = null;
   private readonly unwatch: () => void;
   private readonly detachWheelZoomGuard: () => void;
-  private readonly socket: MarketSocketLike | undefined;
-  private tradeFeedSub: { symbol: SymbolCode; venue: ShownVenue | null; stop: () => void } | null = null;
-  private programFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
-  private brokerFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
+  private readonly microFeeds: ChartMicroFeeds;
   private readonly tickReplay: ChartTickReplay;
   private readonly timeTravel: ChartTimeTravel;
   private readonly resize: ResizeObserver;
@@ -168,7 +164,6 @@ export class ChartController {
 
   constructor(el: HTMLElement, deps: ControllerDeps) {
     this.el = el;
-    this.socket = deps.socket;
     this.onCorner = deps.onCorner;
     this.tokens = deps.tokens;
     this.onStatus = deps.onStatus;
@@ -369,6 +364,7 @@ export class ChartController {
       { fetchInvestorNetShares: deps.fetchInvestorNetShares },
     );
     this.indicators.attachMainSeries(this.main.api);
+    this.microFeeds = new ChartMicroFeeds(deps.socket, this.indicators, () => this.disposed);
     this.indicatorLegend = new IndicatorLegend(
       el,
       (id, command, anchor, field) => deps.onIndicatorCommand?.(id, command, anchor, field),
@@ -1308,65 +1304,11 @@ export class ChartController {
   }
 
   private stopMicroFeeds(): void {
-    this.tradeFeedSub?.stop();
-    this.tradeFeedSub = null;
-    this.programFeedSub?.stop();
-    this.programFeedSub = null;
-    this.brokerFeedSub?.stop();
-    this.brokerFeedSub = null;
+    this.microFeeds.stop();
   }
 
   private syncMicroFeeds(): void {
-    const view = this.view;
-    const socket = this.socket;
-    const liveAllowed = this.feed.activeDate === null && !this.tickReplay.isActive();
-    this.indicators.setMicroLive(liveAllowed);
-    const eligible = this.legendScheduler.isActive() && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
-    const wantTrades = eligible && view.settings.indicators.some(
-      (c) => c.visible && (isTickCvd(c.spec) || isTapeVelocity(c.spec) || (isProgramFlow(c.spec) && c.spec.showShare)),
-    );
-    const wantProgram = eligible && view.settings.indicators.some((c) => isProgramFlow(c.spec) && c.visible);
-    const wantBrokers = eligible && view.settings.indicators.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
-
-    if (!wantTrades) {
-      this.tradeFeedSub?.stop();
-      this.tradeFeedSub = null;
-    } else if (!this.tradeFeedSub || this.tradeFeedSub.symbol !== view.symbol || this.tradeFeedSub.venue !== view.venue) {
-      this.tradeFeedSub?.stop();
-      const symbol = view.symbol;
-      const venue = view.venue;
-      const stop = socket.subscribeFeed({ symbol, kind: "trades", venue: venue ?? "combined" }, (m) => {
-        if (this.disposed || m.type !== "feed_trades") return;
-        this.indicators.applyLiveTrades(symbol, m.trades);
-      });
-      this.tradeFeedSub = { symbol, venue, stop };
-    }
-
-    if (!wantProgram) {
-      this.programFeedSub?.stop();
-      this.programFeedSub = null;
-    } else if (!this.programFeedSub || this.programFeedSub.symbol !== view.symbol) {
-      this.programFeedSub?.stop();
-      const symbol = view.symbol;
-      const stop = socket.subscribeFeed({ symbol, kind: "program" }, (m) => {
-        if (this.disposed || m.type !== "feed_program") return;
-        this.indicators.applyLiveProgram(symbol, m.row);
-      });
-      this.programFeedSub = { symbol, stop };
-    }
-
-    if (!wantBrokers) {
-      this.brokerFeedSub?.stop();
-      this.brokerFeedSub = null;
-    } else if (!this.brokerFeedSub || this.brokerFeedSub.symbol !== view.symbol) {
-      this.brokerFeedSub?.stop();
-      const symbol = view.symbol;
-      const stop = socket.subscribeFeed({ symbol, kind: "brokers" }, (m) => {
-        if (this.disposed || m.type !== "feed_brokers") return;
-        this.indicators.applyLiveBrokers(symbol, m.brokers);
-      });
-      this.brokerFeedSub = { symbol, stop };
-    }
+    this.microFeeds.sync(this.view, this.legendScheduler.isActive(), this.feed.activeDate === null && !this.tickReplay.isActive());
   }
 
   private syncCompare(): void {
