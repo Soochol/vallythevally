@@ -44,7 +44,8 @@ import {
   type JumpRequest,
   type ReadyStatus,
 } from "./chartTypes";
-import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
+import { compareEntries, LegendScheduler } from "./legendScheduler";
+import { CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
 import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, PERIOD_ORDER, type PointedBar } from "./crosshairSync";
@@ -69,7 +70,7 @@ import { PanelDnd } from "./panelDnd";
 import { IndicatorLegend, type PaneBounds } from "./indicators/legendRows";
 import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isHistoryTailChange, isTailChange } from "./indicators/sync";
-import { Legend, type LegendBar, legendParts } from "./legend";
+import { Legend, legendParts } from "./legend";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
@@ -170,10 +171,6 @@ export class ChartController {
   private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
-  private pendingPaneLayout: { panes: PaneBounds[]; axisWidth: number; leftAxisWidth: number } | null = null;
-  private indicatorRowsDirty = true;
-  private lastIndicatorRowTime: UnixSeconds | null = null;
-  private lastLeftAxisWidth = 0;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
@@ -213,10 +210,7 @@ export class ChartController {
   private bars: Bar[] = [];
   private barsOwned = true;
   private hoverIndex: number | null = null;
-  private pendingBase: "full" | number | null = "full";
-  private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
   private readonly viewportListeners = new Set<() => void>();
-  private legendLeftT: UnixSeconds | null = null;
   private ready: ReadyStatus | null = null;
   private settingData = false;
   private readonly initialRange: InitialRange;
@@ -225,8 +219,6 @@ export class ChartController {
   private extensions = new Set<ChartExtension>();
   private readonly pendingDraw = new Map<UnixSeconds, Bar>();
   private pendingViewportNotify = false;
-  private frame: number | null = null;
-  private legendFrame: number | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private lastStatusAt = 0;
   private realtimeSeen = false;
@@ -243,10 +235,7 @@ export class ChartController {
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
-  private paneLayoutDirty = true;
-  private lastAxisWidth = -1;
-  private lastPaneHeights: number[] = [];
-  private lastNotifiedPaneBounds: PaneBounds[] = [];
+  private readonly legendScheduler: LegendScheduler;
   private readonly onCorner: ControllerDeps["onCorner"];
   private readonly savedMode: SavedMode;
 
@@ -257,6 +246,29 @@ export class ChartController {
     this.tokens = deps.tokens;
     this.onStatus = deps.onStatus;
     this.elVisible = crosshairVisible(el);
+    this.legendScheduler = new LegendScheduler({
+      el,
+      chart: () => this.chart,
+      axisSizer: () => this.axisSizer,
+      legend: () => this.legend,
+      indicatorLegend: () => this.indicatorLegend,
+      compareLegend: () => this.compareLegend,
+      panelControls: () => this.panelControls,
+      indicators: () => this.indicators,
+      compare: () => this.compare,
+      view: () => this.view,
+      period: () => this.period(),
+      bars: () => this.bars,
+      history: () => this.history,
+      hoverIndex: () => this.hoverIndex,
+      financialHoverTime: () => this.financialHoverTime,
+      realtimeSeen: () => this.realtimeSeen,
+      stalledAt: () => this.stalledAt,
+      disposed: () => this.disposed,
+      drawFrame: (time) => this.drawFrame(time),
+      notifyDrawingTargets: () => this.notifyDrawingTargets(),
+      notifyViewport: () => this.notifyViewport(),
+    });
     this.axisSizer = new AxisSizer({
       chart: () => this.chart,
       main: () => this.main,
@@ -269,8 +281,8 @@ export class ChartController {
       initialRangeHeld: () => this.initialRange.held,
       withDataGuard: (f) => this.withDataGuard(f),
       refitInitialRange: () => this.refitInitialRange(),
-      markPaneLayoutDirty: () => { this.paneLayoutDirty = true; },
-      scheduleFrame: () => this.scheduleFrame(),
+      markPaneLayoutDirty: () => this.legendScheduler.markPaneLayoutDirty(),
+      scheduleFrame: () => this.legendScheduler.scheduleFrame(),
     });
     this.initialRange = new InitialRange(
       () => this.chart.timeScale(),
@@ -283,7 +295,7 @@ export class ChartController {
     });
     this.hostResize.observe(el);
     this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true });
-    this.axisLabels = new AxisLabelCache(this.chart, () => this.scheduleFrame(), (series) => series === this.main.api);
+    this.axisLabels = new AxisLabelCache(this.chart, () => this.legendScheduler.scheduleFrame(), (series) => series === this.main.api);
     this.chart.chartElement().addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().addEventListener(type, this.startUserMove, { capture: true, passive: true });
     for (const type of USER_MOVE_ENDS) window.addEventListener(type, this.endUserMove, true);
@@ -297,7 +309,7 @@ export class ChartController {
     this.legend = new Legend(el, {
       projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
       readViewport: () => ({
-        pricePane: this.paneBounds()[0] ?? null,
+        pricePane: this.legendScheduler.paneBounds()[0] ?? null,
         axisWidth: this.chart.priceScale("right").width() + this.axisSizer.leftAxisWidth(),
       }),
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
@@ -321,7 +333,7 @@ export class ChartController {
         candlesOnTop: () => this.view?.settings.candlesOnTop ?? false,
         scalePriceOnly: () => this.view?.settings.scalePriceOnly ?? false,
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
-        requestFrame: () => this.requestLegendSources("indicators"),
+        requestFrame: () => this.legendScheduler.requestLegendSources("indicators"),
         guard: (draw) => this.withDataGuard(draw),
         preserve: (draw) => this.preserveTime(draw),
         axisFormatted: (pane, side) => this.axisLabels.record(pane, side),
@@ -343,32 +355,32 @@ export class ChartController {
     this.compareLegend = new CompareLegend((code) => deps.onCompareRemove?.(code));
     this.legend.body.append(this.indicatorLegend.priceBox, this.compareLegend.box);
     this.resize = new ResizeObserver(() => {
-      this.paneLayoutDirty = true;
+      this.legendScheduler.markPaneLayoutDirty();
       this.refreshVisibility();
       this.crosshairMarker.refresh();
       this.axisSizer.applyAxisWidth();
       this.indicators.applyStretch();
       this.notifyDrawingTargets();
       this.reportCorner();
-      this.scheduleFrame();
+      this.legendScheduler.scheduleFrame();
     });
     this.resize.observe(el);
     this.panelControls = new PanelControls(el, this.chart, () => {
-      this.paneLayoutDirty = true;
+      this.legendScheduler.markPaneLayoutDirty();
       this.notifyDrawingTargets();
-      this.scheduleFrame();
+      this.legendScheduler.scheduleFrame();
     }, () => {
-      this.paneLayoutDirty = true;
+      this.legendScheduler.markPaneLayoutDirty();
       const shown = this.indicators.stretches();
       const drawn = this.view ? chartPanels(this.view.settings, this.view.period, !isIndexCode(this.view.symbol)) : [];
       let n = 0;
       const now = (this.view?.settings.panels ?? []).map((p) => drawn.some((d) => d.id === p.id) ? shown[n++] ?? p.stretch : p.stretch);
       deps.onPanelStretch?.(now);
       this.notifyDrawingTargets();
-      this.scheduleFrame();
+      this.legendScheduler.scheduleFrame();
     });
     this.panelDnd = new PanelDnd(el, {
-      panes: () => this.paneBounds(),
+      panes: () => this.legendScheduler.paneBounds(),
       panels: () => this.view ? chartPanels(this.view.settings, this.period(), !isIndexCode(this.view.symbol)) : [],
       configs: () => this.view ? chartIndicators(this.view.settings, this.period(), !isIndexCode(this.view.symbol)) : [],
       tokens: () => this.tokens,
@@ -438,7 +450,7 @@ export class ChartController {
       {
         chart: this.chart,
         tokens: () => this.tokens,
-        requestFrame: () => this.requestLegendSources("compare"),
+        requestFrame: () => this.legendScheduler.requestLegendSources("compare"),
         guard: (draw) => this.withDataGuard(draw),
       },
       deps.fetchPage ?? fetchBarsPage,
@@ -457,7 +469,7 @@ export class ChartController {
       const changed = nextTime !== this.financialHoverTime || nextIndex !== this.hoverIndex;
       this.financialHoverTime = nextTime;
       this.hoverIndex = nextIndex;
-      if (changed) this.scheduleLegendPaint();
+      if (changed) this.legendScheduler.scheduleLegendPaint();
       if (p.sourceEvent) this.pointerOwnsCrosshair = true;
       if (this.pointedListeners.size === 0 || !this.pointerOwnsCrosshair) return;
       const bar = this.hoverIndex === null ? undefined : this.bars[this.hoverIndex];
@@ -472,24 +484,24 @@ export class ChartController {
       this.ensureOlderCover();
       this.updateHistoryEnd();
       if (this.isPastView()) this.renderBadge();
-      this.compare.coverFrom(this.leftT());
-      if (this.view?.settings.compare.length) this.renderLegend();
+      this.compare.coverFrom(this.legendScheduler.leftT());
+      if (this.view?.settings.compare.length) this.legendScheduler.renderLegend();
       this.notifyViewport();
-      this.scheduleFrame();
+      this.legendScheduler.scheduleFrame();
     });
     this.chart.timeScale().subscribeSizeChange(() => {
       this.notifyViewport();
-      this.scheduleFrame();
+      this.legendScheduler.scheduleFrame();
     });
     // 캔버스 글자는 글꼴을 다 받은 뒤 다시 그려야 Pretendard로 보인다.
     void document.fonts?.ready.then(() => {
       if (!this.disposed) {
         invalidateAxisMeasureCache();
         this.indicatorLegend.invalidatePanelLayout();
-        this.paneLayoutDirty = true;
+        this.legendScheduler.markPaneLayoutDirty();
         this.axisSizer.resetAxisFloors();
         this.chart.applyOptions({ layout: { fontFamily: this.tokens.fontFamily } });
-        this.scheduleFrame();
+        this.legendScheduler.scheduleFrame();
       }
     });
   }
@@ -622,7 +634,7 @@ export class ChartController {
       this.indicators.setInvestorTarget({ symbol: next.symbol, period: next.period }, !configsChanged);
     }
     if (configsChanged) {
-      this.paneLayoutDirty = true;
+      this.legendScheduler.markPaneLayoutDirty();
       this.axisSizer.resetAxisFloors();
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
@@ -647,14 +659,14 @@ export class ChartController {
       this.refitInitialRange();
       this.olderFill.coverNextFrame();
     }
-    if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.scheduleFrame();
+    if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
     this.syncCompare();
     this.renderBadge();
     this.daySeparators.sync();
     this.legend.setDisplay(next.settings);
-    this.requestLegendSources("base", "indicators", "compare");
-    this.renderLegend();
+    this.legendScheduler.requestLegendSources("base", "indicators", "compare");
+    this.legendScheduler.renderLegend();
   }
 
   subscribePointedBar(listener: (bar: PointedBar, close: number | null) => void): () => void {
@@ -692,7 +704,7 @@ export class ChartController {
       }
     }
     this.crosshairMarker.show(bar);
-    this.scheduleFrame();
+    this.legendScheduler.scheduleFrame();
     return true;
   }
 
@@ -713,14 +725,14 @@ export class ChartController {
   setFinancials(page: FinancialsPage | null, message?: string): void {
     this.rawFinancials = { page, message };
     this.preserveTime(() => this.indicators.setFinancials(this.visibleFinancials(), message), true);
-    this.requestLegendSources("indicators");
-    this.renderLegend();
+    this.legendScheduler.requestLegendSources("indicators");
+    this.legendScheduler.renderLegend();
   }
 
   setViTimes(times: readonly UnixSeconds[]): void {
     this.preserveTime(() => this.indicators.setViTimes(times), true);
-    this.requestLegendSources("indicators");
-    this.renderLegend();
+    this.legendScheduler.requestLegendSources("indicators");
+    this.legendScheduler.renderLegend();
   }
 
   private readonly priceAlertLines = new PriceAlertLines();
@@ -802,15 +814,15 @@ export class ChartController {
     invalidateAxisMeasureCache();
     this.indicatorLegend.invalidatePanelLayout();
     this.axisSizer.resetAxisFloors();
-    this.paneLayoutDirty = true;
+    this.legendScheduler.markPaneLayoutDirty();
     this.chart.applyOptions(this.axisSizer.chartOptions(false));
     applyMainColors(this.main, tokens);
     this.indicators.setTheme();
     this.compare.setTheme();
     this.daySeparators.sync();
     this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
-    this.requestLegendSources("indicators", "compare");
-    this.renderLegend();
+    this.legendScheduler.requestLegendSources("indicators", "compare");
+    this.legendScheduler.renderLegend();
   }
 
   setTickReplay(config: ChartTickReplayConfig | null): void {
@@ -961,14 +973,14 @@ export class ChartController {
       for (const step of plan.steps) {
         this.indicators.advance(step.history, step.bar, step.kind);
       }
-      this.requestTailLegendSources(next.length - 1);
+      this.legendScheduler.requestTailLegendSources(next.length - 1);
     } else if (plan.preserveRange) {
       this.preserveTime(() => {
         this.setBars(next);
         this.indicators.reset(plan.history);
       });
       if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
-      this.renderLegend();
+      this.legendScheduler.renderLegend();
     } else {
       this.hoverIndex = null;
       this.financialHoverTime = null;
@@ -977,7 +989,7 @@ export class ChartController {
         this.indicators.reset(plan.history);
         if ((refit || prev.length === 0) && next.length > 0) this.fitInitialRange();
       });
-      this.renderLegend();
+      this.legendScheduler.renderLegend();
     }
 
     this.daySeparators.sync();
@@ -1020,8 +1032,7 @@ export class ChartController {
     this.extensions.clear();
     this.drawingTargetListeners.clear();
     this.viewportListeners.clear();
-    if (this.frame !== null) cancelAnimationFrame(this.frame);
-    this.cancelLegendFrame();
+    this.legendScheduler.dispose();
     if (this.statusTimer !== null) clearTimeout(this.statusTimer);
     this.resize.disconnect();
     this.hostResize.disconnect();
@@ -1080,7 +1091,7 @@ export class ChartController {
 
   viewportSnapshot(): ChartViewportSnapshot | null {
     if (this.disposed) return null;
-    const pane = this.lastNotifiedPaneBounds[0] ?? { top: 0, height: this.chart.panes()[0]?.getHeight() ?? 0 };
+    const pane = this.legendScheduler.firstNotifiedPaneBounds() ?? { top: 0, height: this.chart.panes()[0]?.getHeight() ?? 0 };
     const timeScale = this.chart.timeScale();
     const spacing = timeScale.options().barSpacing;
     return {
@@ -1126,7 +1137,7 @@ export class ChartController {
       scale: null,
       paneIndex: 0,
       series: this.main.api,
-      bounds: bounds ?? this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
+      bounds: bounds ?? this.legendScheduler.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
       state: "shown",
       format: (value: number) => formatPrice(value, isIndexCode(this.view?.symbol ?? "")),
       magnet: ohlcSource(this.bars),
@@ -1135,7 +1146,7 @@ export class ChartController {
   }
 
   private drawingTargets(): readonly DrawingTarget[] {
-    const bounds = this.paneBounds();
+    const bounds = this.legendScheduler.paneBounds();
     return [this.priceDrawingTarget(bounds[0]), ...this.indicators.drawingTargets(bounds)];
   }
 
@@ -1223,7 +1234,7 @@ export class ChartController {
   private setBars(bars: Bar[], owned = false): void {
     this.bars = bars;
     this.barsOwned = owned;
-    this.requestLegendSources("base", "indicators", "compare");
+    this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
     this.pendingViewportNotify = false;
     setMainData(this.main, bars);
@@ -1284,7 +1295,7 @@ export class ChartController {
       this.indicators.refilter(h);
       if (bars.length > 0) this.fitInitialRange();
     });
-    this.compare.coverFrom(this.leftT());
+    this.compare.coverFrom(this.legendScheduler.leftT());
     const latest = bars[bars.length - 1];
     if (latest) {
       this.publishReady({
@@ -1355,9 +1366,9 @@ export class ChartController {
     }
     this.indicators.advance(h, bar, kind);
     if (tail && prevRealtimeSeen === this.realtimeSeen && prevStalledAt === this.stalledAt) {
-      this.requestTailLegendSources(this.bars.length - 1);
+      this.legendScheduler.requestTailLegendSources(this.bars.length - 1);
     } else {
-      this.requestLegendSources("base", "indicators", "compare");
+      this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
     if (!tail && prevLen === 0 && this.bars.length > 0) this.notifyViewport();
@@ -1368,12 +1379,10 @@ export class ChartController {
     const live = c.socket === "open" && c.status.realtime === "live";
     if (this.realtimeLive && !live && this.stalledAt === null) this.stalledAt = this.lastRealtimeAt ?? nowSeconds();
     this.realtimeLive = live;
-    if (previousStalledAt !== this.stalledAt) this.requestLegendSources("base");
-    this.scheduleFrame();
+    if (previousStalledAt !== this.stalledAt) this.legendScheduler.requestLegendSources("base");
+    this.legendScheduler.scheduleFrame();
   }
 
-  private active = true;
-  private dirtyWhileInactive = false;
   private reportedCorner = { width: 0, height: 0 };
 
   setCellId(cellId: string): void {
@@ -1435,30 +1444,12 @@ export class ChartController {
 
   setActive(active: boolean): void {
     this.refreshVisibility();
-    if (this.active === active) return;
-    this.active = active;
-    this.legend.setActive(active);
-    this.indicators.setActive(active);
-    if (!active) {
-      this.indicatorLegend.closeFold();
-      if (this.frame !== null) {
-        cancelAnimationFrame(this.frame);
-        this.frame = null;
-        this.dirtyWhileInactive = true;
-      }
-      if (this.legendFrame !== null) {
-        cancelAnimationFrame(this.legendFrame);
-        this.legendFrame = null;
-        this.dirtyWhileInactive = true;
-      }
+    if (this.legendScheduler.isActive() === active) return;
+    if (!this.legendScheduler.setActive(active)) {
       this.stopMicroFeeds();
       return;
     }
     this.syncMicroFeeds();
-    if (this.dirtyWhileInactive) {
-      this.dirtyWhileInactive = false;
-      this.scheduleFrame();
-    }
   }
   private reportCorner(): void {
     const width = this.chart.priceScale("right").width();
@@ -1468,46 +1459,13 @@ export class ChartController {
     this.onCorner?.(this.reportedCorner);
   }
 
-  private scheduleFrame(): void {
-    this.cancelLegendFrame();
-    if (this.disposed) return;
-    if (!this.active) {
-      this.dirtyWhileInactive = true;
-      return;
-    }
-    if (this.frame !== null) return;
-    this.frame = requestAnimationFrame((time) => {
-      this.frame = null;
-      this.drawFrame(time);
-    });
-  }
-
-  private scheduleLegendPaint(): void {
-    if (this.disposed) return;
-    if (!this.active) {
-      this.dirtyWhileInactive = true;
-      return;
-    }
-    if (this.frame !== null || this.legendFrame !== null) return;
-    this.legendFrame = requestAnimationFrame(() => {
-      this.legendFrame = null;
-      this.paintLegend();
-    });
-  }
-
-  private cancelLegendFrame(): void {
-    if (this.legendFrame === null) return;
-    cancelAnimationFrame(this.legendFrame);
-    this.legendFrame = null;
-  }
-
   private drawFrame(time: number): void {
     this.flushPendingDraw();
     this.compare.flush(this.bars);
     this.indicators.flush();
     this.axisSizer.fitAxisWidth();
-    if (this.axisLabels.refresh(++this.axisFrame, time)) this.scheduleFrame();
-    this.renderLegend();
+    if (this.axisLabels.refresh(++this.axisFrame, time)) this.legendScheduler.scheduleFrame();
+    this.legendScheduler.renderLegend();
     this.renderExtremes();
     this.crosshairMarker.refresh();
   }
@@ -1716,8 +1674,8 @@ export class ChartController {
     } else {
       this.dayCutoffState = LIVE_DAY_CUTOFF;
       this.renderBadge();
-      this.compare.coverFrom(this.leftT());
-      this.renderLegend();
+      this.compare.coverFrom(this.legendScheduler.leftT());
+      this.legendScheduler.renderLegend();
       this.ready = null;
       this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
     }
@@ -1797,8 +1755,8 @@ export class ChartController {
         if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
         this.commitReady(this.isPastView());
       } else if (outcome === "empty" && this.history !== null) {
-        this.compare.coverFrom(this.leftT());
-        this.renderLegend();
+        this.compare.coverFrom(this.legendScheduler.leftT());
+        this.legendScheduler.renderLegend();
         this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
       }
     }
@@ -1932,7 +1890,7 @@ export class ChartController {
         this.syncFinancials();
         this.fitEndingAt(addedBar.t);
       });
-      this.requestTailLegendSources(bars.length - 1);
+      this.legendScheduler.requestTailLegendSources(bars.length - 1);
     } else {
       this.withDataGuard(() => {
         this.setBars(copyDisplayBars(h), true);
@@ -1951,8 +1909,8 @@ export class ChartController {
     if (bars.length > 0) {
       this.commitReady(this.isPastView());
     } else if (this.ready === null) {
-      this.compare.coverFrom(this.leftT());
-      this.renderLegend();
+      this.compare.coverFrom(this.legendScheduler.leftT());
+      this.legendScheduler.renderLegend();
       this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
     }
     this.renderBadge();
@@ -2228,8 +2186,8 @@ export class ChartController {
       olderLoading: false,
       historyEnd: null,
     });
-    this.compare.coverFrom(this.leftT());
-    this.renderLegend();
+    this.compare.coverFrom(this.legendScheduler.leftT());
+    this.legendScheduler.renderLegend();
     this.updateHistoryEnd();
     this.notifyViewport();
   }
@@ -2257,8 +2215,8 @@ export class ChartController {
       this.commitReady(false);
       return;
     }
-    this.compare.coverFrom(this.leftT());
-    this.renderLegend();
+    this.compare.coverFrom(this.legendScheduler.leftT());
+    this.legendScheduler.renderLegend();
     this.ready = null;
     this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
   }
@@ -2302,7 +2260,7 @@ export class ChartController {
       this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false);
       const end = this.jumpInterval ? lastBarBefore(this.bars, this.jumpInterval) : null;
       if (end) this.fitEndingAt(this.bars[end.index]!.t);
-      this.compare.coverFrom(this.leftT());
+      this.compare.coverFrom(this.legendScheduler.leftT());
       this.updateHistoryEnd();
       return;
     }
@@ -2367,8 +2325,8 @@ export class ChartController {
       this.ready = null;
       this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
     }
-    this.compare.coverFrom(this.leftT());
-    this.renderLegend();
+    this.compare.coverFrom(this.legendScheduler.leftT());
+    this.legendScheduler.renderLegend();
     this.updateHistoryEnd();
     this.notifyViewport();
   }
@@ -2416,7 +2374,7 @@ export class ChartController {
     const socket = this.socket;
     const liveAllowed = this.feed.activeDate === null && this.tickReplay === null;
     this.indicators.setMicroLive(liveAllowed);
-    const eligible = this.active && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
+    const eligible = this.legendScheduler.isActive() && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
     const wantTrades = eligible && view.settings.indicators.some(
       (c) => c.visible && (isTickCvd(c.spec) || isTapeVelocity(c.spec) || (isProgramFlow(c.spec) && c.spec.showShare)),
     );
@@ -2544,7 +2502,7 @@ export class ChartController {
       }
       this.tickReplay = { ...this.tickReplay, priorBars: displayBars(raw) };
       this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
-      this.compare.coverFrom(this.leftT());
+      this.compare.coverFrom(this.legendScheduler.leftT());
       return;
     }
     if (this.dayCutoffState.kind === "pendingLoad" || this.dayCutoffState.kind === "entering") {
@@ -2595,8 +2553,8 @@ export class ChartController {
           const end = lastBarBefore(bars, this.jumpInterval);
           if (end) this.fitEndingAt(bars[end.index]!.t);
         }
-        this.compare.coverFrom(this.leftT());
-        this.renderLegend();
+        this.compare.coverFrom(this.legendScheduler.leftT());
+        this.legendScheduler.renderLegend();
         this.updateHistoryEnd();
       } else if (added > 0 && h.nextBefore !== null) {
         this.feed.needOlder();
@@ -2615,8 +2573,8 @@ export class ChartController {
       this.indicators.prepend(h);
     });
     if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
-    this.compare.coverFrom(this.leftT());
-    this.renderLegend();
+    this.compare.coverFrom(this.legendScheduler.leftT());
+    this.legendScheduler.renderLegend();
     this.updateHistoryEnd();
     this.notifyViewport();
   }
@@ -2689,7 +2647,7 @@ export class ChartController {
     this.setBars([]);
     this.indicators.clear();
     this.renderBadge();
-    this.renderLegend();
+    this.legendScheduler.renderLegend();
     this.onStatus({ kind: "error", error });
   }
 
@@ -2712,167 +2670,4 @@ export class ChartController {
     this.onStatus(this.ready);
     this.renderBadge();
   }
-
-  private paneBounds(): PaneBounds[] {
-    const top = this.el.getBoundingClientRect().top;
-    return this.chart.panes().map((p) => ({ top: (p.getHTMLElement()?.getBoundingClientRect().top ?? top) - top, height: p.getHeight() }));
-  }
-
-  /** Lightweight Charts는 % 축의 0%를 `floor(보이는 논리 범위 왼쪽)` 자리의 봉으로 잡는다. */
-  private leftT(): UnixSeconds | null {
-    const r = this.chart.timeScale().getVisibleLogicalRange();
-    const n = this.bars.length;
-    if (!r || n === 0) return null;
-    return chartTimeProjection(this.chart.timeScale(), this.period()).toTime(Math.max(0, Math.floor(r.from)));
-  }
-
-  private requestLegendSources(...sources: ("base" | "indicators" | "compare")[]): void {
-    for (const source of sources) {
-      if (source === "base") this.pendingBase = "full";
-      else this.pendingLegendSources.add(source);
-      if (source === "indicators") this.indicatorRowsDirty = true;
-    }
-    this.scheduleFrame();
-  }
-
-  private requestTailLegendSources(from: number): void {
-    if (this.pendingBase !== "full") {
-      this.pendingBase = this.pendingBase === null ? from : Math.min(this.pendingBase, from);
-    }
-    this.pendingLegendSources.add("indicators");
-    this.indicatorRowsDirty = true;
-    this.pendingLegendSources.add("compare");
-    this.scheduleFrame();
-  }
-
-  private legendBarAt(view: CellView, index: number): LegendBar {
-    const bar = this.bars[index]!;
-    return {
-      bar,
-      prev: this.bars[index - 1] ?? null,
-      isCurrent: this.history?.current?.t === bar.t && !this.realtimeSeen,
-      isIndex: isIndexCode(view.symbol),
-      period: view.period,
-      stalledAt: this.stalledAt,
-    };
-  }
-
-  private refreshPendingLegendSources(): boolean {
-    const left = this.leftT();
-    const view = this.view;
-    const compareLeftChanged = left !== this.legendLeftT && Boolean(view && compareEntries(view).length > 0);
-    if (compareLeftChanged) this.pendingLegendSources.add("compare");
-    this.legendLeftT = left;
-    let changed = false;
-    const base = this.pendingBase;
-    this.pendingBase = null;
-    if (base === "full") {
-      this.legend.setLayoutBars(view ? this.bars.map((_, i) => this.legendBarAt(view, i)) : []);
-      changed = true;
-    } else if (base !== null) {
-      if (!view || this.bars.length === 0) {
-        this.legend.setLayoutBars([]);
-        changed = true;
-      } else {
-        const tail: LegendBar[] = [];
-        for (let i = base; i < this.bars.length; i++) tail.push(this.legendBarAt(view, i));
-        if (this.legend.updateLayoutTail(base, tail)) changed = true;
-      }
-    }
-    if (this.pendingLegendSources.has("indicators")) {
-      if (this.indicatorLegend.setLayoutRows(this.indicators.rows(this.bars.at(-1)?.t ?? null), this.indicators.priceLegendValues())) changed = true;
-    }
-    if (this.pendingLegendSources.has("compare")) {
-      if (this.compareLegend.setLayoutRows(this.compare.rows(left, null), this.compare.legendValues(left)) || compareLeftChanged) changed = true;
-    }
-    this.pendingLegendSources.clear();
-    return changed;
-  }
-
-  private paneHeightsChanged(chartPanes: ReturnType<IChartApi["panes"]>): boolean {
-    if (chartPanes.length !== this.lastPaneHeights.length) return true;
-    for (let i = 0; i < chartPanes.length; i++) {
-      if (chartPanes[i]!.getHeight() !== this.lastPaneHeights[i]) return true;
-    }
-    return false;
-  }
-
-  private paneBoundsChanged(panes: readonly PaneBounds[]): boolean {
-    if (panes.length !== this.lastNotifiedPaneBounds.length) return true;
-    for (let i = 0; i < panes.length; i++) {
-      const prev = this.lastNotifiedPaneBounds[i]!;
-      const next = panes[i]!;
-      if (prev.top !== next.top || prev.height !== next.height) return true;
-    }
-    return false;
-  }
-
-  private syncPaneLayout(): boolean {
-    const axisWidth = this.chart.priceScale("right").width();
-    const leftAxisWidth = this.axisSizer.leftAxisWidth();
-    const chartPanes = this.chart.panes();
-    if (!this.paneLayoutDirty && axisWidth === this.lastAxisWidth && leftAxisWidth === this.lastLeftAxisWidth && !this.paneHeightsChanged(chartPanes)) return false;
-    this.paneLayoutDirty = false;
-    this.lastAxisWidth = axisWidth;
-    this.lastLeftAxisWidth = leftAxisWidth;
-    this.lastPaneHeights = chartPanes.map((pane) => pane.getHeight());
-    const panes = this.paneBounds();
-    const view = this.view;
-    const panels = view ? chartPanels(view.settings, this.period(), !isIndexCode(view.symbol)) : [];
-    this.panelControls.render(panels, panes.map((pane) => pane.top));
-    this.legend.setLeftAxisWidth(leftAxisWidth);
-    this.pendingPaneLayout = { panes, axisWidth, leftAxisWidth };
-    if (this.paneBoundsChanged(panes)) {
-      this.lastNotifiedPaneBounds = panes;
-      this.notifyDrawingTargets();
-      this.notifyViewport();
-    }
-    return true;
-  }
-
-  private renderLegend(): void {
-    this.compare.flush(this.bars);
-    this.indicators.flush();
-    const sourcesChanged = this.refreshPendingLegendSources();
-    const layoutUpdated = this.syncPaneLayout();
-    this.paintLegend();
-    if (sourcesChanged) this.legend.fit("content");
-    else if (layoutUpdated) this.legend.fit("geometry");
-  }
-
-  private paintLegend(): void {
-    this.cancelLegendFrame();
-    const view = this.view;
-    const i = this.hoverIndex ?? this.bars.length - 1;
-    const bar = this.bars[i];
-    const rowTime = this.financialHoverTime ?? bar?.t ?? null;
-    const paneLayout = this.pendingPaneLayout;
-    this.pendingPaneLayout = null;
-    if (paneLayout) {
-      this.indicatorRowsDirty = false;
-      this.lastIndicatorRowTime = rowTime;
-      this.indicatorLegend.render(this.indicators.rows(rowTime), paneLayout.panes, paneLayout.axisWidth, paneLayout.leftAxisWidth);
-    } else if (this.indicatorRowsDirty || rowTime !== this.lastIndicatorRowTime) {
-      this.indicatorRowsDirty = false;
-      this.lastIndicatorRowTime = rowTime;
-      this.indicatorLegend.render(this.indicators.rows(rowTime), null, undefined, this.lastLeftAxisWidth);
-    }
-    const compareLeft = view?.settings.compare.length ? this.leftT() : null;
-    this.compareLegend.render(this.compare.rows(compareLeft, bar?.t ?? null));
-    if (!view || !bar) this.legend.show(null);
-    else this.legend.show({
-      bar,
-      prev: this.bars[i - 1] ?? null,
-      isCurrent: this.history?.current?.t === bar.t && !this.realtimeSeen,
-      isIndex: isIndexCode(view.symbol),
-      period: view.period,
-      stalledAt: this.stalledAt,
-    }, this.hoverIndex !== null);
-  }
-}
-
-function compareEntries(view: CellView): CompareEntry[] {
-  return view.settings.compare.flatMap((code, i) =>
-    code === view.symbol ? [] : [{ code, slot: (i + 1) as CompareEntry["slot"], name: view.compareNames?.[code] ?? code }],
-  );
 }
