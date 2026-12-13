@@ -27,12 +27,12 @@ class CollectorBuildTest(DeployScriptCase):
         self.assertEqual(self.recorded(), [f"flock {lock}", f"cargo build --locked --release -p collector jobs=4 cwd={self.root.resolve()}"])
 
     def test_matching_target_sha_builds(self):
-        result = self.run_script("collector-build", VALLY_CARGO_BIN=str(self.stubs), ORCH_DEPLOY_SHA=self.head)
+        result = self.run_script("collector-build", VALLY_CARGO_BIN=str(self.stubs), VALLY_DEPLOY_SHA=self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.recorded()), 1)
 
     def test_different_target_sha_fails_without_calling_cargo(self):
-        result = self.run_script("collector-build", VALLY_CARGO_BIN=str(self.stubs), ORCH_DEPLOY_SHA="0" * 40)
+        result = self.run_script("collector-build", VALLY_CARGO_BIN=str(self.stubs), VALLY_DEPLOY_SHA="0" * 40)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(self.head, result.stderr)
         self.assertEqual(self.recorded(), [])
@@ -499,7 +499,7 @@ class CollectorInstallTest(FakeCollectorHost):
     def test_the_install_runs_without_home_when_the_paths_are_given(self):
         for data_given, installed in [(True, False), (True, True), (False, True)]:
             with self.subTest(data_given=data_given, installed=installed):
-                full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "ORCH_DEPLOY_", "HOME"))}
+                full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "HOME"))}
                 full["PATH"] = f"{self.stubs}:{full['PATH']}"
                 full.update(VALLY_COLLECTOR_BIN_DIR=str(self.bin), VALLY_SYSTEMD_USER_DIR=str(self.units))
                 if data_given:

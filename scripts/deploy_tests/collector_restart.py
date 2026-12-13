@@ -12,7 +12,7 @@ class CollectorRestartTest(FakeCollectorHost):
     def restart(self, *arguments, **env):
         env.setdefault("VALLY_COLLECTOR_BIN", str(self.stubs / "collector"))
         env.setdefault("VALLY_COLLECTOR_STABLE_SECONDS", "3")
-        full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "ORCH_DEPLOY_"))}
+        full = {key: value for key, value in os.environ.items() if not key.startswith("VALLY_")}
         full["HOME"] = self.temp.name
         full["PATH"] = f"{self.stubs}:{full['PATH']}"
         full.update(env)
