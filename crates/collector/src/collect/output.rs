@@ -591,6 +591,7 @@ mod tests {
             if let Some((started, release)) = blocker2.lock().unwrap().take() {
                 let _ = started.send(());
                 let _ = release.recv();
+                std::thread::sleep(Duration::from_millis(150));
             }
         });
         let mut output2 = Output::with_writer(writer2);
