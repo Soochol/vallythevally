@@ -344,15 +344,7 @@ fn seed_financials_db(dest: &std::path::Path) {
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(async move {
-                let store = server::financials::store::testing::open_without_fsync(&built).await.unwrap();
-                drop(store);
-                use sqlx::Connection;
-                let opts = sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(&built)
-                    .busy_timeout(Duration::from_secs(5))
-                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete);
-                let conn = sqlx::SqliteConnection::connect_with(&opts).await.unwrap();
-                conn.close().await.unwrap();
+                server::financials::store::testing::write_template(&built).await.unwrap();
             });
         })
         .join()
