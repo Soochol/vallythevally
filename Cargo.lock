@@ -2780,11 +2780,12 @@ dependencies = [
 name = "rest-pool"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
+ "browser-contract",
  "domain",
  "futures",
  "market-time",
  "serde_json",
- "server",
  "tempfile",
  "test-features",
  "tokio",
