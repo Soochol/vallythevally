@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { installedEngineCaller } from "../../gateway/transport";
-import { gatewayRuntime } from "../../gateway/start";
+import { installedEngineCaller } from "../../orders/transport";
+import { ordersRuntime } from "../../orders/start";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
@@ -9,11 +9,11 @@ import { type Connection, engineConnection, gatewayConnection, shownConnection }
 import { useGatewayStatus } from "./gatewayStatus";
 
 const browserDeps: PortfolioDeps = {
-  orders: () => gatewayRuntime()?.orders ?? null,
+  orders: () => ordersRuntime()?.orders ?? null,
   watch: (target, onUpdate) => {
     const engine = installedEngineCaller();
     if (engine?.knows(target)) return engine.watch(target, onUpdate);
-    return gatewayRuntime()?.client.watch(target, () => onUpdate()) ?? (() => {});
+    return ordersRuntime()?.client.watch(target, () => onUpdate()) ?? (() => {});
   },
   directOn: () => readDirectEnabled(),
   now: () => Date.now(),
@@ -51,7 +51,7 @@ export function usePortfolioAccounts(): PortfolioSnapshot {
     return release;
   }, []);
   useEffect(() => {
-    const client = gatewayRuntime()?.client;
+    const client = ordersRuntime()?.client;
     return reloadWhenLinkOpens(client === undefined ? undefined : (listener) => client.watchLink(listener), () => {
       if (holders > 0) void portfolio.reload();
     });

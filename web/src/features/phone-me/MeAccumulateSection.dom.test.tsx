@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import * as gatewayStart from "../../gateway/start";
+import * as ordersStart from "../../orders/start";
 import * as accumulateSession from "../../session/accumulate";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 function connectGateway() {
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({} as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({} as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
 }
 
 const STORED_RULE: accumulateSession.StoredRule = {
@@ -72,7 +72,7 @@ test("M5: 읽을 수 없으면 없다고 하지 않고 중립 문구를 보인�
 });
 
 test("M5: 게이트웨이가 없으면 없다고 하지 않고 중립 문구를 보인다", () => {
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
   const fetchRules = vi.spyOn(accumulateSession, "fetchRules");
 
   renderWithProviders(<MeAccumulateSection active onOpenAccumulatePage={() => {}} />);

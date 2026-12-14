@@ -1,5 +1,5 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
-import type { PlaceHandOver } from "../../gateway/orders";
+import type { PlaceHandOver } from "../../orders/orders";
 import type { PriceKey } from "./orderRules";
 import { type OrderStatus, RETRY_LABEL, statusOfCancelSweep } from "./statusText";
 

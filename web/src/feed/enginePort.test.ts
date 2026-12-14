@@ -1,8 +1,8 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
-import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
-import { STAGE_SHOW_AFTER_MS } from "../gateway/order/orderStage";
-import { linesOf, useUnresolvedStore } from "../gateway/order/unresolved";
-import { installLedgerWatch, installedLedgerWatch } from "../gateway/unresolvedWatch";
+import { installEngineCaller, installedEngineCaller } from "../orders/transport";
+import { STAGE_SHOW_AFTER_MS } from "../orders/order/orderStage";
+import { linesOf, useUnresolvedStore } from "../orders/order/unresolved";
+import { installLedgerWatch, installedLedgerWatch } from "../orders/unresolvedWatch";
 import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
 import { installDirectControls, installedDirectControls } from "./direct/controls";

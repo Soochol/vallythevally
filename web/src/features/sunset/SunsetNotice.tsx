@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { readDirectEnabled } from "../../feed/direct/config";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { isBrokerAppOnlyHere, isDesktopApp } from "../../shell";
 import { useAccountStore } from "../../stores/account";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
@@ -33,7 +33,7 @@ function saveSeen(seen: ReadonlySet<string>): void {
 const isAppOnly = (account: OrdersAccount): boolean => isBrokerAppOnlyHere(account.broker);
 
 async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
-  const status = await gatewayRuntime()?.orders.status();
+  const status = await ordersRuntime()?.orders.status();
   return status?.accounts.filter(isAppOnly) ?? NO_ACCOUNTS;
 }
 
@@ -42,7 +42,7 @@ function useAppOnlyAccounts(): readonly OrdersAccount[] {
   const signature = useKeyPresenceStore(accountSignatureOf);
   useEffect(
     () =>
-      gatewayRuntime()?.client.watchLink((view) => {
+      ordersRuntime()?.client.watchLink((view) => {
         if (view.link === "open") void queryClient.invalidateQueries({ queryKey: APP_ONLY_ACCOUNTS_KEY });
       }),
     [queryClient],

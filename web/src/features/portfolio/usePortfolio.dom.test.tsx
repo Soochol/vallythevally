@@ -9,8 +9,8 @@ const status = vi.fn();
 const listeners = new Set<(view: { readonly link: string }) => void>();
 let linkNow = "connecting";
 
-vi.mock("../../gateway/start", () => ({
-  gatewayRuntime: () => ({
+vi.mock("../../orders/start", () => ({
+  ordersRuntime: () => ({
     orders: { status },
     client: {
       watchLink: (listener: (view: { readonly link: string }) => void) => {

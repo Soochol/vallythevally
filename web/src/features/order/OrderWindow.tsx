@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -42,7 +42,7 @@ import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
 import { bestQuotes } from "./bestQuotes";
-import { canAmend, supportedRoutes } from "../../gateway/order/orderCapabilities";
+import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { OrderConfirm } from "./OrderConfirm";
@@ -417,7 +417,7 @@ export function OrderWindow({ id }: { id: WindowId }) {
   if (code === null || isIndexCode(code)) {
     return <StockSymbolGate id={id} code={code} testId="order-symbol-name" />;
   }
-  if (gatewayRuntime() === null) {
+  if (ordersRuntime() === null) {
     return (
       <div className="od" data-testid="order-window" data-symbol={code}>
         <EmptyState title="연결 안 됨" />

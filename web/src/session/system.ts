@@ -16,7 +16,7 @@ import type { KiwoomUsage } from "../api/generated/KiwoomUsage";
 import type { OrdersStatus } from "../api/generated/OrdersStatus";
 import type { PublicIpCheck } from "../api/generated/PublicIpCheck";
 import type { RegisteredIpInput } from "../api/generated/RegisteredIpInput";
-import { gatewayRuntime } from "../gateway/start";
+import { ordersRuntime } from "../orders/start";
 import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "../api/http";
 
@@ -118,7 +118,7 @@ export function invalidateOrdersOnStaleError(queryClient: QueryClient, error: un
   }
 }
 
-const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
+const gatewayOrders = () => ordersRuntime()?.orders ?? null;
 
 export function useOrdersStatus() {
   const queryClient = useQueryClient();
@@ -131,7 +131,7 @@ export function useOrdersStatus() {
   }, [engineAccounts, queryClient]);
   useEffect(() => {
     let previous: string | null = null;
-    return gatewayRuntime()?.client.watchLink((view) => {
+    return ordersRuntime()?.client.watchLink((view) => {
       if (view.link === "open" && previous !== null && previous !== "open") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
       previous = view.link;
     });

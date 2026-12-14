@@ -25,8 +25,8 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import * as gatewayStart from "../../gateway/start";
-import { capabilitiesOf } from "../../gateway/order/orderCapabilities";
+import * as ordersStart from "../../orders/start";
+import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -479,9 +479,9 @@ export function setupOrderEnv(opts: {
       cancelBatch: async (input: { readonly account?: string }) => ({ accountRef: input.account ?? ACCOUNT, blocked: false, commands: [], alreadyDone: [] }),
       reconcile: async (account: string | null) => ({ accountRef: account ?? ACCOUNT, cleared: 1, openOrders: state.openOrders, executions: [] }),
     },
-  } as unknown as gatewayStart.GatewayRuntime;
+  } as unknown as ordersStart.OrdersRuntime;
 
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(runtime);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(runtime);
 
   const socket = installMockWebSocket(marketSocket);
 

@@ -76,7 +76,7 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
 
   test("다른 기기 내려받기는 감사 기록의 마지막 쪽부터 거슬러 처음까지 찾는다", async () => {
     const { otherDeviceDownload, MAX_AUDIT_PAGE } = await import("./VaultSyncControls");
-    const { deviceKeyFingerprint } = await import("../gateway/signing");
+    const { deviceKeyFingerprint } = await import("../orders/signing");
     const own = await deviceKeyFingerprint(new Uint8Array(65));
     const asked: (number | null)[] = [];
     const entry = (seq: number, deviceKey: string) => ({ seq, prevHash: "", hash: "", entry: JSON.stringify({ seq, atMs: seq, deviceKey, event: { type: "vault_sync", action: "downloaded" } }) });

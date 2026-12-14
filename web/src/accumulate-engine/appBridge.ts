@@ -8,7 +8,7 @@ import { getJson } from "../api/http";
 import { fetchQuotes } from "../api/userData";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { bindDeviceKey, browserDeviceSigner, type DeviceSigner } from "../feed/ticket";
-import { signOrder } from "../gateway/signing";
+import { signOrder } from "../orders/signing";
 import { fetchRules, runText } from "../session/accumulate";
 import { useServerCalendarStore, useServerModeStore } from "../api/serverMode";
 import { msUntilNextKstMidnight } from "../session/serverModeLoad";

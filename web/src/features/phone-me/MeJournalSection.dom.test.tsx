@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
-import * as gatewayStart from "../../gateway/start";
+import * as ordersStart from "../../orders/start";
 import * as journalDocs from "../../journal/journalDocuments";
 import * as publicHistory from "../../journal/publicHistory";
 import { renderWithProviders } from "../../test/domHarness";
@@ -41,7 +41,7 @@ const ORDERS_BODY = {
 
 function installGateway(getStatus = () => ORDERS_BODY) {
   useServerModeStore.setState({ kind: "local" });
-  return vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  return vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: {
       watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
         listener({ link: "open", session: null });
@@ -53,7 +53,7 @@ function installGateway(getStatus = () => ORDERS_BODY) {
     orders: {
       status: async () => getStatus(),
     },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
 }
 
 test("F21: history와 entry-contexts가 pendingDays>0을 반환하면 0이 될 때까지 후속 backfill을 이어간다", async () => {
@@ -492,7 +492,7 @@ test("M4: 공개 모드이면 게이트웨이가 있어도 일지 구획이 이 
 
 test("M4: 게이트웨이가 없는 로컬 모드도 같은 막힘을 보인다", async () => {
   useServerModeStore.setState({ kind: "local" });
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
 
   renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
 

@@ -1,6 +1,6 @@
 import { isBrokerDirectHere, isDesktopApp } from "../shell";
-import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
-import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../gateway/unresolvedWatch";
+import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
+import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";

@@ -4,7 +4,7 @@ import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { GatewayRefused, targetOf } from "../../gateway/orders";
+import { OrderRefused, targetOf } from "../../orders/orders";
 import { isBrokerAppOnlyHere } from "../../shell";
 import { brokerTagAmong } from "../../lib/brokers";
 
@@ -50,7 +50,7 @@ export interface PortfolioSnapshot {
 
 const LOADING: PortfolioSnapshot = { phase: "loading", accounts: [] };
 
-const isUnsupported = (error: unknown): boolean => error instanceof GatewayRefused && error.error.code === "unsupported";
+const isUnsupported = (error: unknown): boolean => error instanceof OrderRefused && error.error.code === "unsupported";
 
 const freshView = (account: OrdersAccount, target: BrokerAccountRef, appOnly: boolean, brokerTag: string | null): AccountView => ({
   ref: account.accountRef!,

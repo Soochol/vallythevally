@@ -9,8 +9,8 @@ import { BROKERS } from "../lib/brokers";
 import type { EngineReply, EngineSink } from "../feed/enginePort";
 import type { DeviceSigner } from "../feed/ticket";
 import type { DeskEvent } from "../vault/engine/types";
-import { GatewayUnanswered } from "./client";
-import { GatewayOrders, memoryCommands } from "./orders";
+import { OrderUnanswered } from "./client";
+import { DirectOrders, memoryCommands } from "./orders";
 import { DirectCaller, type EngineAccountRow, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
@@ -133,11 +133,11 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     const queryResult = query.catch((error: unknown) => error);
     const orderResult = order.catch((error: unknown) => error);
     timers.advance(QUERY_WAIT_MS);
-    expect(await queryResult).toMatchObject({ name: "GatewayUnanswered", sent: false });
+    expect(await queryResult).toMatchObject({ name: "OrderUnanswered", sent: false });
     timers.advance(ORDER_WAIT_MS - QUERY_WAIT_MS);
     const failure = await orderResult;
-    expect(failure).toBeInstanceOf(GatewayUnanswered);
-    expect((failure as GatewayUnanswered).sent).toBe(true);
+    expect(failure).toBeInstanceOf(OrderUnanswered);
+    expect((failure as OrderUnanswered).sent).toBe(true);
   });
 
   test("늦게 온 답은 이미 던진 요청에 영향이 없고 탭에 줄을 만들지 않으며, 포트가 못 쓰면 보내지 못한 것으로 던진다", async () => {
@@ -268,7 +268,7 @@ const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65).fill(4)
 describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
   function adapter() {
     const r = engineRig();
-    const orders = new GatewayOrders({ gateway: new DirectCaller({ engine: () => r.caller }), commands: memoryCommands(), signer, now: () => NOW, nameOf: async (code) => code });
+    const orders = new DirectOrders({ gateway: new DirectCaller({ engine: () => r.caller }), commands: memoryCommands(), signer, now: () => NOW, nameOf: async (code) => code });
     return { ...r, orders };
   }
   const place = { account: "kiwoom:5000000100", commandId: "cmd-00000000-0000-0000-0000-000000000001", code: "005930", side: "buy", quantity: 3, price: 71_500, venue: "combined", confirmHighValue: false } as const;

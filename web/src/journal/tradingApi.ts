@@ -3,7 +3,7 @@ import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
-import { gatewayRuntime } from "../gateway/start";
+import { ordersRuntime } from "../orders/start";
 import { isPublicMode } from "../api/serverMode";
 import { ApiRequestError } from "../api/http";
 import type { ExecutionHistory } from "../api/executionHistory";
@@ -20,7 +20,7 @@ const notConnected = (): ApiRequestError =>
   new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" });
 
 export function fetchTradingExecutions(accountRef: string | null, _signal?: AbortSignal, _date?: string): Promise<TradingExecutions> {
-  const runtime = gatewayRuntime();
+  const runtime = ordersRuntime();
   if (runtime === null) return Promise.reject(notConnected());
   return runtime.orders.executions(accountRef);
 }
@@ -45,7 +45,7 @@ export async function fetchTradingExecutionHistory(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
 ): Promise<ExecutionHistory> {
-  if (!isPublicMode() && gatewayRuntime() === null) throw notConnected();
+  if (!isPublicMode() && ordersRuntime() === null) throw notConnected();
   const { fetchPublicExecutionHistory } = await import("./publicHistory");
   return fetchPublicExecutionHistory(accountRef, range, signal);
 }
@@ -85,7 +85,7 @@ export async function fetchExecutionForensics(
   executions?: readonly TradingExecution[],
   queryClient?: QueryClient,
 ): Promise<ExecutionForensics> {
-  if (!isPublicMode() && gatewayRuntime() === null) {
+  if (!isPublicMode() && ordersRuntime() === null) {
     return { date: date ?? "", account: accountRef ?? "", items: [] };
   }
   const { computePublicExecutionForensics } = await import("./publicForensics");
@@ -130,7 +130,7 @@ export async function fetchEntryContexts(
   signal?: AbortSignal,
   queryClient?: QueryClient,
 ): Promise<EntryContexts> {
-  if (!isPublicMode() && gatewayRuntime() === null) {
+  if (!isPublicMode() && ordersRuntime() === null) {
     return { accountRef: accountRef ?? "", from: range?.[0] ?? "", to: range?.[1] ?? "", items: [], pendingDays: 0 };
   }
   const { fetchPublicEntryContexts } = await import("./journalDocuments");

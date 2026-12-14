@@ -11,8 +11,8 @@ import { SUNSET_SEEN_STORAGE, SunsetNotice } from "./SunsetNotice";
 
 const enabled = vi.hoisted(() => ({ value: true }));
 const orders = vi.hoisted(() => ({ accounts: [] as unknown[], watchers: new Set<(view: { link: string }) => void>() }));
-vi.mock("../../gateway/start", () => ({
-  gatewayRuntime: () => ({
+vi.mock("../../orders/start", () => ({
+  ordersRuntime: () => ({
     orders: { status: async () => ({ accounts: orders.accounts }) },
     client: {
       watchLink: (watcher: (view: { link: string }) => void) => {

@@ -3,17 +3,17 @@ import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRe
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { PageLife } from "../feed/client";
-import { type GatewayEvent, type GatewayLink, type GatewayTabMessage, type GatewayTicket, type GatewayWorkerMessage, TAB_HEARTBEAT_MS, targetId } from "./protocol";
+import { type OrdersEvent, type OrdersLink, type OrdersTabMessage, type OrdersTicket, type OrdersWorkerMessage, TAB_HEARTBEAT_MS, targetId } from "./protocol";
 
-export interface GatewayWorkerLink {
-  post(message: GatewayTabMessage): void;
-  listen(handler: (message: GatewayWorkerMessage) => void): void;
+export interface OrdersWorkerLink {
+  post(message: OrdersTabMessage): void;
+  listen(handler: (message: OrdersWorkerMessage) => void): void;
 }
 
-export class GatewayUnanswered extends Error {
+export class OrderUnanswered extends Error {
   constructor(readonly sent: boolean) {
     super(sent ? "주문 서버에 보낸 뒤 답을 받지 못했다" : "주문 서버에 보내지 못했다");
-    this.name = "GatewayUnanswered";
+    this.name = "OrderUnanswered";
   }
 }
 
@@ -23,23 +23,23 @@ interface Watch {
 }
 
 export interface LinkView {
-  readonly link: GatewayLink;
+  readonly link: OrdersLink;
   readonly session: null;
 }
 
-export class GatewayClient {
+export class OrdersClient {
   private readonly watches = new Map<string, Watch>();
   private readonly waiting = new Map<number, { resolve: (outcome: GatewayOutcome) => void; reject: (error: Error) => void }>();
   private readonly linkWatchers = new Set<(view: LinkView) => void>();
-  private readonly eventWatchers = new Set<(event: GatewayEvent) => void>();
+  private readonly eventWatchers = new Set<(event: OrdersEvent) => void>();
   private view: LinkView = { link: "closed", session: null };
   private nextCall = 1;
   private gone = false;
   private pending: Promise<void> | null = null;
 
   constructor(
-    private readonly worker: GatewayWorkerLink,
-    private readonly ticket: () => Promise<GatewayTicket>,
+    private readonly worker: OrdersWorkerLink,
+    private readonly ticket: () => Promise<OrdersTicket>,
     private readonly page: PageLife,
   ) {
     worker.listen((message) => this.onWorker(message));
@@ -85,7 +85,7 @@ export class GatewayClient {
     return () => this.linkWatchers.delete(listener);
   }
 
-  watchEvents(listener: (event: GatewayEvent) => void): () => void {
+  watchEvents(listener: (event: OrdersEvent) => void): () => void {
     this.eventWatchers.add(listener);
     return () => this.eventWatchers.delete(listener);
   }
@@ -99,14 +99,14 @@ export class GatewayClient {
     this.worker.post({ type: "state", visible: this.page.visible(), watches: [...this.watches.values()].map((watch) => watch.target) });
   }
 
-  private onWorker(message: GatewayWorkerMessage): void {
+  private onWorker(message: OrdersWorkerMessage): void {
     switch (message.type) {
       case "reply": {
         const waiting = this.waiting.get(message.callId);
         if (!waiting) return;
         this.waiting.delete(message.callId);
         if (message.outcome) waiting.resolve(message.outcome);
-        else waiting.reject(new GatewayUnanswered(message.sent));
+        else waiting.reject(new OrderUnanswered(message.sent));
         return;
       }
       case "event": {

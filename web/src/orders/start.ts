@@ -2,17 +2,17 @@ import { fetchSymbolInfo } from "../api/queries";
 import { readDirectEnabled } from "../feed/direct/config";
 import { bindDeviceKey, browserDeviceSigner } from "../feed/ticket";
 import { readVaultLocation } from "../vault-client/config";
-import { GatewayClient } from "./client";
-import { closedGatewayLink, closedPageLife } from "./closed";
+import { OrdersClient } from "./client";
+import { closedWorkerLink, closedPageLife } from "./closed";
 import { createOrderFence } from "./order/unresolved";
 import { useKeyPresenceStore } from "../stores/keyPresence";
-import { browserCommands, browserMargins, GatewayOrders } from "./orders";
+import { browserCommands, browserMargins, DirectOrders } from "./orders";
 import { DirectCaller, installedEngineCaller } from "./transport";
 import { applyThroughWatch, browserLedgerAudit, installedLedgerWatch } from "./unresolvedWatch";
 
-export interface GatewayRuntime {
-  readonly client: GatewayClient;
-  readonly orders: GatewayOrders;
+export interface OrdersRuntime {
+  readonly client: OrdersClient;
+  readonly orders: DirectOrders;
 }
 
 function cachedNames(): (code: string) => Promise<string> {
@@ -33,7 +33,7 @@ function cachedNames(): (code: string) => Promise<string> {
   };
 }
 
-function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
+function directRuntimeOver(client: OrdersClient, signer: ReturnType<typeof browserDeviceSigner>): OrdersRuntime {
   const caller = new DirectCaller({
     engine: installedEngineCaller,
     engineReady: () => useKeyPresenceStore.getState().engine === "ready",
@@ -44,7 +44,7 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
   });
   return {
     client,
-    orders: new GatewayOrders({
+    orders: new DirectOrders({
       gateway: caller,
       commands: browserCommands(),
       margins: browserMargins(),
@@ -64,8 +64,8 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
   };
 }
 
-export function startClosedGateway(): GatewayRuntime {
-  const client = new GatewayClient(closedGatewayLink(), () => Promise.reject(new Error("닫힌 게이트웨이는 입장권을 받지 않는다")), closedPageLife);
+export function startClosedOrders(): OrdersRuntime {
+  const client = new OrdersClient(closedWorkerLink(), () => Promise.reject(new Error("닫힌 게이트웨이는 입장권을 받지 않는다")), closedPageLife);
   return directRuntimeOver(client, browserDeviceSigner());
 }
 
@@ -75,11 +75,11 @@ export function runtimeKindOf(doc: Pick<Document, "querySelector"> | null = type
   return readDirectEnabled(doc) && readVaultLocation(doc) !== null ? "closed" : "none";
 }
 
-let runtime: GatewayRuntime | null | undefined;
+let runtime: OrdersRuntime | null | undefined;
 
-export function gatewayRuntime(): GatewayRuntime | null {
+export function ordersRuntime(): OrdersRuntime | null {
   if (runtime === undefined) {
-    runtime = runtimeKindOf() === "closed" ? startClosedGateway() : null;
+    runtime = runtimeKindOf() === "closed" ? startClosedOrders() : null;
   }
   return runtime;
 }

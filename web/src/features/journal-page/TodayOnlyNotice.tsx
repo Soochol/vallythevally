@@ -1,4 +1,4 @@
-import { GatewayRefused } from "../../gateway/orders";
+import { OrderRefused } from "../../orders/orders";
 import { EmptyState } from "../overlay/State";
 
 export const TODAY_ONLY_TEXT = "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다";
@@ -10,7 +10,7 @@ export const NO_KEYS_DESCRIPTION = "체결 내역은 내 PC에서만 조회·분
 export const PUBLIC_HISTORY_ERROR_TEXT = "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요";
 export const FORENSICS_NO_DATA_TEXT = "이 날의 시세 자료가 없어 분석을 보여 줄 수 없습니다";
 
-export const isTodayOnlyError = (error: unknown): boolean => error instanceof GatewayRefused && error.error.code === "unsupported";
+export const isTodayOnlyError = (error: unknown): boolean => error instanceof OrderRefused && error.error.code === "unsupported";
 
 interface Props {
   readonly onToday: () => void;

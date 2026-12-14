@@ -1,14 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { readDirectEnabled } from "../../feed/direct/config";
-import { targetOf } from "../../gateway/orders";
-import { gatewayRuntime } from "../../gateway/start";
-import { installedEngineCaller } from "../../gateway/transport";
+import { targetOf } from "../../orders/orders";
+import { ordersRuntime } from "../../orders/start";
+import { installedEngineCaller } from "../../orders/transport";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { fetchExecutions, fetchOpenOrders } from "./orderApi";
 import { refreshOrderQueries } from "./orderRefresh";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
-import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "../../gateway/order/unresolved";
+import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "../../orders/order/unresolved";
 import { type OrderCandidate, UnresolvedOrderRow } from "./UnresolvedOrderRow";
 
 async function candidatesOf(accountRef: string, line: UnresolvedLine): Promise<readonly OrderCandidate[]> {
@@ -56,8 +56,8 @@ export function UnresolvedOrders({ accountRef }: { readonly accountRef: string |
           key={line.key}
           line={line}
           candidates={() => candidatesOf(accountRef, line)}
-          onResolve={(key, orderNo) => gatewayRuntime()?.orders.resolveUnresolved(key, orderNo) ?? Promise.resolve(false)}
-          onResolveOutside={(key) => gatewayRuntime()?.orders.resolveOutside(key) ?? Promise.resolve(false)}
+          onResolve={(key, orderNo) => ordersRuntime()?.orders.resolveUnresolved(key, orderNo) ?? Promise.resolve(false)}
+          onResolveOutside={(key) => ordersRuntime()?.orders.resolveOutside(key) ?? Promise.resolve(false)}
           onDismiss={dismiss}
         />
       ))}

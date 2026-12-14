@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
 import { ApiRequestError } from "../../api/http";
-import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type PlaceHandOver } from "../../gateway/orders";
-import { GatewayNotSent } from "../../gateway/notSent";
+import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type PlaceHandOver } from "../../orders/orders";
+import { OrderNotSent } from "../../orders/notSent";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -230,7 +230,7 @@ test("증권사로 나가지 않은 채 끝난 신규는 결과 모름이 아니
   await sendPlaces(view, 1);
   act(() => view.writes().cancelPrices(sendingAtBase));
 
-  await act(async () => places()[0]!.fail(new GatewayNotSent("주문 서버에 보내지 못했다")));
+  await act(async () => places()[0]!.fail(new OrderNotSent("주문 서버에 보내지 못했다")));
 
   await waitFor(() => expect(view.text()).toBe("보내지 않음 · 1건"));
   view.done();
@@ -335,7 +335,7 @@ test("보내지 못한 이어서 취소는 보내지 않음이 아니라 다시 
   await act(async () => places()[0]!.answer(placed("accepted", "0000161")));
   await waitFor(() => expect(broker.followUps).toHaveLength(1));
 
-  await act(async () => broker.followUps[0]!.fail(new GatewayNotSent("주문 서버에 보내지 못했다")));
+  await act(async () => broker.followUps[0]!.fail(new OrderNotSent("주문 서버에 보내지 못했다")));
 
   await waitFor(() => expect(view.writes().status?.tone).toBe("error"));
   expect(view.text()).not.toContain("취소 접수");

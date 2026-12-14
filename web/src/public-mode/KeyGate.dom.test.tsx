@@ -7,8 +7,8 @@ import { useKiwoomKeys } from "../session/system";
 import { writeWizardProgress } from "../vault-client/keyFlow";
 import { useWizardStore } from "../stores/setupWizardOpen";
 import * as ticketModule from "../feed/ticket";
-import type { LinkView } from "../gateway/client";
-import * as gatewayStart from "../gateway/start";
+import type { LinkView } from "../orders/client";
+import * as ordersStart from "../orders/start";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
@@ -41,7 +41,7 @@ function installVaultMeta() {
 function stubGatewayLink(initial: LinkView["link"]) {
   let current: LinkView = { link: initial, session: null };
   const listeners = new Set<(view: LinkView) => void>();
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: {
       watchLink(listener: (view: LinkView) => void) {
         listeners.add(listener);
@@ -49,7 +49,7 @@ function stubGatewayLink(initial: LinkView["link"]) {
         return () => listeners.delete(listener);
       },
     },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   return (next: LinkView["link"]) => {
     current = { link: next, session: null };
     act(() => {
@@ -295,7 +295,7 @@ test("직결 모드에서는 게이트웨이가 없어도 엔진 계좌가 있�
   document.head.append(directMeta);
   const keyId = "A".repeat(43);
   useKeyPresenceStore.getState().setEngine("off");
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
   try {
     function Probe() {
       const gated = useIsKeyGated("order");

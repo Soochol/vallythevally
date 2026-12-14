@@ -1,4 +1,4 @@
-import { gatewayRuntime } from "../gateway/start";
+import { ordersRuntime } from "../orders/start";
 import type { VaultFailure } from "../vault/protocol";
 
 export const END_LEASE_ATTEMPTS = 3;
@@ -6,7 +6,7 @@ export const END_LEASE_ATTEMPTS = 3;
 export async function endActorAndLease(
   after: () => Promise<void> = async () => {},
   pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  detach: () => Promise<unknown> | undefined = () => gatewayRuntime()?.client.call({ type: "detach" }),
+  detach: () => Promise<unknown> | undefined = () => ordersRuntime()?.client.call({ type: "detach" }),
 ): Promise<boolean> {
   void detach()?.catch(() => undefined);
   for (let attempt = 1; attempt <= END_LEASE_ATTEMPTS; attempt++) {

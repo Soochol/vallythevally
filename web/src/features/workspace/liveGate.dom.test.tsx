@@ -148,7 +148,7 @@ test("숨긴 RankingWindow와 ScannerWindow는 30초 동안 순위 요청을 0�
 test("숨긴 주문 창 폴링 훅은 30초 동안 요청 0건을 유지하고 다시 보이면 즉시 다시 받는다", async () => {
   vi.useFakeTimers();
   const counts = { open: 0, commands: 0, executions: 0, orderable: 0, balance: 0, keys: 0 };
-  const spy = vi.spyOn(await import("../../gateway/start"), "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(await import("../../orders/start"), "ordersRuntime").mockReturnValue({
     client: {
       watchLink: () => () => {},
       watch: () => () => {},
@@ -161,7 +161,7 @@ test("숨긴 주문 창 폴링 훅은 30초 동안 요청 0건을 유지하고 �
       orderable: async () => { counts.orderable += 1; return { accountRef: "kiwoom:5000000100", code: "005930", side: "buy", price: 70_000, amount: 0, quantity: 0, policy: "cash_only", cashAmount: 0, cashQuantity: 0, marginAmount: null, marginQuantity: null, deposit: 0, unpaid: 0, stockRate: 100, accountRate: 40, appliedRate: 100 }; },
       balance: async () => { counts.balance += 1; return { accountRef: "kiwoom:5000000100", holdings: [], creditHoldings: [], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 }; },
     },
-  } as unknown as ReturnType<typeof import("../../gateway/start").gatewayRuntime>);
+  } as unknown as ReturnType<typeof import("../../orders/start").ordersRuntime>);
   stubFetch(({ pathname }) => {
     if (pathname === "/api/system/kiwoom/keys") { counts.keys += 1; return { body: { keys: [], limit: 5, ipHalt: null, keyFileProblem: null } }; }
     return { body: {} };

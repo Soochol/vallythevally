@@ -3,7 +3,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
 import { BROKERS } from "../../lib/brokers";
-import { AMEND_UNSUPPORTED_TEXT } from "../../gateway/order/orderCapabilities";
+import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 
 function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommandContext {

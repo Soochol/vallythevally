@@ -3,7 +3,7 @@ import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccoun
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { GatewayRefused } from "../../gateway/orders";
+import { OrderRefused } from "../../orders/orders";
 import { FAILURE_RETRY_DELAYS_MS, type PortfolioDeps, type PortfolioOrders, PortfolioAccounts, REFETCH_COALESCE_MS } from "./accounts";
 
 const KIWOOM_A = "kiwoom:1111111111";
@@ -32,7 +32,7 @@ function rig(appOnlyRefused = false) {
     status: async () => ({ state: "on", accountRef: KIWOOM_A, accountTail: "11", message: "", accounts: [account(KIWOOM_A, "주계좌", "kiwoom"), account(KIWOOM_B, "보조", "kiwoom"), account(KIS, "한투 계좌", "kis")] }),
     balance: async (ref) => {
       balances.push(ref ?? "");
-      if (ref === KIS && appOnlyRefused) throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
+      if (ref === KIS && appOnlyRefused) throw new OrderRefused({ code: "unsupported", manualActionRequired: false });
       if (failing.has(ref ?? "")) throw new Error("끊김");
       return balanceOf(ref === KIWOOM_A ? 720_000 : 730_000);
     },
