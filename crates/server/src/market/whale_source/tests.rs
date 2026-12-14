@@ -327,8 +327,8 @@ async fn quiet_period_with_alive_heartbeats_does_not_demote_collector_while_link
 
     let live_at = down_at.plus_secs(2);
     clock.jump(2);
-    append_link_line(&shared_dir, day, "k1", live_at, FlowLinkEvent::Live);
     w1.append_one(&log_record(2, live_at.unix() * 1_000, 55_502, "035420", WhaleLogSide::Buy, 250_000, 100)).unwrap();
+    append_link_line(&shared_dir, day, "k1", live_at, FlowLinkEvent::Live);
     let mut repromoted = None;
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(15)).await;
