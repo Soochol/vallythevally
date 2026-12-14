@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
+import type { JumpBarsPage } from "../src/api/generated/JumpBarsPage";
 import type { Period } from "../src/api/generated/Period";
 import { defaultChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
@@ -49,15 +50,26 @@ function history(period: Idle["period"], sessionEnd: number): Bar[] {
   return bars;
 }
 
+function pageBefore(all: Bar[], url: URL, before: number | null) {
+  const limit = Number(url.searchParams.get("limit") ?? 500);
+  const end = before === null ? all.length : all.findIndex((b) => b.t >= before);
+  const start = Math.max(0, end - limit);
+  const bars = all.slice(start, end);
+  return { bars, nextBefore: start > 0 ? bars[0]!.t : null };
+}
+
 function serve(scenario: Scenario, all: Bar[], period: string) {
   scenario.on((url) => url.pathname === "/api/bars", (request) => {
     const url = new URL(request.url());
-    const limit = Number(url.searchParams.get("limit") ?? 500);
     const before = url.searchParams.get("before");
-    const end = before === null ? all.length : all.findIndex((b) => b.t >= Number(before));
-    const start = Math.max(0, end - limit);
-    const bars = all.slice(start, end);
-    const body: BarsPage = { symbol: url.searchParams.get("symbol")!, venue: null, period: period as never, bars, current: null, nextBefore: start > 0 ? bars[0]!.t : null, seq: null };
+    const body: BarsPage = { symbol: url.searchParams.get("symbol")!, venue: null, period: period as never, ...pageBefore(all, url, before === null ? null : Number(before)), current: null, seq: null };
+    return { body };
+  });
+  scenario.on((url) => url.pathname === "/api/bars/jump", (request) => {
+    const url = new URL(request.url());
+    const date = url.searchParams.get("date")!;
+    const before = Number(url.searchParams.get("before") ?? Date.parse(date + "T00:00:00+09:00") / 1000 + DAY);
+    const body: JumpBarsPage = { symbol: url.searchParams.get("symbol")!, venue: null, period: period as never, date, ...pageBefore(all, url, before), unadjustedDays: [] };
     return { body };
   });
 }
@@ -177,3 +189,32 @@ for (const { idle, stimulus: name } of CASES) {
     expect(shown(after)).toEqual(shown(before));
   });
 }
+
+const PAST_DATE = "2026-11-05";
+const LONGER_PRICE_SCALE = 1000;
+
+test("idle jump 1m auto: price labels widen the axis, VI arrives", async ({ page, scenario }) => {
+  const symbol = await openIdle(page, scenario, { ...MINUTE_AUTO, open: "layout" });
+  const frame = page.locator(".dock-group, .window-frame").filter({ has: cell(page) });
+  await frame.locator("[data-jump-cal-trigger]").click();
+  await page.getByRole("dialog", { name: "과거 날짜 선택", exact: true }).locator(`[data-date="${PAST_DATE}"]`).click();
+  await expect(frame.locator("[data-jump-chip]")).toContainText(PAST_DATE);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.mouse.move(2, 2);
+  await settled(page);
+  const before = await viewOf(page);
+
+  await page.evaluate((scale) => {
+    window.chartProbe.main.applyOptions({ priceFormat: { type: "custom", minMove: 1, formatter: (price: number) => (Math.round(price) * scale).toLocaleString("ko-KR") } });
+  }, LONGER_PRICE_SCALE);
+  await page.clock.fastForward(TICK_STEP_MS);
+  await settled(page);
+  const chart = chartOf(cell(page));
+  viUpdate(scenario, symbol, { t: Number(await chart.getAttribute("data-last-bar-t")), o: 0, h: 0, l: 0, c: Number(await chart.getAttribute("data-last-close")), v: 0 });
+  await page.clock.fastForward(TICK_STEP_MS);
+  await settled(page);
+
+  const after = await viewOf(page);
+  expect(after.width).toBeLessThan(before.width);
+  expect(barsOnScreen(after)).toEqual(barsOnScreen(before));
+});

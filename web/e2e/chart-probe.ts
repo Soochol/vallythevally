@@ -1,6 +1,6 @@
 import type { IChartApi, ISeriesApi, SeriesType, Time } from "lightweight-charts";
 
-type Series = Pick<ISeriesApi<SeriesType, Time>, "seriesType" | "attachPrimitive" | "dataByIndex" | "priceToCoordinate" | "coordinateToPrice">;
+type Series = Pick<ISeriesApi<SeriesType, Time>, "seriesType" | "attachPrimitive" | "dataByIndex" | "priceToCoordinate" | "coordinateToPrice" | "applyOptions">;
 declare global {
   interface Window { chartProbe: { chart: IChartApi; main: Series }; chartProbes: { chart: IChartApi; main: Series }[] }
 }
