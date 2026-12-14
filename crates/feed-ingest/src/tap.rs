@@ -771,4 +771,29 @@ mod tests {
         }
         assert_eq!(interpreter.counts, TapParseCounts { envelope: 11, head: 13, value: 4, json_value: 4 });
     }
+
+    #[test]
+    fn interpreter_market_data_matches_golden_on_fixture() {
+        let wanted = Wanted::from_demand(&BTreeSet::from([
+            demand("005930", FeedChannel::Trades),
+            demand("005930", FeedChannel::Bars),
+            demand("005930", FeedChannel::Book),
+            demand("005930", FeedChannel::Program),
+            demand("005930", FeedChannel::Brokers),
+            demand("000660", FeedChannel::Trades),
+            demand("035420", FeedChannel::Trades),
+            demand("IDX:001", FeedChannel::Index),
+            DemandKey::vi(),
+        ]));
+        let mut interpreter = Interpreter::new();
+        let fixture = include_str!("../../collector/tests/fixtures/tap_frames.jsonl");
+        let mut recv_ms = 1_796_000_000_000i64;
+        let mut actual = Vec::new();
+        for line in fixture.lines() {
+            actual.extend(interpreter.frame(line, &wanted, recv_ms));
+            recv_ms += 1_000;
+        }
+        let expected: Vec<MarketData> = serde_json::from_str(include_str!("../tests/fixtures/tap_expected_market_data.json")).unwrap();
+        assert_eq!(actual, expected);
+    }
 }
