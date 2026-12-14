@@ -183,6 +183,19 @@ fn legacy_v2_trade_frames_decode_without_strength() {
         },
     );
     assert_eq!(FeedFrame::decode(&v2[..v2.len() - 1]), Err(DecodeError::Truncated));
+
+    let mut v2_book = frames()[2].to_bytes().unwrap();
+    v2_book[0] = 2;
+    assert_eq!(FeedFrame::decode(&v2_book).unwrap(), frames()[2]);
+
+    let mut zero_flags = frames()[0].to_bytes().unwrap();
+    let base = FEED_HEADER_BYTES + 2 + 18;
+    zero_flags[base] = 0;
+    zero_flags[base + 1..base + 5].copy_from_slice(&99_999_u32.to_le_bytes());
+    zero_flags[base + 5..base + 9].copy_from_slice(&88_888_u32.to_le_bytes());
+    let zero_decoded = FeedFrame::decode(&zero_flags).unwrap();
+    let FeedBody::Trades(prints) = zero_decoded.body else { panic!("trades expected") };
+    assert_eq!((prints[0].strength_centi, prints[0].same_time_ratio_centi), (None, None));
 }
 
 #[test]

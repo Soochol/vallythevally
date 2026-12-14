@@ -876,7 +876,8 @@ pub struct TradeRow {
 
 fn trade_strength(raw: &str) -> Option<f64> {
     let normalized = without_commas(raw);
-    level_centi(normalized.trim().trim_start_matches(['+', '-'])).map(|centi| centi as f64 / 100.0)
+    let trimmed = normalized.trim();
+    level_centi(trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed)).map(|centi| centi as f64 / 100.0)
 }
 
 impl StockTradesResponse {
@@ -2499,6 +2500,11 @@ mod tests {
             ]
         );
         assert!(serde_json::from_value::<StockTradesResponse>(json!({"return_code": 0})).is_err());
+        assert_eq!(trade_strength("+112.34"), Some(112.34));
+        assert_eq!(trade_strength("-112.34"), Some(112.34));
+        assert_eq!(trade_strength("0.00"), Some(0.0));
+        assert_eq!(trade_strength("112.345"), None);
+        assert_eq!(trade_strength("--112.34"), None);
     }
 
     #[test]

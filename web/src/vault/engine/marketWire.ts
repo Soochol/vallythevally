@@ -32,7 +32,7 @@ const PROGRAM_ROW_BYTES = 77;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export interface MarketItemRef {
-  readonly version?: number;
+  readonly version: number;
   readonly symbol: string;
   readonly bookSlot: string | null;
   readonly bytes: Uint8Array;
@@ -193,7 +193,11 @@ export function joinMarketItems(items: readonly MarketItemRef[]): ArrayBuffer {
   if (items.length > MAX_U16) throw new RangeError(`배치 길이 ${items.length}가 상한 ${MAX_U16}를 넘는다`);
   const version = items[0]?.version ?? MARKET_WIRE_VERSION;
   let size = 3;
-  for (let i = 0; i < items.length; i += 1) size += items[i]!.bytes.byteLength;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!;
+    if (item.version !== version) throw new RangeError(`시세 배치 판 혼재: ${version} vs ${item.version}`);
+    size += item.bytes.byteLength;
+  }
   const buffer = new ArrayBuffer(size);
   const out = new Uint8Array(buffer);
   const view = new DataView(buffer);

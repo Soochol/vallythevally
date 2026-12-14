@@ -121,6 +121,13 @@ test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다"
   expect(state.strength).toBe(102.25);
   const liveThenHistory = run({ type: "live", trades: [live("10:00:03", 1, 1, "krx", 130)], receivedAt: 0 }, { type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34)]) });
   expect(liveThenHistory.strength).toBe(130);
+  const laterHistory = run(
+    { type: "history", tape: tapeOf([print("10:00:01", 1, 1, "krx", 105)]) },
+    { type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 108.5)]) },
+  );
+  expect(laterHistory.strength).toBe(108.5);
+  const emptyRetry = tapeReducer(laterHistory, { type: "history", tape: tapeOf([]) });
+  expect(emptyRetry.strength).toBe(108.5);
 });
 
 test("동시간비는 가장 최근에 받은 값을 유지하고 초기화하면 사라진다", () => {

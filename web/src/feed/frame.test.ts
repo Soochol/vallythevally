@@ -78,6 +78,22 @@ describe("허브 이진 프레임", () => {
       body: { channel: "trades", data: [{ atMs: 1_795_000_000_123, price: 70_100, quantity: 3, side: "buy", venue: "krx" }] },
     });
     expect(() => decodeFeedFrame(v2.subarray(0, v2.length - 1))).toThrow(FrameDecodeError);
+
+    const v2Book = unhex(byName("book-snapshot-combined").hex);
+    v2Book[0] = 2;
+    expect(decodeFeedFrame(v2Book)).toEqual(byName("book-snapshot-combined").frame);
+
+    const zeroFlags = unhex(byName("trades-delta-combined").hex);
+    const view3 = new DataView(zeroFlags.buffer);
+    zeroFlags[FEED_HEADER_BYTES + 2 + 18] = 0;
+    view3.setUint32(FEED_HEADER_BYTES + 2 + 19, 99_999, true);
+    view3.setUint32(FEED_HEADER_BYTES + 2 + 23, 88_888, true);
+    const zeroDecoded = decodeFeedFrame(zeroFlags);
+    expect(zeroDecoded.body.channel).toBe("trades");
+    if (zeroDecoded.body.channel === "trades") {
+      expect(zeroDecoded.body.data[0]!.strengthCenti).toBeUndefined();
+      expect(zeroDecoded.body.data[0]!.sameTimeRatioCenti).toBeUndefined();
+    }
   });
 
   test("호가 단 수가 10을 넘으면 거절한다", () => {

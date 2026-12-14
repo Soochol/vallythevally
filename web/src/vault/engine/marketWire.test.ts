@@ -165,5 +165,11 @@ describe("직결 시세 이진 전송 코덱", () => {
     const badTag = raw.slice();
     badTag[3] = 77;
     expect(skimMarketBatch(badTag)).toBeNull();
+
+    const v1Book = encodeMarketBatch([batch[0]!]);
+    const v1Bytes = new Uint8Array(v1Book);
+    v1Bytes[0] = 1;
+    const v1Refs = skimMarketBatch(v1Bytes)!;
+    expect(() => joinMarketItems([v1Refs[0]!, refs![1]!])).toThrow(RangeError);
   });
 });

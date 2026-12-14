@@ -595,7 +595,8 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       const rows = tradePrintRows(action.tape.trades, state.nextKey);
       const nextKey = state.nextKey + action.tape.trades.length;
       const upperBound = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
-      const strength = state.strength ?? historyStrength(action.tape.trades, upperBound);
+      const fromHistory = historyStrength(action.tape.trades, upperBound);
+      const strength = state.firstLiveSecond !== null ? (state.strength ?? fromHistory) : (fromHistory ?? state.strength);
       const filtered = upperBound === Infinity ? rows : rows.filter((row) => row.secondOfDay < upperBound);
       if (filtered.length === 0) {
         const emptyBottom: TapeBottom =
