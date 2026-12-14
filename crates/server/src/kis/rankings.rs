@@ -5,8 +5,8 @@ use futures::future::BoxFuture;
 use serde::Deserialize;
 
 use super::api::KisApiId;
-use super::market_rest::{failure_of, whole};
 use super::rest::{KisPage, KisRequest, KisRest, Priority as KisPriority};
+use super::wire::{failure_of, whole};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Percent, Ranking, RankingFigures, Shares, Venue, Won};
 use crate::clock::Clock;
 use crate::market_source::rankings::{Demand, RankedRow, RankingChoices, RankingError, RankingFetch, RankingKind, RankingSource, Unsupported};

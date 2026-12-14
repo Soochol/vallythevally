@@ -3,8 +3,8 @@ use futures::future::{BoxFuture, join_all};
 use serde::{Deserialize, Deserializer};
 
 use super::api::KisApiId;
-use super::market_rest::{date_of, failure_of, float, kis_priority, parse_body, signed_whole, whole};
 use super::rest::{KisPage, KisRequest, KisRest};
+use super::wire::{date_of, failure_of, float, kis_priority, parse_body, signed_whole, whole};
 use crate::api::market_overview::MarketOverviewPeriod;
 use crate::api::{self, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
 use crate::sector_taxonomy::tracked_kis_sector_code;

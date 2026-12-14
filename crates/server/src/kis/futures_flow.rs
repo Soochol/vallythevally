@@ -1,9 +1,9 @@
 use futures::future::BoxFuture;
 
 use super::api::KisApiId;
-use super::market_rest::{failure_of, kis_priority, parse_body, whole};
 use super::overview::{InvestorFlowBody, InvestorFlowRow};
 use super::rest::{KisRequest, KisRest};
+use super::wire::{failure_of, kis_priority, parse_body, whole};
 use crate::market_source::{FuturesFlowSource, FuturesNet, IndexFutures, Priority, SourceError};
 
 pub const RAW_AMOUNT_MILLION_WON_SCALE: i64 = 1;

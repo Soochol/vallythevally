@@ -11,7 +11,6 @@ use super::api::{
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
 use crate::api;
-use crate::market_source::KiwoomHandle;
 use crate::market_source::{
     ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals,
     TapePage, directory_of,
@@ -97,22 +96,6 @@ impl<P: KiwoomPages> KiwoomPages for Arc<P> {
 
     fn accepts_requests(&self) -> bool {
         self.as_ref().accepts_requests()
-    }
-}
-
-impl KiwoomPages for KiwoomHandle {
-    type Error = KiwoomError;
-
-    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, KiwoomError>
-    where
-        R: MarketRequest,
-        R::Response: Send,
-    {
-        self.rest()?.page(req, cursor, priority, scope).await
-    }
-
-    fn accepts_requests(&self) -> bool {
-        self.rest().is_ok_and(|rest| rest.accepts_requests())
     }
 }
 

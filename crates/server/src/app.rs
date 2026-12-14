@@ -507,7 +507,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     if let Some(telegram) = accumulate_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
-        tokio::spawn(crate::kiwoom::upstream::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
+        tokio::spawn(crate::kiwoom::upstream_alert::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }
     if let Some(shared_dir) = state.collector_paths.shared_dir() {
         state.screener.read_daily_micro(shared_dir.to_path_buf());
