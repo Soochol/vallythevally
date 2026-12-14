@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
-pub(crate) use shared_data::file_stamp::{FileStamp, read_path_stamp};
+use shared_data::file_stamp::{FileStamp, read_path_stamp};
 
 use super::warm;
 

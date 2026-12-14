@@ -16,7 +16,8 @@ use crate::config::{default_duckdb_threads, normalize_duckdb_threads};
 use crate::hoga_archive::HogaArchive;
 
 pub(crate) use cache::StampLru;
-pub(crate) use day_index::{DayIndexCache, DayIndexState, FileStamp, StockCoverage, read_path_stamp, read_stamp};
+pub(crate) use day_index::{DayIndexCache, DayIndexState, StockCoverage, read_stamp};
+pub(crate) use shared_data::file_stamp::{FileStamp, read_path_stamp};
 
 const MAX_CONCURRENT_QUERIES: usize = 2;
 const INVALIDATED_DATABASE: &str = "database has been invalidated";
