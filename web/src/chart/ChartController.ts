@@ -354,7 +354,7 @@ export class ChartController {
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
         requestFrame: () => this.legendScheduler.requestLegendSources("indicators"),
         guard: (draw) => this.withDataGuard(draw),
-        preserve: (draw) => this.preserveTime(draw),
+        preserve: (draw) => this.preserveTime(draw, true),
         axisFormatted: (pane, side) => this.axisLabels.record(pane, side),
         axisCoordinates: (pane, side) => this.axisLabels.lastCoordinates(pane, side),
         axisFailed: (pane, error, side) => this.axisLabels.failed(pane, error, side),

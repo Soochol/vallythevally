@@ -5,6 +5,7 @@ import type { JumpBarsPage } from "../src/api/generated/JumpBarsPage";
 import type { Period } from "../src/api/generated/Period";
 import { defaultChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
+import { openAdd } from "./indicator-ui";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, SEARCH_BUTTON_TITLE, test, withFirstChart, type Scenario } from "./harness";
 
 type Idle = { period: Extract<Period, "1m" | "D">; visibleBars: number | null; open: "layout" | "pick"; sessionEnd?: number };
@@ -218,3 +219,43 @@ test("idle jump 1m auto: price labels widen the axis, VI arrives", async ({ page
   expect(after.width).toBeLessThan(before.width);
   expect(barsOnScreen(after)).toEqual(barsOnScreen(before));
 });
+
+const ichimokuRow = (page: Page) => page.locator("[data-indicator-row]").filter({ hasText: "일목균형표" });
+
+async function toggleIchimoku(page: Page) {
+  const dialog = await openAdd(page);
+  await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("일목균형표");
+  await dialog.getByRole("option", { name: "일목균형표", exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+async function addIchimoku(page: Page) {
+  await toggleIchimoku(page);
+  await expect(ichimokuRow(page)).toBeVisible();
+}
+
+async function removeIchimoku(page: Page) {
+  await toggleIchimoku(page);
+  await expect(ichimokuRow(page)).toHaveCount(0);
+}
+
+const SETTING_CHANGES: Record<string, (page: Page) => Promise<void>> = {
+  "ichimoku added": addIchimoku,
+  "ichimoku added, then removed": async (page) => {
+    await addIchimoku(page);
+    await settled(page);
+    await removeIchimoku(page);
+  },
+};
+
+for (const [change, apply] of Object.entries(SETTING_CHANGES)) {
+  test("idle pick 1m auto: " + change + " after the first fit, then price rises, VI arrives", async ({ page, scenario }) => {
+    const symbol = await openIdle(page, scenario, MINUTE_AUTO);
+    const opened = await viewOf(page);
+    await apply(page);
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(opened));
+    await idleFor({ page, scenario, idle: MINUTE_AUTO, symbol }, STIMULI["price rises, VI arrives"]!);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(opened));
+  });
+}
