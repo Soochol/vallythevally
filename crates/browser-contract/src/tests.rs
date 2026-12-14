@@ -1,0 +1,371 @@
+use crate::*;
+use serde_json::json;
+
+#[test]
+fn bars_page_json_shape() {
+    let page = BarsPage {
+        symbol: SymbolCode("IDX:001".into()),
+        venue: None,
+        period: Period::Day,
+        bars: vec![Bar { t: UnixSeconds(1_793_890_800), o: 5263.26, h: 5269.1, l: 4911.28, c: 5059.69, v: 323_267 }],
+        current: None,
+        next_before: Some(UnixSeconds(1_793_890_800)),
+        seq: None,
+        provenance: BarsProvenance::default(),
+    };
+    assert_eq!(
+        serde_json::to_value(&page).unwrap(),
+        json!({
+            "symbol": "IDX:001", "venue": null, "period": "D",
+            "bars": [{"t": 1_793_890_800, "o": 5263.26, "h": 5269.1, "l": 4911.28, "c": 5059.69, "v": 323_267}],
+            "current": null, "nextBefore": 1_793_890_800, "seq": null
+        })
+    );
+}
+
+#[test]
+fn error_and_symbol_json_shape() {
+    let err = ApiError {
+        error: ApiErrorBody {
+            code: ApiErrorCode::KiwoomUnavailable,
+            message: "m".into(),
+            reason: Some(ApiErrorReason::RateLimited),
+            retry_at: Some(UnixSeconds(1_794_182_430)),
+            manual_action_required: false,
+            link_closure: LinkClosure::NotClosed,
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(&err).unwrap(),
+        json!({"error": {"code": "kiwoom_unavailable", "message": "m", "reason": "rate_limited", "retryAt": 1_794_182_430, "manualActionRequired": false}})
+    );
+    let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false, trading_halted: None };
+    assert_eq!(
+        serde_json::to_value(&info).unwrap(),
+        json!({"code": "005935", "name": "삼성전자우", "kind": "preferred", "market": "kospi", "nxtEnabled": false})
+    );
+}
+
+#[test]
+fn layout_chart_feed_json_round_trips_existing_flat_fields() {
+    let stock = domain::StockCode::parse("005930").unwrap();
+    let index = domain::IndexCode::parse("001").unwrap();
+    for (symbol, venue, expected) in [
+        ("005930", Some("combined"), domain::Feed::Stock(stock, domain::Venue::Combined)),
+        ("005930", Some("krx"), domain::Feed::Stock(stock, domain::Venue::Krx)),
+        ("005930", Some("nxt"), domain::Feed::Stock(stock, domain::Venue::Nxt)),
+        ("IDX:001", None, domain::Feed::Index(index)),
+    ] {
+        let body = json!({"id": "chart", "link": "a", "kind": "chart", "symbol": symbol, "venue": venue, "period": "5m", "chartSettings": {"future": [1, 2]}});
+        let window: LayoutWindow = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(window.content, WindowContent::Chart { feed: ChartFeed(expected), period: Period::M5, chart_settings: json!({"future": [1, 2]}) });
+        assert_eq!(serde_json::to_value(window).unwrap(), body);
+    }
+    let window: LayoutWindow = serde_json::from_value(json!({"id": "chart", "kind": "chart", "symbol": "IDX:001", "period": "D", "chartSettings": {}})).unwrap();
+    assert_eq!(serde_json::to_value(window).unwrap()["venue"], serde_json::Value::Null);
+}
+
+#[test]
+fn link_colors_run_from_a_to_j_on_the_wire() {
+    assert_eq!(serde_json::to_value(LinkColor::J).unwrap(), json!("j"));
+    assert_eq!(serde_json::from_value::<LinkColor>(json!("j")).unwrap(), LinkColor::J);
+    assert!(serde_json::from_value::<LinkColor>(json!("k")).is_err());
+}
+
+#[test]
+fn layout_chart_feed_json_rejects_invalid_symbol_venue_combinations() {
+    for (symbol, venue) in [
+        ("005930", None),
+        ("005930", Some(serde_json::Value::Null)),
+        ("IDX:001", Some(json!("combined"))),
+        ("IDX:001", Some(json!("krx"))),
+        ("IDX:001", Some(json!("nxt"))),
+        ("bad", Some(json!("krx"))),
+        ("IDX:bad", None),
+        ("005930", Some(json!("unknown"))),
+    ] {
+        let mut body = json!({"id": "chart", "kind": "chart", "symbol": symbol, "period": "D", "chartSettings": {}});
+        if let Some(venue) = venue {
+            body["venue"] = venue;
+        }
+        assert!(serde_json::from_value::<LayoutWindow>(body.clone()).is_err(), "{body}");
+    }
+}
+
+#[test]
+fn user_data_json_shape() {
+    let body = json!({
+        "id": "01900000-0000-7000-8000-000000000001", "name": "기본", "sync": {"scroll": false},
+        "windows": [
+            {"id": "cell-0", "link": "a", "kind": "chart", "symbol": "005930", "venue": "nxt", "period": "5m",
+             "chartSettings": {"v": 1, "future": [1, 2]}},
+            {"id": "watchlist", "link": null, "kind": "watchlist"}
+        ],
+        "placement": {"v": 1, "dock": null},
+        "revision": 1_794_152_040_123_i64
+    });
+    let layout: LayoutInput = serde_json::from_value(body.clone()).unwrap();
+    assert_eq!(layout.sync, LayoutSync { crosshair: true, scroll: false, crosshair_scope: CrosshairScope::All });
+    assert_eq!(layout.windows[0].link, Some(LinkColor::A));
+    let WindowContent::Chart { feed, chart_settings, .. } = &layout.windows[0].content else { panic!("{:?}", layout.windows[0]) };
+    assert_eq!(feed.0, domain::Feed::Stock(domain::StockCode::parse("005930").unwrap(), domain::Venue::Nxt));
+    assert_eq!(*chart_settings, json!({"v": 1, "future": [1, 2]}));
+    assert_eq!(layout.windows[1].content, WindowContent::Watchlist { list: None, view: None });
+    assert_eq!(layout.revision, Revision(1_794_152_040_123), "Date.now() 크기의 ms도 정확히 받는다");
+    let mut expected = body.clone();
+    expected["sync"] = json!({"crosshair": true, "scroll": false, "crosshairScope": "all"});
+    assert_eq!(serde_json::to_value(&layout).unwrap(), expected);
+    for bad_id in ["", "a b", "창", &"x".repeat(65)] {
+        let mut bad = body.clone();
+        bad["windows"][1]["id"] = json!(bad_id);
+        assert!(serde_json::from_value::<LayoutInput>(bad).is_err(), "{bad_id:?}");
+    }
+    let mut list = body.clone();
+    list["placement"] = json!([]);
+    assert!(serde_json::from_value::<LayoutInput>(list).is_err(), "배치는 객체여야 한다");
+
+    let ui: UiState = serde_json::from_value(json!({"lastLayoutId": null, "theme": "light", "watchCollapsed": true})).unwrap();
+    assert_eq!(serde_json::to_value(&ui).unwrap(), json!({"lastLayoutId": null, "theme": "light", "watchCollapsed": true}));
+
+    let q = Quote {
+        symbol: SymbolCode("005930".into()),
+        price: 193_400.0,
+        change: -8_100.0,
+        change_rate: -4.02,
+        volume: 56_147_847,
+        t: UnixSeconds(1_794_131_999),
+        source: QuoteSource::Polled,
+        venue: Some(Venue::Krx),
+        traded_million_won: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&q).unwrap(),
+        json!({"symbol": "005930", "price": 193_400.0, "change": -8_100.0, "changeRate": -4.02,
+               "volume": 56_147_847, "t": 1_794_131_999, "source": "polled", "venue": "krx"})
+    );
+}
+
+#[test]
+fn websocket_message_json_shape() {
+    let sub: ClientMessage = serde_json::from_value(json!({"type": "subscribe", "sub": "c0", "symbol": "005930", "venue": "krx", "period": "1m"})).unwrap();
+    assert_eq!(sub, ClientMessage::Subscribe { sub: "c0".into(), symbol: SymbolCode("005930".into()), venue: Some(Venue::Krx), period: Period::M1 });
+    let feed: ClientMessage = serde_json::from_value(json!({"type": "subscribe_feed", "sub": "f0", "symbol": "005930", "kind": "trades", "venue": "krx"})).unwrap();
+    assert_eq!(feed, ClientMessage::SubscribeFeed { sub: "f0".into(), symbol: SymbolCode("005930".into()), kind: FeedKind::Trades, venue: Some(Venue::Krx) });
+    let unsub: ClientMessage = serde_json::from_value(json!({"type": "unsubscribe", "sub": "c0"})).unwrap();
+    assert_eq!(unsub, ClientMessage::Unsubscribe { sub: "c0".into() });
+    let watch: ClientMessage = serde_json::from_value(json!({"type": "watch", "symbols": ["005930", "IDX:001"]})).unwrap();
+    assert_eq!(watch, ClientMessage::Watch { symbols: vec![SymbolCode("005930".into()), SymbolCode("IDX:001".into())], venue: None });
+    let krx_watch: ClientMessage = serde_json::from_value(json!({"type": "watch", "symbols": ["005930"], "venue": "krx"})).unwrap();
+    assert_eq!(krx_watch, ClientMessage::Watch { symbols: vec![SymbolCode("005930".into())], venue: Some(Venue::Krx) });
+    let null_watch: ClientMessage = serde_json::from_value(json!({"type": "watch", "symbols": [], "venue": null})).unwrap();
+    assert_eq!(null_watch, ClientMessage::Watch { symbols: vec![], venue: None });
+
+    let status = ConnectionStatus { realtime: RealtimeState::Reconnecting, since: UnixSeconds(1_794_182_400), backfilling: true, market_closed_today: None };
+    let bar = Bar { t: UnixSeconds(1_794_182_400), o: 1.0, h: 2.0, l: 1.0, c: 2.0, v: 3 };
+    let cases = [
+        (
+            ServerMessage::Hello { protocol: 1, server_time: UnixSeconds(5), status },
+            json!({"type": "hello", "protocol": 1, "serverTime": 5, "status": {"realtime": "reconnecting", "since": 1_794_182_400, "backfilling": true}}),
+        ),
+        (ServerMessage::Subscribed { sub: "c0".into(), seq: 7, current: None }, json!({"type": "subscribed", "sub": "c0", "seq": 7, "current": null})),
+        (ServerMessage::SubError { sub: "c0".into(), code: SubErrorCode::RealtimeLimit }, json!({"type": "sub_error", "sub": "c0", "code": "realtime_limit"})),
+        (ServerMessage::FeedSubscribed { sub: "f0".into(), kind: FeedKind::Brokers }, json!({"type": "feed_subscribed", "sub": "f0", "kind": "brokers"})),
+        (
+            ServerMessage::FeedTrades { sub: "f0".into(), seq: 3, trades: vec![FeedTrade { t: UnixSeconds(5), price: 71_100.0, qty: -7, venue: Some(Venue::Nxt), strength: None, same_time_ratio: None }] },
+            json!({"type": "feed_trades", "sub": "f0", "seq": 3, "trades": [{"t": 5, "price": 71100.0, "qty": -7, "venue": "nxt", "strength": null}]}),
+        ),
+        (ServerMessage::FeedLink { sub: "f0".into(), live: false, at: UnixSeconds(9) }, json!({"type": "feed_link", "sub": "f0", "live": false, "at": 9})),
+        (
+            ServerMessage::Confirmed { sub: "c0".into(), seq: 8, bar },
+            json!({"type": "confirmed", "sub": "c0", "seq": 8, "bar": {"t": 1_794_182_400, "o": 1.0, "h": 2.0, "l": 1.0, "c": 2.0, "v": 3}}),
+        ),
+        (
+            ServerMessage::Reload { sub: "c0".into(), seq: 9, reason: ReloadReason::GapFilled, from: Some(UnixSeconds(4)) },
+            json!({"type": "reload", "sub": "c0", "seq": 9, "reason": "gap_filled", "from": 4}),
+        ),
+        (
+            ServerMessage::Reload { sub: "c0".into(), seq: 9, reason: ReloadReason::DailyReset, from: None },
+            json!({"type": "reload", "sub": "c0", "seq": 9, "reason": "daily_reset", "from": null}),
+        ),
+        (
+            ServerMessage::Quotes {
+                venue: Venue::Nxt,
+                quotes: vec![Quote {
+                    symbol: SymbolCode("005930".into()),
+                    price: 71_200.0,
+                    change: 200.0,
+                    change_rate: 0.5,
+                    volume: 9,
+                    t: UnixSeconds(4),
+                    source: QuoteSource::Realtime,
+                    venue: Some(Venue::Combined),
+                    traded_million_won: None,
+                }],
+            },
+            json!({"type": "quotes", "venue": "nxt", "quotes": [{"symbol": "005930", "price": 71_200.0, "change": 200.0, "changeRate": 0.5, "volume": 9, "t": 4, "source": "realtime", "venue": "combined"}]}),
+        ),
+        (ServerMessage::WatchLimited { symbols: vec![SymbolCode("000660".into())] }, json!({"type": "watch_limited", "symbols": ["000660"]})),
+        (ServerMessage::ViSnapshot { states: vec![] }, json!({"type": "vi_snapshot", "states": []})),
+        (
+            ServerMessage::ViUpdate {
+                state: ViState {
+                    symbol: SymbolCode("005930".into()),
+                    market: ViMarket::Krx,
+                    active: true,
+                    direction: Some(ViDirection::Up),
+                    trigger_price: Some(881_000.0),
+                    base: None,
+                    triggered_at: Some(UnixSeconds(4)),
+                    released_at: None,
+                },
+            },
+            json!({"type": "vi_update", "state": {"symbol": "005930", "market": "krx", "active": true, "direction": "up", "triggerPrice": 881_000.0, "base": null, "triggeredAt": 4, "releasedAt": null}}),
+        ),
+    ];
+    for (msg, want) in cases {
+        assert_eq!(serde_json::to_value(&msg).unwrap(), want);
+    }
+}
+
+#[test]
+fn screener_json_shape() {
+    let every_kind = json!(["etf", "preferred", "reit", "spac", "managed", "investment_caution_alert", "investment_warning",
+                            "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"]);
+    let sent = json!({"screens": [{"id": "S1", "name": "고가 200주", "markets": ["kosdaq"], "exclude": every_kind,
+                                   "conditions": [{"kind": "new_high", "period": "W", "recentBars": 5, "field": "traded_value", "n": 200},
+                                                  {"kind": "change", "period": "D", "recentBars": 1, "back": 20, "minPct": 30.0, "maxPct": null},
+                                                  {"kind": "ichimoku", "period": "M", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 52, "displacement": 26,
+                                                   "test": {"kind": "cloud", "side": "above"}},
+                                                  {"kind": "macd", "period": "D", "recentBars": 3, "fast": 12, "slow": 26, "signal": 9,
+                                                   "test": {"kind": "zero_breakout", "direction": "down"}},
+                                                  {"kind": "market_cap", "min": 300_000_000_000.0, "max": null},
+                                                  {"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}]}],
+                      "revision": 1_794_152_040_123_i64});
+    let screens: Screens = serde_json::from_value(sent.clone()).unwrap();
+    let screen = &screens.screens[0];
+    assert_eq!((screen.markets.as_slice(), screen.exclude.len()), ([Market::Kosdaq].as_slice(), 11));
+    assert_eq!(screen.conditions[0], Condition::NewHigh { period: ScreenPeriod::Week, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::TradedValue, n: 200 });
+    assert_eq!(screen.conditions[1], Condition::Change { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), back: 20, min_pct: Bound(Some(30.0)), max_pct: Bound(None) });
+    assert_eq!(screen.conditions[4], Condition::MarketCap { min: Bound(Some(300_000_000_000.0)), max: Bound(None) });
+    assert_eq!(screen.conditions[5], Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), min_pct: 200.0 });
+    assert_eq!(serde_json::to_value(&screens).unwrap(), sent);
+
+    let day = |y, m, d| KstDate(domain::KstDate::new(y, m, d).unwrap());
+    let result = ScreenerResult {
+        as_of: day(2026, 11, 10),
+        collection_started_at: UnixSeconds(1),
+        collection_completed_at: UnixSeconds(2),
+        missing_summary: 3,
+        universe: 3957,
+        excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2, minute_uncovered: 0 },
+        minute_basis: None,
+        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None }],
+    };
+    let result_json = json!({"asOf": "2026-11-10", "collectionStartedAt": 1, "collectionCompletedAt": 2, "missingSummary": 3, "universe": 3957, "excluded": {"listedTooShort": 14, "historyShort": 120, "unconfirmed": 2},
+                             "rows": [{"symbol": "005930", "name": "삼성전자", "close": 193_400.0, "changeRate": null, "matchedDate": "2026-11-09", "latestBarDate": "2026-11-10", "provisional": true}]});
+    assert_eq!(serde_json::to_value(&result).unwrap(), result_json);
+    assert_eq!(serde_json::from_value::<ScreenerResult>(result_json).unwrap(), result);
+
+    let minute_screen: Screen = serde_json::from_value(json!({
+        "id": "M1",
+        "name": "5분봉 급증",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "current",
+        "conditions": [{"kind": "surge", "period": "5m", "recentBars": 2, "field": "volume", "n": 20, "times": 3.0}]
+    })).unwrap();
+    assert_eq!(minute_screen.minute_bars, MinuteBarMode::Current);
+    assert_eq!(serde_json::to_value(&minute_screen).unwrap()["minuteBars"], json!("current"));
+
+    let minute_result = ScreenerResult {
+        as_of: day(2026, 12, 3),
+        collection_started_at: UnixSeconds(1),
+        collection_completed_at: UnixSeconds(2),
+        missing_summary: 0,
+        universe: 3960,
+        excluded: ScreenerExcluded { listed_too_short: 0, history_short: 3, unconfirmed: 0, minute_uncovered: 1362 },
+        minute_basis: Some(ScreenerMinuteBasis {
+            session: MinuteSession::Open,
+            periods: vec![MinutePeriodBasis { period: ScreenPeriod::M5, bar_start: UnixSeconds(1_796_260_800), confirmed: true }],
+            quote_watermark: None,
+        }),
+        rows: vec![ScreenerRow {
+            symbol: SymbolCode("005930".into()),
+            name: "삼성전자".into(),
+            close: 75_000.0,
+            change_rate: Some(1.5),
+            matched_date: day(2026, 12, 3),
+            matched_at: Some(UnixSeconds(1_796_260_800)),
+            latest_bar_date: day(2026, 12, 3),
+            provisional: true,
+            traded_million_won: Some(120_000),
+            program_net_million_won: None,
+            whale_net_million_won: None,
+            vi_count: None,
+        }],
+    };
+    let minute_result_json = serde_json::to_value(&minute_result).unwrap();
+    assert_eq!(minute_result_json["excluded"]["minuteUncovered"], json!(1362));
+    assert_eq!(minute_result_json["minuteBasis"]["session"], json!("open"));
+    assert_eq!(minute_result_json["minuteBasis"]["periods"][0]["period"], json!("5m"));
+    assert_eq!(minute_result_json["rows"][0]["matchedAt"], json!(1_796_260_800));
+    assert_eq!(serde_json::from_value::<ScreenerResult>(minute_result_json).unwrap(), minute_result);
+    assert_eq!(serde_json::to_value(ApiErrorReason::MinuteUnavailable).unwrap(), json!("minute_unavailable"));
+
+    let status = ScreenerStatus {
+        last_day: None,
+        need_day: Some(day(2026, 11, 10)),
+        today_available: false,
+        full_history: FullHistory { done: 0, total: 3960 },
+        unconfirmed: 3,
+        update: Some(ScreenerUpdate { phase: UpdatePhase::Recent, done: 12, total: 3960, error: None, full: false, origin: UpdateOrigin::Manual }),
+        refetch: RefetchStatus::default(),
+        writer: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&status).unwrap(),
+        json!({"lastDay": null, "needDay": "2026-11-10", "todayAvailable": false, "fullHistory": {"done": 0, "total": 3960}, "unconfirmed": 3,
+               "update": {"phase": "recent", "done": 12, "total": 3960, "error": null, "full": false, "origin": "manual"},
+               "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}})
+    );
+    let copy_status = ScreenerStatus {
+        writer: Some(ScreenerWriterStatus { state: ScreenerWriterState::NotRunning, at: Some(UnixSeconds(1_796_260_800)) }),
+        ..status.clone()
+    };
+    let copy_json = serde_json::to_value(&copy_status).unwrap();
+    assert_eq!(copy_json["writer"], json!({"state": "not_running", "at": 1_796_260_800}));
+    assert_eq!(serde_json::from_value::<ScreenerStatus>(copy_json).unwrap(), copy_status);
+    for (state, wire) in [
+        (ScreenerWriterState::Ready, "ready"),
+        (ScreenerWriterState::Stale, "stale"),
+        (ScreenerWriterState::Updating, "updating"),
+        (ScreenerWriterState::Failed, "failed"),
+        (ScreenerWriterState::NotRunning, "not_running"),
+    ] {
+        assert_eq!(serde_json::to_value(state).unwrap(), json!(wire));
+    }
+    assert_eq!(serde_json::from_value::<ScreenerUpdateRequest>(json!({"full": true})).unwrap(), ScreenerUpdateRequest { full: true });
+    for bad in ["20261110", "2026-1-10", "2026-02-30", "2026-11-10T00:00"] {
+        assert!(serde_json::from_value::<KstDate>(json!(bad)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn quarterly_and_yearly_bars_do_not_expand_screener_periods() {
+    for period in ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M"] {
+        assert!(serde_json::from_value::<ScreenPeriod>(json!(period)).is_ok(), "{period}");
+    }
+    for period in ["Q", "Y"] {
+        assert!(serde_json::from_value::<Period>(json!(period)).is_ok());
+        assert!(serde_json::from_value::<ScreenPeriod>(json!(period)).is_err());
+    }
+}
+
+#[test]
+fn period_wire_names_match_domain() {
+    for p in domain::Period::ALL {
+        let wire = serde_json::to_value(Period::from(p)).unwrap();
+        assert_eq!(wire, json!(p.as_wire()));
+        assert_eq!(domain::Period::from(serde_json::from_value::<Period>(wire).unwrap()), p);
+    }
+}
