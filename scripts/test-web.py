@@ -308,6 +308,7 @@ class WebWorkflowTest(unittest.TestCase):
         self.assertIn('return "off"', config)
         self.assertIn("VALLY_E2E_TRACE", config)
         self.assertIn("retain-on-failure", config)
+        self.assertIn("trace: resolveTraceMode(process.env.VALLY_E2E_TRACE)", config)
 
     def test_local_tls_uses_system_tmpdir(self):
         source = (ROOT / "web/e2e/fixtures/local-tls.ts").read_text()

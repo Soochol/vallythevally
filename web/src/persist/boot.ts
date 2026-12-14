@@ -19,9 +19,14 @@ export const OFFLINE_MESSAGE = "서버에 연결하지 못해 기본 화면으�
 
 let running: Autosave | null = null;
 let suspended = false;
+let visibilityListener: (() => void) | null = null;
 
 export function suspendSetup() {
   suspended = true;
+  if (visibilityListener !== null) {
+    document.removeEventListener("visibilitychange", visibilityListener);
+    visibilityListener = null;
+  }
   running?.stop();
   running = null;
 }
@@ -33,6 +38,7 @@ function openWithDefaults(message: string) {
 }
 
 export async function boot() {
+  if (suspended) return;
   const toast = (text: string) => useSelectionStore.getState().showToast(text);
   if (takeDefaultOpenRequest()) {
     openWithDefaults(DEFAULT_OPEN_MESSAGE);
@@ -60,15 +66,17 @@ export async function boot() {
     for (const target of SAVE_TARGETS) clearUnsaved(target, restored.serverRevisions[target], target === "layout" ? layoutPath(restored.layout.id) : undefined);
     const autosave = startAutosave({ put: (path, json, o) => sendJson("PUT", path, json, o), toast, revisions: restored.revisions, serverCharts: restored.serverCharts, receipt: layoutReceipt, otherLayoutWindows: (excludeLayoutId) => fetchOtherLayoutWindows(excludeLayoutId) });
     running = autosave;
+    followLastMinute();
+    // 탭을 닫거나 새로고침할 때도 hidden이 온다. 미저장 본문은 편집마다 이미 남겨 두었으므로 여기서는 보내 보기만 한다.
+    if (visibilityListener !== null) document.removeEventListener("visibilitychange", visibilityListener);
+    visibilityListener = () => {
+      if (document.visibilityState === "hidden") running?.flush();
+    };
+    document.addEventListener("visibilitychange", visibilityListener);
+    setPhase({ kind: "ready" });
     if (restored.layoutDirty) autosave.savers.layout.changed();
     if (restored.uiDirty) autosave.savers.ui.changed();
     if (restored.watchlistDirty) autosave.savers.watchlist.changed();
-    followLastMinute();
-    // 탭을 닫거나 새로고침할 때도 hidden이 온다. 미저장 본문은 편집마다 이미 남겨 두었으므로 여기서는 보내 보기만 한다.
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") autosave.flush();
-    });
-    setPhase({ kind: "ready" });
   } catch (e) {
     console.warn("마지막 화면을 되살리지 못했습니다", e);
     const reason = e instanceof ApiRequestError ? e.message : String(e);
