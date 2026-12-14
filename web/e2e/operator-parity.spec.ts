@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/features/setup-bundle/types";
 import { chartPoint, mirror, pickTool } from "./drawing-probe";
-import { APP_ORIGIN, BROKER_BROWSER_ARGS, showDirectMeta, storeVaultKey, test as directTest } from "./fixtures/direct-app";
+import { APP_ORIGIN, showDirectMeta, storeVaultKey, test as directTest } from "./fixtures/direct-app";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import { ACK_OK } from "./fixtures/kiwoom-direct/synthetic";
@@ -31,7 +31,7 @@ import { openScreener, rows as screenerRows, runButton } from "./screener-page";
 import { screenAction, sentenceEditor } from "./sentence-editor";
 import { openSystemSettings } from "./system-menu";
 
-test.use({ clockStart: "20261118093012", launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
+test.use({ clockStart: "20261118093012" });
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 const chartSettings = () => ({ v: 1 as const, style: "candle" as const, scale: "normal" as const, indicators: [], compare: [], panels: [] });

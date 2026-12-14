@@ -20,4 +20,6 @@ export async function expectNothingToUndo(page: Page) {
   await expect(notice).toHaveCount(0);
   await runCommand(page, "배치 되돌리기");
   await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "알림 닫기" }).click();
+  await expect(notice).toHaveCount(0);
 }

@@ -57,7 +57,7 @@ for (const themeKey of THEME_KEYS) {
   for (const density of DENSITIES) {
     const look = `${themeKey}-${density}`;
 
-    test(`촬영: ${look} 작업 영역`, async ({ page, scenario }) => {
+    test(`촬영: ${look} 작업 영역 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       seedWatchlist(scenario);
       serveTape(scenario);
@@ -66,7 +66,7 @@ for (const themeKey of THEME_KEYS) {
       await shot(page, `${look}-workspace`);
     });
 
-    test(`촬영: ${look} 차트와 호가`, async ({ page, scenario }) => {
+    test(`촬영: ${look} 차트와 호가 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       serveOrderBook(scenario);
       serveTape(scenario);
@@ -78,7 +78,7 @@ for (const themeKey of THEME_KEYS) {
       await shot(page, `${look}-chart-book`);
     });
 
-    test(`촬영: ${look} 관심종목`, async ({ page, scenario }) => {
+    test(`촬영: ${look} 관심종목 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       seedWatchlist(scenario);
       serveTape(scenario);
@@ -89,7 +89,7 @@ for (const themeKey of THEME_KEYS) {
       await frame.screenshot({ path: test.info().outputPath(`${look}-watchlist.png`) });
     });
 
-    test(`촬영: ${look} 시장 종합`, async ({ page, scenario }) => {
+    test(`촬영: ${look} 시장 종합 @measure`, async ({ page, scenario }) => {
       await useLook(page, themeKey, density);
       serveMarketRankings(scenario);
       await page.goto("/market");
@@ -106,7 +106,7 @@ test.describe("휴대폰", () => {
     for (const density of DENSITIES) {
       const look = `${themeKey}-${density}`;
 
-      test(`촬영: ${look} 휴대폰 차트와 관심종목`, async ({ page, scenario }) => {
+      test(`촬영: ${look} 휴대폰 차트와 관심종목 @measure`, async ({ page, scenario }) => {
         await useLook(page, themeKey, density);
         seedWatchlist(scenario);
         await page.goto("/?screen=stock&code=005930");

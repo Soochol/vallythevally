@@ -5,14 +5,13 @@ import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { answer } from "./fixtures/backtest-data";
-import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { openSystemSettings } from "./system-menu";
 
-test.use({ clockStart: "20261109100000", launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
+test.use({ clockStart: "20261109100000" });
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const landing = (page: Page) => page.getByTestId("landing");
