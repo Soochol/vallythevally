@@ -1,6 +1,7 @@
 import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { type Area, clamp, workArea } from "../../layout/canvas/geometry";
 import { fitDock } from "../../layout/dock/fit";
+import { presetPlacementFor } from "../../layout/presets";
 import { layoutDock } from "../../layout/dock/geometry";
 import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowKind, type WindowRef } from "../../layout/kinds";
 import type { Placement, Rect } from "../../layout/placement";
@@ -57,7 +58,8 @@ export function previewBoxes(input: {
   const kindById = new Map(windows.map((window) => [window.id, window.kind]));
   if (mode === "canvas" || placement.canvas !== null) {
     const area = canvasArea ?? DEFAULT_CANVAS_AREA;
-    const fitted = fitCanvas(placement.canvas, refs, area);
+    const start = placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null);
+    const fitted = fitCanvas(start, refs, area);
     const rects = rectsForArea(fitted, refs, area);
     const boxes: PreviewBox[] = [];
     for (const id of fitted.order) {

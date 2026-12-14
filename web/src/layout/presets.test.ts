@@ -30,7 +30,7 @@ test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", (
     const parsed = parsePlacement(preset.placement);
     expect(parsed.dock).not.toBeNull();
     expect(parsed.canvas).not.toBeNull();
-    expect(parsed.canvas?.order).toEqual(ids);
+    expect([...(parsed.canvas?.order ?? [])].sort()).toEqual([...ids].sort());
   }
 });
 

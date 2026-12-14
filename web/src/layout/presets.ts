@@ -2,7 +2,7 @@ import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { PeriodSettingsMap } from "../chart/settings";
 import type { EditableLayout } from "../stores/layout";
 import { type TemplateWindow, withDefaultChartSettings } from "./chartDefaults";
-import { windowId, type WindowId } from "./kinds";
+import { windowId, type WindowId, type WindowIdentity } from "./kinds";
 import type { DockNode, Placement, Rect } from "./placement";
 
 export type LayoutPresetId = "default";
@@ -56,8 +56,8 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
       },
       canvas: canvas([
         [DEFAULT_CHART, { x: 0, y: 0, w: 0.72, h: 1 }],
-        [WATCHLIST, { x: 0.728, y: 0, w: 0.272, h: 0.495 }],
         [SCREENER, { x: 0.728, y: 0.505, w: 0.272, h: 0.495 }],
+        [WATCHLIST, { x: 0.728, y: 0, w: 0.272, h: 0.495 }],
       ]),
     },
   },
@@ -69,6 +69,14 @@ const PRESETS_BY_ID: Readonly<Record<LayoutPresetId, LayoutPreset>> = Object.fre
 
 export function presetById(id: LayoutPresetId): LayoutPreset {
   return PRESETS_BY_ID[id];
+}
+
+const sameWindows = (preset: readonly TemplateWindow[], windows: readonly WindowIdentity[]): boolean =>
+  preset.length === windows.length && preset.every((window) => windows.some((other) => other.id === window.id && other.kind === window.kind));
+
+export function presetPlacementFor(windows: readonly WindowIdentity[]): Placement | null {
+  const preset = LAYOUT_PRESETS.find((candidate) => sameWindows(candidate.windows, windows));
+  return preset ? structuredClone(preset.placement) : null;
 }
 
 export function layoutFromPreset(preset: LayoutPreset, id: string, name: string, templates: PeriodSettingsMap): EditableLayout {

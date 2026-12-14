@@ -37,7 +37,7 @@
   .screen-part + .screen-part { padding-top:var(--size-16); }
   .ui-field { min-height:var(--touch-min); }
   .ui-field-cell .ui-field { min-height:var(--size-48); }
-  .ui-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
+  .ui-dialog :is(.btn, .btn-ghost, .btn-line, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
   .ui-dialog .icon-btn,
   .ui-dialog .ui-chip { min-height:var(--touch-min); min-width:var(--touch-min); }
   .ui-dialog-head { padding:var(--size-16) var(--size-16); }

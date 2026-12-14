@@ -166,7 +166,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="btn btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3"
+            className="btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -660,7 +660,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
             <p>
               <Kbd variant="box">/</Kbd> 키로 종목을 찾을 수 있습니다
             </p>
-            <button type="button" className="btn mt-3" onClick={putSymbols}>종목 넣기</button>
+            <button type="button" className="btn-line mt-3" onClick={putSymbols}>종목 넣기</button>
             <div className="mt-4 flex flex-wrap justify-center gap-1" role="group" aria-label="관심종목 묶음 넣기">
               {WATCH_PACKS.map((pack) => (
                 <button

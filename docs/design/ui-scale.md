@@ -35,7 +35,7 @@
 
 | 종류 | 부품 (`web/src/features/`) |
 | --- | --- |
-| 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-danger` `.icon-btn` `.tb-btn` |
+| 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-line` `.btn-danger` `.icon-btn` `.tb-btn` |
 | 고르기 | `ui/Segmented` `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
 | 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
