@@ -181,7 +181,7 @@ impl Server {
         let cancelled = cancel.clone();
         let observed = transport.clone();
         let thread = std::thread::spawn(move || {
-            let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(move || writer.clone()).with_filter(tracing_subscriber::EnvFilter::new("server=trace")));
+            let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(move || writer.clone()).with_filter(tracing_subscriber::EnvFilter::new("server=trace,broker_io=trace")));
             let _guard = tracing::subscriber::set_default(subscriber);
             let runtime = match overrides.get("SERVER_RUNTIME_THREADS") {
                 Some(threads) => tokio::runtime::Builder::new_multi_thread().worker_threads(threads.parse().unwrap()).enable_all().build().unwrap(),
@@ -351,7 +351,7 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_SCREENER_DB_PATH", path(&parent.join("screener.duckdb"))),
         ("VALLY_STATIC_DIR", path(static_dir)),
         ("VALLY_BIND", format!("{}:0", value("SERVER_BIND_IP").unwrap_or("127.0.0.1"))),
-        ("VALLY_LOG", "server=trace".into()),
+        ("VALLY_LOG", "server=trace,broker_io=trace".into()),
         ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1".into()),
         ("VALLY_KIS_BASE_URL", "http://127.0.0.1:1".into()),

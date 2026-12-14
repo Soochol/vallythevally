@@ -552,6 +552,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-io"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "broker-core",
+ "browser-contract",
+ "cbc",
+ "contract",
+ "domain",
+ "encoding_rs",
+ "futures",
+ "getrandom 0.3.4",
+ "kis-core",
+ "kiwoom-core",
+ "market-time",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "shared-data",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "zip",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3090,6 +3120,7 @@ dependencies = [
  "backtest",
  "base64 0.22.1",
  "broker-core",
+ "broker-io",
  "brotli",
  "browser-contract",
  "cbc",
@@ -3660,6 +3691,7 @@ dependencies = [
 name = "test-features"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
  "futures-util",
  "reqwest",
  "rustix",

@@ -34,6 +34,13 @@ fn server_sources() -> Vec<Source> {
         .into_iter()
         .map(|file| Source { relative: file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"), text: std::fs::read_to_string(&file).unwrap() })
         .collect();
+    let broker_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../broker-io/src");
+    let mut broker_files = Vec::new();
+    rust_files(&broker_src, &mut broker_files);
+    sources.extend(broker_files.into_iter().map(|file| Source {
+        relative: file.strip_prefix(&broker_src).unwrap().to_string_lossy().replace('\\', "/"),
+        text: std::fs::read_to_string(&file).unwrap(),
+    }));
     let ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiwoom-core/src/api_id.rs");
     sources.push(Source { relative: "trading/kiwoom_core_api_id.rs".into(), text: std::fs::read_to_string(&ids).unwrap().split("pub enum ApiId").next().unwrap().to_owned() });
     let kis_ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kis-core/src/api_id.rs");
