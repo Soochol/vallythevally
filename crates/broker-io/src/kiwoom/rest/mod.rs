@@ -20,7 +20,7 @@ pub use auth::{Access, GateCause, IssuePause, KiwoomError, Shown};
 pub use queue::{GateReport, GateView, MinuteUsage, PathGateReport, TrUsage, Usage};
 use dispatch::{queue_gone, report_counters, run, tick_upstream};
 use queue::{DedupeKey, Dispatch, Gate, Pacing, Queue, RateWindows, SendWindow};
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub use queue::{QueueDepth, QueueHold};
 
 use std::fmt;
@@ -240,13 +240,13 @@ impl KiwoomRest {
         self.inner.usage()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn hold_queue(&self) -> QueueHold {
         self.inner.lock().held = true;
         QueueHold(self.inner.clone())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn dispatch_metrics(&self) -> (usize, usize) {
         self.inner.lock().metrics.snapshot()
     }
@@ -257,7 +257,7 @@ impl KiwoomRest {
         IssuePause { inner: self.inner.clone(), pause: Some(pause) }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
         let api_id = api_id.into();
         let q = self.inner.lock();
@@ -458,7 +458,7 @@ impl Inner {
 
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
     //! 가짜 전송. 보낸 요청을 기록하고, 응답은 테스트가 준 함수가 만든다.
 

@@ -151,7 +151,7 @@ impl Inner {
     pub(super) fn next_step(&self) -> Step {
         let now_kst = self.clock.now();
         let mut q = self.lock();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         if q.held {
             return Step::Idle;
         }
@@ -239,7 +239,7 @@ impl Inner {
         if wants_issue && !running {
             if let Some(gate) = q.pause_issue.as_ref().filter(|gate| !gate.is_released()) {
                 gate.arrive();
-            } else if let Some(r) = self.slot_ready(&q.rate_windows, #[cfg(test)] &q.metrics, Endpoint::ISSUE, Priority::Order, now).at {
+            } else if let Some(r) = self.slot_ready(&q.rate_windows, #[cfg(any(test, feature = "testing"))] &q.metrics, Endpoint::ISSUE, Priority::Order, now).at {
                 issue_wait = Some(r);
             } else {
                 q.last_send = Some(now);
@@ -306,20 +306,20 @@ impl Inner {
     }
 
 
-    fn slot_ready(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> SlotReady {
-        let tr_at = self.tr_ready_at(rate_windows, #[cfg(test)] metrics, endpoint, priority, now);
-        let total_at = self.total_ready_at(rate_windows, #[cfg(test)] metrics, endpoint, priority, now);
+    fn slot_ready(&self, rate_windows: &RateWindows, #[cfg(any(test, feature = "testing"))] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> SlotReady {
+        let tr_at = self.tr_ready_at(rate_windows, #[cfg(any(test, feature = "testing"))] metrics, endpoint, priority, now);
+        let total_at = self.total_ready_at(rate_windows, #[cfg(any(test, feature = "testing"))] metrics, endpoint, priority, now);
         SlotReady { at: tr_at.into_iter().chain(total_at).max(), by_tr: tr_at.is_some() }
     }
 
     fn scan(&self, q: &mut Queue, now: Instant) -> StepScan {
-        let Queue { lanes, jobs, path_gates, rate_windows, #[cfg(test)] metrics, .. } = &mut *q;
+        let Queue { lanes, jobs, path_gates, rate_windows, #[cfg(any(test, feature = "testing"))] metrics, .. } = &mut *q;
         let mut slots: HashMap<(Endpoint, Priority), SlotReady> = HashMap::new();
         let mut first_ready = None;
         let mut soonest: Option<Instant> = None;
         for (lane, ids) in lanes.iter().enumerate() {
             for (position, id) in ids.iter().enumerate() {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "testing"))]
                 metrics.record_job_visit();
                 let job = jobs.get_mut(id).expect("대기열의 id는 jobs에 있다");
                 let (endpoint, priority) = job.slot();
@@ -329,7 +329,7 @@ impl Inner {
                 let ready = *slots.entry((endpoint, priority)).or_insert_with(|| {
                     self.slot_ready(
                         rate_windows,
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "testing"))]
                         metrics,
                         endpoint,
                         priority,
@@ -347,21 +347,21 @@ impl Inner {
         StepScan { first_ready, soonest }
     }
 
-    pub(super) fn total_ready_at(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
+    pub(super) fn total_ready_at(&self, rate_windows: &RateWindows, #[cfg(any(test, feature = "testing"))] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
         if endpoint == Endpoint::ISSUE || !matches!(self.pacing, Pacing::PerTr) {
             return None;
         }
         rate_windows.total.as_ref().and_then(|total| {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             metrics.record_window_eval();
             total.ready_at(now, true, priority)
         })
     }
 
-    pub(super) fn tr_ready_at(&self, rate_windows: &RateWindows, #[cfg(test)] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
+    pub(super) fn tr_ready_at(&self, rate_windows: &RateWindows, #[cfg(any(test, feature = "testing"))] metrics: &DispatchMetrics, endpoint: Endpoint, priority: Priority, now: Instant) -> Option<Instant> {
         let window = rate_windows.windows.get(&endpoint);
         let held = window.and_then(|w| {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             metrics.record_window_eval();
             w.ready_at(now, matches!(self.pacing, Pacing::PerTr), priority)
         });

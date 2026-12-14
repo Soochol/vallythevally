@@ -3691,6 +3691,7 @@ dependencies = [
 name = "test-features"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
  "futures-util",
  "reqwest",
  "rustix",

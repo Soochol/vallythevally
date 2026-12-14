@@ -172,17 +172,17 @@ pub struct Usage {
     pub trs: Vec<TrUsage>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueueDepth {
     pub queued: usize,
     pub abandoned: usize,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub struct QueueHold(pub(super) Arc<Inner>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl Drop for QueueHold {
     fn drop(&mut self) {
         self.0.lock().held = false;
@@ -229,14 +229,14 @@ pub(super) struct ProbeTurn {
     pub(super) another_tr_waited: bool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Default)]
 pub(super) struct DispatchMetrics {
     job_visits: std::sync::atomic::AtomicUsize,
     window_evals: std::sync::atomic::AtomicUsize,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl DispatchMetrics {
     pub(super) fn record_job_visit(&self) {
         self.job_visits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -269,9 +269,9 @@ impl RateWindows {
 
 #[derive(Default)]
 pub(super) struct Queue {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(super) held: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(super) metrics: DispatchMetrics,
     pub(super) issue: IssueRun,
     pub(super) pause_issue: Option<Arc<PauseGate>>,
@@ -308,7 +308,7 @@ impl Queue {
             return self.has_market_work();
         }
         self.lanes.iter().flatten().any(|id| {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             self.metrics.record_job_visit();
             !self.path_gate_probing(self.jobs[id].key.api_id)
         })
@@ -374,7 +374,7 @@ impl Queue {
             .flatten()
             .copied()
             .filter(|id| {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "testing"))]
                 self.metrics.record_job_visit();
                 self.jobs[id].is_abandoned()
             })
