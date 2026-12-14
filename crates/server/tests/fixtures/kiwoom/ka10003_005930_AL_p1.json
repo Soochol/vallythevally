@@ -12,6 +12,7 @@
    "pre_rt": "+0.14",
    "cntr_trde_qty": "+30",
    "acc_trde_qty": "1000",
+   "cntr_str": "112.34",
    "stex_tp": "KRX"
   },
   {
@@ -21,6 +22,7 @@
    "pre_rt": "+0.14",
    "cntr_trde_qty": "-12",
    "acc_trde_qty": "1000",
+   "cntr_str": "n/a",
    "stex_tp": "NXT"
   },
   {

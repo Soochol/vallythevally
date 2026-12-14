@@ -1589,3 +1589,8 @@ test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(
   pending.reply({ body: { symbol: CODE, asks: [{ price: 70100, quantity: 100 }], bids: [{ price: 70000, quantity: 100 }], totalAskQuantity: 100, totalBidQuantity: 100, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
   await expect(page.getByTestId("price-ladder")).toBeVisible();
 });
+
+test("당일 체결 REST 조회에 체결강도가 있으면 실시간 전에도 강도를 보인다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000, 1000, [{ time: "09:30:01", price: 70_100, quantity: 5, exchange: "krx", strength: 112.34 }]);
+  await expect(page.getByTestId("ladder-strength")).toContainText("112.34%");
+});

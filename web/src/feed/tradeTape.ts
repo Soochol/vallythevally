@@ -539,6 +539,17 @@ function lastNumber(trades: readonly FeedTrade[], pick: (trade: FeedTrade) => nu
   return null;
 }
 
+function historyStrength(trades: readonly TradePrint[], upperBound: number): number | null {
+  for (const print of trades) {
+    const second = parseClockSecond(print.time);
+    if (second === null || second >= upperBound) continue;
+    if (print.strength !== undefined && print.strength !== null && Number.isFinite(print.strength)) {
+      return print.strength;
+    }
+  }
+  return null;
+}
+
 function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: number): TapeState {
   if (trades.length === 0) return state;
   const rows: TradeRow[] = trades.map((trade, index) => ({
@@ -584,6 +595,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       const rows = tradePrintRows(action.tape.trades, state.nextKey);
       const nextKey = state.nextKey + action.tape.trades.length;
       const upperBound = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
+      const strength = state.strength ?? historyStrength(action.tape.trades, upperBound);
       const filtered = upperBound === Infinity ? rows : rows.filter((row) => row.secondOfDay < upperBound);
       if (filtered.length === 0) {
         const emptyBottom: TapeBottom =
@@ -599,7 +611,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
               ? floorWon
               : Math.min(state.emptyHistoryFloor, floorWon)
             : 0;
-        return { ...state, bottom: emptyBottom, emptyHistoryFloor, historyVenue: action.tape.venue, nextKey };
+        return { ...state, bottom: emptyBottom, emptyHistoryFloor, historyVenue: action.tape.venue, strength, nextKey };
       }
       const [, oldestSecond] = secondBounds(filtered);
       const { segments, hasBelow } = replaceSecondRangeDetailed(state.segments, filtered, floorWon, oldestSecond, upperBound);
@@ -619,6 +631,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
         bottom,
         historyVenue: action.tape.venue,
         historyTotals: historyTotalsOf(segments),
+        strength,
         nextKey,
       });
     }

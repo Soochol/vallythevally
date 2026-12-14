@@ -11,7 +11,8 @@ const at = (hhmmss: string): number => {
   return DAY + h! * 3600 + m! * 60 + s!;
 };
 
-const print = (time: string, price: number, quantity: number, exchange: Venue | null = "krx") => ({ time, price, quantity, exchange });
+const print = (time: string, price: number, quantity: number, exchange: Venue | null = "krx", strength?: number) =>
+  ({ time, price, quantity, exchange, ...(strength === undefined ? {} : { strength }) });
 const tapeOf = (trades: TradeTape["trades"], venue: Venue = "combined"): TradeTape => ({ symbol: "005930", venue, trades, skippedRows: 0 });
 const live = (t: string, price: number, qty: number, venue: Venue | null = "krx", strength: number | null = null, sameTimeRatio?: number): FeedTrade => ({ t: at(t), price, qty, venue, strength, ...(sameTimeRatio === undefined ? {} : { sameTimeRatio }) });
 const run = (...actions: TapeAction[]) => actions.reduce(tapeReducer, emptyTape);
@@ -114,8 +115,12 @@ test("끊김은 구분 줄 하나로 보이고 이어지면 같은 줄이 닫힌
 
 test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다", () => {
   expect(run({ type: "live", trades: [live("10:00:00", 1, 1)], receivedAt: 0 }).strength).toBeNull();
+  const fromHistory = run({ type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34), print("10:00:01", 1, 1, "krx", 110)]) });
+  expect(fromHistory.strength).toBe(112.34);
   const state = run({ type: "live", trades: [live("10:00:00", 1, 1, "krx", 101.5), live("10:00:01", 1, 1, "krx", 102.25), live("10:00:02", 1, 1, "krx", null)], receivedAt: 0 });
   expect(state.strength).toBe(102.25);
+  const liveThenHistory = run({ type: "live", trades: [live("10:00:03", 1, 1, "krx", 130)], receivedAt: 0 }, { type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34)]) });
+  expect(liveThenHistory.strength).toBe(130);
 });
 
 test("동시간비는 가장 최근에 받은 값을 유지하고 초기화하면 사라진다", () => {

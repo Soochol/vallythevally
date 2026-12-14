@@ -24,12 +24,35 @@ function fakeFeed() {
   return { feed, subs };
 }
 
-const print = (price: number, side: "buy" | "sell" | "unknown", venue: "unknown" | "krx" | "nxt" = "unknown") => ({ atMs: 1_795_000_000_999, price, quantity: 4, side, venue }) as const;
+const print = (
+  price: number,
+  side: "buy" | "sell" | "unknown",
+  venue: "unknown" | "krx" | "nxt" = "unknown",
+  strengthCenti?: number,
+  sameTimeRatioCenti?: number,
+) =>
+  ({
+    atMs: 1_795_000_000_999,
+    price,
+    quantity: 4,
+    side,
+    venue,
+    ...(strengthCenti === undefined ? {} : { strengthCenti }),
+    ...(sameTimeRatioCenti === undefined ? {} : { sameTimeRatioCenti }),
+  }) as const;
 
 describe("기존 창으로 넘기는 모양", () => {
-  test("체결은 초 단위 시각과 매도 음수 수량으로 바꾼다", () => {
+  test("체결은 초 단위 시각과 매도 음수 수량, 체결강도, 동시간비로 바꾼다", () => {
     expect(legacyTrade(print(70_100, "sell"), "krx")).toEqual({ t: 1_795_000_000, price: 70_100, qty: -4, venue: "krx", strength: null });
-    expect(legacyTrade(print(70_100, "buy"), "combined")).toMatchObject({ qty: 4, venue: null });
+    expect(legacyTrade(print(70_100, "buy", "krx", 11_234, 9_395), "combined")).toEqual({
+      t: 1_795_000_000,
+      price: 70_100,
+      qty: 4,
+      venue: "krx",
+      strength: 112.34,
+      sameTimeRatio: 93.95,
+    });
+    expect(legacyTrade(print(70_100, "buy"), "combined")).toMatchObject({ qty: 4, venue: null, strength: null });
     expect(legacyTrade(print(70_100, "unknown"), "nxt")).toMatchObject({ qty: 4, venue: "nxt" });
     expect(legacyTrade(print(70_100, "buy", "nxt"), "combined")).toMatchObject({ venue: "nxt" });
     expect(legacyTrade(print(70_100, "buy", "krx"), "combined")).toMatchObject({ venue: "krx" });

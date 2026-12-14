@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::api::InvestorUnit;
 pub use kiwoom_core::realtime::{AccountEvent, RealItem, RealType, Registrations, WsFrame, parse_broker_side, parse_broker_sides, parse_real_item, parse_ws_frame, reg_message, remove_message, vi_reg_message};
-use kiwoom_core::realtime::{hhmmss, vi_release_time};
+use kiwoom_core::realtime::{hhmmss, level_centi, vi_release_time};
 pub use kiwoom_core::wire::{AccountFill, AccountKind, TokenResponse, WireError, WsControl, account_reg_message, account_remove_message, parse_kst_datetime, signed, stock_price, unsigned};
 use crate::api::{self, ExcludeKind};
 use crate::investor_days::InvestorDay;
@@ -870,7 +870,13 @@ pub struct TradeRow {
     tm: String,
     cur_prc: String,
     cntr_trde_qty: String,
+    cntr_str: String,
     stex_tp: String,
+}
+
+fn trade_strength(raw: &str) -> Option<f64> {
+    let normalized = without_commas(raw);
+    level_centi(normalized.trim().trim_start_matches(['+', '-'])).map(|centi| centi as f64 / 100.0)
 }
 
 impl StockTradesResponse {
@@ -881,7 +887,7 @@ impl StockTradesResponse {
                 "NXT" => Some(api::Venue::Nxt),
                 _ => None,
             };
-            Ok(api::TradePrint { time: clock_text(r.tm.trim())?, price: unsigned(&r.cur_prc)?, quantity: signed(&r.cntr_trde_qty)?, exchange })
+            Ok(api::TradePrint { time: clock_text(r.tm.trim())?, price: unsigned(&r.cur_prc)?, quantity: signed(&r.cntr_trde_qty)?, exchange, strength: trade_strength(&r.cntr_str) })
         }, "ka10003")
     }
 }
@@ -2483,13 +2489,13 @@ mod tests {
         let page: StockTradesResponse = serde_json::from_str(&fixture("ka10003_005930_AL_p1")).unwrap();
         let parsed = page.trades();
         assert_eq!(parsed.skipped, 1, "시각이 여섯 자리가 아닌 행");
-        let seen: Vec<_> = parsed.rows.iter().map(|t| (t.time.as_str(), t.price, t.quantity, t.exchange)).collect();
+        let seen: Vec<_> = parsed.rows.iter().map(|t| (t.time.as_str(), t.price, t.quantity, t.exchange, t.strength)).collect();
         assert_eq!(
             seen,
             [
-                ("15:30:00", 70_100, 30, Some(api::Venue::Krx)),
-                ("15:29:59", 70_000, -12, Some(api::Venue::Nxt)),
-                ("15:29:58", 70_000, 5, None),
+                ("15:30:00", 70_100, 30, Some(api::Venue::Krx), Some(112.34)),
+                ("15:29:59", 70_000, -12, Some(api::Venue::Nxt), None),
+                ("15:29:58", 70_000, 5, None, None),
             ]
         );
         assert!(serde_json::from_value::<StockTradesResponse>(json!({"return_code": 0})).is_err());

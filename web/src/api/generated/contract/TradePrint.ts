@@ -2,4 +2,4 @@
 import type { PrintVenue } from "./PrintVenue";
 import type { TradeSide } from "./TradeSide";
 
-export type TradePrint = { atMs: number, price: number, quantity: number, side: TradeSide, venue: PrintVenue, };
+export type TradePrint = { atMs: number, price: number, quantity: number, side: TradeSide, venue: PrintVenue, strengthCenti?: number, sameTimeRatioCenti?: number, };

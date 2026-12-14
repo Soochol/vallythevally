@@ -108,11 +108,14 @@ describe("직결 시세 이진 전송 코덱", () => {
       encodeMarketBatch([{ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs: 1, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] }]),
     );
     const badSide = tradeBytes.slice();
-    badSide[tradeBytes.length - 2] = 9;
+    badSide[tradeBytes.length - 11] = 9;
     expect(decodeMarketBatch(badSide.buffer)).toBeNull();
     const badPrintVenue = tradeBytes.slice();
-    badPrintVenue[tradeBytes.length - 1] = 9;
+    badPrintVenue[tradeBytes.length - 10] = 9;
     expect(decodeMarketBatch(badPrintVenue.buffer)).toBeNull();
+    const badTradeFlags = tradeBytes.slice();
+    badTradeFlags[tradeBytes.length - 9] = 4;
+    expect(decodeMarketBatch(badTradeFlags.buffer)).toBeNull();
 
     const programBytes = new Uint8Array(
       encodeMarketBatch([{ type: "program", symbol: "005930", rows: [{ atMs: 1, price: null, sellQty: 0, sellAmountMw: 0, buyQty: 0, buyAmountMw: 0, netQty: 0, netQtyChange: 0, netAmountMw: 0, netAmountChangeMw: 0 }] }]),
@@ -132,7 +135,7 @@ describe("직결 시세 이진 전송 코덱", () => {
   test("skimMarketBatch와 joinMarketItems는 항목 바이트만 훑어 부분집합·오프셋 0 아님·잘린 입력을 다룬다", () => {
     const batch: EngineMarketData[] = [
       { type: "book", symbol: "005930", venue: "combined", state: { atMs: 10, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 6 }], totalAskQuantity: 5, totalBidQuantity: 6, expected: null } },
-      { type: "trades", symbol: "000660", venue: "krx", prints: [{ atMs: 20, price: 200_000, quantity: 2, side: "buy", venue: "krx" }] },
+      { type: "trades", symbol: "000660", venue: "krx", prints: [{ atMs: 20, price: 200_000, quantity: 2, side: "buy", venue: "krx", strengthCenti: 11_234, sameTimeRatioCenti: 9_395 }] },
       { type: "program", symbol: "005930", rows: [{ atMs: 30, price: null, sellQty: 1, sellAmountMw: 1, buyQty: 2, buyAmountMw: 2, netQty: 1, netQtyChange: 0, netAmountMw: 1, netAmountChangeMw: 0 }] },
       { type: "brokers", symbol: "000660", state: { atMs: 40, sells: [{ code: "001", name: "한국", cumulativeQty: 10, changeQty: 1 }], buys: [], foreignNet: -5, foreignChange: null } },
     ];
