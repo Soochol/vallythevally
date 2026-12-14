@@ -83,6 +83,11 @@ test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면
   useUiStore.getState().setTradeHighlight({ enabled: false, thresholdWon: 10_000_000, sound: true });
   expect(useUiStore.getState().revision).toBe(before + 3);
   expect(activeThresholdWon(useUiStore.getState().prefs.tradeHighlight)).toBeNull();
+
+  useUiStore.getState().setTradeHighlight({ enabled: true, thresholdWon: Number.POSITIVE_INFINITY, sound: false });
+  useUiStore.getState().setTradeHighlight({ enabled: true, thresholdWon: 5_000_000, sound: false });
+  expect(useUiStore.getState().prefs.tradeHighlight).toEqual({ enabled: false, thresholdWon: 10_000_000, sound: true });
+  expect(useUiStore.getState().revision).toBe(before + 3);
 });
 
 test("체결 최소 금액 필터를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않으며 마지막 직접 금액을 기억한다", () => {

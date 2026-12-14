@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { MIN_WON_INPUT, parseWonInput, stepWonLadder } from "../../lib/won";
-import { formatThresholdWon } from "../../layout/windows/tradeHighlight";
+import { parseWonInput, stepWonLadder } from "../../lib/won";
+import { formatThresholdWon, isValidThresholdWon } from "../../layout/windows/tradeHighlight";
 import { useLayerEscape } from "../../ui/Popover";
 
 interface Props {
@@ -52,7 +52,7 @@ export function WonThresholdInput({ value, label, disabled = false, inputRef, on
             const raw = event.target.value;
             setDraft(raw);
             const parsed = parseWonInput(raw, { clampMin: false });
-            if (parsed !== null && parsed >= MIN_WON_INPUT) {
+            if (isValidThresholdWon(parsed)) {
               setInvalid(false);
               onCommit(parsed);
               return;
@@ -62,7 +62,7 @@ export function WonThresholdInput({ value, label, disabled = false, inputRef, on
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
-              const base = parsedDraft !== null && parsedDraft >= MIN_WON_INPUT ? parsedDraft : value;
+              const base = isValidThresholdWon(parsedDraft) ? parsedDraft : value;
               const next = stepWonLadder(base, event.key === "ArrowUp" ? 1 : -1);
               valueOnFocus.current = next;
               setDraft(null);
@@ -73,7 +73,7 @@ export function WonThresholdInput({ value, label, disabled = false, inputRef, on
             }
             if (event.key === "Enter") {
               if (!invalid) {
-                valueOnFocus.current = parsedDraft !== null && parsedDraft >= MIN_WON_INPUT ? parsedDraft : value;
+                valueOnFocus.current = isValidThresholdWon(parsedDraft) ? parsedDraft : value;
                 setDraft(null);
               }
               return;

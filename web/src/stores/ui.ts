@@ -124,6 +124,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setTradeHighlight: (tradeHighlight) =>
       set((s) => {
+        if (!isValidThresholdWon(tradeHighlight.thresholdWon)) return s;
         const lastCustomHighlightWon = customHighlightWonOf(tradeHighlight) ?? s.lastCustomHighlightWon;
         if (sameTradeHighlight(s.prefs.tradeHighlight, tradeHighlight)) {
           return lastCustomHighlightWon === s.lastCustomHighlightWon ? s : { lastCustomHighlightWon };

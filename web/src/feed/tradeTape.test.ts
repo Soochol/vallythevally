@@ -432,6 +432,25 @@ test("older 합치기는 위 구간과 아래 구간과 floor가 낮은 구간�
   );
   expect(emptiedByOlder.emptyHistoryFloor).toBe(minAmountWon("100m"));
   expect(visibleEntries(emptiedByOlder, "combined", 0).blocked).toBe(true);
+
+  const highFloorStartOfDay = tapeReducer(
+    run({
+      type: "history",
+      tape: tapeOf([print("10:00:00", 100_000, 10)]),
+      floorWon: 0,
+    }),
+    {
+      type: "older",
+      floorWon: 500_000_000,
+      untilSecond: 36_000,
+      page: olderPageOf([], null),
+    },
+  );
+  expect(visibleEntries(highFloorStartOfDay, "combined", 500_000_000).bottom).toEqual({ kind: "start-of-day" });
+  expect(visibleEntries(highFloorStartOfDay, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 35_999, floorWon: 0 },
+  });
 });
 
 test("첫 쪽·전체·이전 쪽 도착 순서 6가지 모두 같은 visibleEntries를 만든다", () => {

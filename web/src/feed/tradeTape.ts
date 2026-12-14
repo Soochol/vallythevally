@@ -90,6 +90,7 @@ export interface TapeState {
   readonly pendingOverflowed: boolean;
   readonly segments: readonly TapeSegment[];
   readonly emptyHistoryFloor: number;
+  readonly startOfDayFloor: number | null;
   readonly bottom: TapeBottom;
   readonly olderRequest: OlderRequestState | null;
   readonly historyVenue: Venue | null;
@@ -109,6 +110,7 @@ export const emptyTape: TapeState = {
   pendingOverflowed: false,
   segments: [],
   emptyHistoryFloor: 0,
+  startOfDayFloor: null,
   bottom: { kind: "idle" },
   olderRequest: null,
   historyVenue: null,
@@ -458,6 +460,7 @@ function trimHeldRows(state: TapeState): TapeState {
     ...state,
     segments: merged,
     bottom,
+    startOfDayFloor: bottom.kind === "start-of-day" ? state.startOfDayFloor : null,
     historyTotals: historyTotalsOf(merged),
   };
 }
@@ -626,6 +629,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
         segments,
         emptyHistoryFloor: 0,
         bottom,
+        startOfDayFloor: bottom.kind === "start-of-day" ? state.startOfDayFloor : null,
         historyVenue: action.tape.venue,
         historyTotals: historyTotalsOf(segments),
         nextKey,
@@ -668,6 +672,12 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
           : action.page.nextCursor !== undefined
             ? { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon, cursor: action.page.nextCursor }
             : { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon };
+      const startOfDayFloor =
+        bottom.kind === "start-of-day"
+          ? hasBelow && state.bottom.kind === "start-of-day" && state.startOfDayFloor !== null
+            ? Math.min(state.startOfDayFloor, action.floorWon)
+            : action.floorWon
+          : null;
       return trimHeldRows({
         ...state,
         segments,
@@ -677,6 +687,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
             : state.emptyHistoryFloor === 0
               ? action.floorWon
               : Math.min(state.emptyHistoryFloor, action.floorWon),
+        startOfDayFloor,
         bottom,
         olderRequest: null,
         historyTotals: historyTotalsOf(segments),
@@ -701,6 +712,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
           pendingOverflowed: false,
           segments: [],
           emptyHistoryFloor: 0,
+          startOfDayFloor: null,
           historyTotals: NO_TOTALS,
           bottom: oldest === null ? { kind: "idle" } : { kind: "more", untilSecond: oldest, floorWon: 0 },
           olderRequest: null,
@@ -767,7 +779,17 @@ export function visibleEntries(state: TapeState, venue: Venue, minWon: number): 
   const segmentView = filterSegments(state.segments, venue, minWon);
   const entries = segmentView.entries.length === 0 ? headEntries : headEntries.length === 0 ? segmentView.entries : [...headEntries, ...segmentView.entries];
   const emptyBlocked = segmentView.blockedBottom === null && state.segments.length === 0 && state.emptyHistoryFloor > minWon;
-  const blocked = segmentView.blockedBottom !== null || emptyBlocked;
+  const tail = state.segments.length > 0 ? state.segments[state.segments.length - 1] : undefined;
+  const tailLower = tail !== undefined ? segmentLowerSecond(tail) : 0;
+  const startOfDayBlocked =
+    segmentView.blockedBottom === null &&
+    !emptyBlocked &&
+    state.bottom.kind === "start-of-day" &&
+    state.startOfDayFloor !== null &&
+    state.startOfDayFloor > minWon &&
+    tail !== undefined &&
+    tailLower > 0;
+  const blocked = segmentView.blockedBottom !== null || emptyBlocked || startOfDayBlocked;
 
   let baseBottom: TapeBottom;
   if (segmentView.blockedBottom !== null) {
@@ -777,6 +799,8 @@ export function visibleEntries(state: TapeState, venue: Venue, minWon: number): 
       state.bottom.kind === "unavailable"
         ? state.bottom
         : { kind: "more", untilSecond: historyUpperSecond(state), floorWon: minWon };
+  } else if (startOfDayBlocked) {
+    baseBottom = { kind: "more", untilSecond: tailLower - 1, floorWon: minWon };
   } else {
     baseBottom =
       state.bottom.kind === "more" && state.bottom.floorWon !== minWon

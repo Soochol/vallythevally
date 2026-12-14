@@ -5,7 +5,7 @@ import { useServerSeconds } from "../../api/serverClock";
 import { formatKstClockSeconds } from "../../lib/time";
 import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
-import { useDocumentVisible } from "../workspace/windowVisibility";
+import { useLiveGate } from "../workspace/windowVisibility";
 import { formatQuantity } from "./format";
 import { ratioSplit } from "./ladder";
 import type { WindowId, WindowKind } from "../../layout/kinds";
@@ -32,7 +32,7 @@ export function FooterRatioBar({ ask, bid }: { ask: number | null; bid: number |
 }
 
 export function FooterClock({ ask, bid, replayAt }: { ask: number | null; bid: number | null; replayAt?: UnixSeconds | null }) {
-  const liveSec = useServerSeconds(useDocumentVisible() && (replayAt === undefined || replayAt === null));
+  const liveSec = useServerSeconds(useLiveGate(replayAt === undefined || replayAt === null));
   const nowSec = replayAt ?? liveSec;
   const clock = formatKstClockSeconds(nowSec);
   const ratio = formatTotalRatio(ask, bid);

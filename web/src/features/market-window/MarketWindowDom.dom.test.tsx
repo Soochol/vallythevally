@@ -624,6 +624,10 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
     expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(10_000_000);
   }
 
+  fireEvent.change(thresholdInput, { target: { value: "99999999999억" } });
+  expect(thresholdInput.getAttribute("aria-invalid")).toBe("true");
+  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(10_000_000);
+
   fireEvent.change(thresholdInput, { target: { value: "5천만" } });
   expect(thresholdInput.getAttribute("aria-invalid")).toBeNull();
   expect(tradesPop.textContent).toContain("= 50,000,000원");
@@ -669,6 +673,17 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   const orderPop = await screen.findByTestId("order-settings");
   expect(orderPop.textContent).toContain("10호가·호가주문·체결창");
   expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
+
+  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+  const resetPop = await screen.findByTestId("trades-settings");
+  fireEvent.click(within(within(resetPop).getByTestId("trade-min-field")).getByRole("button", { name: "1억" }));
+  fireEvent.click(within(resetPop).getByRole("button", { name: "기본값으로" }));
+  const minField = within(resetPop).getByTestId("trade-min-field");
+  fireEvent.click(within(minField).getByRole("button", { name: "직접" }));
+  const minAfterReset = within(minField).getByLabelText("최소 금액 직접 입력") as HTMLInputElement;
+  expect(within(minField).getByRole("button", { name: "직접" }).getAttribute("aria-pressed")).toBe("true");
+  expect(minAfterReset.value).toBe("3천만");
 
   client.clear();
   unmount();

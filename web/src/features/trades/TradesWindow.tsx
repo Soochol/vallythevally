@@ -28,6 +28,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
+import type { MinAmountFocusRequest } from "./MinAmountField";
 import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
 import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
@@ -65,7 +66,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const minWon = useTradesMinWon();
   const setMinWon = useUiStore((s) => s.setTradesMinWon);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [filterFocus, setFilterFocus] = useState<"input" | "preset" | null>(null);
+  const [filterFocus, setFilterFocus] = useState<MinAmountFocusRequest | null>(null);
   const { state, dispatch, history, historyDone, rejected, connected, downSince, downReason, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const effectiveVenue = state.historyVenue ?? venue;
   const quote = useDayQuote(code, effectiveVenue, windowVisible);
@@ -254,10 +255,13 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                     type="button"
                     className="tr-filter-chip-btn"
                     title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
-                    onClick={() => {
-                      setFilterFocus(presetOf(minWon) === "custom" ? "input" : "preset");
-                      setSettingsOpen(true);
-                    }}
+                      onClick={() => {
+                        setFilterFocus((previous) => ({
+                          target: presetOf(minWon) === "custom" ? "input" : "preset",
+                          seq: (previous?.seq ?? 0) + 1,
+                        }));
+                        setSettingsOpen(true);
+                      }}
                   >
                     {formatThresholdWon(minWon)}↑
                   </button>

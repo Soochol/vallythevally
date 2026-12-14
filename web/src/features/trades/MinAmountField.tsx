@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { HIGHLIGHT_PRESETS, presetOf, type HighlightPresetKey } from "../../layout/windows/tradeHighlight";
 import { useLastCustomMinWon, useTradesMinWon, useUiStore } from "../../stores/ui";
@@ -24,9 +24,14 @@ function choiceOf(won: number, customMode: boolean): MinChoice {
   return presetOf(won);
 }
 
+export interface MinAmountFocusRequest {
+  readonly target: "input" | "preset";
+  readonly seq: number;
+}
+
 interface Props {
   readonly inputRef?: RefObject<HTMLInputElement | null>;
-  readonly focusOnOpen?: "input" | "preset" | null;
+  readonly focusOnOpen?: MinAmountFocusRequest | null;
   readonly resetEpoch?: number;
 }
 
@@ -38,23 +43,34 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
   const localInputRef = useRef<HTMLInputElement>(null);
   const resolvedInputRef = inputRef ?? localInputRef;
   const fieldRef = useRef<HTMLDivElement>(null);
-  const pendingFocus = useRef<"input" | "preset" | null>(focusOnOpen);
+  const pendingInputFocus = useRef(false);
+  const handledFocusSeq = useRef(0);
 
   useEffect(() => {
-    if (resetEpoch > 0 || minWon === 0) setCustomMode(false);
-  }, [resetEpoch, minWon]);
+    if (resetEpoch > 0) setCustomMode(false);
+  }, [resetEpoch]);
 
-  useLayoutEffect(() => {
-    if (pendingFocus.current === null) return;
-    const mode = pendingFocus.current;
-    pendingFocus.current = null;
-    if (mode === "input") {
-      resolvedInputRef.current?.focus();
-      resolvedInputRef.current?.select();
+  useEffect(() => {
+    if (minWon === 0) setCustomMode(false);
+  }, [minWon]);
+
+  useEffect(() => {
+    if (focusOnOpen !== null && handledFocusSeq.current !== focusOnOpen.seq) {
+      handledFocusSeq.current = focusOnOpen.seq;
+      pendingInputFocus.current = false;
+      if (focusOnOpen.target === "input") {
+        resolvedInputRef.current?.focus();
+        resolvedInputRef.current?.select();
+      } else {
+        fieldRef.current?.querySelector<HTMLButtonElement>('.ts-seg button[aria-pressed="true"]')?.focus();
+      }
       return;
     }
-    const active = fieldRef.current?.querySelector<HTMLButtonElement>('.ts-seg button[aria-pressed="true"]');
-    active?.focus();
+    if (pendingInputFocus.current) {
+      pendingInputFocus.current = false;
+      resolvedInputRef.current?.focus();
+      resolvedInputRef.current?.select();
+    }
   });
 
   const currentChoice = choiceOf(minWon, customMode);
@@ -65,7 +81,7 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
       setCustomMode(true);
       const next = lastCustomMinWon ?? (minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON);
       if (next !== minWon) setMinWon(next);
-      pendingFocus.current = "input";
+      pendingInputFocus.current = true;
       return;
     }
     setCustomMode(false);

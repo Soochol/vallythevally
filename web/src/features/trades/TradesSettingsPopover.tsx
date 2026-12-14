@@ -3,13 +3,13 @@ import { DEFAULT_TRADE_HIGHLIGHT, sameTradeHighlight } from "../../layout/window
 import { useTradeHighlight, useTradesMinWon, useUiStore } from "../../stores/ui";
 import { CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
-import { MinAmountField } from "./MinAmountField";
+import { MinAmountField, type MinAmountFocusRequest } from "./MinAmountField";
 import { TradeHighlightField } from "./TradeHighlightField";
 
 interface Props {
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
-  readonly focusOnOpen?: "input" | "preset" | null;
+  readonly focusOnOpen?: MinAmountFocusRequest | null;
   readonly leading?: ReactNode;
 }
 
@@ -48,6 +48,7 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
         <Popover
           solid
           anchor={opener}
+          focus={focusOnOpen === null}
           releasesClick={(target) => groupRef.current?.contains(target) === true}
           onClose={() => setOpen(false)}
           role="dialog"

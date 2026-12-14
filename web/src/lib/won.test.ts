@@ -15,6 +15,12 @@ test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("50,000,000")).toBe(50_000_000);
   expect(parseWonInput("50000000")).toBe(50_000_000);
   expect(parseWonInput("50000000원")).toBe(50_000_000);
+  expect(parseWonInput("5천만원")).toBe(50_000_000);
+  expect(parseWonInput("1억원")).toBe(100_000_000);
+  expect(parseWonInput("5000만원")).toBe(50_000_000);
+  expect(parseWonInput("5천원")).toBeNull();
+  expect(parseWonInput("99999999999억")).toBeNull();
+  expect(parseWonInput(`1${"0".repeat(305)}억`)).toBeNull();
   expect(parseWonInput("500만")).toBe(MIN_WON_INPUT);
   expect(parseWonInput("500만", { clampMin: false })).toBeNull();
   expect(parseWonInput("1천만", { clampMin: false })).toBe(MIN_WON_INPUT);
@@ -31,6 +37,8 @@ test("금액 사다리를 위아래 단계로 이동한다", () => {
   expect(stepWonLadder(40_000_000, -1)).toBe(30_000_000);
   expect(stepWonLadder(10_000_000, -1)).toBe(10_000_000);
   expect(stepWonLadder(1_000_000_000, 1)).toBe(1_000_000_000);
+  expect(stepWonLadder(2_000_000_000, 1)).toBe(2_000_000_000);
+  expect(stepWonLadder(2_000_000_000, -1)).toBe(1_000_000_000);
 });
 
 test("금액을 만·억·조 단위로 짧게 표시한다", () => {

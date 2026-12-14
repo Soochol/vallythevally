@@ -256,6 +256,11 @@ test.describe("차트 도구 후속", () => {
       expect(box.height).toBe(24);
     }
     await indicatorRow.hover();
+    const token = indicatorRow.locator("[data-indicator-token]").first();
+    await expect(token).toHaveCSS("text-decoration-style", "dotted");
+    await token.hover();
+    await expect(token).toHaveCSS("text-decoration-style", "solid");
+    await indicatorRow.hover();
     const indicatorButton = await indicatorRow.locator('button[data-indicator-command="toggle"]').boundingBox();
     expect(indicatorButton?.width).toBe(18);
     expect(indicatorButton?.height).toBe(18);

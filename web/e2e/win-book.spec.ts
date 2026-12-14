@@ -1390,11 +1390,13 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(cardHeight).toBe(180);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "ultra" });
 
+    await pop.getByTestId("trade-highlight-field").getByRole("button", { name: "직접" }).click();
     const popOverflow = await pop.evaluate((el) => ({
       popover: el.scrollWidth <= el.clientWidth,
       segmented: [...el.querySelectorAll<HTMLElement>("[role='group']")].every((group) => group.scrollWidth <= group.clientWidth),
     }));
     expect(popOverflow).toEqual({ popover: true, segmented: true });
+    await pop.getByTestId("trade-highlight-field").getByRole("button", { name: "3천만" }).click();
 
     const ultraRowCheck = await ladderRows(page).first().evaluate((row) => {
       const rowBox = row.getBoundingClientRect();

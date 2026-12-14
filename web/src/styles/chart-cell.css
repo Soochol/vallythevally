@@ -52,7 +52,7 @@
 .indicator-tokens[hidden] { display:none; }
 .indicator-token { display:inline-flex; align-items:center; height:18px; padding:0; font-weight:500; font-variant-numeric:tabular-nums; line-height:1; color:var(--text-2); text-underline-offset:var(--s0); cursor:pointer; }
 [data-indicator-row]:is(:hover, :has(:focus-visible)) .indicator-token { color:var(--text); text-decoration:underline dotted; }
-.indicator-token:hover { text-decoration-style:solid; }
+[data-indicator-row]:is(:hover, :has(:focus-visible)) .indicator-token:hover { text-decoration-style:solid; }
 .indicator-token:focus-visible { outline:1px solid var(--accent); outline-offset:1px; border-radius:var(--r-s); }
 .pane-dnd-merge {
   position: absolute;
