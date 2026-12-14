@@ -6,7 +6,7 @@ pub(crate) use shared::card as shared_card;
 pub mod derived;
 mod db_stamp;
 pub mod disclosures;
-mod dto;
+use crate::api::market_overview as dto;
 mod events;
 pub mod futures_days;
 mod kiwoom_overview;

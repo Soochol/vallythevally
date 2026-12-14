@@ -2,13 +2,7 @@ use futures::future::BoxFuture;
 
 use super::{Priority, SourceError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum IndexFutures {
-    Kospi200,
-    Kosdaq150,
-}
+pub use crate::api::IndexFutures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FuturesNet {
