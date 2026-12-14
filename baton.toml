@@ -13,6 +13,7 @@ timeout_minutes = 30
 [workspace]
 worktrees = "../vallythevally-baton-wt"
 herdr_space = "vallythevally-baton"
+ticket_space = "vally #{number} {title}"
 
 [lead]
 mode = "poteto"
