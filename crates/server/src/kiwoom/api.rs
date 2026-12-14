@@ -1063,21 +1063,27 @@ impl ViTriggeredStocks {
 
 market_request!(ViTriggeredStocks, Ka10054, wire::ViTriggeredStocksResponse);
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InvestorTradeSide {
+    Buy,
+    Sell,
+}
+
 const HISTORY_INVESTOR_BUY: &str = "1";
 const HISTORY_INVESTOR_SELL: &str = "2";
 const DAILY_PRICE_INDICATOR_DEFAULT: &str = "0";
 
-const fn history_investor_side_code(side: crate::history::InvestorSide) -> &'static str {
+const fn history_investor_side_code(side: InvestorTradeSide) -> &'static str {
     match side {
-        crate::history::InvestorSide::Buy => HISTORY_INVESTOR_BUY,
-        crate::history::InvestorSide::Sell => HISTORY_INVESTOR_SELL,
+        InvestorTradeSide::Buy => HISTORY_INVESTOR_BUY,
+        InvestorTradeSide::Sell => HISTORY_INVESTOR_SELL,
     }
 }
 
-const fn history_investor_unit_code(unit: crate::history::InvestorUnit) -> &'static str {
+const fn history_investor_unit_code(unit: InvestorUnit) -> &'static str {
     match unit {
-        crate::history::InvestorUnit::Amount => AMOUNT,
-        crate::history::InvestorUnit::Quantity => QUANTITY,
+        InvestorUnit::Amount => AMOUNT,
+        InvestorUnit::Quantity => QUANTITY,
     }
 }
 
@@ -1095,8 +1101,8 @@ impl StockInvestorChart {
         code: StockCode,
         venue: Venue,
         dt: KstDate,
-        side: crate::history::InvestorSide,
-        unit: crate::history::InvestorUnit,
+        side: InvestorTradeSide,
+        unit: InvestorUnit,
     ) -> Self {
         StockInvestorChart {
             dt: dt.yyyymmdd(),
@@ -1122,8 +1128,8 @@ impl AfterCloseInvestorTrade {
     pub fn new(
         market: ListedMarket,
         venue: Venue,
-        side: crate::history::InvestorSide,
-        unit: crate::history::InvestorUnit,
+        side: InvestorTradeSide,
+        unit: InvestorUnit,
     ) -> Self {
         AfterCloseInvestorTrade {
             mrkt_tp: market.order_book_code(),
@@ -1530,36 +1536,34 @@ mod tests {
 
     #[test]
     fn history_warehouse_tr_requests_serialize_exact_bodies_and_routes() {
-        use crate::history::{InvestorSide, InvestorUnit};
-
         let c = StockCode::parse("005930").unwrap();
         let d = today();
 
         assert_eq!((<StockInvestorChart as MarketRequest>::API_ID.as_str(), ApiId::Ka10060.path()), ("ka10060", "/api/dostk/chart"));
         assert_eq!(
-            body(StockInvestorChart::new(c, Venue::Combined, d, InvestorSide::Buy, InvestorUnit::Amount)),
+            body(StockInvestorChart::new(c, Venue::Combined, d, InvestorTradeSide::Buy, InvestorUnit::Amount)),
             json!({"dt": "20261109", "stk_cd": "005930_AL", "amt_qty_tp": "1", "trde_tp": "1", "unit_tp": "1"})
         );
         assert_eq!(
-            body(StockInvestorChart::new(c, Venue::Krx, d, InvestorSide::Sell, InvestorUnit::Quantity)),
+            body(StockInvestorChart::new(c, Venue::Krx, d, InvestorTradeSide::Sell, InvestorUnit::Quantity)),
             json!({"dt": "20261109", "stk_cd": "005930", "amt_qty_tp": "2", "trde_tp": "2", "unit_tp": "1"})
         );
         assert_eq!(
-            body(StockInvestorChart::new(c, Venue::Nxt, d, InvestorSide::Buy, InvestorUnit::Quantity))["stk_cd"],
+            body(StockInvestorChart::new(c, Venue::Nxt, d, InvestorTradeSide::Buy, InvestorUnit::Quantity))["stk_cd"],
             "005930_NX"
         );
 
         assert_eq!((<AfterCloseInvestorTrade as MarketRequest>::API_ID.as_str(), ApiId::Ka10066.path()), ("ka10066", "/api/dostk/mrkcond"));
         assert_eq!(
-            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Krx, InvestorSide::Buy, InvestorUnit::Amount)),
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Krx, InvestorTradeSide::Buy, InvestorUnit::Amount)),
             json!({"mrkt_tp": "001", "amt_qty_tp": "1", "trde_tp": "1", "stex_tp": "1"})
         );
         assert_eq!(
-            body(AfterCloseInvestorTrade::new(ListedMarket::Kosdaq, Venue::Nxt, InvestorSide::Sell, InvestorUnit::Quantity)),
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kosdaq, Venue::Nxt, InvestorTradeSide::Sell, InvestorUnit::Quantity)),
             json!({"mrkt_tp": "101", "amt_qty_tp": "2", "trde_tp": "2", "stex_tp": "2"})
         );
         assert_eq!(
-            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorSide::Sell, InvestorUnit::Amount))["stex_tp"],
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorTradeSide::Sell, InvestorUnit::Amount))["stex_tp"],
             "3"
         );
 

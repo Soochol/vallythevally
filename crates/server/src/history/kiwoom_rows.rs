@@ -1,36 +1,30 @@
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
-use serde::Deserialize;
 
-use super::{
-    ChartBody, ChartRow, PriceScale, StockForeignHoldingsResponse, WON_PER_MILLION, WireError, index_price, optional,
-    parse_kst_datetime, shares, stock_price, unsigned,
-};
 use crate::history;
+use crate::kiwoom::api::InvestorTradeSide;
+use crate::kiwoom::wire::{
+    AfterCloseInvestorRow, AfterCloseInvestorTradeResponse, ChartBody, ChartRow, DailyStockPriceResponse, PriceScale, SHARES_PER_THOUSAND,
+    StockForeignHoldingsResponse, StockInvestorChartResponse, StockInvestorChartRow, StockProgramStatusResponse, StockProgramStatusRow,
+    WON_PER_MILLION_U64, WireError, checked_sqlite_u64, index_price, optional, parse_kst_datetime, shares, stock_price, strict_price,
+    strip_kiwoom_stock_code, unsigned,
+};
 
-pub const SHARES_PER_THOUSAND: u64 = 1_000;
-pub const WON_PER_MILLION_U64: u64 = WON_PER_MILLION as u64;
-const SQLITE_MAX_U64: u64 = i64::MAX as u64;
-
-fn checked_sqlite_u64(value: u64, raw: &str) -> Result<u64, WireError> {
-    if value > SQLITE_MAX_U64 {
-        return Err(WireError(format!("값이 너무 큽니다: {raw:?}")));
+impl From<history::InvestorSide> for InvestorTradeSide {
+    fn from(side: history::InvestorSide) -> Self {
+        match side {
+            history::InvestorSide::Buy => InvestorTradeSide::Buy,
+            history::InvestorSide::Sell => InvestorTradeSide::Sell,
+        }
     }
-    Ok(value)
 }
 
-fn strict_price(s: &str, price: fn(&str) -> Result<Price, WireError>) -> Result<Price, WireError> {
-    let parsed = price(s)?;
-    checked_sqlite_u64(parsed.centi(), s)?;
-    Ok(parsed)
-}
-
-pub fn strip_kiwoom_stock_code(raw: &str) -> Result<StockCode, WireError> {
-    let trimmed = raw.trim();
-    let stripped = trimmed
-        .strip_suffix("_AL")
-        .or_else(|| trimmed.strip_suffix("_NX"))
-        .unwrap_or(trimmed);
-    StockCode::parse(stripped).map_err(|e| WireError(format!("{e}: {raw:?}")))
+impl From<history::InvestorUnit> for crate::kiwoom::api::InvestorUnit {
+    fn from(unit: history::InvestorUnit) -> Self {
+        match unit {
+            history::InvestorUnit::Amount => crate::kiwoom::api::InvestorUnit::Amount,
+            history::InvestorUnit::Quantity => crate::kiwoom::api::InvestorUnit::Quantity,
+        }
+    }
 }
 
 pub fn parse_percent_basis_points(s: &str) -> Result<history::BasisPoints, WireError> {
@@ -242,22 +236,20 @@ fn collect_history_rows<R, T>(
     ParsedHistoryRows { rows: parsed, dropped, empty_response: false }
 }
 
-impl StockForeignHoldingsResponse {
-    pub fn parse_history_rows(&self) -> ParsedHistoryRows<history::ForeignHoldingDay> {
-        collect_history_rows(
-            &self.stk_frgnr,
-            |r| r.dt.trim().is_empty() && r.poss_stkcnt.trim().is_empty() && r.wght.trim().is_empty(),
-            |r| r.dt.as_str(),
-            |r| {
-                let day = KstDate::parse_yyyymmdd(r.dt.trim()).ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt)))?;
-                Ok(history::ForeignHoldingDay {
-                    day,
-                    shares: checked_sqlite_u64(shares(&r.poss_stkcnt)?, &r.poss_stkcnt)?,
-                    weight: parse_percent_basis_points(&r.wght)?,
-                })
-            },
-        )
-    }
+pub fn parse_foreign_holding_rows(body: &StockForeignHoldingsResponse) -> ParsedHistoryRows<history::ForeignHoldingDay> {
+    collect_history_rows(
+        body.rows(),
+        |r| r.dt().trim().is_empty() && r.poss_stkcnt().trim().is_empty() && r.wght().trim().is_empty(),
+        |r| r.dt(),
+        |r| {
+            let day = KstDate::parse_yyyymmdd(r.dt().trim()).ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt())))?;
+            Ok(history::ForeignHoldingDay {
+                day,
+                shares: checked_sqlite_u64(shares(r.poss_stkcnt())?, r.poss_stkcnt())?,
+                weight: parse_percent_basis_points(r.wght())?,
+            })
+        },
+    )
 }
 
 fn history_investor_scale(unit: history::InvestorUnit) -> u64 {
@@ -292,211 +284,78 @@ fn parse_history_investor_flows(
     })
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockInvestorChartResponse {
-    stk_invsr_orgn_chart: Vec<StockInvestorChartRow>,
+pub fn parse_stock_investor_chart_rows(
+    body: &StockInvestorChartResponse,
+    side: history::InvestorSide,
+    unit: history::InvestorUnit,
+) -> ParsedHistoryRows<history::InvestorDay> {
+    let scale = history_investor_scale(unit);
+    collect_history_rows(
+        body.rows(),
+        StockInvestorChartRow::is_empty_sentinel,
+        StockInvestorChartRow::dt,
+        |r| {
+            let day = KstDate::parse_yyyymmdd(r.dt().trim()).ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt())))?;
+            let flows = parse_history_investor_flows(r.base_fields(), Some(r.natfor()), scale)?;
+            Ok(history::InvestorDay { day, side, unit, flows })
+        },
+    )
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct StockInvestorChartRow {
-    dt: String,
-    ind_invsr: String,
-    frgnr_invsr: String,
-    orgn: String,
-    fnnc_invt: String,
-    insrnc: String,
-    invtrt: String,
-    etc_fnnc: String,
-    bank: String,
-    penfnd_etc: String,
-    samo_fund: String,
-    natn: String,
-    etc_corp: String,
-    natfor: String,
+pub fn parse_after_close_investor_rows(
+    body: &AfterCloseInvestorTradeResponse,
+    day: KstDate,
+    side: history::InvestorSide,
+    unit: history::InvestorUnit,
+) -> ParsedHistoryRows<(StockCode, history::InvestorDay)> {
+    let scale = history_investor_scale(unit);
+    collect_history_rows(
+        body.rows(),
+        AfterCloseInvestorRow::is_empty_sentinel,
+        AfterCloseInvestorRow::stk_cd,
+        |r| {
+            let code = strip_kiwoom_stock_code(r.stk_cd())?;
+            let flows = parse_history_investor_flows(r.base_fields(), None, scale)?;
+            Ok((code, history::InvestorDay { day, side, unit, flows }))
+        },
+    )
 }
 
-impl StockInvestorChartRow {
-    fn base_fields(&self) -> [&str; 12] {
-        [
-            &self.ind_invsr,
-            &self.frgnr_invsr,
-            &self.orgn,
-            &self.fnnc_invt,
-            &self.insrnc,
-            &self.invtrt,
-            &self.etc_fnnc,
-            &self.bank,
-            &self.penfnd_etc,
-            &self.samo_fund,
-            &self.natn,
-            &self.etc_corp,
-        ]
-    }
-
-    fn is_empty_sentinel(&self) -> bool {
-        self.dt.trim().is_empty()
-            && self.natfor.trim().is_empty()
-            && self.base_fields().iter().all(|s| s.trim().is_empty())
-    }
+pub fn parse_credit_rows(body: &DailyStockPriceResponse) -> ParsedHistoryRows<history::CreditDay> {
+    collect_history_rows(
+        body.rows(),
+        |r| r.date().trim().is_empty() || r.crd_remn_rt().trim().is_empty(),
+        |r| r.date(),
+        |r| {
+            let day = KstDate::parse_yyyymmdd(r.date().trim()).ok_or_else(|| WireError(format!("date가 날짜가 아닙니다: {:?}", r.date())))?;
+            let balance_rate = parse_percent_basis_points(r.crd_remn_rt())?;
+            Ok(history::CreditDay { day, balance_rate })
+        },
+    )
 }
 
-impl StockInvestorChartResponse {
-    pub fn parse_rows(&self, side: history::InvestorSide, unit: history::InvestorUnit) -> ParsedHistoryRows<history::InvestorDay> {
-        let scale = history_investor_scale(unit);
-        collect_history_rows(
-            &self.stk_invsr_orgn_chart,
-            StockInvestorChartRow::is_empty_sentinel,
-            |r| r.dt.as_str(),
-            |r| {
-                let day = KstDate::parse_yyyymmdd(r.dt.trim()).ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt)))?;
-                let flows = parse_history_investor_flows(r.base_fields(), Some(&r.natfor), scale)?;
-                Ok(history::InvestorDay { day, side, unit, flows })
-            },
-        )
-    }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct AfterCloseInvestorTradeResponse {
-    opaf_invsr_trde: Vec<AfterCloseInvestorRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct AfterCloseInvestorRow {
-    stk_cd: String,
-    ind_invsr: String,
-    frgnr_invsr: String,
-    orgn: String,
-    fnnc_invt: String,
-    insrnc: String,
-    invtrt: String,
-    etc_fnnc: String,
-    bank: String,
-    penfnd_etc: String,
-    samo_fund: String,
-    natn: String,
-    etc_corp: String,
-}
-
-impl AfterCloseInvestorRow {
-    fn base_fields(&self) -> [&str; 12] {
-        [
-            &self.ind_invsr,
-            &self.frgnr_invsr,
-            &self.orgn,
-            &self.fnnc_invt,
-            &self.insrnc,
-            &self.invtrt,
-            &self.etc_fnnc,
-            &self.bank,
-            &self.penfnd_etc,
-            &self.samo_fund,
-            &self.natn,
-            &self.etc_corp,
-        ]
-    }
-
-    fn is_empty_sentinel(&self) -> bool {
-        self.stk_cd.trim().is_empty() && self.base_fields().iter().all(|s| s.trim().is_empty())
-    }
-}
-
-impl AfterCloseInvestorTradeResponse {
-    pub fn parse_rows(
-        &self,
-        day: KstDate,
-        side: history::InvestorSide,
-        unit: history::InvestorUnit,
-    ) -> ParsedHistoryRows<(StockCode, history::InvestorDay)> {
-        let scale = history_investor_scale(unit);
-        collect_history_rows(
-            &self.opaf_invsr_trde,
-            AfterCloseInvestorRow::is_empty_sentinel,
-            |r| r.stk_cd.as_str(),
-            |r| {
-                let code = strip_kiwoom_stock_code(&r.stk_cd)?;
-                let flows = parse_history_investor_flows(r.base_fields(), None, scale)?;
-                Ok((code, history::InvestorDay { day, side, unit, flows }))
-            },
-        )
-    }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct DailyStockPriceResponse {
-    daly_stkpc: Vec<DailyStockPriceRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct DailyStockPriceRow {
-    date: String,
-    crd_remn_rt: String,
-}
-
-impl DailyStockPriceResponse {
-    pub fn parse_credit_rows(&self) -> ParsedHistoryRows<history::CreditDay> {
-        collect_history_rows(
-            &self.daly_stkpc,
-            |r| r.date.trim().is_empty() || r.crd_remn_rt.trim().is_empty(),
-            |r| r.date.as_str(),
-            |r| {
-                let day = KstDate::parse_yyyymmdd(r.date.trim()).ok_or_else(|| WireError(format!("date가 날짜가 아닙니다: {:?}", r.date)))?;
-                let balance_rate = parse_percent_basis_points(&r.crd_remn_rt)?;
-                Ok(history::CreditDay { day, balance_rate })
-            },
-        )
-    }
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
-pub struct StockProgramStatusResponse {
-    stk_prm_trde_prst: Vec<StockProgramStatusRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct StockProgramStatusRow {
-    stk_cd: String,
-    buy_cntr_qty: String,
-    buy_cntr_amt: String,
-    sel_cntr_qty: String,
-    sel_cntr_amt: String,
-}
-
-impl StockProgramStatusRow {
-    fn is_empty_sentinel(&self) -> bool {
-        self.stk_cd.trim().is_empty()
-            && self.buy_cntr_qty.trim().is_empty()
-            && self.buy_cntr_amt.trim().is_empty()
-            && self.sel_cntr_qty.trim().is_empty()
-            && self.sel_cntr_amt.trim().is_empty()
-    }
-}
-
-impl StockProgramStatusResponse {
-    pub fn parse_rows(&self, day: KstDate) -> ParsedHistoryRows<(StockCode, history::ProgramDay)> {
-        collect_history_rows(
-            &self.stk_prm_trde_prst,
-            StockProgramStatusRow::is_empty_sentinel,
-            |r| r.stk_cd.as_str(),
-            |r| {
-                let code = strip_kiwoom_stock_code(&r.stk_cd)?;
-                Ok((
-                    code,
-                    history::ProgramDay {
-                        day,
-                        buy_qty: optional_scaled_u64(&r.buy_cntr_qty, SHARES_PER_THOUSAND)?,
-                        sell_qty: optional_scaled_u64(&r.sel_cntr_qty, SHARES_PER_THOUSAND)?,
-                        buy_won: optional_scaled_u64(&r.buy_cntr_amt, WON_PER_MILLION_U64)?,
-                        sell_won: optional_scaled_u64(&r.sel_cntr_amt, WON_PER_MILLION_U64)?,
-                    },
-                ))
-            },
-        )
-    }
+pub fn parse_program_status_rows(
+    body: &StockProgramStatusResponse,
+    day: KstDate,
+) -> ParsedHistoryRows<(StockCode, history::ProgramDay)> {
+    collect_history_rows(
+        body.rows(),
+        StockProgramStatusRow::is_empty_sentinel,
+        StockProgramStatusRow::stk_cd,
+        |r| {
+            let code = strip_kiwoom_stock_code(r.stk_cd())?;
+            Ok((
+                code,
+                history::ProgramDay {
+                    day,
+                    buy_qty: optional_scaled_u64(r.buy_cntr_qty(), SHARES_PER_THOUSAND)?,
+                    sell_qty: optional_scaled_u64(r.sel_cntr_qty(), SHARES_PER_THOUSAND)?,
+                    buy_won: optional_scaled_u64(r.buy_cntr_amt(), WON_PER_MILLION_U64)?,
+                    sell_won: optional_scaled_u64(r.sel_cntr_amt(), WON_PER_MILLION_U64)?,
+                },
+            ))
+        },
+    )
 }
 
 #[cfg(test)]
@@ -504,9 +363,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::kiwoom::api::{ListedMarket, MarketRequest, StockInvestorChart};
     use crate::kiwoom::wire::{
         DailyChartResponse, IndexDailyChartResponse, IndexMinuteChartResponse, MinuteChartResponse,
-        signed, signed_decimal,
     };
 
     fn fixture(name: &str) -> String {
@@ -515,22 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn unified_signed_code_and_percent_basis_point_parsers() {
-        assert_eq!(signed("--123"), Ok(-123));
-        assert_eq!(signed("+123"), Ok(123));
-        assert!(signed("").is_err());
-        assert!(signed("--").is_err());
-
-        assert_eq!(signed_decimal("+12.34"), Ok(12.34));
-        assert_eq!(signed_decimal("--12.34"), Ok(-12.34));
-        assert!(signed_decimal("abc").is_err());
-
-        assert_eq!(strip_kiwoom_stock_code("999999_AL"), Ok(StockCode::parse("999999").unwrap()));
-        assert_eq!(strip_kiwoom_stock_code("005930_NX"), Ok(StockCode::parse("005930").unwrap()));
-        assert_eq!(strip_kiwoom_stock_code(" 000660 "), Ok(StockCode::parse("000660").unwrap()));
-        assert!(strip_kiwoom_stock_code("005930_XX").is_err());
-        assert!(strip_kiwoom_stock_code("").is_err());
-
+    fn percent_basis_point_parser() {
         assert_eq!(parse_percent_basis_points("9.99").unwrap().get(), 999);
         assert_eq!(parse_percent_basis_points("+12.34").unwrap().get(), 1_234);
         assert_eq!(parse_percent_basis_points("0").unwrap().get(), 0);
@@ -545,10 +389,45 @@ mod tests {
     }
 
     #[test]
+    fn history_investor_enums_convert_to_kiwoom_wire_codes() {
+        let c = StockCode::parse("005930").unwrap();
+        let d = KstDate::new(2026, 11, 9).unwrap();
+        let body_buy_amount = serde_json::to_value(StockInvestorChart::new(
+            c,
+            domain::Venue::Combined,
+            d,
+            history::InvestorSide::Buy.into(),
+            history::InvestorUnit::Amount.into(),
+        ))
+        .unwrap();
+        assert_eq!((body_buy_amount["trde_tp"].as_str(), body_buy_amount["amt_qty_tp"].as_str()), (Some("1"), Some("1")));
+        let body_sell_qty = serde_json::to_value(StockInvestorChart::new(
+            c,
+            domain::Venue::Krx,
+            d,
+            history::InvestorSide::Sell.into(),
+            history::InvestorUnit::Quantity.into(),
+        ))
+        .unwrap();
+        assert_eq!((body_sell_qty["trde_tp"].as_str(), body_sell_qty["amt_qty_tp"].as_str()), (Some("2"), Some("2")));
+        assert_eq!(<StockInvestorChart as MarketRequest>::API_ID.as_str(), "ka10060");
+        assert_eq!(
+            serde_json::to_value(crate::kiwoom::api::AfterCloseInvestorTrade::new(
+                ListedMarket::Kospi,
+                domain::Venue::Krx,
+                history::InvestorSide::Buy.into(),
+                history::InvestorUnit::Quantity.into(),
+            ))
+            .unwrap()["trde_tp"],
+            "1"
+        );
+    }
+
+    #[test]
     fn ka10060_synthetic_fixture_scales_amount_and_preserves_quantity() {
         let body: StockInvestorChartResponse = serde_json::from_str(&fixture("ka10060_synthetic")).unwrap();
 
-        let amount = body.parse_rows(history::InvestorSide::Buy, history::InvestorUnit::Amount);
+        let amount = parse_stock_investor_chart_rows(&body, history::InvestorSide::Buy, history::InvestorUnit::Amount);
         assert!(!amount.empty_response);
         assert!(amount.dropped.is_empty());
         assert_eq!(amount.rows.len(), 2);
@@ -574,7 +453,7 @@ mod tests {
             }
         );
 
-        let qty = body.parse_rows(history::InvestorSide::Sell, history::InvestorUnit::Quantity);
+        let qty = parse_stock_investor_chart_rows(&body, history::InvestorSide::Sell, history::InvestorUnit::Quantity);
         assert!(!qty.empty_response);
         assert!(qty.dropped.is_empty());
         assert_eq!(qty.rows[0].flows.individual, Some(1_250));
@@ -588,7 +467,7 @@ mod tests {
         let body: AfterCloseInvestorTradeResponse = serde_json::from_str(&fixture("ka10066_synthetic")).unwrap();
         let d = KstDate::new(2026, 11, 6).unwrap();
 
-        let parsed = body.parse_rows(d, history::InvestorSide::Buy, history::InvestorUnit::Amount);
+        let parsed = parse_after_close_investor_rows(&body, d, history::InvestorSide::Buy, history::InvestorUnit::Amount);
         assert!(!parsed.empty_response);
         assert!(parsed.dropped.is_empty());
         assert_eq!(parsed.rows.len(), 3);
@@ -601,7 +480,7 @@ mod tests {
         assert_eq!(parsed.rows[1].1.flows.insurance, None);
         assert_eq!(parsed.rows[2].0, StockCode::parse("035420").unwrap());
 
-        let qty = body.parse_rows(d, history::InvestorSide::Sell, history::InvestorUnit::Quantity);
+        let qty = parse_after_close_investor_rows(&body, d, history::InvestorSide::Sell, history::InvestorUnit::Quantity);
         assert_eq!(qty.rows[0].1.flows.individual, Some(2_100));
         assert_eq!(qty.rows[1].1.flows.foreign, Some(780));
     }
@@ -609,7 +488,7 @@ mod tests {
     #[test]
     fn ka10086_synthetic_fixture_parses_credit_basis_points_only() {
         let body: DailyStockPriceResponse = serde_json::from_str(&fixture("ka10086_synthetic")).unwrap();
-        let parsed = body.parse_credit_rows();
+        let parsed = parse_credit_rows(&body);
         assert!(!parsed.empty_response);
         assert!(parsed.dropped.is_empty());
         assert_eq!(
@@ -640,7 +519,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed = all_empty.parse_credit_rows();
+        let parsed = parse_credit_rows(&all_empty);
         assert!(parsed.empty_response);
         assert!(parsed.rows.is_empty());
         assert!(parsed.dropped.is_empty());
@@ -652,7 +531,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_mixed = mixed.parse_credit_rows();
+        let parsed_mixed = parse_credit_rows(&mixed);
         assert!(!parsed_mixed.empty_response);
         assert_eq!(parsed_mixed.rows.len(), 1);
         assert!(parsed_mixed.dropped.is_empty());
@@ -662,7 +541,7 @@ mod tests {
     fn ka90004_synthetic_fixture_converts_thousand_shares_and_million_won() {
         let body: StockProgramStatusResponse = serde_json::from_str(&fixture("ka90004_synthetic")).unwrap();
         let d = KstDate::new(2026, 11, 6).unwrap();
-        let parsed = body.parse_rows(d);
+        let parsed = parse_program_status_rows(&body, d);
         assert!(!parsed.empty_response);
         assert!(parsed.dropped.is_empty());
         assert_eq!(
@@ -713,7 +592,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed = inv.parse_rows(history::InvestorSide::Buy, history::InvestorUnit::Quantity);
+        let parsed = parse_stock_investor_chart_rows(&inv, history::InvestorSide::Buy, history::InvestorUnit::Quantity);
         assert!(!parsed.empty_response);
         assert_eq!(parsed.rows.len(), 1);
         assert_eq!(parsed.dropped.len(), 2);
@@ -724,7 +603,7 @@ mod tests {
             "stk_invsr_orgn_chart": [{"dt": "", "ind_invsr": ""}]
         }))
         .unwrap();
-        let parsed_empty = empty_inv.parse_rows(history::InvestorSide::Buy, history::InvestorUnit::Quantity);
+        let parsed_empty = parse_stock_investor_chart_rows(&empty_inv, history::InvestorSide::Buy, history::InvestorUnit::Quantity);
         assert!(parsed_empty.empty_response);
         assert!(parsed_empty.rows.is_empty());
         assert!(parsed_empty.dropped.is_empty());
@@ -738,7 +617,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_foreign = foreign.parse_history_rows();
+        let parsed_foreign = parse_foreign_holding_rows(&foreign);
         assert!(!parsed_foreign.empty_response);
         assert_eq!(
             parsed_foreign.rows,
@@ -758,7 +637,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_credit = credit.parse_credit_rows();
+        let parsed_credit = parse_credit_rows(&credit);
         assert_eq!(parsed_credit.rows.len(), 1);
         assert_eq!(parsed_credit.dropped.len(), 2);
 
@@ -770,7 +649,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_program = program.parse_rows(KstDate::new(2026, 11, 6).unwrap());
+        let parsed_program = parse_program_status_rows(&program, KstDate::new(2026, 11, 6).unwrap());
         assert_eq!(parsed_program.rows.len(), 1);
         assert_eq!(parsed_program.dropped.len(), 2);
     }
@@ -787,7 +666,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_program = program.parse_rows(KstDate::new(2026, 11, 6).unwrap());
+        let parsed_program = parse_program_status_rows(&program, KstDate::new(2026, 11, 6).unwrap());
         assert_eq!(parsed_program.rows.len(), 1);
         assert_eq!(parsed_program.rows[0].0, StockCode::parse("005930").unwrap());
         assert_eq!(parsed_program.dropped.len(), 1);
@@ -800,7 +679,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_inv = inv.parse_rows(history::InvestorSide::Buy, history::InvestorUnit::Amount);
+        let parsed_inv = parse_stock_investor_chart_rows(&inv, history::InvestorSide::Buy, history::InvestorUnit::Amount);
         assert_eq!(parsed_inv.rows.len(), 1);
         assert_eq!(parsed_inv.rows[0].day, KstDate::new(2026, 11, 6).unwrap());
         assert_eq!(parsed_inv.dropped.len(), 1);
@@ -813,7 +692,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let parsed_foreign = foreign.parse_history_rows();
+        let parsed_foreign = parse_foreign_holding_rows(&foreign);
         assert_eq!(parsed_foreign.rows.len(), 1);
         assert_eq!(parsed_foreign.rows[0].day, KstDate::new(2026, 11, 6).unwrap());
         assert_eq!(parsed_foreign.dropped.len(), 1);
@@ -905,7 +784,7 @@ mod tests {
         assert_eq!(parsed_stock_min.rows[1].1.traded_won(), 2 * WON_PER_MILLION_U64);
 
         let idx_min: IndexMinuteChartResponse = serde_json::from_value(json!({
-            "inds_min_pole_qry": [
+            "inds_min_pole_chart_qry": [
                 {"cntr_tm": "20261106153000", "open_pric": "+505029", "high_pric": "+505969", "low_pric": "+505029", "cur_prc": "-505969", "trde_qty": "35375", "trde_prica": ""}
             ]
         }))

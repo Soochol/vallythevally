@@ -16,9 +16,31 @@ use crate::investor_days::InvestorDay;
 use kiwoom_core::secret::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
-#[path = "wire_history.rs"]
-mod wire_history;
-pub use wire_history::*;
+pub const SHARES_PER_THOUSAND: u64 = 1_000;
+pub const WON_PER_MILLION_U64: u64 = WON_PER_MILLION as u64;
+const SQLITE_MAX_U64: u64 = i64::MAX as u64;
+
+pub fn checked_sqlite_u64(value: u64, raw: &str) -> Result<u64, WireError> {
+    if value > SQLITE_MAX_U64 {
+        return Err(WireError(format!("값이 너무 큽니다: {raw:?}")));
+    }
+    Ok(value)
+}
+
+pub fn strict_price(s: &str, price: fn(&str) -> Result<Price, WireError>) -> Result<Price, WireError> {
+    let parsed = price(s)?;
+    checked_sqlite_u64(parsed.centi(), s)?;
+    Ok(parsed)
+}
+
+pub fn strip_kiwoom_stock_code(raw: &str) -> Result<StockCode, WireError> {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_suffix("_AL")
+        .or_else(|| trimmed.strip_suffix("_NX"))
+        .unwrap_or(trimmed);
+    StockCode::parse(stripped).map_err(|e| WireError(format!("{e}: {raw:?}")))
+}
 
 /// 봉 행. 지수와 주식이 같은 필드 이름을 쓴다. 일·주·월봉은 `dt`, 분봉은 `cntr_tm`에 시각이 있다.
 /// 명세에 없는 필드는 무시한다.
@@ -205,7 +227,7 @@ fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {
 
 
 
-fn index_price(s: &str) -> Result<Price, WireError> {
+pub fn index_price(s: &str) -> Result<Price, WireError> {
     Price::from_centi(unsigned(s)?).ok_or_else(|| WireError(format!("가격이 0입니다: {s:?}")))
 }
 
@@ -576,7 +598,7 @@ impl TryFrom<BasicInfoRow> for StockBasicInfoResponse {
     }
 }
 
-fn optional<T>(s: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<Option<T>, WireError> {
+pub fn optional<T>(s: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<Option<T>, WireError> {
     if s.trim().is_empty() { Ok(None) } else { parse(s.trim()).map(Some) }
 }
 
@@ -629,7 +651,7 @@ fn page_days<R, T>(rows: &[R], dt: impl Fn(&R) -> &str, read: impl Fn(KstDate, &
     PageDays { rows: dated, undated }
 }
 
-fn shares(s: &str) -> Result<u64, WireError> {
+pub fn shares(s: &str) -> Result<u64, WireError> {
     s.trim().strip_prefix('+').unwrap_or(s.trim()).parse().map_err(|_| WireError(format!("주식 수가 아닙니다: {s:?}")))
 }
 
@@ -638,12 +660,230 @@ pub struct StockForeignHoldingsResponse {
     stk_frgnr: Vec<ForeignHoldingRow>,
 }
 
+impl StockForeignHoldingsResponse {
+    pub fn rows(&self) -> &[ForeignHoldingRow] {
+        &self.stk_frgnr
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ForeignHoldingRow {
     dt: String,
     poss_stkcnt: String,
     wght: String,
+}
+
+impl ForeignHoldingRow {
+    pub fn dt(&self) -> &str {
+        &self.dt
+    }
+
+    pub fn poss_stkcnt(&self) -> &str {
+        &self.poss_stkcnt
+    }
+
+    pub fn wght(&self) -> &str {
+        &self.wght
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct StockInvestorChartResponse {
+    stk_invsr_orgn_chart: Vec<StockInvestorChartRow>,
+}
+
+impl StockInvestorChartResponse {
+    pub fn rows(&self) -> &[StockInvestorChartRow] {
+        &self.stk_invsr_orgn_chart
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct StockInvestorChartRow {
+    dt: String,
+    ind_invsr: String,
+    frgnr_invsr: String,
+    orgn: String,
+    fnnc_invt: String,
+    insrnc: String,
+    invtrt: String,
+    etc_fnnc: String,
+    bank: String,
+    penfnd_etc: String,
+    samo_fund: String,
+    natn: String,
+    etc_corp: String,
+    natfor: String,
+}
+
+impl StockInvestorChartRow {
+    pub fn dt(&self) -> &str {
+        &self.dt
+    }
+
+    pub fn natfor(&self) -> &str {
+        &self.natfor
+    }
+
+    pub fn base_fields(&self) -> [&str; 12] {
+        [
+            &self.ind_invsr,
+            &self.frgnr_invsr,
+            &self.orgn,
+            &self.fnnc_invt,
+            &self.insrnc,
+            &self.invtrt,
+            &self.etc_fnnc,
+            &self.bank,
+            &self.penfnd_etc,
+            &self.samo_fund,
+            &self.natn,
+            &self.etc_corp,
+        ]
+    }
+
+    pub fn is_empty_sentinel(&self) -> bool {
+        self.dt.trim().is_empty()
+            && self.natfor.trim().is_empty()
+            && self.base_fields().iter().all(|s| s.trim().is_empty())
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct AfterCloseInvestorTradeResponse {
+    opaf_invsr_trde: Vec<AfterCloseInvestorRow>,
+}
+
+impl AfterCloseInvestorTradeResponse {
+    pub fn rows(&self) -> &[AfterCloseInvestorRow] {
+        &self.opaf_invsr_trde
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AfterCloseInvestorRow {
+    stk_cd: String,
+    ind_invsr: String,
+    frgnr_invsr: String,
+    orgn: String,
+    fnnc_invt: String,
+    insrnc: String,
+    invtrt: String,
+    etc_fnnc: String,
+    bank: String,
+    penfnd_etc: String,
+    samo_fund: String,
+    natn: String,
+    etc_corp: String,
+}
+
+impl AfterCloseInvestorRow {
+    pub fn stk_cd(&self) -> &str {
+        &self.stk_cd
+    }
+
+    pub fn base_fields(&self) -> [&str; 12] {
+        [
+            &self.ind_invsr,
+            &self.frgnr_invsr,
+            &self.orgn,
+            &self.fnnc_invt,
+            &self.insrnc,
+            &self.invtrt,
+            &self.etc_fnnc,
+            &self.bank,
+            &self.penfnd_etc,
+            &self.samo_fund,
+            &self.natn,
+            &self.etc_corp,
+        ]
+    }
+
+    pub fn is_empty_sentinel(&self) -> bool {
+        self.stk_cd.trim().is_empty() && self.base_fields().iter().all(|s| s.trim().is_empty())
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct DailyStockPriceResponse {
+    daly_stkpc: Vec<DailyStockPriceRow>,
+}
+
+impl DailyStockPriceResponse {
+    pub fn rows(&self) -> &[DailyStockPriceRow] {
+        &self.daly_stkpc
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct DailyStockPriceRow {
+    date: String,
+    crd_remn_rt: String,
+}
+
+impl DailyStockPriceRow {
+    pub fn date(&self) -> &str {
+        &self.date
+    }
+
+    pub fn crd_remn_rt(&self) -> &str {
+        &self.crd_remn_rt
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct StockProgramStatusResponse {
+    stk_prm_trde_prst: Vec<StockProgramStatusRow>,
+}
+
+impl StockProgramStatusResponse {
+    pub fn rows(&self) -> &[StockProgramStatusRow] {
+        &self.stk_prm_trde_prst
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct StockProgramStatusRow {
+    stk_cd: String,
+    buy_cntr_qty: String,
+    buy_cntr_amt: String,
+    sel_cntr_qty: String,
+    sel_cntr_amt: String,
+}
+
+impl StockProgramStatusRow {
+    pub fn stk_cd(&self) -> &str {
+        &self.stk_cd
+    }
+
+    pub fn buy_cntr_qty(&self) -> &str {
+        &self.buy_cntr_qty
+    }
+
+    pub fn buy_cntr_amt(&self) -> &str {
+        &self.buy_cntr_amt
+    }
+
+    pub fn sel_cntr_qty(&self) -> &str {
+        &self.sel_cntr_qty
+    }
+
+    pub fn sel_cntr_amt(&self) -> &str {
+        &self.sel_cntr_amt
+    }
+
+    pub fn is_empty_sentinel(&self) -> bool {
+        self.stk_cd.trim().is_empty()
+            && self.buy_cntr_qty.trim().is_empty()
+            && self.buy_cntr_amt.trim().is_empty()
+            && self.sel_cntr_qty.trim().is_empty()
+            && self.sel_cntr_amt.trim().is_empty()
+    }
 }
 
 impl DayPage for StockForeignHoldingsResponse {
@@ -832,7 +1072,7 @@ fn signed_i32(s: &str) -> Result<i32, WireError> {
     i32::try_from(signed(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))
 }
 
-const WON_PER_MILLION: i64 = 1_000_000;
+pub const WON_PER_MILLION: i64 = 1_000_000;
 
 /// 백만원 단위 금액을 원으로. 부호는 방향이다.
 fn million_won(s: &str) -> Result<i64, WireError> {
@@ -3076,5 +3316,23 @@ mod tests {
         let login = login_message(&Secret::new("t".into()));
         assert_eq!(serde_json::from_str::<Value>(login.expose()).unwrap(), json!({"trnm": "LOGIN", "token": "t"}));
         assert!(!format!("{login:?}").contains('t'));
+    }
+
+    #[test]
+    fn unified_signed_and_code_parsers() {
+        assert_eq!(signed("--123"), Ok(-123));
+        assert_eq!(signed("+123"), Ok(123));
+        assert!(signed("").is_err());
+        assert!(signed("--").is_err());
+
+        assert_eq!(signed_decimal("+12.34"), Ok(12.34));
+        assert_eq!(signed_decimal("--12.34"), Ok(-12.34));
+        assert!(signed_decimal("abc").is_err());
+
+        assert_eq!(strip_kiwoom_stock_code("999999_AL"), Ok(StockCode::parse("999999").unwrap()));
+        assert_eq!(strip_kiwoom_stock_code("005930_NX"), Ok(StockCode::parse("005930").unwrap()));
+        assert_eq!(strip_kiwoom_stock_code(" 000660 "), Ok(StockCode::parse("000660").unwrap()));
+        assert!(strip_kiwoom_stock_code("005930_XX").is_err());
+        assert!(strip_kiwoom_stock_code("").is_err());
     }
 }

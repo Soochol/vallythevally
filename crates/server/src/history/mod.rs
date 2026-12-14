@@ -1,5 +1,6 @@
 mod codec;
 mod fold;
+pub mod kiwoom_rows;
 mod open;
 mod read;
 mod rebuild;
