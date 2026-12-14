@@ -1,16 +1,16 @@
-use std::borrow::Cow;
 use std::fmt;
 
 use domain::{BookSideLevel, StockCode};
+use serde::Deserializer;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
 
-use crate::shared::live_tap::unsigned_quantity;
+use crate::shared::real_frame::{
+    BorrowedKey, EntryValues, ItemVenue, LenientFieldStr, LenientMapVisitor, RealValues, for_each_real_entry, split_item, unsigned_quantity,
+};
 
 const BOOK_DEPTH: usize = 10;
 const QUOTE_TYPE: &str = "0D";
 const TRADE_TYPE: &str = "0B";
-const COMBINED_SUFFIX: &str = "_AL";
 
 pub fn mentions_micro_type(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -34,26 +34,6 @@ pub enum MicroInput<'a> {
     Book { code: &'a str, asks: &'a [BookSideLevel], bids: &'a [BookSideLevel] },
     Trade { code: &'a str, price_won: u64, signed_qty: i64 },
 }
-
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<Entry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(default)]
-    values: MicroValues,
-}
-
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct BorrowedStr<'a>(#[serde(borrow)] Cow<'a, str>);
 
 #[derive(Default)]
 struct MicroValues {
@@ -159,41 +139,45 @@ fn parse_positive_price(text: &str) -> Option<u64> {
     (value > 0).then_some(value)
 }
 
-impl<'de> Deserialize<'de> for MicroValues {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+impl<'de> RealValues<'de> for MicroValues {
+    fn deserialize_values<D: Deserializer<'de>>(deserializer: D) -> Result<EntryValues<Self>, D::Error> {
         struct ValuesVisitor;
 
         impl<'de> Visitor<'de> for ValuesVisitor {
-            type Value = MicroValues;
+            type Value = Option<MicroValues>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("a map of Kiwoom 0D/0B fields")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<MicroValues, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut asks = [BookSideLevel::default(); BOOK_DEPTH];
                 let mut bids = [BookSideLevel::default(); BOOK_DEPTH];
                 let mut trade_price = None;
                 let mut trade_qty = None;
-                while let Some(BorrowedStr(key)) = map.next_key::<BorrowedStr<'de>>()? {
+                let mut wrong_type = false;
+                while let Some(BorrowedKey(key)) = map.next_key::<BorrowedKey<'de>>()? {
                     match key.as_ref() {
-                        "10" => {
-                            if let Some(BorrowedStr(value)) = map.next_value::<Option<BorrowedStr<'de>>>()? {
-                                trade_price = parse_positive_price(value.as_ref());
-                            }
-                        }
-                        "15" => {
-                            if let Some(BorrowedStr(value)) = map.next_value::<Option<BorrowedStr<'de>>>()? {
-                                trade_qty = parse_signed_qty(value.as_ref());
-                            }
-                        }
+                        "10" => match map.next_value::<LenientFieldStr<'de>>()? {
+                            LenientFieldStr::Str(value) => trade_price = parse_positive_price(value.as_ref()),
+                            LenientFieldStr::Absent => {}
+                            LenientFieldStr::WrongType => wrong_type = true,
+                        },
+                        "15" => match map.next_value::<LenientFieldStr<'de>>()? {
+                            LenientFieldStr::Str(value) => trade_qty = parse_signed_qty(value.as_ref()),
+                            LenientFieldStr::Absent => {}
+                            LenientFieldStr::WrongType => wrong_type = true,
+                        },
                         other => {
                             if let Some(fid) = classify_quote_fid_bytes(other.as_bytes()) {
-                                let parsed = map
-                                    .next_value::<Option<BorrowedStr<'de>>>()?
-                                    .and_then(|BorrowedStr(value)| unsigned_quantity(value.as_ref()))
-                                    .map(|value| value.max(0) as u64)
-                                    .unwrap_or(0);
+                                let parsed = match map.next_value::<LenientFieldStr<'de>>()? {
+                                    LenientFieldStr::Str(value) => unsigned_quantity(value.as_ref()).map(|v| v.max(0) as u64).unwrap_or(0),
+                                    LenientFieldStr::Absent => 0,
+                                    LenientFieldStr::WrongType => {
+                                        wrong_type = true;
+                                        0
+                                    }
+                                };
                                 match fid {
                                     QuoteFid::AskPrice(index) => asks[index].price_won = parsed,
                                     QuoteFid::BidPrice(index) => bids[index].price_won = parsed,
@@ -206,11 +190,15 @@ impl<'de> Deserialize<'de> for MicroValues {
                         }
                     }
                 }
-                Ok(MicroValues { asks, bids, trade_price, trade_qty })
+                Ok(if wrong_type { None } else { Some(MicroValues { asks, bids, trade_price, trade_qty }) })
             }
         }
 
-        deserializer.deserialize_map(ValuesVisitor)
+        match deserializer.deserialize_any(LenientMapVisitor(ValuesVisitor))? {
+            EntryValues::Parsed(Some(values)) => Ok(EntryValues::Parsed(values)),
+            EntryValues::Parsed(None) | EntryValues::Malformed => Ok(EntryValues::Malformed),
+            EntryValues::Missing => Ok(EntryValues::Missing),
+        }
     }
 }
 
@@ -223,28 +211,50 @@ pub fn read_micro_frame(text: &str, mut sink: impl FnMut(MicroInput<'_>)) -> Res
     read_micro_serde(text, sink)
 }
 
+enum BufferedMicro {
+    Book { code: String, sides: Box<([BookSideLevel; BOOK_DEPTH], [BookSideLevel; BOOK_DEPTH])> },
+    Trade { code: String, price_won: u64, signed_qty: i64 },
+}
+
 fn read_micro_serde(text: &str, mut sink: impl FnMut(MicroInput<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
     let mut reading = Reading::default();
-    for entry in &frame.data {
-        let kind = entry.kind.as_ref();
-        if kind != QUOTE_TYPE && kind != TRADE_TYPE {
-            continue;
-        }
-        let Some(code) = entry.item.strip_suffix(COMBINED_SUFFIX).filter(|code| StockCode::parse(code).is_ok()) else {
-            reading.skipped += 1;
-            continue;
-        };
-        if kind == QUOTE_TYPE {
-            reading.books += 1;
-            sink(MicroInput::Book { code, asks: &entry.values.asks, bids: &entry.values.bids });
-        } else {
-            match (entry.values.trade_price, entry.values.trade_qty) {
-                (Some(price_won), Some(signed_qty)) => {
-                    reading.trades += 1;
-                    sink(MicroInput::Trade { code, price_won, signed_qty });
+    let mut buffered = Vec::new();
+    let bad_entries = for_each_real_entry::<MicroValues, _, _>(
+        text,
+        |kind, _| kind == QUOTE_TYPE || kind == TRADE_TYPE,
+        |kind, item, entry_values| {
+            let (code, ItemVenue::Combined) = split_item(item) else {
+                reading.skipped += 1;
+                return;
+            };
+            if StockCode::parse(code).is_err() {
+                reading.skipped += 1;
+                return;
+            }
+            let EntryValues::Parsed(values) = entry_values else {
+                reading.skipped += 1;
+                return;
+            };
+            if kind == QUOTE_TYPE {
+                reading.books += 1;
+                buffered.push(BufferedMicro::Book { code: code.to_owned(), sides: Box::new((values.asks, values.bids)) });
+            } else {
+                match (values.trade_price, values.trade_qty) {
+                    (Some(price_won), Some(signed_qty)) => {
+                        reading.trades += 1;
+                        buffered.push(BufferedMicro::Trade { code: code.to_owned(), price_won, signed_qty });
+                    }
+                    _ => reading.skipped += 1,
                 }
-                _ => reading.skipped += 1,
+            }
+        },
+    )?;
+    reading.skipped += bad_entries;
+    for item in &buffered {
+        match item {
+            BufferedMicro::Book { code, sides } => sink(MicroInput::Book { code, asks: &sides.0, bids: &sides.1 }),
+            BufferedMicro::Trade { code, price_won, signed_qty } => {
+                sink(MicroInput::Trade { code, price_won: *price_won, signed_qty: *signed_qty });
             }
         }
     }

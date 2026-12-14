@@ -188,6 +188,7 @@ data/hoga/
 - `--key <이름>`: 영문자·숫자·`-`·`_` 64자까지. 원문 폴더 이름이 된다. `--child`와 함께만 쓴다.
 - `--shared <폴더>`: 공용 자료 폴더. 주면 받은 `0B`·`0J`로 1분봉을 만들어 `<폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다([1분봉](collector-shared-data.md#1분봉)). 없으면 집계하지 않는다. `--child`와 함께만 쓴다.
 - `--hub-tap <폴더>`: 받은 키움 실시간 원문 프레임을 같은 PC의 허브에 Unix 소켓으로 넘기는 수집 탭([허브 탭](#허브-탭))을 켠다. 없으면 끈다(기본). `--child`와 함께만 쓴다. `--shared`와 따로 쓸 수 있다.
+- **실시간 탭 해석(`shared/real_frame.rs`)**: 수신 작업은 원문을 쓴 뒤 각 레인의 부분 문자열 사전 검사만 통과하면 레인 큐로 프레임을 넘기고, JSON 해석은 레인 작업에서만 돈다. 각 레인(`combined`·`minute`·`trade_minute`·`whales`·`quotes`·`micro`·`flow`)은 `for_each_real_entry` 공통 단일 패스 해석기를 쓰며, 프레임 전체 오류(JSON이 아니거나 `data`가 배열이 아님)만 `unreadable`로 버리고 개별 항목·필드 오류(`type`/`item` 누락이나 비문자열, 자기 종류 항목의 잘못된 `values`)는 항목 단위 `skipped`로 건너뛰어 같은 프레임의 정상 항목을 살린다. 시세 노드(`crates/feed-ingest/src/tap.rs`)는 `Entry`와 `BorrowedValues`로 `values`를 빌려 `kiwoom_core::realtime::parse_real_fields`에 직접 넘긴다.
 - `--child`는 `--items`를 받지 않는다. 틀린 인수는 stdout에 아무것도 쓰기 전에 stderr에 적고 종료 코드 2로 끝난다.
 - `VALLY_COLLECTOR_WS_URL`: 시험용으로만 키움 WebSocket 주소를 바꾼다. `ws://127.0.0.1…`, `ws://localhost…`, `ws://[::1]…`만 받고 그 밖의 주소는 종료 코드 2로 끝난다. 토큰을 밖으로 보내지 않으려는 제한이다. 정해지지 않았으면 키움 주소(`wss://api.kiwoom.com:10000/api/dostk/websocket`)다.
 

@@ -1,13 +1,9 @@
-use std::borrow::Cow;
-
 use domain::StockCode;
-use serde::Deserialize;
 use server::shared_data::{WHALE_MIN_AMOUNT_WON, WhaleLogSide, WhaleLogVenue};
 
-use crate::shared::live_tap::seconds_of_day;
+use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude};
 
 const TRADE_TYPE: &str = "0B";
-const COMBINED_SUFFIX: &str = "_AL";
 
 pub fn mentions_whale_trade_type(text: &str) -> bool {
     text.contains("\"0B\"")
@@ -40,57 +36,38 @@ pub struct Reading {
     pub skipped: u64,
 }
 
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<Entry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(borrow, default)]
-    values: Values<'a>,
-}
-
-#[derive(Deserialize, Default)]
-struct Values<'a> {
-    #[serde(rename = "20", borrow)]
-    time: Option<Cow<'a, str>>,
-    #[serde(rename = "10", borrow)]
-    price: Option<Cow<'a, str>>,
-    #[serde(rename = "15", borrow)]
-    quantity: Option<Cow<'a, str>>,
-    #[serde(rename = "9081", borrow)]
-    exchange: Option<Cow<'a, str>>,
-}
-
 pub fn read_whales(text: &str, mut sink: impl FnMut(RawWhaleTrade<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
     let mut reading = Reading::default();
-    for entry in &frame.data {
-        if entry.kind.as_ref() != TRADE_TYPE {
-            continue;
-        }
-        match whale_from_fields(
-            entry.item.as_ref(),
-            entry.values.time.as_deref(),
-            entry.values.price.as_deref(),
-            entry.values.quantity.as_deref(),
-            entry.values.exchange.as_deref(),
-        ) {
-            ParseOutcome::Whale(trade) => {
-                reading.whales += 1;
-                sink(trade);
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == TRADE_TYPE,
+        |_, item, entry_values| {
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match whale_from_fields(
+                item,
+                values.time.as_deref(),
+                values.price.as_deref(),
+                values.quantity.as_deref(),
+                values.exchange.as_deref(),
+            ) {
+                ParseOutcome::Whale(trade) => {
+                    reading.whales += 1;
+                    sink(trade);
+                }
+                ParseOutcome::BelowThreshold => reading.below_threshold += 1,
+                ParseOutcome::Unsigned => reading.unsigned += 1,
+                ParseOutcome::Skipped => reading.skipped += 1,
             }
-            ParseOutcome::BelowThreshold => reading.below_threshold += 1,
-            ParseOutcome::Unsigned => reading.unsigned += 1,
-            ParseOutcome::Skipped => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 
@@ -101,7 +78,7 @@ pub(crate) fn whale_from_fields<'a>(
     quantity: Option<&str>,
     exchange: Option<&str>,
 ) -> ParseOutcome<'a> {
-    let Some(symbol) = item.strip_suffix(COMBINED_SUFFIX) else {
+    let (symbol, ItemVenue::Combined) = split_item(item) else {
         return ParseOutcome::Skipped;
     };
     if StockCode::parse(symbol).is_err() {
@@ -132,9 +109,8 @@ pub(crate) fn whale_from_fields<'a>(
 }
 
 fn price_of(text: &str) -> Option<i64> {
-    let trimmed = text.trim();
-    let magnitude = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
-    if magnitude.is_empty() || !magnitude.bytes().all(|byte| byte.is_ascii_digit()) {
+    let magnitude = unsigned_magnitude(text)?;
+    if !magnitude.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     let price = magnitude.parse::<i64>().ok()?;

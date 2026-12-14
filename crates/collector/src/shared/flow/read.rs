@@ -1,13 +1,12 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use serde::Deserialize;
 use serde_json::value::RawValue;
 use server::shared_data::FlowRow;
 
+use crate::shared::real_frame::{EntryValues, ItemVenue, for_each_real_entry, split_item};
 use super::FlowKindSpec;
 
-const COMBINED_SUFFIX: &str = "_AL";
 const NXT_SUFFIX: &str = "_NX";
 const VI_TYPE_CODE: &str = "1h";
 const VI_SYMBOL_FID: u32 = 9001;
@@ -45,22 +44,6 @@ pub(crate) struct Reading {
     pub(crate) skipped: u64,
 }
 
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Option<Vec<&'a RawValue>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Option<Cow<'a, str>>,
-    #[serde(borrow, default)]
-    item: Option<Cow<'a, str>>,
-    #[serde(borrow, default)]
-    values: Option<&'a RawValue>,
-}
-
 fn value_text(raw: &RawValue) -> Option<String> {
     let text = raw.get().trim();
     match text.as_bytes().first().copied()? {
@@ -76,72 +59,62 @@ pub(crate) fn read_rows(
     kinds: &[CompiledKind],
     mut sink: impl FnMut(Extracted<'_>),
 ) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
     let mut reading = Reading::default();
-    let Some(entries) = frame.data else {
-        return Ok(reading);
-    };
-    for raw_entry in entries {
-        let Ok(entry) = serde_json::from_str::<Entry<'_>>(raw_entry.get()) else {
-            reading.skipped += 1;
-            continue;
-        };
-        let Some(kind) = entry.kind.as_deref() else {
-            continue;
-        };
-        let Some(compiled) = kinds.iter().find(|candidate| candidate.spec.type_code == kind) else {
-            continue;
-        };
-        let Some(item) = entry.item.as_deref() else {
-            reading.skipped += 1;
-            continue;
-        };
-        let (symbol, is_nxt_vi) = if compiled.spec.type_code == VI_TYPE_CODE {
-            if item.ends_with(COMBINED_SUFFIX) {
-                continue;
+    let bad_entries = for_each_real_entry::<HashMap<Cow<'_, str>, &RawValue>, _, _>(
+        text,
+        |kind, _| kinds.iter().any(|candidate| candidate.spec.type_code == kind),
+        |kind, item, entry_values| {
+            let Some(compiled) = kinds.iter().find(|candidate| candidate.spec.type_code == kind) else {
+                return;
+            };
+            let (symbol, is_nxt_vi) = if compiled.spec.type_code == VI_TYPE_CODE {
+                match split_item(item) {
+                    (_, ItemVenue::Combined) => return,
+                    (base, ItemVenue::Nxt) => (base, true),
+                    (base, ItemVenue::Plain) => (base, false),
+                }
+            } else {
+                let symbol = match split_item(item) {
+                    (code, ItemVenue::Combined) => code,
+                    _ => item,
+                };
+                (symbol, false)
+            };
+            if symbol.len() > MAX_SYMBOL_LEN || !crate::build::day::is_path_safe_symbol(symbol) {
+                reading.skipped += 1;
+                return;
             }
-            match item.strip_suffix(NXT_SUFFIX) {
-                Some(base) => (base, true),
-                None => (item, false),
-            }
-        } else {
-            (item.strip_suffix(COMBINED_SUFFIX).unwrap_or(item), false)
-        };
-        if symbol.len() > MAX_SYMBOL_LEN || !crate::build::day::is_path_safe_symbol(symbol) {
-            reading.skipped += 1;
-            continue;
-        }
-        let values_map: HashMap<Cow<'_, str>, &RawValue> = match entry.values {
-            Some(raw) => match serde_json::from_str(raw.get()) {
-                Ok(map) => map,
-                Err(_) => {
+            let values_map = match entry_values {
+                EntryValues::Parsed(map) => map,
+                EntryValues::Missing => HashMap::new(),
+                EntryValues::Malformed => {
                     reading.skipped += 1;
-                    continue;
+                    return;
                 }
-            },
-            None => HashMap::new(),
-        };
-        let values = compiled
-            .spec
-            .fids
-            .iter()
-            .zip(compiled.fid_keys.iter())
-            .map(|(&fid, fid_key)| {
-                if is_nxt_vi && fid == VI_SYMBOL_FID {
-                    Some(format!("{symbol}{NXT_SUFFIX}"))
-                } else {
-                    values_map.get(fid_key.as_str()).and_then(|raw| value_text(raw))
-                }
-            })
-            .collect();
-        reading.rows += 1;
-        sink(Extracted {
-            type_code: compiled.spec.type_code,
-            fids: compiled.spec.fids,
-            raw_item: item,
-            symbol,
-            row: FlowRow { recv_ms, values },
-        });
-    }
+            };
+            let values = compiled
+                .spec
+                .fids
+                .iter()
+                .zip(compiled.fid_keys.iter())
+                .map(|(&fid, fid_key)| {
+                    if is_nxt_vi && fid == VI_SYMBOL_FID {
+                        Some(format!("{symbol}{NXT_SUFFIX}"))
+                    } else {
+                        values_map.get(fid_key.as_str()).and_then(|raw| value_text(raw))
+                    }
+                })
+                .collect();
+            reading.rows += 1;
+            sink(Extracted {
+                type_code: compiled.spec.type_code,
+                fids: compiled.spec.fids,
+                raw_item: item,
+                symbol,
+                row: FlowRow { recv_ms, values },
+            });
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }

@@ -1,13 +1,9 @@
-use std::borrow::Cow;
-
-use serde::Deserialize;
 use server::shared_data::MinuteInstrument;
 
-use crate::shared::live_tap::{seconds_of_day, unsigned_quantity};
+use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
 
 const STOCK_TYPE: &str = "0B";
 const INDEX_TYPE: &str = "0J";
-const COMBINED_SUFFIX: &str = "_AL";
 
 pub fn mentions_minute_type(text: &str) -> bool {
     text.contains("\"0B\"") || text.contains("\"0J\"")
@@ -37,53 +33,39 @@ pub struct Reading {
     pub skipped: u64,
 }
 
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<Entry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(borrow, default)]
-    values: Values<'a>,
-}
-
-#[derive(Deserialize, Default)]
-struct Values<'a> {
-    #[serde(rename = "20", borrow)]
-    time: Option<Cow<'a, str>>,
-    #[serde(rename = "10", borrow)]
-    price: Option<Cow<'a, str>>,
-    #[serde(rename = "15", borrow)]
-    volume: Option<Cow<'a, str>>,
-    #[serde(rename = "14", borrow)]
-    cumulative_value: Option<Cow<'a, str>>,
-    #[serde(rename = "9081", borrow)]
-    exchange: Option<Cow<'a, str>>,
-}
-
 pub fn read_ticks(text: &str, mut sink: impl FnMut(RawTick<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
     let mut reading = Reading::default();
-    for entry in &frame.data {
-        let instrument = match entry.kind.as_ref() {
-            STOCK_TYPE => MinuteInstrument::Stock,
-            INDEX_TYPE => MinuteInstrument::Index,
-            _ => continue,
-        };
-        match tick_of(entry, instrument) {
-            Some(tick) => {
-                reading.ticks += 1;
-                sink(tick);
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == STOCK_TYPE || kind == INDEX_TYPE,
+        |kind, item, entry_values| {
+            let instrument = if kind == STOCK_TYPE { MinuteInstrument::Stock } else { MinuteInstrument::Index };
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match tick_from_fields(
+                item,
+                instrument,
+                values.time.as_deref(),
+                values.price.as_deref(),
+                values.quantity.as_deref(),
+                values.cumulative_value.as_deref(),
+                values.exchange.as_deref(),
+            ) {
+                Some(tick) => {
+                    reading.ticks += 1;
+                    sink(tick);
+                }
+                None => reading.skipped += 1,
             }
-            None => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 
@@ -96,7 +78,10 @@ pub(crate) fn tick_from_fields<'a>(
     cumulative_value: Option<&str>,
     exchange: Option<&str>,
 ) -> Option<RawTick<'a>> {
-    let symbol = item.strip_suffix(COMBINED_SUFFIX).unwrap_or(item);
+    let symbol = match split_item(item) {
+        (code, ItemVenue::Combined) => code,
+        _ => item,
+    };
     if symbol.is_empty() {
         return None;
     }
@@ -113,22 +98,8 @@ pub(crate) fn tick_from_fields<'a>(
     is_trade.then_some(RawTick { symbol, instrument, exchange, sec, price, volume, cumulative_value })
 }
 
-fn tick_of<'a>(entry: &'a Entry<'_>, instrument: MinuteInstrument) -> Option<RawTick<'a>> {
-    let values = &entry.values;
-    tick_from_fields(
-        entry.item.as_ref(),
-        instrument,
-        values.time.as_deref(),
-        values.price.as_deref(),
-        values.volume.as_deref(),
-        values.cumulative_value.as_deref(),
-        values.exchange.as_deref(),
-    )
-}
-
 fn price_of(text: &str) -> Option<f64> {
-    let magnitude = text.trim().strip_prefix(['+', '-']).unwrap_or(text.trim());
-    let price = magnitude.parse::<f64>().ok()?;
+    let price = unsigned_magnitude(text)?.parse::<f64>().ok()?;
     (price.is_finite() && price > 0.0).then_some(price)
 }
 
