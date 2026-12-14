@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomKeyAdd } from "../../api/generated/KiwoomKeyAdd";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
@@ -39,7 +39,10 @@ const ENV_STATUS: KiwoomLinkStatus = {
   message: ".env에 있는 키를 읽었습니다",
 };
 
+let originalClipboard: PropertyDescriptor | undefined;
+
 beforeEach(() => {
+  originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null, pushes: 0, sourcePushes: 0 });
   useAccountStore.setState({
@@ -51,6 +54,14 @@ beforeEach(() => {
       sync: { state: "running", lastSuccessAt: 1700000000, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
     },
   });
+});
+
+afterEach(() => {
+  if (originalClipboard) {
+    Object.defineProperty(navigator, "clipboard", originalClipboard);
+  } else {
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  }
 });
 
 resetDomAfterEach();

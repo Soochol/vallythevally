@@ -865,9 +865,10 @@ async fn a_status_request_is_answered_while_four_file_replies_are_still_being_re
     world.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_slow_disk_read_keeps_the_reply_for_a_client_that_half_closed_and_its_result_is_kept_for_the_next_asker() {
     let world = World::start(plan_for(2, 3, 0));
+    sleep(Duration::from_secs(1)).await;
     let stuck = StuckRead::at(&world, 20261117);
     let mut half_closed = world.connect().await;
     half_closed.send(&fixture_line("request-coverage.json")).await;
@@ -875,7 +876,17 @@ async fn a_slow_disk_read_keeps_the_reply_for_a_client_that_half_closed_and_its_
     let mut impatient = world.connect().await;
     impatient.send(&fixture_line("request-coverage.json")).await;
     drop(impatient);
-    sleep(Duration::from_millis(150)).await;
+    let mut probe = world.connect().await;
+    assert_eq!(probe.ask(r#"{"v":1,"type":"status"}"#).await["type"], "status");
+    drop(probe);
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(8)).await;
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::resume();
 
     let fifo = stuck.fifo.clone();
     tokio::task::spawn_blocking(move || std::fs::write(&fifo, r#"{"passed":false}"#).unwrap()).await.unwrap();

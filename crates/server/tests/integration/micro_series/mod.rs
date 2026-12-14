@@ -58,11 +58,21 @@ pub(super) fn write_complete(data: &Path, date: &str) {
 
 pub(super) fn with_duckdb<T>(f: impl FnOnce(&Connection) -> T) -> T {
     static CONN: std::sync::OnceLock<std::sync::Mutex<Connection>> = std::sync::OnceLock::new();
-    let conn = CONN.get_or_init(|| {
+    let open = || {
         let config = duckdb::Config::default().threads(1).unwrap();
-        std::sync::Mutex::new(Connection::open_in_memory_with_flags(config).unwrap())
-    });
-    f(&conn.lock().unwrap())
+        Connection::open_in_memory_with_flags(config).unwrap()
+    };
+    let mutex = CONN.get_or_init(|| std::sync::Mutex::new(open()));
+    let guard = match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            let mut guard = poisoned.into_inner();
+            *guard = open();
+            mutex.clear_poison();
+            guard
+        }
+    };
+    f(&guard)
 }
 
 pub(super) fn write_parquet(data: &Path, date: &str, type_code: &str, symbol_bucket: &str, rows: &[String]) {

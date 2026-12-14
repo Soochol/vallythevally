@@ -267,7 +267,7 @@ async fn seed_layout_documents(store: &common::TestStore, account: contract::tic
     let start = i64::try_from(ids.start).unwrap();
     let end = i64::try_from(ids.end - 1).unwrap();
     let size = i64::try_from(body.len()).unwrap();
-    let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(store.database.sqlite_path().unwrap()).foreign_keys(true)).await.unwrap();
+    let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(store.database.sqlite_path().unwrap()).foreign_keys(true).busy_timeout(Duration::from_secs(5))).await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     let base_seq: i64 = sqlx::query_scalar("SELECT document_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_one(&mut *tx).await.unwrap();
     sqlx::query(

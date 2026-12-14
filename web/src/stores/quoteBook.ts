@@ -128,6 +128,7 @@ export class QuoteBook {
     this.watched = [];
     this.frontSymbols = new Set();
     this.entries = new Map();
+    this.lastEntry = 0;
     this.serverLimited = new Set();
     this.primes.clear();
     this.primeAsked = new Set();
@@ -136,6 +137,7 @@ export class QuoteBook {
     for (const code of [...this.rows.keys()]) {
       if (this.rows.delete(code)) this.notify(code);
     }
+    this.listeners.clear();
   }
 
   get(code: SymbolCode): WatchQuote {

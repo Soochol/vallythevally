@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { windowId, type WindowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { priceToneClass } from "./TapeCard";
@@ -72,7 +72,10 @@ describe("tapeGridLayout", () => {
 });
 
 describe("tapeMatrixConfig", () => {
+  let originalLocalStorage: PropertyDescriptor | undefined;
+
   beforeEach(() => {
+    originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     const store = new Map<string, string>();
     Object.defineProperty(globalThis, "localStorage", {
       value: {
@@ -83,6 +86,14 @@ describe("tapeMatrixConfig", () => {
       },
       configurable: true,
     });
+  });
+
+  afterEach(() => {
+    if (originalLocalStorage) {
+      Object.defineProperty(globalThis, "localStorage", originalLocalStorage);
+    } else {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 
   it("옛 {cols, symbols} localStorage 형식은 기본 depth(fit)와 기본 show로 읽는다", () => {

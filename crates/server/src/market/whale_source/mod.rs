@@ -165,7 +165,6 @@ async fn run_loop(parts: WhaleLoopParts) {
     let mut collector_active = source_state.is_collector_active();
     let mut state_slot = Some(source_state);
     let mut pending_local: Vec<(KstDate, WhaleLogRecord)> = Vec::new();
-    let mut local_written = false;
     let mut tick = tokio::time::interval(poll_interval);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tick.tick().await;
@@ -227,9 +226,6 @@ async fn run_loop(parts: WhaleLoopParts) {
                     continue;
                 }
                 let to_write = std::mem::take(&mut pending_local);
-                if !to_write.is_empty() {
-                    local_written = true;
-                }
                 let Some(state) = state_slot.take() else {
                     break;
                 };
@@ -289,8 +285,8 @@ async fn run_loop(parts: WhaleLoopParts) {
             pending_local.push(entry);
         }
     }
-    if (!pending_local.is_empty() || local_written)
-        && let Some(state) = state_slot.take()
+    if let Some(state) = state_slot.take()
+        && (!pending_local.is_empty() || state.has_open_writer())
     {
         let _ = tokio::task::spawn_blocking(move || {
             let mut state = state;
