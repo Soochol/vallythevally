@@ -6,14 +6,47 @@ use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use super::board::Signature;
-use crate::api::Market;
-use crate::market_overview::{
-    FuturesDayRecord, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard, Sample, ledger_path,
-    parse_records,
+use super::futures_days::{FuturesDayRecord, ledger_path, parse_records};
+use browser_contract::market_overview::{
+    MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard,
 };
+use browser_contract::{IndexFutures, Market};
 
 pub const SAMPLES_FOLDER: &str = "market-samples";
 const SAMPLES_EXTENSION: &str = ".jsonl";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SampleValue {
+    Investors { individual_eok: i64, foreign_eok: i64, institution_eok: i64 },
+    Program {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arbitrage_million_won: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        non_arbitrage_million_won: Option<i64>,
+        total_million_won: i64,
+    },
+    Futures {
+        index: IndexFutures,
+        individual_million_won: i64,
+        foreign_million_won: i64,
+        institution_million_won: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        individual_contracts: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        foreign_contracts: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        institution_contracts: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sample {
+    pub at: i64,
+    pub received_at: i64,
+    pub market: Market,
+    pub value: SampleValue,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "card", rename_all = "camelCase")]

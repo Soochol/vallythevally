@@ -434,7 +434,21 @@ impl Lookup {
 #[derive(Clone, Copy)]
 pub struct PublicRoute;
 
-pub use crate::shared_data::SourcePolicy;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourcePolicy {
+    Public,
+    Operator,
+}
+
+impl SourcePolicy {
+    pub fn is_public(self) -> bool {
+        matches!(self, SourcePolicy::Public)
+    }
+
+    pub fn allows_live_fallback(self) -> bool {
+        matches!(self, SourcePolicy::Operator)
+    }
+}
 
 impl<S> axum::extract::FromRequestParts<S> for SourcePolicy
 where

@@ -5,10 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use domain::{IndexCode, Market, Symbol, SymbolInfo, SymbolKind};
+use domain::{IndexCode, Listing, ListingRow, Market, Symbol, SymbolInfo, SymbolKind, classify};
 use tokio::sync::watch;
 
 use crate::market_source::{GenerationTicket, MarketSource, Priority, ScreenerListing, SourceError, SourceGeneration};
+use crate::shared_data::SymbolsBody;
 
 pub use crate::kiwoom::market_source::{ListingPages, fetch_listing_rows};
 
@@ -104,6 +105,30 @@ impl Directory {
         hits.sort_by(|(ra, a), (rb, b)| (ra, a.info.kind, &a.name_key, &a.code).cmp(&(rb, b.info.kind, &b.name_key, &b.code)));
         hits.into_iter().take(MAX_RESULTS).map(|(_, e)| e.info.clone()).collect()
     }
+}
+
+pub fn directory_of(rows: &[ListingRow]) -> Directory {
+    let mut stocks = Vec::new();
+    let mut screener_listing = Vec::new();
+    let mut unknown = Vec::new();
+    for row in rows {
+        match classify(row) {
+            Listing::Include(info) => {
+                screener_listing.extend(crate::kiwoom::wire::screener_listing(row, &info));
+                stocks.push(info);
+            }
+            Listing::Unknown(why) => unknown.push(why),
+        }
+    }
+    if !unknown.is_empty() {
+        tracing::warn!(count = unknown.len(), first = %unknown[0], "종목 목록에 표에 없는 행이 있어 넣지 않았습니다");
+    }
+    Directory::build(stocks).with_screener_listing(screener_listing)
+}
+
+pub fn directory_of_body(body: &SymbolsBody) -> Directory {
+    let rows: Vec<ListingRow> = body.rows.iter().map(ListingRow::from).collect();
+    directory_of(&rows)
 }
 
 /// 코드 완전 일치 > 이름 완전 일치 > 코드 접두 > 이름 접두 > 초성 접두 > 이름 포함 > 초성 포함.

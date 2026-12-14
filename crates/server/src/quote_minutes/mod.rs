@@ -1,5 +1,7 @@
 pub(crate) mod bars;
 mod cache;
+#[cfg(test)]
+mod cell_equivalence_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;

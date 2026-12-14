@@ -320,7 +320,7 @@ mod tests {
 
         let server_pdf = tmp.path().join("server-pdf");
         let server_shares = tmp.path().join("server-shares");
-        let dir = Arc::new(symbols_body.directory());
+        let dir = Arc::new(server::symbols::directory_of_body(&symbols_body));
         let (_sym_tx, sym_rx) = watch::channel(Some(dir.clone()));
         let server_clock = Clock::frozen(now);
         let pdf_host = StandalonePdfHost::new(server_clock.clone(), sym_rx);

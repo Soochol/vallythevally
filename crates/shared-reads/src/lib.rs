@@ -280,7 +280,7 @@ impl Reads {
         if loaded.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, &current)) {
             return;
         }
-        let directory = current.body.directory();
+        let directory = server::symbols::directory_of_body(&current.body);
         tracing::info!(count = directory.len(), date = %current.header.observation_date, "공용 자료의 종목 사전을 바꿨습니다");
         self.symbols.replace(directory);
         *loaded = Some(current);

@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, StockCode};
 
-use crate::clock::Clock;
+use market_time::Clock;
 use super::format::{DataKind, FEED_EXTENSION, FORMAT_VERSION, Header, file_identity};
 use super::minute_closed::{ClosedMinutePeriod, KRX_REGULAR_CLOSE_MINUTE, KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute};
 use super::quote_cell::{
@@ -834,7 +834,7 @@ fn read_tail(path: &Path, tail: &mut Tail, errors: &AtomicU64) -> Option<(bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::kst;
+    use market_time::kst;
     use crate::shared_data::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter, read_live_quote_cell_current};
 
     fn day(y: i32, m: u8, d: u8) -> KstDate {
