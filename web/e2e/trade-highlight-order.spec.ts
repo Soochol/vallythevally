@@ -88,7 +88,7 @@ test("직결 주문창의 호가 사다리도 체결창·10호가와 함께 체�
   await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "");
 
   await page.getByTestId("trades-settings-button").click();
-  await page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" }).click();
+  await page.getByTestId("trades-settings").getByRole("switch", { name: "큰 체결 강조" }).click();
   await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
 });

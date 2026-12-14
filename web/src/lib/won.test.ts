@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { MINUS } from "./format";
-import { formatWonShort, MIN_WON_INPUT, parseWonInput } from "./won";
+import { formatWonShort, MIN_WON_INPUT, parseWonInput, stepWonLadder } from "./won";
 
 test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("2억")).toBe(200_000_000);
@@ -9,8 +9,12 @@ test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("4,000만")).toBe(40_000_000);
   expect(parseWonInput("3천")).toBe(30_000_000);
   expect(parseWonInput("3천만")).toBe(30_000_000);
+  expect(parseWonInput("5000")).toBe(50_000_000);
   expect(parseWonInput("3000")).toBe(30_000_000);
   expect(parseWonInput("2")).toBe(200_000_000);
+  expect(parseWonInput("50,000,000")).toBe(50_000_000);
+  expect(parseWonInput("50000000")).toBe(50_000_000);
+  expect(parseWonInput("50000000원")).toBe(50_000_000);
   expect(parseWonInput("500만")).toBe(MIN_WON_INPUT);
   expect(parseWonInput("500만", { clampMin: false })).toBeNull();
   expect(parseWonInput("1천만", { clampMin: false })).toBe(MIN_WON_INPUT);
@@ -19,6 +23,14 @@ test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("0억")).toBeNull();
   expect(parseWonInput("-1억")).toBeNull();
   expect(parseWonInput("abc")).toBeNull();
+});
+
+test("금액 사다리를 위아래 단계로 이동한다", () => {
+  expect(stepWonLadder(10_000_000, 1)).toBe(20_000_000);
+  expect(stepWonLadder(40_000_000, 1)).toBe(50_000_000);
+  expect(stepWonLadder(40_000_000, -1)).toBe(30_000_000);
+  expect(stepWonLadder(10_000_000, -1)).toBe(10_000_000);
+  expect(stepWonLadder(1_000_000_000, 1)).toBe(1_000_000_000);
 });
 
 test("금액을 만·억·조 단위로 짧게 표시한다", () => {

@@ -85,16 +85,23 @@ test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면
   expect(activeThresholdWon(useUiStore.getState().prefs.tradeHighlight)).toBeNull();
 });
 
-test("체결 최소 금액 필터를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않는다", () => {
+test("체결 최소 금액 필터를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않으며 마지막 직접 금액을 기억한다", () => {
   const before = useUiStore.getState().revision;
-  useUiStore.getState().setTradesMinAmount("100m");
-  expect(useUiStore.getState().prefs.tradesMinAmount).toBe("100m");
+  expect(useUiStore.getState().lastCustomMinWon).toBeNull();
+  useUiStore.getState().setTradesMinWon(50_000_000);
+  expect(useUiStore.getState().prefs.tradesMinWon).toBe(50_000_000);
+  expect(useUiStore.getState().lastCustomMinWon).toBe(50_000_000);
   expect(useUiStore.getState().revision).toBe(before + 1);
 
   const prefs = useUiStore.getState().prefs;
-  useUiStore.getState().setTradesMinAmount("100m");
+  useUiStore.getState().setTradesMinWon(50_000_000);
   expect(useUiStore.getState().prefs).toBe(prefs);
   expect(useUiStore.getState().revision).toBe(before + 1);
+
+  useUiStore.getState().setTradesMinWon(100_000_000);
+  expect(useUiStore.getState().prefs.tradesMinWon).toBe(100_000_000);
+  expect(useUiStore.getState().lastCustomMinWon).toBe(50_000_000);
+  expect(useUiStore.getState().revision).toBe(before + 2);
 });
 
 test("주기 전환 날짜 유지를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않는다", () => {

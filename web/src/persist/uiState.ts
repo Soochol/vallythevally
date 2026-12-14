@@ -13,8 +13,8 @@ import type { LayoutMode } from "../layout/modes";
 import { DEFAULT_BROKER_PREFS, parseBrokerPrefs, type BrokerPrefs } from "../layout/windows/brokerPrefs";
 import { NO_ORDER_ENTRIES, parseOrderEntries, type OrderEntries } from "../layout/windows/orderEntries";
 import { DEFAULT_ORDER_SETTINGS, parseOrderSettings, type OrderSettings } from "../layout/windows/orderSettings";
-import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
-import { isMinAmountKey, type MinAmountKey } from "../feed/tradeTape";
+import { DEFAULT_TRADE_HIGHLIGHT, isValidThresholdWon, parseTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
+import { isMinAmountKey, minAmountWon } from "../feed/tradeTape";
 import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
 
 export type Theme = UiState["theme"];
@@ -47,7 +47,7 @@ export interface UiPrefs {
   brokers: BrokerPrefs;
   chartPeriodTemplates: PeriodSettingsMap;
   tradeHighlight: TradeHighlight;
-  tradesMinAmount: MinAmountKey;
+  tradesMinWon: number;
   keepDateOnPeriodChange: boolean;
   crosshairSync: CrosshairSyncPref;
   profile: ProfilePrefs;
@@ -82,7 +82,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   brokers: DEFAULT_BROKER_PREFS,
   chartPeriodTemplates: {},
   tradeHighlight: DEFAULT_TRADE_HIGHLIGHT,
-  tradesMinAmount: "all",
+  tradesMinWon: 0,
   keepDateOnPeriodChange: false,
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
   profile: NO_PROFILE,
@@ -100,17 +100,27 @@ const isStringArray = (x: unknown): x is string[] => Array.isArray(x) && x.every
 const isColumns = (x: unknown): x is WatchColumn[] =>
   Array.isArray(x) && x.every((c) => (WATCH_COLUMNS as readonly unknown[]).includes(c)) && new Set(x).size === x.length;
 
+const isValidTradesMinWon = (x: unknown): x is number => x === 0 || isValidThresholdWon(x);
+
 export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
     if (!(missingOk && value === undefined)) bad.push(key);
     return fallback;
+  };
+  const parseTradesMinWon = (): number => {
+    if (tradesMinWon !== undefined) return pick("tradesMinWon", tradesMinWon, isValidTradesMinWon, DEFAULT_UI_PREFS.tradesMinWon);
+    if (tradesMinAmount !== undefined) {
+      if (isMinAmountKey(tradesMinAmount)) return minAmountWon(tradesMinAmount);
+      bad.push("tradesMinAmount");
+    }
+    return DEFAULT_UI_PREFS.tradesMinWon;
   };
   pick("theme", theme, (x): x is Theme => x === "dark" || x === "light", DEFAULT_UI_PREFS.theme);
   pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.layoutMode, true);
@@ -134,7 +144,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     brokers: parseBrokerPrefs(brokers),
     chartPeriodTemplates: parsedChartPeriodTemplates.templates,
     tradeHighlight: parseTradeHighlight(tradeHighlight),
-    tradesMinAmount: pick("tradesMinAmount", tradesMinAmount, isMinAmountKey, DEFAULT_UI_PREFS.tradesMinAmount, true),
+    tradesMinWon: parseTradesMinWon(),
     keepDateOnPeriodChange: pick("keepDateOnPeriodChange", keepDateOnPeriodChange, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.keepDateOnPeriodChange, true),
     crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
     profile: parseProfilePrefs(profile),

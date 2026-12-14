@@ -7,18 +7,19 @@ import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
 import { tapeRowHeightPx } from "../../persist/density";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useDensity, useTradeHighlightThreshold, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
+import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue, useDensity } from "../../stores/ui";
 import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
+import { formatThresholdWon, presetOf } from "../../layout/windows/tradeHighlight";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
-import { RatioBar, Segmented } from "../market-window/parts";
+import { RatioBar } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
 import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -27,7 +28,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey, type TapeEntry } from "../../feed/tradeTape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
 import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
@@ -61,9 +62,10 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
   useTradeSoundWatch(code, windowVisible && isLive);
-  const minKey = useTradesMinAmount();
-  const setMinKey = useUiStore((s) => s.setTradesMinAmount);
-  const minWon = minAmountWon(minKey);
+  const minWon = useTradesMinWon();
+  const setMinWon = useUiStore((s) => s.setTradesMinWon);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filterFocus, setFilterFocus] = useState<"input" | "preset" | null>(null);
   const { state, dispatch, history, historyDone, rejected, connected, downSince, downReason, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const effectiveVenue = state.historyVenue ?? venue;
   const quote = useDayQuote(code, effectiveVenue, windowVisible);
@@ -224,10 +226,12 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         <MarketSymbolName windowId={id} code={code} />
         <span className="mw-head-div" aria-hidden="true" />
         <div className="tr-strip-metrics">
-          <span className="tr-figure" data-figure="strength" title="체결강도">
-            <span className="tr-name">강도</span>
-            <b data-testid="trade-strength" data-dir={strength === null ? undefined : strength >= 100 ? "up" : "down"}>{strength === null ? "—" : `${formatDecimal(strength)}%`}</b>
-          </span>
+          {strength !== null && (
+            <span className="tr-figure" data-figure="strength" title="체결강도">
+              <span className="tr-name">강도</span>
+              <b data-testid="trade-strength" data-dir={strength >= 100 ? "up" : "down"}>{`${formatDecimal(strength)}%`}</b>
+            </span>
+          )}
           <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />
           <span className="tr-figure" data-figure="cumulative" title="누적">
             <span className="tr-name">누적</span>
@@ -235,10 +239,41 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           </span>
         </div>
         <div className="tr-strip-controls">
-          <span className="tr-name tr-min-label">최소 금액</span>
-          <Segmented<MinAmountKey> label="최소 체결 금액" options={MIN_AMOUNT_OPTIONS} value={minKey} onChange={setMinKey} />
           {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
-          <TradesSettingsPopover />
+          <TradesSettingsPopover
+            open={settingsOpen}
+            focusOnOpen={filterFocus}
+            onOpenChange={(next) => {
+              setSettingsOpen(next);
+              if (!next) setFilterFocus(null);
+            }}
+            leading={
+              minWon > 0 ? (
+                <span className="tr-filter-chip" data-testid="trade-filter-chip">
+                  <button
+                    type="button"
+                    className="tr-filter-chip-btn"
+                    title={`최소 체결 금액 ${formatThresholdWon(minWon)} 원 이상 · 모든 체결창 · 눌러서 바꾸기`}
+                    onClick={() => {
+                      setFilterFocus(presetOf(minWon) === "custom" ? "input" : "preset");
+                      setSettingsOpen(true);
+                    }}
+                  >
+                    {formatThresholdWon(minWon)}↑
+                  </button>
+                  <button
+                    type="button"
+                    className="tr-filter-chip-clear"
+                    aria-label="필터 끄기"
+                    title="필터 끄기"
+                    onClick={() => setMinWon(0)}
+                  >
+                    ✕
+                  </button>
+                </span>
+              ) : null
+            }
+          />
         </div>
       </div>
       <RelayLimitNotice code={code} />
@@ -298,17 +333,24 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                 </div>
               )}
               {empty && (shownContent?.mode === "past" || history !== "failed") && (
-                <p className="tr-empty">
-                  {shownContent?.mode === "past"
-                    ? minKey === "all"
-                      ? "이 시각까지 기록된 체결이 없습니다"
-                      : "이 금액 이상의 체결이 없습니다"
-                    : history === "loading"
-                      ? "당일 체결을 불러오는 중입니다"
-                      : minKey === "all"
-                        ? "체결이 아직 없습니다"
-                        : "이 금액 이상의 체결이 아직 없습니다"}
-                </p>
+                <div className="tr-empty">
+                  <p>
+                    {shownContent?.mode === "past"
+                      ? minWon === 0
+                        ? "이 시각까지 기록된 체결이 없습니다"
+                        : `${formatThresholdWon(minWon)} 원 이상 체결이 이 시각까지 없습니다`
+                      : history === "loading"
+                        ? "당일 체결을 불러오는 중입니다"
+                        : minWon === 0
+                          ? "체결이 아직 없습니다"
+                          : `${formatThresholdWon(minWon)} 원 이상 체결이 아직 없습니다`}
+                  </p>
+                  {minWon > 0 && history !== "loading" && (
+                    <button type="button" className="ts-link tr-empty-reset" onClick={() => setMinWon(0)}>
+                      필터 끄기
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </>

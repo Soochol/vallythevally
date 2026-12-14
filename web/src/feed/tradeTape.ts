@@ -368,7 +368,14 @@ export function replaceSecondRangeDetailed(
     effectiveUpperExclusive === toSecondExclusive
       ? incomingRows
       : incomingRows.filter((entry) => entrySecond(entry) < effectiveUpperExclusive);
-  const incomingUpper = effectiveUpperExclusive === Infinity ? MAX_SECOND_OF_DAY : Math.max(0, effectiveUpperExclusive - 1);
+  const baseUpper = effectiveUpperExclusive === Infinity ? MAX_SECOND_OF_DAY : Math.max(0, effectiveUpperExclusive - 1);
+  const incomingUpper = segments.reduce(
+    (maxUpper, segment) =>
+      segment.floorWon === floorWon && segmentLowerSecond(segment) <= effectiveUpperExclusive
+        ? Math.max(maxUpper, segment.upperSecond)
+        : maxUpper,
+    baseUpper,
+  );
   const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon, incomingUpper, undefined, fromSecond)] : [];
   if (added.length === 0 && above.length > 0) {
     const lastAbove = above[above.length - 1]!;
@@ -393,9 +400,11 @@ export function replaceSecondRange(
   return replaceSecondRangeDetailed(segments, incomingRows, floorWon, fromSecond, toSecondExclusive).segments;
 }
 
+const FLOOR_STEPS = [0, 30_000_000, 100_000_000] as const;
+
 function nextFloorStep(floorWon: number): number | null {
-  for (const option of MIN_AMOUNT_OPTIONS) {
-    if (option.won > floorWon) return option.won;
+  for (const step of FLOOR_STEPS) {
+    if (step > floorWon) return step;
   }
   return null;
 }
@@ -662,7 +671,12 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return trimHeldRows({
         ...state,
         segments,
-        emptyHistoryFloor: segments.length > 0 ? 0 : Math.min(state.emptyHistoryFloor, action.floorWon),
+        emptyHistoryFloor:
+          segments.length > 0
+            ? 0
+            : state.emptyHistoryFloor === 0
+              ? action.floorWon
+              : Math.min(state.emptyHistoryFloor, action.floorWon),
         bottom,
         olderRequest: null,
         historyTotals: historyTotalsOf(segments),

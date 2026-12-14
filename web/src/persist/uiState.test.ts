@@ -36,13 +36,13 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     brokers: DEFAULT_UI_PREFS.brokers,
     chartPeriodTemplates: {},
     tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
-    tradesMinAmount: "all",
+    tradesMinWon: 0,
     keepDateOnPeriodChange: false,
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
     profile: DEFAULT_UI_PREFS.profile,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -282,25 +282,33 @@ test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으
   expect(invalid.extra).toEqual({});
 });
 
-test("체결 최소 금액 필터는 없으면 경고 없이 all이고 왕복하며 틀린 값은 기본값과 경고로 처리한다", () => {
+test("체결 최소 금액 필터는 없으면 경고 없이 0이고 임의 원 금액을 왕복하며 옛 tradesMinAmount 키를 경고 없이 이전한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradesMinAmount).toBe("all");
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradesMinWon).toBe(0);
   expect(warn).not.toHaveBeenCalled();
 
-  for (const key of ["all", "30m", "100m"] as const) {
-    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: key });
-    expect(prefs.tradesMinAmount).toBe(key);
+  for (const won of [0, 10_000_000, 50_000_000, 100_000_000]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinWon: won });
+    expect(prefs.tradesMinWon).toBe(won);
     expect(extra).toEqual({});
-    expect(parseUiState(toUiState(prefs, extra)).prefs.tradesMinAmount).toBe(key);
+    expect(parseUiState(toUiState(prefs, extra)).prefs.tradesMinWon).toBe(won);
+  }
+
+  for (const [legacy, won] of [["all", 0], ["30m", 30_000_000], ["100m", 100_000_000]] as const) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: legacy });
+    expect(prefs.tradesMinWon).toBe(won);
+    expect(extra).toEqual({});
+    expect(toUiState(prefs, extra)).not.toHaveProperty("tradesMinAmount");
   }
   expect(warn).not.toHaveBeenCalled();
 
-  for (const bad of ["50m", "1억", 100, null]) {
-    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: bad });
-    expect(prefs.tradesMinAmount).toBe("all");
+  for (const bad of [-1, 5_000_000, 12.5, "50m", null]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinWon: bad });
+    expect(prefs.tradesMinWon).toBe(0);
     expect(extra).toEqual({});
   }
-  expect(warn).toHaveBeenCalledTimes(4);
+  expect(parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: "50m" }).prefs.tradesMinWon).toBe(0);
+  expect(warn).toHaveBeenCalledTimes(6);
 });
 
 test("주기 전환 날짜 유지는 없으면 경고 없이 꺼짐, 불리언이면 왕복하고 틀리면 꺼짐과 경고로 연다", () => {
