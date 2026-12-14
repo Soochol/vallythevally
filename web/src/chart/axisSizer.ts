@@ -191,7 +191,7 @@ export class AxisSizer {
         fontFamily: t.fontFamily,
         fontSize: t.fontSize,
         attributionLogo: false,
-        panes: { enableResize: false, separatorColor: t.line, separatorHoverColor: t.raised },
+        panes: { enableResize: false, separatorColor: t.paneLine, separatorHoverColor: t.raised },
       },
       grid: {
         vertLines: { visible: view?.settings.showVertGrid ?? true, color: t.grid },

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use domain::{KstDate, KstTime, TimeOfDay, Venue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use server::shared_data::{Broker, DataKind, snapshot_kind};
+use shared_data::{Broker, DataKind, snapshot_kind};
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, SharedJob};
 use crate::universe::{ListedStock, listing_path, read_listing_upto};

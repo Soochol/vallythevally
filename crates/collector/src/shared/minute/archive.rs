@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use domain::KstDate;
-use server::shared_data::{
+use shared_data::{
     ClosedMinutePeriod, DataKind, FEED_EXTENSION, FORMAT_VERSION, Header, MinuteBar, MinuteInstrument, MinuteVenue,
     QuoteCell, aggregate_day, aggregate_quote_day, closed_quote_file_name, closed_root, complete_jsonl_prefix,
     encode_day, encode_quote_day,
@@ -297,7 +297,7 @@ fn preserve_quote_sidecars(published: &Path, temp_dir: &Path) -> io::Result<()> 
     Ok(())
 }
 
-fn write_period_file(temp_dir: &Path, day_bars: &server::shared_data::ClosedDayBars) -> io::Result<()> {
+fn write_period_file(temp_dir: &Path, day_bars: &shared_data::ClosedDayBars) -> io::Result<()> {
     let encoded = encode_day(day_bars);
     let mut file = File::create(temp_dir.join(day_bars.period.file_name()))?;
     file.write_all(&encoded)?;
@@ -474,7 +474,7 @@ fn parse_date_u32(date: u32) -> io::Result<KstDate> {
 mod tests {
     use std::fs::OpenOptions;
 
-    use server::shared_data::{
+    use shared_data::{
         ClosedBar, FeedWriter, available_closed_quote_days, minute_closed, minute_path, read_closed_quote_day,
     };
 

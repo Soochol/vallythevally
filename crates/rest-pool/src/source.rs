@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use domain::{StockCode, Venue};
 use futures::future::BoxFuture;
-use server::api::{ApiErrorCode, ApiErrorReason};
-use server::kiwoom::api::{MarketRequest, StockQuotes};
-use server::kiwoom::market_source::{KiwoomPages, KiwoomSource, Paged};
-use server::kiwoom::rest::ContKey;
-use server::kiwoom::wire::parse_day_summary;
-use server::market_source::{Cursor, DaySummary, MergeScope, Priority, SourceError, SourceFailure};
+use browser_contract::{ApiErrorCode, ApiErrorReason};
+use broker_io::kiwoom::api::{MarketRequest, StockQuotes};
+use broker_io::kiwoom::market_source::{KiwoomPages, KiwoomSource, Paged};
+use broker_io::kiwoom::rest::ContKey;
+use broker_io::kiwoom::wire::parse_day_summary;
+use broker_io::market_source::{Cursor, DaySummary, MergeScope, Priority, SourceError, SourceFailure};
 use tokio::sync::oneshot;
 
 use crate::lane::LaneId;

@@ -117,7 +117,7 @@ mod tests {
     use server::etf::{
         EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };
-    use server::shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
+    use shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
     use tokio::sync::watch;
 
     use super::*;

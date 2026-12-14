@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode, useState } from "react";
+import { suspendSetup } from "../../persist/boot";
 import { requestDefaultOpen } from "../../persist/defaultOpen";
 import { BrandWordmark } from "../brand";
 import { BrandIcon } from "../../ui/icons";
@@ -12,13 +13,14 @@ const COPY_LABEL: Record<CopyState, string> = { idle: "오류 내용 복사", co
 
 export const errorReport = (error: Error): string => [`${error.name}: ${error.message}`, error.stack].filter(Boolean).join("\n");
 
-export function ShellErrorScreen({ error }: { error: Error }) {
+export function ShellErrorScreen({ error, reload = () => location.reload() }: { error: Error; reload?: () => void }) {
   const [copy, setCopy] = useState<CopyState>("idle");
   const report = errorReport(error);
   const copyReport = () => navigator.clipboard.writeText(report).then(() => setCopy("copied"), () => setCopy("failed"));
   const openDefault = () => {
+    suspendSetup();
     requestDefaultOpen();
-    location.reload();
+    reload();
   };
   return (
     <main role="alert" aria-labelledby="shell-error-title" className="shell-error">
@@ -27,7 +29,7 @@ export function ShellErrorScreen({ error }: { error: Error }) {
         <h1 id="shell-error-title">{SHELL_ERROR_TITLE}</h1>
         <p>저장된 레이아웃과 관심종목은 지워지지 않았습니다. 다시 불러와도 같은 문제가 나면 기본 화면으로 열어 보세요. 기본 화면에서 바꾼 것은 저장하지 않습니다.</p>
         <div className="shell-error-actions">
-          <button type="button" className="btn-primary btn-lg" onClick={() => location.reload()}>다시 불러오기</button>
+          <button type="button" className="btn-primary btn-lg" onClick={reload}>다시 불러오기</button>
           <button type="button" className="btn btn-lg" onClick={openDefault}>기본 화면으로 열기</button>
           <button type="button" className="btn-ghost btn-lg" onClick={() => void copyReport()}>{COPY_LABEL[copy]}</button>
         </div>
@@ -45,6 +47,7 @@ export class ShellErrorBoundary extends Component<{ children: ReactNode }, { err
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
+    suspendSetup();
     console.error(SHELL_ERROR_TITLE, error, info.componentStack);
   }
 

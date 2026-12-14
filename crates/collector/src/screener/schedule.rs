@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use domain::{KstDate, KstTime, TimeOfDay, Weekday};
-use server::shared_data::{Loaded, SnapshotBody};
+use shared_data::{Loaded, SnapshotBody};
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -99,7 +99,7 @@ pub fn next_check_at(now: KstTime) -> KstTime {
 #[cfg(test)]
 mod tests {
     use domain::{KstDate, KstTime, TimeOfDay};
-    use server::shared_data::{DataKind, Header, Loaded, SnapshotBody};
+    use shared_data::{DataKind, Header, Loaded, SnapshotBody};
 
     use super::{CLOSING_RETRY_BACKOFF_SECS, ScheduleAction, ScheduleState, next_check_at};
 

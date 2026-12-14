@@ -11,7 +11,8 @@ const at = (hhmmss: string): number => {
   return DAY + h! * 3600 + m! * 60 + s!;
 };
 
-const print = (time: string, price: number, quantity: number, exchange: Venue | null = "krx") => ({ time, price, quantity, exchange });
+const print = (time: string, price: number, quantity: number, exchange: Venue | null = "krx", strength?: number) =>
+  ({ time, price, quantity, exchange, ...(strength === undefined ? {} : { strength }) });
 const tapeOf = (trades: TradeTape["trades"], venue: Venue = "combined"): TradeTape => ({ symbol: "005930", venue, trades, skippedRows: 0 });
 const live = (t: string, price: number, qty: number, venue: Venue | null = "krx", strength: number | null = null, sameTimeRatio?: number): FeedTrade => ({ t: at(t), price, qty, venue, strength, ...(sameTimeRatio === undefined ? {} : { sameTimeRatio }) });
 const run = (...actions: TapeAction[]) => actions.reduce(tapeReducer, emptyTape);
@@ -114,8 +115,19 @@ test("끊김은 구분 줄 하나로 보이고 이어지면 같은 줄이 닫힌
 
 test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다", () => {
   expect(run({ type: "live", trades: [live("10:00:00", 1, 1)], receivedAt: 0 }).strength).toBeNull();
+  const fromHistory = run({ type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34), print("10:00:01", 1, 1, "krx", 110)]) });
+  expect(fromHistory.strength).toBe(112.34);
   const state = run({ type: "live", trades: [live("10:00:00", 1, 1, "krx", 101.5), live("10:00:01", 1, 1, "krx", 102.25), live("10:00:02", 1, 1, "krx", null)], receivedAt: 0 });
   expect(state.strength).toBe(102.25);
+  const liveThenHistory = run({ type: "live", trades: [live("10:00:03", 1, 1, "krx", 130)], receivedAt: 0 }, { type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 112.34)]) });
+  expect(liveThenHistory.strength).toBe(130);
+  const laterHistory = run(
+    { type: "history", tape: tapeOf([print("10:00:01", 1, 1, "krx", 105)]) },
+    { type: "history", tape: tapeOf([print("10:00:02", 1, 1, "krx", 108.5)]) },
+  );
+  expect(laterHistory.strength).toBe(108.5);
+  const emptyRetry = tapeReducer(laterHistory, { type: "history", tape: tapeOf([]) });
+  expect(emptyRetry.strength).toBe(108.5);
 });
 
 test("동시간비는 가장 최근에 받은 값을 유지하고 초기화하면 사라진다", () => {
@@ -416,6 +428,41 @@ test("older 합치기는 위 구간과 아래 구간과 floor가 낮은 구간�
     kind: "unavailable",
     reason: "day_not_collected",
   });
+
+  const emptiedByOlder = tapeReducer(
+    run({
+      type: "history",
+      tape: tapeOf([print("10:00:01", 100_000, 5_000)]),
+      floorWon: 500_000_000,
+    }),
+    {
+      type: "older",
+      floorWon: minAmountWon("100m"),
+      untilSecond: 36_001,
+      page: olderPageOf([], null),
+    },
+  );
+  expect(emptiedByOlder.emptyHistoryFloor).toBe(minAmountWon("100m"));
+  expect(visibleEntries(emptiedByOlder, "combined", 0).blocked).toBe(true);
+
+  const highFloorStartOfDay = tapeReducer(
+    run({
+      type: "history",
+      tape: tapeOf([print("10:00:00", 100_000, 10)]),
+      floorWon: 0,
+    }),
+    {
+      type: "older",
+      floorWon: 500_000_000,
+      untilSecond: 36_000,
+      page: olderPageOf([], null),
+    },
+  );
+  expect(visibleEntries(highFloorStartOfDay, "combined", 500_000_000).bottom).toEqual({ kind: "start-of-day" });
+  expect(visibleEntries(highFloorStartOfDay, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 35_999, floorWon: 0 },
+  });
 });
 
 test("첫 쪽·전체·이전 쪽 도착 순서 6가지 모두 같은 visibleEntries를 만든다", () => {
@@ -517,6 +564,29 @@ test("5,000줄을 넘으면 hold 아닐 때 가장 오래된 구간 floor를 0�
   });
   expect(heldRowCount(dropped)).toBe(MAX_HELD_ROWS);
   expect(dropped.bottom).toEqual({ kind: "more", untilSecond: dropped.segments.at(-1)!.oldestSecond, floorWon: minAmountWon("100m") });
+
+  const stateCustom50m: TapeState = {
+    ...emptyTape,
+    segments: [
+      { rows: makeRows(2_600, 36_000, 100_000, 600), floorWon: 50_000_000, newestSecond: 36_000, oldestSecond: 35_481, upperSecond: 36_000 },
+      {
+        rows: [...makeRows(2_200, 35_400, 100_000, 600), ...makeRows(200, 34_900, 100_000, 1_500)],
+        floorWon: 50_000_000,
+        newestSecond: 35_400,
+        oldestSecond: 34_861,
+        upperSecond: 35_400,
+      },
+    ],
+    bottom: { kind: "start-of-day" },
+  };
+  const raisedCustom = tapeReducer(stateCustom50m, {
+    type: "older",
+    floorWon: 50_000_000,
+    untilSecond: 34_860,
+    page: olderPageOf([print("09:30:00", 100_000, 600)], null),
+  });
+  expect(heldRowCount(raisedCustom)).toBeLessThanOrEqual(MAX_HELD_ROWS);
+  expect(raisedCustom.segments.at(-1)!.floorWon).toBe(100_000_000);
 });
 
 test("hold 중에는 5,000줄이 넘어도 줄이지 않고 바닥이 capped가 된다", () => {

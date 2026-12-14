@@ -66,7 +66,7 @@ fn write_rest_keys(home: &Path) {
         let secret = config.join(format!("{name}.env"));
         std::fs::write(&secret, format!("VALLY_COLLECTOR_APP_KEY={app_key}\nVALLY_COLLECTOR_APP_SECRET=FAKE-SECRET-VALUE-7777\n")).unwrap();
         std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
-        serde_json::json!({"name": name, "active": true, "role": role, "broker": "kiwoom", "app_key_hash": server::kiwoom::token_file::credential_id(&app_key), "secret_file": secret})
+        serde_json::json!({"name": name, "active": true, "role": role, "broker": "kiwoom", "app_key_hash": broker_io::kiwoom::token_file::credential_id(&app_key), "secret_file": secret})
     };
     let keys = serde_json::json!({"version": 2, "keys": [entry("collect-01", "collect"), entry("spare-01", "spare"), entry("rest-01", "rest")]});
     std::fs::write(config.join("collector-keys.json"), keys.to_string()).unwrap();

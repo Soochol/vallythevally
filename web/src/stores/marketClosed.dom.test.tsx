@@ -20,7 +20,6 @@ import { Freshness } from "../features/pages/Freshness";
 import { PageFrame } from "../features/pages/PageFrame";
 import { setPageSlot } from "../features/pages/pageSlot";
 import { TopbarClock } from "../features/topbar/TopbarClock";
-import { MarketClock } from "../features/status/MarketClock";
 import { resolveServerClosedToday } from "./marketClosed";
 
 const kstSec = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
@@ -160,7 +159,6 @@ describe("F3·F14: 서버 휴장 판정 단일화 및 자정 재조회", () => {
       const { rerenderWithQuery } = renderWithQuery(
         <>
           <TopbarClock />
-          <MarketClock />
         </>,
       );
       await act(async () => {
@@ -173,11 +171,9 @@ describe("F3·F14: 서버 휴장 판정 단일화 및 자정 재조회", () => {
       rerenderWithQuery(
         <>
           <TopbarClock />
-          <MarketClock />
         </>,
       );
       expect(screen.getByTestId("topbar-clock").textContent).toContain("휴장");
-      expect(screen.getByLabelText("장 상태").textContent).toBe("휴장");
 
       const fridayClose = kstSec("2026-11-06T19:59:47");
       const closedResolved = { phase: "closed" as const, receivedAt: fridayClose, failed: false };
@@ -217,12 +213,10 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
     renderWithQuery(
       <>
         <TopbarClock />
-        <MarketClock />
         <Freshness source={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }} />
       </>,
     );
     expect(screen.getByTestId("topbar-clock").textContent).toContain("정규장");
-    expect(screen.getByLabelText("장 상태").textContent).toBe("정규장");
     expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("ok");
 
     act(() => {
@@ -248,13 +242,11 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
     renderWithQuery(
       <>
         <TopbarClock />
-        <MarketClock />
         <Freshness source={{ clock: { receivedAt: satClose, live: false }, content: <span>장 마감 · 11/07 마감 기준</span> }} />
       </>,
     );
     expect(screen.getByTestId("topbar-clock").textContent).toContain("장 마감");
     expect(screen.getByTestId("topbar-clock").textContent).not.toContain("휴장");
-    expect(screen.getByLabelText("장 상태").textContent).toBe("장 마감");
     expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("closed");
   });
 
@@ -595,14 +587,14 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
   });
 });
 
-describe("F9: 하단 StatusBar MarketClock은 휴장 달력과 주말 open override를 반영한다", () => {
+describe("F9: 위 막대 시계의 장 상태는 휴장 달력과 주말 open override를 반영한다", () => {
   test("평일 공휴일과 주말에는 휴장, 주말 open override에는 정규장을 보인다", () => {
     const holidayMs = Date.parse("2026-11-09T10:00:00+09:00");
     vi.setSystemTime(holidayMs);
     useServerModeStore.setState({ kind: "public", marketClosedToday: true });
 
-    const { rerender } = render(<MarketClock />);
-    expect(screen.getByLabelText("장 상태").textContent).toBe("휴장");
+    const { rerenderWithQuery } = renderWithQuery(<TopbarClock />);
+    expect(screen.getByTestId("topbar-clock").querySelector(".topbar-clock-session")?.textContent).toBe("휴장");
 
     const satMs = Date.parse("2026-11-07T10:00:00+09:00");
     vi.setSystemTime(satMs);
@@ -610,7 +602,7 @@ describe("F9: 하단 StatusBar MarketClock은 휴장 달력과 주말 open overr
     useRealtimeStore.setState({
       connection: { socket: "open", status: { realtime: "live", since: Math.floor(satMs / 1000), backfilling: false, marketClosedToday: false } },
     });
-    rerender(<MarketClock />);
-    expect(screen.getByLabelText("장 상태").textContent).toBe("정규장");
+    rerenderWithQuery(<TopbarClock />);
+    expect(screen.getByTestId("topbar-clock").querySelector(".topbar-clock-session")?.textContent).toBe("정규장");
   });
 });

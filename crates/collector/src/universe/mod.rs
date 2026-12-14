@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use server::kiwoom::rest::{KiwoomError, KiwoomRest, Priority};
-use server::symbols::fetch_listing_rows;
+use broker_io::kiwoom::rest::{KiwoomError, KiwoomRest, Priority};
+use broker_io::kiwoom::market_source::fetch_listing_rows;
 
 use crate::kst::KstTime;
 use crate::upstream::is_upstream_down;
@@ -106,7 +106,7 @@ async fn fetch_stocks(rest: &KiwoomRest, previous: Option<&UniverseFile>) -> Fet
     if pages.stopped_at_page_limit_with_pages_left {
         return Fetched::Rejected(Rejection {
             reason: ReplaceReason::CutOff,
-            detail: format!("연속조회가 쪽 수 상한({})에 닿았는데 다음 쪽이 남아 있습니다", server::symbols::MAX_LIST_PAGES),
+            detail: format!("연속조회가 쪽 수 상한({})에 닿았는데 다음 쪽이 남아 있습니다", broker_io::market_source::MAX_LIST_PAGES),
             stocks: classified.stocks,
             warnings: classified.warnings,
         });

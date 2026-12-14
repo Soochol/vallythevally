@@ -5,7 +5,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
 import { parsePlacement } from "../src/layout/placement";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, type Scenario, test } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -52,13 +52,13 @@ function seedCanvas(scenario: Scenario) {
   ];
   const canvas = { rects: { "cell-0": { x: .04, y: .04, w: .45, h: .54 }, "cell-1": { x: .22, y: .18, w: .45, h: .54 }, watchlist: { x: .72, y: .02, w: .25, h: .5 } }, order: ["cell-0", "watchlist", "cell-1"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  const ui = { ...scenario.documents.uiState(), layoutMode: "canvas" };
+  const ui = { ...scenario.documents.uiState(), placementMode: "canvas" };
   scenario.documents.saveUiState(ui);
 }
 
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
 
-test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 변환하고 도킹 배치를 보존하며 메뉴에서 도킹 UI를 숨긴다", async ({ page, scenario }) => {
+test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔버스로 변환하고 도킹 배치를 보존하며 메뉴는 캔버스를 고른 채 보인다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const dock = {
     root: {
@@ -95,7 +95,7 @@ test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 
   await layoutButton(page).click();
   await expect(page.getByRole("menu", { name: "레이아웃", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio", { name: "캔버스" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("menuitem", { name: "크기 모두 고르게" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -108,6 +108,59 @@ test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 
   await page.reload();
   await expect(frame(page, "cell-0")).toBeVisible();
   expect(await boxOf(frame(page, "cell-0"))).toEqual(moved);
+});
+
+const PLACED = ["cell-0", "cell-1", "watchlist"];
+
+async function choosePlacementMode(page: Page, name: "도킹" | "캔버스") {
+  await layoutButton(page).click();
+  const group = page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("group", { name: "창 배치 방식" });
+  await group.getByRole("menuitemradio", { name }).click();
+  await expect(group.getByRole("menuitemradio", { name })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+}
+
+test("레이아웃 메뉴에서 도킹과 캔버스를 오가면 방식마다 마지막 배치로 돌아가고 고른 방식은 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+  seedCanvas(scenario);
+  const canvasBefore = saved(scenario).canvas;
+  await openChart(page);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  const boxesBefore = await Promise.all(PLACED.map((id) => boxOf(frame(page, id))));
+
+  await choosePlacementMode(page, "도킹");
+  await expect(page.locator("[data-dock-group]").first()).toBeVisible();
+  await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
+  await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("dock");
+  await pollSaved(() => saved(scenario).dock !== null).toBe(true);
+  expect(saved(scenario).canvas).toEqual(canvasBefore);
+  const dock = saved(scenario).dock;
+  await screenshot(page, "mode-dock");
+
+  await reloadChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("[data-dock-group]").first()).toBeVisible();
+  await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
+
+  await choosePlacementMode(page, "캔버스");
+  await expect(frame(page, "cell-1")).toBeVisible();
+  await expect(page.locator("[data-dock-group]")).toHaveCount(0);
+  await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("canvas");
+  expect(await Promise.all(PLACED.map((id) => boxOf(frame(page, id))))).toEqual(boxesBefore);
+  expect(saved(scenario).canvas).toEqual(canvasBefore);
+  expect(saved(scenario).dock).toEqual(dock);
+});
+
+test("명령 찾기의 배치 방식 명령으로 도킹과 캔버스를 오간다", async ({ page, scenario }) => {
+  seedCanvas(scenario);
+  await openChart(page);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await runCommand(page, "도킹 배치로 바꾸기");
+  await expect(page.locator("[data-dock-group]").first()).toBeVisible();
+  await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("dock");
+  await runCommand(page, "캔버스 배치로 바꾸기");
+  await expect(frame(page, "cell-0")).toBeVisible();
+  await expect(page.locator("[data-dock-group]")).toHaveCount(0);
+  await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("canvas");
 });
 
 test("두 차트의 저장되지 않은 기본 배치는 캔버스로 열려 세로 순서와 자리를 새로고침 뒤에도 유지한다", async ({ page, scenario }) => {
@@ -416,10 +469,10 @@ test("캔버스 설정이어도 휴대폰은 전용 셸과 종목 화면을 유�
   await expect(page.getByRole("banner")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "봉 주기" })).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
-  expect(scenario.documents.uiPrefs().layoutMode).toBe("canvas");
+  expect(scenario.documents.uiPrefs().placementMode).toBe("canvas");
 });
 
-test("옛 도킹 설정이 남아 있어도 캔버스 배치가 저장된 레이아웃은 캔버스 그대로 연다", async ({ page, scenario }) => {
+test("옛 layoutMode 도킹 설정이 남아 있어도 캔버스 배치가 저장된 레이아웃은 캔버스 그대로 연다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   const ui = { ...scenario.documents.uiState(), layoutMode: "dock" };
   scenario.documents.saveUiState(ui);
@@ -492,7 +545,7 @@ test("다른 창 근처로 끌면 6px 간격으로 달라붙고 0px로는 달라
   ];
   const canvas = { rects: { "cell-0": { x: .04, y: .08, w: .32, h: .5 }, "cell-1": { x: .52, y: .08, w: .32, h: .5 } }, order: ["cell-0", "cell-1"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const left = await boxOf(frame(page, "cell-0"));
@@ -519,7 +572,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   ];
   const canvas = { rects: { watchlist: { x: .02, y: .22, w: .18, h: .45 }, "cell-0": { x: .28, y: .22, w: .4, h: .45 } }, order: ["watchlist", "cell-0"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -587,7 +640,7 @@ test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   ];
   const canvas = { rects: { "cell-0": { x: .04, y: .08, w: .32, h: .5 }, "cell-1": { x: .52, y: .08, w: .32, h: .5 } }, order: ["cell-1", "cell-0"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 

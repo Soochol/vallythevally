@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use domain::KstTime;
-use server::api::{ApiError, ApiErrorCode, ApiErrorReason};
+use browser_contract::{ApiError, ApiErrorCode, ApiErrorReason};
 use market_time::Clock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -238,7 +238,7 @@ impl HistoryClient {
 
 #[cfg(test)]
 mod tests {
-    use server::api::{ApiErrorBody, LinkClosure, UnixSeconds};
+    use browser_contract::{ApiErrorBody, LinkClosure, UnixSeconds};
 
     use super::*;
 

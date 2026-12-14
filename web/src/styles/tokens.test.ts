@@ -224,6 +224,12 @@ for (const theme of THEME_KEYS) {
       expect(daySeparatorContrast, theme).toBeGreaterThan(contrastRatio(grid, chartBg));
     });
 
+    it("pane 구분선 --pane-line이 가로 격자 --grid-h보다 또렷하다", () => {
+      expect(contrastRatio(over(color("--pane-line"), chartBg), chartBg), theme).toBeGreaterThan(
+        contrastRatio(over(color("--grid-h"), chartBg), chartBg),
+      );
+    });
+
     if (theme.endsWith("-dark")) {
       it("다크모드에서 캔들을 방해하지 않는 은은한 대비(1.3:1~1.8:1)를 유지한다", () => {
         expect(daySeparatorContrast, theme).toBeGreaterThanOrEqual(1.3);
@@ -301,9 +307,25 @@ describe("공통 치수 토큰", () => {
 
   it("바탕·창 면·올린 면·뜨는 면 네 단과 선·글자색이 다크·화이트 새 값이다", () => {
     const names = ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--line-subtle", "--line", "--line-strong", "--text", "--text-2", "--text-3"];
-    expect(names.map(token)).toEqual(["#08090B", "#15171B", "#15171B", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
+    expect(names.map(token)).toEqual(["#08090B", "#15171B", "#0E1013", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
     const light = parseThemeProperties(tokensCss, "editorial-light");
-    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FFFFFF", "#FFFFFF", "#E7EAEE", "#FFFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
+    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FFFFFF", "#F5F6F8", "#E7EAEE", "#FFFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
+  });
+
+  it("차트 캔버스 바탕 --chart-bg는 작업 영역 바탕과 창 면 사이에 있고 양쪽과 1.03:1 이상 떨어진다", () => {
+    for (const theme of THEME_KEYS) {
+      const properties = parseThemeProperties(tokensCss, theme);
+      const bg = parseColor(properties.get("--bg")!);
+      const chartBg = parseColor(properties.get("--chart-bg")!);
+      const surface = parseColor(properties.get("--surface")!);
+      const bgToChart = contrastRatio(chartBg, bg);
+      const chartToSurface = contrastRatio(surface, chartBg);
+      const bgToSurface = contrastRatio(surface, bg);
+      expect(bgToChart, `${theme} --chart-bg × --bg`).toBeGreaterThanOrEqual(1.03);
+      expect(chartToSurface, `${theme} --surface × --chart-bg`).toBeGreaterThanOrEqual(1.03);
+      expect(bgToChart, theme).toBeLessThan(bgToSurface);
+      expect(chartToSurface, theme).toBeLessThan(bgToSurface);
+    }
   });
 
   it("창 면이 바탕에서 면만으로 드러나고 이름·가격 글자색은 본문 글자색 하나다", () => {

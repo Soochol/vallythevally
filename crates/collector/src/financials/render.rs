@@ -1,4 +1,4 @@
-use server::api::{FinancialUpdatePhase as Phase, FinancialUpdateStatus as Status, FinancialUpdateStopReason as StopReason};
+use browser_contract::{FinancialUpdatePhase as Phase, FinancialUpdateStatus as Status, FinancialUpdateStopReason as StopReason};
 
 use super::wire::Reply;
 use crate::kst::KstTime;

@@ -26,6 +26,7 @@ TEST_STAGES = {
     "setup-test": "-p setup",
     "contract-test": "-p contract -p browser-contract",
     "shared-data-test": "-p shared-data",
+    "broker-io-test": "-p broker-io",
     "api-test": "-p api",
     "feed-ingest-test": "-p feed-ingest",
     "feed-hub-test": "-p feed-hub",

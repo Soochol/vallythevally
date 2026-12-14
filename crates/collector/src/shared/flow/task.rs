@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::StockCode;
-use server::shared_data::{FlowLinkEvent as LinkEvent, FlowRow, MicroLiveRow};
+use shared_data::{FlowLinkEvent as LinkEvent, FlowRow, MicroLiveRow};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;

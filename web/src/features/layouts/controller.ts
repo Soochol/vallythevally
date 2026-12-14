@@ -199,7 +199,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     }),
     resetPlacement: () => {
       if (useLayoutsStore.getState().phase !== "ready") return;
-      if (useUiStore.getState().prefs.layoutMode === "canvas" && useLayoutStore.getState().canvasArea) { tidyCanvas(); return; }
+      if (useUiStore.getState().prefs.placementMode === "canvas" && useLayoutStore.getState().canvasArea) { tidyCanvas(); return; }
       const { layout, arrange } = useLayoutStore.getState();
       arrange({ windows: layout.windows, placement: { ...layout.placement, dock: defaultDock(windowRefs(layout.windows)) } });
     },

@@ -5,7 +5,7 @@ use std::time::Duration;
 use server::alert::{
     AlertCode, AlertEvent, AlertPipeline, AlertRouter, AlertSource, MarketContext, MarketObservation, MarketPhase, StateStore, TelegramSink,
 };
-use server::api::{FinancialUpdatePage, FinancialUpdateStopReason as StopReason};
+use browser_contract::{FinancialUpdatePage, FinancialUpdateStopReason as StopReason};
 use market_time::Clock;
 use server::collector::telegram::Telegram;
 use server::financials::Financials;

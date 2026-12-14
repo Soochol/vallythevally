@@ -786,7 +786,7 @@ fn recover_all_interrupted_swaps_handles_multiple_dates() {
 #[test]
 fn recover_all_interrupted_quote_swaps_restores_orphaned_directories() {
     let shared = tempdir().unwrap();
-    let sample = server::shared_data::closed_day_dir(shared.path(), "0");
+    let sample = shared_data::closed_day_dir(shared.path(), "0");
     let quotes_root = sample.parent().unwrap();
 
     fs::create_dir_all(quotes_root.join(format!("20261117{REPLACED_SUFFIX}100"))).unwrap();

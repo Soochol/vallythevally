@@ -6,10 +6,10 @@ use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, Volume};
 use feed_ingest::broker::{BarWants, Normalizer};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::SessionEvent;
-use server::market_source::stream::{
+use broker_io::market_source::stream::{
     self, AfterHoursTotals, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, RealProgramTrade, RealTick, StreamEvent,
 };
-use server::market_source::vi::{ViAlert, ViDirection as SourceViDirection, ViMarket as SourceViMarket, ViSignal};
+use broker_io::market_source::vi::{ViAlert, ViDirection as SourceViDirection, ViMarket as SourceViMarket, ViSignal};
 use support::{kst, ms, plain_book, wanting, won_price};
 
 fn vi_alert(symbol: &str, market: SourceViMarket, triggered: (u32, u32, u32), released: Option<(u32, u32, u32)>) -> ViAlert {

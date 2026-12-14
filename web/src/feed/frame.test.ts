@@ -45,10 +45,54 @@ describe("허브 이진 프레임", () => {
     const bytes = unhex(cases[0]!.hex);
     expect(() => decodeFeedFrame(bytes.subarray(0, bytes.length - 1))).toThrow(FrameDecodeError);
     expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
-    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 11], [3, 3]] as const) {
+    for (const [at, value] of [[0, 1], [0, 4], [1, 3], [2, 11], [3, 3]] as const) {
       const bad = Uint8Array.from(bytes);
       bad[at] = value;
       expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+    }
+    const badTradeFlags = Uint8Array.from(bytes);
+    badTradeFlags[FEED_HEADER_BYTES + 2 + 18] = 4;
+    expect(() => decodeFeedFrame(badTradeFlags)).toThrow(FrameDecodeError);
+  });
+
+  test("구형 v2 체결 프레임은 체결강도와 동시간비 없이 읽는다", () => {
+    const v2 = new Uint8Array(FEED_HEADER_BYTES + 2 + 18);
+    const view = new DataView(v2.buffer);
+    v2[0] = 2;
+    v2[1] = 2;
+    v2[2] = 1;
+    v2[3] = 0;
+    view.setUint32(4, 7, true);
+    view.setBigUint64(8, 42n, true);
+    view.setUint16(16, 1, true);
+    view.setBigInt64(18, 1_795_000_000_123n, true);
+    view.setUint32(26, 70_100, true);
+    view.setUint32(30, 3, true);
+    v2[34] = 1;
+    v2[35] = 1;
+    expect(decodeFeedFrame(v2)).toEqual({
+      kind: "delta",
+      venue: "combined",
+      symbol: 7,
+      sequence: 42,
+      body: { channel: "trades", data: [{ atMs: 1_795_000_000_123, price: 70_100, quantity: 3, side: "buy", venue: "krx" }] },
+    });
+    expect(() => decodeFeedFrame(v2.subarray(0, v2.length - 1))).toThrow(FrameDecodeError);
+
+    const v2Book = unhex(byName("book-snapshot-combined").hex);
+    v2Book[0] = 2;
+    expect(decodeFeedFrame(v2Book)).toEqual(byName("book-snapshot-combined").frame);
+
+    const zeroFlags = unhex(byName("trades-delta-combined").hex);
+    const view3 = new DataView(zeroFlags.buffer);
+    zeroFlags[FEED_HEADER_BYTES + 2 + 18] = 0;
+    view3.setUint32(FEED_HEADER_BYTES + 2 + 19, 99_999, true);
+    view3.setUint32(FEED_HEADER_BYTES + 2 + 23, 88_888, true);
+    const zeroDecoded = decodeFeedFrame(zeroFlags);
+    expect(zeroDecoded.body.channel).toBe("trades");
+    if (zeroDecoded.body.channel === "trades") {
+      expect(zeroDecoded.body.data[0]!.strengthCenti).toBeUndefined();
+      expect(zeroDecoded.body.data[0]!.sameTimeRatioCenti).toBeUndefined();
     }
   });
 

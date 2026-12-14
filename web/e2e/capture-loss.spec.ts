@@ -35,7 +35,7 @@ function seedCanvas(scenario: Scenario) {
   ];
   const canvas = { rects: { "cell-0": { x: .04, y: .04, w: .45, h: .54 }, "cell-1": { x: .22, y: .18, w: .45, h: .54 }, watchlist: { x: .72, y: .02, w: .25, h: .5 } }, order: ["cell-0", "watchlist", "cell-1"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
 }
 
 test.describe("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기를 끝낸다", () => {

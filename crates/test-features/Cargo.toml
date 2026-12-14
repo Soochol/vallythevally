@@ -9,6 +9,7 @@ build = "build.rs"
 path = "src/lib.rs"
 
 [dependencies]
+broker-io = { path = "../broker-io", features = ["testing"] }
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json"] }
 rustix = { version = "1", features = ["process", "fs", "net"] }

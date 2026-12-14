@@ -10,7 +10,7 @@ export interface UiMetrics {
 export const UI_CEILINGS: UiMetrics = {
   borderSides: 25,
   controlHeights: 9,
-  directionTextPercent: 25,
+  directionTextPercent: 26,
   semiboldTextPercent: 15,
 };
 

@@ -25,11 +25,11 @@ use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, Venue, Volume};
 use futures::future::BoxFuture;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
 use serde_json::json;
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
+use browser_contract::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
 use market_time::{Clock, kst};
 use server::history::{DailyBar, DataKind, FillBound, HistoryReader, HistoryWriter, InvestorSide, InvestorUnit, Series, SeriesRead};
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::kiwoom::wire::MillionWon;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::kiwoom::wire::MillionWon;
 use server::screener::store::{DayBar, Store, Write as ScreenerWrite};
 use tokio::sync::watch;
 

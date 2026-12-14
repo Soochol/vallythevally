@@ -11,10 +11,10 @@ use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
 use feed_ingest::broker::{BarWants, Normalizer, serves};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::{BlockReason, SessionEvent};
-use server::market_source::stream::{
+use broker_io::market_source::stream::{
     self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedTrade, RealProgramTrade, RealTick, StreamEvent,
 };
-use server::market_source::vi::ViSignal;
+use broker_io::market_source::vi::ViSignal;
 use support::{kst, ms, plain_book, wanting, won_price};
 
 fn code(text: &str) -> SymbolCode {
@@ -56,7 +56,7 @@ fn at_ms() -> i64 {
 
 #[test]
 fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue() {
-    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt };
+    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt, strength_centi: None, same_time_ratio_centi: None };
     let minute = at_ms() - 1_000;
     let bars = MinuteBars { covered_from_ms: at_ms() + 1, bars: vec![MinuteBar { start_ms: minute, open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 12 }] };
     assert_eq!(
@@ -227,9 +227,9 @@ fn an_auction_expected_fill_refreshes_the_last_book_and_carries_into_later_books
 #[test]
 fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
     let mut normalizer = Normalizer::default();
-    let alert = |released: Option<TimeOfDay>| server::market_source::vi::ViAlert {
+    let alert = |released: Option<TimeOfDay>| broker_io::market_source::vi::ViAlert {
         code: domain::StockCode::parse("005930").unwrap(),
-        market: server::market_source::vi::ViMarket::Krx,
+        market: broker_io::market_source::vi::ViMarket::Krx,
         direction: None,
         trigger_price: None,
         static_base: None,
@@ -255,7 +255,7 @@ fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
     let fill = Some(ExpectedFill { price: 72_000, quantity: 7 });
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 2), Some((72_000, 7))))), vec![(FeedVenue::Krx, ms(10, 0, 2), fill)]);
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 3), None))), vec![(FeedVenue::Krx, ms(10, 0, 3), fill)]);
-    normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert(TimeOfDay::hms(10, 2, 0))), received_at: kst(10, 2, 0) });
+    normalizer.push(StreamEvent::Vi { signal: broker_io::market_source::vi::ViSignal::Alert(alert(TimeOfDay::hms(10, 2, 0))), received_at: kst(10, 2, 0) });
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 2, 1), None))), vec![(FeedVenue::Krx, ms(10, 2, 1), None)]);
 }
 
@@ -283,16 +283,16 @@ fn a_reconnect_drops_the_cached_book_so_an_expected_fill_does_not_resend_old_lev
 #[test]
 fn an_expected_quote_during_a_vi_refreshes_the_book_and_the_vi_lapses_after_its_limit() {
     let mut normalizer = Normalizer::default();
-    let alert = server::market_source::vi::ViAlert {
+    let alert = broker_io::market_source::vi::ViAlert {
         code: domain::StockCode::parse("005930").unwrap(),
-        market: server::market_source::vi::ViMarket::Krx,
+        market: broker_io::market_source::vi::ViMarket::Krx,
         direction: None,
         trigger_price: None,
         static_base: None,
         triggered: TimeOfDay::hms(11, 0, 0).unwrap(),
         released: None,
     };
-    normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert), received_at: kst(11, 0, 1) });
+    normalizer.push(StreamEvent::Vi { signal: broker_io::market_source::vi::ViSignal::Alert(alert), received_at: kst(11, 0, 1) });
     normalizer.push(plain_book(Venue::Krx, (11, 0, 2), None));
     let fill = Some(ExpectedFill { price: 73_000, quantity: 5 });
     assert_eq!(books(&normalizer.push(expected_quote((11, 0, 3), 73_000, 5))), vec![(FeedVenue::Krx, ms(11, 0, 3), fill)]);

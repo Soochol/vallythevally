@@ -9,7 +9,7 @@ use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, write_plan
 use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
 use serde_json::{Map, json};
-use server::shared_data::{BookLevel, BookRow, ClosedQuotes, LiveQuoteWriter, QuoteDay, QuoteMinuteBuilder, closed_day_dir, live_day_dir, read_quote_day, write_closed_quotes};
+use shared_data::{BookLevel, BookRow, ClosedQuotes, LiveQuoteWriter, QuoteDay, QuoteMinuteBuilder, closed_day_dir, live_day_dir, read_quote_day, write_closed_quotes};
 use tempfile::{TempDir, tempdir};
 
 const DATE: u32 = 20_261_124;
@@ -82,7 +82,7 @@ fn krx_only_quotes() -> Vec<Quote> {
     vec![Quote { time: "091500", asks: levels(5_010, 10), bids: levels(5_000, -10) }]
 }
 
-fn folded(quotes: &[Quote]) -> Vec<server::shared_data::QuoteMinute> {
+fn folded(quotes: &[Quote]) -> Vec<shared_data::QuoteMinute> {
     let mut builders: std::collections::BTreeMap<u16, QuoteMinuteBuilder> = Default::default();
     for row in quotes.iter().map(Quote::row) {
         builders.entry(row.minute()).or_insert_with(|| QuoteMinuteBuilder::new(row.minute())).take(&row);
@@ -192,7 +192,7 @@ fn a_closed_day_holds_the_fold_of_its_books() {
     assert_eq!(busy.minutes, folded(&busy_quotes()));
     assert!(busy.minutes[1].single_price);
     assert_eq!(busy.minutes[0].combined.close.ask_total(), 15 + 4 + 4 + 6);
-    assert_eq!(busy.minutes[0].nxt.price_max.asks[0], server::shared_data::LevelQty(10_100, 300));
+    assert_eq!(busy.minutes[0].nxt.price_max.asks[0], shared_data::LevelQty(10_100, 300));
     let krx_only = read(&place, DATE, KRX_ONLY).unwrap();
     assert_eq!(krx_only.minutes, folded(&krx_only_quotes()));
     assert_eq!(krx_only.minutes[0].combined.close.asks.len(), 10);

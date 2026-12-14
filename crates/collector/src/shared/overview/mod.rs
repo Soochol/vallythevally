@@ -3,13 +3,14 @@ use std::path::Path;
 
 use domain::{KstDate, TimeOfDay};
 use serde_json::Value;
-use server::api::{ApiErrorBody, ApiErrorCode, Broker as ApiBroker, LinkClosure, Market as ApiMarket};
-use server::kis::overview::{KisOverview, SUPPORTED_OVERVIEW_FEATURES};
+use browser_contract::{ApiErrorBody, ApiErrorCode, Broker as ApiBroker, LinkClosure, Market as ApiMarket};
+use broker_io::kis::overview::{KisOverview, SUPPORTED_OVERVIEW_FEATURES};
 use server::market_overview::{
     CardEnv, KiwoomOverview, MarketOverview, MarketOverviewPeriod, StreakFilter, flow_card, index_card, ledger_path, read_records, sectors_card, streaks_card, turnover_card,
 };
-use server::market_source::{KiwoomHandle, OverviewFeature, OverviewFeatures, OverviewSource, Priority, StreakRow};
-use server::shared_data::{Broker, CardValue, MadeCard};
+use broker_io::market_source::{OverviewFeature, OverviewFeatures, OverviewSource, Priority, StreakRow};
+use server::market_source::KiwoomHandle;
+use shared_data::{Broker, CardValue, MadeCard};
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
 use crate::universe::read_listing_upto;
@@ -153,7 +154,7 @@ impl SharedJob for OverviewJob {
                 .then(|| read_records(&ledger_path(call.shared_dir)).ok().flatten().map(|(rows, _)| rows))
                 .flatten();
             let is_trading_day = server::calendar::is_trading_day_async(
-                server::shared_data::CollectorPaths::shared_only(call.shared_dir.to_path_buf()),
+                shared_data::CollectorPaths::shared_only(call.shared_dir.to_path_buf()),
                 call.clock.now().kst_date(),
             )
             .await;

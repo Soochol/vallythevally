@@ -4,7 +4,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
 
 use domain::KstDate;
-use server::shared_data::{Broker, DataKind, FeedWriter, Header, MinuteBar, SourceKey, minute_path};
+use shared_data::{Broker, DataKind, FeedWriter, Header, MinuteBar, SourceKey, minute_path};
 
 use super::archive;
 use crate::protocol::KeyName;

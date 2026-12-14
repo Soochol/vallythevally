@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use server::shared_data::MinuteInstrument;
+use shared_data::MinuteInstrument;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, timeout};
@@ -702,7 +702,7 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::shared::real_frame::{seconds_of_day, unsigned_quantity};
-    use server::shared_data::{MinuteBar, TradeMinuteLine};
+    use shared_data::{MinuteBar, TradeMinuteLine};
 
     use super::*;
 
@@ -818,7 +818,7 @@ mod tests {
         assert_eq!(trade_lines.len(), 1);
         assert_eq!(trade_lines[0].0, "005930");
         let date = KstTime::from_unix_ms(base_ms + 1_000).date.to_string();
-        let whales = server::shared_data::read_whale_log_file(&server::shared_data::whale_log_path(tmp.path(), &date, "k1")).unwrap();
+        let whales = shared_data::read_whale_log_file(&shared_data::whale_log_path(tmp.path(), &date, "k1")).unwrap();
         assert_eq!(whales.len(), 1);
         assert_eq!(whales[0].amount_won, 14_200_000);
     }
@@ -842,8 +842,8 @@ mod tests {
         worker.finish().await;
 
         let date = KstTime::from_unix_ms(base_ms + 1_000).date.to_string();
-        let path = server::shared_data::whale_log_path(tmp.path(), &date, "k1");
-        let records = server::shared_data::read_whale_log_file(&path).unwrap();
+        let path = shared_data::whale_log_path(tmp.path(), &date, "k1");
+        let records = shared_data::read_whale_log_file(&path).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].symbol, "005930");
         assert_eq!(records[0].amount_won, 14_200_000);

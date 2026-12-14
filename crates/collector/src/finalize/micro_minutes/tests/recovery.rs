@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use server::shared_data::micro_minutes;
+use shared_data::micro_minutes;
 use tempfile::tempdir;
 
 use super::*;

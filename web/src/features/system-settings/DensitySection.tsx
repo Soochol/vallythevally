@@ -20,7 +20,7 @@ export function DensitySection() {
     "--preview-ladder-fs": `var(--fs-row-${ladderSpec.step})`,
   };
   const isDefault = density === DEFAULT_DENSITY;
-  const metricsText = `목록 ${spec.listRowPx}px · 체결 ${spec.tapeRowPx}px · 글자 ${spec.rowFontPx}px`;
+  const metricsText = `목록 ${spec.listRowPx}px · 체결·호가 ${spec.tapeRowPx}px · 글자 ${spec.rowFontPx}px`;
 
   return (
     <section aria-label="목록 밀도" className="sys-section border-t border-line bg-transparent">

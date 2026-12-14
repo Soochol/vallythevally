@@ -1,0 +1,24 @@
+[[verify.step]]
+run = "cargo test --workspace"
+when = ["**/*.rs", "**/Cargo.toml", "Cargo.lock"]
+
+[[verify.step]]
+run = "pnpm --dir web test"
+when = ["web/**"]
+
+[checks]
+required = ["ci-ok"]
+timeout_minutes = 30
+
+[workspace]
+worktrees = "../vallythevally-baton-wt"
+herdr_space = "vallythevally-baton"
+
+[lead]
+mode = "poteto"
+agent = "claude"
+model = "claude-opus-5-5"
+
+[merge]
+method = "queue"
+label = "queue"

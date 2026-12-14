@@ -21,7 +21,7 @@ fn code(n: u32) -> SymbolCode {
 }
 
 fn tick(n: u32, flush: u32) -> [IngestEvent; 2] {
-    let print = TradePrint { at_ms: i64::from(flush), price: 10_000 + flush, quantity: 3, side: TradeSide::Buy, venue: PrintVenue::Unknown };
+    let print = TradePrint { at_ms: i64::from(flush), price: 10_000 + flush, quantity: 3, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
     let levels = (0..10).map(|level| BookLevel { price: 10_000 + level, quantity: 100 }).collect::<Vec<_>>();
     let book = BookState { at_ms: i64::from(flush), asks: levels.clone(), bids: levels, total_ask_quantity: 1_000, total_bid_quantity: 1_000, expected: None };
     [

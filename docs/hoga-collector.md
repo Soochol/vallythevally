@@ -750,7 +750,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 - 뜰 때와 07:35 계획 때 키 배정표를 읽는다([형식](collector-shared-data.md#키-배정표)). 배정표가 없거나 쓸 수 없으면 이 절의 모든 일이 꺼져 있고, 상태 API `shared_jobs`가 그 이유를 보인다. `--shared-config`로 준 파일이 없거나, 읽지 못하거나, 활성 `rest` 키가 없으면 로그·상태 API·텔레그램으로 경고한다.
 - 07:55 자식 띄우기 때 배정표에 든 `rest` 키마다 `collector shared --child --key <이름> --broker <kiwoom|kis> --data <폴더> --shared <폴더> [--total-per-second N]` 하나를 띄운다. 환경변수는 `collect` 자식과 같게 비우고 일부만 넘긴다. 수집 계획과 `collect` 자식에는 `rest` 키가 들지 않는다. 같은 `Settings`(`heartbeat_timeout`, `restart_delays`, `restart_limit`, `shutdown_grace`, 종료 시각)를 쓴다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
-- 토큰은 데몬이 발급한다. 키움 키는 `KeyTokens`(키 잠금과 토큰 파일), 한투 키는 `server::kis::KisAuth`와 키별 토큰 파일(`Daemon::with_shared_jobs`로 한투 transport를 준다)이다. `hello`가 오면 `token`을 stdin으로 보내고 그 뒤에 `assign`을 보낸다. 자식은 키·시크릿을 알지 못하고 발급하지도 않는다. 토큰이 무효가 되면(`token_invalid`, 만료 가까움) 데몬이 다시 발급해 새 `token`을 보낸다.
+- 토큰은 데몬이 발급한다. 키움 키는 `KeyTokens`(키 잠금과 토큰 파일), 한투 키는 `broker_io::kis::auth::KisAuth`와 키별 토큰 파일(`Daemon::with_shared_jobs`로 한투 transport를 준다)이다. `hello`가 오면 `token`을 stdin으로 보내고 그 뒤에 `assign`을 보낸다. 자식은 키·시크릿을 알지 못하고 발급하지도 않는다. 토큰이 무효가 되면(`token_invalid`, 만료 가까움) 데몬이 다시 발급해 새 `token`을 보낸다.
 - 자식이 하트비트를 잃거나 끝나면 `collect` 자식과 같은 간격과 한도로 다시 띄운다. 한도를 넘거나 키가 막히면(8050 등) 그 키를 멈춤으로 하고 그 키가 맡던 일을 배정표에서 같은 일의 남은 키들에 다시 나눠 `assign`을 새로 보낸다. 사건 기록에 `key_stopped`와 `shared_job_moved`를 남기고 상태 API에 `shared_job_moved` 경보를 낸다.
 - 상태 API의 키 항목에 `rest` 역할 키가 나오고 지난 1분 사용량이 실린다([상태 API](collector-status-api.md)).
 - 데몬 쪽 REST(예비 키)도 1분 카운터를 5초마다 보고 닫힌 분을 `<--data>/usage/`에 쓴다.
@@ -773,7 +773,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
 - 자식은 5초마다 `lanes` 사건(차선마다 `name`, `health`, `in_flight`)을 보내고 이것이 하트비트다. 데몬은 하트비트를 잃거나 자식이 끝나면 `collect` 자식과 같은 간격(1·2·5·10·30초)으로 다시 띄우되, 종일 도는 일이라 재시작 한도는 두지 않는다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
 - 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다([상태 API](collector-status-api.md)).
-- 자식은 1초마다 풀의 차선 보고를 `SourceMonitor`(`src/query/health.rs`)에 먹여 원천 상태(`up`·`suspect`·`outage`·`probing`·`recovering`)를 판단한다. 차선이 쉬기 시작하면 실패, 쉰 차선이 다시 열리면 성공으로 `server::market_source::health::BrokerHealth`(`REST_POLICY`)에 넣는다. 토큰 없음·정지(`NoToken`·`Halted`)는 원천 문제가 아니라서 넣지 않는다. 열린 차선을 한 번도 못 본 동안은 상태를 말하지 않는다. 상태가 바뀌면 `source` 사건을 바로, 아니면 5초 하트비트에 `lanes`와 함께 보내고, 데몬은 그것을 `query_pool.source`에 싣는다. 자식이 끝나거나 다시 뜨면 비운다.
+- 자식은 1초마다 풀의 차선 보고를 `SourceMonitor`(`src/query/health.rs`)에 먹여 원천 상태(`up`·`suspect`·`outage`·`probing`·`recovering`)를 판단한다. 차선이 쉬기 시작하면 실패, 쉰 차선이 다시 열리면 성공으로 `broker_io::market_source::health::BrokerHealth`(`REST_POLICY`)에 넣는다. 토큰 없음·정지(`NoToken`·`Halted`)는 원천 문제가 아니라서 넣지 않는다. 열린 차선을 한 번도 못 본 동안은 상태를 말하지 않는다. 상태가 바뀌면 `source` 사건을 바로, 아니면 5초 하트비트에 `lanes`와 함께 보내고, 데몬은 그것을 `query_pool.source`에 싣는다. 자식이 끝나거나 다시 뜨면 비운다.
 - `query.sock`의 모든 응답에는 상태를 알 때 머리말 `x-tikk-source-health: kiwoom=<phase>`가 붙는다(`HealthBoard::absorb_header`가 받는 형식). 상태를 모르면 머리말이 없고, 받는 쪽은 없음을 모름(Unknown)으로 읽는다. 풀과 tikk-api 사이의 형식이다. 브라우저로 가는 응답에는 `QueryForward`가 증권사 이름을 빼고 `x-tikk-source-health: primary=<phase>`로 바꿔 싣는다(모르는 값이면 뺀다).
 - 쉼의 원인(한도 초과인지 응답 없음인지)은 풀이 구분해 알려 주지 않아서, 차선이 쉬는 것은 모두 원천 응답 없음의 근거로 센다.
 - 배정표에서 `keys: ["pool"]`인 공용 자료 일은 데몬이 07:55에 `assign` 명령으로 넘기고, 자식이 그 일을 `Market::Pool`로 돌린다([공용 자료](collector-shared-data.md#키-배정표)). 다시 띄운 자식에도 그날 배정을 다시 보낸다. 자식은 1분마다 `job_stats`를 보내고 데몬은 그것을 로그에 남긴다(실패한 일은 경고).

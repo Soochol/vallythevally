@@ -15,12 +15,15 @@ path = "src/main.rs"
 service-env = { path = "../service-env" }
 axum = "0.8"
 base64 = "0.22"
+broker-io = { path = "../broker-io" }
+browser-contract = { path = "../browser-contract" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 futures-util = "0.3"
 getrandom = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form", "json"] }
 serde = { version = "1", features = ["derive"] }
+shared-data = { path = "../shared-data" }
 shared-reads = { path = "../shared-reads" }
 market-time = { path = "../market-time" }
 server = { path = "../server", default-features = false }

@@ -108,7 +108,7 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     await page.bringToFront();
     await expect(root(page)).toHaveAttribute("data-density", "max");
     await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "max");
-    await expect.poll(() => page.getByTestId("book-window").locator(".mw-lr").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(34);
+    await expect.poll(() => page.getByTestId("book-window").locator(".mw-lr").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
 
     await activateWindow(page, "체결");
     await expect(page.getByTestId("trade-row").first()).toBeVisible();

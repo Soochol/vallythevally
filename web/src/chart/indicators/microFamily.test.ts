@@ -29,6 +29,7 @@ const TOKENS = {
   text2: "#aaaaaa",
   text3: "#888888",
   line: "#333333",
+  paneLine: "#444444",
   grid: "#222222",
   gridH: "#222222",
   daySeparator: "rgba(255, 255, 255, 0.15)",

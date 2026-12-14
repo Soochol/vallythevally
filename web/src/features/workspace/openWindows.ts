@@ -124,7 +124,7 @@ export function describeDockWindows(layout: EditableLayout, dock: DockPlacement)
 export function useOpenWindows(): OpenWindowsView {
   const layout = useLayoutStore((s) => s.layout);
   const canvasArea = useLayoutStore((s) => s.canvasArea);
-  const canvasMode = useUiStore((s) => s.prefs.layoutMode === "canvas");
+  const canvasMode = useUiStore((s) => s.prefs.placementMode === "canvas");
   const density = useLadderDensity();
   return useMemo(
     () => canvasMode && canvasArea
@@ -186,7 +186,7 @@ function focusTarget(id: WindowId): HTMLElement | null {
 function pinnedWindowCovers(state: ReturnType<typeof useLayoutStore.getState>, id: WindowId): boolean {
   const placement = state.layout.placement.canvas;
   const area = state.canvasArea;
-  if (!placement || !area || useUiStore.getState().prefs.layoutMode !== "canvas" || isAlwaysOnTop(placement, id)) return false;
+  if (!placement || !area || useUiStore.getState().prefs.placementMode !== "canvas" || isAlwaysOnTop(placement, id)) return false;
   const refs = windowRefs(state.layout.windows);
   const fitted = fitCanvas(placement, refs, area);
   const rects = rectsForArea(fitted, refs, area);

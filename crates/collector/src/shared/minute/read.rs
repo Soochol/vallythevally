@@ -1,4 +1,4 @@
-use server::shared_data::MinuteInstrument;
+use shared_data::MinuteInstrument;
 
 use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
 

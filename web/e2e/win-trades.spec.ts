@@ -130,7 +130,10 @@ test("끊김과 이어짐은 목록에 구분 줄 하나로 보이고 최소 금
   await expect(page.getByTestId("trade-gap")).toHaveText("끊김 10:00:10 → 이어짐 10:00:40");
   await expect(page.getByTestId("trade-gap")).toHaveCount(1);
 
-  await page.getByRole("group", { name: "최소 체결 금액" }).getByRole("button", { name: "3천만" }).click();
+  await page.getByTestId("trades-settings-button").click();
+  await page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" }).getByRole("button", { name: "3천만" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("trade-filter-chip")).toContainText("3천만↑");
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("71,100");
 });
@@ -383,10 +386,10 @@ test.describe("체결 창 띠 반응형", () => {
         strengthWhole: strength !== null && strength.scrollWidth <= strength.clientWidth,
         cumulativeInside: cumulative !== null && inside(cumulative),
         cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative).textOverflow === "ellipsis",
-        buttonsInside: buttons.length === 3 && buttons.every(inside),
+        buttonsInside: buttons.length === 0,
         gearInside: gear !== null && inside(gear),
         badgeInside: badge === null ? null : inside(badge),
-        namesKept: names.length === 3 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
+        namesKept: names.length === 2 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
       };
     });
 
@@ -533,36 +536,39 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
 
   await page.getByTestId("trades-settings-button").click();
   const pop = page.getByTestId("trades-settings");
-  await expect(pop).toContainText("10호가·호가주문·체결창에 적용");
+  await expect(pop).toContainText("10호가·호가주문·체결창");
   await expect(pop.getByRole("button", { name: "단계 추가" })).toHaveCount(0);
   await expect(pop.getByRole("button", { name: "단계 줄이기" })).toHaveCount(0);
 
-  const thresholdInput = pop.getByLabel("기준 금액");
-  const customBtn = pop.getByRole("button", { name: "직접" });
+  const hlField = pop.getByTestId("trade-highlight-field");
+  const customBtn = hlField.getByRole("button", { name: "직접" });
   await customBtn.click();
+  const thresholdInput = hlField.getByLabel("기준 금액");
   await expect(customBtn).toHaveAttribute("aria-pressed", "true");
   await expect(thresholdInput).toBeFocused();
   await thresholdInput.fill("5천만");
+  await expect(hlField).toContainText("= 50,000,000원");
   await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { thresholdWon: number } }).tradeHighlight?.thresholdWon).toBe(50_000_000);
 
-  await pop.getByRole("button", { name: "소형주" }).click();
-  await expect(pop.getByRole("button", { name: "소형주" })).toHaveAttribute("aria-pressed", "true");
-  await expect(thresholdInput).toHaveValue("1천만");
+  await hlField.getByRole("button", { name: "1천만" }).click();
+  await expect(hlField.getByRole("button", { name: "1천만" })).toHaveAttribute("aria-pressed", "true");
+  await expect(thresholdInput).toHaveCount(0);
 
   await customBtn.click();
   await expect(customBtn).toHaveAttribute("aria-pressed", "true");
   await expect(thresholdInput).toHaveValue("5천만");
   await expect(thresholdInput).toBeFocused();
 
-  await pop.getByRole("button", { name: "기본" }).click();
-  await expect(pop.getByRole("button", { name: "기본" })).toHaveAttribute("aria-pressed", "true");
+  await hlField.getByRole("button", { name: "3천만" }).click();
+  await expect(hlField.getByRole("button", { name: "3천만" })).toHaveAttribute("aria-pressed", "true");
 
-  await expect(pop.getByRole("button", { name: "끄기" })).toHaveAttribute("aria-pressed", "true");
-  await pop.getByRole("button", { name: "켜기" }).click();
-  await expect(pop.getByRole("button", { name: "켜기" })).toHaveAttribute("aria-pressed", "true");
+  const soundSwitch = hlField.getByRole("switch", { name: "큰 체결 소리" });
+  await expect(soundSwitch).toHaveAttribute("aria-checked", "false");
+  await soundSwitch.click();
+  await expect(soundSwitch).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { sound: boolean } }).tradeHighlight?.sound).toBe(true);
 
-  await pop.getByRole("checkbox", { name: "체결 하이라이트" }).click();
+  await hlField.getByRole("switch", { name: "큰 체결 강조" }).click();
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
@@ -575,12 +581,12 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
   await page.reload();
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.getByTestId("trades-settings-button").click();
-  await expect(page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" })).not.toBeChecked();
-  await expect(page.getByTestId("trades-settings").getByRole("button", { name: "켜기" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("trades-settings").getByRole("switch", { name: "큰 체결 강조" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("trades-settings").getByRole("switch", { name: "큰 체결 소리" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한 뒤에도 1억을 유지한다", async ({ page, scenario }) => {
-  const tradesFor = (symbol: string, list: TradePrint[]) =>
+test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르면 머리 칩이 뜨고 칩 ✕나 빈 목록 필터 끄기로 끄며 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+  const tradesFor = (symbol: string, list: TradePrint[]) => {
     scenario.on(
       (url) => url.pathname === `/api/symbols/${symbol}/trades`,
       (request) => {
@@ -589,6 +595,15 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
         return { body: { symbol, venue: "combined", trades, skippedRows: 0 } };
       },
     );
+    scenario.on(
+      (url) => url.pathname === `/api/symbols/${symbol}/trades/older`,
+      (request) => {
+        const minWon = Number(new URL(request.url()).searchParams.get("minWon") ?? "0");
+        const trades = minWon > 0 ? list.filter((t) => t.price * Math.abs(t.quantity) >= minWon) : list;
+        return { body: { symbol, venue: "combined", coverage: "collected", trades, nextUntilSec: null, gaps: [] } };
+      },
+    );
+  };
   tradesFor("005930", [print("10:00:02", 71_000, 10, "krx"), print("10:00:01", 71_000, 2_000, "krx")]);
   tradesFor("000660", [print("10:00:02", 190_000, 5, "krx"), print("10:00:01", 190_000, 600, "krx")]);
 
@@ -603,17 +618,36 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId("trade-filter-chip")).toHaveCount(0);
 
-  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
-  await minGroup.getByRole("button", { name: "1억" }).click();
-  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("trades-settings-button").click();
+  const pop = page.getByTestId("trades-settings");
+  const minField = pop.getByTestId("trade-min-field");
+  await minField.getByRole("button", { name: "직접" }).click();
+  const minInput = minField.getByLabel("최소 금액 직접 입력");
+  await expect(minInput).toBeFocused();
+  await minInput.fill("5천만");
+  await expect(minField).toContainText("= 50,000,000원");
+  await minInput.press("ArrowUp");
+  await expect(minInput).toHaveValue("1억");
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("2,000");
-  await pollSaved(() => (scenario.documents.uiState() as { tradesMinAmount?: string }).tradesMinAmount).toBe("100m");
+  await pollSaved(() => (scenario.documents.uiState() as { tradesMinWon?: number }).tradesMinWon).toBe(100_000_000);
+
+  await minInput.fill("2억");
+  await expect(page.getByTestId("trades-window")).toContainText("2억 원 이상 체결이 아직 없습니다");
+  await minInput.press("Escape");
+  await expect(pop).toBeVisible();
+  await expect(minInput).toHaveValue("1억");
+  await minInput.press("Escape");
+  await expect(pop).toHaveCount(0);
+
+  const chip = page.getByTestId("trade-filter-chip");
+  await expect(chip).toContainText("1억↑");
 
   await cell(page, 2).click();
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "000660");
-  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chip).toContainText("1억↑");
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("190,000");
 
@@ -621,9 +655,62 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
-  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("trade-filter-chip")).toContainText("1억↑");
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("2,000");
+
+  await page.getByTestId("trade-filter-chip").getByRole("button", { name: "1억↑" }).click();
+  await expect(page.getByTestId("trades-settings")).toBeVisible();
+  await expect(page.getByTestId("trades-settings").getByTestId("trade-min-field").getByRole("button", { name: "1억" })).toBeFocused();
+  await page.getByTestId("trades-settings").getByTestId("trade-min-field").getByRole("button", { name: "직접" }).click();
+  await page.getByTestId("trades-settings").getByTestId("trade-min-field").getByLabel("최소 금액 직접 입력").fill("5억");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("trade-filter-chip")).toContainText("5억↑");
+  await page.getByTestId("trade-filter-chip").getByRole("button", { name: "5억↑" }).click();
+  await expect(page.getByTestId("trades-settings").getByTestId("trade-min-field").getByLabel("최소 금액 직접 입력")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("trades-window")).toContainText("5억 원 이상 체결이 아직 없습니다");
+  await page.getByTestId("trade-tape").getByRole("button", { name: "필터 끄기" }).click();
+  await expect(page.getByTestId("trade-filter-chip")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(2);
+});
+
+test("높은 minWon에서 빈 older가 start-of-day를 돌려줘도 필터를 전체로 낮추면 이전 체결을 다시 불러온다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 80 }, (_, index) => print(clockOf(36_000 - index), 100_000, 1_500, "krx"));
+  const olderQueries: { untilSec: number; minWon: number }[] = [];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 },
+  });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      const untilSec = Number(params.get("untilSec"));
+      const minWon = Number(params.get("minWon"));
+      olderQueries.push({ untilSec, minWon });
+      const trades = minWon >= 500_000_000 ? [] : [print("09:50:00", 100_000, 20, "krx")];
+      return { body: { symbol: "005930", venue: "combined", coverage: "collected", trades, nextUntilSec: null, gaps: [] } };
+    },
+  );
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+  expect(olderQueries).toHaveLength(0);
+
+  await page.getByTestId("trades-settings-button").click();
+  const minField = page.getByTestId("trades-settings").getByTestId("trade-min-field");
+  await minField.getByRole("button", { name: "직접" }).click();
+  await minField.getByLabel("최소 금액 직접 입력").fill("5억");
+  await pollSaved(() => olderQueries.some((q) => q.minWon === 500_000_000)).toBe(true);
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+
+  await minField.getByRole("button", { name: "전체" }).click();
+  const expectedUntilSec = 36_000 - 79 - 1;
+  await pollSaved(() => olderQueries.some((q) => q.minWon === 0 && q.untilSec === expectedUntilSec)).toBe(true);
+  await page.getByTestId("trade-tape").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(page.getByTestId("trades-window")).toContainText("09:50:00");
 });
 
 test("전체에서 1억을 거쳐 전체로 돌아와도 이미 보인 큰 체결이 계속 보이고 /trades 요청이 늘지 않는다", async ({ page, scenario }) => {
@@ -640,7 +727,8 @@ test("전체에서 1억을 거쳐 전체로 돌아와도 이미 보인 큰 체�
   const tradeRequestCount = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/symbols/005930/trades").length;
   await pollSaved(tradeRequestCount).toBe(2);
 
-  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
+  await page.getByTestId("trades-settings-button").click();
+  const minGroup = page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" });
   await minGroup.getByRole("button", { name: "1억" }).click();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("10:00:03");
@@ -788,7 +876,8 @@ test("3천만 필터에서는 minWon=30000000으로 요청하고 1억으로 깊�
   await pollSaved(() => olderQueries.some((q) => q.minWon === 100_000_000)).toBe(true);
   expect(olderQueries[0]).toEqual({ untilSec: 35_881, minWon: 100_000_000 });
 
-  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
+  await page.getByTestId("trades-settings-button").click();
+  const minGroup = page.getByTestId("trades-settings").getByRole("group", { name: "최소 체결 금액" });
   await minGroup.getByRole("button", { name: "3천만" }).click();
   await pollSaved(() => olderQueries.some((q) => q.minWon === 30_000_000)).toBe(true);
   expect(olderQueries.find((q) => q.minWon === 30_000_000)).toEqual({ untilSec: 86_399, minWon: 30_000_000 });

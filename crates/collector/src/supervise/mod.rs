@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use market_time::Clock;
 use server::collector::telegram::{Telegram, default_path as default_telegram_path};
-use server::kiwoom::transport::ReqwestTransport;
-use server::shared_data::Broker;
+use broker_io::kiwoom::transport::ReqwestTransport;
+use shared_data::Broker;
 use tokio::sync::watch;
 
 use crate::args::{ArgSpec, Arguments};
@@ -307,12 +307,12 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
         Ok(path) => path,
         Err(error) => return usage_error(format_args!("실행 파일 경로를 알 수 없습니다: {error}")),
     };
-    let kis_transport: Option<Arc<dyn server::kis::transport::Transport>> = if keys.active.iter().any(|key| key.broker == Broker::Kis) {
+    let kis_transport: Option<Arc<dyn broker_io::kis::transport::Transport>> = if keys.active.iter().any(|key| key.broker == Broker::Kis) {
         let kis_url = match kis_base_url(&process) {
             Ok(url) => url,
             Err(message) => return usage_error(message),
         };
-        match server::kis::transport::ReqwestTransport::new(kis_url) {
+        match broker_io::kis::transport::ReqwestTransport::new(kis_url) {
             Ok(transport) => Some(Arc::new(transport)),
             Err(error) => return usage_error(format_args!("한투 HTTP 클라이언트를 만들지 못했습니다: {error}")),
         }

@@ -67,7 +67,7 @@ export function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<
       title="저장한 조건식이 없습니다"
       action={
         <div className="flex flex-col items-center gap-3">
-          <button type="button" className="btn btn-sm phone:h-11 phone:px-4" onClick={onCreate}>
+          <button type="button" className="btn-line btn-sm phone:h-11 phone:px-4" onClick={onCreate}>
             <PlusIcon size={14} />새 조건식
           </button>
           <div role="group" aria-label="추천 프리셋" className="flex max-w-[260px] flex-wrap justify-center gap-1 phone:max-w-full phone:gap-2">
@@ -289,7 +289,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           {retry.kind !== "operator" && (
             <button
               type="button"
-              className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+              className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11"
               disabled={retry.kind === "waiting" || cannotUpdate}
               title={refreshTitle}
               onClick={() => run(update.full)}
@@ -335,7 +335,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="flex-1" />
           <button
             type="button"
-            className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+            className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11"
             disabled={cannotUpdate}
             title={refreshTitle}
             aria-label={offline ? "지금 업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}
@@ -356,7 +356,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">아직 받은 KRX 일봉이 없습니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("처음 받기")}
           </button>
         </div>
@@ -374,7 +374,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">자료가 모자랍니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-line btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("업데이트")}
           </button>
         </div>

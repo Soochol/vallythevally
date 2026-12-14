@@ -1,7 +1,7 @@
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
 use serde::{Deserialize, Serialize};
-use server::kiwoom::api::StockQuotes;
-use server::kiwoom::wire::{KrxDailyRow, KrxDayQuote, MillionWon, WireError};
+use broker_io::kiwoom::api::StockQuotes;
+use broker_io::kiwoom::wire::{KrxDailyRow, KrxDayQuote, MillionWon, WireError};
 
 pub const DAILY_PATH: &str = "/internal/screener/daily";
 pub const DAY_QUOTES_PATH: &str = "/internal/screener/day-quotes";
@@ -36,7 +36,7 @@ impl DailyQuery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyBar {
-    pub day: server::api::KstDate,
+    pub day: browser_contract::KstDate,
     pub open_centi: u64,
     pub high_centi: u64,
     pub low_centi: u64,
@@ -63,7 +63,7 @@ fn ohlcv_from_centi(open: u64, high: u64, low: u64, close: u64, volume: u64) -> 
 impl From<KrxDailyRow> for DailyBar {
     fn from(row: KrxDailyRow) -> DailyBar {
         DailyBar {
-            day: server::api::KstDate(row.day),
+            day: browser_contract::KstDate(row.day),
             open_centi: row.ohlcv.open().centi(),
             high_centi: row.ohlcv.high().centi(),
             low_centi: row.ohlcv.low().centi(),
@@ -105,7 +105,7 @@ impl DayQuotesRequest {
 #[serde(rename_all = "camelCase")]
 pub struct DayQuote {
     pub code: String,
-    pub day: server::api::KstDate,
+    pub day: browser_contract::KstDate,
     pub open_centi: u64,
     pub high_centi: u64,
     pub low_centi: u64,
@@ -119,7 +119,7 @@ impl From<KrxDayQuote> for DayQuote {
     fn from(quote: KrxDayQuote) -> DayQuote {
         DayQuote {
             code: quote.code.as_str().to_owned(),
-            day: server::api::KstDate(quote.day),
+            day: browser_contract::KstDate(quote.day),
             open_centi: quote.ohlcv.open().centi(),
             high_centi: quote.ohlcv.high().centi(),
             low_centi: quote.ohlcv.low().centi(),

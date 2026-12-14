@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use domain::{FreshWallTracker, MicroEventDetector};
 use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE, change_to_flow_row};
-use server::shared_data::FlowRow;
+use shared_data::FlowRow;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;

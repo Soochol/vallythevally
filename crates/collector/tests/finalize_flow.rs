@@ -6,7 +6,7 @@ use collector::finalize::{DEFAULT_SPILL_BUDGET_BYTES, Options, finalize_day_with
 use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
 use serde_json::json;
-use server::shared_data::flow_folder;
+use shared_data::flow_folder;
 use tempfile::tempdir;
 
 const OLD_DATE: u32 = 20_261_120;

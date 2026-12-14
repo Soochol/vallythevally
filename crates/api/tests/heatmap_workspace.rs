@@ -10,7 +10,7 @@ use contract::session::SessionView;
 use domain::{KstDate, KstTime, TimeOfDay};
 use reqwest::Method;
 use serde_json::{Value, json};
-use server::shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+use shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
 use shared_reads::{Reads, ReadsConfig};
 
 const WORKSPACE: &str = "/internal/v1/heatmap/workspace";

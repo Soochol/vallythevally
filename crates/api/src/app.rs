@@ -225,21 +225,21 @@ pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, ret
     retry_later(StatusCode::TOO_MANY_REQUESTS, cause, message, now_ms, retry_at_ms)
 }
 
-pub(crate) type RetryCause = (server::api::ApiErrorCode, Option<server::api::ApiErrorReason>);
+pub(crate) type RetryCause = (browser_contract::ApiErrorCode, Option<browser_contract::ApiErrorReason>);
 
-pub(crate) const RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::RateLimited));
-const ACCOUNT_READ_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::AccountReadLimit));
+pub(crate) const RATE_LIMITED: RetryCause = (browser_contract::ApiErrorCode::KiwoomUnavailable, Some(browser_contract::ApiErrorReason::RateLimited));
+const ACCOUNT_READ_LIMITED: RetryCause = (browser_contract::ApiErrorCode::KiwoomUnavailable, Some(browser_contract::ApiErrorReason::AccountReadLimit));
 
 pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
     let retry_at = (retry_at_ms + 999).div_euclid(1000);
-    let body = server::api::ApiError {
-        error: server::api::ApiErrorBody {
+    let body = browser_contract::ApiError {
+        error: browser_contract::ApiErrorBody {
             code,
             message: message.to_owned(),
             reason,
-            retry_at: Some(server::api::UnixSeconds(retry_at)),
+            retry_at: Some(browser_contract::UnixSeconds(retry_at)),
             manual_action_required: false,
-            link_closure: server::api::LinkClosure::NotClosed,
+            link_closure: browser_contract::LinkClosure::NotClosed,
         },
     };
     let mut response = (status, Json(body)).into_response();
@@ -250,12 +250,12 @@ pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, messag
     response
 }
 
-async fn server_mode(State(state): Shared) -> Json<server::api::ServerMode> {
+async fn server_mode(State(state): Shared) -> Json<browser_contract::ServerMode> {
     let calendar = match state.reads.as_deref() {
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
         None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(calendar.server_mode(server::api::ServerModeKind::Public))
+    Json(calendar.server_mode(browser_contract::ServerModeKind::Public))
 }
 
 async fn health(State(state): Shared) -> Response {

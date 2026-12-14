@@ -8,12 +8,13 @@ use axum::response::Json;
 use axum::routing::{get, post, put};
 use serde::de::DeserializeOwned;
 
-use crate::api::{self, ApiErrorCode, Broker, KeySource, KiwoomAtStart, KiwoomEnvironment, KiwoomConnectStep, KiwoomLinkProblem, KiwoomLinkState, KiwoomLinkStatus, UnixSeconds};
+use crate::api::{self, ApiErrorCode, Broker, KeySource, KiwoomAtStart, KiwoomEnvironment, KiwoomLinkProblem, KiwoomLinkState, KiwoomLinkStatus, UnixSeconds};
 use crate::config::{Config, KiwoomCredentials, Secret};
 use crate::http::{ApiFailure, AppState};
 use crate::kiwoom::key_file::{KEY_LIMIT, KeyId, KeyOrigin};
 use crate::kiwoom::keys::{Connection, KeyBlock, KeyError, KeySetup, KisAccountSettings, KisFactory, ListedKey};
-use crate::market_source::link::{ConnectStep, LinkState, Problem};
+use crate::market_source::link::{ConnectStep, LinkState};
+use crate::market_source::status::{connect_step, link_problem};
 use crate::kiwoom::private_file::FileError;
 use crate::kiwoom::rest::Usage;
 use crate::public_ip::{self, PublicIpTransport};
@@ -563,7 +564,7 @@ fn kis_link_status(st: &AppState, lane: &crate::kis::link::KisLane, key_source: 
         }
         LinkState::Failed(failure) => {
             status.state = KiwoomLinkState::Failed;
-            status.problem = Some(problem(failure.problem));
+            status.problem = Some(link_problem(failure.problem));
             status.message = failure.message;
             status.retry_at = failure.retry_at.map(|t| UnixSeconds(t.unix()));
         }
@@ -632,7 +633,7 @@ fn link_status(st: &AppState, rest: &crate::kiwoom::rest::KiwoomRest, link: &cra
         }
         LinkState::Failed(failure) => {
             status.state = KiwoomLinkState::Failed;
-            status.problem = Some(problem(failure.problem));
+            status.problem = Some(link_problem(failure.problem));
             status.message = failure.message;
             status.retry_at = failure.retry_at.map(|t| UnixSeconds(t.unix()));
         }
@@ -642,27 +643,4 @@ fn link_status(st: &AppState, rest: &crate::kiwoom::rest::KiwoomRest, link: &cra
 
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-pub(crate) fn connect_step(step: ConnectStep) -> KiwoomConnectStep {
-    match step {
-        ConnectStep::CheckingKey => KiwoomConnectStep::CheckingKey,
-        ConnectStep::Token => KiwoomConnectStep::Token,
-        ConnectStep::IssueInterval(_) => KiwoomConnectStep::IssueInterval,
-        ConnectStep::Symbols => KiwoomConnectStep::Symbols,
-        ConnectStep::Realtime => KiwoomConnectStep::Realtime,
-    }
-}
-
-pub(crate) fn problem(problem: Problem) -> KiwoomLinkProblem {
-    match problem {
-        Problem::AuthBlocked8050 => KiwoomLinkProblem::AuthBlocked8050,
-        Problem::KeyNeedsCheck => KiwoomLinkProblem::KeyNeedsCheck,
-        Problem::IssueIntervalWait => KiwoomLinkProblem::IssueIntervalWait,
-        Problem::AuthUncertain => KiwoomLinkProblem::AuthUncertain,
-        Problem::Network => KiwoomLinkProblem::Network,
-        Problem::UpstreamNotAnswering => KiwoomLinkProblem::UpstreamNotAnswering,
-        Problem::TokenFileUnusable => KiwoomLinkProblem::TokenFileUnusable,
-        Problem::PathStopped => KiwoomLinkProblem::PathStopped,
-    }
 }

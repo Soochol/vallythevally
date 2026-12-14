@@ -12,7 +12,7 @@ use domain::{KstDate, StockCode};
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::Deserialize;
-use server::shared_data::{
+use shared_data::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedMinutePeriod, ClosedQuotes, QuoteCell, QuoteMinute, QuoteMinuteBuilder,
     closed_day_dir, closed_quote_path, extract_screener_day_quote_cells, fold_quote_cell, live_day_dir,
     micro_minutes::parse_hhmmss as parse_hhmmss_time, read_closed_quotes_file, write_closed_quotes,

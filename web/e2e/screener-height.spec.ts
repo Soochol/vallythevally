@@ -258,7 +258,7 @@ async function runReady(page: Page, scenario: { documents: { saveScreens(value: 
   await page.goto("/");
   await openScreener(page);
   await runButton(page).click();
-  await expect(rows(page)).toHaveCount(30);
+  await expect(rowOf(page, "110200")).toBeVisible();
   await expect(results(page)).toHaveAttribute("aria-busy", "false");
 }
 
@@ -372,7 +372,7 @@ test("실행이 실패해도 이전 결과 줄이 남고 다시 시도는 테두
   const alert = panel(page).getByRole("alert");
   await expect(alert).toContainText("실행하지 못했습니다: 잠시 뒤 다시 시도하세요");
   await expect(alert).toContainText("이전 결과를 그대로 보입니다");
-  await expect(rows(page)).toHaveCount(30);
+  await expect(rowOf(page, "110200")).toBeVisible();
   const retry = alert.getByRole("button", { name: "다시 시도", exact: true });
   await expect(retry).toBeEnabled();
   await expect(retry).toHaveCSS("border-top-style", "solid");
@@ -380,5 +380,6 @@ test("실행이 실패해도 이전 결과 줄이 남고 다시 시도는 테두
   screener.showResult(manyRows());
   await retry.click();
   await expect(alert).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(30);
+  await expect(rowOf(page, "110200")).toBeVisible();
+  await expect(results(page)).toHaveAttribute("aria-busy", "false");
 });

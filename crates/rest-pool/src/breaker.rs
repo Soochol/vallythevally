@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use domain::{KstDate, KstTime};
-use server::kiwoom::error::{Category, CodeKey, Failure};
-use server::kiwoom::rest::{GateCause, KiwoomError};
+use broker_io::kiwoom::error::{Category, CodeKey, Failure};
+use broker_io::kiwoom::rest::{GateCause, KiwoomError};
 
 const COOL_DOWN_SECS: i64 = 60;
 const TRANSIENT_STREAK_LIMIT: u32 = 3;
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_gate_tells_its_cause_and_a_maintenance_page_is_an_upstream_failure_not_a_plain_transient_one() {
-        let page = server::kiwoom::error::judge(server::kiwoom::api::ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        let page = broker_io::kiwoom::error::judge(broker_io::kiwoom::api::ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
         assert_eq!(Outcome::of(Err(&KiwoomError::Failed(page.clone()))), Outcome::UpstreamDown);
         let one_endpoint = KiwoomError::Gated { until: at(30), cause: GateCause::EndpointDown(page.clone()) };
         assert_eq!(Outcome::of(Err(&one_endpoint)), Outcome::PathStopped);
@@ -379,10 +379,10 @@ mod tests {
 
     #[test]
     fn daily_limit_codes_cool_immediately_while_per_second_rate_limit_does_not_mark_daily_limited() {
-        let api = server::kiwoom::api::ApiId::Ka10081;
-        let err_1700 = server::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1700:초당 제한]"}"#).unwrap_err();
-        let err_1701 = server::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1701:일일 제한]"}"#).unwrap_err();
-        let err_1702 = server::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1702:일일 제한]"}"#).unwrap_err();
+        let api = broker_io::kiwoom::api::ApiId::Ka10081;
+        let err_1700 = broker_io::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1700:초당 제한]"}"#).unwrap_err();
+        let err_1701 = broker_io::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1701:일일 제한]"}"#).unwrap_err();
+        let err_1702 = broker_io::kiwoom::error::judge(api, 429, r#"{"return_code":5,"return_msg":"[1702:일일 제한]"}"#).unwrap_err();
 
         assert_eq!(Outcome::of(Err(&KiwoomError::Failed(err_1700.clone()))), Outcome::RateLimited);
         assert_eq!(Outcome::of(Err(&KiwoomError::Gated { until: at(30), cause: GateCause::Failure(err_1700) })), Outcome::Gated { until: at(30), cause: CoolingCause::RateLimited });

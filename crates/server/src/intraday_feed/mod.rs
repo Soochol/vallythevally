@@ -72,7 +72,7 @@ fn symbol_code(stock: StockCode) -> api::SymbolCode {
 }
 
 fn require<H: CollectedHost>(st: &H, lookup: Lookup, feature: MarketFeature) -> Result<(), ApiFailure> {
-    st.source_reads().source.requires(feature).map_err(|e| lookup.failure(e, st.clock().now()))
+    crate::bars::require_feature(st.source_reads().source, feature).map_err(|e| lookup.failure(e, st.clock().now()))
 }
 
 async fn order_book(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::OrderBook>, ApiFailure> {
@@ -84,7 +84,7 @@ pub(crate) async fn order_book_from(reads: &SourceReads<'_>, code: &str, q: &Has
     let stock = listed_stock_in(reads, code).await?;
     let nxt_enabled = reads.directory().await?.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled);
     let venue = effective_book_venue(requested, nxt_enabled);
-    reads.source.requires(MarketFeature::OrderBook).map_err(|e| Lookup::OrderBook.failure(e, reads.clock.now()))?;
+    crate::bars::require_feature(reads.source, MarketFeature::OrderBook).map_err(|e| Lookup::OrderBook.failure(e, reads.clock.now()))?;
     let book = reads.source.order_book(stock, venue, Priority::Screen).await.map_err(|e| Lookup::OrderBook.failure(e.into(), reads.clock.now()))?;
     Ok(api::OrderBook {
         symbol: symbol_code(stock),
@@ -197,7 +197,7 @@ pub(crate) async fn trades_with(reads: &SourceReads<'_>, code: &str, query: Trad
     let stock = listed_stock_in(reads, code).await?;
     let nxt_enabled = reads.directory().await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
     let venue = effective_venue(requested, nxt_enabled);
-    reads.source.requires(MarketFeature::Trades).map_err(|e| Lookup::Trades.failure(e, reads.clock.now()))?;
+    crate::bars::require_feature(reads.source, MarketFeature::Trades).map_err(|e| Lookup::Trades.failure(e, reads.clock.now()))?;
     let walk = walk_trades(reads.source, stock, venue, limit, max_pages, min_amount).await.map_err(|e| Lookup::Trades.failure(e, reads.clock.now()))?;
     Ok(api::TradeTape {
         symbol: symbol_code(stock),
@@ -267,7 +267,7 @@ async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pa
                 source: Some(api::TradeTapeOlderSource::Collected),
             }));
         }
-        if st.source_reads().source.requires(MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(SourceError::kiwoom_unusable) {
+        if crate::bars::require_feature(st.source_reads().source, MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(SourceError::kiwoom_unusable) {
             return Ok(Json(empty_uncollected_older(stock, venue.into(), slice.coverage)));
         }
         let listed = listed_stock(st, &code).await?;
@@ -309,6 +309,7 @@ fn trade_print_from_replay(row: api::BookReplayTradeRow) -> api::TradePrint {
         price: row.price,
         quantity,
         exchange: row.venue,
+        strength: None,
     }
 }
 

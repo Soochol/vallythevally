@@ -11,7 +11,7 @@ use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
 use domain::KstDate;
 use serde_json::{Map, json};
-use server::shared_data::{
+use shared_data::{
     BookLevel, BookRow, ClosedMinutePeriod, ClosedQuotes, QuoteCell, QuoteColumnGroup, QuoteMinuteBuilder,
     aggregate_quote_day, closed_day_dir, closed_quote_path, extract_screener_day_quote_cells,
     read_closed_quote_day, read_closed_quote_day_columns, read_quote_day, write_closed_quotes,
@@ -90,7 +90,7 @@ fn krx_only_quotes() -> Vec<Quote> {
     ]
 }
 
-fn folded(quotes: &[Quote]) -> Vec<server::shared_data::QuoteMinute> {
+fn folded(quotes: &[Quote]) -> Vec<shared_data::QuoteMinute> {
     let mut builders: BTreeMap<u16, QuoteMinuteBuilder> = BTreeMap::new();
     for row in quotes.iter().map(Quote::row) {
         builders.entry(row.minute()).or_insert_with(|| QuoteMinuteBuilder::new(row.minute())).take(&row);

@@ -19,7 +19,7 @@ async function openCanvas(page: Page, scenario: Scenario): Promise<void> {
   ];
   const canvas = { rects: { "cell-0": { x: 0, y: 0, w: 0.2, h: 0.2 }, book: { x: 0.22, y: 0.05, w: 0.21, h: 0.5 }, order: { x: 0.5, y: 0.05, w: 0.1, h: 0.6 } }, order: ["cell-0", "book", "order"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } });
   pinQuote(scenario, CODE, BASE);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });

@@ -74,7 +74,7 @@ fn spec(name: &str, role: KeyRole, capacity: usize) -> KeySpec {
 }
 
 fn print(price: u32) -> MarketData {
-    MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }] }
+    MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None }] }
 }
 
 async fn settle() {

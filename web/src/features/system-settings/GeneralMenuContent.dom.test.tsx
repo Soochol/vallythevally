@@ -27,7 +27,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   expect(slider.max).toBe("7");
   expect(slider.step).toBe("1");
   expect(slider.value).toBe("3");
-  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결 21px · 글자 13px");
+  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결·호가 21px · 글자 13px");
 
   const ticks = within(densitySection).getByTestId("density-ticks").children;
   expect(ticks).toHaveLength(7);
@@ -38,7 +38,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
 
   const readout = within(densitySection).getByTestId("density-readout");
   expect(readout.textContent).toContain("촘촘");
-  expect(readout.textContent).toContain("목록 26px · 체결 21px · 글자 13px");
+  expect(readout.textContent).toContain("목록 26px · 체결·호가 21px · 글자 13px");
 
   const preview = within(densitySection).getByTestId("density-preview");
   expect(preview.querySelector('[data-preview-kind="list"]')).toBeTruthy();
@@ -50,13 +50,13 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   fireEvent.change(slider, { target: { value: "1" } });
   expect(document.documentElement.dataset.density).toBe("micro");
   expect(readout.textContent).toContain("최대 밀집");
-  expect(readout.textContent).toContain("목록 20px · 체결 16px · 글자 11px");
+  expect(readout.textContent).toContain("목록 20px · 체결·호가 16px · 글자 11px");
   expect(resetButton.disabled).toBe(false);
 
   fireEvent.change(slider, { target: { value: "7" } });
   expect(document.documentElement.dataset.density).toBe("max");
   expect(readout.textContent).toContain("최대 여유");
-  expect(readout.textContent).toContain("목록 44px · 체결 32px · 글자 14px");
+  expect(readout.textContent).toContain("목록 44px · 체결·호가 32px · 글자 14px");
 
   fireEvent.click(resetButton);
   expect(document.documentElement.dataset.density).toBe("compact");
@@ -88,8 +88,8 @@ test("목록 밀도 구역에 호가창 상태가 함께 보이고 따로 고정
   fireEvent.click(within(ladder).getByRole("button", { name: "목록 밀도 따름" }));
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("auto");
   expect(ladderPreview.dataset.ladderDensity).toBe("micro");
-  expect(within(densitySection).getByTestId("density-preview").style.getPropertyValue("--preview-ladder-h")).toBe("14px");
-  expect(ladder.textContent).toContain("목록 밀도(최대 밀집)를 따라 14px 줄 · 글자 11px입니다");
+  expect(within(densitySection).getByTestId("density-preview").style.getPropertyValue("--preview-ladder-h")).toBe("16px");
+  expect(ladder.textContent).toContain("목록 밀도(최대 밀집)를 따라 16px 줄 · 글자 11px입니다");
 
   fireEvent.click(within(ladder).getByRole("button", { name: "따로 고정" }));
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("micro");

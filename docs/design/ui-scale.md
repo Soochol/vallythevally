@@ -6,7 +6,7 @@
 
 | 항목 | 토큰 | 값과 쓰임 |
 | --- | --- | --- |
-| 면 4단 | `--bg` `--surface` `--raised` `--overlay` | 바탕 · 창 · 올린 면(버튼·고른 조각) · 뜨는 면. `--chart-bg`는 창 면과 같다. |
+| 면 4단 | `--bg` `--surface` `--raised` `--overlay` | 바탕 · 창 · 올린 면(버튼·고른 조각) · 뜨는 면. `--chart-bg`는 바탕과 창 면 사이(차트 창 전체). |
 | 선 3단 | `--line-subtle` `--line` `--line-strong` | 표 묶음 경계 · 입력과 뜨는 면 가장자리 · 활성 창과 고른 고리. 경계는 면이 먼저다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | 제목·값 · 본문·보조 값 · 이름표·단위. 강조는 `--accent`(잉크). |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
@@ -35,7 +35,7 @@
 
 | 종류 | 부품 (`web/src/features/`) |
 | --- | --- |
-| 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-danger` `.icon-btn` `.tb-btn` |
+| 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-line` `.btn-danger` `.icon-btn` `.tb-btn` |
 | 고르기 | `ui/Segmented` `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
 | 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |

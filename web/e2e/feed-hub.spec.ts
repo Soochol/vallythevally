@@ -72,10 +72,11 @@ test("탭 두 개가 시세 허브 WSS 하나를 나누고, 두 탭의 체결 �
   expect(subscribes(hub, TRADES)).toHaveLength(1);
   expect(hub.issued).toHaveLength(1);
 
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "sell", venue: "unknown" }] });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "sell", venue: "unknown", strengthCenti: 11_234 }] });
   for (const tab of [page, second]) {
     await expect(rows(tab).first()).toContainText("71,400");
     await expect(rows(tab).first()).toContainText("10:00:04");
+    await expect(tab.getByTestId("trade-strength")).toHaveText("112.34%");
   }
   expect(legacyMarketFeeds(scenario)).toEqual([]);
   expect(hub.open()).toHaveLength(1);
@@ -91,8 +92,16 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
   await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
   hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: 4_321, totalBidQuantity: 8_765, expected: null } });
+  await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:05"), price: 71_400, quantity: 5, side: "buy", venue: "krx", strengthCenti: 10_850, sameTimeRatioCenti: 9_395 }] });
   await expect(page.getByTestId("book-total-ask")).toHaveText("4,321");
   await expect(page.getByTestId("book-total-bid")).toHaveText("8,765");
+  await expect(page.getByTestId("ladder-strength")).toContainText("108.50%");
+  await page.getByRole("button", { name: "10호가 크게 보기" }).click({ force: true });
+  const infoCard = page.getByTestId("ladder-info-card");
+  await infoCard.getByText("거래량").click();
+  await expect(infoCard.getByText("동시간비")).toBeVisible();
+  await expect(infoCard.getByText("93.95%")).toBeVisible();
   expect(legacyMarketFeeds(scenario)).toEqual([]);
 });
 

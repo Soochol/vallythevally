@@ -13,7 +13,7 @@ use std::thread;
 
 use domain::StockCode;
 use serde::Deserialize;
-use server::shared_data::micro_minutes::{self, DayBounds, MicroMinuteRow, StockMinuteFolder};
+use shared_data::micro_minutes::{self, DayBounds, MicroMinuteRow, StockMinuteFolder};
 
 use super::complete::{REPLACED_SUFFIX, list_complete_days, read_verified_complete_json};
 use super::store_dir;

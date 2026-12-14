@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::ip_file::RegisteredIpFile;
+use broker_io::kiwoom::ip_file::RegisteredIpFile;
 use super::private_file::{FileError, PrivateFile};
 use crate::api::{Broker, KiwoomEnvironment};
 use crate::config::{KIS_TOKEN_FILE_NAME, KisCredentials, KiwoomCredentials, Secret};

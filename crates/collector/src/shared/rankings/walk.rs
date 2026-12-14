@@ -1,6 +1,6 @@
-use server::api::{MAX_RANKING_PAGES, Ranking};
-use server::market_source::Cursor;
-use server::market_source::rankings::{Demand, RankedRow, RankingFetch, RankingSource};
+use browser_contract::{MAX_RANKING_PAGES, Ranking};
+use broker_io::market_source::Cursor;
+use broker_io::market_source::rankings::{Demand, RankedRow, RankingFetch, RankingSource};
 
 pub(super) struct Walked {
     pub rows: Vec<RankedRow>,

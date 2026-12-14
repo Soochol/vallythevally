@@ -3,12 +3,12 @@ use std::path::Path;
 
 use domain::{KstDate, TimeOfDay};
 use serde_json::Value;
-use server::api::Market as ApiMarket;
-use server::kiwoom::api::ViTriggeredStocks;
-use server::kiwoom::market_source::KiwoomPages;
-use server::kiwoom::rest::{MergeScope, Priority};
-use server::market_source::Cursor;
-use server::shared_data::{Broker, DataKind, Header, SourceKey, ViEventRow, ViEventsBody, write_snapshot};
+use browser_contract::Market as ApiMarket;
+use broker_io::kiwoom::api::ViTriggeredStocks;
+use broker_io::kiwoom::market_source::KiwoomPages;
+use broker_io::kiwoom::rest::{MergeScope, Priority};
+use broker_io::market_source::Cursor;
+use shared_data::{Broker, DataKind, Header, SourceKey, ViEventRow, ViEventsBody, write_snapshot};
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 use crate::universe::{MarketName, read_universe_if_present};

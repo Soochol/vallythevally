@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";
-import { nextProgramRows, nextTrades } from "./restFrames";
+import { nextProgramRows, nextTrades, tradesOf } from "./restFrames";
 
 const DAY = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const NEXT_DAY = DAY + 86_400;
@@ -28,4 +28,15 @@ test("프로그램매매는 첫 조회로 기준만 잡고, 날짜가 바뀌면 
   expect(next.rows).toEqual([{ t: DAY + 32_402, price: 70_000, sellQty: 4, sellAmount: 1, buyQty: 10, buyAmount: 3, netQty: 9, netQtyChange: 4, netAmount: 5, netAmountChange: 3 }]);
   expect(nextProgramRows([point("09:00:02", 9, 5_000_000)], true, next.cursor, DAY).rows).toEqual([]);
   expect(nextProgramRows([point("09:00:03", 1, 0)], true, next.cursor, NEXT_DAY)).toEqual({ rows: [], cursor: { day: NEXT_DAY, second: 32_403, point: point("09:00:03", 1, 0) } });
+});
+
+test("REST 체결 변환은 체결강도를 옮기고 없으면 null로 둔다", () => {
+  const rows = [
+    { time: "09:00:02", price: 70_100, quantity: 5, exchange: "krx" as const, strength: 112.34 },
+    { time: "09:00:01", price: 70_000, quantity: -2, exchange: null },
+  ];
+  expect(tradesOf(rows, DAY, "combined")).toEqual([
+    { t: DAY + 32_401, price: 70_000, qty: -2, venue: null, strength: null },
+    { t: DAY + 32_402, price: 70_100, qty: 5, venue: "krx", strength: 112.34 },
+  ]);
 });

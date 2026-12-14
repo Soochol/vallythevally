@@ -341,7 +341,11 @@ export class ChartTimeTravel {
   }
 
   refitInitialRange(): IRange<number> | null {
-    return this.fittedEnd === null || !this.host.initialRange().held ? this.fitInitialRange() : this.fitRangeEndingAt(this.fittedEnd);
+    const initial = this.host.initialRange();
+    if (!initial.held) return this.fitInitialRange();
+    if (this.fittedEnd !== null) return this.fitRangeEndingAt(this.fittedEnd);
+    this.soughtPast = false;
+    return initial.refit(this.fitInput(this.host.bars(), this.host.axisSizer().rightOffset()));
   }
 
   fitInitialRange(): IRange<number> | null {

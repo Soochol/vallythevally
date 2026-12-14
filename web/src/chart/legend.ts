@@ -191,6 +191,7 @@ type LegendHost = {
   readonly projectRows: (tier: LegendTier) => readonly LegendProjection[];
   readonly readViewport: () => LegendViewport;
   readonly applyTier: (tier: LegendTier) => void;
+  readonly onAvoidChange?: () => void;
 };
 type GeometryBox = Pick<DOMRectReadOnly, "x" | "y" | "width" | "height">;
 type LegendGeometryInputs = {
@@ -208,6 +209,12 @@ function geometryBox(element: HTMLElement): GeometryBox {
 
 function sameBox(first: GeometryBox, second: GeometryBox): boolean {
   return first.x === second.x && first.y === second.y && first.width === second.width && first.height === second.height;
+}
+
+function sameAvoidBox(first: LegendBox | null, second: LegendBox | null): boolean {
+  if (first === second) return true;
+  if (!first || !second) return false;
+  return first.left === second.left && first.top === second.top && first.right === second.right && first.bottom === second.bottom;
 }
 
 function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryInputs): boolean {
@@ -280,6 +287,7 @@ export class Legend {
   private tier: LegendTier = "compact";
   private measuringTier: LegendTier | null = null;
   private avoidBox: LegendBox | null = null;
+  private notifyAvoid = true;
   private pointed = false;
   private disposed = false;
   private readonly fontsChanged = () => this.fit("content");
@@ -654,6 +662,18 @@ export class Legend {
     });
   }
 
+  flushPresentation(): void {
+    if (this.disposed || !this.active || this.presentationFrame === null) return;
+    cancelAnimationFrame(this.presentationFrame);
+    this.presentationFrame = null;
+    this.notifyAvoid = false;
+    try {
+      this.refreshPresentation();
+    } finally {
+      this.notifyAvoid = true;
+    }
+  }
+
   private readGeometryInputs(): LegendGeometryInputs {
     const viewport = this.presentationHost.readViewport();
     return {
@@ -751,12 +771,14 @@ export class Legend {
     const inputs = this.readGeometryInputs();
     if (this.presentation.kind === "settled" && sameGeometryInputs(this.presentation.inputs, inputs)) return;
     this.presentation = { kind: "invalidated" };
+    const previousAvoid = this.avoidBox;
     const { viewport, chart: chartBox } = inputs;
     if (!viewport.pricePane) {
       delete this.host.dataset.legendDensity;
       delete this.host.dataset.legendTier;
       this.avoidBox = null;
       this.presentation = { kind: "settled", inputs };
+      if (this.notifyAvoid && !sameAvoidBox(previousAvoid, this.avoidBox)) this.presentationHost.onAvoidChange?.();
       return;
     }
     const paneBottom = chartBox.y + viewport.pricePane.top + viewport.pricePane.height;
@@ -786,6 +808,7 @@ export class Legend {
       measured?.root.remove();
     }
     this.presentation = { kind: "settled", inputs };
+    if (this.notifyAvoid && !sameAvoidBox(previousAvoid, this.avoidBox)) this.presentationHost.onAvoidChange?.();
   }
 
   dispose(): void {

@@ -76,7 +76,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   const valid = (start: Start) => {
     const state = useLayoutStore.getState();
     const latest = current.current;
-    return latest.enabled && useUiStore.getState().prefs.layoutMode === "dock" && state.session === start.session && state.layout.placement.dock === start.expected && latest.space !== null && root.current !== null && root.current.clientWidth > 0 && root.current.clientHeight > 0 && topologyOf(state.layout.windows) === start.topology && (start.operation.kind === "tab" || (latest.space?.area.w === start.area.w && latest.space.area.h === start.area.h && root.current?.clientWidth === start.area.w && root.current.clientHeight === start.area.h));
+    return latest.enabled && useUiStore.getState().prefs.placementMode === "dock" && state.session === start.session && state.layout.placement.dock === start.expected && latest.space !== null && root.current !== null && root.current.clientWidth > 0 && root.current.clientHeight > 0 && topologyOf(state.layout.windows) === start.topology && (start.operation.kind === "tab" || (latest.space?.area.w === start.area.w && latest.space.area.h === start.area.h && root.current?.clientWidth === start.area.w && root.current.clientHeight === start.area.h));
   };
 
   const evaluate = (start: Start, point: Point, shift: boolean): Outcome => {

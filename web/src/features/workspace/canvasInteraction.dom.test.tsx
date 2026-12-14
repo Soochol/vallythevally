@@ -72,7 +72,7 @@ beforeEach(() => {
     steps: [],
     canvasArea: STAGE_AREA,
   });
-  useUiStore.setState((s) => ({ prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "canvas" } }));
 });
 
 resetDomAfterEach();

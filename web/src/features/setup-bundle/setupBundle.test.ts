@@ -73,7 +73,7 @@ function operatorServerBundle(): SetupBundle {
     documents: [
       { kind: "watchlists", id: "main", revision: 12, deleted: false, body: { lists: [{ id: "w1", name: "기본", symbols: ["005930", "000660"], groups: [] }] } },
       { kind: "screens", id: "main", revision: 4, deleted: false, body: { screens: [{ id: "s1", name: "거래대금", conditions: [] }] } },
-      { kind: "ui_state", id: "main", revision: 7, deleted: false, body: { theme: "editorial-dark", layoutMode: "canvas" } },
+      { kind: "ui_state", id: "main", revision: 7, deleted: false, body: { theme: "editorial-dark", placementMode: "canvas" } },
       { kind: "heatmap_themes", id: "main", revision: 3, deleted: false, body: { themes: [{ id: "t1", name: "반도체", symbols: ["005930"] }] } },
       { kind: "layout", id: "L1", revision: 10, deleted: false, body: { id: "L1", name: "기본", sync: {}, windows: [], placement: {}, updatedAt: NOW_MS / 1000 } },
       { kind: "layout", id: "L2", revision: 11, deleted: false, body: { id: "L2", name: "보조", sync: {}, windows: [], placement: {}, updatedAt: NOW_MS / 1000 } },
@@ -112,7 +112,7 @@ describe("셋업 묶음 코덱과 왕복", () => {
         d2: { id: "d2", symbol: "005930", revision: 6 },
       },
     });
-    expect(api.stored.get("settings/main")?.body).toEqual({ theme: "editorial-dark", layoutMode: "canvas", revision: 7 });
+    expect(api.stored.get("settings/main")?.body).toEqual({ theme: "editorial-dark", placementMode: "canvas", revision: 7 });
 
     const exported = await exportBundle({ fetcher: api.fetch });
     expect(exported.bundle).toEqual(source);

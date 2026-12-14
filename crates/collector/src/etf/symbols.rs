@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use server::shared_data::{Board, DataKind, SymbolsBody};
-use server::symbols::Directory;
+use shared_data::{Board, DataKind, SymbolsBody};
+use broker_io::market_source::Directory;
 use tokio::sync::watch;
 
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
@@ -12,7 +12,7 @@ pub fn watch_symbols(shared_dir: PathBuf, interval: Duration, mut stop: watch::R
     let (sender, receiver) = watch::channel(None);
     let board = Arc::new(Board::<SymbolsBody>::new(DataKind::Symbols));
     let task = tokio::spawn(async move {
-        let mut last_loaded: Option<Arc<server::shared_data::Loaded<SymbolsBody>>> = None;
+        let mut last_loaded: Option<Arc<shared_data::Loaded<SymbolsBody>>> = None;
         loop {
             if *stop.borrow() {
                 return;

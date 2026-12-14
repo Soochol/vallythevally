@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { LayoutMode } from "../../layout/modes";
 import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/presets";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
@@ -7,6 +8,7 @@ import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, PenIcon, PlusIcon, TrashIco
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { Kbd } from "../ui/Kbd";
+import { setPlacementMode } from "../workspace/canvasCommands";
 import { rovingTarget } from "../ui/roving";
 import { useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
@@ -14,6 +16,11 @@ import { useHoveredLayoutPreview } from "./layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
+
+const PLACEMENT_MODES: readonly { readonly mode: LayoutMode; readonly label: string; readonly title: string }[] = [
+  { mode: "dock", label: "도킹", title: "묶음이 작업 영역을 빈틈없이 나눠 씁니다" },
+  { mode: "canvas", label: "캔버스", title: "창을 아무 자리에 아무 크기로 겹쳐 놓습니다" },
+];
 
 type PreviewTarget =
   | { readonly kind: "saved"; readonly id: string }
@@ -26,8 +33,9 @@ export function WorkspaceMenu() {
   const { surface, focus } = useLayoutMenuPresentation();
   const layout = useLayoutStore((s) => s.layout);
   const canvasArea = useLayoutStore((s) => s.canvasArea);
-  const layoutMode = useUiStore((s) => s.prefs.layoutMode);
+  const placementMode = useUiStore((s) => s.prefs.placementMode);
   const density = useLadderDensity();
+  const modeLabelId = useId();
   const persistPhase = usePersistStore((s) => s.phase);
   const layoutSave = usePersistStore((s) => s.saves.layout);
   const { phase, layouts } = useLayoutsStore();
@@ -58,7 +66,7 @@ export function WorkspaceMenu() {
       target = nameInput.current;
     } else {
       const node = panel.current;
-      target = node?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')
+      target = node?.querySelector<HTMLElement>('.ws-list [role="menuitemradio"][aria-checked="true"]')
         ?? node?.querySelector<HTMLElement>(`${MENU_ITEM_SELECTOR}:not(:disabled)`)
         ?? node
         ?? null;
@@ -139,7 +147,7 @@ export function WorkspaceMenu() {
       >
         <DockIcon size={15} />
         <span className="ws-pill-name">{layout.name}</span>
-        <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />
+        {dotState === "saving" && <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />}
         <ChevronIcon size={12} />
       </button>
       {menuOpen && (
@@ -280,7 +288,7 @@ export function WorkspaceMenu() {
                 updatedLabel="틀"
                 windows={hoveredPreset.windows}
                 placement={hoveredPreset.placement}
-                mode={layoutMode}
+                mode={placementMode}
                 canvasArea={canvasArea}
                 density={density}
               />
@@ -291,7 +299,7 @@ export function WorkspaceMenu() {
                 windows={remotePreview.status === "ready" ? remotePreview.entry.windows : undefined}
                 placement={remotePreview.status === "ready" ? remotePreview.entry.placement : undefined}
                 loadState={remotePreview.status === "error" ? "error" : "loading"}
-                mode={layoutMode}
+                mode={placementMode}
                 canvasArea={canvasArea}
                 density={density}
               />
@@ -301,11 +309,30 @@ export function WorkspaceMenu() {
                 updatedLabel={currentUpdatedLabel}
                 windows={layout.windows}
                 placement={layout.placement}
-                mode={layoutMode}
+                mode={placementMode}
                 canvasArea={canvasArea}
                 density={density}
               />
             )}
+          </div>
+          <div className="layout-mode-control">
+            <span id={modeLabelId} className="layout-mode-label">창 배치 방식</span>
+            <div role="group" aria-labelledby={modeLabelId} className="ui-seg layout-mode-segments" data-size="sm">
+              {PLACEMENT_MODES.map(({ mode, label, title }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={placementMode === mode}
+                  className="ui-seg-item"
+                  title={title}
+                  disabled={busy}
+                  onClick={() => setPlacementMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </Popover>
       )}

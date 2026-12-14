@@ -35,13 +35,13 @@ describe("호가주문 설정", () => {
     expect(resolveLadderDensity("ultra", "max")).toBe("ultra");
     expect(resolveLadderDensity("spacious", "micro")).toBe("spacious");
     expect(resolveLadderDensity("normal", "relaxed")).toBe("normal");
-    expect(ladderRowHeightPx("micro")).toBe(14);
-    expect(ladderRowHeightPx("ultra")).toBe(16);
-    expect(ladderRowHeightPx("compact")).toBe(20);
+    expect(ladderRowHeightPx("micro")).toBe(16);
+    expect(ladderRowHeightPx("ultra")).toBe(18);
+    expect(ladderRowHeightPx("compact")).toBe(21);
     expect(ladderRowHeightPx("normal")).toBe(24);
-    expect(ladderRowHeightPx("spacious")).toBe(30);
-    expect(ladderRowHeightPx("relaxed")).toBe(32);
-    expect(ladderRowHeightPx("max")).toBe(34);
+    expect(ladderRowHeightPx("spacious")).toBe(28);
+    expect(ladderRowHeightPx("relaxed")).toBe(30);
+    expect(ladderRowHeightPx("max")).toBe(32);
   });
 
   it("판 번호 없이 저장된 옛 처음 값 보통만 목록 밀도 따름으로 한 번 옮기고 직접 고른 다른 값과 판 번호가 있는 보통은 그대로 둔다", () => {

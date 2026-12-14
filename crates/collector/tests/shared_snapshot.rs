@@ -13,10 +13,10 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
 use server::config::Secret;
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{DataKind, SharedData};
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::KiwoomRest;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use shared_data::{DataKind, SharedData};
 use tokio::time::{Instant, sleep};
 
 const STOCKS: usize = 250;
@@ -195,7 +195,7 @@ async fn run_for(job_loop: &JobLoop, rest: &KiwoomRest, key: &str, shared: &Path
     }
 }
 
-fn board_of(shared: &Path, venue: Venue) -> Arc<server::shared_data::Loaded<server::shared_data::SnapshotBody>> {
+fn board_of(shared: &Path, venue: Venue) -> Arc<shared_data::Loaded<shared_data::SnapshotBody>> {
     let data = SharedData::new();
     data.snapshot(venue).poll(shared);
     data.snapshot(venue).current().expect("쓴 파일을 서버 읽기 함수가 읽는다")

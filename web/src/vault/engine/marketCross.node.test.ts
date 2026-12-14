@@ -62,20 +62,29 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     for (const handle of handles.splice(0)) handle.free();
   });
 
-  test("저장된 v1 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 정확히 맞는다", () => {
-    const jsonUrl = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.json", import.meta.url);
-    const binUrl = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.bin", import.meta.url);
-    const items = JSON.parse(readFileSync(jsonUrl, "utf8")) as EngineMarketData[];
-    const expected = new Uint8Array(readFileSync(binUrl));
+  test("저장된 v2 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 맞고 v1 구형도 읽는다", () => {
+    const v2Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v2.json", import.meta.url);
+    const v2Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v2.bin", import.meta.url);
+    const items = JSON.parse(readFileSync(v2Json, "utf8")) as EngineMarketData[];
+    const expected = new Uint8Array(readFileSync(v2Bin));
     expect(decodeMarketBatch(expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength))).toEqual(items);
     expect(new Uint8Array(encodeMarketBatch(items))).toEqual(expected);
+
+    const v1Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.json", import.meta.url);
+    const v1Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.bin", import.meta.url);
+    const v1Items = JSON.parse(readFileSync(v1Json, "utf8")) as EngineMarketData[];
+    const v1Bytes = new Uint8Array(readFileSync(v1Bin));
+    expect(decodeMarketBatch(v1Bytes.buffer.slice(v1Bytes.byteOffset, v1Bytes.byteOffset + v1Bytes.byteLength))).toEqual(v1Items);
+    const v1Refs = skimMarketBatch(v1Bytes);
+    expect(v1Refs).not.toBeNull();
+    expect(decodeMarketBatch(joinMarketItems(v1Refs!))).toEqual(v1Items);
   });
 
   test("EngineHost+EngineHandle에 키움 체결·호가·프로그램·거래원 프레임을 넣으면 step JSON 경로와 같은 MarketData가 디코드된다", async () => {
     const frames = [
       JSON.stringify({
         trnm: "REAL",
-        data: [{ type: "0B", item: "005930_AL", values: { "20": "093001", "10": "+71200", "15": "+3", "13": "100", "11": "0", "9081": "KRX" } }],
+        data: [{ type: "0B", item: "005930_AL", values: { "20": "093001", "10": "+71200", "15": "+3", "13": "100", "11": "0", "228": "112.34", "851": "9395", "9081": "KRX" } }],
       }),
       JSON.stringify({
         trnm: "REAL",

@@ -256,10 +256,15 @@ test.describe("차트 도구 후속", () => {
       expect(box.height).toBe(24);
     }
     await indicatorRow.hover();
+    const token = indicatorRow.locator("[data-indicator-token]").first();
+    await expect(token).toHaveCSS("text-decoration-style", "dotted");
+    await token.hover();
+    await expect(token).toHaveCSS("text-decoration-style", "solid");
+    await indicatorRow.hover();
     const indicatorButton = await indicatorRow.locator('button[data-indicator-command="toggle"]').boundingBox();
-    expect(indicatorButton?.width).toBe(24);
-    const [compareHeight, indicatorHeight] = await Promise.all([compareRow.evaluate((el) => el.getBoundingClientRect().height), indicatorRow.evaluate((el) => el.getBoundingClientRect().height)]);
-    expect(compareHeight).toBe(indicatorHeight);
+    expect(indicatorButton?.width).toBe(18);
+    expect(indicatorButton?.height).toBe(18);
+    expect(await indicatorRow.evaluate((el) => el.getBoundingClientRect().height)).toBe(18);
   });
 
   test("축 방식 콤보는 일반·로그·%이고 단축키를 Kbd로 보인다", async ({ page, scenario }) => {

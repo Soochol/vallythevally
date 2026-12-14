@@ -5,17 +5,17 @@ use std::time::Duration;
 
 use domain::KstDate;
 use rest_pool::{CoolingCause, Health, LaneReport, LaneSpec, PoolSettings, PooledSource, RestPool};
-use server::instance::InstanceLock;
+use broker_io::instance::InstanceLock;
 use server::market_overview::KiwoomOverview;
 use server::shared_reads::OperatorMarket;
 use shared_reads::{Reads, ReadsConfig};
 use market_time::Clock;
-use server::shared_data::Broker;
-use server::kiwoom::transport::{ReqwestTransport, Transport};
+use shared_data::Broker;
+use broker_io::kiwoom::transport::{ReqwestTransport, Transport};
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue};
 use axum::response::Response;
-use server::market_source::health::HealthPhase;
+use broker_io::market_source::health::HealthPhase;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
@@ -388,10 +388,10 @@ mod tests {
 
     use futures::future::BoxFuture;
     use crate::protocol::{SourceLine, SourcePhase};
-    use server::instance::InstanceLock;
-    use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
-    use server::kiwoom::transport::{HttpRequest, HttpResponse, TransportError};
-    use server::shared_data::Broker;
+    use broker_io::instance::InstanceLock;
+    use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
+    use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, TransportError};
+    use shared_data::Broker;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -509,7 +509,7 @@ mod tests {
         let sent = transport.0.lock().unwrap().clone();
         assert_eq!(sent.len(), 2, "probe는 두 TR을 calls_per_tr번씩 부른다: {sent:?}");
         assert!(sent.iter().all(|token| token == "FAKE-TOKEN-collect-01"), "차선의 토큰으로 나간다");
-        let written = server::shared_data::data_path(&shared_dir, server::shared_data::DataKind::Probe, "20261202", server::shared_data::SNAPSHOT_EXTENSION);
+        let written = shared_data::data_path(&shared_dir, shared_data::DataKind::Probe, "20261202", shared_data::SNAPSHOT_EXTENSION);
         assert!(written.exists(), "{}", written.display());
         tokio::time::sleep(STATS_EVERY).await;
         let stats = event_source.try_iter().find_map(|event| match event {
@@ -540,7 +540,7 @@ mod tests {
     }
 
     fn write_symbols(shared_dir: &Path) {
-        use server::shared_data::{DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+        use shared_data::{DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
         let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
         let day = domain::KstDate::new(2026, 11, 9).unwrap();
         let header = Header::new(DataKind::Symbols, day, 1_794_000_000, 1_794_000_000, vec![SourceKey { key_name: "query-pool".into(), broker: Broker::Kiwoom }]);
