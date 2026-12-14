@@ -296,8 +296,17 @@ def artifact(name, path, execution, key=None, files=None):
         ACTIVE.artifact(name, path, execution, key, files)
 
 
-def command(arguments, cwd, env):
+def result(name, value):
+    if ACTIVE:
+        ACTIVE.data["results"][name] = value
+        ACTIVE.save()
+
+
+def command(arguments, cwd, env, *, capture_stdout=False, on_line=None):
     if not ACTIVE:
+        if capture_stdout:
+            completed = subprocess.run(arguments, cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, text=True)
+            return completed.stdout
         return subprocess.run(arguments, cwd=cwd, env=env, check=True)
     record = ACTIVE
     number = len(record.data.setdefault("commands", []))
@@ -307,13 +316,33 @@ def command(arguments, cwd, env):
     record.save()
     start = time.monotonic()
     process = None
+    captured = []
     try:
         with log.open("w") as stream:
+            reader = None
             try:
                 with defer_interrupts():
-                    process = spawn(arguments, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                for line in process.stdout:
-                    line = clean(line)
+                    process = spawn(
+                        arguments,
+                        cwd=cwd,
+                        env=env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE if capture_stdout else subprocess.STDOUT,
+                        text=True,
+                    )
+                if capture_stdout:
+                    def drain():
+                        for raw_line in process.stdout:
+                            captured.append(raw_line)
+                    reader = threading.Thread(target=drain, daemon=True)
+                    reader.start()
+                    lines = process.stderr
+                else:
+                    lines = process.stdout
+                for raw_line in lines:
+                    if on_line is not None:
+                        on_line(raw_line)
+                    line = clean(raw_line)
                     stream.write(line)
                     print(line, end="", flush=True)
                 code = process.wait()
@@ -322,12 +351,18 @@ def command(arguments, cwd, env):
                     stop_process(process)
                 raise
             finally:
+                if reader is not None:
+                    reader.join(timeout=5)
                 if process is not None:
-                    process.stdout.close()
+                    if process.stdout is not None and (reader is None or not reader.is_alive()):
+                        process.stdout.close()
+                    if process.stderr is not None:
+                        process.stderr.close()
         entry["exit_code"] = code
         if code:
             raise subprocess.CalledProcessError(code, entry["command"])
         entry["status"] = "passed"
+        return "".join(captured) if capture_stdout else None
     except BaseException as error:
         entry.update(status="failed", **failure(error))
         raise

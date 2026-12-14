@@ -10,6 +10,7 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -368,14 +369,14 @@ class DevCacheTest(unittest.TestCase):
         common.mkdir(exist_ok=True)
         with patch.object(dev, "output", return_value=str(common)):
             observed = []
-            def run_ok(cmd, root, env):
+            def run_ok(cmd, root, env, **kwargs):
                 observed.append(cmd)
                 self.assert_lock_held(common / "compile-slot-0.lock")
             with patch.dict(os.environ, {dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_ok):
                 dev.compile_command(self.root, ["cargo", "check"], {})
             self.assertEqual(observed, [["cargo", "check"]])
             self.assert_lock_free(common / "compile-slot-0.lock")
-            def run_fail(cmd, root, env):
+            def run_fail(cmd, root, env, **kwargs):
                 self.assert_lock_held(common / "compile-slot-0.lock")
                 raise subprocess.CalledProcessError(1, cmd)
             with patch.dict(os.environ, {dev.COMPILE_SLOTS_ENV: ""}), patch.object(dev.evidence, "command", side_effect=run_fail):
@@ -419,11 +420,15 @@ class DevCacheTest(unittest.TestCase):
     def test_cargo_test_compiles_with_lock_then_executes_without_it(self):
         command = dev.cargo_command(["test", "-p", "server", "--", "test_name"], False)
         events = []
-        with patch.object(dev, "compile_command", side_effect=lambda root, cmd, env: events.append(("compile", cmd))), patch.object(dev.subprocess, "run", side_effect=lambda cmd, **kwargs: events.append(("execute", cmd))):
+        with patch.object(dev, "compile_command", side_effect=lambda root, cmd, env, **kwargs: events.append(("compile", cmd, kwargs))), patch.object(dev.subprocess, "run", side_effect=lambda cmd, **kwargs: events.append(("execute", cmd, kwargs))):
             dev.run_cargo(self.root, command, {})
-        self.assertEqual([kind for kind, _ in events], ["compile", "execute"])
-        self.assertIn("--no-run", events[0][1][:events[0][1].index("--")])
+        self.assertEqual([kind for kind, _, _ in events], ["compile", "execute"])
+        compile_head = events[0][1][:events[0][1].index("--")]
+        self.assertIn("--no-run", compile_head)
+        self.assertIn("--message-format=json-render-diagnostics", compile_head)
+        self.assertTrue(events[0][2]["capture_stdout"])
         self.assertNotIn("--no-run", events[1][1])
+        self.assertNotIn("--message-format=json-render-diagnostics", events[1][1])
         self.assertIn("--no-default-features", command)
         self.assertNotIn("--no-default-features", dev.cargo_command(["build"], True))
         with self.assertRaises(ValueError):
@@ -433,11 +438,311 @@ class DevCacheTest(unittest.TestCase):
         command = dev.cargo_command(["test", "-p", "server"], False)
         for given, expected in (({}, "8"), ({"RUST_TEST_THREADS": "3"}, "3"), ({"RUST_TEST_THREADS": ""}, "")):
             compiled, executed, before = [], [], dict(given)
-            with patch.object(dev, "compile_command", side_effect=lambda root, cmd, env: compiled.append(env)), patch.object(dev.evidence, "command", side_effect=lambda cmd, root, env: executed.append(env)):
+            with patch.object(dev, "compile_command", side_effect=lambda root, cmd, env, **kwargs: compiled.append(env)), patch.object(dev.evidence, "command", side_effect=lambda cmd, root, env, **kwargs: executed.append(env)):
                 dev.run_cargo(self.root, command, given)
             self.assertEqual(executed[0]["RUST_TEST_THREADS"], expected)
             self.assertEqual(compiled[0], given)
             self.assertEqual(given, before)
+
+    def test_cargo_test_preserves_explicit_message_format_without_duplication(self):
+        for flag in (["--message-format=short"], ["--message-format", "json"]):
+            with self.subTest(flag=flag):
+                command = dev.cargo_command(["test", "-p", "server", *flag], False)
+                observed = []
+                with patch.object(dev, "compile_command", side_effect=lambda root, cmd, env, **kwargs: observed.append((cmd, kwargs))), patch.object(dev.evidence, "command"):
+                    dev.run_cargo(self.root, command, {})
+                compile_cmd, compile_kwargs = observed[0]
+                self.assertNotIn("--message-format=json-render-diagnostics", compile_cmd)
+                self.assertEqual(sum(1 for arg in compile_cmd if arg == "--message-format" or arg.startswith("--message-format=")), 1)
+                self.assertFalse(compile_kwargs["capture_stdout"])
+
+    def write_fake_cargo(self, name, *, compile_stdout="", compile_stderr="", run_output="", run_exit=0):
+        script = self.root / name
+        payload = json.dumps({
+            "compile_stdout": compile_stdout,
+            "compile_stderr": compile_stderr,
+            "run_output": run_output,
+            "run_exit": run_exit,
+        })
+        script.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            f"data = json.loads({payload!r})\n"
+            "if '--no-run' in sys.argv:\n"
+            "    sys.stdout.write(data['compile_stdout'])\n"
+            "    sys.stderr.write(data['compile_stderr'])\n"
+            "    sys.exit(0)\n"
+            "sys.stdout.write(data['run_output'])\n"
+            "sys.exit(data['run_exit'])\n"
+        )
+        script.chmod(0o755)
+        return script
+
+    def artifact_line(self, package_id, *, manifest_path=None, executable=None, test_profile=True, target_name="lib", target_kind=None, doctest=False):
+        return json.dumps({
+            "reason": "compiler-artifact",
+            "package_id": package_id,
+            "manifest_path": str(manifest_path) if manifest_path is not None else "",
+            "executable": str(executable) if executable is not None else None,
+            "profile": {"test": test_profile},
+            "target": {"name": target_name, "kind": target_kind or ["lib"], "doctest": doctest},
+        })
+
+    def test_package_name_from_id_handles_v2_and_legacy_formats(self):
+        cases = (
+            ("path+file:///workspace/crates/server#0.1.0", "server"),
+            ("path+file:///workspace/crates/custom-dir#feed-hub@0.1.0", "feed-hub"),
+            ("path+file:///workspace/crates/custom-dir#feed-hub", "feed-hub"),
+            ("path+file:///workspace/crates/my%20crate#0.1.0", "my crate"),
+            ("registry+https://github.com/rust-lang/crates.io-index#serde@1.0.197", "serde"),
+            ("legacy-crate 0.1.0 (path+file:///workspace/crates/legacy-crate)", "legacy-crate"),
+        )
+        for package_id, expected in cases:
+            with self.subTest(package_id=package_id):
+                self.assertEqual(dev.package_name_from_id(package_id), expected)
+
+    def test_cargo_test_records_multi_package_overlapping_binaries_and_doctests(self):
+        common = self.root / ".git"
+        common.mkdir(exist_ok=True)
+        renamed_dir = self.root / "crates/hub-dir"
+        renamed_dir.mkdir(parents=True)
+        hub_manifest = renamed_dir / "Cargo.toml"
+        hub_manifest.write_text('[package]\nname = "feed-hub"\nversion = "0.1.0"\n')
+        server_lib_bin = self.root / "target/debug/deps/server-1111aaaa"
+        server_int_bin = self.root / "target/debug/deps/integration-2222bbbb"
+        hub_server_bin = self.root / "target/debug/deps/server-3333cccc"
+        domain_lib_bin = self.root / "target/debug/deps/domain-4444dddd"
+        compile_stdout = "\n".join([
+            self.artifact_line(
+                "path+file:///workspace/crates/server#0.1.0",
+                executable=server_lib_bin,
+                target_name="server",
+                target_kind=["lib"],
+                doctest=True,
+            ),
+            self.artifact_line(
+                "path+file:///workspace/crates/server#0.1.0",
+                executable=server_int_bin,
+                target_name="integration",
+                target_kind=["test"],
+            ),
+            self.artifact_line(
+                "path+file:///workspace/crates/hub-dir#0.1.0",
+                manifest_path=hub_manifest,
+                executable=hub_server_bin,
+                target_name="server",
+                target_kind=["test"],
+            ),
+            self.artifact_line(
+                "path+file:///workspace/crates/hub-dir#0.1.0",
+                manifest_path=hub_manifest,
+                test_profile=False,
+                target_name="feed_hub",
+                target_kind=["lib"],
+                doctest=True,
+            ),
+            self.artifact_line(
+                "path+file:///workspace/crates/domain-dir#domain-pkg@0.1.0",
+                executable=domain_lib_bin,
+                target_name="domain_pkg",
+                target_kind=["lib"],
+                doctest=True,
+            ),
+        ]) + "\n"
+        run_output = "\n".join([
+            "     \x1b[1;32mRunning\x1b[0m unittests src/lib.rs (target/debug/deps/server-1111aaaa)",
+            "test result: \x1b[32mok\x1b[0m. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "     Running tests/integration.rs (target/debug/deps/integration-2222bbbb)",
+            "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+            "     Running tests/server.rs (target/debug/deps/server-3333cccc)",
+            "test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "   Doc-tests feed_hub",
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "     Running unittests src/lib.rs (target/debug/deps/domain-4444dddd)",
+            "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ]) + "\n"
+        fake_cargo = self.write_fake_cargo(
+            "fake-cargo-pass",
+            compile_stdout=compile_stdout,
+            compile_stderr="   Compiling workspace\n",
+            run_output=run_output,
+        )
+        with patch.object(dev, "output", return_value=str(common)), patch.object(dev.evidence, "source", return_value={"head": "fixture", "dirty": False, "sha256": "fixed"}):
+            with dev.evidence.Run(self.root, "dev-cargo", ["dev.py", "cargo", "test"]) as record:
+                dev.run_cargo(self.root, [str(fake_cargo), "test", "--workspace"], {})
+                directory = record.directory
+        manifest = json.loads((directory / "manifest.json").read_text())
+        self.assertEqual(manifest["status"], "passed")
+        self.assertEqual(
+            manifest["results"]["tests"],
+            {
+                "status": "passed",
+                "packages": {
+                    "domain-pkg": {"passed": 6, "failed": 0, "ignored": 0},
+                    "feed-hub": {"passed": 7, "failed": 0, "ignored": 2},
+                    "server": {"passed": 7, "failed": 0, "ignored": 1},
+                },
+                "totals": {"passed": 20, "failed": 0, "ignored": 3},
+            },
+        )
+        compile_log = (directory / "command-0.log").read_text()
+        self.assertIn("Compiling workspace", compile_log)
+        self.assertNotIn("compiler-artifact", compile_log)
+
+    def test_cargo_test_records_partial_counts_when_failing_binary_stops_cargo(self):
+        common = self.root / ".git"
+        common.mkdir(exist_ok=True)
+        first_bin = self.root / "target/debug/deps/alpha-1111"
+        second_bin = self.root / "target/debug/deps/beta-2222"
+        third_bin = self.root / "target/debug/deps/gamma-3333"
+        compile_stdout = "\n".join([
+            self.artifact_line("path+file:///workspace/crates/alpha#0.1.0", executable=first_bin, target_name="alpha"),
+            self.artifact_line("path+file:///workspace/crates/beta#0.1.0", executable=second_bin, target_name="beta"),
+            self.artifact_line("path+file:///workspace/crates/gamma#0.1.0", executable=third_bin, target_name="gamma"),
+        ]) + "\n"
+        run_output = "\n".join([
+            "     Running unittests src/lib.rs (target/debug/deps/alpha-1111)",
+            "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "     Running unittests src/lib.rs (target/debug/deps/beta-2222)",
+            "test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "error: test failed, to rerun pass '-p beta --lib'",
+        ]) + "\n"
+        fake_cargo = self.write_fake_cargo("fake-cargo-fail", compile_stdout=compile_stdout, run_output=run_output, run_exit=101)
+        with patch.object(dev, "output", return_value=str(common)), patch.object(dev.evidence, "source", return_value={"head": "fixture", "dirty": False, "sha256": "fixed"}):
+            with self.assertRaises(subprocess.CalledProcessError), dev.evidence.Run(self.root, "dev-cargo", ["dev.py", "cargo", "test"]) as record:
+                directory = record.directory
+                dev.run_cargo(self.root, [str(fake_cargo), "test", "--workspace"], {})
+        manifest = json.loads((directory / "manifest.json").read_text())
+        self.assertEqual(manifest["status"], "failed")
+        self.assertEqual(
+            manifest["results"]["tests"],
+            {
+                "status": "failed",
+                "packages": {
+                    "alpha": {"passed": 5, "failed": 0, "ignored": 1},
+                    "beta": {"passed": 2, "failed": 1, "ignored": 0},
+                },
+                "totals": {"passed": 7, "failed": 1, "ignored": 1},
+            },
+        )
+        self.assertNotIn("gamma", manifest["results"]["tests"]["packages"])
+
+    def test_cargo_test_preserves_earlier_counts_when_binary_crashes_before_summary(self):
+        common = self.root / ".git"
+        common.mkdir(exist_ok=True)
+        first_bin = self.root / "target/debug/deps/alpha-1111"
+        second_bin = self.root / "target/debug/deps/beta-2222"
+        compile_stdout = "\n".join([
+            self.artifact_line("path+file:///workspace/crates/alpha#0.1.0", executable=first_bin, target_name="alpha"),
+            self.artifact_line("path+file:///workspace/crates/beta#0.1.0", executable=second_bin, target_name="beta"),
+        ]) + "\n"
+        run_output = "\n".join([
+            "     Running unittests src/lib.rs (target/debug/deps/alpha-1111)",
+            "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "     Running unittests src/lib.rs (target/debug/deps/beta-2222)",
+            "fatal runtime error: abort",
+        ]) + "\n"
+        fake_cargo = self.write_fake_cargo("fake-cargo-crash", compile_stdout=compile_stdout, run_output=run_output, run_exit=101)
+        with patch.object(dev, "output", return_value=str(common)), patch.object(dev.evidence, "source", return_value={"head": "fixture", "dirty": False, "sha256": "fixed"}):
+            with self.assertRaises(subprocess.CalledProcessError), dev.evidence.Run(self.root, "dev-cargo", ["dev.py", "cargo", "test"]) as record:
+                directory = record.directory
+                dev.run_cargo(self.root, [str(fake_cargo), "test", "--workspace"], {})
+        manifest = json.loads((directory / "manifest.json").read_text())
+        self.assertEqual(manifest["status"], "failed")
+        self.assertEqual(
+            manifest["results"]["tests"],
+            {
+                "status": "failed",
+                "packages": {"alpha": {"passed": 4, "failed": 0, "ignored": 0}},
+                "totals": {"passed": 4, "failed": 0, "ignored": 0},
+            },
+        )
+
+    def test_cargo_test_tracker_overwrites_fake_test_result_in_section_stdout(self):
+        binary = (self.root / "target/debug/deps/server-9999").resolve()
+        tracker = dev.CargoTestTracker(self.root, dev.TestArtifacts(executables={binary: "server"}, doctest_targets={}))
+        for line in (
+            "     Running unittests src/lib.rs (target/debug/deps/server-9999)",
+            "Running helper output (not-a-path)",
+            "Running request (http://127.0.0.1:8080/api/foo)",
+            "     Running request (http://127.0.0.1:8080/api/foo)",
+            "test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+            "test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+        ):
+            tracker.feed(line)
+        self.assertEqual(
+            tracker.summary(passed=True),
+            {
+                "status": "passed",
+                "packages": {"server": {"passed": 3, "failed": 0, "ignored": 1}},
+                "totals": {"passed": 3, "failed": 0, "ignored": 1},
+            },
+        )
+
+    def test_cargo_test_tracker_records_unmapped_and_ambiguous_doctest_targets(self):
+        raw_json = "\n".join([
+            "not json",
+            self.artifact_line(
+                "path+file:///workspace/crates/one#0.1.0",
+                test_profile=False,
+                target_name="shared_lib",
+                target_kind=["lib"],
+                doctest=True,
+            ),
+            self.artifact_line(
+                "path+file:///workspace/crates/two#0.1.0",
+                test_profile=False,
+                target_name="shared_lib",
+                target_kind=["lib"],
+                doctest=True,
+            ),
+        ])
+        artifacts = dev.parse_test_artifacts(raw_json, self.root)
+        self.assertEqual(artifacts.doctest_targets, {})
+        tracker = dev.CargoTestTracker(self.root, artifacts)
+        for line in (
+            "     Running tests/mystery.rs (target/debug/deps/mystery-1234)",
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "   Doc-tests shared_lib",
+            "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ):
+            tracker.feed(line)
+        self.assertEqual(
+            tracker.summary(passed=True),
+            {
+                "status": "passed",
+                "packages": {},
+                "totals": {"passed": 3, "failed": 0, "ignored": 1},
+                "unmapped": {"passed": 3, "failed": 0, "ignored": 1},
+            },
+        )
+
+    def test_evidence_command_capture_stdout_handles_large_streams_without_deadlock_or_log_leak(self):
+        producer = (
+            "import sys\n"
+            "for i in range(4000):\n"
+            "    sys.stdout.write('{\"reason\":\"compiler-artifact\",\"index\":' + str(i) + ',\"pad\":\"' + ('a' * 40) + '\"}\\n')\n"
+            "    sys.stderr.write(f'diag-{i:04d}-' + ('b' * 40) + '\\n')\n"
+        )
+        seen_stderr = []
+        with patch.object(dev.evidence, "source", return_value={"head": "fixture", "dirty": False, "sha256": "fixed"}):
+            with dev.evidence.Run(self.root, "dev-cargo", ["dev.py", "cargo", "test"]) as record:
+                captured = dev.evidence.command(
+                    [sys.executable, "-c", producer],
+                    self.root,
+                    {},
+                    capture_stdout=True,
+                    on_line=seen_stderr.append,
+                )
+                directory = record.directory
+        self.assertGreater(len(captured), 128 * 1024)
+        self.assertEqual(len(captured.splitlines()), 4000)
+        self.assertEqual(len(seen_stderr), 4000)
+        log_text = (directory / "command-0.log").read_text()
+        self.assertGreater(len(log_text), 128 * 1024)
+        self.assertIn("diag-0000-", log_text)
+        self.assertIn("diag-3999-", log_text)
+        self.assertNotIn("compiler-artifact", log_text)
 
     def test_fake_only_tests_do_not_prepare_duckdb(self):
         self.assertFalse(dev.needs_duckdb(["cargo", "test", "-p", "domain"]))

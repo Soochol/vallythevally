@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import ctypes
+from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
@@ -18,6 +19,7 @@ import tempfile
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import evidence
@@ -349,19 +351,224 @@ def compile_lock(root, environment=None, *, poll_interval=COMPILE_SLOT_POLL_SECO
         time.sleep(poll_interval)
 
 
-def compile_command(root, command, environment):
+def compile_command(root, command, environment, *, capture_stdout=False):
     with compile_lock(root):
-        evidence.command(command, root, environment)
+        return evidence.command(command, root, environment, capture_stdout=capture_stdout)
 
 
 DEFAULT_TEST_THREADS = "8"
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+RUNNING_HEADER_RE = re.compile(r"^\s+Running .*\(([^()]+)\)\s*$")
+DOCTEST_HEADER_RE = re.compile(r"^\s+Doc-tests\s+(\S+)\s*$")
+TEST_RESULT_RE = re.compile(
+    r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; \d+ measured; \d+ filtered out(?:;.*)?$"
+)
+DOCTEST_TARGET_KINDS = frozenset(("lib", "rlib", "proc-macro"))
+VERSION_FRAGMENT_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?(?:[-+].*)?$")
+
+
+@dataclass(frozen=True)
+class TestArtifacts:
+    executables: dict[Path, str]
+    doctest_targets: dict[str, str]
+
+
+@dataclass
+class TestCounts:
+    passed: int = 0
+    failed: int = 0
+    ignored: int = 0
+
+    def add(self, passed: int, failed: int, ignored: int) -> None:
+        self.passed += passed
+        self.failed += failed
+        self.ignored += ignored
+
+    def to_dict(self) -> dict[str, int]:
+        return {"passed": self.passed, "failed": self.failed, "ignored": self.ignored}
+
+
+def has_message_format(arguments) -> bool:
+    return any(arg == "--message-format" or arg.startswith("--message-format=") for arg in arguments)
+
+
+def resolve_executable(raw_path: str, root: Path) -> Path:
+    path = Path(raw_path)
+    return (path if path.is_absolute() else root / path).resolve()
+
+
+def package_name_from_id(package_id: str) -> str:
+    stripped = package_id.strip()
+    if not stripped:
+        return ""
+    if " " in stripped:
+        return stripped.split(" ", 1)[0]
+    parsed = urllib.parse.urlparse(stripped)
+    fragment = urllib.parse.unquote(parsed.fragment)
+    if "@" in fragment:
+        name = fragment.split("@", 1)[0]
+        if name:
+            return name
+    elif fragment and not VERSION_FRAGMENT_RE.match(fragment):
+        return fragment
+    path = urllib.parse.unquote(parsed.path.rstrip("/"))
+    return Path(path).name if path else ""
+
+
+def resolve_package_name(artifact: dict, manifest_cache: dict[str, str]) -> str | None:
+    manifest_path = artifact.get("manifest_path")
+    if isinstance(manifest_path, str) and manifest_path:
+        cached = manifest_cache.get(manifest_path)
+        if cached is not None:
+            return cached
+        path = Path(manifest_path)
+        if path.is_file():
+            try:
+                name = tomllib.loads(path.read_text()).get("package", {}).get("name")
+            except (OSError, tomllib.TOMLDecodeError, AttributeError, TypeError):
+                name = None
+            if isinstance(name, str) and name:
+                manifest_cache[manifest_path] = name
+                return name
+    package_id = artifact.get("package_id")
+    if isinstance(package_id, str) and package_id:
+        name = package_name_from_id(package_id)
+        if name:
+            return name
+    return None
+
+
+def parse_test_artifacts(raw_json: str, root: Path) -> TestArtifacts:
+    executables: dict[Path, str] = {}
+    doctest_test_candidates: dict[str, set[str]] = {}
+    doctest_nontest_candidates: dict[str, set[str]] = {}
+    manifest_cache: dict[str, str] = {}
+    for line in raw_json.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            message = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(message, dict) or message.get("reason") != "compiler-artifact":
+            continue
+        package_name = resolve_package_name(message, manifest_cache)
+        if not package_name:
+            continue
+        profile = message.get("profile")
+        is_test_profile = isinstance(profile, dict) and bool(profile.get("test", False))
+        executable = message.get("executable")
+        if isinstance(executable, str) and executable and is_test_profile:
+            executables[resolve_executable(executable, root)] = package_name
+        target = message.get("target")
+        if isinstance(target, dict):
+            target_name = target.get("name")
+            kinds = target.get("kind")
+            is_doctest_target = bool(target.get("doctest")) or (
+                isinstance(kinds, list) and any(kind in DOCTEST_TARGET_KINDS for kind in kinds)
+            )
+            if isinstance(target_name, str) and target_name and is_doctest_target:
+                candidates = doctest_test_candidates if is_test_profile else doctest_nontest_candidates
+                candidates.setdefault(target_name, set()).add(package_name)
+    doctest_targets: dict[str, str] = {}
+    for target_name in doctest_test_candidates.keys() | doctest_nontest_candidates.keys():
+        candidates = doctest_test_candidates.get(target_name) or doctest_nontest_candidates.get(target_name)
+        if candidates and len(candidates) == 1:
+            doctest_targets[target_name] = next(iter(candidates))
+    return TestArtifacts(executables=executables, doctest_targets=doctest_targets)
+
+
+class CargoTestTracker:
+    def __init__(self, root: Path, artifacts: TestArtifacts):
+        self.root = root
+        self.artifacts = artifacts
+        self.in_section = False
+        self.current_package: str | None = None
+        self.current_result: tuple[str, int, int, int] | None = None
+        self.packages: dict[str, TestCounts] = {}
+        self.unmapped = TestCounts()
+        self.unmapped_seen = False
+        self.any_failed_result = False
+
+    def record_result(self, package_name: str | None, result: tuple[str, int, int, int]) -> None:
+        outcome, passed, failed, ignored = result
+        if outcome == "FAILED" or failed > 0:
+            self.any_failed_result = True
+        if package_name is None:
+            self.unmapped.add(passed, failed, ignored)
+            self.unmapped_seen = True
+        else:
+            self.packages.setdefault(package_name, TestCounts()).add(passed, failed, ignored)
+
+    def flush_section(self) -> None:
+        if self.current_result is not None:
+            self.record_result(self.current_package, self.current_result)
+        self.in_section = False
+        self.current_package = None
+        self.current_result = None
+
+    def feed(self, raw_line: str) -> None:
+        cleaned = ANSI_ESCAPE_RE.sub("", raw_line).rstrip("\r\n")
+        line = cleaned.strip()
+        if not line:
+            return
+        running = RUNNING_HEADER_RE.match(cleaned)
+        if running:
+            raw_path = running.group(1).strip()
+            resolved = resolve_executable(raw_path, self.root)
+            is_path = "://" not in raw_path and ("/" in raw_path or "\\" in raw_path)
+            if resolved in self.artifacts.executables or is_path or not self.artifacts.executables:
+                self.flush_section()
+                self.in_section = True
+                self.current_package = self.artifacts.executables.get(resolved)
+                self.current_result = None
+                return
+        doctest = DOCTEST_HEADER_RE.match(cleaned)
+        if doctest:
+            self.flush_section()
+            self.in_section = True
+            self.current_package = self.artifacts.doctest_targets.get(doctest.group(1))
+            self.current_result = None
+            return
+        result = TEST_RESULT_RE.match(line)
+        if result:
+            parsed = (result.group(1), int(result.group(2)), int(result.group(3)), int(result.group(4)))
+            if self.in_section:
+                self.current_result = parsed
+            else:
+                self.record_result(None, parsed)
+
+    def summary(self, *, passed: bool) -> dict:
+        self.flush_section()
+        totals = TestCounts()
+        for counts in self.packages.values():
+            totals.add(counts.passed, counts.failed, counts.ignored)
+        totals.add(self.unmapped.passed, self.unmapped.failed, self.unmapped.ignored)
+        status = "passed" if (passed and not self.any_failed_result and totals.failed == 0) else "failed"
+        return {
+            "status": status,
+            "packages": {name: counts.to_dict() for name, counts in sorted(self.packages.items())},
+            "totals": totals.to_dict(),
+            **({"unmapped": self.unmapped.to_dict()} if self.unmapped_seen else {}),
+        }
 
 
 def run_cargo(root, command, environment):
     if command[1] == "test" and "--no-run" not in command:
         at = command.index("--") if "--" in command else len(command)
-        compile_command(root, [*command[:at], "--no-run", *command[at:]], environment)
-        evidence.command(command, root, {"RUST_TEST_THREADS": DEFAULT_TEST_THREADS, **environment})
+        head, tail = command[:at], command[at:]
+        capture_json = not has_message_format(head)
+        no_run = [*head, "--no-run", *(["--message-format=json-render-diagnostics"] if capture_json else []), *tail]
+        compile_stdout = compile_command(root, no_run, environment, capture_stdout=capture_json)
+        artifacts = parse_test_artifacts(compile_stdout or "", root)
+        tracker = CargoTestTracker(root, artifacts)
+        passed = False
+        try:
+            evidence.command(command, root, {"RUST_TEST_THREADS": DEFAULT_TEST_THREADS, **environment}, on_line=tracker.feed)
+            passed = True
+        finally:
+            evidence.result("tests", tracker.summary(passed=passed))
     else:
         compile_command(root, command, environment)
 
