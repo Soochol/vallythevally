@@ -417,6 +417,29 @@ class DevCacheTest(unittest.TestCase):
             self.assertNotIn("SCCACHE_DIR", env)
             self.assertNotIn("SCCACHE_CACHE_SIZE", env)
 
+    def test_build_environment_shares_persistent_tmpdir_across_worktrees(self):
+        worktree_a = Path(self.directory.name) / "worktree_a"
+        worktree_b = Path(self.directory.name) / "worktree_b"
+        worktree_a.mkdir()
+        worktree_b.mkdir()
+        def only_sccache(name):
+            return "/usr/bin/sccache" if name == "sccache" else None
+        with patch.dict(os.environ, {}, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", side_effect=only_sccache):
+            env_a = dev.build_environment(worktree_a, self.cache, None)
+            self.assertEqual(env_a["RUSTC_WRAPPER"], "sccache")
+            self.assertEqual(env_a["SCCACHE_DIR"], str(self.cache / "sccache"))
+            tmpdir_a = Path(env_a["TMPDIR"])
+            self.assertTrue(tmpdir_a.is_dir())
+            self.assertEqual(tmpdir_a, (self.cache / "tmp").resolve())
+            self.assertTrue(tmpdir_a.is_relative_to(self.cache.resolve()))
+            self.assertFalse(tmpdir_a.is_relative_to(worktree_a.resolve()))
+            shutil.rmtree(worktree_a)
+            self.assertTrue(tmpdir_a.is_dir())
+            env_b = dev.build_environment(worktree_b, self.cache, None)
+            self.assertEqual(env_b["RUSTC_WRAPPER"], "sccache")
+            self.assertEqual(env_b["SCCACHE_DIR"], env_a["SCCACHE_DIR"])
+            self.assertEqual(Path(env_b["TMPDIR"]), tmpdir_a)
+
     def test_cargo_test_compiles_with_lock_then_executes_without_it(self):
         command = dev.cargo_command(["test", "-p", "server", "--", "test_name"], False)
         events = []
