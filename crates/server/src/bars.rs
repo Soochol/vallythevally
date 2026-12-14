@@ -1730,8 +1730,8 @@ mod tests {
         assert_eq!(fake.market_sent().len(), MAX_PAGINATION_PAGES + 1);
     }
 
-    #[test]
-    fn require_feature_allows_supported_and_rejects_missing_feature() {
+    #[tokio::test]
+    async fn require_feature_allows_supported_and_rejects_missing_feature() {
         let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| unreachable!()));
         let clock = Clock::fake(monday_night());
         let rest = KiwoomRest::new(Arc::new(fake), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock);

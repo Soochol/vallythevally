@@ -1,6 +1,6 @@
 mod codec;
 mod fold;
-pub mod kiwoom_rows;
+mod kiwoom_rows;
 mod open;
 mod read;
 mod rebuild;
@@ -14,6 +14,10 @@ mod bench;
 mod tests;
 
 pub use fold::fold_minute_day;
+pub use kiwoom_rows::{
+    DroppedChartRow, DroppedHistoryRow, parse_after_close_investor_rows, parse_credit_rows, parse_foreign_holding_rows,
+    parse_history_daily_bars, parse_history_minute_bars, parse_program_status_rows, parse_stock_investor_chart_rows,
+};
 pub use open::{HistoryReader, HistoryWriter};
 pub use read::{IndexDailyBarSummary, IndexDailyFingerprint, IndexDailyLoad};
 pub use types::{

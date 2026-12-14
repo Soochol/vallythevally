@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(parsed_stock_min.rows[1].1.traded_won(), 2 * WON_PER_MILLION_U64);
 
         let idx_min: IndexMinuteChartResponse = serde_json::from_value(json!({
-            "inds_min_pole_chart_qry": [
+            "inds_min_pole_qry": [
                 {"cntr_tm": "20261106153000", "open_pric": "+505029", "high_pric": "+505969", "low_pric": "+505029", "cur_prc": "-505969", "trde_qty": "35375", "trde_prica": ""}
             ]
         }))
