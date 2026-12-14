@@ -4,7 +4,13 @@
 
 ## 결정
 
-- **만드는 곳과 넘기는 길**: 공용 자료는 감독 데몬이 수집 전용 키로 만들고, 서버는 만들지 않는다. 넘기는 길은 파일이다. 데몬이 공용 자료 폴더(`supervise --shared`, 기본 `<--data>/shared`)에 자료마다 파일을 쓰고 서버는 그 폴더를 읽는다(파일 형식과 쓰기 함수는 `crates/server/src/shared_data/`). 요청 경로에 소켓 왕복이 없고, 장중에 다시 시작할 수 없는 데몬이 서버의 요청을 받는 길이 생기지 않는다. 수집기는 이미 `server`에 의존하므로 새 크레이트도 의존 방향 변경도 없다.
+- **만드는 곳과 넘기는 길**: 공용 자료는 감독 데몬이 수집 전용 키로 만들고, 서버는 만들지 않는다. 넘기는 길은 파일이다. 데몬이 공용 자료 폴더(`supervise --shared`, 기본 `<--data>/shared`)에 자료마다 파일을 쓰고 서버는 그 폴더를 읽는다. 요청 경로에 소켓 왕복이 없고, 장중에 다시 시작할 수 없는 데몬이 서버의 요청을 받는 길이 생기지 않는다.
+- **크레이트 분리와 책임**: 공용 코드가 실행 파일 크레이트 `server` 안에 있으면 `collector`·`shared-reads`·`feed-ingest`·`rest-pool`·`api`가 `server`에 의존해 빌드 범위와 변경 파급이 커진다. 그래서 `server` 아래에 세 라이브러리 크레이트를 두어 책임을 나눈다.
+  - `browser-contract`: 브라우저 HTTP/WebSocket 계약 DTO와 `ts-rs` TypeScript 출력 원본(`web/src/api/generated/`). 기기·허브 와이어를 다루는 기존 `contract` 크레이트와 구분하고 기존 TS 출력 경로를 유지하기 위해 별도 크레이트로 둔다. `domain`, `indicators`, `contract`, `serde_json`에만 의존하는 잎 크레이트다.
+  - `shared-data`: 감독 데몬이 쓰고 서버·공용 읽기 크레이트가 읽는 공용 자료 파일 형식과 쓰기·읽기 함수.
+  - `broker-io`: 증권사(키움·한투) REST·실시간 클라이언트와 시세 경계.
+- **의존 방향**: 아래에서 위로 `domain`·`indicators`·`contract` → `browser-contract` → `shared-data` → `broker-io` → `server` 순서로만 의존한다. `server`는 세 크레이트에 의존할 수 있지만 세 크레이트는 `server`에 의존하지 않는다.
+- **분리 순서**: ① `browser-contract` 파일 이동(내용 유지) → ② `shared-data` 분리 → ③ `broker-io` 분리 → ④ `browser-contract` 내부 모듈 분할 순서로 진행한다. `shared-data`와 `broker-io`가 브라우저 계약 타입을 직접 쓰므로 계약 타입이 `server` 안에 남아 있으면 두 크레이트가 다시 `server`에 의존하게 된다. 계약 파일을 내용 변경 없이 먼저 잎 크레이트로 옮긴 뒤 공용 형식과 증권사 입출력을 분리하고, 계약 파일 내부를 영역별로 쪼개는 정리는 마지막에 분리해 수행한다.
 - **공용 자료 종류**: `collect` 자식이 장중에 종목별로 덧붙이는 종목 흐름(`symbol-flow`)도 공용 자료다. 종목마다 파일이라 서버의 주기 폴링에는 넣지 않고 보는 종목만 읽는다([수집 거래원 API](../collected-brokers-api.md)).
 - **키 역할과 증권사**: 키 목록은 키마다 `role`(`collect`·`spare`·`rest`)과 `broker`(`kiwoom`·`kis`)를 둔다. `rest`는 실시간 세션이 없는 REST 키로 공용 자료만 맡는다. 예비 키에는 맡기지 않는다. 멈춘 수집 키의 몫을 받아야 하기 때문이다. 한투 키는 `rest`만 될 수 있다. 한투 키도 키움과 같은 비밀값 파일 변수와 검사(권한 600, 앱키 해시 일치)를 쓰고, 서버의 한투 키(`VALLY_KIS_APP_KEY`)와 같으면 거부한다([ADR 0039](0039-kis-key-and-token-are-vally-only.md)).
 - **키 배정표**: 일 단위 배정은 별도 설정 파일(`supervise --shared-config`, 기본 `~/.config/vally/collector-shared.json`, 모르는 칸은 오류)에 둔다. 일 이름은 닫힌 열거형이다. 일마다 키 목록(순서가 우선순위), 주기, 일이 정하는 선택값을 두고 키마다 선택 항목 `total_per_second`를 둔다. 배정된 키는 `rest` 역할이어야 하고 그 일이 받는 증권사여야 한다. 같은 일에 키를 여럿 적으면 일이 나눌 단위를 키 수로 나눠 동시에 부른다. 데몬은 관측일 계획 때 배정표를 다시 읽고, 읽지 못하거나 검사에 걸리면 직전에 읽은 배정을 쓰고 경보한다. 장중에는 읽지 않으므로 배정을 바꾸는 데 재시작이 필요 없고 바뀐 배정은 다음 관측일 자식부터 쓰인다.
@@ -17,7 +23,9 @@
 ## Considered Options
 
 - **서버가 데몬의 소켓 API로 묻기**: 요청마다 왕복이 생기고, 장중에 다시 시작할 수 없는 데몬이 서버의 요청을 받게 된다. 데몬이 쓰기만 하는 길이 데몬을 덜 흔든다.
-- **새 크레이트로 형식을 나누기**: `Cargo.lock`이 바뀌고 이득이 없다. 수집기는 이미 `server`에 의존한다.
+- **새 크레이트로 형식을 나누지 않고 `server`에 두기(대체됨)**: 초기에는 `Cargo.lock` 변경을 피하고 `collector`가 이미 `server`에 의존한다는 이유로 공용 형식을 `server` 안에 두었다. 그러나 실행 파일 크레이트 `server`에 공용 형식·계약·증권사 코드가 묶여 있으면 `collector`·`shared-reads`·`rest-pool`·`api`가 `server` 전체를 끌어와 빌드 범위가 커지고 모듈 간 순환이 풀리지 않는다. 이에 `browser-contract`·`shared-data`·`broker-io` 세 크레이트로 분리하는 결정으로 대체했다.
+- **기존 `contract` 크레이트에 브라우저 계약을 합치기**: `contract`는 기기·허브 와이어와 서명을 다루며 TS를 `contract/` 하위 폴더로 내보낸다. 합치면 브라우저 계약의 출력 경로와 의존 집합이 섞이므로 `browser-contract`를 따로 둔다.
+- **`shared-data`를 `browser-contract`보다 먼저 분리하기**: 공용 자료 형식이 브라우저 계약 타입을 직접 참조하므로 계약 타입을 먼저 떼어 내지 않으면 `shared-data`가 `server`에 의존하게 된다. 계약 타입을 먼저 잎 크레이트로 옮기고 `shared-data`, `broker-io` 순으로 떼어 낸다.
 - **`rest` 키도 `collect` 자식에서 REST를 부르게 하기**: 실시간 세션 하나의 panic이나 지연이 공용 자료와 수집을 함께 멈춘다. 자식을 나눠 서로를 지킨다.
 
 ## Consequences
