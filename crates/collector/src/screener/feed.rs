@@ -225,7 +225,7 @@ impl ScreenerFeed for QuerySocketFeed {
             let Some(loaded) = self.symbols.current() else {
                 return Err(BarError::ListNotReady);
             };
-            let directory = loaded.body.directory();
+            let directory = server::symbols::directory_of_body(&loaded.body);
             Ok(directory.screener_listing().to_vec())
         })
     }

@@ -27,7 +27,7 @@ pub fn watch_symbols(shared_dir: PathBuf, interval: Duration, mut stop: watch::R
             if let Ok(Some(loaded)) = current {
                 let changed = last_loaded.as_ref().is_none_or(|prev| !Arc::ptr_eq(prev, &loaded));
                 if changed {
-                    let directory = Arc::new(loaded.body.directory());
+                    let directory = Arc::new(server::symbols::directory_of_body(&loaded.body));
                     last_loaded = Some(loaded);
                     let _ = sender.send(Some(directory));
                 }

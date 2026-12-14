@@ -1,7 +1,5 @@
-use domain::{Listing, ListingRow, classify};
+use domain::ListingRow;
 use serde::{Deserialize, Serialize};
-
-use crate::symbols::Directory;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,28 +54,4 @@ impl SymbolsBody {
     pub fn of(rows: &[ListingRow]) -> SymbolsBody {
         SymbolsBody { rows: rows.iter().map(ListedRow::from).collect() }
     }
-
-    pub fn directory(&self) -> Directory {
-        let rows: Vec<ListingRow> = self.rows.iter().map(ListingRow::from).collect();
-        directory_of(&rows)
-    }
-}
-
-pub fn directory_of(rows: &[ListingRow]) -> Directory {
-    let mut stocks = Vec::new();
-    let mut screener_listing = Vec::new();
-    let mut unknown = Vec::new();
-    for row in rows {
-        match classify(row) {
-            Listing::Include(info) => {
-                screener_listing.extend(crate::kiwoom::wire::screener_listing(row, &info));
-                stocks.push(info);
-            }
-            Listing::Unknown(why) => unknown.push(why),
-        }
-    }
-    if !unknown.is_empty() {
-        tracing::warn!(count = unknown.len(), first = %unknown[0], "종목 목록에 표에 없는 행이 있어 넣지 않았습니다");
-    }
-    Directory::build(stocks).with_screener_listing(screener_listing)
 }

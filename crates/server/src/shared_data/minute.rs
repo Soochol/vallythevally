@@ -9,7 +9,7 @@ use domain::{KstDate, StockCode};
 use serde::{Deserialize, Serialize};
 
 use super::format::{DataKind, FEED_EXTENSION, FORMAT_VERSION, Header};
-use crate::screener::minute::{KrxMinuteSnapshot, KrxStockMinutes};
+use super::krx_minutes::{KrxMinuteSnapshot, KrxStockMinutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn krx_snapshot_aggregates_all_seven_periods_and_skips_nxt_and_off_session() {
-        use crate::screener::minute::CompactMinuteBar;
+        use super::super::krx_minutes::CompactMinuteBar;
         let tmp = tempfile::tempdir().unwrap();
         let today = KstDate::new(2026, 11, 23).unwrap();
         let book = MinuteBook::new();

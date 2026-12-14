@@ -282,7 +282,6 @@ fn shared_data_settings(vars: &BTreeMap<String, String>) -> Result<Option<crate:
     Ok(Some(crate::shared_data::SharedDataSettings { dir, poll }))
 }
 
-pub(crate) const DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
 const DEFAULT_ETF_SHARES_BACKFILL_DAYS: u32 = 60;
 const MAX_ETF_SHARES_BACKFILL_DAYS: u32 = 250;
 
@@ -298,7 +297,7 @@ fn etf_shares_backfill_days(vars: &BTreeMap<String, String>) -> Result<u32, Conf
 
 fn screener_snapshot_stale_limit(vars: &BTreeMap<String, String>) -> Result<Duration, ConfigError> {
     match vars.get("VALLY_SCREENER_SNAPSHOT_STALE_SECS").filter(|v| !v.is_empty()) {
-        None => Ok(DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT),
+        None => Ok(crate::shared_data::DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT),
         Some(s) => match s.parse::<u64>() {
             Ok(secs) if secs > 0 => Ok(Duration::from_secs(secs)),
             _ => Err(ConfigError(format!("VALLY_SCREENER_SNAPSHOT_STALE_SECS는 1 이상의 정수입니다: {s}"))),
@@ -443,6 +442,14 @@ fn retired_keys_warning(vars: &BTreeMap<String, String>, keys: &[&str], detail: 
 pub type ConfigWarnings = Vec<String>;
 
 impl Config {
+    pub fn collector_paths(&self) -> crate::shared_data::CollectorPaths {
+        crate::shared_data::CollectorPaths::new(
+            self.hoga_data_dir.clone(),
+            self.shared_data.as_ref().map(|settings| settings.dir.clone()),
+        )
+        .with_archive(self.hoga_archive_dir.clone())
+    }
+
     pub fn from_env() -> Result<(Config, ConfigWarnings), ConfigError> {
         let process: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| k.starts_with("VALLY_") || k == "OPENDART_API_KEY" || k == ANTHROPIC_KEY).collect();
         let file = match process.get("VALLY_ENV_FILE") {

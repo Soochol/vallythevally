@@ -2,53 +2,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use domain::{KstDate, KstTime};
-use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
 use super::session::observation_day;
 use crate::api::Market;
 use crate::market_source::{GenerationTicket, IndexFutures, SourceGeneration};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SampleValue {
-    Investors { individual_eok: i64, foreign_eok: i64, institution_eok: i64 },
-    Program {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        arbitrage_million_won: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        non_arbitrage_million_won: Option<i64>,
-        total_million_won: i64,
-    },
-    Futures {
-        index: IndexFutures,
-        individual_million_won: i64,
-        foreign_million_won: i64,
-        institution_million_won: i64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        individual_contracts: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        foreign_contracts: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        institution_contracts: Option<i64>,
-    },
-}
+pub use crate::shared_data::{Sample, SampleValue};
 
-impl SampleValue {
-    fn same_kind(&self, other: &SampleValue) -> bool {
-        match (self, other) {
-            (SampleValue::Futures { index: a, .. }, SampleValue::Futures { index: b, .. }) => a == b,
-            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
-        }
+fn same_kind(a: &SampleValue, b: &SampleValue) -> bool {
+    match (a, b) {
+        (SampleValue::Futures { index: left, .. }, SampleValue::Futures { index: right, .. }) => left == right,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Sample {
-    pub at: i64,
-    pub received_at: i64,
-    pub market: Market,
-    pub value: SampleValue,
 }
 
 #[derive(Default)]
@@ -122,7 +88,7 @@ impl SampleBook {
                 tracing::info!(market = ?sample.market, "받는 증권사가 바뀌기 전에 시작한 장중 표본이라 쌓지 않습니다");
                 return;
             }
-            if today.samples.iter().any(|s| s.at == sample.at && s.market == sample.market && s.value.same_kind(&sample.value)) {
+            if today.samples.iter().any(|s| s.at == sample.at && s.market == sample.market && same_kind(&s.value, &sample.value)) {
                 return;
             }
             today.samples.push(sample.clone());
@@ -288,5 +254,46 @@ mod tests {
 
         let legacy_investors: Sample = serde_json::from_str(r#"{"at":60,"received_at":61,"market":"kospi","value":{"kind":"investors","individual_eok":-10,"foreign_eok":20,"institution_eok":-10}}"#).unwrap();
         assert_eq!(legacy_investors.value, SampleValue::Investors { individual_eok: -10, foreign_eok: 20, institution_eok: -10 });
+    }
+
+    #[tokio::test]
+    async fn sample_book_deduplicates_same_kind_investors_and_keeps_distinct_futures_indices() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(day, domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        let at = now.unix();
+        let book = SampleBook::default();
+        let ticket = book.ticket();
+
+        let investors = |foreign_eok: i64| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+        };
+        book.record(now, investors(10), ticket).await;
+        book.record(now, investors(99), ticket).await;
+
+        let futures = |index| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index,
+                individual_million_won: -1,
+                foreign_million_won: 2,
+                institution_million_won: -1,
+                individual_contracts: None,
+                foreign_contracts: None,
+                institution_contracts: None,
+            },
+        };
+        book.record(now, futures(IndexFutures::Kospi200), ticket).await;
+        book.record(now, futures(IndexFutures::Kosdaq150), ticket).await;
+
+        let saved = book.samples(now, Market::Kospi);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[0], investors(10));
+        assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kospi200, .. })));
+        assert!(saved.iter().any(|s| matches!(s.value, SampleValue::Futures { index: IndexFutures::Kosdaq150, .. })));
     }
 }

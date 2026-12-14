@@ -141,7 +141,7 @@ pub async fn fetch_listing_rows<P: KiwoomPages>(pages: &P, priority: Priority) -
 
 /// ka10099를 `mrkt_tp=0`, `10`으로 불러 목록을 만든다.
 async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
-    let dir = crate::shared_data::directory_of(&fetch_listing_rows(pages, priority).await?.rows);
+    let dir = crate::symbols::directory_of(&fetch_listing_rows(pages, priority).await?.rows);
     tracing::info!(count = dir.len(), "종목 목록을 받았습니다");
     Ok(dir)
 }

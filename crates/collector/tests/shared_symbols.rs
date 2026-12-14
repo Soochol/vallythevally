@@ -101,7 +101,7 @@ async fn the_symbol_dictionary_is_written_once_after_half_past_seven_and_builds_
     task.abort();
     let loaded = stored(shared.path()).unwrap();
     assert_eq!((loaded.header.observation_date.as_str(), loaded.header.sources[0].key_name.as_str()), ("20261123", "rest-01"));
-    let directory = loaded.body.directory();
+    let directory = server::symbols::directory_of_body(&loaded.body);
     let name = |code: &str| directory.get(Symbol::parse(code).unwrap()).map(|info| info.name.clone());
     assert_eq!((name("005930"), name("069500"), name("035720")), (Some("삼성전자".into()), Some("KODEX 200".into()), Some("카카오".into())));
 }

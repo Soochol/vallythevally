@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use domain::{KstDate, KstTime, Period, TimeOfDay};
 
-use crate::market_source::stream::TradeSide;
+use kiwoom_core::realtime::TradeSide;
 
 pub const MICRO_MINUTES_FOLDER: &str = "micro-minutes";
 pub const FORMAT_VERSION: u32 = 1;

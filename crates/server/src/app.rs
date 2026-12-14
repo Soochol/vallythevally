@@ -492,7 +492,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         state.shared_data.poll_once(&shared.dir).await;
     }
     state.shared_data.start(config.shared_data.as_ref());
-    let collector_paths = crate::shared_data::CollectorPaths::from_config(config);
+    let collector_paths = config.collector_paths();
     if let Some(dir) = collector_paths.hoga_dir() {
         tracing::info!(path = %dir.display(), "수집 호가 데이터 폴더를 연결했습니다");
     } else if collector_paths.shared_dir().is_none() {

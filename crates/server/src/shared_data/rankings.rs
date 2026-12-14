@@ -9,11 +9,18 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Signature;
 use super::format::{Broker, DataKind, Envelope, FORMAT_VERSION, Header, HeaderOnly};
-use crate::api::{self, BalanceSort, ExpectedSort, Excludes, Market, NetDirection, Percent, Ranking, RankingFigures, RankingInvestor, RankingMarket, SymbolCode, TradeUnit, TradingSession, Venue, ViewSpan, Won};
-use crate::market_source::rankings::condition_key;
+use browser_contract::{self as api, BalanceSort, ExpectedSort, Excludes, Market, NetDirection, Percent, Ranking, RankingFigures, RankingInvestor, RankingMarket, SymbolCode, TradeUnit, TradingSession, Venue, ViewSpan, Won};
 
 pub const DEFAULT_PAGES: u8 = 5;
 pub const DEFAULT_PERIOD_SECS: u64 = 10;
+
+pub fn condition_key(ranking: &Ranking) -> String {
+    let mut body = serde_json::to_value(ranking).expect("순위 요청은 언제나 직렬화된다");
+    if let serde_json::Value::Object(fields) = &mut body {
+        fields.remove("excludes");
+    }
+    body.to_string()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

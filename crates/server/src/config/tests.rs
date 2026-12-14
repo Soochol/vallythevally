@@ -520,3 +520,25 @@ fn no_other_file_can_be_the_registered_ip_file_next_to_the_key_file() {
     }
     assert!(start(&[("VALLY_KIWOOM_KEY_PATH", "/state/vally/kiwoom-key.json"), ("VALLY_TOKEN_PATH", "/elsewhere/kiwoom-ip.json")]).is_ok(), "다른 폴더의 같은 이름은 겹치지 않는다");
 }
+
+#[test]
+fn collector_paths_combines_hoga_shared_and_archive_dirs() {
+    let build = |pairs: &[(&str, &str)]| Config::from_vars(vars(&[]), vars(pairs), lock, token, key).unwrap().0.collector_paths();
+
+    let hoga_only = build(&[("VALLY_HOGA_DATA_DIR", "/data/hoga")]);
+    assert_eq!(hoga_only, crate::shared_data::CollectorPaths::hoga_only(PathBuf::from("/data/hoga")));
+
+    let shared_only = build(&[("VALLY_SHARED_DATA_DIR", "/data/shared")]);
+    assert_eq!(shared_only, crate::shared_data::CollectorPaths::shared_only(PathBuf::from("/data/shared")));
+
+    let combined = build(&[
+        ("VALLY_HOGA_DATA_DIR", "/data/hoga"),
+        ("VALLY_SHARED_DATA_DIR", "/custom/shared"),
+        ("VALLY_HOGA_ARCHIVE_DIR", "/data/archive"),
+    ]);
+    assert_eq!(
+        combined,
+        crate::shared_data::CollectorPaths::new(Some(PathBuf::from("/data/hoga")), Some(PathBuf::from("/custom/shared")))
+            .with_archive(Some(PathBuf::from("/data/archive")))
+    );
+}
