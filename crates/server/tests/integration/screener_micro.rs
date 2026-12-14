@@ -723,8 +723,13 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
     api.wait_until_idle().await;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while !copy_path.exists() {
-        assert!(tokio::time::Instant::now() < deadline, "초기 읽기 전용 사본이 생성되지 않았습니다");
+    loop {
+        if let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
+            && copy_store.summary().is_ok_and(|summary| summary.last_day == Some(nov9))
+        {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "초기 읽기 전용 사본에 {nov9} 자료가 반영되지 않았습니다");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 
@@ -764,11 +769,11 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
     };
 
     write_krx_snapshot(nov9, nov9_unix);
-    let ro_shared = SharedData::new();
+    let ro_clock = Clock::frozen(KstTime::from_kst_civil(nov9, TimeOfDay::hms(20, 20, 0).unwrap()));
+    let ro_shared = SharedData::with_clock(ro_clock.clone());
     ro_shared.enable(shared.clone());
     ro_shared.poll_reads(&shared).await;
     let ro_store = server::screener::store::Store::open_read_only(&copy_path).unwrap();
-    let ro_clock = Clock::frozen(KstTime::from_kst_civil(nov9, TimeOfDay::hms(20, 20, 0).unwrap()));
     let ro_screener = server::shared_reads::shared_screener(ro_store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), ro_clock);
     ro_screener.read_shared_snapshots(ro_shared.clone(), Duration::from_secs(3600));
     ro_screener.read_daily_micro(shared.clone());
@@ -899,11 +904,11 @@ async fn shared_snapshot_cache_hit_on_writable_store_skips_daily_micro_ingest_un
     write_snapshot_at(data_path(&shared, DataKind::SnapshotKrx, &nov6.yyyymmdd(), "json"), header, body).unwrap();
     write_micro_parquet(&shared, 20_261_106, &[MicroRow { symbol: "005930", whale_net_won: 100_000_000, program_net_won: 300_000_000, vi_count: 1 }]);
 
-    let shared_data = SharedData::new();
+    let clock = Clock::frozen(KstTime::from_kst_civil(nov6, TimeOfDay::hms(20, 30, 0).unwrap()));
+    let shared_data = SharedData::with_clock(clock.clone());
     shared_data.enable(shared.clone());
     shared_data.poll_once(&shared).await;
 
-    let clock = Clock::frozen(KstTime::from_kst_civil(nov6, TimeOfDay::hms(20, 30, 0).unwrap()));
     let screener = server::shared_reads::shared_screener(store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), clock);
     screener.read_shared_snapshots(shared_data.clone(), Duration::from_secs(3600));
     screener.read_daily_micro(shared.clone());
