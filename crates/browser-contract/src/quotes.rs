@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 use crate::common::{SymbolCode, UnixSeconds, Venue};
 use crate::replay::BookReplayCoverage;
-use crate::ws::{BrokerDaySource, FeedExpected};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -227,6 +226,24 @@ pub struct FreshWallsPage {
     #[ts(type = "number")]
     pub window_ms: i64,
     pub walls: Vec<FreshWallSpan>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeedExpected {
+    pub price: f64,
+    #[ts(type = "number")]
+    pub qty: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BrokerDaySource {
+    Store,
+    Flow,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

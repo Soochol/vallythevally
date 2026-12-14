@@ -4,7 +4,7 @@ use ts_rs::TS;
 use crate::chart::Bar;
 use crate::common::{Period, SymbolCode, UnixSeconds, Venue};
 use crate::orders::TradingFillNotice;
-use crate::quotes::{FreshWallChange, MicroEvent, OfiSnapshot, Quote, ViState};
+use crate::quotes::{BrokerDaySource, FeedExpected, FreshWallChange, MicroEvent, OfiSnapshot, Quote, ViState};
 use crate::replay::{BookReplayCoverage, ReplayVenueScope};
 use crate::system::{DaemonJudgment, KiwoomLinkStatus, MarketSourceStatus};
 
@@ -193,15 +193,6 @@ pub struct FeedBookLevel {
     pub qty: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct FeedExpected {
-    pub price: f64,
-    #[ts(type = "number")]
-    pub qty: u64,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -279,15 +270,6 @@ pub struct FeedBrokers {
     #[ts(optional)]
     #[ts(type = "number")]
     pub foreign_est_net_change: Option<i64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum BrokerDaySource {
-    Store,
-    Flow,
-    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
