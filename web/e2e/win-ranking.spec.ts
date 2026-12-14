@@ -675,8 +675,8 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
   await expect(rows(page)).toHaveCount(30);
   await pause();
   const columns = () => rowOf(page, "005930").locator("td").evaluateAll((cells) => cells.map((c) => { const box = c.getBoundingClientRect(); return [box.left, box.right]; }));
+  await expect.poll(async () => (await columns()).length).toBeGreaterThanOrEqual(5);
   const before = await columns();
-  expect(before.length).toBeGreaterThanOrEqual(5);
   const volume = await rowOf(page, "005930").locator('td[data-col="volume"]').innerText();
   await page.clock.runFor(10_000);
   await expect.poll(() => rowOf(page, "005930").locator('td[data-col="volume"]').innerText()).not.toBe(volume);
