@@ -11,7 +11,7 @@ use super::api::InvestorUnit;
 pub use kiwoom_core::realtime::{AccountEvent, RealItem, RealType, Registrations, WsFrame, parse_broker_side, parse_broker_sides, parse_real_item, parse_ws_frame, reg_message, remove_message, vi_reg_message};
 use kiwoom_core::realtime::{hhmmss, vi_release_time};
 pub use kiwoom_core::wire::{AccountFill, AccountKind, TokenResponse, WireError, WsControl, account_reg_message, account_remove_message, parse_kst_datetime, signed, stock_price, unsigned};
-use browser_contract::{self, ExcludeKind};
+use browser_contract::{self as api, ExcludeKind};
 use browser_contract::InvestorDay;
 use kiwoom_core::secret::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};

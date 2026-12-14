@@ -7,7 +7,7 @@ use serde::Deserialize;
 use super::api::KisApiId;
 use super::rest::{KisPage, KisRequest, KisRest, Priority as KisPriority};
 use super::wire::{failure_of, whole};
-use browser_contract::{self, ApiErrorCode, ApiErrorReason, Percent, Ranking, RankingFigures, Shares, Venue, Won};
+use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, Percent, Ranking, RankingFigures, Shares, Venue, Won};
 use market_time::Clock;
 use crate::market_source::rankings::{Demand, RankedRow, RankingChoices, RankingError, RankingFetch, RankingKind, RankingSource, Unsupported};
 use crate::market_source::{Cursor, Priority, SourceError, SourceFailure};

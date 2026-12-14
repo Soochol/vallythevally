@@ -3,7 +3,7 @@ use futures::future::BoxFuture;
 
 use super::{Priority, SourceError, SourceFailure};
 pub use browser_contract::OverviewFeature;
-use browser_contract::{self, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
+use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OverviewFeatures(u16);

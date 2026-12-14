@@ -4,7 +4,7 @@ use futures::future::BoxFuture;
 use tokio::sync::watch;
 
 use super::{Cursor, Priority, SourceError, SourceFailure};
-use browser_contract::{self, ApiErrorCode, ApiErrorReason, Excludes, Percent, Ranking, RankingFigures, Venue, Won};
+use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, Excludes, Percent, Ranking, RankingFigures, Venue, Won};
 pub use browser_contract::RankingKind;
 use domain::StockCode;
 
