@@ -227,7 +227,7 @@ def build_environment(root, cache, library):
     environment = os.environ.copy()
     environment["CARGO_TARGET_DIR"] = str(root / "target")
     environment["CARGO_BUILD_JOBS"] = build_jobs_for()
-    temporary = root / "target" / "tmp"
+    temporary = cache / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     environment["TMPDIR"] = str(temporary.resolve())
     if lld := lld_link_flags(root):
