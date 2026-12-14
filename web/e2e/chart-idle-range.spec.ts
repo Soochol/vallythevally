@@ -251,11 +251,11 @@ const SETTING_CHANGES: Record<string, (page: Page) => Promise<void>> = {
 for (const [change, apply] of Object.entries(SETTING_CHANGES)) {
   test("idle pick 1m auto: " + change + " after the first fit, then price rises, VI arrives", async ({ page, scenario }) => {
     const symbol = await openIdle(page, scenario, MINUTE_AUTO);
+    const opened = await viewOf(page);
     await apply(page);
     await settled(page);
-    const before = await viewOf(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(opened));
     await idleFor({ page, scenario, idle: MINUTE_AUTO, symbol }, STIMULI["price rises, VI arrives"]!);
-    const after = await viewOf(page);
-    expect(barsOnScreen(after)).toEqual(barsOnScreen(before));
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(opened));
   });
 }
