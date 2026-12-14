@@ -5,6 +5,7 @@ import { useOrdersStatus } from "../../session/system";
 import { presenceAccountsSettling, presenceHasAccount, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
 import { type AccountSettle, chooseAccount, isPickable, type OrderAccountChoice } from "./orderAccount";
+import { releaseOrderAccountHold, useOrderAccountHold } from "./orderAccountHold";
 
 const ACCOUNT_SETTLE_SLACK_MS = 5_000;
 export const ACCOUNT_SETTLE_LIMIT_MS = ENGINE_READY_WAIT_MS + ACCOUNT_SETTLE_SLACK_MS;
@@ -27,7 +28,9 @@ export interface PickableOrderAccount {
   readonly pick: (accountRef: string) => void;
 }
 
-export function usePickableOrderAccount(): PickableOrderAccount {
+type FallbackHold = "follow" | "ignore";
+
+function useOrderAccountChoice(fallbackHold: FallbackHold): OrderAccountChoice {
   const orders = useOrdersStatus();
   const saved = useOrderSettings().account;
   const direct = runtimeKindOf() === "closed";
@@ -37,21 +40,25 @@ export function usePickableOrderAccount(): PickableOrderAccount {
   const savedPickable = orders.data?.accounts.some((account) => account.accountRef === saved && isPickable(account)) ?? false;
   const settling = direct && saved !== null && (presenceSettling || orders.isFetching || (presenceHoldsSaved && !ordersListSaved));
   const overdue = useOverdue(settling, ACCOUNT_SETTLE_LIMIT_MS);
-  const [fellBackFrom, setFellBackFrom] = useState<string | null>(null);
-  useEffect(() => () => setFellBackFrom(null), [saved]);
-  const keepsFallback = saved !== null && fellBackFrom === saved && (settling || savedPickable);
+  const heldFallbackFor = useOrderAccountHold((state) => state.heldFallbackFor);
+  const keepsFallback = fallbackHold === "follow" && saved !== null && heldFallbackFor === saved && (settling || savedPickable);
   const settle: AccountSettle = keepsFallback ? "keepFallback" : !settling ? "settled" : overdue ? "overdue" : "settling";
   const choice = useMemo(() => chooseAccount(orders.data, saved, settle), [orders.data, saved, settle]);
-  const gaveUpWaiting = settle === "overdue" && choice.fallback === "keepSaved";
+  const gaveUpWaiting = fallbackHold === "follow" && settle === "overdue" && choice.fallback === "keepSaved";
   useEffect(() => {
-    if (gaveUpWaiting) setFellBackFrom(saved);
+    if (gaveUpWaiting && saved !== null) useOrderAccountHold.getState().hold(saved);
   }, [gaveUpWaiting, saved]);
+  return choice;
+}
+
+export function usePickableOrderAccount(): PickableOrderAccount {
+  const choice = useOrderAccountChoice("follow");
   const pick = useCallback((accountRef: string) => {
-    setFellBackFrom(null);
+    releaseOrderAccountHold();
     const ui = useUiStore.getState();
     ui.setOrderSettings({ ...ui.prefs.orderSettings, account: accountRef });
   }, []);
   return useMemo(() => ({ choice, pick }), [choice, pick]);
 }
 
-export const useOrderAccount = (): OrderAccountChoice => usePickableOrderAccount().choice;
+export const useOrderAccount = (): OrderAccountChoice => useOrderAccountChoice("ignore");

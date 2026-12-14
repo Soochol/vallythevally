@@ -5,10 +5,13 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { VAULT_UNKNOWN } from "../../feed/enginePort";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient } from "../../test/domHarness";
+import { openOrderFor } from "../portfolio/openOrder";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, usePickableOrderAccount } from "./useOrderAccount";
 
@@ -48,6 +51,7 @@ async function renderInClient<T>(use: () => T) {
 }
 
 const renderChoice = () => renderInClient(useOrderAccount);
+const renderWindowChoice = () => renderInClient(() => usePickableOrderAccount().choice);
 
 const saveAccount = (account: string | null) => {
   const ui = useUiStore.getState();
@@ -83,8 +87,8 @@ beforeEach(() => {
   runtime.accounts = [accountA];
   presence().setEngine("off");
   presence().setVault(VAULT_UNKNOWN);
-  const ui = useUiStore.getState();
-  ui.setOrderSettings({ ...ui.prefs.orderSettings, account: REF_B });
+  saveAccount(null);
+  saveAccount(REF_B);
 });
 
 afterEach(() => {
@@ -140,7 +144,7 @@ describe("주문창 계좌 확정 대기", () => {
 
   test("한도가 지나 돌아간 창은 고른 계좌가 늦게 와도 돌아간 계좌를 지키고, 저장값이 바뀌면 그 계좌를 쓴다", async () => {
     engineStartingWithTwoKeys();
-    const { hook, client } = await renderChoice();
+    const { hook, client } = await renderWindowChoice();
     await elapse(ACCOUNT_SETTLE_LIMIT_MS);
     expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
 
@@ -175,6 +179,56 @@ describe("주문창 계좌 확정 대기", () => {
     await flush();
     expect(hook.result.current.choice).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
     expect(savedAccount()).toBe(REF_B);
+    client.clear();
+  });
+
+  test("한도 뒤 돌아간 계좌는 모든 호가주문창이 같이 쓰고, 한 창에서 고르면 모든 창이 그 계좌로 바뀐다", async () => {
+    engineStartingWithTwoKeys();
+    const first = await renderInClient(usePickableOrderAccount);
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    lateAccountB();
+    await flush();
+    expect(first.hook.result.current.choice).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    const second = await renderInClient(usePickableOrderAccount);
+    expect(second.hook.result.current.choice).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    act(() => second.hook.result.current.pick(REF_B));
+    await flush();
+    expect(first.hook.result.current.choice).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    expect(second.hook.result.current.choice).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    first.client.clear();
+    second.client.clear();
+  });
+
+  test("조회 화면은 호가주문창이 돌아간 계좌를 지켜도 한도 뒤 늦게 온 고른 계좌를 바로 쓴다", async () => {
+    engineStartingWithTwoKeys();
+    const orderWindow = await renderWindowChoice();
+    const view = await renderChoice();
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    expect(view.hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    lateAccountB();
+    await flush();
+    expect(orderWindow.hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+    expect(view.hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    orderWindow.client.clear();
+    view.client.clear();
+  });
+
+  test("포트폴리오에서 고른 계좌를 지정해 주문창을 열면 저장값이 같아도 돌아간 계좌를 풀고 그 계좌를 쓴다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderWindowChoice();
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    lateAccountB();
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    act(() => openOrderFor("005930" as SymbolCode, REF_B));
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    expect(savedAccount()).toBe(REF_B);
+    expect(useLayoutStore.getState().layout.windows.some((window) => window.kind === "order")).toBe(true);
     client.clear();
   });
 
