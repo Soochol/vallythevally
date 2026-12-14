@@ -13,7 +13,7 @@ use kiwoom_core::realtime::{hhmmss, vi_release_time};
 pub use kiwoom_core::wire::{AccountFill, AccountKind, TokenResponse, WireError, WsControl, account_reg_message, account_remove_message, parse_kst_datetime, signed, stock_price, unsigned};
 use crate::api::{self, ExcludeKind};
 use crate::investor_days::InvestorDay;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
 #[path = "wire_history.rs"]

@@ -9,7 +9,7 @@ use super::private_file::{FileError, PrivateFile, parse_stamped};
 use super::token_file::Saved;
 use super::wire::{TokenResponse, parse_kst_datetime};
 use crate::api::KiwoomEnvironment;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileToken {

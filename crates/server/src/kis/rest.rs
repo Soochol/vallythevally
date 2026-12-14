@@ -12,7 +12,7 @@ use super::auth::{AuthError, Halt, KisAuth, TokenLease};
 use super::error::{Failure, Policy, judge_market};
 use super::token_file::FileError;
 use super::transport::{HttpRequest, Method, Transport, TransportError};
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 
 pub const KIS_PER_SECOND_LIMIT: u32 = 15;
 const SEND_WINDOW: Duration = Duration::from_secs(1);

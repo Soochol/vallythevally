@@ -3,7 +3,7 @@ use domain::KstTime;
 use super::{
     AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearCredentials, State, TokenGen,
 };
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 use crate::kiwoom::error::{CodeKey, Failure};
 use crate::kiwoom::token_file::{FileError, KeyRecords, RecordFile, Saved, TokenFile};
 use crate::kiwoom::wire::{TokenResponse, parse_kst_datetime};

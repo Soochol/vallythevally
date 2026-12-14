@@ -40,7 +40,7 @@ use super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use super::wire::TokenResponse;
 use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, LinkClosure, UnixSeconds};
 use crate::clock::Clock;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 use crate::pause_gate::{Pause, PauseGate};
 use domain::KstTime;
 

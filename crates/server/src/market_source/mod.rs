@@ -59,9 +59,3 @@ pub trait MarketSource: Send + Sync + 'static {
         false
     }
 }
-
-impl dyn MarketSource {
-    pub fn requires(&self, feature: MarketFeature) -> Result<(), crate::bars::BarError> {
-        if self.features().contains(feature) { Ok(()) } else { Err(crate::bars::BarError::Unsupported(feature)) }
-    }
-}

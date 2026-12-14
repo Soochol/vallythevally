@@ -6,6 +6,8 @@ pub use crate::kiwoom::private_file::FileError;
 use crate::kiwoom::private_file::PrivateFile;
 pub use crate::kiwoom::token_file::credential_id;
 
+pub const KIS_TOKEN_FILE_NAME: &str = "kis-token.json";
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
 pub struct Saved {
     #[serde(default)]

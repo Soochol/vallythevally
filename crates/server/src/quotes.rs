@@ -48,7 +48,7 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
         if stocks.is_empty() {
             return Ok(Vec::new());
         }
-        source.requires(MarketFeature::Quotes)?;
+        crate::bars::require_feature(source, MarketFeature::Quotes)?;
         let asked: HashMap<StockCode, Venue> = stocks.iter().copied().collect();
         let rows = source.quotes(stocks.clone(), Priority::Screen).await?;
         Ok::<_, BarError>(
@@ -132,7 +132,7 @@ async fn index_quote(bars: &BarService, code: IndexCode) -> Result<Option<(Symbo
 }
 
 pub async fn day_summary(source: &dyn MarketSource, code: StockCode, requested: Venue, nxt_enabled: bool) -> Result<api::SymbolDaySummary, BarError> {
-    source.requires(MarketFeature::Quotes)?;
+    crate::bars::require_feature(source, MarketFeature::Quotes)?;
     let venue = effective_venue(requested, nxt_enabled);
     let row = source.day_summary(code, venue, Priority::Screen).await?;
     let won = |won: Option<u64>| won.map(|w| w as f64);

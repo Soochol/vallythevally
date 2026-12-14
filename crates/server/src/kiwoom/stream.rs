@@ -1063,7 +1063,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::config::Secret;
+    use kiwoom_core::secret::Secret;
     use crate::kiwoom::auth::KiwoomAuth;
     use crate::kiwoom::rest::testing::{FakeTransport, token};
     use crate::kiwoom::wire::TokenResponse;
@@ -2235,7 +2235,7 @@ pub(crate) mod tests {
 
     mod trading_account {
         use super::*;
-        use crate::config::Secret;
+        use kiwoom_core::secret::Secret;
 
         const SYNTHETIC_ACCOUNT: &str = "5550123401";
 
