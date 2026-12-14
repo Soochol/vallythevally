@@ -369,3 +369,88 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   expect(projection.root.textContent).toContain("삼성전자");
   legend.dispose();
 });
+
+test("refreshPresentation이 avoid 상자를 바꾸면 onAvoidChange를 부르고 flushPresentation은 rAF를 취소해 즉시 반영한다", () => {
+  const rafQueue = new Map<number, () => void>();
+  let nextRaf = 1;
+  class BoxFakeEl extends FakeEl {
+    inert = false;
+    constructor(tag: string, private width = 0) { super(tag); }
+    cloneNode(deep?: boolean): BoxFakeEl {
+      const copy = new BoxFakeEl(this.tagName, this.width);
+      copy.className = this.className;
+      Object.assign(copy.dataset, this.dataset);
+      if (deep) {
+        for (const node of this.nodes) {
+          copy.append(node instanceof FakeText ? new FakeText(node.data) : (node as BoxFakeEl).cloneNode(true));
+        }
+      }
+      return copy;
+    }
+    querySelector() { return null; }
+    querySelectorAll(): BoxFakeEl[] {
+      const out: BoxFakeEl[] = [];
+      for (const child of this.children) {
+        const boxChild = child as BoxFakeEl;
+        out.push(boxChild, ...boxChild.querySelectorAll());
+      }
+      return out;
+    }
+    getBoundingClientRect() { return { x: 0, y: 0, left: 0, top: 0, right: this.width, bottom: 20, width: this.width, height: 20 }; }
+    getClientRects() { return this.width > 0 ? [this.getBoundingClientRect()] : []; }
+  }
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => new BoxFakeEl(tag),
+    createTextNode: (text: string) => new FakeText(text),
+    createRange: () => ({ selectNodeContents: () => {}, getClientRects: () => [] }),
+    fonts: { addEventListener: () => {}, removeEventListener: () => {}, ready: new Promise(() => {}) },
+  });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+    const id = nextRaf++;
+    rafQueue.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { rafQueue.delete(id); });
+  vi.stubGlobal("getComputedStyle", () => ({ font: "", letterSpacing: "", fontFeatureSettings: "", fontVariantNumeric: "", paddingLeft: "0px", paddingRight: "0px", borderLeftWidth: "0px", borderRightWidth: "0px" }));
+
+  let projectedWidth = 180;
+  let avoidChanges = 0;
+  const parent = new BoxFakeEl("div", 900);
+  const legend = new Legend(parent as unknown as HTMLElement, {
+    projectRows: () => [{ root: new BoxFakeEl("div", projectedWidth) as unknown as HTMLElement, fields: [] }],
+    readViewport: () => ({ pricePane: { top: 0, height: 300 }, axisWidth: 72 }),
+    applyTier: () => {},
+    onAvoidChange: () => { avoidChanges++; },
+  });
+
+  legend.fit("content");
+  for (const cb of [...rafQueue.values()]) cb();
+  rafQueue.clear();
+  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 180, bottom: 20 });
+  expect(avoidChanges).toBe(1);
+
+  legend.fit("content");
+  for (const cb of [...rafQueue.values()]) cb();
+  rafQueue.clear();
+  expect(avoidChanges).toBe(1);
+
+  projectedWidth = 340;
+  legend.fit("content");
+  for (const cb of [...rafQueue.values()]) cb();
+  rafQueue.clear();
+  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 340, bottom: 20 });
+  expect(avoidChanges).toBe(2);
+
+  projectedWidth = 420;
+  legend.fit("content");
+  expect(rafQueue.size).toBe(1);
+  legend.flushPresentation();
+  expect(rafQueue.size).toBe(0);
+  expect(legend.avoid).toEqual({ left: 0, top: 0, right: 420, bottom: 20 });
+  expect(avoidChanges).toBe(2);
+
+  legend.dispose();
+});
