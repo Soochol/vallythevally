@@ -309,6 +309,7 @@ fn trade_print_from_replay(row: api::BookReplayTradeRow) -> api::TradePrint {
         price: row.price,
         quantity,
         exchange: row.venue,
+        strength: None,
     }
 }
 

@@ -58,7 +58,7 @@ export function tradesOf(newestFirst: readonly TradePrint[], dayStart: number, v
   const trades: FeedTrade[] = [];
   for (const print of newestFirst) {
     const second = parseClockSecond(print.time);
-    if (second !== null) trades.push({ t: dayStart + second, price: print.price, qty: print.quantity, venue: print.exchange ?? fallback, strength: null });
+    if (second !== null) trades.push({ t: dayStart + second, price: print.price, qty: print.quantity, venue: print.exchange ?? fallback, strength: print.strength ?? null });
   }
   return trades.reverse().sort((a, b) => a.t - b.t);
 }

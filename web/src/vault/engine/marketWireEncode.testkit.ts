@@ -12,7 +12,9 @@ const TAG_BROKERS = 3;
 const MAX_U8 = 0xff;
 const MAX_U16 = 0xffff;
 
-const TRADE_PRINT_BYTES = 18;
+const TRADE_PRINT_BYTES = 27;
+const TRADE_FLAG_STRENGTH = 1 << 0;
+const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
 
@@ -123,11 +125,15 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         at += 2;
         for (let p = 0; p < item.prints.length; p += 1) {
           const print = item.prints[p]!;
+          const flags = (print.strengthCenti !== undefined ? TRADE_FLAG_STRENGTH : 0) | (print.sameTimeRatioCenti !== undefined ? TRADE_FLAG_SAME_TIME_RATIO : 0);
           view.setFloat64(at, print.atMs, true);
           view.setUint32(at + 8, print.price, true);
           view.setUint32(at + 12, print.quantity, true);
           view.setUint8(at + 16, sideCode(print.side));
           view.setUint8(at + 17, printVenueCode(print.venue));
+          view.setUint8(at + 18, flags);
+          view.setUint32(at + 19, print.strengthCenti ?? 0, true);
+          view.setUint32(at + 23, print.sameTimeRatioCenti ?? 0, true);
           at += TRADE_PRINT_BYTES;
         }
         break;

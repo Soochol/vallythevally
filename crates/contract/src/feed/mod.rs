@@ -6,11 +6,11 @@ use ts_rs::TS;
 use crate::SymbolCode;
 use crate::wire::DecodeError;
 
-pub const FEED_FRAME_VERSION: u8 = 2;
+pub const FEED_FRAME_VERSION: u8 = 3;
 pub const FEED_HEADER_BYTES: usize = 16;
 pub const MAX_BOOK_LEVELS: usize = 10;
 pub const MAX_TRADES_PER_FRAME: usize = 4096;
-pub const TRADE_PRINT_BYTES: usize = 18;
+pub const TRADE_PRINT_BYTES: usize = 27;
 pub const BOOK_LEVEL_BYTES: usize = 12;
 pub const QUOTE_BODY_BYTES: usize = 44;
 pub const EXPECTED_FILL_BYTES: usize = 13;
@@ -233,6 +233,12 @@ pub struct TradePrint {
     pub quantity: u32,
     pub side: TradeSide,
     pub venue: PrintVenue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub strength_centi: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub same_time_ratio_centi: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

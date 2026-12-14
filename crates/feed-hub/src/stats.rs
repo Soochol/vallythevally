@@ -98,7 +98,7 @@ mod tests {
     }
 
     fn trade(n: u32) -> IngestEvent {
-        let print = TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown };
+        let print = TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
         IngestEvent::Data { data: MarketData::Trades { symbol: code(), venue: FeedVenue::Combined, prints: vec![print] } }
     }
 
