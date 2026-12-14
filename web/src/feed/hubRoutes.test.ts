@@ -5,7 +5,7 @@ import type { Bar } from "../api/generated/Bar";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";
 import type { HubFeed } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./legacy";
+import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };

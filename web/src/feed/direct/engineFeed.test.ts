@@ -5,7 +5,7 @@ import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { FeedEvent, SubEvent } from "../marketSocket";
 import { barRouteWithFallback } from "../../session/restFeeds";
 import type { HubFeed } from "../client";
-import { hubBarRoute, hubFeedRoute } from "../legacy";
+import { hubBarRoute, hubFeedRoute } from "../hubRoutes";
 import type { HubEvent, StreamRef } from "../protocol";
 import { EngineFeed, engineCarries } from "./engineFeed";
 import { pastSeed, type PastBars } from "./pastBars";

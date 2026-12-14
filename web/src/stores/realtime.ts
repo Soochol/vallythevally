@@ -9,7 +9,7 @@ import { browserFeedLossDeps, type FeedLossDeps } from "../feed/lossGate";
 import { readDirectEnabled } from "../feed/direct/config";
 import { serverPastBars } from "../feed/direct/pastBars";
 import { directBarRoute, directFeedRoute } from "../feed/router";
-import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/legacy";
+import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/hubRoutes";
 import { hubWatchRoute } from "../feed/quotes";
 import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";

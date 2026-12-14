@@ -13,7 +13,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { QUOTES_MAX_SYMBOLS } from "../api/userData";
 import { tradeHistoryPath } from "../features/trades/useTradeTape";
-import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
+import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/hubRoutes";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { BACKOFF_STEPS_MS, retryDelayMs } from "../lib/backoff";

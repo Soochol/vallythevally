@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../api/accountTypes";
-import type { BarRoute, FeedRoute } from "../feed/legacy";
+import type { BarRoute, FeedRoute } from "../feed/hubRoutes";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
 import { bindEnginePort, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";

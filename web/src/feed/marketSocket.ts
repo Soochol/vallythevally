@@ -1,4 +1,4 @@
-import type { BarRoute, FeedRoute } from "./legacy";
+import type { BarRoute, FeedRoute } from "./hubRoutes";
 import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "./lossGate";
 import type { SeriesKey } from "../api/bars";
 import type { ClientMessage } from "../api/generated/ClientMessage";
