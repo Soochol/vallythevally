@@ -242,7 +242,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} />
       ))}
       {currentIndex >= 0 && (
-        <div className="mw-current-layer" data-testid="ladder-current-box" data-jump={jumped ? "" : undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>
+        <div className="mw-current-layer" data-testid="ladder-current-box" data-jump={jumped ? "" : undefined} data-limit={limit ?? undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>
           <div className="mw-current-box" style={{ gridColumn: slots?.left ? 3 : 2 }} />
         </div>
       )}

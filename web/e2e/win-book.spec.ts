@@ -92,7 +92,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-const CARD_ROW_HEIGHT = 20;
+const CARD_ROW_HEIGHT = 21;
 
 test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
@@ -442,9 +442,16 @@ test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재�
     return { height: row.getBoundingClientRect().height, left: Math.round(price.left * 10) / 10, width: Math.round(price.width * 10) / 10 };
   }));
   expect(boxes).toHaveLength(20);
-  expect(new Set(boxes.map((box) => box.height))).toEqual(new Set([20]));
+  expect(new Set(boxes.map((box) => box.height))).toEqual(new Set([21]));
   expect(new Set(boxes.map((box) => box.left)).size).toBe(1);
   expect(new Set(boxes.map((box) => box.width)).size).toBe(1);
+
+  const currentRow = (await page.locator(".mw-lr[data-current]").boundingBox())!;
+  const currentBox = (await page.getByTestId("ladder-current-box").boundingBox())!;
+  expect(currentBox.height).toBeLessThanOrEqual(currentRow.height - 2);
+  expect(currentBox.y).toBeGreaterThan(currentRow.y);
+  expect(currentBox.y + currentBox.height).toBeLessThan(currentRow.y + currentRow.height);
+  await expect(page.getByTestId("footer-clock")).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
 });
 
 test("총잔량 띠가 사다리 아래에 있고 정보 6항목이 카드 안 사다리 1~10행 자리에 있다", async ({ page, scenario }) => {
@@ -1356,8 +1363,8 @@ test.describe("10호가 창 높이 축소", () => {
     const cardHeight = () => infoCard(page).evaluate((card) => Math.round(card.getBoundingClientRect().height * 10) / 10);
 
     await expect(book(page)).toHaveAttribute("data-ladder-density", "compact");
-    await expect.poll(rowHeight).toBe(20);
-    await expect.poll(cardHeight).toBe(200);
+    await expect.poll(rowHeight).toBe(21);
+    await expect.poll(cardHeight).toBe(210);
 
     await page.getByTestId("book-settings-button").click();
     const pop = page.getByTestId("book-settings");
@@ -1367,20 +1374,20 @@ test.describe("10호가 창 높이 축소", () => {
 
     await pickLadderSpacing(pop, "spacious");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");
-    await expect.poll(rowHeight).toBe(30);
-    await expect.poll(cardHeight).toBe(300);
+    await expect.poll(rowHeight).toBe(28);
+    await expect.poll(cardHeight).toBe(280);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "spacious" });
 
     await pickLadderSpacing(pop, "compact");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "compact");
-    await expect.poll(rowHeight).toBe(20);
-    await expect.poll(cardHeight).toBe(200);
+    await expect.poll(rowHeight).toBe(21);
+    await expect.poll(cardHeight).toBe(210);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "compact" });
 
     await pickLadderSpacing(pop, "ultra");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
-    await expect.poll(rowHeight).toBe(16);
-    await expect.poll(cardHeight).toBe(160);
+    await expect.poll(rowHeight).toBe(18);
+    await expect.poll(cardHeight).toBe(180);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "ultra" });
 
     const popOverflow = await pop.evaluate((el) => ({
@@ -1411,7 +1418,7 @@ test.describe("10호가 창 높이 축소", () => {
     await page.keyboard.press("Escape");
     await expect(pop).toHaveCount(0);
 
-    await setBookGroupHeight(page, 560);
+    await setBookGroupHeight(page, 590);
     await page.getByTestId("book-settings-button").click();
     await pickLadderSpacing(pop, "normal");
     await expect.poll(rowHeight).toBe(24);
@@ -1419,16 +1426,16 @@ test.describe("10호가 창 높이 축소", () => {
     expect((await ladderFit(page)).outside).toBe(0);
 
     await pickLadderSpacing(pop, "compact");
-    await expect.poll(rowHeight).toBe(20);
+    await expect.poll(rowHeight).toBe(21);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
-    await setBookGroupHeight(page, 480);
+    await setBookGroupHeight(page, 530);
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
     await pickLadderSpacing(pop, "ultra");
-    await expect.poll(rowHeight).toBe(16);
+    await expect.poll(rowHeight).toBe(18);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "ultra" });
@@ -1438,8 +1445,8 @@ test.describe("10호가 창 높이 축소", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await showBook(page);
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
-    await expect.poll(rowHeight).toBe(16);
-    await expect.poll(cardHeight).toBe(160);
+    await expect.poll(rowHeight).toBe(18);
+    await expect.poll(cardHeight).toBe(180);
   });
 
   test("초촘촘 10호가 창은 자유 배치에서 220×228까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {

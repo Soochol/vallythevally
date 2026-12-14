@@ -129,6 +129,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         testId="book-totals"
         ask={totals.ask}
         bid={totals.bid}
+        replayAt={replay.kind === "past" ? replay.at : null}
         left={(
           <>
             <span className="mw-strip-name">매도</span>

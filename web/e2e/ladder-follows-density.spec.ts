@@ -27,7 +27,7 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
   await openOrderWindow(page, scenario);
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowHeight(page)).toBe(21);
   await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await page.getByLabel("수량", { exact: true }).fill("5");
@@ -37,7 +37,7 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect.poll(() => rowHeight(page)).toBe(16);
   await expect.poll(() => rowFontSize(page)).toBe(11);
   await cellAt(page, "buy", BASE - 200).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(2);
@@ -45,7 +45,7 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
 
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(() => rowHeight(page)).toBe(16);
+  await expect.poll(() => rowHeight(page)).toBe(18);
   await expect.poll(() => rowFontSize(page)).toBe(12);
 
   await pickGlobalDensity(page, "normal");
@@ -55,17 +55,17 @@ test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도
 
   await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
-  await expect.poll(() => rowHeight(page)).toBe(30);
+  await expect.poll(() => rowHeight(page)).toBe(28);
   await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "relaxed");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(30);
   await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
-  await expect.poll(() => rowHeight(page)).toBe(34);
+  await expect.poll(() => rowHeight(page)).toBe(32);
   await expect.poll(() => rowFontSize(page)).toBe(14);
   await cellAt(page, "buy", BASE - 300).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(3);
@@ -94,18 +94,18 @@ test("호가 간격을 따로 고정하면 목록 밀도를 바꿔도 유지되�
   const pop = page.getByTestId("order-settings");
   await pickLadderSpacing(pop, "auto");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect.poll(() => rowHeight(page)).toBe(16);
   await expect.poll(() => rowFontSize(page)).toBe(11);
   await pickLadderSpacing(pop, "relaxed");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(30);
   await expect.poll(() => rowFontSize(page)).toBe(14);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "relaxed" });
   await page.keyboard.press("Escape");
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
-  await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowHeight(page)).toBe(30);
   await expect.poll(() => rowFontSize(page)).toBe(14);
 });
 
@@ -119,19 +119,19 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await openOrderWindow(page, scenario);
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
-  await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowHeight(page)).toBe(21);
 
   await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 20px 줄 · 글자 13px입니다");
-  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 26px · 체결 21px · 글자 13px");
+  await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 21px 줄 · 글자 13px입니다");
+  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 26px · 체결·호가 21px · 글자 13px");
 
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(() => rowHeight(page)).toBe(14);
-  await expect(ladder).toContainText("목록 밀도(최대 밀집)를 따라 14px 줄 · 글자 11px입니다");
+  await expect.poll(() => rowHeight(page)).toBe(16);
+  await expect(ladder).toContainText("목록 밀도(최대 밀집)를 따라 16px 줄 · 글자 11px입니다");
 
   await pickLadderSpacing(ladder, "normal");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
@@ -222,8 +222,8 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   const kvH = await heightOf(odWin.locator(".od-kv").first());
   expect(summaryH).toBeGreaterThanOrEqual(kvH);
   const footerH = await heightOf(odWin.locator(".mw-footer"));
-  const ratioBtnH = await heightOf(odWin.locator(".mw-strip-ratio-btn"));
-  expect(footerH).toBeGreaterThanOrEqual(ratioBtnH + 3);
+  const clockH = await heightOf(odWin.locator(".mw-strip-clock"));
+  expect(footerH).toBeGreaterThanOrEqual(clockH + 3);
   const statusH = await heightOf(odWin.locator(".mw-status-slot"));
   expect(statusH).toBeGreaterThanOrEqual(24);
   const accountH = await heightOf(odWin.locator(".od-account"));

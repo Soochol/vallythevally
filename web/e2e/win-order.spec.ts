@@ -211,13 +211,9 @@ test("접수 합계 칸은 사다리 주문 칸과 같은 열이고 사다리 �
   const ladder = await box(page.getByTestId("order-ladder"));
   expect(sell.y).toBeGreaterThanOrEqual(ladder.y + ladder.height - 1);
   expect(Math.abs((sell.y + sell.height / 2) - (ask.y + ask.height / 2))).toBeLessThanOrEqual(2);
-  const ratioToggle = page.getByTestId("footer-ratio-toggle");
-  await expect(ratioToggle).toHaveAttribute("data-mode", "percent");
-  await ratioToggle.click();
-  await expect(ratioToggle).toHaveAttribute("data-mode", "multiple");
-  await expect(ratioToggle).toContainText(": 1");
-  await ratioToggle.click();
-  await expect(ratioToggle).toHaveAttribute("data-mode", "percent");
+  const footerClock = page.getByTestId("footer-clock");
+  await expect(footerClock).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+  await expect(footerClock).toHaveAttribute("title", /매도\/매수 잔량/);
 });
 
 test("접수 합계 칸을 누르면 주문 메뉴가 열려 주문 하나 또는 그 쪽 전부를 취소한다", async ({ page, scenario }) => {
