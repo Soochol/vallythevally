@@ -350,6 +350,10 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 예전 **커넥터**의 로컬 셋업 사본과 **계정 서버**의 셋업을 맞추던 기능. `vally-server` 동기화 경로와 `account-server` 퇴역과 함께 제거되었다.
 _Avoid_: 백업, 업로드, 복제
 
+**브라우저 계약**:
+브라우저와 서버가 HTTP·WebSocket으로 주고받는 요청·응답 계약 DTO의 원본(`browser-contract`, `crates/browser-contract/src/lib.rs`). `ts-rs` 단위 시험(`cargo test -p browser-contract`)으로 `web/src/api/generated/`에 TypeScript 정의를 생성하고 `server`는 `server::api`로 재수출한다. 기기 서명·허브 와이어·직결 엔진 호출을 다루는 `contract`(`crates/contract`) 크레이트와 구분되는 잎 크레이트다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)).
+_Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내부 타입
+
 **공용 시세 평면**:
 수집기가 받은 실시간을 **수집 탭**으로 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 수집 키 수를 따른다. 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 근거는 [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)다.
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시

@@ -255,7 +255,7 @@ async fn server_mode(State(state): Shared) -> Json<server::api::ServerMode> {
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
         None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(server::api::ServerMode::new(server::api::ServerModeKind::Public, calendar))
+    Json(calendar.server_mode(server::api::ServerModeKind::Public))
 }
 
 async fn health(State(state): Shared) -> Response {

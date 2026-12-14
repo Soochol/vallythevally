@@ -33,6 +33,8 @@ python3 scripts/web.py e2e --grep @measure --workers=1 e2e/design-gallery-screen
 
 frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드가 성공한 뒤 실행별 정적 호스트와 Playwright를 시작한다. Rust 서버·DB·원천 수집을 준비하지 않는다. 각 시험의 `Scenario`가 생성된 애플리케이션 DTO 타입에 맞는 HTTP·WebSocket 응답과 문서 저장 상태를 제공한다. 알 수 없는 API·외부 통신은 실패한다. 준비 단계가 실패하면 시험을 실행하지 않는다.
 
+`web/src/api/generated/`의 TypeScript 정의는 각 Rust 계약 크레이트의 `ts-rs` 단위 시험이 만든다. 브라우저 계약 DTO는 `python3 scripts/dev.py cargo test -p browser-contract`, 기기·허브 와이어 계약(`generated/contract/`)은 `cargo test -p contract`, `server`에 남은 모듈 타입은 `cargo test -p server`가 생성한다(`cargo test -p server`만 돌려서는 `browser-contract` 타입이 갱신되지 않는다).
+
 각 실행은 `target/web-runs/e2e-<고유값>/`에 다음 경로를 만든다.
 
 | 경로 | 용도 |

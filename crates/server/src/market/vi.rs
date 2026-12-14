@@ -7,6 +7,20 @@ use crate::market_source::vi::{ViAlert, ViDirection, ViMarket, ViReading, ViTurn
 
 pub(crate) const ACTIVE_LIMIT_SECS: i64 = 5 * 60;
 
+pub(crate) fn api_vi_market(market: ViMarket) -> api::ViMarket {
+    match market {
+        ViMarket::Krx => api::ViMarket::Krx,
+        ViMarket::Nxt => api::ViMarket::Nxt,
+    }
+}
+
+pub(crate) fn api_vi_direction(direction: ViDirection) -> api::ViDirection {
+    match direction {
+        ViDirection::Up => api::ViDirection::Up,
+        ViDirection::Down => api::ViDirection::Down,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViSessionInfo {
     pub active: bool,
@@ -53,9 +67,9 @@ impl ViRow {
         let seconds = |at: KstTime| UnixSeconds(at.unix());
         api::ViState {
             symbol: api::SymbolCode(Symbol::Stock(code).as_wire()),
-            market: api::ViMarket::from(market),
+            market: api_vi_market(market),
             active: self.active,
-            direction: self.direction.map(api::ViDirection::from),
+            direction: self.direction.map(api_vi_direction),
             trigger_price: self.trigger_price.map(won),
             base: self.base.map(won),
             triggered_at: self.triggered_at.map(seconds),
@@ -470,5 +484,13 @@ mod tests {
         assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 29, 59)), None);
         assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 30, 0)), Some(at(9, 30, 0)));
         assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 35, 0)), None);
+    }
+
+    #[test]
+    fn api_vi_conversions_preserve_each_variant() {
+        assert_eq!(api_vi_market(ViMarket::Krx), api::ViMarket::Krx);
+        assert_eq!(api_vi_market(ViMarket::Nxt), api::ViMarket::Nxt);
+        assert_eq!(api_vi_direction(ViDirection::Up), api::ViDirection::Up);
+        assert_eq!(api_vi_direction(ViDirection::Down), api::ViDirection::Down);
     }
 }

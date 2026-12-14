@@ -191,7 +191,7 @@ const COMPRESSION_QUALITY: i32 = 4;
 
 async fn server_mode(State(st): State<Arc<AppState>>) -> Json<api::ServerMode> {
     let calendar = crate::calendar::CalendarSnapshot::load_async(st.collector_paths.snapshot(), st.clock.now().kst_date()).await;
-    Json(api::ServerMode::new(api::ServerModeKind::Local, calendar))
+    Json(calendar.server_mode(api::ServerModeKind::Local))
 }
 
 fn compression() -> CompressionLayer<impl Predicate> {

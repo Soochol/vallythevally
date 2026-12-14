@@ -18,7 +18,7 @@ use crate::market::expected_history::{
     BoardSession, CallAuctionKind, ExpectedSessionKey, MAX_CALL_AUCTION_POINTS, MAX_VI_POINTS, exchange_matches_market, won,
 };
 use crate::market::hub::HubHandle;
-use crate::market::vi::{ACTIVE_LIMIT_SECS, markets_for_venue};
+use crate::market::vi::{ACTIVE_LIMIT_SECS, api_vi_direction, api_vi_market, markets_for_venue};
 use crate::market_source::vi::{ViMarket, vi_triggers_at};
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -175,7 +175,7 @@ impl MergedSession {
         ExpectedSession {
             id: self.key.id(),
             symbol: SymbolCode(Symbol::Stock(self.key.code()).as_wire()),
-            market: api::ViMarket::from(self.key.market()),
+            market: api_vi_market(self.key.market()),
             kind,
             vi: self.vi,
             started_at: UnixSeconds(self.started_at.unix()),
@@ -255,7 +255,7 @@ fn ingest_collected_vi(
         let entry = sessions.entry(key).or_insert_with(|| MergedSession {
             key,
             vi: Some(ExpectedViMeta {
-                direction: Some(api::ViDirection::from(event.direction)),
+                direction: Some(api_vi_direction(event.direction)),
                 static_or_dynamic: Some(vi_kind),
                 trigger_price: event.trigger_price_won.map(|w| w as f64),
                 base: event.static_base_won.map(|w| w as f64),
@@ -270,7 +270,7 @@ fn ingest_collected_vi(
         });
         if let Some(meta) = entry.vi.as_mut() {
             meta.static_or_dynamic = meta.static_or_dynamic.or(Some(vi_kind));
-            meta.direction = meta.direction.or(Some(api::ViDirection::from(event.direction)));
+            meta.direction = meta.direction.or(Some(api_vi_direction(event.direction)));
             meta.trigger_price = meta.trigger_price.or(event.trigger_price_won.map(|w| w as f64));
             meta.base = meta.base.or(event.static_base_won.map(|w| w as f64));
         }
@@ -296,7 +296,7 @@ fn overlay_live_sessions(
             continue;
         }
         let live_meta = live.vi.map(|meta| ExpectedViMeta {
-            direction: meta.direction.map(api::ViDirection::from),
+            direction: meta.direction.map(api_vi_direction),
             static_or_dynamic: None,
             trigger_price: meta.trigger_price.map(won),
             base: meta.base.map(won),

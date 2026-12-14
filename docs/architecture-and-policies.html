@@ -513,7 +513,8 @@ const CRATES=[
    ["shared-reads","crates/shared-reads","공용 읽기 핸들러, L0 수집 파일·L1 BarService","sharedReads","M"]]},
  {g:"정문 · 계정·문서·장부",c:"--acct",sub:"tikk.trading · api",items:[
    ["tikk-api (api)","crates/api","OAuth·세션·입장권·문서·감사·주문 장부·키 주인·금고 동기화","api","M"],
-   ["contract","crates/contract","평면·직결 사이 계약 타입: feed·ticket·audit·broker_profile","api","M"]]},
+   ["contract","crates/contract","평면·직결 사이 계약 타입: feed·ticket·audit·broker_profile","api","M"],
+   ["browser-contract","crates/browser-contract","브라우저 HTTP·WS 계약 DTO와 ts-rs TypeScript 출력 원본","CR:browserContract","M"]]},
  {g:"직결 엔진 · 사용자 PC",c:"--vault",sub:"사용자 PC에서 증권사로 직접 연결",items:[
    ["direct-engine · engine-wasm","crates/direct-engine","sans-IO 직결 엔진·브라우저 금고 SharedWorker WASM","engineWorker","M"],
    ["broker-core · kiwoom-core · kis-core","crates/broker-core","증권사 어댑터·한도 창·계좌 실시간·주문 실행","brokerApi","M"]]},
@@ -532,6 +533,7 @@ const CRATES=[
 ];
 
 const CR_INFO={
+ browserContract:{name:"crates/browser-contract",k:"acct",an:"브라우저와 서버가 주고받는 공통 양식집.",does:"브라우저 HTTP·WebSocket 계약 DTO와 ts-rs TypeScript 정의(web/src/api/generated/)의 원본입니다.",pol:[],code:["crates/browser-contract/src/lib.rs"],adr:["ADR 0043"],st:"M"},
  server:{name:"crates/server (vally-server)",k:"ext",an:"지금 가게 전체를 혼자 보는 1인 점포.",does:"키움·한투 연결, 화면 API·/api/ws, 스크리너(DuckDB), 로컬 운영자 리스너를 돌립니다.",pol:[["운영자 바인드","127.0.0.1:8080 (루프백만)"],["사용자 DB","data/vally.db (SQLite)"]],code:["crates/server/src/app.rs","crates/server/src/config.rs"],adr:["ADR 0036","ADR 0082"],st:"M"},
  setup:{name:"crates/setup",k:"ext",an:"사용자 설정 양식 모음.",does:"관심종목·레이아웃·드로잉 같은 셋업 문서의 형식과 검사를 둡니다. api 문서 종류와 맞물립니다.",pol:[],code:["crates/setup/src/lib.rs"],adr:["ADR 0024"],st:"M"},
  backtest:{name:"crates/backtest",k:"ext",an:"과거 장을 다시 돌려 보는 시뮬레이터.",does:"스크리너 메모리 판을 읽어 전략을 시뮬레이션하고 지표·세금을 계산합니다. 결과는 캐시입니다.",pol:[],code:["crates/backtest/src/sim.rs","crates/backtest/src/metrics.rs"],adr:["ADR 0061"],st:"M"},

@@ -2,7 +2,7 @@
 
 차트에서 가리킨 봉의 마지막 순간 호가와 체결을 10호가창·호가주문창에 보여 주는 호가 복기 경로다([ADR 0050](adr/0050-chart-book-replay-reads-the-collected-store.md)). 수집 저장소(`VALLY_HOGA_DATA_DIR`)를 읽기만 하며 키움을 부르지 않는다. 늘 통합 호가(`_AL`)를 반환하므로 거래소 인수는 없다. 운영자 리스너에만 붙고 공개 리스너에는 없다.
 
-타입은 `crates/server/src/api.rs`의 `BookReplay*`이고 `web/src/api/generated/BookReplay*.ts`로 생성된다. 필드는 camelCase, 열거 값은 snake_case다.
+타입은 `crates/browser-contract/src/lib.rs`의 `BookReplay*`이고 `web/src/api/generated/BookReplay*.ts`로 생성된다. 필드는 camelCase, 열거 값은 snake_case다.
 
 ## 경로
 

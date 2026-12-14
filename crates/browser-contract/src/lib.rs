@@ -290,7 +290,7 @@ pub enum ServerMessage {
     WatchLimited { symbols: Vec<SymbolCode> },
     KiwoomLink { status: KiwoomLinkStatus },
     MarketSource { status: MarketSourceStatus },
-    CollectorDaemon { judgment: crate::collector::DaemonJudgment, at: UnixSeconds },
+    CollectorDaemon { judgment: DaemonJudgment, at: UnixSeconds },
     TradingAccountChanged {
         account_ref: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -630,6 +630,23 @@ pub struct TradingFillNotice {
     pub cumulative_quantity: Option<u64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DaemonJudgment {
+    Checking,
+    Down,
+    Unresponsive,
+    Healthy,
+    VersionMismatch,
+}
+
+impl DaemonJudgment {
+    pub fn warrants_notice(self) -> bool {
+        matches!(self, DaemonJudgment::Down | DaemonJudgment::Unresponsive)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -638,30 +655,12 @@ pub enum ViMarket {
     Nxt,
 }
 
-impl From<crate::market_source::vi::ViMarket> for ViMarket {
-    fn from(market: crate::market_source::vi::ViMarket) -> ViMarket {
-        match market {
-            crate::market_source::vi::ViMarket::Krx => ViMarket::Krx,
-            crate::market_source::vi::ViMarket::Nxt => ViMarket::Nxt,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum ViDirection {
     Up,
     Down,
-}
-
-impl From<crate::market_source::vi::ViDirection> for ViDirection {
-    fn from(direction: crate::market_source::vi::ViDirection) -> ViDirection {
-        match direction {
-            crate::market_source::vi::ViDirection::Up => ViDirection::Up,
-            crate::market_source::vi::ViDirection::Down => ViDirection::Down,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1199,11 +1198,190 @@ pub struct RankingChoicesView {
     pub excludes_managed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RankingKind {
+    TradeAmount,
+    TradeVolume,
+    Turnover,
+    VolumeSurge,
+    Gainers,
+    Losers,
+    Expected,
+    InvestorNetBuy,
+    ForeignStreak,
+    Program,
+    BidAskBalance,
+    CreditRatio,
+    MostViewed,
+}
+
+impl RankingKind {
+    pub const ALL: [RankingKind; 13] = [
+        RankingKind::TradeAmount,
+        RankingKind::TradeVolume,
+        RankingKind::Turnover,
+        RankingKind::VolumeSurge,
+        RankingKind::Gainers,
+        RankingKind::Losers,
+        RankingKind::Expected,
+        RankingKind::InvestorNetBuy,
+        RankingKind::ForeignStreak,
+        RankingKind::Program,
+        RankingKind::BidAskBalance,
+        RankingKind::CreditRatio,
+        RankingKind::MostViewed,
+    ];
+
+    pub fn of(ranking: &Ranking) -> RankingKind {
+        match ranking {
+            Ranking::TradeAmount { .. } => RankingKind::TradeAmount,
+            Ranking::TradeVolume { .. } => RankingKind::TradeVolume,
+            Ranking::Turnover { .. } => RankingKind::Turnover,
+            Ranking::VolumeSurge { .. } => RankingKind::VolumeSurge,
+            Ranking::Gainers { .. } => RankingKind::Gainers,
+            Ranking::Losers { .. } => RankingKind::Losers,
+            Ranking::Expected { .. } => RankingKind::Expected,
+            Ranking::InvestorNetBuy { .. } => RankingKind::InvestorNetBuy,
+            Ranking::ForeignStreak { .. } => RankingKind::ForeignStreak,
+            Ranking::Program { .. } => RankingKind::Program,
+            Ranking::BidAskBalance { .. } => RankingKind::BidAskBalance,
+            Ranking::CreditRatio { .. } => RankingKind::CreditRatio,
+            Ranking::MostViewed { .. } => RankingKind::MostViewed,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RankingKind::TradeAmount => "거래대금 순위",
+            RankingKind::TradeVolume => "거래량 순위",
+            RankingKind::Turnover => "회전율 순위",
+            RankingKind::VolumeSurge => "거래 급증 순위",
+            RankingKind::Gainers => "상승 순위",
+            RankingKind::Losers => "하락 순위",
+            RankingKind::Expected => "예상체결 순위",
+            RankingKind::InvestorNetBuy => "투자자별 순매수 순위",
+            RankingKind::ForeignStreak => "외국인 연속 순매수 순위",
+            RankingKind::Program => "프로그램 순매수 순위",
+            RankingKind::BidAskBalance => "호가잔량 순위",
+            RankingKind::CreditRatio => "신용비율 순위",
+            RankingKind::MostViewed => "많이 본 종목 순위",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OverviewFeature {
+    Index,
+    Sectors,
+    Flow,
+    IntradayFlow,
+    Turnover,
+    Streaks,
+    StockInvestors,
+    ForeignHoldings,
+    StockProgramDaily,
+}
+
+impl OverviewFeature {
+    pub const ALL: [OverviewFeature; 9] = [
+        OverviewFeature::Index,
+        OverviewFeature::Sectors,
+        OverviewFeature::Flow,
+        OverviewFeature::IntradayFlow,
+        OverviewFeature::Turnover,
+        OverviewFeature::Streaks,
+        OverviewFeature::StockInvestors,
+        OverviewFeature::ForeignHoldings,
+        OverviewFeature::StockProgramDaily,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OverviewFeature::Index => "시장 개요 지수·등락 종목 수",
+            OverviewFeature::Sectors => "시장 개요 업종 지도",
+            OverviewFeature::Flow => "시장 개요 기간 수급",
+            OverviewFeature::IntradayFlow => "시장 개요 오늘 누적선",
+            OverviewFeature::Turnover => "시장 개요 거래대금 추이",
+            OverviewFeature::Streaks => "시장 개요 연속 매매",
+            OverviewFeature::StockInvestors => "종목 투자자 일별 순매수",
+            OverviewFeature::ForeignHoldings => "종목 외국인 보유",
+            OverviewFeature::StockProgramDaily => "종목 일별 프로그램매매",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MarketFeature {
+    Directory,
+    Fundamentals,
+    Quotes,
+    DayBars,
+    WeekBars,
+    MonthBars,
+    YearBars,
+    MinuteBars,
+    IndexBars,
+    OrderBook,
+    Trades,
+    ProgramTrades,
+}
+
+impl MarketFeature {
+    pub const ALL: [MarketFeature; 12] = [
+        MarketFeature::Directory,
+        MarketFeature::Fundamentals,
+        MarketFeature::Quotes,
+        MarketFeature::DayBars,
+        MarketFeature::WeekBars,
+        MarketFeature::MonthBars,
+        MarketFeature::YearBars,
+        MarketFeature::MinuteBars,
+        MarketFeature::IndexBars,
+        MarketFeature::OrderBook,
+        MarketFeature::Trades,
+        MarketFeature::ProgramTrades,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MarketFeature::Directory => "종목 목록",
+            MarketFeature::Fundamentals => "종목 기본 정보",
+            MarketFeature::Quotes => "현재가",
+            MarketFeature::DayBars => "일봉",
+            MarketFeature::WeekBars => "주봉",
+            MarketFeature::MonthBars => "월봉",
+            MarketFeature::YearBars => "연봉",
+            MarketFeature::MinuteBars => "분봉",
+            MarketFeature::IndexBars => "지수 봉",
+            MarketFeature::OrderBook => "호가",
+            MarketFeature::Trades => "당일 체결",
+            MarketFeature::ProgramTrades => "당일 프로그램매매",
+        }
+    }
+
+    pub fn for_series(key: domain::SeriesKey) -> impl Iterator<Item = MarketFeature> {
+        let period = match key.period {
+            domain::Period::Day => MarketFeature::DayBars,
+            domain::Period::Week => MarketFeature::WeekBars,
+            domain::Period::Month | domain::Period::Quarter => MarketFeature::MonthBars,
+            domain::Period::Year => MarketFeature::YearBars,
+            domain::Period::M1 | domain::Period::M3 | domain::Period::M5 | domain::Period::M10 | domain::Period::M15 | domain::Period::M30 | domain::Period::M60 => MarketFeature::MinuteBars,
+        };
+        matches!(key.feed, domain::Feed::Index(_)).then_some(MarketFeature::IndexBars).into_iter().chain([period])
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RankingKindChoices {
-    pub kind: crate::market_source::rankings::RankingKind,
+    pub kind: RankingKind,
     pub choices: RankingChoicesView,
 }
 
@@ -1212,9 +1390,9 @@ pub struct RankingKindChoices {
 #[ts(export)]
 pub struct FeedBrokerStatus {
     pub broker: Broker,
-    pub ranking_kinds: Vec<crate::market_source::rankings::RankingKind>,
+    pub ranking_kinds: Vec<RankingKind>,
     pub ranking_choices: Vec<RankingKindChoices>,
-    pub overview_features: Vec<crate::market_source::OverviewFeature>,
+    pub overview_features: Vec<OverviewFeature>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1228,7 +1406,7 @@ pub struct MarketSourceStatus {
     pub problem: Option<KiwoomLinkProblem>,
     pub step: Option<KiwoomConnectStep>,
     pub retry_at: Option<UnixSeconds>,
-    pub features: Vec<crate::market_source::MarketFeature>,
+    pub features: Vec<MarketFeature>,
     pub feed_broker: Option<FeedBrokerStatus>,
 }
 
@@ -2185,7 +2363,7 @@ struct LayoutFeedFields {
     venue: Option<Venue>,
 }
 
-pub(crate) fn parse_layout_feed(symbol: &str, venue: Option<Venue>) -> Result<ChartFeed, String> {
+pub fn parse_layout_feed(symbol: &str, venue: Option<Venue>) -> Result<ChartFeed, String> {
     match (domain::Symbol::parse(symbol).map_err(|e| e.to_string())?, venue) {
         (domain::Symbol::Stock(code), Some(venue)) => Ok(ChartFeed(domain::Feed::Stock(code, venue.into()))),
         (domain::Symbol::Index(code), None) => Ok(ChartFeed(domain::Feed::Index(code))),
@@ -2595,16 +2773,16 @@ fn is_default_index_arrangement(arrangement: &Option<IndexArrangement>) -> bool 
     matches!(arrangement, None | Some(IndexArrangement::Overlay))
 }
 
-pub(crate) fn is_default_index_intraday_view(view: &Option<IndexIntradayView>) -> bool {
+pub fn is_default_index_intraday_view(view: &Option<IndexIntradayView>) -> bool {
     view.as_ref().is_none_or(IndexIntradayView::is_default)
 }
 
-pub(crate) fn dedup_index_series(items: &[IndexSeries]) -> Vec<IndexSeries> {
+pub fn dedup_index_series(items: &[IndexSeries]) -> Vec<IndexSeries> {
     let mut seen = std::collections::HashSet::new();
     items.iter().copied().filter(|item| seen.insert(*item)).collect()
 }
 
-pub(crate) fn deserialize_index_series<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<IndexSeries>>, D::Error> {
+pub fn deserialize_index_series<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<IndexSeries>>, D::Error> {
     let raw = Option::<Vec<String>>::deserialize(deserializer)?;
     Ok(raw.map(|items| {
         let mut seen = std::collections::HashSet::new();
@@ -2632,7 +2810,7 @@ fn deserialize_index_styles<'de, D: serde::Deserializer<'de>>(
     }))
 }
 
-pub(crate) fn deserialize_index_intraday_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<IndexIntradayView>, D::Error> {
+pub fn deserialize_index_intraday_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<IndexIntradayView>, D::Error> {
     Ok(Option::<IndexIntradayView>::deserialize(deserializer)?.and_then(IndexIntradayView::normalized))
 }
 
@@ -5148,11 +5326,4 @@ pub struct ServerMode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub open_overrides: Option<Vec<String>>,
-}
-
-impl ServerMode {
-    pub fn new(mode: ServerModeKind, calendar: crate::calendar::CalendarSnapshot) -> Self {
-        let crate::calendar::CalendarSnapshot { market_closed_today, closed_days, open_overrides } = calendar;
-        Self { mode, market_closed_today, closed_days, open_overrides }
-    }
 }

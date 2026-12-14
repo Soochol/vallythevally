@@ -301,6 +301,15 @@ impl CalendarSnapshot {
         Self { market_closed_today: !is_weekday(date), closed_days: None, open_overrides: None }
     }
 
+    pub fn server_mode(self, mode: crate::api::ServerModeKind) -> crate::api::ServerMode {
+        crate::api::ServerMode {
+            mode,
+            market_closed_today: self.market_closed_today,
+            closed_days: self.closed_days,
+            open_overrides: self.open_overrides,
+        }
+    }
+
     pub async fn load_async(paths: CollectorPaths, date: KstDate) -> Self {
         if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
             return Self::weekdays_only(date);
@@ -384,5 +393,23 @@ mod tests {
 
         assert!(!is_trading_day(&paths, day(2026, 11, 11)));
         assert!(!is_trading_day(&paths, day(2026, 11, 12)));
+    }
+
+    #[test]
+    fn server_mode_copies_calendar_snapshot_fields() {
+        let snapshot = CalendarSnapshot {
+            market_closed_today: true,
+            closed_days: Some(vec!["20261225".to_owned()]),
+            open_overrides: Some(vec!["20261231".to_owned()]),
+        };
+        assert_eq!(
+            snapshot.server_mode(crate::api::ServerModeKind::Public),
+            crate::api::ServerMode {
+                mode: crate::api::ServerModeKind::Public,
+                market_closed_today: true,
+                closed_days: Some(vec!["20261225".to_owned()]),
+                open_overrides: Some(vec!["20261231".to_owned()]),
+            }
+        );
     }
 }
