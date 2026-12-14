@@ -810,6 +810,8 @@ test("1024x768에서 차트 설정 팝오버의 세 구역 모든 조작이 화�
   await chooseSettingsMenu(page, "봉 · 선");
   await ohlcChangeSwitch(page).click();
   await expect(ohlc(page)).toContainText("(");
+  await closeSettings(page);
+  await expect(ohlc(page)).toBeVisible();
   const legend = (await cell(page).locator(".chart-legend").boundingBox())!;
   for (const value of await ohlc(page).locator(":scope > span").all()) {
     const box = (await value.boundingBox())!;
