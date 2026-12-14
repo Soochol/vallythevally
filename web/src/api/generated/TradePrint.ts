@@ -12,4 +12,4 @@ time: string, price: number, quantity: number,
 /**
  * 그 체결이 난 거래소. 키움이 행에 적지 않았으면 null.
  */
-exchange: Venue | null, };
+exchange: Venue | null, strength?: number, };

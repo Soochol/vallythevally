@@ -20,7 +20,7 @@ const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway }>
   },
 });
 
-type MarketItem = { type: string; symbol: string; state?: { asks: { price: number }[] }; prints?: { price: number }[] };
+type MarketItem = { type: string; symbol: string; state?: { asks: { price: number }[] }; prints?: { price: number; strengthCenti?: number; sameTimeRatioCenti?: number }[] };
 
 const marketItems = async (page: Parameters<typeof typed>[0]): Promise<MarketItem[]> =>
   (await typed(page, "market_bin")).flatMap((reply) => (decodeMarketBatch(Uint8Array.from(reply.bytes as number[]).buffer) ?? []) as unknown as MarketItem[]);
@@ -44,14 +44,14 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
   const owner = kiwoom.liveSockets().find((socket) => kiwoom.registered(socket).includes("0B:005930_AL"))!;
 
   owner.send(tradeFrame("999999", 1_000));
-  owner.send(tradeFrame("005930", 71_200));
+  owner.send(tradeFrame("005930", 71_200, { "228": "112.34", "851": "9395" }));
   owner.send(bookFrame("005930", 70_000));
   owner.send(bookFrame("005930", 71_000));
   await expect
     .poll(async () => (await marketItems(page)).filter((item) => item.type === "book").at(-1)?.state?.asks[0]?.price)
     .toBe(71_100);
   const market = await marketItems(page);
-  expect(market.filter((item) => item.type === "trades").map((item) => [item.symbol, item.prints![0]!.price])).toEqual([["005930", 71_200]]);
+  expect(market.filter((item) => item.type === "trades").map((item) => [item.symbol, item.prints![0]!.price, item.prints![0]!.strengthCenti, item.prints![0]!.sameTimeRatioCenti])).toEqual([["005930", 71_200, 11_234, 9_395]]);
   expect(market.map((item) => item.symbol)).not.toContain("999999");
 
   const events = (await typed(page, "event")).map((reply) => (reply.event as { type: string }).type);

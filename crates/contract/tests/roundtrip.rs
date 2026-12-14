@@ -21,9 +21,9 @@ fn frames() -> Vec<FeedFrame> {
             symbol: SymbolId(7),
             sequence: Sequence(u64::MAX - 1),
             body: FeedBody::Trades(vec![
-                TradePrint { at_ms: 1_764_460_800_123, price: 71_500, quantity: 12, side: TradeSide::Buy, venue: PrintVenue::Krx },
-                TradePrint { at_ms: 1_764_460_800_124, price: 71_400, quantity: u32::MAX, side: TradeSide::Sell, venue: PrintVenue::Nxt },
-                TradePrint { at_ms: -1, price: 0, quantity: 0, side: TradeSide::Unknown, venue: PrintVenue::Unknown },
+                TradePrint { at_ms: 1_764_460_800_123, price: 71_500, quantity: 12, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: Some(11_234), same_time_ratio_centi: Some(9_395) },
+                TradePrint { at_ms: 1_764_460_800_124, price: 71_400, quantity: u32::MAX, side: TradeSide::Sell, venue: PrintVenue::Nxt, strength_centi: Some(u32::MAX), same_time_ratio_centi: None },
+                TradePrint { at_ms: -1, price: 0, quantity: 0, side: TradeSide::Unknown, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: Some(0) },
             ]),
         },
         FeedFrame { kind: FrameKind::Snapshot, venue: FeedVenue::Combined, symbol: SymbolId(0), sequence: Sequence(0), body: FeedBody::Trades(vec![]) },
@@ -152,7 +152,50 @@ fn feed_frames_round_trip_and_report_their_exact_length() {
 #[test]
 fn feed_frame_layout_is_little_endian_with_a_sixteen_byte_header() {
     let frame = FeedFrame { kind: FrameKind::Delta, venue: FeedVenue::Krx, symbol: SymbolId(0x0102_0304), sequence: Sequence(5), body: FeedBody::Trades(vec![]) };
-    assert_eq!(frame.to_bytes().unwrap(), vec![2, 2, 1, 1, 4, 3, 2, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(frame.to_bytes().unwrap(), vec![3, 2, 1, 1, 4, 3, 2, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn legacy_v2_trade_frames_decode_without_strength() {
+    let mut v2 = vec![2, 2, 1, 0, 7, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+    v2.extend_from_slice(&1_795_000_000_123_i64.to_le_bytes());
+    v2.extend_from_slice(&70_100_u32.to_le_bytes());
+    v2.extend_from_slice(&3_u32.to_le_bytes());
+    v2.push(TradeSide::Buy.wire());
+    v2.push(PrintVenue::Krx.wire());
+    let decoded = FeedFrame::decode(&v2).unwrap();
+    assert_eq!(
+        decoded,
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(7),
+            sequence: Sequence(42),
+            body: FeedBody::Trades(vec![TradePrint {
+                at_ms: 1_795_000_000_123,
+                price: 70_100,
+                quantity: 3,
+                side: TradeSide::Buy,
+                venue: PrintVenue::Krx,
+                strength_centi: None,
+                same_time_ratio_centi: None,
+            }]),
+        },
+    );
+    assert_eq!(FeedFrame::decode(&v2[..v2.len() - 1]), Err(DecodeError::Truncated));
+
+    let mut v2_book = frames()[2].to_bytes().unwrap();
+    v2_book[0] = 2;
+    assert_eq!(FeedFrame::decode(&v2_book).unwrap(), frames()[2]);
+
+    let mut zero_flags = frames()[0].to_bytes().unwrap();
+    let base = FEED_HEADER_BYTES + 2 + 18;
+    zero_flags[base] = 0;
+    zero_flags[base + 1..base + 5].copy_from_slice(&99_999_u32.to_le_bytes());
+    zero_flags[base + 5..base + 9].copy_from_slice(&88_888_u32.to_le_bytes());
+    let zero_decoded = FeedFrame::decode(&zero_flags).unwrap();
+    let FeedBody::Trades(prints) = zero_decoded.body else { panic!("trades expected") };
+    assert_eq!((prints[0].strength_centi, prints[0].same_time_ratio_centi), (None, None));
 }
 
 #[test]
@@ -177,6 +220,7 @@ fn unknown_feed_tags_are_rejected() {
         (2, 11, DecodeError::UnknownTag { field: "channel", value: 11 }),
         (3, 9, DecodeError::UnknownTag { field: "venue", value: 9 }),
         (FEED_HEADER_BYTES + 2 + 16, 9, DecodeError::UnknownTag { field: "side", value: 9 }),
+        (FEED_HEADER_BYTES + 2 + 18, 4, DecodeError::UnknownTag { field: "tradeFlags", value: 4 }),
     ];
     for (offset, value, expected) in cases {
         let mut broken = bytes.clone();
@@ -198,7 +242,7 @@ fn feed_limits_hold_on_both_sides() {
     let mut bytes = frames()[2].to_bytes().unwrap();
     bytes[FEED_HEADER_BYTES + 24] = 11;
     assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
-    let too_many = FeedFrame { body: FeedBody::Trades(vec![TradePrint { at_ms: 0, price: 1, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }; MAX_TRADES_PER_FRAME + 1]), ..frames()[0].clone() };
+    let too_many = FeedFrame { body: FeedBody::Trades(vec![TradePrint { at_ms: 0, price: 1, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None }; MAX_TRADES_PER_FRAME + 1]), ..frames()[0].clone() };
     assert!(matches!(too_many.to_bytes(), Err(EncodeError::TooMany { field: "trades", .. })));
     let FeedBody::Bars(bars) = frames()[4].body.clone() else { panic!() };
     let too_many_bars = FeedFrame { body: FeedBody::Bars(MinuteBars { bars: [bars.bars.clone(), vec![bars.bars[0]]].concat(), ..bars }), ..frames()[4].clone() };

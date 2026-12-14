@@ -16,7 +16,8 @@ import type { WhaleRow } from "../api/generated/contract/WhaleRow";
 import type { WhaleSide } from "../api/generated/contract/WhaleSide";
 import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
 
-export const FEED_FRAME_VERSION = 2;
+export const FEED_FRAME_VERSION = 3;
+const LEGACY_FEED_FRAME_VERSION = 2;
 export const FEED_HEADER_BYTES = 16;
 export const MAX_BOOK_LEVELS = 10;
 export const MAX_TRADES_PER_FRAME = 4096;
@@ -36,7 +37,11 @@ export const WHALE_ROW_BYTES = 43;
 export const WHALE_SUMMARY_ROW_BYTES = 58;
 export const WHALE_STREAM_SYMBOL = "WHALE:ALL";
 
-const TRADE_PRINT_BYTES = 18;
+const TRADE_PRINT_BYTES = 27;
+const LEGACY_TRADE_PRINT_BYTES = 18;
+const TRADE_FLAG_STRENGTH = 1 << 0;
+const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
+const TRADE_FLAGS_MASK = 0x03;
 const EXPECTED_FILL_BYTES = 13;
 const MINUTE_BAR_BYTES = 32;
 const BOOK_LEVEL_BYTES = 12;
@@ -171,14 +176,38 @@ function readBrokerRows(r: Reader, count: number): BrokerRow[] {
   return rows;
 }
 
-function readBody(r: Reader, channel: FeedChannel): FeedBody {
+function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
   switch (channel) {
     case "trades": {
       const count = r.u16();
       if (count > MAX_TRADES_PER_FRAME) throw new FrameDecodeError(`체결 ${count}건은 상한을 넘는다`);
-      if (r.remaining() < count * TRADE_PRINT_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+      const printBytes = version === LEGACY_FEED_FRAME_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
+      if (r.remaining() < count * printBytes) throw new FrameDecodeError("프레임이 잘렸다");
       const data = [];
-      for (let i = 0; i < count; i++) data.push({ atMs: r.i64(), price: r.u32(), quantity: r.u32(), side: tag(SIDES, r.u8(), 0, "side"), venue: tag(PRINT_VENUES, r.u8(), 0, "printVenue") });
+      for (let i = 0; i < count; i++) {
+        const atMs = r.i64();
+        const price = r.u32();
+        const quantity = r.u32();
+        const side = tag(SIDES, r.u8(), 0, "side");
+        const venue = tag(PRINT_VENUES, r.u8(), 0, "printVenue");
+        if (version === LEGACY_FEED_FRAME_VERSION) {
+          data.push({ atMs, price, quantity, side, venue });
+          continue;
+        }
+        const flags = r.u8();
+        if ((flags & ~TRADE_FLAGS_MASK) !== 0) throw new FrameDecodeError(`tradeFlags 값 ${flags}을 모른다`);
+        const strengthCenti = r.u32();
+        const sameTimeRatioCenti = r.u32();
+        data.push({
+          atMs,
+          price,
+          quantity,
+          side,
+          venue,
+          ...((flags & TRADE_FLAG_STRENGTH) !== 0 ? { strengthCenti } : {}),
+          ...((flags & TRADE_FLAG_SAME_TIME_RATIO) !== 0 ? { sameTimeRatioCenti } : {}),
+        });
+      }
       return { channel, data };
     }
     case "book": {
@@ -336,13 +365,13 @@ export function decodeFeedFrame(bytes: ArrayBuffer | ArrayBufferView): FeedFrame
   const view = bytes instanceof ArrayBuffer ? new DataView(bytes) : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const r = new Reader(view);
   const version = r.u8();
-  if (version !== FEED_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
+  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
   const kind = tag(KINDS, r.u8(), 1, "kind");
   const channel = tag(CHANNELS, r.u8(), 1, "channel");
   const venue = tag(VENUES, r.u8(), 0, "venue");
   const symbol = r.u32();
   const sequence = r.u64();
-  const body = readBody(r, channel);
+  const body = readBody(r, channel, version);
   if (r.remaining() !== 0) throw new FrameDecodeError(`프레임 끝에 ${r.remaining()}바이트가 남았다`);
   return { kind, venue, symbol, sequence, body };
 }
@@ -460,11 +489,15 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
         write: (w) => {
           w.u16(prints.length);
           for (const print of prints) {
+            const flags = (print.strengthCenti !== undefined ? TRADE_FLAG_STRENGTH : 0) | (print.sameTimeRatioCenti !== undefined ? TRADE_FLAG_SAME_TIME_RATIO : 0);
             w.i64(print.atMs);
             w.u32(print.price);
             w.u32(print.quantity);
             w.u8(tagIndex(SIDES, print.side, 0, "side"));
             w.u8(tagIndex(PRINT_VENUES, print.venue, 0, "printVenue"));
+            w.u8(flags);
+            w.u32(print.strengthCenti ?? 0);
+            w.u32(print.sameTimeRatioCenti ?? 0);
           }
         },
       };

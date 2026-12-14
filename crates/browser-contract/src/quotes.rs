@@ -392,7 +392,7 @@ pub struct OrderBook {
 }
 
 /// 체결 한 건. 수량의 부호가 방향이다(+ 매수 체결, - 매도 체결).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TradePrint {
@@ -404,12 +404,15 @@ pub struct TradePrint {
     pub quantity: i64,
     /// 그 체결이 난 거래소. 키움이 행에 적지 않았으면 null.
     pub exchange: Option<Venue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub strength: Option<f64>,
 }
 
 /// `GET /api/symbols/:code/trades?venue=&limit=` → 당일 체결(ka10003), 최근부터. 지수는 400 `bad_request`.
 /// `venue`는 combined·krx·nxt이고 기본은 combined다. 요청이 nxt인데 그 종목이 NXT에서 거래되지 않으면 combined로 묻고
 /// 응답의 `venue`가 그 사실을 알린다. `limit`는 기본 200, 최대 500이다.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TradeTape {
@@ -435,7 +438,7 @@ pub enum TradeTapeOlderSource {
     Api,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TradeTapeOlder {

@@ -139,7 +139,7 @@ export function WorkspaceMenu() {
       >
         <DockIcon size={15} />
         <span className="ws-pill-name">{layout.name}</span>
-        <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />
+        {dotState === "saving" && <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />}
         <ChevronIcon size={12} />
       </button>
       {menuOpen && (

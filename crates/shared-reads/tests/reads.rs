@@ -462,7 +462,7 @@ impl server::market_source::MarketSource for FakeBroker {
     fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
         let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((domain::Period::Day, format!("trades {} {page}", code.as_str()), None));
-        let row = server::api::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None };
+        let row = server::api::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None, strength: None };
         Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 

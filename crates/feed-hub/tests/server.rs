@@ -141,7 +141,7 @@ async fn subscribing_reports_demand_and_delivers_snapshot_then_deltas() {
     let demand = timeout(Duration::from_secs(5), running.demand.recv()).await.unwrap().unwrap();
     assert_eq!(demand, HubDemand { hub: HubId(7), keys: vec![DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Combined }] });
 
-    let print = |n: u32| TradePrint { at_ms: 1, price: 70_000 + n, quantity: 1, side: TradeSide::Sell, venue: PrintVenue::Unknown };
+    let print = |n: u32| TradePrint { at_ms: 1, price: 70_000 + n, quantity: 1, side: TradeSide::Sell, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
     for n in 0..2 {
         running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print(n)] } }).await.unwrap();
         let message = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
@@ -213,7 +213,7 @@ async fn connections_over_the_account_limit_close_with_4029_without_dropping_exi
     let mut other_account = connect(&running, &ticket_b).await.unwrap();
     assert!(matches!(subscribe_trades(&mut other_account).await, FeedServerMessage::Subscribed { .. }));
 
-    let print = TradePrint { at_ms: 10, price: 70_000, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx };
+    let print = TradePrint { at_ms: 10, price: 70_000, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
     running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print] } }).await.unwrap();
     for socket in [&mut first, &mut second, &mut other_account] {
         let message = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
@@ -503,8 +503,8 @@ async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_dis
     assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
     assert_health_counts(&running.base, 2, 2, 1).await;
 
-    let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx };
-    let print_b = TradePrint { at_ms: 11, price: 190_100, quantity: 2, side: TradeSide::Sell, venue: PrintVenue::Krx };
+    let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
+    let print_b = TradePrint { at_ms: 11, price: 190_100, quantity: 2, side: TradeSide::Sell, venue: PrintVenue::Krx, strength_centi: None, same_time_ratio_centi: None };
     running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print_a] } }).await.unwrap();
     running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("000660").unwrap(), venue: FeedVenue::Combined, prints: vec![print_b] } }).await.unwrap();
     for (socket, expected) in [(&mut first, print_a), (&mut second, print_b)] {

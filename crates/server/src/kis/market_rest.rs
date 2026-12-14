@@ -922,7 +922,7 @@ impl TradeRow {
         let price = whole(&self.stck_pbpr).filter(|p| *p > 0)?;
         let quantity = i64::try_from(whole(&self.cnqn)?).ok()?;
         let sold = whole(&self.bidp).is_some_and(|bid| bid > 0 && price <= bid) && !whole(&self.askp).is_some_and(|ask| ask > 0 && price >= ask);
-        Some(api::TradePrint { time: hms_text(time.secs()), price, quantity: if sold { -quantity } else { quantity }, exchange: None })
+        Some(api::TradePrint { time: hms_text(time.secs()), price, quantity: if sold { -quantity } else { quantity }, exchange: None, strength: None })
     }
 }
 

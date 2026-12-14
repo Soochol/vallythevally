@@ -52,6 +52,10 @@ fn broker_rows(entries: &[BrokerEntry]) -> Vec<BrokerRow> {
         .collect()
 }
 
+fn trade_centi(value: Option<u64>) -> Option<u32> {
+    value.map(|centi| u32::try_from(centi).unwrap_or(u32::MAX))
+}
+
 fn trade_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
     let Symbol::Stock(_) = tick.symbol else { return None };
     let side = match tick.side {
@@ -64,7 +68,15 @@ fn trade_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
         Some(Exchange::Nxt) => PrintVenue::Nxt,
         None => PrintVenue::Unknown,
     };
-    let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
+    let print = TradePrint {
+        at_ms: at_ms(received_at, tick.hhmmss),
+        price: won(tick.price),
+        quantity: shares(tick.qty),
+        side,
+        venue: print_venue,
+        strength_centi: trade_centi(tick.strength_centi),
+        same_time_ratio_centi: trade_centi(tick.same_time_ratio_centi),
+    };
     Some(MarketData::Trades { symbol: symbol_code(tick.symbol)?, venue: FeedVenue::Combined, prints: vec![print] })
 }
 

@@ -1,6 +1,6 @@
 use contract::ingest::MarketData;
 
-pub const MARKET_WIRE_VERSION: u8 = 1;
+pub const MARKET_WIRE_VERSION: u8 = 2;
 
 const TAG_TRADES: u8 = 0;
 const TAG_BOOK: u8 = 1;
@@ -61,11 +61,15 @@ impl BatchEncoder {
                 self.bytes.push(venue.wire());
                 push_u16(&mut self.bytes, prints.len())?;
                 for print in prints {
+                    let flags = u8::from(print.strength_centi.is_some()) | (u8::from(print.same_time_ratio_centi.is_some()) << 1);
                     self.bytes.extend_from_slice(&(print.at_ms as f64).to_le_bytes());
                     self.bytes.extend_from_slice(&print.price.to_le_bytes());
                     self.bytes.extend_from_slice(&print.quantity.to_le_bytes());
                     self.bytes.push(print.side.wire());
                     self.bytes.push(print.venue.wire());
+                    self.bytes.push(flags);
+                    self.bytes.extend_from_slice(&print.strength_centi.unwrap_or(0).to_le_bytes());
+                    self.bytes.extend_from_slice(&print.same_time_ratio_centi.unwrap_or(0).to_le_bytes());
                 }
                 Ok(())
             }
@@ -177,7 +181,7 @@ mod tests {
         enc.push(&MarketData::Trades {
             symbol: SymbolCode::parse("005930").unwrap(),
             venue: FeedVenue::Combined,
-            prints: vec![TradePrint { at_ms: 10, price: 70_000, quantity: 2, side: TradeSide::Buy, venue: PrintVenue::Krx }],
+            prints: vec![TradePrint { at_ms: 10, price: 70_000, quantity: 2, side: TradeSide::Buy, venue: PrintVenue::Krx, strength_centi: Some(11_234), same_time_ratio_centi: Some(9_395) }],
         });
         let batch = enc.finish();
         assert_eq!(batch.skipped, 1);

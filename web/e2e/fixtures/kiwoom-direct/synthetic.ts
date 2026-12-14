@@ -266,7 +266,7 @@ export class SyntheticKiwoom {
   }
 }
 
-export const tradeFrame = (code: string, price: number) => JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${code}_AL`, values: { "20": "093001", "10": `+${price}`, "15": "+7", "13": "700", "11": "0", "9081": "KRX" } }] });
+export const tradeFrame = (code: string, price: number, extras: Record<string, string> = {}) => JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${code}_AL`, values: { "20": "093001", "10": `+${price}`, "15": "+7", "13": "700", "11": "0", "9081": "KRX", ...extras } }] });
 
 export function bookFrame(code: string, midPrice: number): string {
   const values: Record<string, string> = { "21": "093001", "23": "71150", "24": "300", "121": "5100", "125": "4200" };

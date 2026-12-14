@@ -32,7 +32,15 @@ const seconds = (atMs: number) => Math.floor(atMs / 1000);
 
 export function legacyTrade(print: TradePrint, venue: StreamRef["venue"]): FeedTrade {
   const known = print.venue === "unknown" ? null : print.venue;
-  return { t: seconds(print.atMs), price: print.price, qty: print.side === "sell" ? -print.quantity : print.quantity, venue: known ?? (venue === "combined" ? null : venue), strength: null };
+  const strength = print.strengthCenti !== undefined ? print.strengthCenti / 100 : null;
+  return {
+    t: seconds(print.atMs),
+    price: print.price,
+    qty: print.side === "sell" ? -print.quantity : print.quantity,
+    venue: known ?? (venue === "combined" ? null : venue),
+    strength,
+    ...(print.sameTimeRatioCenti !== undefined ? { sameTimeRatio: print.sameTimeRatioCenti / 100 } : {}),
+  };
 }
 
 const levels = (side: BookState["asks"]) => side.map((level) => ({ price: level.price, qty: level.quantity }));

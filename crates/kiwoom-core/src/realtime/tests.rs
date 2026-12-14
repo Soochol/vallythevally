@@ -416,11 +416,30 @@ fn at(date: &str, h: u32, m: u32, s: u32) -> KstTime {
 #[test]
 fn a_trade_becomes_one_combined_print_with_the_exchange_kept_on_the_print() {
     let received = at("20261204", 9, 30, 2);
-    let item = one("0B", "005930_AL", trade_values("093001", -71_200, -15, 100, "NXT")).unwrap();
+    let mut values = trade_values("093001", -71_200, -15, 100, "NXT");
+    values["228"] = json!("112.34");
+    values["851"] = json!("9395");
+    let item = one("0B", "005930_AL", values).unwrap();
     let data = to_market_data(&item, received);
     let [MarketData::Trades { symbol, venue, prints }] = data.as_slice() else { panic!("{data:?}") };
     assert_eq!((symbol.as_str(), *venue), ("005930", FeedVenue::Combined));
-    assert_eq!(prints, &[TradePrint { at_ms: at("20261204", 9, 30, 1).unix() * 1000, price: 71_200, quantity: 15, side: FeedTradeSide::Sell, venue: PrintVenue::Nxt }]);
+    assert_eq!(
+        prints,
+        &[TradePrint {
+            at_ms: at("20261204", 9, 30, 1).unix() * 1000,
+            price: 71_200,
+            quantity: 15,
+            side: FeedTradeSide::Sell,
+            venue: PrintVenue::Nxt,
+            strength_centi: Some(11_234),
+            same_time_ratio_centi: Some(9_395),
+        }],
+    );
+
+    let plain = one("0B", "005930_AL", trade_values("093002", 71_300, 3, 103, "KRX")).unwrap();
+    let plain_data = to_market_data(&plain, received);
+    let [MarketData::Trades { prints: plain_prints, .. }] = plain_data.as_slice() else { panic!("{plain_data:?}") };
+    assert_eq!((plain_prints[0].strength_centi, plain_prints[0].same_time_ratio_centi), (None, None));
 }
 
 #[test]

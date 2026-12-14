@@ -9,7 +9,9 @@
         "price": 71000,
         "quantity": 100,
         "side": "buy",
-        "venue": "krx"
+        "venue": "krx",
+        "strengthCenti": 12050,
+        "sameTimeRatioCenti": 150
       }
     ]
   },
@@ -23,7 +25,9 @@
         "price": 71000,
         "quantity": 100,
         "side": "buy",
-        "venue": "krx"
+        "venue": "krx",
+        "strengthCenti": 12050,
+        "sameTimeRatioCenti": 150
       }
     ]
   },

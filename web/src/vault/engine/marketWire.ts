@@ -7,7 +7,8 @@ import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { TradeSide } from "../../api/generated/contract/TradeSide";
 import type { EngineMarketData } from "./types";
 
-export const MARKET_WIRE_VERSION = 1;
+export const MARKET_WIRE_VERSION = 2;
+const LEGACY_MARKET_WIRE_VERSION = 1;
 
 const TAG_TRADES = 0;
 const TAG_BOOK = 1;
@@ -20,13 +21,18 @@ const VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 const SIDES: readonly TradeSide[] = ["unknown", "buy", "sell"];
 const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
 
-const TRADE_PRINT_BYTES = 18;
+const TRADE_PRINT_BYTES = 27;
+const LEGACY_TRADE_PRINT_BYTES = 18;
+const TRADE_FLAG_STRENGTH = 1 << 0;
+const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
+const TRADE_FLAGS_MASK = 0x03;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export interface MarketItemRef {
+  readonly version: number;
   readonly symbol: string;
   readonly bookSlot: string | null;
   readonly bytes: Uint8Array;
@@ -116,7 +122,9 @@ class WireReader {
 export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
   const r = new WireReader(batch);
   if (!r.has(3)) return null;
-  if (r.u8() !== MARKET_WIRE_VERSION) return null;
+  const version = r.u8();
+  if (version !== MARKET_WIRE_VERSION && version !== LEGACY_MARKET_WIRE_VERSION) return null;
+  const printBytes = version === LEGACY_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
   const count = r.u16();
   const items: MarketItemRef[] = new Array<MarketItemRef>(count);
   for (let i = 0; i < count; i += 1) {
@@ -131,8 +139,8 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         if (!r.has(3)) return null;
         const venue = r.u8();
         const printCount = r.u16();
-        if (VENUES[venue] === undefined || !r.has(printCount * TRADE_PRINT_BYTES)) return null;
-        r.at += printCount * TRADE_PRINT_BYTES;
+        if (VENUES[venue] === undefined || !r.has(printCount * printBytes)) return null;
+        r.at += printCount * printBytes;
         break;
       }
       case TAG_BOOK: {
@@ -176,19 +184,24 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
       default:
         return null;
     }
-    items[i] = { symbol, bookSlot, bytes: batch.subarray(start, r.at) };
+    items[i] = { version, symbol, bookSlot, bytes: batch.subarray(start, r.at) };
   }
   return r.at === batch.byteLength ? items : null;
 }
 
 export function joinMarketItems(items: readonly MarketItemRef[]): ArrayBuffer {
   if (items.length > MAX_U16) throw new RangeError(`배치 길이 ${items.length}가 상한 ${MAX_U16}를 넘는다`);
+  const version = items[0]?.version ?? MARKET_WIRE_VERSION;
   let size = 3;
-  for (let i = 0; i < items.length; i += 1) size += items[i]!.bytes.byteLength;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!;
+    if (item.version !== version) throw new RangeError(`시세 배치 판 혼재: ${version} vs ${item.version}`);
+    size += item.bytes.byteLength;
+  }
   const buffer = new ArrayBuffer(size);
   const out = new Uint8Array(buffer);
   const view = new DataView(buffer);
-  out[0] = MARKET_WIRE_VERSION;
+  out[0] = version;
   view.setUint16(1, items.length, true);
   let at = 3;
   for (let i = 0; i < items.length; i += 1) {
@@ -220,7 +233,9 @@ function readBrokerRows(r: WireReader, count: number): BrokerRow[] | null {
 export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | null {
   const r = new WireReader(new Uint8Array(buffer));
   if (!r.has(3)) return null;
-  if (r.u8() !== MARKET_WIRE_VERSION) return null;
+  const version = r.u8();
+  if (version !== MARKET_WIRE_VERSION && version !== LEGACY_MARKET_WIRE_VERSION) return null;
+  const printBytes = version === LEGACY_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
   const count = r.u16();
   const out: EngineMarketData[] = new Array<EngineMarketData>(count);
   for (let i = 0; i < count; i += 1) {
@@ -233,7 +248,7 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         if (!r.has(3)) return null;
         const venue = VENUES[r.u8()];
         const printCount = r.u16();
-        if (venue === undefined || !r.has(printCount * TRADE_PRINT_BYTES)) return null;
+        if (venue === undefined || !r.has(printCount * printBytes)) return null;
         const prints: TradePrint[] = new Array<TradePrint>(printCount);
         for (let p = 0; p < printCount; p += 1) {
           const atMs = r.f64();
@@ -242,7 +257,23 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
           const side = SIDES[r.u8()];
           const printVenue = PRINT_VENUES[r.u8()];
           if (side === undefined || printVenue === undefined) return null;
-          prints[p] = { atMs, price, quantity, side, venue: printVenue };
+          if (version === LEGACY_MARKET_WIRE_VERSION) {
+            prints[p] = { atMs, price, quantity, side, venue: printVenue };
+            continue;
+          }
+          const flags = r.u8();
+          if ((flags & ~TRADE_FLAGS_MASK) !== 0) return null;
+          const strengthCenti = r.u32();
+          const sameTimeRatioCenti = r.u32();
+          prints[p] = {
+            atMs,
+            price,
+            quantity,
+            side,
+            venue: printVenue,
+            ...((flags & TRADE_FLAG_STRENGTH) !== 0 ? { strengthCenti } : {}),
+            ...((flags & TRADE_FLAG_SAME_TIME_RATIO) !== 0 ? { sameTimeRatioCenti } : {}),
+          };
         }
         out[i] = { type: "trades", symbol, venue, prints };
         break;

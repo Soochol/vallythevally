@@ -8,6 +8,12 @@ use super::{
     VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow, WHALE_CODE_BYTES, WHALE_ROW_BYTES, WHALE_SUMMARY_ROW_BYTES, WhaleFrame, WhaleRow, WhaleSide, WhaleSummaryRow,
 };
 
+const LEGACY_FEED_FRAME_VERSION: u8 = 2;
+const LEGACY_TRADE_PRINT_BYTES: usize = 18;
+const TRADE_FLAG_STRENGTH: u8 = 1 << 0;
+const TRADE_FLAG_SAME_TIME_RATIO: u8 = 1 << 1;
+const TRADE_FLAGS_MASK: u8 = 0x03;
+
 const VI_FLAG_TRIGGER_PRICE: u8 = 1 << 0;
 const VI_FLAG_BASE: u8 = 1 << 1;
 const VI_FLAG_TRIGGERED_AT_MS: u8 = 1 << 2;
@@ -25,12 +31,13 @@ fn read_bool(reader: &mut Reader<'_>, field: &'static str) -> Result<bool, Decod
 impl FeedHeader {
     pub fn decode(bytes: &[u8]) -> Result<FeedHeader, DecodeError> {
         let mut reader = Reader::new(bytes);
-        FeedHeader::read(&mut reader)
+        let (header, _) = FeedHeader::read(&mut reader)?;
+        Ok(header)
     }
 
-    fn read(reader: &mut Reader<'_>) -> Result<FeedHeader, DecodeError> {
+    fn read(reader: &mut Reader<'_>) -> Result<(FeedHeader, u8), DecodeError> {
         let version = reader.u8()?;
-        if version != FEED_FRAME_VERSION {
+        if version != FEED_FRAME_VERSION && version != LEGACY_FEED_FRAME_VERSION {
             return Err(DecodeError::UnknownVersion(version));
         }
         let kind = FrameKind::from_wire(reader.u8()?)?;
@@ -38,7 +45,7 @@ impl FeedHeader {
         let venue = FeedVenue::from_wire(reader.u8()?)?;
         let symbol = SymbolId(reader.u32()?);
         let sequence = Sequence(reader.u64()?);
-        Ok(FeedHeader { kind, key: StreamKey { channel, venue, symbol }, sequence })
+        Ok((FeedHeader { kind, key: StreamKey { channel, venue, symbol }, sequence }, version))
     }
 }
 
@@ -77,11 +84,15 @@ impl FeedFrame {
             FeedBody::Trades(prints) => {
                 w.u16(prints.len() as u16);
                 for print in prints {
+                    let flags = u8::from(print.strength_centi.is_some()) | (u8::from(print.same_time_ratio_centi.is_some()) << 1);
                     w.i64(print.at_ms);
                     w.u32(print.price);
                     w.u32(print.quantity);
                     w.u8(print.side.wire());
                     w.u8(print.venue.wire());
+                    w.u8(flags);
+                    w.u32(print.strength_centi.unwrap_or(0));
+                    w.u32(print.same_time_ratio_centi.unwrap_or(0));
                 }
             }
             FeedBody::Book(book) => {
@@ -223,19 +234,36 @@ impl FeedFrame {
 
     pub fn decode(bytes: &[u8]) -> Result<FeedFrame, DecodeError> {
         let mut r = Reader::new(bytes);
-        let header = FeedHeader::read(&mut r)?;
+        let (header, version) = FeedHeader::read(&mut r)?;
         let body = match header.key.channel {
             FeedChannel::Trades => {
                 let count = usize::from(r.u16()?);
                 if count > MAX_TRADES_PER_FRAME {
                     return Err(DecodeError::TooMany { field: "trades", count, max: MAX_TRADES_PER_FRAME });
                 }
-                if r.remaining() < count * TRADE_PRINT_BYTES {
+                let print_bytes = if version == LEGACY_FEED_FRAME_VERSION { LEGACY_TRADE_PRINT_BYTES } else { TRADE_PRINT_BYTES };
+                if r.remaining() < count * print_bytes {
                     return Err(DecodeError::Truncated);
                 }
                 let mut prints = Vec::with_capacity(count);
                 for _ in 0..count {
-                    prints.push(TradePrint { at_ms: r.i64()?, price: r.u32()?, quantity: r.u32()?, side: TradeSide::from_wire(r.u8()?)?, venue: PrintVenue::from_wire(r.u8()?)? });
+                    let at_ms = r.i64()?;
+                    let price = r.u32()?;
+                    let quantity = r.u32()?;
+                    let side = TradeSide::from_wire(r.u8()?)?;
+                    let venue = PrintVenue::from_wire(r.u8()?)?;
+                    let (strength_centi, same_time_ratio_centi) = if version == LEGACY_FEED_FRAME_VERSION {
+                        (None, None)
+                    } else {
+                        let flags = r.u8()?;
+                        if flags & !TRADE_FLAGS_MASK != 0 {
+                            return Err(DecodeError::UnknownTag { field: "tradeFlags", value: flags });
+                        }
+                        let strength = r.u32()?;
+                        let same_time_ratio = r.u32()?;
+                        ((flags & TRADE_FLAG_STRENGTH != 0).then_some(strength), (flags & TRADE_FLAG_SAME_TIME_RATIO != 0).then_some(same_time_ratio))
+                    };
+                    prints.push(TradePrint { at_ms, price, quantity, side, venue, strength_centi, same_time_ratio_centi });
                 }
                 FeedBody::Trades(prints)
             }

@@ -11,7 +11,7 @@ fn code(text: &str) -> SymbolCode {
 }
 
 fn print(n: u32) -> TradePrint {
-    TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }
+    TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None }
 }
 
 fn trades(symbol: &str, prints: Vec<TradePrint>) -> IngestEvent {

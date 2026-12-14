@@ -181,6 +181,8 @@ async fn todays_trades_follow_the_continuation_key_and_stop_at_the_limit() {
     assert_eq!((&body["venue"], &body["skippedRows"]), (&json!("combined"), &json!(1)));
     let seen: Vec<_> = body["trades"].as_array().unwrap().iter().map(|t| (t["time"].as_str().unwrap(), t["quantity"].as_i64().unwrap())).collect();
     assert_eq!(seen, [("15:30:00", 30), ("15:29:59", -12), ("15:29:58", 5), ("15:29:57", 7), ("15:29:56", -8)]);
+    assert_eq!(body["trades"][0]["strength"], json!(112.34));
+    assert_eq!(body["trades"][1]["strength"], Value::Null);
     assert_eq!(body["trades"][1]["exchange"], "nxt");
     assert_eq!(body["trades"][2]["exchange"], Value::Null);
     assert_eq!(f.calls("ka10003").iter().map(|c| c.next_key.clone()).collect::<Vec<_>>(), [None, Some("TRADES2".to_owned())]);

@@ -5,7 +5,6 @@ import { RelayLimitChip } from "../relay-limits/RelayLimitChip";
 import { Attribution } from "./attribution";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { FinancialStatus } from "./FinancialStatus";
-import { MarketClock } from "./MarketClock";
 import { SaveStatus } from "./SaveStatus";
 
 const STOPPED_TEXT = "시세 조회 멈춤";
@@ -31,7 +30,6 @@ export function StatusBar() {
       )}
       <RelayLimitChip />
       <DirectSeatChip />
-      <MarketClock />
       <SaveStatus />
       <FinancialStatus />
       <span className="flex-1" />

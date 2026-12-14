@@ -56,7 +56,7 @@ fn at_ms() -> i64 {
 
 #[test]
 fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue() {
-    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt };
+    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt, strength_centi: None, same_time_ratio_centi: None };
     let minute = at_ms() - 1_000;
     let bars = MinuteBars { covered_from_ms: at_ms() + 1, bars: vec![MinuteBar { start_ms: minute, open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 12 }] };
     assert_eq!(
