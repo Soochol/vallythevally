@@ -229,11 +229,6 @@ function suite(withGateway: boolean): void {
       await showDirectMeta(context);
       kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
       withPortfolioWindow(scenario);
-      const cdp = await context.newCDPSession(page);
-      await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-      cdp.on("Runtime.consoleAPICalled", (p) => console.log("[CDP_CON]", p.type, p.args.map((a) => a.value ?? a.description).join(" ")));
-      cdp.on("Runtime.exceptionThrown", (p) => console.log("[CDP_EXC]", JSON.stringify(p.exceptionDetails)));
-      page.on("console", (m) => console.log("[CONSOLE]", m.type(), m.text()));
       await openMarket(page, false);
       await activateWindow(page, "계좌 모아보기");
       await expect(page.getByTestId("portfolio-account").first()).toBeVisible();

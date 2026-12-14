@@ -180,6 +180,7 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await expect(keyCard(page)).toContainText("시세 연결 키 없음");
   await expect(keyCard(page).getByRole("menuitem", { name: "키 등록 시작" })).toBeVisible();
   await page.keyboard.press("Escape");
+  expect(kiwoom.tokenRequests).toHaveLength(0);
 
   await storeVaultKey(page, KEY_ONE);
   await page.reload();

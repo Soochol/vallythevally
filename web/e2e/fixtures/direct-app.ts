@@ -275,9 +275,9 @@ const VAULT_SEED_URL = `${VAULT_ORIGIN}/__e2e_seed_vault__`;
 const APP_SEED_HTML = `<!doctype html><html><head></head><body><iframe src="${VAULT_SEED_URL}"></iframe></body></html>`;
 const VAULT_SEED_HTML = "<!doctype html><html><head></head><body></body></html>";
 
-export async function seedVaultKeys(target: Page | BrowserContext, keys: readonly VaultSeedKey[], force = false): Promise<void> {
+export async function seedVaultKeys(target: Page | BrowserContext, keys: readonly VaultSeedKey[]): Promise<void> {
   if (keys.length === 0) return;
-  const reusePage = "goto" in target && target.url() === "about:blank";
+  const reusePage = "goto" in target && (target.url() === "about:blank" || target.url() === APP_SEED_URL);
   const page = reusePage ? target : await ("context" in target ? target.context() : target).newPage();
   const appRoute = (route: Route) => route.fulfill({ status: 200, contentType: "text/html", body: APP_SEED_HTML });
   const vaultRoute = (route: Route) => route.fulfill({ status: 200, contentType: "text/html", body: VAULT_SEED_HTML });
@@ -288,7 +288,7 @@ export async function seedVaultKeys(target: Page | BrowserContext, keys: readonl
     const frame = page.frames().find((entry) => entry.url() === VAULT_SEED_URL);
     if (!frame) throw new Error("vault seed frame did not load");
     await frame.evaluate(
-      async ({ entries, reset }) => {
+      async ({ entries }) => {
         const req = <T>(r: IDBRequest<T>) =>
           new Promise<T>((resolve, reject) => {
             r.onsuccess = () => resolve(r.result);
@@ -308,17 +308,15 @@ export async function seedVaultKeys(target: Page | BrowserContext, keys: readonl
             await req(db.transaction("vault", "readwrite").objectStore("vault").put(wrap, "wrap"));
           }
           let existing: { broker: string; label: string; appKey: string; appSecret: string; htsId?: string; accountNo?: string }[] = [];
-          if (!reset) {
-            const sealed = (await req(db.transaction("vault", "readonly").objectStore("vault").get("keys"))) as
-              | { iv: Uint8Array; data: Uint8Array }
-              | undefined;
-            if (sealed) {
-              const plain = new Uint8Array(
-                await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv as BufferSource }, wrap, sealed.data as BufferSource),
-              );
-              existing = JSON.parse(new TextDecoder().decode(plain));
-              plain.fill(0);
-            }
+          const sealed = (await req(db.transaction("vault", "readonly").objectStore("vault").get("keys"))) as
+            | { iv: Uint8Array; data: Uint8Array }
+            | undefined;
+          if (sealed) {
+            const plain = new Uint8Array(
+              await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv as BufferSource }, wrap, sealed.data as BufferSource),
+            );
+            existing = JSON.parse(new TextDecoder().decode(plain));
+            plain.fill(0);
           }
           const normalized = entries.map((entry) => ({
             broker: entry.broker ?? "kiwoom",
@@ -339,7 +337,7 @@ export async function seedVaultKeys(target: Page | BrowserContext, keys: readonl
           db.close();
         }
       },
-      { entries: keys, reset: force },
+      { entries: keys },
     );
   } finally {
     await page.unroute(VAULT_SEED_URL, vaultRoute);

@@ -20,6 +20,11 @@ import { RouteShell } from "./RouteShell";
 
 const direct = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../../feed/direct/config", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../feed/direct/config")>()), readDirectEnabled: () => direct.enabled }));
+const settingsGate = vi.hoisted(() => ({ wait: null as null | Promise<void> }));
+vi.mock("../system-settings/SystemSettingsDialog", async (importOriginal) => {
+  if (settingsGate.wait) await settingsGate.wait;
+  return await importOriginal<typeof import("../system-settings/SystemSettingsDialog")>();
+});
 
 const NO_KEY_LINK: KiwoomLinkStatus = {
   environment: "real",
@@ -61,6 +66,61 @@ beforeEach(() => {
 });
 
 resetDomAfterEach();
+
+test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 창 위에 겹치고 포커스를 지킨다", async () => {
+  stubWizardEndpoints();
+  let releaseSettings!: () => void;
+  settingsGate.wait = new Promise<void>((resolve) => {
+    releaseSettings = resolve;
+  });
+  const shown: string[] = [];
+  const baseShowPopover = HTMLElement.prototype.showPopover;
+  HTMLElement.prototype.showPopover = function () {
+    baseShowPopover.call(this);
+    shown.push(this.querySelector("h2")?.textContent ?? "");
+  };
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <RouteShell>
+            <div>본문</div>
+          </RouteShell>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      useIpDialog.getState().show();
+      useSelectionStore.getState().openSystemSettings("kiwoom");
+    });
+    expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "이 PC IP 확인" })).toBeNull();
+
+    settingsGate.wait = null;
+    await act(async () => {
+      releaseSettings();
+    });
+
+    const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
+    const ipDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
+    expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
+    expect(ipDialog.parentElement!.hasAttribute("data-nested")).toBe(true);
+    expect(shown).toEqual(["시스템 설정", "이 PC IP 확인"]);
+    expect(settingsDialog.contains(document.activeElement)).toBe(false);
+    expect(ipDialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.click(within(ipDialog).getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("dialog", { name: "이 PC IP 확인" })).toBeNull();
+    expect(settingsDialog.contains(document.activeElement)).toBe(true);
+    queryClient.clear();
+  } finally {
+    settingsGate.wait = null;
+    HTMLElement.prototype.showPopover = baseShowPopover;
+  }
+});
 
 test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

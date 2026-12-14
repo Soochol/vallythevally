@@ -362,7 +362,7 @@ async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: Vaul
     rig.kiwoom.accounts[entry.key.appKey] = entry.accountNo;
     rig.seededKeys.add(entry.key.appKey);
   }
-  await seedVaultStorage(targetPage ?? rig.context, missing.map((entry) => entry.key), force);
+  await seedVaultStorage(targetPage ?? rig.context, missing.map((entry) => entry.key));
 }
 
 export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
@@ -838,7 +838,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
     for (const [appKey, info] of Object.entries(rig.desiredAccounts)) {
       updates.push({ key: { ...KEY_TWO, appKey, label: info.label }, accountNo: info.accountNo });
     }
-    await seedVaultKeys(rig, updates, rig.firstKeyLabel !== undefined);
+    await seedVaultKeys(rig, updates, rig.firstKeyLabel !== undefined, page);
     if (rig.api && rig.api.policy === "allow_margin") {
       const ref = accountRefFor(rig, KEY_ONE.appKey);
       await page.addInitScript((targetRef: string) => {

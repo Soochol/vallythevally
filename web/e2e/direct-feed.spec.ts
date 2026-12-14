@@ -29,7 +29,6 @@ test("키 하나가 주인이 되면 직결로 호가를 받고 허브에는 그
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
-  expect(kiwoom.tokenRequests).toHaveLength(0);
   await open(page);
   await activateWindow(page, /^10호가/);
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");

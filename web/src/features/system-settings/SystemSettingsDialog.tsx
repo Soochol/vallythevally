@@ -33,6 +33,11 @@ const MENU_ICON: Record<SystemMenuId, ReactNode> = {
 export function SystemSettingsDialog() {
   const dialog = useSelectionStore((s) => s.dialog);
   const publicMode = usePublicMode();
+  useEffect(() => {
+    if (dialog?.kind !== "system-settings") return;
+    useSelectionStore.getState().setSystemSettingsMounted(true);
+    return () => useSelectionStore.getState().setSystemSettingsMounted(false);
+  }, [dialog?.kind]);
   if (dialog?.kind !== "system-settings") return null;
   return publicMode ? <PublicSystemSettings menu={dialog.menu} /> : <SystemSettingsBody menu={dialog.menu} />;
 }
