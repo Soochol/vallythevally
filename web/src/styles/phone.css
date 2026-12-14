@@ -128,7 +128,7 @@
 .phone-table tbody tr[data-active="true"] th:first-child,
 .phone-table tbody tr[data-active="true"] td:first-child {
   background: color-mix(in srgb, var(--accent) 10%, var(--strip-cover));
-  box-shadow: var(--sel-ring-start), 1px 0 0 var(--line-subtle);
+  box-shadow: 1px 0 0 var(--line-subtle);
 }
 
 .phone-table tbody tr.phone-table-spacer td,

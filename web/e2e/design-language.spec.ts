@@ -52,12 +52,12 @@ async function expectFaceSelected(page: Page, selected: Locator, other: Locator,
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
 for (const themeKey of THEME_KEYS) {
-  test(`${themeKey}: 위 막대 봉 주기의 고른 조각은 1px 고리·면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
+  test(`${themeKey}: 위 막대 봉 주기의 고른 조각은 고리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const periods = page.getByRole("group", { name: "봉 주기" });
-    await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`, 1);
+    await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`);
   });
 
   test(`${themeKey}: 시스템 설정 고른 메뉴는 가장자리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {

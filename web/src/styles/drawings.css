@@ -21,9 +21,9 @@
 .draw-tool { position:relative; display:grid; place-items:center; width:var(--draw-btn-w); height:var(--draw-btn); border-radius:var(--r-s); color:var(--text-3); cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .draw-tool>svg { width:var(--draw-icon); height:var(--draw-icon); flex:none; }
 .draw-tool:hover { background:var(--hover); color:var(--text); }
-.draw-tool[aria-pressed=true] { border-radius:0; color:var(--text); background:transparent; box-shadow:inset 2px 0 0 var(--accent); }
-.draw-tool[data-active-tool][aria-pressed=true] { border-radius:0; color:var(--text); background:var(--accent-soft); box-shadow:inset 2px 0 0 var(--accent); }
-.draw-tool[data-tone=warn][aria-pressed=true] { border-radius:0; color:var(--warning); background:var(--warning-soft); box-shadow:inset 2px 0 0 var(--warning); }
+.draw-tool[aria-pressed=true] { color:var(--text); background:var(--raised); }
+.draw-tool[data-active-tool][aria-pressed=true] { color:var(--text); background:var(--raised); }
+.draw-tool[data-tone=warn][aria-pressed=true] { color:var(--warning); background:var(--warning-soft); }
 .draw-tool-danger:hover { color:var(--danger); background:var(--danger-soft); }
 .draw-tool[data-tone=warn]:not([aria-pressed]) { color:var(--warning); }
 .draw-tool[data-pinned-run]::after { content:""; position:absolute; top:3px; right:3px; width:4px; height:4px; border-radius:var(--r-pill); background:var(--accent); }

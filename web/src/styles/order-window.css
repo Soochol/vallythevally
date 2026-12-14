@@ -152,7 +152,7 @@
 .od-qty .ui-seg .ui-seg-item { height:var(--ctl-s); min-width:0; padding:0 var(--size-5); font-size:var(--ctrl-fs-sub); }
 .od-qty .ui-seg .ui-seg-item[data-mode=buy][aria-pressed=true] { color:var(--up); }
 .od-qty .ui-seg .ui-seg-item[data-mode=sell][aria-pressed=true] { color:var(--down); }
-.od-presets { display:flex; flex:1 1 auto; min-width:0; gap:var(--size-2); padding-left:var(--size-4); border-left:var(--size-1) solid var(--line); }
+.od-presets { display:flex; flex:1 1 auto; min-width:0; gap:var(--size-2); padding-left:var(--size-4); }
 .od-preset { flex:1 0 auto; min-width:var(--size-48); height:var(--ctl-s); padding:0 var(--size-3); border:var(--size-1) solid transparent; border-radius:var(--r-s); background:transparent; color:var(--text-2); font-size:var(--ctrl-fs-sub); text-align:center; white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .od-preset:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .od-preset:disabled, .od-preset:disabled * { color: var(--text-off); background:transparent; cursor:not-allowed; }
@@ -318,7 +318,7 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-summary-toggle { display:none; flex:none; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .od-summary-toggle:hover { background:var(--hover); color:var(--text); }
 .od-summary-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
-.od-settings { position:relative; flex:none; display:inline-flex; align-items:center; padding-left:var(--size-4); border-left:var(--size-1) solid var(--line); }
+.od-settings { position:relative; flex:none; display:inline-flex; align-items:center; padding-left:var(--size-4); }
 .od-gear { display:inline-flex; align-items:center; gap:var(--size-2); height:var(--ctl-s); padding:0 var(--size-4); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .od-gear-route { font-size:var(--ctrl-fs-sub); font-weight:600; }
 .od-gear:hover { background:var(--hover); color:var(--text); }

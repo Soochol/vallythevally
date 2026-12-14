@@ -10,6 +10,7 @@ import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
 import { useCommand } from "../system-settings/useCommand";
 import { rovingTarget } from "../ui/roving";
+import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
 import "./account-menu.css";
@@ -26,8 +27,8 @@ const THEMES: readonly { mode: ThemeMode; label: string; Glyph: typeof SunIcon }
 ];
 
 const VARIANTS = {
-  menu: { itemRole: "menuitem", themeRole: "menuitemradio", themeSelection: "checked", showKeyHints: true, showHotkeySheet: true },
-  sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false },
+  menu: { itemRole: "menuitem", themeRole: "menuitemradio", themeSelection: "checked", showKeyHints: true, showHotkeySheet: true, showChartCredit: true },
+  sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false, showChartCredit: false },
 } as const;
 
 const LOGOUT_WARNING: Record<KeyStorage, string> = {
@@ -173,6 +174,9 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
             <span className="acct-item-label"><ExternalLinkIcon size={14} />로그아웃</span>
           </button>
         </div>
+      )}
+      {variant.showChartCredit && (
+        <a role={itemRole} href={ATTRIBUTION_URL} target="_blank" rel="noopener" className="acct-credit">Charts by TradingView</a>
       )}
     </div>
   );

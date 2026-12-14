@@ -89,7 +89,7 @@
 }
 
 .phone-alert-card[data-alert-unread="true"]:not([data-alert-quiet="true"]) {
-  box-shadow: var(--sel-ring-start);
+  background: var(--accent-soft);
 }
 
 .phone-alert-card-head {

@@ -8,7 +8,7 @@ export interface UiMetrics {
 }
 
 export const UI_CEILINGS: UiMetrics = {
-  borderSides: 25,
+  borderSides: 14,
   controlHeights: 9,
   directionTextPercent: 26,
   semiboldTextPercent: 15,
@@ -23,9 +23,10 @@ export async function measureUi(page: Page): Promise<UiMetrics> {
       return getComputedStyle(probe).color;
     };
     const directionColors = new Set([resolved("--up"), resolved("--down")]);
+    const gridLine = resolved("--line-subtle");
     probe.remove();
 
-    const invisibleColor = (color: string): boolean => color === "transparent" || /(?:,\s*|\/\s*)0\)$/.test(color);
+    const invisibleColor = (color: string): boolean => color === "transparent" || color === gridLine || /(?:,\s*|\/\s*)0\)$/.test(color);
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox]";
     const heights = new Set<number>();
     let borderSides = 0;

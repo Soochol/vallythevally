@@ -2,7 +2,6 @@ import { usePublicMode } from "../../api/serverMode";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { DirectSeatChip } from "../direct-feed/DirectSeatChip";
 import { RelayLimitChip } from "../relay-limits/RelayLimitChip";
-import { Attribution } from "./attribution";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { FinancialStatus } from "./FinancialStatus";
 import { SaveStatus } from "./SaveStatus";
@@ -32,8 +31,6 @@ export function StatusBar() {
       <DirectSeatChip />
       <SaveStatus />
       <FinancialStatus />
-      <span className="flex-1" />
-      <Attribution text="Charts by TradingView" className="flex-none text-xs text-text-2 hover:text-text" />
     </footer>
   );
 }

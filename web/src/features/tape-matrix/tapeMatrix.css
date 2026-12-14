@@ -597,7 +597,6 @@
   gap: var(--win-gap);
   padding: 0 calc(var(--win-gap) + var(--s0));
   border-top: 1px solid var(--line);
-  border-left: 3px solid var(--warning);
   background: var(--warning-soft);
   color: var(--warning);
   font-size: var(--fs-row-sub);

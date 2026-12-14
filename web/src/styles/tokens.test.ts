@@ -305,33 +305,32 @@ describe("공통 치수 토큰", () => {
     expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{\s*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
   });
 
-  it("바탕·창 면·올린 면·뜨는 면 네 단과 선·글자색이 다크·화이트 새 값이다", () => {
+  it("바탕·창 면·올린 면·뜨는 면과 선·글자색이 다크·화이트 새 값이다", () => {
     const names = ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--line-subtle", "--line", "--line-strong", "--text", "--text-2", "--text-3"];
-    expect(names.map(token)).toEqual(["#08090B", "#15171B", "#0E1013", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
+    expect(names.map(token)).toEqual(["#0E1013", "#0E1013", "#0E1013", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.04)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
     const light = parseThemeProperties(tokensCss, "editorial-light");
-    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FFFFFF", "#F5F6F8", "#E7EAEE", "#FFFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
+    expect(names.map((name) => light.get(name))).toEqual(["#F5F6F8", "#F5F6F8", "#F5F6F8", "#DDE1E6", "#FFFFFF", "rgba(22, 24, 28, 0.055)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#58606B"]);
   });
 
-  it("차트 캔버스 바탕 --chart-bg는 작업 영역 바탕과 창 면 사이에 있고 양쪽과 1.03:1 이상 떨어진다", () => {
+  it("바탕·창 면·차트 바탕은 한 값이라 면끼리 만나는 자리에 경계가 생기지 않는다", () => {
     for (const theme of THEME_KEYS) {
       const properties = parseThemeProperties(tokensCss, theme);
-      const bg = parseColor(properties.get("--bg")!);
-      const chartBg = parseColor(properties.get("--chart-bg")!);
-      const surface = parseColor(properties.get("--surface")!);
-      const bgToChart = contrastRatio(chartBg, bg);
-      const chartToSurface = contrastRatio(surface, chartBg);
-      const bgToSurface = contrastRatio(surface, bg);
-      expect(bgToChart, `${theme} --chart-bg × --bg`).toBeGreaterThanOrEqual(1.03);
-      expect(chartToSurface, `${theme} --surface × --chart-bg`).toBeGreaterThanOrEqual(1.03);
-      expect(bgToChart, theme).toBeLessThan(bgToSurface);
-      expect(chartToSurface, theme).toBeLessThan(bgToSurface);
+      expect([properties.get("--bg"), properties.get("--surface")], theme).toEqual([properties.get("--chart-bg"), properties.get("--chart-bg")]);
     }
   });
 
-  it("창 면이 바탕에서 면만으로 드러나고 이름·가격 글자색은 본문 글자색 하나다", () => {
+  it("남기는 구분선 --line-subtle은 가로 격자 --grid-h 농도다", () => {
     for (const theme of THEME_KEYS) {
       const properties = parseThemeProperties(tokensCss, theme);
-      expect(contrastRatio(parseColor(properties.get("--surface")!), parseColor(properties.get("--bg")!)), theme).toBeGreaterThanOrEqual(1.1);
+      const chartBg = parseColor(properties.get("--chart-bg")!);
+      const faint = (name: string) => contrastRatio(over(parseColor(properties.get(name)!), chartBg), chartBg);
+      expect(faint("--line-subtle"), theme).toBeCloseTo(faint("--grid-h"), 2);
+    }
+  });
+
+  it("이름·가격 글자색은 본문 글자색 하나다", () => {
+    for (const theme of THEME_KEYS) {
+      const properties = parseThemeProperties(tokensCss, theme);
       expect([properties.get("--text-name"), properties.get("--text-price")], theme).toEqual(["var(--text)", "var(--text)"]);
     }
   });

@@ -62,7 +62,7 @@ test("결과 표는 세 열과 정렬·선택 상태, 오래된 일봉·잠정 �
   expect(html).not.toContain("충족일");
   expect(html).not.toContain("첫 봉 조건 일치");
   expect(html).toContain('aria-selected="true"');
-  expect(html).toContain("shadow-[var(--sel-ring-start)]");
+  expect(html).not.toContain("--sel-ring");
   expect(html).not.toContain("shadow-[inset_0_1px_0_var(--line-subtle)]");
   expect(html).not.toContain("focus-visible:shadow");
   expect(html).toContain("삼성전자");
