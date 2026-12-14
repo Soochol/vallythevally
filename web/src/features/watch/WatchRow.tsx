@@ -12,7 +12,7 @@ import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stor
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
-import { LIST_ROW_HEIGHT, LIST_SELECTED_EDGE, SymbolName, listRowFill } from "../list/listRow";
+import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
@@ -163,7 +163,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
       }}
       onContextMenu={(e) => { e.preventDefault(); context(e.clientX, e.clientY, button.current); }}
       className={`group relative ${listRowFill(active)} ${dragging ? "opacity-40" : ""} ${
-        dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : active ? LIST_SELECTED_EDGE : ""
+        dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : ""
       }`}
     >
       <ViOnsetMark code={code} />

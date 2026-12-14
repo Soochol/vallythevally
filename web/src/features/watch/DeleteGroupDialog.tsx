@@ -58,7 +58,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
             ? `${group.symbols.length}종목 중 ${stayCount}종목은 다른 그룹에도 있습니다.`
             : "비어 있는 그룹입니다."}
         </p>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "move" ? "bg-accent-soft text-text shadow-[var(--sel-ring-start)]" : "hover:bg-[var(--hover)]"}`}>
+        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "move" ? "bg-accent-soft text-text" : "hover:bg-[var(--hover)]"}`}>
           <input
             autoFocus
             type="radio"
@@ -91,7 +91,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
             <span className="text-xs text-text-2">이미 그 그룹에 있는 종목은 합칩니다. 목록에서 빠지는 종목 0</span>
           </span>
         </label>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "drop" ? "bg-accent-soft text-text shadow-[var(--sel-ring-start)]" : "hover:bg-[var(--hover)]"}`}>
+        <label className={`flex cursor-pointer items-start gap-2 rounded-m p-2 ${mode === "drop" ? "bg-accent-soft text-text" : "hover:bg-[var(--hover)]"}`}>
           <input
             type="radio"
             name={radioName}

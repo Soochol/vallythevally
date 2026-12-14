@@ -157,12 +157,12 @@ async function selectedShadows(page: Page): Promise<string[]> {
   }, SELECTED_PROBES);
 }
 
-test("고른 상태 표기는 모두 아래·왼쪽 안쪽 선이다", async ({ page }) => {
+test("고른 상태 표기는 면만 쓰고 안쪽 선을 두르지 않는다", async ({ page }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const shadows = await selectedShadows(page);
   expect(shadows).toHaveLength(SELECTED_PROBES.length);
-  expect(shadows.every((shadow) => /inset/.test(shadow) && !/0px 0px 0px 2px/.test(shadow))).toBe(true);
+  expect(shadows.every((shadow) => !/inset/.test(shadow))).toBe(true);
 });
 
 const WINDOW_OUTLINE_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };

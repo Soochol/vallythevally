@@ -42,10 +42,7 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   expect(sideFrame.x).toBeGreaterThanOrEqual(chartFrame.x + chartFrame.width - 1);
   expect(Math.abs(chart.x - (chartFrame.x + 1))).toBeLessThanOrEqual(1);
   expect(Math.abs(chart.width - (chartFrame.width - 2))).toBeLessThanOrEqual(1);
-  const attribution = status.getByRole("link", { name: "Charts by TradingView", exact: true });
-  await expect(attribution).toBeVisible();
-  await expect(attribution).toHaveAttribute("href", "https://www.tradingview.com/");
-  await expect(status).not.toContainText("Charts by TradingView Lightweight Charts™");
+  await expect(status).not.toContainText("Charts by TradingView");
   await expect(status.getByLabel("장 상태", { exact: true })).toHaveCount(0);
   await expect(page.locator("footer")).toHaveCount(1);
   expect(await overflow(page)).toEqual([0, 0]);

@@ -173,7 +173,7 @@ test("스크리너 결과가 있어도 관심종목을 누른 뒤 방향키는 �
   await showsSymbol(page, "삼성전자우");
 });
 
-test("방향키로 고른 줄은 초점 테두리 없이 바탕과 왼쪽 선만 있고 Alt 방향키가 그 줄의 순서를 바꾼다", async ({ scenario, page }) => {
+test("방향키로 고른 줄은 초점 테두리와 왼쪽 선 없이 바탕만 있고 Alt 방향키가 그 줄의 순서를 바꾼다", async ({ scenario, page }) => {
   seed(scenario, FOUR);
   await open(page);
   await main(page, "005930").click();
@@ -191,7 +191,7 @@ test("방향키로 고른 줄은 초점 테두리 없이 바탕과 왼쪽 선만
   expect(activeStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(activeStyle.beforeContent).toBe("none");
   expect(activeStyle.borderLeftWidth).toBe("0px");
-  await expect(panel(page).locator('li[data-code="086520"]')).toHaveCSS("box-shadow", /2px 0px 0px 0px inset/);
+  await expect(panel(page).locator('li[data-code="086520"]')).toHaveCSS("box-shadow", "none");
   await page.keyboard.press("Alt+ArrowDown");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935", "086520", "000660"]);
 });

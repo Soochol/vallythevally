@@ -192,7 +192,7 @@
 }
 
 .wh-table tbody tr[data-filtered] {
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--hover);
 }
 
 .wh-table tbody tr[data-selected] .wh-time,

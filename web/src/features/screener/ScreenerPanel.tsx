@@ -351,7 +351,7 @@ export function ScreenerPanel({
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={activeFilteredRows} livePhase={live.phase} alertControl={alertMenuControl} onRun={toggleLive} />
           ) : (
-            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line-subtle bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
+            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
               <h2 className={desktop && id !== null ? "sr-only" : "text-b font-[600]"}>스크리너</h2>
               <span className="flex-1" />
               <PanelMenu screen={null} rows={activeFilteredRows} status={status} />

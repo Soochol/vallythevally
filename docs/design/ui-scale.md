@@ -6,8 +6,8 @@
 
 | 항목 | 토큰 | 값과 쓰임 |
 | --- | --- | --- |
-| 면 4단 | `--bg` `--surface` `--raised` `--overlay` | 바탕 · 창 · 올린 면(버튼·고른 조각) · 뜨는 면. `--chart-bg`는 바탕과 창 면 사이(차트 창 전체). |
-| 선 3단 | `--line-subtle` `--line` `--line-strong` | 표 묶음 경계 · 입력과 뜨는 면 가장자리 · 활성 창과 고른 고리. 경계는 면이 먼저다. |
+| 면 3단 | `--surface` `--raised` `--overlay` | 창 · 올린 면(버튼·고른 조각) · 뜨는 면. 바탕 `--bg`와 차트 바탕 `--chart-bg`는 창 면과 같은 값이라 면끼리 만나는 자리에 경계가 생기지 않는다. |
+| 선 3단 | `--line-subtle` `--line` `--line-strong` | 창 가장자리·열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리 · 고른 고리. 간격이나 굵기로 나뉘는 곳에는 선을 두지 않는다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | 제목·값 · 본문·보조 값 · 이름표·단위. 강조는 `--accent`(잉크). |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
@@ -30,6 +30,7 @@
 - `--text-name`, `--text-price`는 남은 별칭이다. 새로 쓰지 않는다.
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`다.
 - 스타일 갈래(`data-style`)를 만들지 않는다.
+- 고른 상태를 밑줄이나 왼쪽 띠로 나타내지 않는다. 고른 것은 면(`--accent-soft`, `--raised`)과 굵기로 나타낸다. 활성 창도 외곽선을 바꾸지 않는다.
 
 ## 공용 부품
 
@@ -49,7 +50,7 @@
 | `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
-| `src/styles/selRing.test.ts` | 고른 표시는 토큰으로만 |
+| `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
 | `e2e/design-audit.spec.ts` | 테두리 변·조작부 높이 가짓수·등락색 글자·600 굵기의 상한 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

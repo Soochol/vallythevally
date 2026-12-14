@@ -20,8 +20,6 @@ const RATE_BADGE: Record<ChangeDirection, string> = {
 };
 const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", flat: "" };
 
-export const LIST_SELECTED_EDGE = "shadow-[var(--sel-ring-start)]";
-
 export const listRowFill = (active: boolean) => (active ? "bg-accent-soft" : "hover:bg-[var(--hover)]");
 
 export function SymbolName({ name, code, id }: { name: string; code: SymbolCode; id?: string }) {

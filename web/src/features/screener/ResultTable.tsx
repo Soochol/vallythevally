@@ -33,7 +33,6 @@ import {
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
   listRowFill,
-  LIST_SELECTED_EDGE,
 } from "../list/listRow";
 import {
   type ColumnMaxes,
@@ -108,7 +107,6 @@ const ResultRow = memo(function ResultRow({
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
-  const rowShadow = active ? LIST_SELECTED_EDGE : "";
   const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
@@ -122,7 +120,7 @@ const ResultRow = memo(function ResultRow({
         onSelect(row.symbol);
       }}
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass} ${rowShadow}`}
+      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass}`}
     >
       <td className="pl-[var(--win-pad-x)]">
         <button

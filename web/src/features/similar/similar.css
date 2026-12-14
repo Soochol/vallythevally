@@ -497,7 +497,6 @@
 }
 
 .sim-row {
-  border-left: 2px solid transparent;
   padding: var(--win-gap) var(--win-pad-xs);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
@@ -508,7 +507,6 @@
 }
 
 .sim-row-selected {
-  border-left-color: var(--case);
   background: var(--case-soft);
 }
 

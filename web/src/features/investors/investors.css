@@ -199,12 +199,10 @@
 }
 
 .inv-streak-buy {
-  box-shadow: inset 2px 0 0 var(--up);
   background: var(--up-soft);
 }
 
 .inv-streak-sell {
-  box-shadow: inset 2px 0 0 var(--down);
   background: var(--down-soft);
 }
 

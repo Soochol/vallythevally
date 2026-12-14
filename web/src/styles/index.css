@@ -135,7 +135,7 @@
   .icon-btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); transform: scale(0.95); }
   .icon-btn:disabled, .icon-btn[aria-disabled="true"], .icon-btn:disabled *, .icon-btn[aria-disabled="true"] * { color: var(--text-off); cursor: not-allowed; }
   .icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
-  .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); box-shadow: var(--sel-ring); }
+  .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
   .btn, .btn-ghost, .btn-line, .btn-danger, .btn-primary {
     height: var(--ctl-m); padding: 0 var(--ui-btn-px, var(--s3)); border: 1px solid transparent; border-radius: var(--r-s);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); white-space: nowrap;

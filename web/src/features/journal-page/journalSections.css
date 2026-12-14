@@ -369,7 +369,7 @@
 .jrn-pt-split { grid-template-columns: minmax(0, 1fr) auto; }
 .jrn-pt-sum-row { cursor: pointer; }
 .jrn-pt-sum-row:hover { background: var(--hover); }
-.jrn-pt-sum-row[aria-pressed="true"] { background: var(--hover); box-shadow: inset 2px 0 0 var(--text); }
+.jrn-pt-sum-row[aria-pressed="true"] { background: var(--hover); }
 .jrn-pt-sum-row > span:nth-child(n + 2), .jrn-pt-split > span:nth-child(2) { text-align: right; }
 .jrn-pt-sum-row > span:nth-child(2), .jrn-pt-sum-row > span:nth-child(3) { color: var(--text-3); }
 .jrn-pt-sum-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -446,7 +446,7 @@
   cursor: pointer;
 }
 .jrn-pt-row:hover { background: var(--hover); }
-.jrn-pt-row[aria-pressed="true"] { background: var(--hover); box-shadow: inset 2px 0 0 var(--text); }
+.jrn-pt-row[aria-pressed="true"] { background: var(--hover); }
 .jrn-pt-zero { color: var(--text-3); }
 .jrn-pt-top .jrn-pt-label { font-weight: 600; }
 .jrn-pt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

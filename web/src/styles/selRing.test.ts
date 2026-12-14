@@ -1,16 +1,17 @@
 import { expect, test } from "vitest";
+import tokens from "./tokens.css?raw";
 
-const sheets = import.meta.glob<string>("./*.css", { query: "?raw", import: "default", eager: true });
-const SOURCES = Object.entries(sheets).map(([path, css]) => ({ name: path.replace("./", ""), css }));
-const INSET_EDGE_SHADOW = /box-shadow\s*:\s*inset[^;}]*var\(--sel-edge\)/;
+const sheets = import.meta.glob<string>(["../**/*.css", "../**/*.tsx"], { query: "?raw", import: "default", eager: true });
+const SOURCES = Object.entries(sheets).map(([path, source]) => ({ name: path.replace("../", ""), source }));
+const LEFT_EDGE = /inset\s+(?:2px|3px|var\(--size-2\))\s+0\s+0|inset_2px_0_0|border-left\s*:\s*[23]px\s+solid/;
 
-test("고른 상태의 가장자리 표기는 --sel-ring·--sel-ring-start 토큰 하나에서만 정한다", () => {
-  const handWritten = SOURCES.filter(({ name, css }) => name !== "tokens.css" && INSET_EDGE_SHADOW.test(css)).map(({ name }) => name);
-  expect(handWritten).toEqual([]);
+test("고른 상태는 면으로만 나타내고 밑줄·왼쪽 선 토큰이 없다", () => {
+  expect(tokens).not.toMatch(/--sel-ring/);
+  const users = SOURCES.filter(({ source }) => source.includes("--sel-ring")).map(({ name }) => name);
+  expect(users).toEqual([]);
 });
 
-test("고른 상태는 아래선·왼쪽선 토큰으로 가린다", () => {
-  const tokens = SOURCES.find(({ name }) => name === "tokens.css")!.css;
-  expect(tokens).toMatch(/--sel-ring:\s*inset 0 calc\(-1 \* var\(--size-2\)\) 0 var\(--sel-edge\)/);
-  expect(tokens).toMatch(/--sel-ring-start:\s*inset var\(--size-2\) 0 0 var\(--sel-edge\)/);
+test("왼쪽 가장자리 강조 띠를 쓰지 않는다", () => {
+  const edged = SOURCES.filter(({ source }) => LEFT_EDGE.test(source)).map(({ name }) => name);
+  expect(edged).toEqual([]);
 });

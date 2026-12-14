@@ -534,7 +534,7 @@ test("이미 같은 종목이 있는 그룹에는 놓을 수 없고 머리에 �
   expect(await codes(page)).toEqual(["005935", "086520", "086520", "000660"]);
 });
 
-const head = (page: Page) => panel(page).locator("div.border-b").first();
+const head = (page: Page) => panel(page).getByRole("heading", { name: "관심종목", exact: true }).locator("xpath=..");
 const slot = (page: Page) => panel(page).getByRole("button", { name: "새 그룹", exact: true });
 const listMenu = (page: Page) => panel(page).getByRole("button", { name: /^관심종목 목록: / });
 

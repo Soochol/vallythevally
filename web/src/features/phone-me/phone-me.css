@@ -617,7 +617,6 @@
 
 .phone-me-fill-row[data-active="true"] {
   background: var(--accent-soft);
-  box-shadow: var(--sel-ring-start);
 }
 
 .phone-me-fill-time {
