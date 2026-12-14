@@ -265,6 +265,12 @@ export class Scenario {
     this.on(match, input => { received(input); return pending; });
     return { received: request, reply: (response: FixtureReply) => { this.holds.delete(cleanup); release(response); } };
   }
+  recordedFailures(): readonly string[] {
+    return this.failures;
+  }
+  consumeFailures(): string[] {
+    return this.failures.splice(0);
+  }
   async install(context: BrowserContext): Promise<void> {
     if (this.contexts.has(context)) return;
     this.contexts.add(context);

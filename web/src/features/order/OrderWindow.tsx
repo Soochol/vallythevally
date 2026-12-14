@@ -41,7 +41,7 @@ import { fullRangePrices, hasFullRangeBounds } from "./priceRange";
 import { QuantityRow } from "./QuantityRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
-import { useOrderAccount } from "./useOrderAccount";
+import { usePickableOrderAccount } from "./useOrderAccount";
 import { bestQuotes } from "./bestQuotes";
 import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
@@ -117,6 +117,7 @@ function OrderBody({
   code,
   infoPager,
   choice,
+  onPickAccount,
   route,
   access,
   balance,
@@ -130,6 +131,7 @@ function OrderBody({
   code: SymbolCode;
   infoPager: InfoPager;
   choice: OrderAccountChoice;
+  onPickAccount: (accountRef: string) => void;
   route: OrderRoute;
   access: OrderAccess;
   balance: AccountBalanceState;
@@ -175,13 +177,16 @@ function OrderBody({
   );
 
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance);
-  const fellBack = choice.fellBack;
+  const fellBack = choice.fallback !== "none";
   useEffect(() => {
-    if (!fellBack) return;
-    writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
+    if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
+  }, [fellBack]);
+  const forgetSaved = choice.fallback === "forgetSaved";
+  useEffect(() => {
+    if (!forgetSaved) return;
     const { prefs } = useUiStore.getState();
     setSettings({ ...prefs.orderSettings, account: null });
-  }, [fellBack]);
+  }, [forgetSaved]);
   const routeNotice = route.notice;
   useEffect(() => {
     if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });
@@ -248,7 +253,6 @@ function OrderBody({
     [settings.averageDot, explorerOn, fullPrices, rows, holding?.averagePrice],
   );
 
-  const pickAccount = useStableCallback((account: string) => setSettings({ ...settings, account }));
   const changePresetMode = useStableCallback((presetMode: PresetMode) => {
     setBuyRatio(null);
     const { prefs } = useUiStore.getState();
@@ -314,7 +318,7 @@ function OrderBody({
         symbolName={symbolInfo?.name ?? null}
         nxtTraded={symbolInfo?.nxtEnabled === true}
         choice={choice}
-        onPick={pickAccount}
+        onPick={onPickAccount}
         maskAccount={settings.maskAccount}
         openOrders={data.openOrders}
         balance={data.balance}
@@ -377,7 +381,7 @@ function OrderBody({
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
-  const choice = useOrderAccount();
+  const { choice, pick: pickAccount } = usePickableOrderAccount();
   const route = useOrderRoute(choice);
   const access = useOrderAccess(choice);
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
@@ -403,6 +407,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       code={code}
       infoPager={infoPager}
       choice={choice}
+      onPickAccount={pickAccount}
       route={route}
       access={access}
       balance={balance}
