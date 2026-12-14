@@ -1,4 +1,4 @@
-use server::shared_data::Broker;
+use shared_data::Broker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {

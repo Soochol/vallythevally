@@ -4,7 +4,7 @@ use contract::ingest::DemandKey;
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
 use feed_ingest::broker::{BarWants, Normalizer};
 use feed_ingest::expected::NxtListing;
-use server::market_source::stream::{self, BookSnapshot, ExpectedTrade, StreamEvent};
+use broker_io::market_source::stream::{self, BookSnapshot, ExpectedTrade, StreamEvent};
 
 pub fn kst(h: u32, m: u32, sec: u32) -> KstTime {
     KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap())

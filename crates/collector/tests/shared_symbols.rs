@@ -10,10 +10,10 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
 use server::config::Secret;
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::{Access, KiwoomRest};
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{Board, DataKind, SymbolsBody};
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::{Access, KiwoomRest};
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use shared_data::{Board, DataKind, SymbolsBody};
 use tokio::time::sleep;
 
 fn today() -> KstDate {
@@ -76,7 +76,7 @@ fn start(kiwoom: &Arc<Kiwoom>, clock: &Clock, shared: &Path) -> tokio::task::Joi
     })
 }
 
-fn stored(shared: &Path) -> Option<Arc<server::shared_data::Loaded<SymbolsBody>>> {
+fn stored(shared: &Path) -> Option<Arc<shared_data::Loaded<SymbolsBody>>> {
     let board = Board::<SymbolsBody>::new(DataKind::Symbols);
     board.poll(shared);
     board.current()
@@ -142,9 +142,9 @@ async fn a_list_cut_at_the_page_limit_is_not_written() {
 async fn a_list_much_shorter_than_the_previous_days_is_not_written() {
     let shared = work_dir();
     let yesterday = KstDate::new(2026, 11, 22).unwrap();
-    let rows: Vec<server::shared_data::ListedRow> = (0..100).map(|n| serde_json::from_value(row(&format!("{:06}", 100_000 + n), "이전", "0")).unwrap()).collect();
-    let header = server::shared_data::Header::new(DataKind::Symbols, yesterday, 1, 1, vec![]);
-    server::shared_data::write_snapshot_at(server::shared_data::data_path(shared.path(), DataKind::Symbols, &yesterday.yyyymmdd(), "json"), header, SymbolsBody { rows }).unwrap();
+    let rows: Vec<shared_data::ListedRow> = (0..100).map(|n| serde_json::from_value(row(&format!("{:06}", 100_000 + n), "이전", "0")).unwrap()).collect();
+    let header = shared_data::Header::new(DataKind::Symbols, yesterday, 1, 1, vec![]);
+    shared_data::write_snapshot_at(shared_data::data_path(shared.path(), DataKind::Symbols, &yesterday.yyyymmdd(), "json"), header, SymbolsBody { rows }).unwrap();
     let kiwoom = Arc::new(Kiwoom::default());
     let clock = Clock::fake(kst(today(), 7, 30, 0));
     let task = start(&kiwoom, &clock, shared.path());

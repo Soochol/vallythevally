@@ -1,4 +1,4 @@
-use server::api::{UpdateOrigin, UpdatePhase};
+use browser_contract::{UpdateOrigin, UpdatePhase};
 use server::screener::status_file::DaemonRunState;
 
 use super::wire::Reply;

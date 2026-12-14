@@ -9,7 +9,7 @@ use domain::{KstDate, KstTime, Listing, ListingRow, StockCode, Symbol};
 use market_time::Clock;
 use server::config::Secret;
 use server::history::{DataKind, HistoryError, HistoryWriter};
-use server::shared_data::{Board, DataKind as SharedDataKind, SymbolsBody};
+use shared_data::{Board, DataKind as SharedDataKind, SymbolsBody};
 use tokio::sync::watch;
 
 use crate::args::Arguments;

@@ -7,10 +7,10 @@ use serde::Deserialize;
 
 use super::api::KisApiId;
 use super::master::{MasterCounts, MasterDownload, MasterError, load_master};
-use super::minute_bars::{Minute, MinuteCursor, Position, build};
+use broker_io::kis::minute_bars::{Minute, MinuteCursor, Position, build};
 use super::rest::{KisPage, KisRequest, KisRest};
-pub(crate) use super::wire::{clock_of, date_of, failure_of, float, kis_priority, parse_body, signed_whole};
-pub use super::wire::{centi, whole};
+pub(crate) use broker_io::kis::wire::{clock_of, date_of, failure_of, float, kis_priority, parse_body, signed_whole};
+pub use broker_io::kis::wire::{centi, whole};
 use crate::api::{self, ApiErrorCode, ApiErrorReason};
 use crate::clock::Clock;
 use crate::kis::auth::Halt;

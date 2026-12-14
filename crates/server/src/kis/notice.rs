@@ -6,7 +6,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::auth::KisAuth;
-pub use super::stream::NoticeCipher;
+use super::stream::NoticeCipher;
 use super::stream::{Connector, KisStream, RealFrame, SealedFrame, StreamEvent, Subscription};
 use crate::config::Secret;
 use crate::kiwoom::link::LinkState;

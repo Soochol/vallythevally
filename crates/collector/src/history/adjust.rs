@@ -7,7 +7,7 @@ use domain::{Feed, KstDate, Ohlcv, StockCode, Venue};
 use server::history::{
     AdjustmentRatio, AdjustmentState, DailyBar, FillBound, HistoryError, HistoryWriter, MinuteOfDay, RebuildPlan, Series, VenueRebuild,
 };
-use server::shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
+use shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
 use tokio::sync::watch;
 
 use crate::calendar::Calendar;

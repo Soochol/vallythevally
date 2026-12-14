@@ -19,7 +19,7 @@ use reqwest::Method;
 use serde_json::json;
 use server::script_assist::provider::{Provider, ProviderFailure, Reply};
 use server::shared_reads::{CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment};
-use server::shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+use shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
 use shared_reads::{QuerySettings, Reads, ReadsConfig};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -552,7 +552,7 @@ fn board_reply(kind: &str) -> serde_json::Value {
             judgment: DaemonJudgment::Healthy,
             status: Some(serde_json::from_value(line["status"].clone()).unwrap()),
             sent_at: Some(line["sent_at"].as_str().unwrap().to_owned()),
-            received_at: Some(server::api::UnixSeconds(START_SECS)),
+            received_at: Some(browser_contract::UnixSeconds(START_SECS)),
         }),
         "coverage" => serde_json::to_value(serde_json::from_value::<CollectorCoverage>(line).unwrap()),
         _ => serde_json::to_value(serde_json::from_value::<CollectorDisk>(line).unwrap()),

@@ -7,12 +7,12 @@ use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::{BoxFuture, join_all};
 use rest_pool::{PoolSettings, PooledSource, QUOTE_BATCH_WINDOW};
 use serde_json::Value;
-use server::api::ApiErrorReason;
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::kiwoom::wire::TokenResponse;
-use server::market_source::{Cursor, MarketSource, MergeScope, Priority, SourceError};
+use browser_contract::ApiErrorReason;
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::KiwoomRest;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::kiwoom::wire::TokenResponse;
+use broker_io::market_source::{Cursor, MarketSource, MergeScope, Priority, SourceError};
 use support::{clock_on, pool_of, token_of};
 use tokio::time::{Instant, sleep};
 

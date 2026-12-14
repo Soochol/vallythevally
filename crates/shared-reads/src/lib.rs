@@ -12,13 +12,14 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use contract::ticket::AccountId;
-use server::api::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerLiveRequest};
+use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerLiveRequest};
 use market_time::Clock;
 use server::financials::Financials;
-use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
+use shared_data::{CollectorPaths, Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, CollectorPaths, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
-use server::symbols::{Directory, SymbolDirectory};
+use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
+use broker_io::market_source::Directory;
+use server::symbols::SymbolDirectory;
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
 pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
@@ -302,7 +303,7 @@ impl Reads {
         self.query.as_deref().map(QueryForward::settings)
     }
 
-    pub fn source_phase(&self) -> Option<(server::market_source::health::HealthPhase, i64)> {
+    pub fn source_phase(&self) -> Option<(broker_io::market_source::health::HealthPhase, i64)> {
         self.query.as_ref()?.source_phase()
     }
 
@@ -439,17 +440,17 @@ async fn program_series_split(State(split): State<Arc<ProgramSplit>>, Query(q): 
     split.answer(&q, request).await
 }
 
-async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {
+async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<browser_contract::SymbolInfo>>, ReadFailure> {
     let filter = reads::search_filter(&q)?;
     let query = q.get("q").map_or("", String::as_str);
-    if server::symbols::normalize(query).is_empty() {
+    if broker_io::market_source::normalize(query).is_empty() {
         return Ok(Json(Vec::new()));
     }
     let directory: Arc<Directory> = r.directory()?;
     Ok(Json(reads::search_in(directory.as_ref(), query, filter)))
 }
 
-async fn symbol(State(r): State<Arc<Reads>>, Path(code): Path<String>) -> Result<Json<server::api::SymbolInfo>, ReadFailure> {
+async fn symbol(State(r): State<Arc<Reads>>, Path(code): Path<String>) -> Result<Json<browser_contract::SymbolInfo>, ReadFailure> {
     let symbol = reads::parse_symbol(&code)?;
     let directory: Arc<Directory> = r.directory()?;
     reads::symbol_in(directory.as_ref(), symbol, &code).map(Json)

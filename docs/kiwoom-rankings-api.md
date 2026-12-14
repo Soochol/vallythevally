@@ -58,7 +58,7 @@
 | `creditRatio` | ka10033 | 시장, 거래소, 관리종목 빼기 | `trde_qty_tp` 0, `updown_incls` 1, `crd_cnd` 0 |
 | `mostViewed` | ka00198 | 구간 | 시장·거래소 없음 |
 
-요청 몸의 모양은 `crates/server/src/kiwoom/api.rs`의 생성자가 정한다. 서버는 `Ranking`을 그 생성자로 바꾸기만 한다.
+요청 몸의 모양은 `crates/broker-io/src/kiwoom/api.rs`의 생성자가 정한다. 서버는 `Ranking`을 그 생성자로 바꾸기만 한다.
 
 ### 열
 
@@ -154,4 +154,4 @@ ka10095가 실패하거나 어떤 종목의 행을 주지 않거나 그 종목�
 | 되풀이되는 `next-key`, 키 없는 `cont-yn: Y`, 행이 있는데 하나도 읽히지 않은 페이지 | `503 kiwoom_unavailable`, 사유 `protocol` |
 | 앱 종목 목록을 아직 받지 못했다 | 다른 조회와 같은 종목 목록 실패 |
 
-키움 호출은 [REST 대기열](../crates/server/src/kiwoom/rest.rs)을 지나므로 초당 호출 한도, 같은 요청 합치기, 관문 규칙을 그대로 따른다.
+키움 호출은 [REST 대기열](../crates/broker-io/src/kiwoom/rest/mod.rs)을 지나므로 초당 호출 한도, 같은 요청 합치기, 관문 규칙을 그대로 따른다.

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use server::shared_data::{MinuteBar, MinuteInstrument, MinuteTrade, MinuteVenue};
+use shared_data::{MinuteBar, MinuteInstrument, MinuteTrade, MinuteVenue};
 
 use super::read::{Exchange, RawTick};
 use crate::kst::KstTime;

@@ -15,12 +15,12 @@ use collector::history::status::{HistoryPhase, read_status};
 use collector::history::wire::{ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER};
 use domain::{Feed, IndexCode, Ohlcv, Price, Venue, Volume};
 use rest_pool::{PoolSettings, RestPool};
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
+use browser_contract::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
 use market_time::{Clock, kst};
 use server::history::{
     BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryReader, HistoryWriter, ProgramDay, Series, SeriesRead,
 };
-use server::kiwoom::wire::WON_PER_MILLION_U64;
+use broker_io::kiwoom::wire::WON_PER_MILLION_U64;
 use tokio::sync::watch;
 
 use crate::support::{

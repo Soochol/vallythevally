@@ -11,22 +11,23 @@ use domain::{KstDate, KstTime, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use futures::future::BoxFuture;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::api::Market as ApiMarket;
+use browser_contract::Market as ApiMarket;
 use server::app::{ApplicationInputs, application};
 use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
 use server::db::AppDb;
 use server::http::router;
-use server::kis::auth::KisAuth;
-use server::kis::rest::KisRest;
-use server::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
-use server::kis::transport::{HttpRequest as KisRequest, HttpResponse as KisResponse, Transport as KisTransport, TransportError as KisTransportError};
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::{Access, KiwoomRest};
-use server::kiwoom::stream::KiwoomStream;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{Board, Broker, DataKind, OverviewBody};
-use server::symbols::{Directory, SymbolDirectory};
+use broker_io::kis::auth::KisAuth;
+use broker_io::kis::rest::KisRest;
+use broker_io::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
+use broker_io::kis::transport::{HttpRequest as KisRequest, HttpResponse as KisResponse, Transport as KisTransport, TransportError as KisTransportError};
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::{Access, KiwoomRest};
+use broker_io::kiwoom::stream::KiwoomStream;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::market_source::Directory;
+use shared_data::{Board, Broker, DataKind, OverviewBody};
+use server::symbols::SymbolDirectory;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
@@ -202,7 +203,7 @@ async fn run_once(job: &dyn SharedJob, market: Market<'_>, seat: Seat<'_>) -> Re
     job.run(JobCall { observation_date: seat.day, slice: seat.slice, peers: seat.peers, period: std::time::Duration::from_secs(60), market, shared_dir: seat.shared, key: seat.key, clock: seat.clock, options: &Value::Null }).await
 }
 
-fn overview_file(shared: &Path) -> Option<(server::shared_data::Header, OverviewBody)> {
+fn overview_file(shared: &Path) -> Option<(shared_data::Header, OverviewBody)> {
     let board = Board::<OverviewBody>::new(DataKind::MarketOverview);
     board.poll(shared);
     board.current().map(|loaded| (loaded.header.clone(), loaded.body.clone()))
@@ -428,7 +429,7 @@ impl KisTransport for FuturesFakeKis {
         let iscd = request.query.iter().find(|(k, _)| *k == "FID_INPUT_ISCD").map(|(_, v)| v.clone()).unwrap_or_default();
         let iscd2 = request.query.iter().find(|(k, _)| *k == "FID_INPUT_ISCD_2").map(|(_, v)| v.clone()).unwrap_or_default();
         self.queries.lock().unwrap().push((iscd.clone(), iscd2.clone()));
-        let body = if request.path == server::kis::api::KisApiId::InvestorTimeByMarket.path() && iscd == "K2I" && iscd2 == "F001" {
+        let body = if request.path == broker_io::kis::api::KisApiId::InvestorTimeByMarket.path() && iscd == "K2I" && iscd2 == "F001" {
             json!({
                 "rt_cd": "0",
                 "msg_cd": "MCA00000",
@@ -443,7 +444,7 @@ impl KisTransport for FuturesFakeKis {
                 }]
             })
             .to_string()
-        } else if request.path == server::kis::api::KisApiId::InvestorTimeByMarket.path() {
+        } else if request.path == broker_io::kis::api::KisApiId::InvestorTimeByMarket.path() {
             json!({
                 "rt_cd": "0",
                 "msg_cd": "MCA00000",
@@ -451,7 +452,7 @@ impl KisTransport for FuturesFakeKis {
                 "output": [{"prsn_ntby_tr_pbmn": "-10000", "frgn_ntby_tr_pbmn": "20000", "orgn_ntby_tr_pbmn": "-10000"}]
             })
             .to_string()
-        } else if request.path == server::kis::api::KisApiId::ProgramToday.path() {
+        } else if request.path == broker_io::kis::api::KisApiId::ProgramToday.path() {
             json!({
                 "rt_cd": "0",
                 "msg_cd": "MCA00000",
@@ -538,7 +539,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let (rows_after, _) = server::market_overview::read_records(&ledger).unwrap().unwrap();
     assert_eq!(rows_after.len(), 1, "같은 날 16:10을 다시 돌려도 원장 줄은 한 줄이다");
 
-    let shared_data = server::shared_data::SharedData::new();
+    let shared_data = shared_data::SharedData::new();
     shared_data.poll_reads(&shared).await;
     let polled = shared_data.futures_days.current().expect("SharedData::poll_reads가 원장을 읽는다");
     assert_eq!(polled.len(), 1);

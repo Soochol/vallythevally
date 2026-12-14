@@ -1,8 +1,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
-use server::api::{Ranking, RankingPages};
-use server::market_source::rankings::condition_key;
-use server::shared_data::{DEFAULT_PAGES, default_rankings};
+use browser_contract::{Ranking, RankingPages};
+use broker_io::market_source::rankings::condition_key;
+use shared_data::{DEFAULT_PAGES, default_rankings};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

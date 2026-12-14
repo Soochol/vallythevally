@@ -19,8 +19,8 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
 use server::collector::telegram::Telegram;
-use server::kiwoom::token_file::credential_id;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::kiwoom::token_file::credential_id;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixStream};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -59,7 +59,7 @@ fn active_keys(folder: &Path) -> Vec<ActiveKey> {
     [("collect-01", KeyRole::Collecting), ("collect-02", KeyRole::Collecting), ("spare-01", KeyRole::Spare)]
         .into_iter()
         .map(|(name, role)| ActiveKey {
-            broker: server::shared_data::Broker::Kiwoom,
+            broker: shared_data::Broker::Kiwoom,
             identity: identity(name, role),
             app_key: server::config::Secret::new(app_key_of(name)),
             app_secret: server::config::Secret::new(format!("FAKE-SECRET-{name}")),
@@ -998,11 +998,11 @@ async fn a_daemon_restarted_after_close_skips_completed_after_close_work_and_onl
         let root = data.parent().unwrap();
         let issued_at = at(20, 6, 0).unix();
         for key in active_keys(root) {
-            let lock = server::instance::InstanceLock::acquire(&key.lock_path).unwrap();
-            let file = server::kiwoom::token_file::TokenFile::new(key.token_path, &lock);
-            let saved = server::kiwoom::token_file::Saved {
+            let lock = broker_io::instance::InstanceLock::acquire(&key.lock_path).unwrap();
+            let file = broker_io::kiwoom::token_file::TokenFile::new(key.token_path, &lock);
+            let saved = broker_io::kiwoom::token_file::Saved {
                 credential: Some(key.identity.app_key_hash),
-                token: Some(server::kiwoom::token_file::SavedToken {
+                token: Some(broker_io::kiwoom::token_file::SavedToken {
                     value: format!("FAKE-TOKEN-postclose-{}", key.identity.name),
                     expires_dt: "20991231000000".to_owned(),
                     issued_at,

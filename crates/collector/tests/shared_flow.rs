@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use collector::protocol::KeyName;
 use collector::shared::flow::{FLOW_KINDS, FLUSH_EVERY, FileFlowStore, FlowKindSpec, remove_finished_days, spawn};
 use serde_json::{Value, json};
-use server::shared_data::{FlowBlock, FlowCursor, daily_micro_live_path, flow_folder, flow_links_path, flow_path, read_micro_live_file};
+use shared_data::{FlowBlock, FlowCursor, daily_micro_live_path, flow_folder, flow_links_path, flow_path, read_micro_live_file};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY: &str = "20261124";

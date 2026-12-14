@@ -5,11 +5,11 @@ use std::time::Duration;
 use contract::feed::{SourceState, WhaleRow, WhaleSide as FeedWhaleSide, WhaleSummaryRow};
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
 use domain::KstTime;
-use server::api::{WhaleEvent, WhaleSide, WhaleStockSummary};
+use browser_contract::{WhaleEvent, WhaleSide, WhaleStockSummary};
 use market_time::Clock;
 use server::market::whale::WhaleBoard;
 use server::market::whale_source::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorWhaleTail, whale_observation_day};
-use server::shared_data::{Board, DataKind, SymbolsBody};
+use shared_data::{Board, DataKind, SymbolsBody};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -218,7 +218,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use domain::{KstDate, TimeOfDay};
-    use server::shared_data::{Header, ListedRow, WhaleLogRecord, WhaleLogSide, WhaleLogVenue, WhaleLogWriter, flow_links_path, whale_log_path, write_snapshot};
+    use shared_data::{Header, ListedRow, WhaleLogRecord, WhaleLogSide, WhaleLogVenue, WhaleLogWriter, flow_links_path, whale_log_path, write_snapshot};
 
     use super::*;
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 use collector::protocol::KeyName;
 use collector::shared::quotes::{Applied, CLOSE_AFTER_SECS, FLUSH_EVERY, LiveQuotes, QuoteFeed, QuoteStats, QuoteWorker, read_books, spawn};
 use serde_json::{Map, Value, json};
-use server::shared_data::{BookLevel, BookRow, CurrentQuotes, QuoteDay, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
+use shared_data::{BookLevel, BookRow, CurrentQuotes, QuoteDay, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY: u32 = 20_261_123;

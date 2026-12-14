@@ -184,7 +184,7 @@ _Avoid_: 시세 원천, 데이터 소스
 _Avoid_: 메인 키, 기본 키
 
 **시세 공급원 경계**:
-서버가 시세 REST를 증권사와 무관하게 부르는 자리(`crates/server/src/market_source/`). 기능 모듈은 이 경계만 부른다. 입력과 출력은 도메인 타입과 경계의 중립 타입뿐이고, 증권사의 요청·응답 타입과 오류는 구현 안에서 바뀐다. 공급원은 할 수 있는 기능을 닫힌 집합 `MarketFeature`로 알리고, 기능 모듈은 증권사 이름이 아니라 이 집합으로 판단한다. 집합에 없는 기능을 요청하면 닫힌 사유 `unsupported_by_source`로 답한다. 첫 구현은 키움이고 키움은 모든 기능을 갖는다.
+서버와 수집기가 시세 REST를 증권사와 무관하게 부르는 자리(`broker-io`, `crates/broker-io/src/market_source/`). 기능 모듈은 이 경계만 부른다. 입력과 출력은 도메인 타입과 경계의 중립 타입뿐이고, 증권사의 요청·응답 타입과 오류는 구현 안에서 바뀐다. 공급원은 할 수 있는 기능을 닫힌 집합 `MarketFeature`로 알리고, 기능 모듈은 증권사 이름이 아니라 이 집합으로 판단한다. 집합에 없는 기능을 요청하면 닫힌 사유 `unsupported_by_source`로 답한다. 첫 구현은 키움이고 키움은 모든 기능을 갖는다.
 _Avoid_: 브로커 어댑터
 
 **키움 핸들**:
@@ -285,7 +285,7 @@ _Avoid_: 관리자 등급, 어드민 권한
 _Avoid_: 백도어, 운영자 뒷문, 관리자 포털
 
 **공용 자료**:
-운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다. 파일 형식·쓰기·읽기·판은 `shared-data`(`crates/shared-data`) 크레이트에 있고 `server`는 `server::shared_data`로 재수출한다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)).
+운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다. 파일 형식·쓰기·읽기·판은 `shared-data`(`crates/shared-data`) 크레이트에 있다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)).
 _Avoid_: 공유 데이터, 공통 시세
 
 **키 배정표**:
@@ -351,7 +351,7 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 _Avoid_: 백업, 업로드, 복제
 
 **브라우저 계약**:
-브라우저와 서버가 HTTP·WebSocket으로 주고받는 요청·응답 계약 DTO의 원본(`browser-contract`, `crates/browser-contract/src/`). `ts-rs` 단위 시험(`cargo test -p browser-contract`)으로 `web/src/api/generated/`에 TypeScript 정의를 생성하고 `server`는 `server::api`로 재수출한다. 기기 서명·허브 와이어·직결 엔진 호출을 다루는 `contract`(`crates/contract`) 크레이트와 구분되는 잎 크레이트다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)).
+브라우저와 서버가 HTTP·WebSocket으로 주고받는 요청·응답 계약 DTO의 원본(`browser-contract`, `crates/browser-contract/src/`). `ts-rs` 단위 시험(`cargo test -p browser-contract`)으로 `web/src/api/generated/`에 TypeScript 정의를 생성한다. 기기 서명·허브 와이어·직결 엔진 호출을 다루는 `contract`(`crates/contract`) 크레이트와 구분되는 잎 크레이트다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)).
 _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내부 타입
 
 **공용 시세 평면**:

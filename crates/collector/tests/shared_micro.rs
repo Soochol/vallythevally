@@ -9,7 +9,7 @@ use collector::shared::flow::{FileFlowStore, remove_finished_days};
 use collector::shared::micro::{MICRO_FIDS, MICRO_TYPE_CODE};
 use collector::shared::{LiveTapConfig, spawn_live_tap};
 use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE};
-use server::shared_data::{FlowCursor, flow_path};
+use shared_data::{FlowCursor, flow_path};
 use tempfile::tempdir;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 

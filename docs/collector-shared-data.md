@@ -1,6 +1,6 @@
 # 공용 자료 파일
 
-수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 형식 타입과 쓰기 함수는 `shared-data` 크레이트(`crates/shared-data/src/`, `server::shared_data`로 재수출)에 있고, 수집기는 그 타입으로 쓴다.
+수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 형식 타입과 쓰기 함수는 `shared-data` 크레이트(`crates/shared-data/src/`)에 있고, 수집기는 그 타입으로 쓴다.
 
 ## 서버 설정
 

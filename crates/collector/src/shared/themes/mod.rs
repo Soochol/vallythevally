@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use domain::{KstTime, TimeOfDay};
 use serde_json::Value;
 use server::kiwoom_themes::{CATALOG_AT, StoredCatalog, StoredTheme, collect};
-use server::shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, ThemeEntry, ThemesBody, data_path, write_snapshot};
+use shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, ThemeEntry, ThemesBody, data_path, write_snapshot};
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 

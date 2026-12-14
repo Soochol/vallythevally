@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command as OsCommand;
 use tokio::sync::mpsc;
 
-use server::shared_data::Broker;
+use shared_data::Broker;
 
 use crate::collect::config::Variables;
 use crate::protocol::{Command, Event, KeyName, ProtocolError, encode_line, parse_event};

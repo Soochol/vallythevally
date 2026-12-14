@@ -11,7 +11,7 @@ use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
 use duckdb::{Config, Connection};
 use serde_json::{Map, json};
-use server::shared_data::daily_micro_path;
+use shared_data::daily_micro_path;
 use tempfile::tempdir;
 
 const DATE: u32 = 20_261_124;

@@ -1,7 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use server::shared_data::{
+use shared_data::{
     WHALE_RETENTION_DAYS, WhaleLogRecord, WhaleLogSide, WhaleLogVenue, WhaleLogWriter, prune_old_whale_dirs, whale_log_path, whales_root_dir,
 };
 
@@ -100,7 +100,7 @@ impl WhaleStore for FileWhaleStore {
 mod tests {
     use std::fs;
 
-    use server::shared_data::read_whale_log_file;
+    use shared_data::read_whale_log_file;
 
     use super::*;
 

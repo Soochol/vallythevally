@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use domain::KstTime;
 use market_time::Clock;
-use server::kiwoom::api::MarketRequest;
-use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
-use server::kiwoom::transport::Transport;
+use broker_io::kiwoom::api::MarketRequest;
+use broker_io::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
+use broker_io::kiwoom::transport::Transport;
 use tokio::sync::{Notify, watch};
 
 use crate::breaker::{Admission, Breaker, CoolingCause, Health, Outcome};
@@ -431,7 +431,7 @@ mod tests {
     struct UnusedTransport;
 
     impl Transport for UnusedTransport {
-        fn send(&self, _req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+        fn send(&self, _req: broker_io::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<broker_io::kiwoom::transport::HttpResponse, broker_io::kiwoom::transport::TransportError>> {
             Box::pin(async { unreachable!() })
         }
     }
@@ -490,9 +490,9 @@ mod tests {
     struct DailyLimitTransport;
 
     impl Transport for DailyLimitTransport {
-        fn send(&self, _req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+        fn send(&self, _req: broker_io::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<broker_io::kiwoom::transport::HttpResponse, broker_io::kiwoom::transport::TransportError>> {
             Box::pin(async {
-                Ok(server::kiwoom::transport::HttpResponse {
+                Ok(broker_io::kiwoom::transport::HttpResponse {
                     status: 429,
                     next_key: None,
                     body: serde_json::json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
@@ -503,19 +503,19 @@ mod tests {
 
     fn make_live_lane(root: &std::path::Path, name: &str) -> LaneSpec {
         let token_path = root.join(name).join("token.json");
-        let credential = server::kiwoom::token_file::credential_id(&format!("FAKE-{name}"));
-        let lock = server::instance::InstanceLock::acquire(&token_path.with_file_name("collector.lock")).unwrap();
-        let saved = server::kiwoom::token_file::Saved {
+        let credential = broker_io::kiwoom::token_file::credential_id(&format!("FAKE-{name}"));
+        let lock = broker_io::instance::InstanceLock::acquire(&token_path.with_file_name("collector.lock")).unwrap();
+        let saved = broker_io::kiwoom::token_file::Saved {
             credential: Some(credential.clone()),
-            token: Some(server::kiwoom::token_file::SavedToken {
+            token: Some(broker_io::kiwoom::token_file::SavedToken {
                 value: format!("TOKEN-{name}"),
                 expires_dt: "20991231000000".to_owned(),
                 issued_at: 1_796_000_000,
             }),
             last_request_at: 1_796_000_000,
-            ..server::kiwoom::token_file::Saved::default()
+            ..broker_io::kiwoom::token_file::Saved::default()
         };
-        server::kiwoom::token_file::TokenFile::new(token_path.clone(), &lock).save(&saved).unwrap();
+        broker_io::kiwoom::token_file::TokenFile::new(token_path.clone(), &lock).save(&saved).unwrap();
         LaneSpec { name: name.to_owned(), token_path, credential }
     }
 
@@ -527,7 +527,7 @@ mod tests {
         let pool = RestPool::new(specs, Arc::new(DailyLimitTransport), Clock::frozen(now), PoolSettings::default());
         pool.refresh_tokens();
 
-        let req = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
+        let req = broker_io::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
         let cont = ContKey::new("p2");
 
         let first = pool.call_on(LaneId(0), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
@@ -551,14 +551,14 @@ mod tests {
     }
 
     impl Transport for ControlledInFlightTransport {
-        fn send(&self, req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+        fn send(&self, req: broker_io::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<broker_io::kiwoom::transport::HttpResponse, broker_io::kiwoom::transport::TransportError>> {
             if req.cont.as_ref().map(|c| c.as_str()) == Some("hold") {
                 let entered = Arc::clone(&self.hold_entered);
                 let release = self.hold_release.lock().unwrap().take().expect("single held request");
                 return Box::pin(async move {
                     entered.notify_one();
                     let _ = release.await;
-                    Ok(server::kiwoom::transport::HttpResponse {
+                    Ok(broker_io::kiwoom::transport::HttpResponse {
                         status: 200,
                         next_key: None,
                         body: serde_json::json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": []}).to_string(),
@@ -566,7 +566,7 @@ mod tests {
                 });
             }
             Box::pin(async {
-                Ok(server::kiwoom::transport::HttpResponse {
+                Ok(broker_io::kiwoom::transport::HttpResponse {
                     status: 429,
                     next_key: None,
                     body: serde_json::json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
@@ -590,8 +590,8 @@ mod tests {
         let pool = Arc::new(RestPool::new(specs, transport, Clock::frozen(now), settings));
         pool.refresh_tokens();
 
-        let req_a = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
-        let req_b = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("000660").unwrap());
+        let req_a = broker_io::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
+        let req_b = broker_io::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("000660").unwrap());
         let entered = hold_entered.notified();
         tokio::pin!(entered);
         entered.as_mut().enable();

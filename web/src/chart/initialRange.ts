@@ -50,6 +50,10 @@ function firstDayStartFrom(bars: readonly Bar[], index: number): number | null {
   return null;
 }
 
+function showsWholeHistory(input: Pick<FitInput, "period" | "visibleBars">): boolean {
+  return input.visibleBars === null && (input.period === "Y" || input.period === "Q");
+}
+
 export function initialRangeOf(input: FitInput, startIndex: number, endIndex: number): IRange<number> {
   const to = endIndex + (input.rightOffset ?? RIGHT_OFFSET);
   const readable = readableMinuteBars(input);
@@ -59,15 +63,33 @@ export function initialRangeOf(input: FitInput, startIndex: number, endIndex: nu
     const snapped = dayStart !== null && (input.bars.length - dayStart) * 2 >= readable;
     return { from: snapped ? startIndex + dayStart - 0.5 : endIndex + 1 - readable, to };
   }
-  const whole = input.visibleBars === null && (input.period === "Y" || input.period === "Q");
   const show = input.visibleBars ?? (input.narrow ? NARROW_BARS : DESKTOP_BARS);
-  return whole
+  return showsWholeHistory(input)
     ? { from: startIndex - 0.5, to: input.rightOffset === 0 ? endIndex : endIndex + 0.5 + Math.min(2, input.bars.length * 0.05) }
     : { from: endIndex + 1 - show, to };
 }
 
+interface Anchor {
+  start: number;
+  end: number;
+  lastTime: Time;
+}
+
+interface HeldFit {
+  range: IRange<number>;
+  host: HostSize;
+  applied: boolean;
+  endIndex: number;
+  lastTime: Time;
+  shape: string;
+}
+
+function fitShapeOf(input: FitInput): string {
+  return [input.period, input.visibleBars, input.narrow, input.rightOffset ?? RIGHT_OFFSET, input.replaying ?? false].join("|");
+}
+
 export class InitialRange {
-  private fitted: { range: IRange<number>; host: HostSize; applied: boolean } | null = null;
+  private fitted: HeldFit | null = null;
 
   constructor(
     private readonly scale: () => RangeScale,
@@ -84,30 +106,18 @@ export class InitialRange {
   }
 
   fit(input: FitInput): IRange<number> | null {
-    const first = input.bars[0];
-    const last = input.bars.at(-1);
-    if (!first || !last) return null;
-    const scale = this.scale();
-    const start = scale.timeToIndex(toChartTime(first.t), false);
-    const end = scale.timeToIndex(toChartTime(last.t), false);
-    if (start === null || end === null) return null;
-    const range = initialRangeOf({ ...input, plotWidth: scale.width() }, start, end);
-    const current = scale.getVisibleLogicalRange();
-    const alreadySettled = !this.pending && current !== null && sameRange(current, range);
-    const entry = { range, host: this.host(), applied: alreadySettled };
-    this.fitted = null;
-    scale.applyOptions({ lockVisibleTimeRangeOnResize: true });
-    if (!alreadySettled) scale.setVisibleLogicalRange(range);
-    this.fitted = entry;
-    if (!alreadySettled) {
-      this.afterNextPaint(() => {
-        if (this.fitted !== entry) return;
-        entry.applied = true;
-        const settled = this.scale().getVisibleLogicalRange();
-        if (settled && !sameRange(settled, entry.range)) this.release();
-      });
-    }
-    return range;
+    const anchor = this.anchorOf(input);
+    if (!anchor) return null;
+    return this.hold(input, anchor, initialRangeOf({ ...input, plotWidth: this.scale().width() }, anchor.start, anchor.end));
+  }
+
+  refit(input: FitInput): IRange<number> | null {
+    const held = this.fitted;
+    if (!held || held.shape !== fitShapeOf(input) || showsWholeHistory(input)) return this.fit(input);
+    const anchor = this.anchorOf(input);
+    if (!anchor) return null;
+    const shift = anchor.end - held.endIndex;
+    return this.hold(input, anchor, { from: held.range.from + shift, to: held.range.to + shift });
   }
 
   release(): void {
@@ -124,7 +134,7 @@ export class InitialRange {
   rangeChanged(range: IRange<number> | null): void {
     const fitted = this.fitted;
     if (!range || !fitted) return;
-    if (sameRange(range, fitted.range)) {
+    if (sameRange(range, this.rangeFollowingBars(fitted))) {
       fitted.applied = true;
       return;
     }
@@ -133,5 +143,42 @@ export class InitialRange {
 
   forget(): void {
     this.fitted = null;
+  }
+
+  private anchorOf(input: FitInput): Anchor | null {
+    const first = input.bars[0];
+    const last = input.bars.at(-1);
+    if (!first || !last) return null;
+    const scale = this.scale();
+    const lastTime = toChartTime(last.t);
+    const start = scale.timeToIndex(toChartTime(first.t), false);
+    const end = scale.timeToIndex(lastTime, false);
+    return start === null || end === null ? null : { start, end, lastTime };
+  }
+
+  private rangeFollowingBars(entry: HeldFit): IRange<number> {
+    const index = this.scale().timeToIndex(entry.lastTime, false);
+    const shift = index === null ? 0 : index - entry.endIndex;
+    return { from: entry.range.from + shift, to: entry.range.to + shift };
+  }
+
+  private hold(input: FitInput, anchor: Anchor, range: IRange<number>): IRange<number> {
+    const scale = this.scale();
+    const current = scale.getVisibleLogicalRange();
+    const alreadySettled = !this.pending && current !== null && sameRange(current, range);
+    const entry: HeldFit = { range, host: this.host(), applied: alreadySettled, endIndex: anchor.end, lastTime: anchor.lastTime, shape: fitShapeOf(input) };
+    this.fitted = null;
+    scale.applyOptions({ lockVisibleTimeRangeOnResize: true });
+    if (!alreadySettled) scale.setVisibleLogicalRange(range);
+    this.fitted = entry;
+    if (!alreadySettled) {
+      this.afterNextPaint(() => {
+        if (this.fitted !== entry) return;
+        entry.applied = true;
+        const settled = this.scale().getVisibleLogicalRange();
+        if (settled && !sameRange(settled, this.rangeFollowingBars(entry))) this.release();
+      });
+    }
+    return range;
   }
 }

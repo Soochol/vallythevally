@@ -3,12 +3,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use domain::{StockCode, Symbol, TimeOfDay};
 use serde_json::Value;
-use server::market_source::Priority;
-use server::market_source::rankings::{RankedRow, RankingSource};
-use server::api::SymbolCode;
-use server::kis::rankings::KisRankings;
+use broker_io::market_source::Priority;
+use broker_io::market_source::rankings::{RankedRow, RankingSource};
+use browser_contract::SymbolCode;
+use broker_io::kis::rankings::KisRankings;
 use server::rankings::KiwoomRankings;
-use server::shared_data::{Broker, ConditionEntry, ConditionState, DEFAULT_PERIOD_SECS, DataKind, Header, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, part_path, read_own_part, write_snapshot_at};
+use shared_data::{Broker, ConditionEntry, ConditionState, DEFAULT_PERIOD_SECS, DataKind, Header, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, part_path, read_own_part, write_snapshot_at};
 use tokio::sync::watch;
 
 use super::capability::Capability;
@@ -72,7 +72,7 @@ fn plan<'a>(options: &'a RankingsOptions, capability: &Capability, peers: &[Brok
 
 async fn fetch_one(source: &dyn RankingSource, condition: &Condition, pages: u8) -> Result<Walked, String> {
     let (_demand_sender, best) = watch::channel(Priority::Background);
-    let mut demand = server::market_source::rankings::Demand::new(best);
+    let mut demand = broker_io::market_source::rankings::Demand::new(best);
     walk(source, &condition.ranking, pages, &mut demand).await
 }
 

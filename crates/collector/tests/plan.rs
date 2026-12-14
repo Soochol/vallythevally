@@ -13,7 +13,7 @@ use collector::protocol::{KeyName, RealType, Scope};
 use collector::supervise::{STOCK_TYPES, effective_plan, registrations_of};
 use collector::universe::{Diff, Entry, MarketName, StockKind, UniverseFile};
 use serde_json::json;
-use server::kiwoom::token_file::credential_id;
+use broker_io::kiwoom::token_file::credential_id;
 
 const DATE: u32 = 20261118;
 

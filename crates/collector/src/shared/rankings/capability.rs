@@ -2,19 +2,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use server::api::Ranking;
+use browser_contract::Ranking;
 use market_time::Clock;
 use server::config::{KisCredentials, Secret};
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::kis::auth::KisAuth;
-use server::kis::rankings::KisRankings;
-use server::kis::rest::KisRest;
-use server::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisHttpResponse, Transport as KisTransport, TransportError as KisTransportError};
-use server::market_source::rankings::RankingSource;
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::KiwoomRest;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::kis::auth::KisAuth;
+use broker_io::kis::rankings::KisRankings;
+use broker_io::kis::rest::KisRest;
+use broker_io::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisHttpResponse, Transport as KisTransport, TransportError as KisTransportError};
+use broker_io::market_source::rankings::RankingSource;
 use server::rankings::KiwoomRankings;
-use server::shared_data::Broker;
+use shared_data::Broker;
 
 struct Unconnected;
 

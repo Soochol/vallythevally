@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use contract::ops::{OpsQueryLanes, OpsSurface};
-use server::api::UnixSeconds;
+use browser_contract::UnixSeconds;
 use server::collector::wire::CollectorLaneHealth;
 use server::shared_reads::{CollectorAskFailure, CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment, collector_failure_message, read_collector_coverage, read_collector_disk, read_collector_status};
 

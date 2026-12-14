@@ -1,8 +1,8 @@
 use std::process::ExitCode;
 
 use domain::IndexCode;
-use server::api::Market;
-use server::sector_taxonomy::tracked_sector_codes;
+use browser_contract::Market;
+use broker_io::sector_taxonomy::tracked_sector_codes;
 
 pub mod adjust;
 pub mod answer;

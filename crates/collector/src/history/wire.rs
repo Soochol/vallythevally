@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use server::history::{
     BasisPoints, CreditDay, DailyBar, ForeignHoldingDay, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, MinuteBar, MinuteOfDay, ProgramDay,
 };
-use server::kiwoom::api::ListedMarket;
+use broker_io::kiwoom::api::ListedMarket;
 
 pub const FETCH_PATH: &str = "/internal/history/fetch";
 pub const ERROR_KIND_HEADER: &str = "x-history-error-kind";

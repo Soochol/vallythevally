@@ -532,7 +532,7 @@ fn clock_start_requires_loopback_ws_and_valid_kst_timestamp() {
 #[tokio::test]
 async fn child_session_writes_symbol_flow_and_link_events() {
     use crate::shared::flow::FileFlowStore;
-    use server::shared_data::{FlowCursor, flow_links_path, flow_path};
+    use shared_data::{FlowCursor, flow_links_path, flow_path};
 
     let peer = Peer::accepting();
     let paths = Paths::new();
@@ -744,7 +744,7 @@ async fn a_session_outage_reaches_the_quote_gaps() {
 
 #[tokio::test(start_paused = true)]
 async fn order_book_frames_over_synthetic_transport_emit_quote_cell_live_feed_and_current() {
-    use server::shared_data::{
+    use shared_data::{
         CurrentQuoteCellEntry, QuoteCell, QuoteCellFeedLine, live_quote_cell_current_path, live_quote_cell_feed_path,
         read_live_quote_cell_current, read_live_quote_cell_feed,
     };

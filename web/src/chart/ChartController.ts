@@ -333,6 +333,7 @@ export class ChartController {
         axisWidth: this.chart.priceScale("right").width() + this.axisSizer.leftAxisWidth(),
       }),
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
+      onAvoidChange: () => { if (!this.disposed) this.renderExtremes(); },
     });
     this.extremeTags = new ExtremeTags(el);
     this.daySeparators = new DaySeparators(this.chart, {
@@ -1190,6 +1191,7 @@ export class ChartController {
     this.axisSizer.fitAxisWidth();
     if (this.axisLabels.refresh(++this.axisFrame, time)) this.legendScheduler.scheduleFrame();
     this.legendScheduler.renderLegend();
+    this.legend.flushPresentation();
     this.renderExtremes();
     this.crosshairMarker.refresh();
   }

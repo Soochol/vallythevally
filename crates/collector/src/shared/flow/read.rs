@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde_json::value::RawValue;
-use server::shared_data::FlowRow;
+use shared_data::FlowRow;
 
 use crate::shared::real_frame::{EntryValues, ItemVenue, for_each_real_entry, split_item};
 use super::FlowKindSpec;

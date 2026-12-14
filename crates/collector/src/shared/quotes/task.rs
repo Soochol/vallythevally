@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::KstDate;
-use server::shared_data::minute_closed::{KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute};
-use server::shared_data::{
+use shared_data::minute_closed::{KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute};
+use shared_data::{
     CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE,
     live_quote_cell_root,
 };

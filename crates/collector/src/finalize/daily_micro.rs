@@ -15,7 +15,7 @@ use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
 use serde::Deserialize;
-use server::shared_data::{daily_micro_dir, daily_micro_path};
+use shared_data::{daily_micro_dir, daily_micro_path};
 
 use super::complete::{COMPLETE_FORMAT_VERSION, read_complete_for_version};
 use super::merge::into_io;

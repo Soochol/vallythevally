@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use server::shared_data::Broker;
+use shared_data::Broker;
 
 use super::JobName;
 use crate::keys::{ActiveKey, KeyRole};

@@ -6,10 +6,13 @@ publish.workspace = true
 
 [dependencies]
 axum = "0.8"
+broker-io = { path = "../broker-io" }
+browser-contract = { path = "../browser-contract" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 market-time = { path = "../market-time" }
 server = { path = "../server", default-features = false }
+shared-data = { path = "../shared-data" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 serde_json = "1"
 tracing = "0.1"

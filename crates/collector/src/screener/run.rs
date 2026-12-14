@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use domain::KstDate;
-use server::api::{KstDate as ApiDate, UnixSeconds, UpdateOrigin, UpdatePhase};
+use browser_contract::{KstDate as ApiDate, UnixSeconds, UpdateOrigin, UpdatePhase};
 use server::bars::BarError;
 use market_time::Clock;
 use server::screener::acquire_writer_lock;
@@ -13,7 +13,7 @@ use server::screener::refetch_policy::AUTO_REFETCH_MAX_SYMBOLS;
 use server::screener::status_file::{CopyStatusFile, DaemonRunState, ExportRecord, RefetchSummaryStatus, STATUS_FILE_VERSION, status_file_path};
 use server::screener::store::Store;
 use server::screener::update::{UpdateKind, UpdateRunner, refill_listing_from_feed};
-use server::shared_data::daily_micro_dir_fingerprint;
+use shared_data::daily_micro_dir_fingerprint;
 use tokio::sync::{mpsc, watch};
 
 use super::alert::AlertState;
@@ -402,7 +402,7 @@ impl Daemon {
 
     async fn send_pending_alerts(&mut self) {
         let status = self.snapshot_status();
-        let calendar_paths = server::shared_data::CollectorPaths::shared_only(self.config.shared_dir.clone());
+        let calendar_paths = shared_data::CollectorPaths::shared_only(self.config.shared_dir.clone());
         let alerts = self.alerts.observe(&status, self.last_export_error.as_deref(), self.clock.now(), |day| server::calendar::is_trading_day(&calendar_paths, day));
         let Some(telegram) = &self.config.telegram else {
             return;

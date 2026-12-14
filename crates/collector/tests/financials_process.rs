@@ -433,7 +433,7 @@ async fn an_authentication_refusal_stops_the_job_and_sends_one_telegram_message(
 
 #[test]
 fn an_alert_is_sent_once_per_stop_and_again_after_the_stop_clears() {
-    let mut page = serde_json::from_value::<server::api::FinancialUpdatePage>(json!({
+    let mut page = serde_json::from_value::<browser_contract::FinancialUpdatePage>(json!({
         "id": 1, "status": "stopped", "phase": "recent", "stopReason": "authentication", "nextCheckAt": null, "canResume": true, "automatic": true,
         "latestCheckPending": false, "historyCompletedCompanies": 0, "historyFailedCompanies": 0, "recentFailedCompanies": 0, "historyComplete": false,
         "fromYear": 2024, "throughYear": 2026, "totalSymbols": 1, "processedSymbols": 1, "unsupportedSymbols": 0, "unverifiedSymbols": 0, "unverifiedDividends": 0,
@@ -442,17 +442,17 @@ fn an_alert_is_sent_once_per_stop_and_again_after_the_stop_clears() {
     let mut watch = AlertWatch::default();
     assert!(watch.observe(&page).is_some());
     assert!(watch.observe(&page).is_none(), "the same stop is not repeated");
-    page.status = server::api::FinancialUpdateStatus::Pausing;
+    page.status = browser_contract::FinancialUpdateStatus::Pausing;
     assert!(watch.observe(&page).is_none());
-    page.stop_reason = Some(server::api::FinancialUpdateStopReason::RateLimited);
+    page.stop_reason = Some(browser_contract::FinancialUpdateStopReason::RateLimited);
     assert!(watch.observe(&page).unwrap().contains("호출 한도"), "a different stop is announced");
-    page.stop_reason = Some(server::api::FinancialUpdateStopReason::User);
+    page.stop_reason = Some(browser_contract::FinancialUpdateStopReason::User);
     assert!(watch.observe(&page).is_none(), "an operator pause needs no alert");
-    page.stop_reason = Some(server::api::FinancialUpdateStopReason::Storage);
+    page.stop_reason = Some(browser_contract::FinancialUpdateStopReason::Storage);
     assert!(watch.observe(&page).unwrap().contains("저장소"));
     page.stop_reason = None;
     assert!(watch.observe(&page).is_none());
-    page.stop_reason = Some(server::api::FinancialUpdateStopReason::Storage);
+    page.stop_reason = Some(browser_contract::FinancialUpdateStopReason::Storage);
     assert!(watch.observe(&page).is_some(), "a stop that returns after the job recovered is announced again");
     assert_eq!(collector::financials::alert::alert_kind(&page), Some(AlertKind::Storage));
 }
