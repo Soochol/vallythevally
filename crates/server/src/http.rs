@@ -105,6 +105,7 @@ impl AppState {
 
     pub fn begin_shutdown(&self) {
         self.shutdown.signal.send_replace(true);
+        self.screener.begin_shutdown();
     }
 
     pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
@@ -883,14 +884,14 @@ mod tests {
     async fn fixture(kiwoom_down: bool, loaded: bool) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         tokio::time::resume();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         tokio::time::pause();
         build(kiwoom_down, loaded, dir, db)
     }
 
     async fn live_fixture(loaded: bool) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         build(false, loaded, dir, db)
     }
 
@@ -966,7 +967,7 @@ mod tests {
         }
         let (stream, _desired) = KiwoomStream::detached();
         let (events, receiver) = tokio::sync::mpsc::channel(64);
-        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols, db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let hub = state.hub.clone();
@@ -1406,11 +1407,16 @@ mod tests {
     async fn watchlists_take_every_list_the_old_single_list_limit_took() {
         let f = live_fixture(true).await;
         let legacy_body = |codes: &[String]| json!({"symbols": codes, "revision": i64::MAX}).to_string();
-        let mut codes: Vec<String> = Vec::new();
+        let empty_len = legacy_body(&[]).len();
+        let mut count = (setup::JSON_LIMIT - empty_len + 1) / 9;
+        let mut codes: Vec<String> = (0..count).map(|i| format!("{:06}", 100_000 + i)).collect();
         while legacy_body(&codes).len() <= setup::JSON_LIMIT {
-            codes.push(format!("{:06}", 100_000 + codes.len()));
+            codes.push(format!("{:06}", 100_000 + count));
+            count += 1;
         }
+        assert!(legacy_body(&codes).len() > setup::JSON_LIMIT);
         codes.pop();
+        assert!(legacy_body(&codes).len() <= setup::JSON_LIMIT);
         assert!(codes.len() >= 7_274, "리뷰 반례(7,274종목)보다 크다: {}", codes.len());
 
         let lists: Vec<Value> = (0..20)
@@ -1852,7 +1858,7 @@ mod tests {
     async fn requests_already_waiting_for_the_symbol_list_end_when_kiwoom_rejects_auth() {
         let dir = tempfile::tempdir().unwrap();
         tokio::time::resume();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         tokio::time::pause();
         let fake = Arc::new(FakeTransport::new(Duration::from_millis(300), |s| {
             if s.api_id == ApiId::Au10001 {
@@ -1865,7 +1871,7 @@ mod tests {
         let symbols = Arc::new(SymbolDirectory::default());
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, events) = tokio::sync::mpsc::channel(64);
-        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols: symbols.clone(), db, screener_store, stream: (stream, events), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let app = router(state);

@@ -2,6 +2,7 @@ use crate::secrets::Secret;
 use contract::ticket::AccountId;
 use std::collections::HashSet;
 use std::fmt;
+use std::time::Duration;
 use url::{Host, Url};
 
 #[derive(Debug)]
@@ -106,12 +107,30 @@ pub struct ApiConfig {
     pub catalog_token: Option<Secret>,
 }
 
-#[derive(Clone, Debug, Default)]
+pub const DEFAULT_OPS_HUB_TIMEOUT: Duration = Duration::from_secs(2);
+pub const DEFAULT_OPS_SOCKET_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug)]
 pub struct OperatorConfig {
     pub accounts: HashSet<AccountId>,
     pub feed_health_url: Option<Url>,
     pub collector_socket: Option<std::path::PathBuf>,
     pub catalog_workspace: Option<AccountId>,
+    pub hub_timeout: Duration,
+    pub socket_timeout: Duration,
+}
+
+impl Default for OperatorConfig {
+    fn default() -> Self {
+        Self {
+            accounts: HashSet::new(),
+            feed_health_url: None,
+            collector_socket: None,
+            catalog_workspace: None,
+            hub_timeout: DEFAULT_OPS_HUB_TIMEOUT,
+            socket_timeout: DEFAULT_OPS_SOCKET_TIMEOUT,
+        }
+    }
 }
 
 pub fn parse_feed_health_url(value: &str) -> Result<Url, ConfigError> {

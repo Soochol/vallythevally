@@ -4643,7 +4643,8 @@ mod tests {
         h.events.send(program_event(&h, 300)).await.unwrap();
         take(&out).await;
         let next_day = kst(KstDate::new(2026, 11, 10).unwrap(), 0, 5, 0);
-        h.clock.sleep_until(next_day).await;
+        h.clock.jump(next_day.unix() - h.clock.now().unix());
+        tokio::time::sleep(Duration::from_secs(2)).await;
         let (next_conn, next_out) = connect(&h).await;
         subscribe_feed(&h, next_conn, "next-day", FeedKind::Program, Venue::Combined);
         assert_eq!(take(&next_out).await, [feed_subscribed("next-day", FeedKind::Program)]);

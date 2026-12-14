@@ -83,7 +83,7 @@ impl Harness {
         let db = crate::support::template_db::open_app_db(&tmp.path().join("db.sqlite")).await;
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, events) = tokio::sync::mpsc::channel(1);
-        let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+        let store = server::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock: clock.clone(), symbols: Arc::new(SymbolDirectory::default()), db, screener_store: store, stream: (stream, events), static_dir: tmp.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(Access::Open);
         Harness { app: router(state), clock, kiwoom, _tmp: tmp }

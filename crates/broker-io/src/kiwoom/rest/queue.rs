@@ -273,6 +273,8 @@ pub(super) struct Queue {
     pub(super) held: bool,
     #[cfg(any(test, feature = "testing"))]
     pub(super) metrics: DispatchMetrics,
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) retry_delay_override: Option<Duration>,
     pub(super) issue: IssueRun,
     pub(super) pause_issue: Option<Arc<PauseGate>>,
     pub(super) lanes: [VecDeque<u64>; 5],

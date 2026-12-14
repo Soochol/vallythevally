@@ -1076,7 +1076,7 @@ pub(crate) mod tests {
 
     pub(crate) fn market(stocks: usize, days: &[KstDate]) -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let store = Store::open_with_threads(&dir.path().join("screener.duckdb"), 1).unwrap();
         let codes: Vec<StockCode> = (0..stocks).map(|i| StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap()).collect();
         let listing: Vec<ScreenerListing> = codes.iter().map(|&code| ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[0]), excludable_as: vec![], market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }).collect();
         store.replace_listing(&listing).unwrap();

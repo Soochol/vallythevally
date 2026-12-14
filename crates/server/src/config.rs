@@ -160,12 +160,15 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_KRX_BASE_URL",
     "VALLY_KIS_MASTER_BASE_URL",
     "VALLY_ETF_COLLECT",
+    "VALLY_ETF_CALL_SPACING_MILLIS",
     "VALLY_ETF_PDF_DIR",
     "VALLY_ETF_SHARES_DIR",
     "VALLY_ETF_SHARES_BACKFILL_DAYS",
+    "VALLY_SYMBOL_READY_WAIT_MILLIS",
     "VALLY_PUBLIC_IP_URL",
     "VALLY_FINANCIAL_DB_PATH",
     "VALLY_MARKET_SAMPLES_DIR",
+    "VALLY_KIWOOM_THEMES_COLLECT",
     "VALLY_KIWOOM_THEMES_DIR",
     "VALLY_WHALES_DIR",
     "VALLY_COLLECTOR_SOCKET",
@@ -220,12 +223,15 @@ pub struct Config {
     pub krx_base_url: String,
     pub kis_master_base_url: String,
     pub etf_collect: bool,
+    pub etf_call_spacing: Duration,
     pub etf_pdf_dir: PathBuf,
     pub etf_shares_dir: PathBuf,
     pub etf_shares_backfill_days: u32,
+    pub symbol_ready_wait: Duration,
     pub public_ip_url: String,
     pub financial_db_path: PathBuf,
     pub market_samples_dir: PathBuf,
+    pub kiwoom_themes_collect: bool,
     pub kiwoom_themes_dir: PathBuf,
     pub whales_dir: PathBuf,
     pub collector_socket: Option<PathBuf>,
@@ -282,6 +288,30 @@ fn etf_shares_backfill_days(vars: &BTreeMap<String, String>) -> Result<u32, Conf
             Ok(days) if (1..=MAX_ETF_SHARES_BACKFILL_DAYS).contains(&days) => Ok(days),
             _ => Err(ConfigError(format!("VALLY_ETF_SHARES_BACKFILL_DAYS는 1~{MAX_ETF_SHARES_BACKFILL_DAYS} 정수입니다: {s}"))),
         },
+    }
+}
+
+const OFFICIAL_NAVER_BASE_URL: &str = "https://stock.naver.com";
+const OFFICIAL_KRX_BASE_URL: &str = "https://data-dbg.krx.co.kr";
+
+fn loopback_positive_millis(
+    vars: &BTreeMap<String, String>,
+    key: &str,
+    default: Duration,
+    loopback_ready: bool,
+    requirement: &str,
+) -> Result<Duration, ConfigError> {
+    match vars.get(key).filter(|v| !v.is_empty()) {
+        None => Ok(default),
+        Some(s) => {
+            if !loopback_ready {
+                return Err(ConfigError(format!("{key}는 {requirement}와만 쓸 수 있습니다")));
+            }
+            match s.parse::<u64>() {
+                Ok(millis) if millis > 0 => Ok(Duration::from_millis(millis)),
+                _ => Err(ConfigError(format!("{key}는 1 이상의 정수입니다: {s}"))),
+            }
+        }
     }
 }
 
@@ -537,9 +567,23 @@ impl Config {
         if clock_start.is_some() && (kis_credentials.is_some() || kis_urls_given) && kis_base_endpoint == KisEndpoint::Official {
             return Err(ConfigError("VALLY_CLOCK_START는 루프백 한투 주소(VALLY_KIS_BASE_URL, VALLY_KIS_WS_URL)와만 쓸 수 있습니다".into()));
         }
-        let naver_base_url = public_or_loopback("VALLY_NAVER_BASE_URL", url("VALLY_NAVER_BASE_URL"), "https://stock.naver.com")?;
+        let naver_base_url = public_or_loopback("VALLY_NAVER_BASE_URL", url("VALLY_NAVER_BASE_URL"), OFFICIAL_NAVER_BASE_URL)?;
         let krx_api_key = present("VALLY_KRX_API_KEY").map(Secret::new);
-        let krx_base_url = public_or_loopback("VALLY_KRX_BASE_URL", url("VALLY_KRX_BASE_URL"), "https://data-dbg.krx.co.kr")?;
+        let krx_base_url = public_or_loopback("VALLY_KRX_BASE_URL", url("VALLY_KRX_BASE_URL"), OFFICIAL_KRX_BASE_URL)?;
+        let etf_call_spacing = loopback_positive_millis(
+            &vars,
+            "VALLY_ETF_CALL_SPACING_MILLIS",
+            crate::etf::PDF_CALL_SPACING,
+            naver_base_url != OFFICIAL_NAVER_BASE_URL && krx_base_url != OFFICIAL_KRX_BASE_URL,
+            "루프백 네이버·KRX 주소(VALLY_NAVER_BASE_URL, VALLY_KRX_BASE_URL)",
+        )?;
+        let symbol_ready_wait = loopback_positive_millis(
+            &vars,
+            "VALLY_SYMBOL_READY_WAIT_MILLIS",
+            crate::symbols::READY_WAIT,
+            rest_endpoint == Endpoint::Loopback,
+            "루프백 키움 주소(VALLY_KIWOOM_BASE_URL, VALLY_KIWOOM_WS_URL)",
+        )?;
         let etf_shares_backfill_days = etf_shares_backfill_days(&vars)?;
         let assist = assist_settings(&vars, clock_start.is_some())?;
         let kis_master_base_url = public_or_loopback("VALLY_KIS_MASTER_BASE_URL", url("VALLY_KIS_MASTER_BASE_URL"), KIS_MASTER_BASE_URL)?;
@@ -621,10 +665,17 @@ impl Config {
                 Some("off") => false,
                 Some(other) => return Err(ConfigError(format!("VALLY_ETF_COLLECT는 on이나 off입니다: {other}"))),
             },
+            etf_call_spacing,
             etf_pdf_dir: vars.get("VALLY_ETF_PDF_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("etf-pdf")),
+            symbol_ready_wait,
             public_ip_url,
             financial_db_path: vars.get("VALLY_FINANCIAL_DB_PATH").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("financials.db")),
             market_samples_dir: vars.get("VALLY_MARKET_SAMPLES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("market-samples")),
+            kiwoom_themes_collect: match vars.get("VALLY_KIWOOM_THEMES_COLLECT").filter(|v| !v.is_empty()).map(String::as_str) {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(ConfigError(format!("VALLY_KIWOOM_THEMES_COLLECT는 on이나 off입니다: {other}"))),
+            },
             kiwoom_themes_dir: vars.get("VALLY_KIWOOM_THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("kiwoom-themes")),
             whales_dir: vars.get("VALLY_WHALES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("whales")),
             db_path,

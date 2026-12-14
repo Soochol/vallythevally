@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use axum::{Router, body::Body, http::Request};
 use domain::{KstDate, TimeOfDay, Weekday};
-use duckdb::Connection;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
@@ -23,7 +22,7 @@ use server::shared_data::micro_minutes::{
 use server::symbols::Directory;
 use tower::ServiceExt;
 
-use super::{CLOSED, Harness, TODAY, at_sec, date_of, program_sql, tick_flow_row, tick_sql, write_complete, write_parquet};
+use super::{CLOSED, Harness, TODAY, at_sec, date_of, program_sql, tick_flow_row, tick_sql, with_duckdb, write_complete, write_parquet};
 
 fn broker_sql(recv_ms: i64, buy_qty: u64, sell_qty: u64, foreign_est: Option<i64>) -> String {
     let mut cols = vec!["'005930_AL' AS symbol".to_owned(), format!("{recv_ms}::BIGINT AS recv_ms")];
@@ -75,41 +74,6 @@ fn write_micro_minutes_parquet_with_options(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(&format!("SET threads = 1; CREATE TABLE rows ({cols});")).unwrap();
-    let mut appender = conn.appender("rows").unwrap();
-    for row in rows {
-        let (p_qty, p_net_m, p_buy_m, p_sell_m) = match row.program {
-            Some(p) => (Some(p.net_buy_qty), Some(p.net_buy_million_won), Some(p.buy_million_won), Some(p.sell_million_won)),
-            None => (None, None, None, None),
-        };
-        let (b_est, b_top5) = match row.broker {
-            Some(b) => (b.foreign_est_net_qty, Some(b.top5_foreign_net_qty)),
-            None => (None, None),
-        };
-        appender
-            .append_row(duckdb::params![
-                row.symbol,
-                row.minute,
-                row.tick.trades,
-                row.tick.buy_volume,
-                row.tick.sell_volume,
-                row.tick.total_traded_won,
-                row.tick.whale_net_won,
-                row.tick.large_net_won,
-                row.tick.mid_net_won,
-                row.tick.retail_net_won,
-                p_qty,
-                p_net_m,
-                p_buy_m,
-                p_sell_m,
-                b_est,
-                b_top5,
-            ])
-            .unwrap();
-    }
-    appender.flush().unwrap();
-    drop(appender);
     let mut kv_pairs = Vec::new();
     if let Some(version) = format_version {
         kv_pairs.push(format!("'{METADATA_FORMAT_VERSION}': '{version}'"));
@@ -123,10 +87,46 @@ fn write_micro_minutes_parquet_with_options(
         format!(", KV_METADATA {{ {} }}", kv_pairs.join(", "))
     };
     let escaped = path.to_string_lossy().replace('\'', "''");
-    conn.execute_batch(&format!(
-        "COPY (SELECT * FROM rows ORDER BY {COL_SYMBOL}, {COL_MINUTE}) TO '{escaped}' (FORMAT PARQUET, COMPRESSION ZSTD{kv_clause});"
-    ))
-    .unwrap();
+    with_duckdb(|conn| {
+        conn.execute_batch(&format!("CREATE OR REPLACE TEMP TABLE rows ({cols});")).unwrap();
+        let mut appender = conn.appender("rows").unwrap();
+        for row in rows {
+            let (p_qty, p_net_m, p_buy_m, p_sell_m) = match row.program {
+                Some(p) => (Some(p.net_buy_qty), Some(p.net_buy_million_won), Some(p.buy_million_won), Some(p.sell_million_won)),
+                None => (None, None, None, None),
+            };
+            let (b_est, b_top5) = match row.broker {
+                Some(b) => (b.foreign_est_net_qty, Some(b.top5_foreign_net_qty)),
+                None => (None, None),
+            };
+            appender
+                .append_row(duckdb::params![
+                    row.symbol,
+                    row.minute,
+                    row.tick.trades,
+                    row.tick.buy_volume,
+                    row.tick.sell_volume,
+                    row.tick.total_traded_won,
+                    row.tick.whale_net_won,
+                    row.tick.large_net_won,
+                    row.tick.mid_net_won,
+                    row.tick.retail_net_won,
+                    p_qty,
+                    p_net_m,
+                    p_buy_m,
+                    p_sell_m,
+                    b_est,
+                    b_top5,
+                ])
+                .unwrap();
+        }
+        appender.flush().unwrap();
+        drop(appender);
+        conn.execute_batch(&format!(
+            "COPY (SELECT * FROM rows ORDER BY {COL_SYMBOL}, {COL_MINUTE}) TO '{escaped}' (FORMAT PARQUET, COMPRESSION ZSTD{kv_clause});"
+        ))
+        .unwrap();
+    });
 }
 
 fn write_micro_minutes_parquet(shared_dir: &Path, date: KstDate, symbol: &str, rows: &[MicroMinuteRow], format_version: Option<&str>) {
@@ -136,17 +136,18 @@ fn write_micro_minutes_parquet(shared_dir: &Path, date: KstDate, symbol: &str, r
 fn write_archive_foreign_brokers(root: &Path, date: &str, symbol: &str, buy_qty: i64, sell_qty: i64) {
     let dir = root.join(date).join(symbol).join("hogaplay");
     std::fs::create_dir_all(&dir).unwrap();
-    let conn = Connection::open_in_memory().unwrap();
     let sql = format!(
         "SELECT 90500100::BIGINT AS ts_ms, 1::INTEGER AS seq, 'buy' AS side, 1::TINYINT AS rank, '모간스탠리' AS broker, {buy_qty}::INTEGER AS qty_today, 100::INTEGER AS qty_delta \
          UNION ALL \
          SELECT 90500100::BIGINT AS ts_ms, 1::INTEGER AS seq, 'sell' AS side, 1::TINYINT AS rank, '유비에스증권' AS broker, {sell_qty}::INTEGER AS qty_today, 50::INTEGER AS qty_delta"
     );
-    conn.execute_batch(&format!(
-        "SET threads = 1; COPY ({sql}) TO '{}' (FORMAT parquet)",
-        dir.join("brokers.parquet").display()
-    ))
-    .unwrap();
+    with_duckdb(|conn| {
+        conn.execute_batch(&format!(
+            "COPY ({sql}) TO '{}' (FORMAT parquet)",
+            dir.join("brokers.parquet").display()
+        ))
+        .unwrap();
+    });
 }
 
 struct SharedBudgetHost(Arc<AppState>);
@@ -645,6 +646,7 @@ async fn foreign_broker_series_counts_hoga_archive_fallback_days_against_raw_lim
     folder.add_tick(idx, 100_000, 1_200, Some(TradeSide::Buy));
     let ticks_only_rows = folder.into_rows("005930");
     let mut sum_src = None;
+    let mut broker_src = None;
     let mut trading_days = Vec::new();
     let mut cursor = end_day;
     while trading_days.len() < 35 {
@@ -658,7 +660,14 @@ async fn foreign_broker_series_counts_hoga_archive_fallback_days_against_raw_lim
                 write_micro_minutes_parquet(&shared_dir, cursor, "005930", &ticks_only_rows, Some("1"));
                 sum_src = Some(dest);
             }
-            write_archive_foreign_brokers(&archive_dir, &day_str, "005930", 5_000, 1_500);
+            let broker_dest = archive_dir.join(&day_str).join("005930").join("hogaplay").join("brokers.parquet");
+            if let Some(src) = &broker_src {
+                std::fs::create_dir_all(broker_dest.parent().unwrap()).unwrap();
+                std::fs::copy(src, &broker_dest).unwrap();
+            } else {
+                write_archive_foreign_brokers(&archive_dir, &day_str, "005930", 5_000, 1_500);
+                broker_src = Some(broker_dest);
+            }
             trading_days.push(cursor);
         }
         cursor = cursor.add_days(-1);
@@ -694,14 +703,14 @@ fn write_corrupt_schema_parquet(shared_dir: &Path, date: KstDate, symbol: &str) 
     let date_str = format_date_yyyymmdd(date);
     let path = micro_minutes::symbol_bucket_path(shared_dir, &date_str, symbol, DEFAULT_BUCKETS);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let conn = Connection::open_in_memory().unwrap();
     let escaped = path.to_string_lossy().replace('\'', "''");
-    conn.execute_batch(&format!(
-        "SET threads = 1; \
-         COPY (SELECT '{symbol}'::VARCHAR AS {COL_SYMBOL}, 540::INTEGER AS {COL_MINUTE}) TO '{escaped}' \
-         (FORMAT PARQUET, KV_METADATA {{ '{METADATA_FORMAT_VERSION}': '1', '{METADATA_BUCKETS}': '{DEFAULT_BUCKETS}' }});"
-    ))
-    .unwrap();
+    with_duckdb(|conn| {
+        conn.execute_batch(&format!(
+            "COPY (SELECT '{symbol}'::VARCHAR AS {COL_SYMBOL}, 540::INTEGER AS {COL_MINUTE}) TO '{escaped}' \
+             (FORMAT PARQUET, KV_METADATA {{ '{METADATA_FORMAT_VERSION}': '1', '{METADATA_BUCKETS}': '{DEFAULT_BUCKETS}' }});"
+        ))
+        .unwrap();
+    });
 }
 
 #[tokio::test]

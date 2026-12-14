@@ -13,7 +13,6 @@ use crate::app::AppState;
 use crate::read_limit::ReadClass;
 
 pub const OPS_STATUS_CACHE_MS: i64 = 5_000;
-const HUB_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_CLASSES: [(ReadClass, OpsReadClass); 5] = [
     (ReadClass::Operator, OpsReadClass::Source),
     (ReadClass::Shared, OpsReadClass::Shared),
@@ -40,11 +39,11 @@ pub(crate) struct StatusBoard {
 }
 
 impl StatusBoard {
-    pub(super) fn new(collector: Arc<CollectorViews>) -> Self {
+    pub(super) fn new(collector: Arc<CollectorViews>, hub_timeout: Duration) -> Self {
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(HUB_TIMEOUT)
+            .timeout(hub_timeout)
             .build()
             .expect("루프백 HTTP 클라이언트");
         Self { http, collector, cache: SingleFlight::new() }

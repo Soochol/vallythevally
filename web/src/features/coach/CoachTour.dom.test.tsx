@@ -48,7 +48,12 @@ function setRect(element: HTMLElement, rect: { left: number; top: number; width:
   }));
 }
 
+let originalInnerWidth: PropertyDescriptor | undefined;
+let originalInnerHeight: PropertyDescriptor | undefined;
+
 beforeEach(() => {
+  originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+  originalInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
   mockMatchMedia(true);
   Object.defineProperty(window, "innerWidth", { value: 1440, writable: true, configurable: true });
   Object.defineProperty(window, "innerHeight", { value: 900, writable: true, configurable: true });
@@ -70,6 +75,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (originalInnerWidth) {
+    Object.defineProperty(window, "innerWidth", originalInnerWidth);
+  } else {
+    delete (window as { innerWidth?: unknown }).innerWidth;
+  }
+  if (originalInnerHeight) {
+    Object.defineProperty(window, "innerHeight", originalInnerHeight);
+  } else {
+    delete (window as { innerHeight?: unknown }).innerHeight;
+  }
   useCoachStore.getState().reset();
 });
 

@@ -16,8 +16,8 @@ use common::{ScriptedTransport, Server};
 use domain::KstDate;
 use serde_json::{Value, json};
 
-const COLLECTED_ONCE: Duration = Duration::from_millis(600);
-const SPACING: Duration = Duration::from_millis(500);
+const COLLECTED_ONCE: Duration = Duration::from_millis(60);
+const TEST_SPACING_MILLIS: u64 = 50;
 
 const DAY_ONE: &str = "2026-11-19";
 const DAY_TWO: &str = "2026-11-20";
@@ -36,14 +36,23 @@ enum Reply {
     Status(u16),
 }
 
+type HoldPair = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 #[derive(Default)]
 struct NaverFake {
     calls: Mutex<Vec<(String, Instant)>>,
     replies: Mutex<HashMap<String, Reply>>,
     served: Mutex<HashMap<String, String>>,
+    holds: Mutex<HashMap<String, HoldPair>>,
 }
 
 impl NaverFake {
+    fn hold(&self, code: &str) -> HoldPair {
+        let arrived = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        self.holds.lock().unwrap().insert(code.into(), (arrived.clone(), release.clone()));
+        (arrived, release)
+    }
     fn reply(&self, code: &str, reply: Reply) {
         self.replies.lock().unwrap().insert(code.into(), reply);
     }
@@ -63,6 +72,11 @@ impl NaverFake {
 
 async fn components(State(fake): State<Arc<NaverFake>>, Path(code): Path<String>) -> Response {
     fake.calls.lock().unwrap().push((code.clone(), Instant::now()));
+    let hold = fake.holds.lock().unwrap().remove(&code);
+    if let Some((arrived, release)) = hold {
+        arrived.notify_one();
+        release.notified().await;
+    }
     let replies = fake.replies.lock().unwrap();
     match replies.get(&code) {
         Some(Reply::Body(body)) => {
@@ -128,11 +142,27 @@ impl Rig {
         for market_sample in ["ka10051", "ka90005"] {
             kiwoom.respond_with(market_sample, 500, json!({"return_code": 1, "return_msg": "이 시험은 장중 표본을 쓰지 않는다"}));
         }
-        Rig { naver, naver_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: reqwest::Client::new(), base: String::new() }
+        Rig { naver, naver_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: common::http_client(), base: String::new() }
     }
 
     async fn start(&mut self, clock_start: &str) {
-        let server = Server::spawn_with(&self.kiwoom, &self.tmp.path().join("run/server.lock"), self.tmp.path(), &[("VALLY_CLOCK_START", OsStr::new(clock_start)), ("VALLY_NAVER_BASE_URL", OsStr::new(&self.naver_base))]);
+        self.start_with_spacing(clock_start, 1).await;
+    }
+
+    async fn start_with_spacing(&mut self, clock_start: &str, spacing_millis: u64) {
+        let spacing = spacing_millis.to_string();
+        let server = Server::spawn_with(
+            &self.kiwoom,
+            &self.tmp.path().join("run/server.lock"),
+            self.tmp.path(),
+            &[
+                ("VALLY_CLOCK_START", OsStr::new(clock_start)),
+                ("VALLY_ETF_COLLECT", OsStr::new("on")),
+                ("VALLY_ETF_CALL_SPACING_MILLIS", OsStr::new(&spacing)),
+                ("VALLY_NAVER_BASE_URL", OsStr::new(&self.naver_base)),
+                ("VALLY_SCREENER_MODE", OsStr::new("copy")),
+            ],
+        );
         self.base = format!("http://{}", server.addr().await);
         self.server = Some(server);
     }
@@ -168,11 +198,11 @@ impl Rig {
     }
 
     async fn until<F: Future<Output = bool>>(&self, what: &str, mut condition: impl FnMut() -> F) {
-        for _ in 0..400 {
+        for _ in 0..4000 {
             if condition().await {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("{what}: 40초 안에 이뤄지지 않았습니다. 서버 로그: {}", self.server.as_ref().map(Server::logs).unwrap_or_default());
     }
@@ -203,7 +233,7 @@ async fn schedule_fetches_each_etf_once_spaced_and_stores_by_date() {
     for code in etfs {
         rig.naver.ok(code, DAY_ONE, Day::One);
     }
-    rig.start("20261119110000").await;
+    rig.start_with_spacing("20261119110000", TEST_SPACING_MILLIS).await;
 
     tokio::time::sleep(COLLECTED_ONCE).await;
     assert_eq!(rig.naver.count(), 0, "정한 시각 전에는 부르지 않는다");
@@ -215,7 +245,7 @@ async fn schedule_fetches_each_etf_once_spaced_and_stores_by_date() {
     let mut expected: Vec<String> = etfs.iter().map(|code| (*code).to_owned()).collect();
     expected.sort();
     assert_eq!(rig.naver.codes_called(), expected, "ETF마다 정확히 한 번, 코드 순서로 부른다");
-    assert!(gaps(&rig.naver).iter().all(|gap| *gap >= SPACING), "호출 사이는 0.5초 이상이다: {:?}", gaps(&rig.naver));
+    assert!(gaps(&rig.naver).iter().all(|gap| *gap >= Duration::from_millis(TEST_SPACING_MILLIS)), "호출 사이는 간격 이상이다: {:?}", gaps(&rig.naver));
 
     for code in etfs {
         assert_eq!(std::fs::read_to_string(rig.pdf_file(DAY_ONE, &format!("{code}.raw.json"))).unwrap(), rig.naver.served.lock().unwrap()[code], "원본은 받은 그대로 둔다");
@@ -352,11 +382,14 @@ async fn a_run_that_crosses_midnight_still_leaves_the_next_day_its_own_fetch() {
     for code in etfs {
         rig.naver.ok(code, DAY_ONE, Day::One);
     }
+    let (bank_arrived, bank_release) = rig.naver.hold(BANK);
     rig.start("20261119235958").await;
-    rig.jump(1);
+    bank_arrived.notified().await;
+    rig.jump(5);
+    bank_release.notify_one();
     rig.until_collected_as_of(&etfs, DAY_ONE).await;
     assert_eq!(rig.naver.count(), 3);
-    assert!(rig.status(BANK).await["lastAttemptAt"].as_i64().unwrap() >= 1_795_100_400 - 1, "한 ETF 이상은 자정 뒤에 시도했다");
+    assert!(rig.status(BANK).await["lastAttemptAt"].as_i64().unwrap() >= 1_795_100_400, "한 ETF 이상은 자정 뒤에 시도했다");
 
     for code in etfs {
         rig.naver.ok(code, DAY_TWO, Day::Two);

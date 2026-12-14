@@ -17,6 +17,10 @@ const deps: CrossDeps = {
     return engine;
   },
   advance: (ms) => vi.advanceTimersByTimeAsync(ms).then(() => undefined),
+  jump: (ms) => {
+    vi.setSystemTime(Date.now() + ms);
+  },
+  trace: Boolean(process.env.CROSS_TRACE),
 };
 const freeEngines = (): void => {
   vi.clearAllTimers();

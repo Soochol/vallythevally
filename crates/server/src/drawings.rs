@@ -257,9 +257,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn drawings_round_trip_every_field_and_list_by_z_within_one_symbol(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn drawings_round_trip_every_field_and_list_by_z_within_one_symbol() {
+        let db = AppDb::test_temp().await;
         let top = upsert_drawing(&db, DrawingInput { panel: Some(rsi_panel()), ..input("A", "005930", 2.5, DrawingScope::Symbol, 1) }, UnixSeconds(100)).await.unwrap();
         let bottom = upsert_drawing(&db, DrawingInput { group: None, periods: None, text: None, ..input("B", "005930", -1.0, cell(DEFAULT_ID, "cell-0"), 1) }, UnixSeconds(200)).await.unwrap();
         let layout = DrawingScope::Layout { layout_id: DEFAULT_ID.into() };
@@ -277,9 +277,9 @@ mod tests {
         assert!(list_drawings_of(&db, "IDX:001").await.unwrap().is_empty());
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn older_or_equal_revision_never_overwrites_and_delete_is_idempotent(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn older_or_equal_revision_never_overwrites_and_delete_is_idempotent() {
+        let db = AppDb::test_temp().await;
         let saved = upsert_drawing(&db, input("A", "005930", 1.0, DrawingScope::Symbol, 20), UnixSeconds(1)).await.unwrap();
         for stale in [19, 20] {
             let err = upsert_drawing(&db, input("A", "005930", 5.0, DrawingScope::Symbol, stale), UnixSeconds(2)).await.unwrap_err();
@@ -293,9 +293,9 @@ mod tests {
         assert!(list_drawings_of(&db, "005930").await.unwrap().is_empty());
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn a_hidden_drawing_is_saved_and_read_back_as_visible(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn a_hidden_drawing_is_saved_and_read_back_as_visible() {
+        let db = AppDb::test_temp().await;
         let mut hidden = input("A", "005930", 0.0, DrawingScope::Symbol, 1);
         hidden.hidden = true;
         let saved = upsert_drawing(&db, hidden, UnixSeconds(1)).await.unwrap();
@@ -304,9 +304,9 @@ mod tests {
         assert!(!read[0].hidden, "숨김으로 들어와도 보이는 채로 저장한다");
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn scope_must_name_an_existing_layout_and_chart_window(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn scope_must_name_an_existing_layout_and_chart_window() {
+        let db = AppDb::test_temp().await;
         for scope in [
             DrawingScope::Layout { layout_id: "nope".into() },
             cell("nope", "cell-0"),
@@ -319,9 +319,9 @@ mod tests {
         assert!(list_drawings_of(&db, "005930").await.unwrap().is_empty(), "거절한 PUT은 남기지 않는다");
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn a_layout_scoped_drawing_blocks_deleting_its_layout(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn a_layout_scoped_drawing_blocks_deleting_its_layout() {
+        let db = AppDb::test_temp().await;
         userdata::put_layout(&db, &layout("L2", vec![chart_window("c")], 1), UnixSeconds(1)).await.unwrap();
         upsert_drawing(&db, input("A", "005930", 0.0, DrawingScope::Layout { layout_id: "L2".into() }, 1), UnixSeconds(1)).await.unwrap();
         let err = userdata::delete_layout(&db, "L2", UnixSeconds(1)).await.unwrap_err();
@@ -330,9 +330,9 @@ mod tests {
         userdata::delete_layout(&db, "L2", UnixSeconds(1)).await.unwrap();
     }
 
-    #[sqlx::test(migrations = "./migrations")]
-    async fn saving_a_layout_without_a_chart_window_widens_its_drawings_to_the_layout(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
-        let db = AppDb::connect(opts).await.unwrap();
+    #[tokio::test]
+    async fn saving_a_layout_without_a_chart_window_widens_its_drawings_to_the_layout() {
+        let db = AppDb::test_temp().await;
         userdata::put_layout(&db, &layout("L", vec![chart_window("left"), chart_window("right")], 1), UnixSeconds(1)).await.unwrap();
         let kept = upsert_drawing(&db, input("K", "005930", 0.0, cell("L", "left"), 10), UnixSeconds(1)).await.unwrap();
         upsert_drawing(&db, input("W", "005930", 1.0, cell("L", "right"), 20), UnixSeconds(1)).await.unwrap();
@@ -480,7 +480,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
-            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true).synchronous(sqlx::sqlite::SqliteSynchronous::Off)).await.unwrap();
             sqlx::migrate!("./migrations").run_to(32, &pool).await.unwrap();
             sqlx::query(
                 "INSERT INTO drawings (id, symbol, tool, points, text, style, locked, hidden, periods, z, group_name, scope, layout_id, window_id, updated_at, revision)
@@ -513,14 +513,14 @@ mod tests {
 
     async fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         let kiwoom = Arc::new(FakeTransport::new(Duration::ZERO, |s| panic!("드로잉 경로가 키움을 불렀다: {:?}", s.api_id)));
         let clock = Clock::frozen(kst(domain::KstDate::new(2026, 11, 9).unwrap(), 0, 34, 0));
         let rest = KiwoomRest::new(Arc::new(kiwoom.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
         let symbols = Arc::new(SymbolDirectory::default());
         let (stream, _desired) = KiwoomStream::detached();
         let (events, receiver) = tokio::sync::mpsc::channel(64);
-        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols, db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let app = crate::http::router(state);

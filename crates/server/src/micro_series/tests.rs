@@ -703,10 +703,7 @@ async fn bench_250_days_single_stock_1m_summary_read() {
     assert!(median_ms <= 500.0, "250일 1분 읽기 중앙값이 500ms를 넘었습니다: {median_ms:.1}ms");
 }
 
-fn write_bucket_rows(shared_dir: &Path, day: KstDate, bucket: usize, rows: &[MicroMinuteRow], buckets: usize) {
-    let date_str = format_yyyymmdd(day);
-    let bucket_path = micro_minutes::bucket_path(shared_dir, &date_str, bucket);
-    std::fs::create_dir_all(bucket_path.parent().unwrap()).unwrap();
+fn bucket_table_sql() -> String {
     let cols = SCHEMA_COLUMNS
         .iter()
         .map(|col| {
@@ -719,8 +716,14 @@ fn write_bucket_rows(shared_dir: &Path, day: KstDate, bucket: usize, rows: &[Mic
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(&format!("SET threads = 1; CREATE TABLE rows ({cols});")).unwrap();
+    format!("SET threads = 1; CREATE TABLE rows ({cols});")
+}
+
+fn write_bucket_rows_on(conn: &Connection, shared_dir: &Path, day: KstDate, bucket: usize, rows: &[MicroMinuteRow], buckets: usize) {
+    let date_str = format_yyyymmdd(day);
+    let bucket_path = micro_minutes::bucket_path(shared_dir, &date_str, bucket);
+    std::fs::create_dir_all(bucket_path.parent().unwrap()).unwrap();
+    conn.execute_batch("DELETE FROM rows;").unwrap();
     let mut appender = conn.appender("rows").unwrap();
     for row in rows {
         let (p_qty, p_net_m, p_buy_m, p_sell_m) = match row.program {
@@ -762,6 +765,12 @@ fn write_bucket_rows(shared_dir: &Path, day: KstDate, bucket: usize, rows: &[Mic
     .unwrap();
 }
 
+fn write_bucket_rows(shared_dir: &Path, day: KstDate, bucket: usize, rows: &[MicroMinuteRow], buckets: usize) {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&bucket_table_sql()).unwrap();
+    write_bucket_rows_on(&conn, shared_dir, day, bucket, rows, buckets);
+}
+
 #[tokio::test]
 async fn watch_micro_batches_all_stocks_in_single_summary_load_and_caches_warm_requests() {
     let tmp = tempfile::tempdir().unwrap();
@@ -781,11 +790,13 @@ async fn watch_micro_batches_all_stocks_in_single_summary_load_and_caches_warm_r
             older_by_bucket.entry(bucket).or_default().push(row);
         }
     }
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&bucket_table_sql()).unwrap();
     for (bucket, rows) in latest_by_bucket {
-        write_bucket_rows(&shared_dir, latest_day, bucket, &rows, DEFAULT_BUCKETS);
+        write_bucket_rows_on(&conn, &shared_dir, latest_day, bucket, &rows, DEFAULT_BUCKETS);
     }
     for (bucket, rows) in older_by_bucket {
-        write_bucket_rows(&shared_dir, older_day, bucket, &rows, DEFAULT_BUCKETS);
+        write_bucket_rows_on(&conn, &shared_dir, older_day, bucket, &rows, DEFAULT_BUCKETS);
     }
 
     let host = test_collected_reads(kst(date(24), 10, 0, 0), CollectorPaths::shared_only(shared_dir));
@@ -899,19 +910,25 @@ async fn read_candidate_files_aborts_per_file_fallback_immediately_past_max_raw_
     let shared_dir = tmp.path().join("shared");
     let end_day = KstDate::new(2026, 11, 23).unwrap();
     let mut closed_dates = Vec::new();
+    let mut template: Option<std::path::PathBuf> = None;
     for offset in 0..40 {
         let day = end_day.add_days(-offset);
         let date_str = format_yyyymmdd(day);
         let path = micro_minutes::symbol_bucket_path(&shared_dir, &date_str, "005930", DEFAULT_BUCKETS);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let conn = duckdb::Connection::open_in_memory().unwrap();
-        let escaped = path.to_string_lossy().replace('\'', "''");
-        conn.execute_batch(&format!(
-            "SET threads = 1; \
-             COPY (SELECT '005930'::VARCHAR AS symbol, 540::INTEGER AS minute) TO '{escaped}' \
-             (FORMAT PARQUET, KV_METADATA {{ 'vally.format_version': '1', 'vally.buckets': '{DEFAULT_BUCKETS}' }});"
-        ))
-        .unwrap();
+        if let Some(src) = &template {
+            std::fs::copy(src, &path).unwrap();
+        } else {
+            let conn = duckdb::Connection::open_in_memory().unwrap();
+            let escaped = path.to_string_lossy().replace('\'', "''");
+            conn.execute_batch(&format!(
+                "SET threads = 1; \
+                 COPY (SELECT '005930'::VARCHAR AS symbol, 540::INTEGER AS minute) TO '{escaped}' \
+                 (FORMAT PARQUET, KV_METADATA {{ 'vally.format_version': '1', 'vally.buckets': '{DEFAULT_BUCKETS}' }});"
+            ))
+            .unwrap();
+            template = Some(path);
+        }
         closed_dates.push(day);
     }
 

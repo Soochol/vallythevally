@@ -4,7 +4,28 @@ use std::os::unix::fs::DirBuilderExt;
 
 use common::{ScriptedTransport, Server};
 use serde_json::{Value, json};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+
+fn spawn_screens(fake: &ScriptedTransport, lock: &std::path::Path, static_dir: &std::path::Path) -> Server {
+    Server::spawn_with(
+        fake,
+        lock,
+        static_dir,
+        &[
+            ("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy")),
+            ("VALLY_KIWOOM_CONNECT", std::ffi::OsStr::new("off")),
+            ("VALLY_LOG", std::ffi::OsStr::new("server=warn,broker_io=warn")),
+        ],
+    )
+}
+
+fn fast_sqlite(path: std::path::PathBuf) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Memory)
+        .synchronous(SqliteSynchronous::Off)
+}
 
 struct ScreensApi {
     client: reqwest::Client,
@@ -13,7 +34,7 @@ struct ScreensApi {
 
 impl ScreensApi {
     async fn of(server: &Server) -> ScreensApi {
-        ScreensApi { client: reqwest::Client::new(), url: format!("http://{}/api/screens", server.addr().await) }
+        ScreensApi { client: common::http_client(), url: format!("http://{}/api/screens", server.addr().await) }
     }
 
     async fn get(&self) -> (u16, Value) {
@@ -108,7 +129,7 @@ async fn screens_start_empty_are_replaced_whole_and_survive_a_restart() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
     assert_eq!(api.get().await, (200, json!({"screens": [], "revision": 0})));
 
@@ -125,7 +146,7 @@ async fn screens_start_empty_are_replaced_whole_and_survive_a_restart() {
     assert_eq!(api.get().await, (200, one.clone()), "목록 전체를 바꾼다");
 
     server.stop().await;
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
     assert_eq!(api.get().await, (200, one), "서버를 다시 켜도 남는다");
 
@@ -139,7 +160,7 @@ async fn screens_start_empty_are_replaced_whole_and_survive_a_restart() {
 async fn every_condition_kind_and_test_is_saved_as_sent() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &tmp.path().join("run/server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let list: Vec<Value> = every_condition().into_iter().enumerate().map(|(i, c)| screen_of(&format!("S{i}"), &format!("조건식 {i}"), vec![c])).collect();
     let all = screens(list, 1);
@@ -171,7 +192,7 @@ async fn every_condition_kind_and_test_is_saved_as_sent() {
 async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &tmp.path().join("run/server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let saved = screens(vec![screen("S1", "기본")], 10);
     assert_eq!(api.put(saved.to_string()).await, (200, saved.clone()));
@@ -286,7 +307,7 @@ fn widest_conditions() -> Vec<Value> {
 async fn fifty_screens_of_ten_of_the_widest_conditions_are_saved() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &tmp.path().join("run/server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let widest = |i: usize| {
         json!({"id": format!("{i:0>64}"), "name": format!(" {} ", "𝄞".repeat(40)), "markets": ["kospi", "kosdaq"], "exclude": every_kind(), "conditions": widest_conditions()})
@@ -300,7 +321,7 @@ async fn fifty_screens_of_ten_of_the_widest_conditions_are_saved() {
 async fn saved_before_condition_kinds(tmp: &tempfile::TempDir, list: &Value, revision: i64) -> std::path::PathBuf {
     let run = tmp.path().join("run");
     std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
-    let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(run.join("vally.db")).create_if_missing(true)).await.unwrap();
+    let pool = SqlitePoolOptions::new().connect_with(fast_sqlite(run.join("vally.db"))).await.unwrap();
     sqlx::migrate!("./migrations").run_to(5, &pool).await.unwrap();
     sqlx::query("UPDATE screens SET list = ?, revision = ?").bind(list.to_string()).bind(revision).execute(&pool).await.unwrap();
     pool.close().await;
@@ -326,7 +347,7 @@ async fn a_list_saved_in_the_old_format_comes_back_in_the_new_format_with_the_re
         {"id": "S2", "name": "주봉 둘", "period": "W", "exclude": ["etf", "trading_halted"], "conditions": [{"field": "close", "n": 52, "m": 4}, {"field": "volume", "n": 26, "m": 1}]},
     ]);
     let lock = saved_before_condition_kinds(&tmp, &old, 1_794_222_949_877).await;
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
     let migrated = screens(vec![
         json!({"id": "01900000-0000-7000-8000-0000000000a1", "name": "신고가", "markets": [], "exclude": NEW_KINDS, "conditions": [new_high("D", "high", 200, 1)]}),
@@ -339,7 +360,7 @@ async fn a_list_saved_in_the_old_format_comes_back_in_the_new_format_with_the_re
     assert_eq!(api.get().await, (200, migrated));
     server.stop().await;
 
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     assert_eq!(ScreensApi::of(&server).await.get().await.1["revision"], json!(1_794_222_949_881_i64), "다시 켜도 한 번만 옮긴다");
     server.stop().await;
 }
@@ -349,7 +370,7 @@ async fn a_list_saved_at_the_largest_revision_is_moved_and_keeps_that_revision()
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = saved_before_condition_kinds(&tmp, &json!([old_new_high("S1")]), i64::MAX).await;
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
     let migrated = screens(vec![json!({"id": "S1", "name": "신고가", "markets": [], "exclude": NEW_KINDS, "conditions": [new_high("D", "high", 200, 1)]})], i64::MAX);
     assert_eq!(api.get().await, (200, migrated.clone()), "revision이 i64 최댓값이면 올리지 않고 서버가 켜진다");
@@ -386,12 +407,12 @@ async fn old_migrates_every_saved_kind_once_preserving_order_values_and_revision
             object.insert("m".into(), json!(count));
         }
     }
-    let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(run.join("vally.db")).create_if_missing(true)).await.unwrap();
+    let pool = SqlitePoolOptions::new().connect_with(fast_sqlite(run.join("vally.db"))).await.unwrap();
     sqlx::migrate!("./migrations").run_to(6, &pool).await.unwrap();
     sqlx::query("UPDATE screens SET list = ?, revision = 77").bind(old.to_string()).execute(&pool).await.unwrap();
     pool.close().await;
     let lock = run.join("server.lock");
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
     assert_eq!(api.get().await, (200, expected.clone()));
     assert_eq!(api.put(expected.to_string()).await.1["error"]["code"], "stale_revision");
@@ -401,7 +422,7 @@ async fn old_migrates_every_saved_kind_once_preserving_order_values_and_revision
     edited["screens"][0]["conditions"][0]["recentBars"] = json!(9);
     assert_eq!(api.put(edited.to_string()).await, (200, edited.clone()));
     server.stop().await;
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     assert_eq!(ScreensApi::of(&server).await.get().await, (200, edited), "재시작해도 범위와 revision은 다시 변환되지 않는다");
     server.stop().await;
 }
@@ -410,7 +431,7 @@ async fn old_migrates_every_saved_kind_once_preserving_order_values_and_revision
 async fn recent_period_accepts_the_old_end_plus_one_boundary_and_rejects_old_api_shapes() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &tmp.path().join("run/server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let mut revision = 1;
     for kind in KINDS.into_iter().filter(|k| *k != "market_cap") {
@@ -462,11 +483,11 @@ async fn saved_ranges_become_recent_periods_once_including_nonzero_starts_and_th
     }
     let list = |lines: Vec<Value>| lines.chunks(10).enumerate().map(|(i, lines)| json!({"id": format!("S{i}"), "name": format!("보존 {i}"), "markets": ["kosdaq", "kospi"], "exclude": ["etf"], "conditions": lines})).collect::<Vec<_>>();
     let migrated_list = |lines: Vec<Value>| list(lines).into_iter().map(|mut screen| { screen["exclude"] = with_new_kinds(&["etf"]); screen }).collect::<Vec<_>>();
-    let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(run.join("vally.db")).create_if_missing(true)).await.unwrap();
+    let pool = SqlitePoolOptions::new().connect_with(fast_sqlite(run.join("vally.db"))).await.unwrap();
     sqlx::migrate!("./migrations").run_to(7, &pool).await.unwrap();
     sqlx::query("UPDATE screens SET list = ?, revision = 77").bind(json!(list(old)).to_string()).execute(&pool).await.unwrap();
     pool.close().await;
-    let server = Server::spawn(&fake, &run.join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &run.join("server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let expected = screens(migrated_list(expected), 79);
     assert_eq!(api.get().await, (200, expected.clone()));
@@ -475,13 +496,13 @@ async fn saved_ranges_become_recent_periods_once_including_nonzero_starts_and_th
     edited["revision"] = json!(80);
     assert_eq!(api.put(edited.to_string()).await, (200, edited.clone()));
     server.stop().await;
-    let server = Server::spawn(&fake, &run.join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &run.join("server.lock"), tmp.path());
     assert_eq!(ScreensApi::of(&server).await.get().await, (200, edited));
     server.stop().await;
 }
 
 async fn migrated_to(run: &std::path::Path, version: i64, saved: Option<(Vec<Value>, i64)>) {
-    let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(run.join("vally.db")).create_if_missing(true)).await.unwrap();
+    let pool = SqlitePoolOptions::new().connect_with(fast_sqlite(run.join("vally.db"))).await.unwrap();
     sqlx::migrate!("./migrations").run_to(version, &pool).await.unwrap();
     if let Some((list, revision)) = saved {
         sqlx::query("UPDATE screens SET list = ?, revision = ?").bind(json!(list).to_string()).bind(revision).execute(&pool).await.unwrap();
@@ -503,7 +524,7 @@ async fn saved_screens_gain_the_three_new_exclusions_once_without_repeating_or_t
     let screen = |id: &str, exclude: Value| json!({"id": id, "name": format!("보존 {id}"), "markets": ["kosdaq"], "exclude": exclude, "conditions": [example("new_high"), example("market_cap")]});
     let before = vec![screen("S0", json!([])), screen("S1", json!(["etf", "managed", "etn"])), screen("S2", every_kind())];
     migrated_to(&run, 21, Some((before, 40))).await;
-    let server = Server::spawn(&fake, &run.join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &run.join("server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let new_three = ["etn", "infrastructure", "mutual_fund"];
     let want = screens(vec![
@@ -513,7 +534,7 @@ async fn saved_screens_gain_the_three_new_exclusions_once_without_repeating_or_t
     ], 41);
     assert_eq!(api.get().await, (200, want.clone()));
     server.stop().await;
-    let server = Server::spawn(&fake, &run.join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &run.join("server.lock"), tmp.path());
     assert_eq!(ScreensApi::of(&server).await.get().await, (200, want), "다시 띄워도 다시 더하지 않는다");
     server.stop().await;
 }
@@ -524,7 +545,7 @@ async fn without_saved_screens_the_new_exclusions_leave_the_revision_alone() {
     let tmp = tempfile::tempdir().unwrap();
     let run = quiet_run_dir(&tmp);
     migrated_to(&run, 21, Some((vec![], 5))).await;
-    let server = Server::spawn(&fake, &run.join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &run.join("server.lock"), tmp.path());
     assert_eq!(ScreensApi::of(&server).await.get().await, (200, screens(vec![], 5)));
     server.stop().await;
 }
@@ -533,7 +554,7 @@ async fn without_saved_screens_the_new_exclusions_leave_the_revision_alone() {
 async fn a_screen_with_the_new_exclusions_is_saved_and_read_back_unchanged() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("server.lock"), tmp.path());
+    let server = spawn_screens(&fake, &tmp.path().join("server.lock"), tmp.path());
     let api = ScreensApi::of(&server).await;
     let sent = screens(vec![json!({"id": "S1", "name": "종류 빼기", "markets": [], "exclude": ["etn", "infrastructure", "mutual_fund"], "conditions": [example("new_high")]})], 1);
     assert_eq!(api.put(sent.to_string()).await, (200, sent.clone()));
@@ -542,7 +563,7 @@ async fn a_screen_with_the_new_exclusions_is_saved_and_read_back_unchanged() {
 }
 
 async fn stored_after_migrating(run: &std::path::Path, list: &str, revision: i64, start: i64) -> (Value, i64) {
-    let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(run.join("vally.db")).create_if_missing(true)).await.unwrap();
+    let pool = SqlitePoolOptions::new().connect_with(fast_sqlite(run.join("vally.db"))).await.unwrap();
     sqlx::migrate!("./migrations").run_to(start, &pool).await.unwrap();
     sqlx::query("UPDATE screens SET list = ?, revision = ?").bind(list).bind(revision).execute(&pool).await.unwrap();
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
@@ -643,7 +664,7 @@ async fn micro_conditions_save_reload_and_reject_invalid_values() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let server = Server::spawn(&fake, &lock, tmp.path());
+    let server = spawn_screens(&fake, &lock, tmp.path());
     let api = ScreensApi::of(&server).await;
 
     let valid = screens(
@@ -671,7 +692,7 @@ async fn micro_conditions_save_reload_and_reject_invalid_values() {
     }
 
     server.stop().await;
-    let restarted = Server::spawn(&fake, &lock, tmp.path());
+    let restarted = spawn_screens(&fake, &lock, tmp.path());
     assert_eq!(ScreensApi::of(&restarted).await.get().await, (200, valid));
     restarted.stop().await;
 }

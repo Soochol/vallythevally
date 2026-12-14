@@ -49,8 +49,8 @@ async fn start() -> Running {
     rest.auth().record_issued(TokenResponse { token: "tok".into(), expires_dt: "20991231000000".into() }, clock.now()).unwrap();
     let symbols = Arc::new(SymbolDirectory::default());
     symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::Stock(StockCode::parse("005930").unwrap()), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
-    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
-    let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let db = AppDb::test_at(&dir.path().join("vally.db")).await;
+    let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
     let (stream, _desired) = KiwoomStream::detached();
     let (events, receiver) = tokio::sync::mpsc::channel(8);
     let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols, db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false });

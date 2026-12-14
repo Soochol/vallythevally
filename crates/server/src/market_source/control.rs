@@ -359,7 +359,7 @@ mod tests {
         let active_source = Arc::new(ActiveSource::new(source.clone()));
         let shared_source: Arc<dyn MarketSource> = active_source.clone();
         let bars = Arc::new(BarService::new(shared_source, symbols.clone(), clock.clone()));
-        let screener_store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = Store::pending_read_only(std::path::PathBuf::new(), 1);
         let screener = Arc::new(Screener::new(screener_store, KiwoomHandle::routed(route.clone()), bars.clone(), symbols.clone(), clock.clone()));
         let (stream, _desired) = KiwoomStream::detached();
         let account_feed = stream.account_feed();

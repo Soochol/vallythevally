@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -43,27 +43,60 @@ impl Default for LoopProgress {
     }
 }
 
+enum EventSink {
+    Sync(Sender<Event>),
+    Async(mpsc::UnboundedSender<Event>),
+}
+
+impl EventSink {
+    fn send(&self, event: Event) {
+        match self {
+            EventSink::Sync(sink) => {
+                let _ = sink.send(event);
+            }
+            EventSink::Async(sink) => {
+                let _ = sink.send(event);
+            }
+        }
+    }
+}
+
+struct EventChannel {
+    sink: EventSink,
+    heartbeats_open: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct Events {
-    sink: Option<Sender<Event>>,
+    channel: Option<Arc<Mutex<EventChannel>>>,
 }
 
 impl Events {
     pub fn none() -> Events {
-        Events { sink: None }
+        Events { channel: None }
     }
 
     pub fn to(sink: Sender<Event>) -> Events {
-        Events { sink: Some(sink) }
+        Events { channel: Some(Arc::new(Mutex::new(EventChannel { sink: EventSink::Sync(sink), heartbeats_open: true }))) }
+    }
+
+    pub fn to_unbounded(sink: mpsc::UnboundedSender<Event>) -> Events {
+        Events { channel: Some(Arc::new(Mutex::new(EventChannel { sink: EventSink::Async(sink), heartbeats_open: true }))) }
     }
 
     pub fn enabled(&self) -> bool {
-        self.sink.is_some()
+        self.channel.is_some()
     }
 
     pub fn emit(&self, event: Event) {
-        if let Some(sink) = &self.sink {
-            let _ = sink.send(event);
+        if let Some(channel) = &self.channel {
+            channel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).sink.send(event);
+        }
+    }
+
+    pub fn close_heartbeats(&self) {
+        if let Some(channel) = &self.channel {
+            channel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).heartbeats_open = false;
         }
     }
 
@@ -100,7 +133,12 @@ impl Events {
     }
 
     pub fn heartbeat(&self, frames: u64, bytes: u64, state: SessionState) {
-        self.emit(Event::Heartbeat { frames, bytes, state });
+        if let Some(channel) = &self.channel {
+            let guard = channel.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if guard.heartbeats_open {
+                guard.sink.send(Event::Heartbeat { frames, bytes, state });
+            }
+        }
     }
 }
 

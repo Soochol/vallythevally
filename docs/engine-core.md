@@ -150,7 +150,7 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 - **응답 시간 제한**: 글을 보낸 뒤 10초 안에 응답이 없으면 소켓을 닫고 5초 뒤 `Tick`에서 다시 연다. `next_wake_ms`가 이 시각도 낸다.
 - **다시 열림·정지**: 소켓이 닫히면 등록 기록을 지우고, 다시 `connected`가 되면 그 키의 `desired` 전체를 다시 등록한다. 8050으로 풀이 멈추면 `REMOVE` 없이 소켓만 닫고, `Reconnect` 뒤 다시 등록한다.
 - **해석**: `REAL` 글은 받은 글마다 JSON을 한 번만 읽는다. 항목의 `type`과 `item`이 그 키가 원하는 것이 아니면 값을 읽지 않고 버린다. `1h` 글은 항목이 종목 코드(NXT는 `_NX`)라서, VI를 맡은 키에서만 항목과 상관없이 읽는다. 읽은 항목은 `kiwoom-core`의 `to_market_data`로 `MarketData`(`Trades`·`Book`·`Program`·`Brokers`·`Index`·`Vi`)가 되어 `Market` 사건으로 나간다. `Vi` 행의 `active`는 해제 시각이 없을 때 참이다. 받은 시각은 `step`의 `now_ms`다.
-- **탐침**: `crates/direct-engine/tests/market.rs`의 `probe_ten_thousand_real_frames_…`(`#[ignore]`)가 1만 글(반은 원하지 않는 종목)을 `step`에 넣는 시간을 잰다. `cargo test -p direct-engine --test market -- --ignored --nocapture`로 돌린다.
+- **탐침**: `crates/direct-engine/tests/integration/market.rs`의 `probe_ten_thousand_real_frames_…`(`#[ignore]`)가 1만 글(반은 원하지 않는 종목)을 `step`에 넣는 시간을 잰다. `cargo test -p direct-engine --test integration -- market --ignored --nocapture`로 돌린다.
 
 ## JSON 모양
 

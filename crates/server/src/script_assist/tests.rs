@@ -84,7 +84,7 @@ struct Run {
 impl Bench {
     async fn new(settings: AssistSettings, replies: Vec<Result<Reply, ProviderFailure>>) -> Bench {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         let provider = Scripted::new(replies);
         let ledger = Arc::new(SqliteLedger::new(db.clone(), settings.limits, settings.min_interval_secs));
         let service = Arc::new(AssistService::with_provider(settings, Some(provider.clone() as Arc<dyn Provider>)));
@@ -416,7 +416,7 @@ impl Provider for Hanging {
 #[tokio::test]
 async fn a_disconnect_aborts_the_provider_request_and_charges_the_held_amount() {
     let dir = tempfile::tempdir().unwrap();
-    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let db = AppDb::test_at(&dir.path().join("vally.db")).await;
     let provider = Arc::new(Hanging { asked: tokio::sync::Notify::new() });
     let settings = quick();
     let ledger = Arc::new(SqliteLedger::new(db.clone(), settings.limits, 0));
@@ -471,7 +471,7 @@ async fn a_ledger_error_in_the_stream_shows_a_generic_reason_not_the_database_te
 #[tokio::test]
 async fn without_an_operator_key_the_service_is_off_and_says_so_instead_of_pretending_the_route_is_missing() {
     let dir = tempfile::tempdir().unwrap();
-    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let db = AppDb::test_at(&dir.path().join("vally.db")).await;
     let service = Arc::new(AssistService::new(AssistSettings::default()));
     assert!(!service.enabled());
     let ledger = Arc::new(SqliteLedger::new(db, DEFAULT_LIMITS, 0));

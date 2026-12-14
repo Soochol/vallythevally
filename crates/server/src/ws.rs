@@ -357,8 +357,8 @@ mod tests {
 
     async fn test_state() -> (Arc<AppState>, tokio::sync::mpsc::Sender<StreamEvent>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
-        let screener_store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
+        let screener_store = Store::pending_read_only(std::path::PathBuf::new(), 1);
         let clock = Clock::system();
         let rest = KiwoomRest::new(
             Arc::new(NeverAnswers),

@@ -1,8 +1,9 @@
 use crate::common;
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use common::support::kis_server::{KisPeer, archive, master_line};
@@ -181,7 +182,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}", server.addr().await) }
     }
 
     async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -230,31 +231,34 @@ struct Scene {
     kiwoom_quote_calls_while_preparing: usize,
 }
 
+struct SeededTemplates {
+    root: tempfile::TempDir,
+    paths: Mutex<HashMap<Vec<KstDate>, PathBuf>>,
+}
+
+fn seeded_kis_template(stored: &[KstDate]) -> PathBuf {
+    static CACHE: OnceLock<SeededTemplates> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| SeededTemplates { root: tempfile::tempdir().unwrap(), paths: Mutex::default() });
+    let mut guard = cache.paths.lock().unwrap();
+    if let Some(path) = guard.get(stored) {
+        return path.clone();
+    }
+    let path = cache.root.path().join(format!("screener-{}.duckdb", guard.len()));
+    let market = KrxMarket { days: stored.to_vec(), stocks: (0..STOCKS).map(|i| stock(i, stored)).collect() };
+    common::support::template_db::seed_market_store(&path, &market);
+    guard.insert(stored.to_vec(), path.clone());
+    path
+}
+
 impl Scene {
     async fn prepare(today: KstDate, hhmm: &'static str, stored: Vec<KstDate>, calendar: Vec<KstDate>, quotes: Vec<Value>) -> Scene {
         let kiwoom = ScriptedTransport::new();
-        kiwoom.set_krx_market(KrxMarket { days: stored.clone(), stocks: (0..STOCKS).map(|i| stock(i, &stored)).collect() });
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), "<!doctype html>").unwrap();
-        let first = Server::spawn_with(&kiwoom, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&at(*stored.last().unwrap(), "2030")))]);
-        let api = Api::of(&first).await;
-        api.send(reqwest::Method::POST, "/api/screener/update", Some(json!({"full": false}))).await;
-        tokio::time::timeout(Duration::from_secs(60), async {
-            loop {
-                let (_, status) = api.send(reqwest::Method::GET, "/api/screener/status", None).await;
-                if status["update"].is_null() && status["lastDay"] == json!(stored.last().unwrap().to_string()) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .expect("키움으로 저장소를 채우지 못했다");
-        first.stop().await;
-        kiwoom.reset();
+        let template = seeded_kis_template(&stored);
+        common::support::template_db::copy_template(&template, &dir.path().join("run/screener.duckdb"));
         kiwoom.set_krx_market(KrxMarket { days: calendar.clone(), stocks: vec![] });
-        let kiwoom_quote_calls_while_preparing = kiwoom.api_ids().iter().filter(|id| *id == KIWOOM_QUOTES).count();
-        Scene { kiwoom_requests_while_preparing: kiwoom.requests(), kiwoom_quote_calls_while_preparing, kiwoom, kis: FakeKis::new(calendar, quotes), dir, today, hhmm }
+        Scene { kiwoom_requests_while_preparing: 0, kiwoom_quote_calls_while_preparing: 0, kiwoom, kis: FakeKis::new(calendar, quotes), dir, today, hhmm }
     }
 
     fn lock(&self) -> PathBuf {

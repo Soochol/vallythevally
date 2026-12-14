@@ -2,6 +2,7 @@ use domain::{KstDate, Weekday};
 use serde_json::{Value, json};
 
 pub const PAGE_ROWS: usize = 600;
+pub const COMPACT_PAGE_ROWS: usize = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KrxMarket {
@@ -93,7 +94,11 @@ pub fn sample_halt_from() -> KstDate {
 const HOLIDAYS: [(u8, u8); 8] = [(1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25)];
 
 pub fn sample_calendar(through: KstDate) -> Vec<KstDate> {
-    std::iter::successors(Some(sample_first_day()), |d| Some(d.add_days(1)))
+    calendar_between(sample_first_day(), through)
+}
+
+fn calendar_between(from: KstDate, through: KstDate) -> Vec<KstDate> {
+    std::iter::successors(Some(from), |d| Some(d.add_days(1)))
         .take_while(|d| *d <= through)
         .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun) && !HOLIDAYS.contains(&(d.month(), d.day())))
         .collect()
@@ -192,6 +197,23 @@ impl KrxMarket {
         KrxMarket { days, stocks }
     }
 
+    pub fn sample_compact(as_of: KstDate) -> KrxMarket {
+        let days = calendar_between(day(2026, 7, 20), as_of);
+        let stocks = profiles()
+            .into_iter()
+            .enumerate()
+            .map(|(k, mut p)| {
+                p.reg_day = match p.code {
+                    PRE_1985 => day(2026, 7, 20),
+                    SPAC | NEW_LISTING => day(2026, 10, 1),
+                    _ => day(2026, 8, 24),
+                };
+                sample_stock(&p, k, &days, as_of)
+            })
+            .collect();
+        KrxMarket { days, stocks }
+    }
+
     pub fn with_daily_withheld(mut self) -> KrxMarket {
         let as_of = *self.days.last().expect("가짜 KRX 시장에 관측일이 있다");
         let mut stock = sample_stock(&daily_withheld(), self.stocks.len(), &self.days, as_of);
@@ -275,19 +297,23 @@ pub enum KrxPage {
 }
 
 pub fn respond(market: &KrxMarket, api_id: &str, body: &Value, next_key: Option<&str>) -> Option<KrxPage> {
+    respond_with_page_rows(market, PAGE_ROWS, api_id, body, next_key)
+}
+
+pub fn respond_with_page_rows(market: &KrxMarket, page_rows: usize, api_id: &str, body: &Value, next_key: Option<&str>) -> Option<KrxPage> {
     match api_id {
         "ka10099" => Some(KrxPage::Page { body: stock_list(market, body["mrkt_tp"].as_str() == Some("10")), last: true }),
-        "ka20006" => Some(paged(market.days.len(), next_key, "IDX", |range, headers| index_daily(market, range, headers))),
+        "ka20006" => Some(paged(market.days.len(), page_rows, next_key, "IDX", |range, headers| index_daily(market, range, headers))),
         "ka10081" => {
             let stock = market.stock(body["stk_cd"].as_str()?)?;
             Some(match stock.daily {
-                DailyAnswer::Bars => paged(stock.bars.len(), next_key, &stock.code, |range, headers| stock_daily(&stock.code, &stock.bars, range, headers)),
+                DailyAnswer::Bars => paged(stock.bars.len(), page_rows, next_key, &stock.code, |range, headers| stock_daily(&stock.code, &stock.bars, range, headers)),
                 DailyAnswer::BarsThrough(last) => {
                     let bars: Vec<KrxBar> = stock.bars.iter().filter(|b| b.day <= last).copied().collect();
-                    paged(bars.len(), next_key, &stock.code, |range, headers| stock_daily(&stock.code, &bars, range, headers))
+                    paged(bars.len(), page_rows, next_key, &stock.code, |range, headers| stock_daily(&stock.code, &bars, range, headers))
                 }
-                DailyAnswer::ZeroPricesOn(zero) => paged(stock.bars.len(), next_key, &stock.code, |range, headers| zero_prices_on(stock_daily(&stock.code, &stock.bars, range, headers), zero)),
-                DailyAnswer::EndlessPages => paged_until(stock.bars.len(), next_key, &stock.code, |_| false, |range, headers| stock_daily(&stock.code, &stock.bars, range, headers)),
+                DailyAnswer::ZeroPricesOn(zero) => paged(stock.bars.len(), page_rows, next_key, &stock.code, |range, headers| zero_prices_on(stock_daily(&stock.code, &stock.bars, range, headers), zero)),
+                DailyAnswer::EndlessPages => paged_until(stock.bars.len(), page_rows, next_key, &stock.code, |_| false, |range, headers| stock_daily(&stock.code, &stock.bars, range, headers)),
                 DailyAnswer::EmptyRow => KrxPage::Page { body: empty_daily_row(stock), last: true },
                 DailyAnswer::UnknownCode => KrxPage::Page { body: json!({"return_code": 2, "return_msg": "입력 값 오류입니다[1902:종목 정보가 없습니다]"}), last: true },
             })
@@ -295,7 +321,7 @@ pub fn respond(market: &KrxMarket, api_id: &str, body: &Value, next_key: Option<
         "ka10083" => {
             let stock = market.stock(body["stk_cd"].as_str()?)?;
             let months = monthly(&stock.bars);
-            Some(paged(months.len(), next_key, &stock.code, |range, headers| stock_monthly(stock, &months, range, headers)))
+            Some(paged(months.len(), page_rows, next_key, &stock.code, |range, headers| stock_monthly(stock, &months, range, headers)))
         }
         "ka10095" => {
             let codes: Vec<&str> = body["stk_cd"].as_str()?.split('|').collect();
@@ -305,11 +331,11 @@ pub fn respond(market: &KrxMarket, api_id: &str, body: &Value, next_key: Option<
     }
 }
 
-fn paged(rows: usize, next_key: Option<&str>, chain: &str, page: impl Fn(std::ops::Range<usize>, Value) -> Value) -> KrxPage {
-    paged_until(rows, next_key, chain, |end| end >= rows, page)
+fn paged(rows: usize, page_rows: usize, next_key: Option<&str>, chain: &str, page: impl Fn(std::ops::Range<usize>, Value) -> Value) -> KrxPage {
+    paged_until(rows, page_rows, next_key, chain, |end| end >= rows, page)
 }
 
-fn paged_until(rows: usize, next_key: Option<&str>, chain: &str, is_last: impl Fn(usize) -> bool, page: impl Fn(std::ops::Range<usize>, Value) -> Value) -> KrxPage {
+fn paged_until(rows: usize, page_rows: usize, next_key: Option<&str>, chain: &str, is_last: impl Fn(usize) -> bool, page: impl Fn(std::ops::Range<usize>, Value) -> Value) -> KrxPage {
     let index = match next_key {
         None => 0,
         Some(key) => match key.strip_prefix(chain).and_then(|rest| rest.strip_prefix('-')).and_then(|n| n.parse::<usize>().ok()) {
@@ -317,8 +343,8 @@ fn paged_until(rows: usize, next_key: Option<&str>, chain: &str, is_last: impl F
             _ => return KrxPage::UnknownNextKey(key.to_owned()),
         },
     };
-    let start = index * PAGE_ROWS;
-    let end = (start + PAGE_ROWS).min(rows);
+    let start = index * page_rows;
+    let end = (start + page_rows).min(rows);
     let last = is_last(end);
     let headers = json!({"cont-yn": if last { "N" } else { "Y" }, "next-key": if last { String::new() } else { format!("{chain}-{}", index + 1) }});
     KrxPage::Page { body: page(start.min(end)..end, headers), last }

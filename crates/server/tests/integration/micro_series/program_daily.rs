@@ -21,7 +21,7 @@ use super::{Harness, TODAY, at_sec, date_of, program_flow_row, tick_flow_row};
 
 #[tokio::test]
 async fn program_series_daily_and_higher_rollups_span_multi_year_daily_micro() {
-    let h = Harness::start(true).await;
+    let h = Harness::with_daily_micro().await;
     h.write_daily_micro(20_251_230, &[("005930", -100_000_000, 0)]);
     h.write_daily_micro(20_261_102, &[("005930", 150_000_000, 1_200)]);
     h.write_daily_micro(20_261_104, &[("005930", 50_000_000, 2_800)]);
@@ -88,7 +88,7 @@ async fn program_series_daily_and_higher_rollups_span_multi_year_daily_micro() {
 
 #[tokio::test]
 async fn program_series_daily_merges_today_live_flow_until_finalized_in_daily_micro() {
-    let h = Harness::start(true).await;
+    let h = Harness::with_daily_micro().await;
     h.write_daily_micro(20_261_123, &[("005930", 120_000_000, 1_500)]);
     h.write_links(TODAY, "collect-01", &[(at_sec(24, 9, 0, 0), "connected")]);
     h.write_flow::<ProgramFlow>(TODAY, "collect-01", &[program_flow_row(at_sec(24, 9, 5, 0) * 1000, "090500", 20, 80, 600, 60)]);
@@ -395,7 +395,7 @@ async fn program_series_daily_refreshes_today_after_ttl_and_overlays_live_symbol
 #[tokio::test]
 async fn program_series_daily_falls_back_to_daily_micro_when_overview_source_is_unsupported() {
     let transport = ScriptedTransport::new();
-    let h = Harness::with_kiwoom(true, transport.transport()).await;
+    let h = Harness::with_kiwoom_and_daily_micro(transport.transport()).await;
     h.write_daily_micro(20_261_123, &[("005930", 120_000_000, 1_500)]);
 
     let now = h.clock.now();

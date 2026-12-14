@@ -627,7 +627,7 @@ mod tests {
 
     async fn db() -> (tempfile::TempDir, AppDb) {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         (dir, db)
     }
 

@@ -300,8 +300,7 @@ fn preserve_quote_sidecars(published: &Path, temp_dir: &Path) -> io::Result<()> 
 fn write_period_file(temp_dir: &Path, day_bars: &shared_data::ClosedDayBars) -> io::Result<()> {
     let encoded = encode_day(day_bars);
     let mut file = File::create(temp_dir.join(day_bars.period.file_name()))?;
-    file.write_all(&encoded)?;
-    file.sync_all()
+    file.write_all(&encoded)
 }
 
 struct ReadMinuteDay {
@@ -626,6 +625,27 @@ mod tests {
         assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
+    fn seed_closed_minute_day(shared: &Path, day: KstDate, written_at: i64) {
+        let dir = closed_root(shared).join(day.yyyymmdd());
+        fs::create_dir_all(&dir).unwrap();
+        let mut per_min = BTreeMap::new();
+        per_min.insert(540, bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (1, 70_000), (32401, 32402)));
+        let bars = BTreeMap::from([("005930".to_owned(), per_min)]);
+        for period in ClosedMinutePeriod::ALL {
+            let day_bars = aggregate_day(day, period, &bars, written_at);
+            fs::write(dir.join(period.file_name()), encode_day(&day_bars)).unwrap();
+        }
+    }
+
+    fn seed_closed_quote_day(shared: &Path, day: KstDate, cells: &BTreeMap<String, BTreeMap<u16, QuoteCell>>, written_at: i64) {
+        let dir = closed_root(shared).join(day.yyyymmdd());
+        fs::create_dir_all(&dir).unwrap();
+        for period in ClosedMinutePeriod::ALL {
+            let day_quotes = aggregate_quote_day(day, period, cells, written_at);
+            fs::write(dir.join(closed_quote_file_name(period)), encode_quote_day(&day_quotes)).unwrap();
+        }
+    }
+
     #[test]
     fn backfill_closes_missing_past_days_within_111_day_window_and_cleans_stale_temps() {
         let tmp = tempfile::tempdir().unwrap();
@@ -652,6 +672,10 @@ mod tests {
             None,
         );
 
+        let window_start = total_past - ClosedMinutePeriod::MAX_RETAIN_DAYS as i64;
+        for offset in (window_start + 2)..(total_past - 3) {
+            seed_closed_minute_day(shared, start.add_days(offset), 10);
+        }
         let already_closed = date_u32(start.add_days(total_past - 1));
         close_day(shared, already_closed, 10).unwrap();
 
@@ -659,13 +683,14 @@ mod tests {
         fs::create_dir_all(&stale_tmp).unwrap();
 
         let count = backfill_missing_days(shared, today, 500).unwrap();
-        assert_eq!(count, ClosedMinutePeriod::MAX_RETAIN_DAYS - 1);
+        assert_eq!(count, 4);
         assert!(!stale_tmp.exists());
 
         let m60_days = minute_closed::available_days(shared, ClosedMinutePeriod::M60).unwrap();
         assert_eq!(m60_days.len(), ClosedMinutePeriod::MAX_RETAIN_DAYS);
-        assert_eq!(m60_days.first().copied(), Some(start.add_days(total_past - ClosedMinutePeriod::MAX_RETAIN_DAYS as i64)));
+        assert_eq!(m60_days.first().copied(), Some(start.add_days(window_start)));
         assert_eq!(m60_days.last().copied(), Some(start.add_days(total_past - 1)));
+        assert_eq!(minute_closed::read_day(shared, start.add_days(window_start), ClosedMinutePeriod::M60).unwrap().unwrap().written_at, 500);
         assert!(!closed_root(shared).join(today.to_string()).exists());
     }
 
@@ -687,7 +712,8 @@ mod tests {
         );
 
         for offset in 0..total_days {
-            let day = date_u32(start.add_days(offset));
+            let kst = start.add_days(offset);
+            let day = date_u32(kst);
             write_jsonl(
                 shared,
                 day,
@@ -695,7 +721,11 @@ mod tests {
                 &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (1, 70_000), (32401, 32402))],
                 None,
             );
-            close_day(shared, day, 100).unwrap();
+            if offset == 0 {
+                close_day(shared, day, 100).unwrap();
+            } else {
+                seed_closed_minute_day(shared, kst, 100);
+            }
         }
         write_jsonl(
             shared,
@@ -899,7 +929,8 @@ mod tests {
         let cells = quote_cells(100, 400);
 
         for offset in 0..total_days {
-            let day = date_u32(start.add_days(offset));
+            let kst = start.add_days(offset);
+            let day = date_u32(kst);
             write_jsonl(
                 shared,
                 day,
@@ -907,8 +938,13 @@ mod tests {
                 &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (1, 70_000), (32401, 32402))],
                 None,
             );
-            close_day(shared, day, 100).unwrap();
-            publish_quote_day(shared, day, &cells, &ClosedMinutePeriod::ALL, 200).unwrap();
+            if offset == 0 {
+                close_day(shared, day, 100).unwrap();
+                publish_quote_day(shared, day, &cells, &ClosedMinutePeriod::ALL, 200).unwrap();
+            } else {
+                seed_closed_minute_day(shared, kst, 100);
+                seed_closed_quote_day(shared, kst, &cells, 200);
+            }
         }
         write_jsonl(
             shared,

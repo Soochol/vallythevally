@@ -18,6 +18,8 @@ import {
   usePhoneSubscription,
 } from "./index";
 
+let originalVisibilityState: PropertyDescriptor | undefined;
+
 function setDocumentVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
@@ -27,6 +29,7 @@ function setDocumentVisibility(state: DocumentVisibilityState): void {
 }
 
 beforeEach(() => {
+  originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");
   installDomShims();
   setDocumentVisibility("visible");
   useSelectionStore.setState({ dialog: null });
@@ -38,6 +41,11 @@ beforeEach(() => {
 resetDomAfterEach();
 
 afterEach(() => {
+  if (originalVisibilityState) {
+    Object.defineProperty(document, "visibilityState", originalVisibilityState);
+  } else {
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  }
   vi.useRealTimers();
 });
 

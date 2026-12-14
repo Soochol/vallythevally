@@ -83,3 +83,7 @@ export function ordersRuntime(): OrdersRuntime | null {
   }
   return runtime;
 }
+
+export function resetOrdersRuntime(): void {
+  runtime = undefined;
+}
