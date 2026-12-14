@@ -188,5 +188,5 @@
   .color-more { min-height:var(--touch-min); height:auto; }
   .ind-form .ui-field, .ind-form-switch, .ind-form-range, .ind-form-range input[type="range"] { min-height:var(--touch-min); }
   .ind-form-preset, .ind-form-preset-sm, .ind-form-width { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; }
-  .ip-sheet :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
+  .ip-sheet :is(.btn, .btn-ghost, .btn-line, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
 }

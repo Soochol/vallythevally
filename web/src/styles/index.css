@@ -164,6 +164,7 @@
     background: color-mix(in srgb, var(--text) 5%, transparent); border-color: transparent; color: var(--text-3); filter: none; cursor: not-allowed;
   }
   .btn-ghost:disabled, .btn-ghost[aria-disabled="true"] { background: transparent; }
+  .btn-line:disabled, .btn-line[aria-disabled="true"] { box-shadow: none; }
   .num { font-family: var(--font-num); font-feature-settings: var(--num-features); }
   .tb-sep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s1); flex: none; }
 

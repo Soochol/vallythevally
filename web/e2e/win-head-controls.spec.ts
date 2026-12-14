@@ -23,6 +23,9 @@ test("첫 화면은 차트 왼쪽, 관심종목·스크리너 오른쪽 위·아
   await expect(chip).toHaveAccessibleName(/^열린 창 3/);
   await expect(chip.locator(".ow-chip-warn")).toHaveCount(0);
   await expect(topbar(page).getByRole("button", { name: /^레이아웃:/ }).locator(".ws-dot")).toHaveCount(0);
+  const newScreen = canvasWindow(page, "screener").getByRole("button", { name: "새 조건식", exact: true });
+  await expect(newScreen).toBeVisible();
+  await expect(newScreen).toHaveClass(/\bbtn-line\b/);
   await expect(page.locator("[data-canvas-stage] .btn-primary")).toHaveCount(0);
 });
 

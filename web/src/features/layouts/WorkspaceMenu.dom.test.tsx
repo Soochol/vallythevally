@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { workArea } from "../../layout/canvas/geometry";
 import { windowId } from "../../layout/kinds";
@@ -118,7 +118,10 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
     mode: "canvas",
     canvasArea: workArea(1280, 720),
   });
-  expect(canvasBoxes.map((box) => box.label)).toEqual(["차트", "관심종목", "스크리너"]);
+  expect(canvasBoxes.map((box) => box.label)).toEqual(["차트", "스크리너", "관심종목"]);
+  const [, screenerBox, watchlistBox] = canvasBoxes;
+  expect(screenerBox!.x).toBe(watchlistBox!.x);
+  expect(watchlistBox!.y + watchlistBox!.h).toBeLessThan(screenerBox!.y);
 
   const dockBoxes = previewBoxes({
     windows: [
@@ -171,7 +174,7 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   );
   expect(container.querySelector(".ws-mm-empty")).toBeNull();
   const labels = [...container.querySelectorAll(".ws-mm-label")].map((el) => el.textContent);
-  expect(labels).toEqual(["차트", "관심종목", "스크리너"]);
+  expect(labels).toEqual(["차트", "스크리너", "관심종목"]);
 });
 
 test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 둔다", async () => {
@@ -208,4 +211,16 @@ test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 �
   fireEvent.keyDown(multiMenu, { key: "ArrowDown" });
   expect(document.activeElement).toBe(rows[1]);
   expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("위 막대 레이아웃 단추의 점은 저장 중·저장 실패일 때만 붙고 평소에는 없다", () => {
+  render(<WorkspaceMenu />);
+  const pill = screen.getByRole("button", { name: "레이아웃: 기본" });
+  expect(pill.querySelector(".ws-dot")).toBeNull();
+  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "saving" } } })));
+  expect(pill.querySelector(".ws-dot")?.getAttribute("title")).toBe("저장 중");
+  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "failed", reason: "too_large" } } })));
+  expect(pill.querySelector(".ws-dot")?.getAttribute("title")).toBe("저장 실패");
+  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "idle" } } })));
+  expect(pill.querySelector(".ws-dot")).toBeNull();
 });

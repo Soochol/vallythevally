@@ -106,7 +106,7 @@
 @media (hover:none) { .dock-tab-group { --close-shown:1; } }
 .window-frame { --close-shown:0; }
 .window-frame:hover, .window-frame:has(:focus-visible), .window-frame:has(.window-head [aria-expanded=true]) { --close-shown:1; }
-@media (hover:none) { .window-frame { --close-shown:1; } }
+@media (hover:none), (pointer:coarse) { .window-frame { --close-shown:1; } }
 .window-frame-ctl { display:contents; }
 .window-frame-ctl > .window-action:not([aria-pressed=true]) { opacity:var(--close-shown); }
 @media (prefers-reduced-motion:no-preference) { .window-frame-ctl > .window-action { transition:opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); } }

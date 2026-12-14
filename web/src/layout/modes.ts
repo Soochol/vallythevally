@@ -56,8 +56,8 @@ export function dockFromCanvas(canvas: CanvasPlacement, windows: WindowList, roo
 }
 
 export function placementForMode(placement: Placement, windows: WindowList, target: LayoutMode, room: PlacementRoom): Placement {
-  const preset = placement.dock || placement.canvas ? null : presetPlacementFor(windows);
-  if (preset) return placementForMode(preset, windows, target, room);
+  const presetCanvas = target === "canvas" && !placement.dock && !placement.canvas ? presetPlacementFor(windows)?.canvas : null;
+  if (presetCanvas) return { ...placement, canvas: fitCanvas(presetCanvas, windows, room.canvas) };
   if (target === "dock") {
     const dock = placement.dock ? fitDock(placement.dock, windows) : placement.canvas ? dockFromCanvas(placement.canvas, windows, stackRoom(room)) : defaultDock(windows, stackRoom(room));
     return dock === placement.dock ? placement : { ...placement, dock };
