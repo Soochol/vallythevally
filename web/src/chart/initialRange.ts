@@ -85,7 +85,7 @@ interface HeldFit {
 }
 
 function fitShapeOf(input: FitInput): string {
-  return [input.period, input.visibleBars, input.narrow, input.rightOffset ?? RIGHT_OFFSET, input.replaying ?? false].join("|");
+  return [input.period, input.visibleBars, input.narrow, input.replaying ?? false].join("|");
 }
 
 export class InitialRange {
