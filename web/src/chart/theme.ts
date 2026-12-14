@@ -9,6 +9,7 @@ export interface ThemeTokens {
   text2: string;
   text3: string;
   line: string;
+  paneLine: string;
   grid: string;
   gridH: string;
   daySeparator: string;
@@ -37,6 +38,7 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     text2: v("--text-2"),
     text3: v("--text-3"),
     line: v("--line"),
+    paneLine: v("--pane-line"),
     grid: v("--grid"),
     gridH: v("--grid-h"),
     daySeparator: v("--day-separator"),
