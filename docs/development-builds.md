@@ -27,6 +27,16 @@ python3 scripts/dev.py cargo test -p server
 python3 scripts/test-dev.py
 ```
 
+### 계약 타입 TypeScript 생성
+
+`web/src/api/generated/`의 `.ts` 파일은 `#[ts(export)]`가 붙은 타입을 가진 크레이트의 단위 시험이 만든다. 브라우저 계약 DTO(`crates/browser-contract/src/lib.rs`)를 바꿨을 때는 `browser-contract` 시험을 돌려야 하며, `cargo test -p server`만 돌려서는 `browser-contract` 타입이 갱신되지 않는다. `contract/` 아래 타입은 `contract` 시험이, `server` 내부 모듈(스크리너·재무 등)에 남은 타입은 `server` 시험이 만든다. 커밋된 `web/src/api/generated/`와 일치 여부는 `crates/server/tests/integration/contract.rs`가 `HEAD` 기준으로 검사한다.
+
+```sh
+python3 scripts/dev.py cargo test -p browser-contract
+python3 scripts/dev.py cargo test -p contract
+python3 scripts/dev.py cargo test -p server --test integration -- contract
+```
+
 도구는 `--locked`와 개발용 기능 선택을 붙인다. 컴파일만 저장소 공통 잠금 안에서 수행하며, 작업 수(`CARGO_BUILD_JOBS`)는 최대 8로 잡는다(호스트 CPU 수와 최소 4 사이로 맞춘다). `cargo test`는 `--no-run`으로 먼저 컴파일한 뒤 잠금 밖에서 실행한다. 이 명령에 외부 `flock`을 추가하면 같은 잠금을 이중으로 기다리므로 도구가 잠금을 관리하게 한다. 실행 단계는 환경에 `RUST_TEST_THREADS`가 없으면 8로 돌고, `RUST_TEST_THREADS=N` 또는 `-- --test-threads=N`으로 바꾼다.
 
 `dev.py`의 Cargo 컴파일은 저장소 공통 `.git` 디렉터리의 슬롯 파일(`compile-slot-0.lock`, `compile-slot-1.lock`) 풀을 사용한다. 기본 슬롯 수는 2개이며, 환경변수 `VALLY_COMPILE_SLOTS`에 1 이상의 정수를 지정해 바꿀 수 있다(0, 음수, 공백, 숫자 외 값은 오류다). 슬롯이 2개 이상이면 비차단 `flock`으로 빈 슬롯을 차례로 시도하고 모두 사용 중일 때만 짧게 대기한 뒤 다시 시도한다. 슬롯이 1개(`VALLY_COMPILE_SLOTS=1`)이면 `compile-slot-0.lock`에서 바로 대기한다. `web.py`의 WASM 준비는 `compile.lock`을 사용한다.
