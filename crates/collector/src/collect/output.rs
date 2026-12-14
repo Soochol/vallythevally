@@ -605,9 +605,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while output2.dropped.is_some() && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
-            if let Ok(()) = output2.write_event(&RawLine::Down { recv_ms: down_ms, reason: "연결 끊김" }) {
-                break;
-            }
+            output2.write_event(&RawLine::Down { recv_ms: down_ms, reason: "연결 끊김" }).unwrap();
         }
         assert!(output2.dropped.is_none());
         let later_live_ms = down_ms + 5_000;
