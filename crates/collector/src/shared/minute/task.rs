@@ -7,6 +7,7 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::archive::CLOSE_AFTER_MS_OF_DAY;
+use crate::shared::TapParseStats;
 use super::read::{RawTick, mentions_minute_type, read_ticks};
 use super::state::{Applied, Day, max_sec_for_day};
 use super::store::MinuteStore;
@@ -91,9 +92,13 @@ impl MinuteWorker {
 }
 
 pub fn spawn(store: Box<dyn MinuteStore>, now_ms: i64) -> (MinuteFeed, MinuteWorker) {
+    spawn_counted(store, now_ms, Arc::new(TapParseStats::default()))
+}
+
+pub(crate) fn spawn_counted(store: Box<dyn MinuteStore>, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (MinuteFeed, MinuteWorker) {
     let (input, frames) = mpsc::channel(INPUT_CAPACITY);
     let stats = Arc::new(MinuteStats::default());
-    let task = tokio::spawn(run(frames, store, stats.clone(), now_ms));
+    let task = tokio::spawn(run(frames, store, stats.clone(), now_ms, parse_stats));
     (MinuteFeed { input, stats: stats.clone() }, MinuteWorker { task, stats })
 }
 
@@ -107,12 +112,13 @@ pub(crate) struct Aggregator {
     closed_date: Option<u32>,
     dirty_since_close: bool,
     stats: Arc<MinuteStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
-async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn MinuteStore>, stats: Arc<MinuteStats>, now_ms: i64) {
+async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn MinuteStore>, stats: Arc<MinuteStats>, now_ms: i64, parse_stats: Arc<TapParseStats>) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
-    let mut aggregator = Aggregator::new(store, now_ms, stats);
+    let mut aggregator = Aggregator::with_counter(store, now_ms, stats, parse_stats);
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
     loop {
         tokio::select! {
@@ -133,6 +139,10 @@ async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn MinuteStore>, sta
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn MinuteStore>, now_ms: i64, stats: Arc<MinuteStats>) -> Aggregator {
+        Aggregator::with_counter(store, now_ms, stats, Arc::new(TapParseStats::default()))
+    }
+
+    fn with_counter(store: Box<dyn MinuteStore>, now_ms: i64, stats: Arc<MinuteStats>, parse_stats: Arc<TapParseStats>) -> Aggregator {
         Aggregator {
             store: BlockingStore::new(store),
             day: None,
@@ -143,6 +153,7 @@ impl Aggregator {
             closed_date: None,
             dirty_since_close: false,
             stats,
+            parse_stats,
         }
     }
 
@@ -226,6 +237,7 @@ impl Aggregator {
 
     async fn take(&mut self, frame: Frame) {
         self.prepare_day(frame.recv_ms).await;
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let read = read_ticks(frame.text.as_str(), |tick| self.apply_tick(&tick));
         match read {
             Ok(reading) => self.record_skipped(reading.skipped),

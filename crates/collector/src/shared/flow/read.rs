@@ -13,13 +13,13 @@ const VI_TYPE_CODE: &str = "1h";
 const VI_SYMBOL_FID: u32 = 9001;
 const MAX_SYMBOL_LEN: usize = 32;
 
-pub(super) struct CompiledKind {
+pub(crate) struct CompiledKind {
     pub(super) spec: FlowKindSpec,
     pub(super) fid_keys: Vec<String>,
 }
 
 impl CompiledKind {
-    pub(super) fn compile_all(kinds: &'static [FlowKindSpec]) -> Vec<CompiledKind> {
+    pub(crate) fn compile_all(kinds: &'static [FlowKindSpec]) -> Vec<CompiledKind> {
         kinds
             .iter()
             .copied()
@@ -31,18 +31,18 @@ impl CompiledKind {
     }
 }
 
-pub(super) struct Extracted<'a> {
-    pub(super) type_code: &'static str,
-    pub(super) fids: &'static [u32],
-    pub(super) raw_item: &'a str,
-    pub(super) symbol: &'a str,
-    pub(super) row: FlowRow,
+pub(crate) struct Extracted<'a> {
+    pub(crate) type_code: &'static str,
+    pub(crate) fids: &'static [u32],
+    pub(crate) raw_item: &'a str,
+    pub(crate) symbol: &'a str,
+    pub(crate) row: FlowRow,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Reading {
-    pub(super) rows: u64,
-    pub(super) skipped: u64,
+pub(crate) struct Reading {
+    pub(crate) rows: u64,
+    pub(crate) skipped: u64,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +70,7 @@ fn value_text(raw: &RawValue) -> Option<String> {
     }
 }
 
-pub(super) fn read_rows(
+pub(crate) fn read_rows(
     text: &str,
     recv_ms: i64,
     kinds: &[CompiledKind],

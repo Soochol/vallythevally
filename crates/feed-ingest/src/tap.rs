@@ -148,17 +148,36 @@ struct EntryHead<'a> {
     item: Cow<'a, str>,
 }
 
-fn wanted_entries<'a>(text: &'a str, wanted: &Wanted) -> Vec<&'a str> {
-    let Ok(envelope) = serde_json::from_str::<Envelope<'a>>(text) else { return Vec::new() };
+#[cfg(test)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+struct TapParseCounts {
+    envelope: u64,
+    head: u64,
+    value: u64,
+    json_value: u64,
+}
+
+fn wanted_entries_counted<'a>(text: &'a str, wanted: &Wanted) -> (Vec<&'a str>, u64, u64) {
+    let Ok(envelope) = serde_json::from_str::<Envelope<'a>>(text) else { return (Vec::new(), 1, 0) };
     if envelope.trnm != "REAL" {
-        return Vec::new();
+        return (Vec::new(), 1, 0);
     }
-    envelope
+    let mut heads = 0u64;
+    let picked = envelope
         .data
         .into_iter()
-        .filter(|entry| serde_json::from_str::<EntryHead<'_>>(entry.get()).is_ok_and(|head| wanted.wants(&head.kind, &head.item)))
+        .filter(|entry| {
+            heads += 1;
+            serde_json::from_str::<EntryHead<'_>>(entry.get()).is_ok_and(|head| wanted.wants(&head.kind, &head.item))
+        })
         .map(|entry| entry.get())
-        .collect()
+        .collect();
+    (picked, 1, heads)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn wanted_entries<'a>(text: &'a str, wanted: &Wanted) -> Vec<&'a str> {
+    wanted_entries_counted(text, wanted).0
 }
 
 fn received_at(recv_ms: i64) -> KstTime {
@@ -170,12 +189,21 @@ struct Interpreter {
     bars: BarWants,
     index_cumulative: HashMap<IndexCode, u64>,
     last_at: Option<KstTime>,
+    #[cfg(test)]
+    counts: TapParseCounts,
 }
 
 impl Interpreter {
     fn new() -> Interpreter {
         let bars = BarWants::default();
-        Interpreter { normalizer: Normalizer::new(bars.clone(), NxtListing::default()), bars, index_cumulative: HashMap::new(), last_at: None }
+        Interpreter {
+            normalizer: Normalizer::new(bars.clone(), NxtListing::default()),
+            bars,
+            index_cumulative: HashMap::new(),
+            last_at: None,
+            #[cfg(test)]
+            counts: TapParseCounts::default(),
+        }
     }
 
     fn advance(&mut self, at: KstTime) -> KstTime {
@@ -189,13 +217,25 @@ impl Interpreter {
     }
 
     fn frame(&mut self, text: &str, wanted: &Wanted, recv_ms: i64) -> Vec<MarketData> {
-        let entries = wanted_entries(text, wanted);
+        let (entries, envelopes, heads) = wanted_entries_counted(text, wanted);
+        #[cfg(test)]
+        {
+            self.counts.envelope += envelopes;
+            self.counts.head += heads;
+        }
+        #[cfg(not(test))]
+        let _ = (envelopes, heads);
         if entries.is_empty() {
             return Vec::new();
         }
         let at = self.advance(received_at(recv_ms));
         let mut out = Vec::new();
         for raw in entries {
+            #[cfg(test)]
+            {
+                self.counts.value += 1;
+                self.counts.json_value += 1;
+            }
             let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { continue };
             let event = match parse_real_item(&value) {
                 Ok(RealItem::Trade(tick)) => StreamEvent::Tick { tick, received_at: at },
@@ -717,5 +757,18 @@ mod tests {
         assert!(!is_valid_key_name(&"k".repeat(MAX_KEY_NAME_LEN + 1)));
         assert!(!is_valid_key_name("../x"));
         assert!(!is_valid_key_name(""));
+    }
+
+    #[test]
+    fn interpreter_parse_counts_match_baseline_on_fixture() {
+        let mut interpreter = Interpreter::new();
+        let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
+        let fixture = include_str!("../../collector/tests/fixtures/tap_frames.jsonl");
+        let mut recv_ms = 1_796_000_000_000i64;
+        for line in fixture.lines() {
+            let _ = interpreter.frame(line, &wanted, recv_ms);
+            recv_ms += 1_000;
+        }
+        assert_eq!(interpreter.counts, TapParseCounts { envelope: 11, head: 13, value: 4, json_value: 4 });
     }
 }

@@ -33,6 +33,10 @@ pub enum RawItem {
     Unreadable { file: PathBuf, message: String },
 }
 
+pub fn read_file(path: PathBuf) -> RawDayReader {
+    RawDayReader::over(vec![path])
+}
+
 pub fn read_day(data_dir: &Path, date: u32) -> io::Result<RawDayReader> {
     let files = day_files(data_dir, date)?.into_iter().map(|(_, path)| path).collect();
     Ok(RawDayReader::over(files))

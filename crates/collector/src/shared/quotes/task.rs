@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::shared::TapParseStats;
 use super::read::{mentions_quote_type, read_books};
 use super::state::{Applied, LiveQuotes};
 use crate::collect::session::WallClock;
@@ -116,20 +117,36 @@ impl QuoteWorker {
 }
 
 pub fn spawn(shared_dir: PathBuf, key: KeyName, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
-    spawn_inner(shared_dir, key, now_ms, None)
+    spawn_inner(shared_dir, key, now_ms, None, Arc::new(TapParseStats::default()))
 }
 
 pub fn spawn_with_clock(shared_dir: PathBuf, key: KeyName, wall_clock: Arc<dyn WallClock>) -> (QuoteFeed, QuoteWorker) {
     let now_ms = wall_clock.now_ms();
-    spawn_inner(shared_dir, key, now_ms, Some(wall_clock))
+    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), Arc::new(TapParseStats::default()))
 }
 
-fn spawn_inner(shared_dir: PathBuf, key: KeyName, now_ms: i64, wall_clock: Option<Arc<dyn WallClock>>) -> (QuoteFeed, QuoteWorker) {
+pub(crate) fn spawn_with_clock_counted(
+    shared_dir: PathBuf,
+    key: KeyName,
+    wall_clock: Arc<dyn WallClock>,
+    parse_stats: Arc<TapParseStats>,
+) -> (QuoteFeed, QuoteWorker) {
+    let now_ms = wall_clock.now_ms();
+    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), parse_stats)
+}
+
+fn spawn_inner(
+    shared_dir: PathBuf,
+    key: KeyName,
+    now_ms: i64,
+    wall_clock: Option<Arc<dyn WallClock>>,
+    parse_stats: Arc<TapParseStats>,
+) -> (QuoteFeed, QuoteWorker) {
     let (frames_tx, frames_rx) = mpsc::channel(INPUT_CAPACITY);
     let (signals_tx, signals_rx) = mpsc::unbounded_channel();
     let stats = Arc::new(QuoteStats::default());
     let store = QuoteStore::new(shared_dir, key);
-    let task = tokio::spawn(run(frames_rx, signals_rx, store, stats.clone(), now_ms, wall_clock));
+    let task = tokio::spawn(run(frames_rx, signals_rx, store, stats.clone(), now_ms, wall_clock, parse_stats));
     (QuoteFeed { frames: frames_tx, signals: signals_tx, stats: stats.clone() }, QuoteWorker { task, stats })
 }
 
@@ -349,6 +366,7 @@ struct Aggregator {
     published_sealed_minute: Option<u16>,
     wall_clock: Option<Arc<dyn WallClock>>,
     stats: Arc<QuoteStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
 async fn run(
@@ -358,6 +376,7 @@ async fn run(
     stats: Arc<QuoteStats>,
     now_ms: i64,
     wall_clock: Option<Arc<dyn WallClock>>,
+    parse_stats: Arc<TapParseStats>,
 ) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
@@ -371,6 +390,7 @@ async fn run(
         published_sealed_minute: None,
         wall_clock,
         stats,
+        parse_stats,
     };
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
     let mut frames_open = true;
@@ -447,6 +467,7 @@ impl Aggregator {
             return;
         };
         let stats = &self.stats;
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let read = read_books(frame.text.as_str(), |code, row| match day.take(code, row) {
             Applied::Counted => QuoteStats::add(&stats.books, 1),
             Applied::TooLate => QuoteStats::add(&stats.too_late, 1),
