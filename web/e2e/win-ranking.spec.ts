@@ -483,10 +483,10 @@ test("창 안쪽 폭 358px의 거래대금 순위는 가로로 넘치지 않고 
   await shapeWindow(page, window358);
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
   await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toBeVisible();
   await expect(rowOf(page, "005930").locator('td[data-col="changeRate"]')).toBeVisible();
   await expect(rowOf(page, "005930").locator('td[data-col="price"]')).toHaveCount(0);
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
 });
 
 test("창 안쪽 폭 242px에서도 넘치지 않고 그 순위의 값 열이 보인다", async ({ page, scenario }) => {
@@ -496,11 +496,11 @@ test("창 안쪽 폭 242px에서도 넘치지 않고 그 순위의 값 열이 �
   await shapeWindow(page, { width: 242 });
   await expect(rows(page).first()).toBeVisible();
   await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(242);
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
   await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toBeVisible();
   await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toHaveText("1,000억");
-  const foot = await page.getByTestId("ranking-foot").evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
-  expect(foot.scrollWidth).toBeLessThanOrEqual(foot.clientWidth);
+  await expect(rowOf(page, "005930").locator('td[data-col="changeRate"]')).toHaveCount(0);
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+  await expect.poll(() => page.getByTestId("ranking-foot").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 for (const width of [160, 200, 220]) {
@@ -511,10 +511,9 @@ for (const width of [160, 200, 220]) {
     await shapeWindow(page, { width });
     await expect(rows(page).first()).toBeVisible();
     await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(width);
-    expect(await overflow(page)).toBeLessThanOrEqual(0);
     await expect(rows(page).first().locator("td[data-col]")).toHaveCount(0);
-    const nameWidth = await rows(page).first().locator("td.rk-name").evaluate((el) => el.getBoundingClientRect().width);
-    expect(nameWidth).toBeGreaterThanOrEqual(64);
+    await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+    await expect.poll(() => rows(page).first().locator("td.rk-name").evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(64);
   });
 }
 
@@ -530,8 +529,8 @@ for (const category of RANKING_CATEGORIES) {
       await expect(page.getByTestId("ranking-window")).toHaveAttribute("data-ranking", kind);
       await expect(rows(page)).toHaveCount(30);
       await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
-      expect(await overflow(page), `${kind} 가로 넘침`).toBeLessThanOrEqual(0);
-      expect(await rows(page).first().locator("td[data-col]").count(), `${kind} 값 열`).toBeGreaterThan(0);
+      await expect.poll(() => overflow(page), { message: `${kind} 가로 넘침` }).toBeLessThanOrEqual(0);
+      await expect.poll(() => rows(page).first().locator("td[data-col]").count(), { message: `${kind} 값 열` }).toBeGreaterThan(0);
     }
   });
 }
