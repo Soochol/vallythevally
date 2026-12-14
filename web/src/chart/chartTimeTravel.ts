@@ -343,9 +343,11 @@ export class ChartTimeTravel {
   refitInitialRange(): IRange<number> | null {
     const initial = this.host.initialRange();
     if (!initial.held) return this.fitInitialRange();
-    if (this.fittedEnd !== null) return this.fitRangeEndingAt(this.fittedEnd);
     this.soughtPast = false;
-    return initial.refit(this.fitInput(this.host.bars(), this.host.axisSizer().rightOffset()));
+    const input = this.fittedEnd !== null
+      ? this.endPinnedFitInput(this.fittedEnd)
+      : this.fitInput(this.host.bars(), this.host.axisSizer().rightOffset());
+    return initial.refit(input);
   }
 
   fitInitialRange(): IRange<number> | null {
@@ -1174,10 +1176,14 @@ export class ChartTimeTravel {
   }
 
   fitRangeEndingAt(endT: UnixSeconds): IRange<number> | null {
-    const shown = barIndexAfter(this.host.bars(), endT);
     this.fittedEnd = endT;
     this.soughtPast = false;
-    return this.host.initialRange().fit(this.fitInput(this.barsThrough(endT), shown === -1 ? this.host.axisSizer().rightOffset() : 0));
+    return this.host.initialRange().fit(this.endPinnedFitInput(endT));
+  }
+
+  private endPinnedFitInput(endT: UnixSeconds): FitInput {
+    const shown = barIndexAfter(this.host.bars(), endT);
+    return this.fitInput(this.barsThrough(endT), shown === -1 ? this.host.axisSizer().rightOffset() : 0);
   }
 
   flushPendingEnd(): void {
