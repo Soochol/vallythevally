@@ -1,9 +1,9 @@
 import { AccumulateHostAdapter } from "./accumulateAdapter";
+import { KeyRoster } from "./keyRoster";
 import { MarketFanout } from "./marketFanout";
-import { isBrokerAccount } from "../brokerKeys";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace } from "../protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EnginePlace } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
-import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineWorkerKey } from "./keys";
+import { engineKeySet, setEngineKeyDisabled } from "./keys";
 import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
 import { ModuleRelay } from "./moduleRelay";
 import { OrderDesk } from "./orderDesk";
@@ -25,37 +25,16 @@ import { ORDER_EVENT_TYPES, type EngineAppEvent, type EngineCommandWire, type En
 
 export type { AppPort, ControlPort, EngineStartHooks, RunningEngine, ServiceDeps, VaultSignal, WorkerStore } from "./serviceTypes";
 
-interface AppliedKey {
-  readonly disabled: boolean;
-  readonly credential: string;
-}
-
-const credentialOf = (key: EngineWorkerKey["key"]): string => JSON.stringify([key.broker, key.label, key.appKey, key.appSecret, key.htsId ?? null, key.accountNo ?? null]);
-
-const isSettledKeyView = (view: string): boolean => view === "blocked" || view === "disabled" || view === "unsupported" || view === "waiting";
-
 export class EngineService {
   private readonly appPorts = new Map<AppPort, AppPortState>();
   private readonly tabLocks = new Map<string, AppPort>();
   private stage: Stage = { name: "idle" };
-  private readonly heldKeys = new Map<string, EngineWorkerKey>();
-  private listing: readonly EngineKeyListing[] = [];
-  private appOnlyAccounts: readonly AppOnlyAccountListing[] = [];
-  private readonly applied = new Map<string, AppliedKey>();
+  private readonly roster = new KeyRoster();
   private locked = false;
   private lockEpoch = 0;
   private keysLoading: Promise<void> | null = null;
   private loadInFlight = false;
   private readonly unreadyApps = new Set<AppPort>();
-  private claimFirst = false;
-  private readonly owned = new Set<string>();
-  private readonly elsewhere = new Set<string>();
-  private readonly notifiedElsewhere = new Set<string>();
-  private readonly keyViews = new Map<string, EngineAppEvent>();
-  private readonly sessionViews = new Map<string, EngineAppEvent>();
-  private readonly accountViews = new Map<string, EngineAppEvent>();
-  private seatsView: EngineAppEvent | null = null;
-  private readonly seatMap = new Map<string, string>();
   private readonly market: MarketFanout;
   private endpoints: EngineEndpoints | null = null;
   private auditOrigin: string | null = null;
@@ -80,14 +59,11 @@ export class EngineService {
       setTimer: deps.setTimer,
       clearTimer: deps.clearTimer,
       place: () => this.orderOrigin,
-      keys: () => this.listing,
-      accountOf: (keyId) => {
-        const view = this.accountViews.get(keyId);
-        return view?.type === "key_account" ? view.account : null;
-      },
-      isKeyOwned: (keyId) => this.owned.has(keyId),
-      isKeyOwnershipPending: (keyId) => this.claimFirst && !this.owned.has(keyId) && !this.elsewhere.has(keyId),
-      isKeyAccountPending: (keyId) => this.isKeyAccountPending(keyId),
+      keys: () => this.roster.keys(),
+      accountOf: (keyId) => this.roster.accountOf(keyId),
+      isKeyOwned: (keyId) => this.roster.isKeyOwned(keyId),
+      isKeyOwnershipPending: (keyId) => this.roster.isKeyOwnershipPending(keyId),
+      isKeyAccountPending: (keyId) => this.roster.isKeyAccountPending(keyId, !this.locked && this.stage.name === "running"),
       canDispatch: () => !this.locked && this.stage.name === "running",
       queryDesk: () => this.queryDesk,
       orderDesk: () => this.orderDesk,
@@ -191,12 +167,10 @@ export class EngineService {
       const store = await this.openStore();
       const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store, this.kisBridge !== null);
       if (this.locked || this.stage.name !== "running") return;
-      this.heldKeys.clear();
-      for (const key of workerKeys) this.heldKeys.set(key.id, key);
-      this.listing = listing;
-      this.appOnlyAccounts = appOnlyAccounts;
-      this.reconcile();
-      const accountEvents = this.syncKnownAccounts();
+      const accountEvents = this.roster.applyKeySet(workerKeys, listing, appOnlyAccounts, this.stage.engine);
+      this.market.syncWants((command) => {
+        if (this.stage.name === "running") this.stage.engine.command(command);
+      });
       this.accumulate.onKeysChanged(listing);
       if (notify) {
         this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
@@ -276,8 +250,7 @@ export class EngineService {
     }
     if (kisBridge !== undefined) this.applyKisBridge(kisBridge);
     this.watchAppPort(appPort, tabLock);
-    if (claimFirst && !this.claimFirst) {
-      this.claimFirst = true;
+    if (claimFirst && this.roster.enableClaimFirst()) {
       this.reconcile();
     }
     if (this.stage.name === "idle" || (this.stage.name === "other_engine" && this.waitingOwnership === null)) {
@@ -469,8 +442,9 @@ export class EngineService {
   }
 
   private replay(port: AppPort): void {
-    port.postMessage({ type: "keys", keys: this.listing, ...(this.appOnlyAccounts.length > 0 ? { appOnly: this.appOnlyAccounts } : {}) });
-    for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
+    const appOnly = this.roster.appOnly();
+    port.postMessage({ type: "keys", keys: this.roster.keys(), ...(appOnly.length > 0 ? { appOnly } : {}) });
+    for (const event of this.roster.replayEvents()) port.postMessage({ type: "event", event });
     for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
     for (const event of this.accumulate.replay()) port.postMessage({ type: "accumulate_event", event });
   }
@@ -496,40 +470,19 @@ export class EngineService {
   }
 
   private keyOwner(id: string, owned: boolean): void {
-    if (!owned) {
-      this.owned.delete(id);
-      this.elsewhere.add(id);
-      this.reconcile();
-      this.accumulate.onKeyOwnerChanged(id, false);
-      return;
-    }
-    const wasBlocked = this.notifiedElsewhere.delete(id);
-    this.elsewhere.delete(id);
-    this.owned.add(id);
-    this.reconcile();
-    if (wasBlocked && this.stage.name === "running" && !this.locked && this.applied.has(id)) {
-      this.keyViews.delete(id);
-      this.stage.engine.command({ type: "retry_key", id });
-    }
-    this.accumulate.onKeyOwnerChanged(id, true);
+    const engine = this.stage.name === "running" && !this.locked ? this.stage.engine : null;
+    this.roster.keyOwner(id, owned, engine);
+    if (engine) this.market.syncWants((command) => engine.command(command));
+    this.accumulate.onKeyOwnerChanged(id, owned);
   }
 
   private lock(): void {
     this.locked = true;
     this.lockEpoch += 1;
-    this.owned.clear();
-    this.elsewhere.clear();
-    this.notifiedElsewhere.clear();
-    this.heldKeys.clear();
-    this.listing = [];
-    this.appOnlyAccounts = [];
-    this.reconcile();
+    const engine = this.stage.name === "running" ? this.stage.engine : null;
+    this.roster.clearOnLock(engine);
+    if (engine) this.market.syncWants((command) => engine.command(command));
     this.market.clear();
-    this.keyViews.clear();
-    this.sessionViews.clear();
-    this.accountViews.clear();
-    this.seatsView = null;
-    this.seatMap.clear();
     this.queryDesk?.lock();
     this.orderDesk?.lock();
     this.accumulate.onLocked();
@@ -551,49 +504,9 @@ export class EngineService {
   }
 
   private reconcile(): void {
-    const held = this.heldKeys;
-    for (const id of new Set([...this.owned, ...this.elsewhere])) {
-      if (held.has(id)) continue;
-      this.owned.delete(id);
-      this.elsewhere.delete(id);
-      this.notifiedElsewhere.delete(id);
-    }
-    if (this.stage.name !== "running") return;
-    const engine = this.stage.engine;
-    for (const id of [...this.applied.keys()]) {
-      if (held.has(id)) continue;
-      engine.command({ type: "remove_key", id });
-      this.applied.delete(id);
-      this.keyViews.delete(id);
-      this.accountViews.delete(id);
-    }
-    for (const [id, heldKey] of held) {
-      const disabled = heldKey.disabled || (this.claimFirst && !this.owned.has(id));
-      const credential = credentialOf(heldKey.key);
-      const known = this.applied.get(id);
-      if (known !== undefined && known.credential !== credential) {
-        engine.command({ type: "remove_key", id });
-        this.applied.delete(id);
-        this.keyViews.delete(id);
-        this.accountViews.delete(id);
-        this.notifiedElsewhere.delete(id);
-      }
-      const applied = this.applied.get(id);
-      if (applied === undefined) {
-        engine.command({ type: "set_key_disabled", id, disabled });
-        engine.command({ type: "add_key", id, key: heldKey.key });
-        this.applied.set(id, { disabled, credential });
-      } else if (applied.disabled !== disabled) {
-        if (!disabled) this.keyViews.delete(id);
-        engine.command({ type: "set_key_disabled", id, disabled });
-        this.applied.set(id, { disabled, credential });
-      }
-      if (this.elsewhere.has(id) && !this.notifiedElsewhere.has(id)) {
-        engine.command({ type: "key_in_use_elsewhere", id });
-        this.notifiedElsewhere.add(id);
-      }
-    }
-    this.market.syncWants((command) => engine.command(command));
+    const engine = this.stage.name === "running" ? this.stage.engine : null;
+    this.roster.reconcile(engine);
+    if (engine) this.market.syncWants((command) => engine.command(command));
   }
 
   private engineEvent(event: EngineEvent): void {
@@ -609,51 +522,10 @@ export class EngineService {
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;
     const appEvent = event as EngineAppEvent;
-    if (appEvent.type === "key") {
-      this.keyViews.set(appEvent.key, appEvent);
-      if (isSettledKeyView(appEvent.view.type)) {
-        this.accumulate.onKeysChanged(this.listing);
-      }
-    } else if (appEvent.type === "key_account") {
-      this.accountViews.set(appEvent.key, appEvent);
-      this.accumulate.onKeysChanged(this.listing);
-    } else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
-    else this.seatsView = this.accumulateSeats(appEvent);
+    if (this.roster.recordEvent(appEvent)) {
+      this.accumulate.onKeysChanged(this.roster.keys());
+    }
     this.broadcast({ type: "event", event: appEvent });
-  }
-
-  private syncKnownAccounts(): EngineAppEvent[] {
-    for (const id of [...this.accountViews.keys()]) {
-      if (!this.heldKeys.has(id)) this.accountViews.delete(id);
-    }
-    const added: EngineAppEvent[] = [];
-    for (const [id, heldKey] of this.heldKeys) {
-      const accountNo = heldKey.key.accountNo;
-      if (!accountNo || !isBrokerAccount(accountNo)) continue;
-      const existing = this.accountViews.get(id);
-      if (existing?.type === "key_account" && existing.account === accountNo) continue;
-      const event: EngineAppEvent = { type: "key_account", key: id, account: accountNo };
-      this.accountViews.set(id, event);
-      added.push(event);
-    }
-    return added;
-  }
-
-  private isKeyAccountPending(keyId: string): boolean {
-    if (this.locked || this.stage.name !== "running") return false;
-    const held = this.heldKeys.get(keyId);
-    if (!held || held.disabled || held.key.broker !== "kiwoom") return false;
-    if (this.accountViews.get(keyId)?.type === "key_account") return false;
-    if (this.elsewhere.has(keyId)) return false;
-    const keyView = this.keyViews.get(keyId);
-    if (keyView?.type === "key" && isSettledKeyView(keyView.view.type)) return false;
-    return true;
-  }
-
-  private accumulateSeats(event: Extract<EngineAppEvent, { type: "seats" }>): EngineAppEvent {
-    for (const [symbol] of event.release) this.seatMap.delete(symbol);
-    for (const [symbol, key] of event.subscribe) this.seatMap.set(symbol, key);
-    return { type: "seats", subscribe: [...this.seatMap], release: [], overflow: event.overflow, pool: event.pool };
   }
 
   private broadcast(message: WorkerToApp): void {
