@@ -1,4 +1,3 @@
 api -> server
 collector -> server
-feed-ingest -> server
 shared-reads -> server

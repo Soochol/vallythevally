@@ -5,10 +5,10 @@ use contract::feed::{ViDirection as ContractViDirection, ViMarket as ContractViM
 use contract::ingest::MarketData;
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, resolve_trade_time};
 use browser_contract as api;
-use server::market::vi::{BaseAfterRelease, ViBoard};
+use broker_io::market::quote_venue;
+use broker_io::market::vi::{BaseAfterRelease, ViBoard};
 use broker_io::market_source::stream::{BookSnapshot, Exchange, ExpectedQuote, ExpectedTrade};
 use broker_io::market_source::vi::{ViAlert, ViMarket, ViSignal};
-use server::quotes;
 
 const BOOK_VENUES: [Venue; 3] = [Venue::Combined, Venue::Krx, Venue::Nxt];
 
@@ -184,8 +184,8 @@ impl ExpectedCarry {
             *book
         } else if let Some((cached, cached_at)) = self.last_expected.get(&key).copied()
             && cached_at.kst_date() == book_at.kst_date()
-            && (quotes::call_auction_window(book_at.kst_time_of_day(), book.venue, nxt_enabled)
-                .is_some_and(|window| quotes::call_auction_window(cached_at.kst_time_of_day(), book.venue, nxt_enabled) == Some(window))
+            && (quote_venue::call_auction_window(book_at.kst_time_of_day(), book.venue, nxt_enabled)
+                .is_some_and(|window| quote_venue::call_auction_window(cached_at.kst_time_of_day(), book.venue, nxt_enabled) == Some(window))
                 || self.vi.active_accepts_expected(code, book.venue, cached_at))
         {
             BookSnapshot { expected: Some(cached), ..*book }
@@ -216,21 +216,21 @@ impl ExpectedCarry {
         let Symbol::Stock(code) = quote.symbol else { return Vec::new() };
         let nxt_enabled = self.nxt_enabled(code);
         let today_fill = |exchange| self.last_fill.get(&(code, exchange)).copied().filter(|filled: &KstTime| filled.kst_date() == at.kst_date());
-        let from = quotes::expected_exchange(nxt_enabled, quote.hhmmss, today_fill(Exchange::Krx), today_fill(Exchange::Nxt));
+        let from = quote_venue::expected_exchange(nxt_enabled, quote.hhmmss, today_fill(Exchange::Krx), today_fill(Exchange::Nxt));
         let vi_market = self.expected_vi_market(code, from);
         let trade = ExpectedTrade { price: quote.price, qty: quote.expected_qty };
         let mut updated = Vec::new();
         for venue in BOOK_VENUES {
             let vi_matches = vi_market.is_some_and(|market| vi_market_matches_venue(market, venue));
-            if !quotes::expected_moves_row(venue, from, nxt_enabled, quote.hhmmss) && !vi_matches {
+            if !quote_venue::expected_moves_row(venue, from, nxt_enabled, quote.hhmmss) && !vi_matches {
                 continue;
             }
             let key = (code, venue);
             self.last_expected.insert(key, (trade, at));
-            let auction = quotes::call_auction_window(at.kst_time_of_day(), venue, nxt_enabled);
+            let auction = quote_venue::call_auction_window(at.kst_time_of_day(), venue, nxt_enabled);
             if let Some((cached, cached_at)) = self.last_books.get(&key).copied()
                 && cached_at.kst_date() == at.kst_date()
-                && (vi_matches || auction.is_some_and(|window| quotes::call_auction_window(cached_at.kst_time_of_day(), venue, nxt_enabled) == Some(window)))
+                && (vi_matches || auction.is_some_and(|window| quote_venue::call_auction_window(cached_at.kst_time_of_day(), venue, nxt_enabled) == Some(window)))
             {
                 let book = BookSnapshot { hhmmss: quote.hhmmss, expected: Some(trade), ..cached };
                 self.last_books.insert(key, (book, received_at));

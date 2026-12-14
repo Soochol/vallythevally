@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{KstTime, TimeOfDay};
+use domain::KstTime;
 use tokio::net::{TcpListener, TcpSocket};
 use tracing::{Level, Metadata};
 use tracing_subscriber::{Layer, Registry};

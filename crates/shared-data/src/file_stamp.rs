@@ -3,14 +3,14 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FileStamp {
+pub struct FileStamp {
     pub len: u64,
     pub modified: Option<SystemTime>,
     pub ino: Option<u64>,
 }
 
 impl FileStamp {
-    pub(crate) fn token(&self) -> String {
+    pub fn token(&self) -> String {
         let nanos = self
             .modified
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -19,7 +19,7 @@ impl FileStamp {
     }
 }
 
-pub(crate) fn read_path_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
+pub fn read_path_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
     match std::fs::metadata(path) {
         Ok(meta) => {
             #[cfg(unix)]
