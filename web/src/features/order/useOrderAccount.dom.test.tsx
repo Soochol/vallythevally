@@ -1,0 +1,159 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { OrdersAccount } from "../../api/generated/OrdersAccount";
+import type { OrdersStatus } from "../../api/generated/OrdersStatus";
+import { VAULT_UNKNOWN } from "../../feed/enginePort";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { useUiStore } from "../../stores/ui";
+import { createTestQueryClient } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount } from "./useOrderAccount";
+
+const runtime = vi.hoisted(() => ({ kind: "closed" as "closed" | "none", accounts: [] as OrdersAccount[] }));
+vi.mock("../../orders/start", () => ({
+  runtimeKindOf: () => runtime.kind,
+  ordersRuntime: () => ({
+    orders: { status: async () => ({ state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: runtime.accounts }) satisfies OrdersStatus },
+    client: { watchLink: () => () => {} },
+  }),
+}));
+
+resetDomAfterEach();
+
+const A = "A".repeat(43);
+const B = "B".repeat(43);
+const REF_A = "kiwoom:5000000100";
+const REF_B = "kiwoom:50000501";
+const LIST = [{ id: A, broker: "kiwoom" as const, alias: "주계좌" }, { id: B, broker: "kiwoom" as const, alias: "보조" }];
+const accountA: OrdersAccount = { keyId: A, broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: REF_A, accountTail: "00" };
+const accountB: OrdersAccount = { keyId: B, broker: "kiwoom", alias: "보조", market: false, state: "on", accountRef: REF_B, accountTail: "01" };
+const presence = () => useKeyPresenceStore.getState();
+
+const flush = () => act(async () => {
+  for (let step = 0; step < 4; step += 1) await vi.advanceTimersByTimeAsync(0);
+});
+const elapse = (ms: number) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
+
+async function renderChoice() {
+  const client = createTestQueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const hook = renderHook(() => useOrderAccount(), { wrapper });
+  await flush();
+  return { hook, client };
+}
+
+const engineStartingWithTwoKeys = () => {
+  presence().setVault({ type: "keys", count: 2 });
+  presence().setEngine("starting");
+};
+
+const engineReadyWithAccountA = () => {
+  presence().setEngine("ready");
+  presence().receiveKeys(LIST);
+  presence().receiveEvent({ type: "key", key: A, view: { type: "ready" } });
+  presence().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  runtime.kind = "closed";
+  runtime.accounts = [accountA];
+  presence().setEngine("off");
+  presence().setVault(VAULT_UNKNOWN);
+  const ui = useUiStore.getState();
+  ui.setOrderSettings({ ...ui.prefs.orderSettings, account: REF_B });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("주문창 계좌 확정 대기", () => {
+  test("직결이 아니면 엔진 계좌를 기다리지 않고 바로 시세 키로 돌아가 고른 계좌를 지운다", async () => {
+    runtime.kind = "none";
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderChoice();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: true });
+    client.clear();
+  });
+
+  test("직결에서 엔진 계좌가 모이는 동안은 계좌를 비워 두고, 한도가 지나면 지우지 않고 돌아가며, 확정되면 그때 지운다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderChoice();
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS - 1);
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+
+    await elapse(1);
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: false });
+
+    act(() => {
+      engineReadyWithAccountA();
+      presence().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } });
+    });
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: true });
+    client.clear();
+  });
+
+  test("한도 안에 고른 계좌가 도착하면 그 계좌를 쓴다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderChoice();
+    act(() => engineReadyWithAccountA());
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+
+    runtime.accounts = [accountA, accountB];
+    act(() => presence().receiveEvent({ type: "key_account", key: B, account: "50000501" }));
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fellBack: false, forget: false });
+
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fellBack: false, forget: false });
+    client.clear();
+  });
+
+  test("엔진에 계좌가 있는데 주문 상태가 끝내 그 계좌를 싣지 않으면 한도 뒤 돌아가되 지우지 않는다", async () => {
+    engineReadyWithAccountA();
+    presence().receiveEvent({ type: "key", key: B, view: { type: "ready" } });
+    presence().receiveEvent({ type: "key_account", key: B, account: "50000501" });
+    const { hook, client } = await renderChoice();
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: false });
+    client.clear();
+  });
+
+  test("기다림이 풀렸다 다시 시작되면 한도를 처음부터 센다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderChoice();
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS - 1000);
+
+    act(() => {
+      presence().setEngine("ready");
+      presence().receiveKeys(LIST);
+      presence().receiveEvent({ type: "key", key: A, view: { type: "ready" } });
+      presence().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } });
+      presence().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    });
+    await flush();
+    expect(hook.result.current).toMatchObject({ fellBack: true, forget: true });
+
+    act(() => presence().receiveEvent({ type: "key", key: B, view: { type: "issuing" } }));
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS - 1);
+    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    await elapse(1);
+    expect(hook.result.current).toMatchObject({ fellBack: true, forget: false });
+    client.clear();
+  });
+});

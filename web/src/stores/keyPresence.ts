@@ -156,8 +156,9 @@ export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" |
   if (state.engine !== "ready") return true;
   if (state.keys.length === 0 && state.appOnlyAccounts.length === 0) return true;
   return state.keys.some((key) => {
-    if (key.disabled || !isBrokerDirectHere(key.broker) || key.account !== null) return false;
+    if (key.disabled || key.broker !== "kiwoom" || !isBrokerDirectHere(key.broker) || key.account !== null) return false;
     if (key.owner === "elsewhere" || key.owner === "taken_over") return false;
+    if (key.owner === "pending" && key.view?.type === "disabled") return true;
     return key.view === null || !SETTLED_KEY_VIEWS.has(key.view.type);
   });
 }

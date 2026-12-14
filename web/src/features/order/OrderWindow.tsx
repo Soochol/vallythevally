@@ -177,11 +177,14 @@ function OrderBody({
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance);
   const fellBack = choice.fellBack;
   useEffect(() => {
-    if (!fellBack) return;
-    writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
+    if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
+  }, [fellBack]);
+  const forgetSaved = choice.forget;
+  useEffect(() => {
+    if (!forgetSaved) return;
     const { prefs } = useUiStore.getState();
     setSettings({ ...prefs.orderSettings, account: null });
-  }, [fellBack]);
+  }, [forgetSaved]);
   const routeNotice = route.notice;
   useEffect(() => {
     if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });

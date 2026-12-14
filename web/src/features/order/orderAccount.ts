@@ -24,32 +24,37 @@ export interface CurrentAccount {
   readonly message: string;
 }
 
+export type AccountSettle = "settled" | "settling" | "overdue";
+
 export interface OrderAccountChoice {
   readonly accounts: readonly OrdersAccount[];
   readonly current: CurrentAccount | null;
   readonly fellBack: boolean;
+  readonly forget: boolean;
 }
 
 export const isPickable = (account: OrdersAccount): boolean => account.state === "on" && account.accountRef !== null;
 
 const currentOf = (account: OrdersAccount, accounts: readonly OrdersAccount[]): CurrentAccount => ({ keyId: account.keyId, broker: account.broker, brokerTag: brokerTagAmong(account.broker, accounts), ref: account.accountRef, tail: account.accountTail, state: account.state, message: "" });
 
-export function chooseAccount(status: OrdersStatus | undefined, saved: string | null, settling = false): OrderAccountChoice {
-  if (status === undefined) return { accounts: [], current: null, fellBack: false };
+export function chooseAccount(status: OrdersStatus | undefined, saved: string | null, settle: AccountSettle = "settled"): OrderAccountChoice {
+  if (status === undefined) return { accounts: [], current: null, fellBack: false, forget: false };
   const accounts = status.accounts;
   const picked = saved === null ? undefined : accounts.find((account) => account.accountRef === saved && isPickable(account));
-  if (picked) return { accounts, current: currentOf(picked, accounts), fellBack: false };
-  if (saved !== null && settling) return { accounts, current: null, fellBack: false };
+  if (picked) return { accounts, current: currentOf(picked, accounts), fellBack: false, forget: false };
+  if (saved !== null && settle === "settling") return { accounts, current: null, fellBack: false, forget: false };
+  const fellBack = saved !== null;
+  const forget = fellBack && settle === "settled";
   const market = accounts.find((account) => account.market);
   if (market) {
-    return { accounts, current: { keyId: market.keyId, broker: market.broker, brokerTag: brokerTagAmong(market.broker, accounts), ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+    return { accounts, current: { keyId: market.keyId, broker: market.broker, brokerTag: brokerTagAmong(market.broker, accounts), ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack, forget };
   }
   const fallback = accounts.find(isPickable) ?? (accounts.length === 1 ? accounts[0] : undefined);
   if (fallback) {
     const current = currentOf(fallback, accounts);
-    return { accounts, current: fallback.state === "on" ? current : { ...current, message: fallback.state === status.state ? status.message : "" }, fellBack: saved !== null };
+    return { accounts, current: fallback.state === "on" ? current : { ...current, message: fallback.state === status.state ? status.message : "" }, fellBack, forget };
   }
-  return { accounts, current: { keyId: null, broker: "kiwoom", brokerTag: null, ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+  return { accounts, current: { keyId: null, broker: "kiwoom", brokerTag: null, ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack, forget };
 }
 
 export const canPick = (accounts: readonly OrdersAccount[]): boolean => accounts.length > 1;
