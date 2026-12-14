@@ -11,4 +11,6 @@ jobs:
     if: github.event.label.name == 'queue'
     runs-on: ubuntu-latest
     steps:
-      - run: echo "queue label on #${{ github.event.pull_request.number }}"
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "queue label on PR $PR_NUMBER"
