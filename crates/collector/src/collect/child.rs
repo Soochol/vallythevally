@@ -67,11 +67,11 @@ async fn run_session_with_heartbeat(parts: ChildParts, heartbeat_every: Duration
         tap: tap_feed,
     });
     let finish = session.run().await;
+    heartbeat.abort();
+    let _ = heartbeat.await;
     if let Some(worker) = tap_worker {
         worker.finish().await;
     }
-    heartbeat.abort();
-    let _ = heartbeat.await;
     finish
 }
 
