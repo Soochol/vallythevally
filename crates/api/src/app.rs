@@ -21,11 +21,13 @@ use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPubl
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 const SESSION_TOKEN_LENGTH: usize = 43;
 const LOGIN_COOKIE_SECONDS: u32 = 600;
 const BODY_LIMIT: usize = 4096;
 const CONNECTOR_TOKEN_MAX: usize = 256;
+const PURGE_EVERY: Duration = Duration::from_secs(60);
 
 pub(crate) struct AppState {
     pub(crate) store: Store,
@@ -142,6 +144,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         admission,
     });
     crate::script_assist::spawn_sweeper(&state);
+    spawn_purger(&state);
     let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))
@@ -424,10 +427,39 @@ impl AppState {
     }
 }
 
+async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    if shutdown.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+fn spawn_purger(state: &Arc<AppState>) {
+    let weak = Arc::downgrade(state);
+    let mut shutdown = state.shutdown.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(PURGE_EVERY);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                _ = wait_for_shutdown(&mut shutdown) => return,
+                _ = ticker.tick() => {}
+            }
+            let Some(state) = weak.upgrade() else { return };
+            purge_once(&state).await;
+        }
+    });
+}
+
+pub(crate) async fn purge_once(state: &AppState) {
+    if let Err(error) = state.store.purge_expired(state.clock.now_secs()).await {
+        tracing::warn!(%error, "만료 세션과 로그인 대기를 치우지 못했습니다");
+    }
+}
+
 async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Result<Response, ApiError> {
     let provider = state.enabled_provider(&provider)?;
     let now = state.clock.now_secs();
-    state.store.purge_expired(now).await?;
     let idp_state = random_string(32);
     let browser_secret = random_string(32);
     let nonce = random_string(32);
