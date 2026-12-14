@@ -351,7 +351,7 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 _Avoid_: 백업, 업로드, 복제
 
 **브라우저 계약**:
-브라우저와 서버가 HTTP·WebSocket으로 주고받는 요청·응답 계약 DTO의 원본(`browser-contract`, `crates/browser-contract/src/lib.rs`). `ts-rs` 단위 시험(`cargo test -p browser-contract`)으로 `web/src/api/generated/`에 TypeScript 정의를 생성하고 `server`는 `server::api`로 재수출한다. 기기 서명·허브 와이어·직결 엔진 호출을 다루는 `contract`(`crates/contract`) 크레이트와 구분되는 잎 크레이트다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)).
+브라우저와 서버가 HTTP·WebSocket으로 주고받는 요청·응답 계약 DTO의 원본(`browser-contract`, `crates/browser-contract/src/`). `ts-rs` 단위 시험(`cargo test -p browser-contract`)으로 `web/src/api/generated/`에 TypeScript 정의를 생성하고 `server`는 `server::api`로 재수출한다. 기기 서명·허브 와이어·직결 엔진 호출을 다루는 `contract`(`crates/contract`) 크레이트와 구분되는 잎 크레이트다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)).
 _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내부 타입
 
 **공용 시세 평면**:
