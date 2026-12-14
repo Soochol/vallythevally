@@ -218,10 +218,22 @@ describe("holding the first range", () => {
   test("refitting an already-matching range releases immediately on a same-frame user scroll", () => {
     const { initial, calls, setCurrent } = setupDeferred({ from: -0.5, to: 1.6 });
     initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    expect(calls).toEqual(["lock true"]);
     setCurrent({ from: -2.5, to: -0.4 });
     initial.rangeChanged({ from: -2.5, to: -0.4 });
     expect(initial.held).toBe(false);
     expect(calls.at(-1)).toBe("lock false");
+  });
+
+  test("refitting while an earlier fit is still pending re-applies the target range and stays pending", () => {
+    const { initial, calls, paints, setCurrent } = setupDeferred({ from: -130, to: 7 });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    setCurrent({ from: -0.5, to: 1.6 });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    expect(initial.pending).toBe(true);
+    expect(calls).toEqual(["lock true", "range -0.5..1.6", "lock true", "range -0.5..1.6"]);
+    paints[1]!();
+    expect(initial.pending).toBe(false);
   });
 
   test("after the deferred paint finishes, a shifted or diverged settled range releases and older paints are ignored", () => {
