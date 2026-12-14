@@ -19,6 +19,7 @@ const OFF: (&str, &str) = ("VALLY_KIWOOM_CONNECT", "off");
 const START: (&str, &str) = ("VALLY_KIWOOM_CONNECT", "start");
 const AT_TEN: &str = "20261109100000";
 const AT_TEN_TWENTY: &str = "20261109102000";
+const OFF_HOURS_CLOCK: &str = "20261108020000";
 const NO_KEY: (&str, &str) = ("VALLY_KIWOOM_APP_KEY", "");
 
 fn static_dir(root: &Path) -> PathBuf {
@@ -212,7 +213,7 @@ async fn starting_with_a_key_sends_nothing_until_asked_and_then_opens_the_realti
 async fn many_connects_at_once_issue_one_token() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     let states = futures::future::join_all((0..8).map(|_| server.connect(false))).await;
     assert!(states.iter().all(|state| *state == LinkState::Connected), "{states:?}");
@@ -224,9 +225,9 @@ async fn many_connects_at_once_issue_one_token() {
 async fn a_valid_saved_token_for_the_same_app_key_means_connect_issues_nothing() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(OFF_HOURS_CLOCK) - 3600;
     write_private(&token_path(&env.lock), json!({"credential": credential_id(APP_KEY), "token": {"value": "saved-token", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}).to_string().as_bytes());
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
@@ -323,7 +324,7 @@ async fn a_key_replacement_does_not_clear_8050() {
 async fn clearing_the_key_empties_the_token_and_keeps_the_last_request_time() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     assert!(token_file_of(&env)["token"].is_object());
@@ -339,7 +340,7 @@ async fn clearing_the_key_empties_the_token_and_keeps_the_last_request_time() {
 async fn disconnecting_closes_queries_and_connecting_again_reuses_the_saved_token() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(server.connect(false).await, LinkState::Connected);
     assert_eq!(get(&base, "/api/symbols/005930").await.0, 200);
@@ -372,11 +373,11 @@ async fn a_bars_request_before_connecting_answers_not_connected() {
 async fn rechecking_an_unreadable_token_file_clears_the_stop_without_asking_kiwoom() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(OFF_HOURS_CLOCK) - 3600;
     let path = token_path(&env.lock);
     write_private(&path, json!({"credential": credential_id(APP_KEY), "token": {"value": "saved-token", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}).to_string().as_bytes());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     assert_eq!(failure(server.connect(false).await).problem, Problem::TokenFileUnusable);
     assert_eq!(failure(server.link().recheck_token_file()).problem, Problem::TokenFileUnusable, "그대로면 풀리지 않는다");
@@ -394,7 +395,7 @@ async fn disconnecting_during_a_stream_backoff_opens_no_websocket() {
     let socket = counted_socket().await;
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     for _ in 0..50 {
@@ -481,7 +482,7 @@ async fn a_disconnect_during_a_stream_backoff_reports_not_connected_at_once() {
     let socket = counted_socket().await;
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     let addr = server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     tokio::time::sleep(Duration::from_secs(6)).await;
@@ -534,7 +535,7 @@ async fn a_handshake_in_flight_at_disconnect_sends_no_login() {
     let (url, tcp, logins) = slow_upgrade_peer(Duration::from_millis(300)).await;
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", url.as_str())]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ("VALLY_KIWOOM_WS_URL", url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     for _ in 0..40 {
@@ -554,7 +555,7 @@ async fn a_handshake_in_flight_at_disconnect_sends_no_login() {
 async fn racing_connect_and_disconnect_on_threads_always_ends_disconnected() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("SERVER_RUNTIME_THREADS", "4")]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ("SERVER_RUNTIME_THREADS", "4")]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     server.link().disconnect();
@@ -697,7 +698,7 @@ async fn a_connect_that_is_dropped_after_20_05_sends_no_reissue() {
 async fn an_acknowledged_caller_joined_to_a_flight_does_not_reconnect_after_a_disconnect() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
     server.link().disconnect();
@@ -902,7 +903,7 @@ async fn a_key_rejection_while_connecting_always_leaves_the_link_failed_and_clos
 async fn a_first_start_with_a_key_connects_by_itself_with_one_issue() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[START]);
+    let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     assert_eq!(server.wait_for_state(is_connected).await, LinkState::Connected);
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
@@ -916,14 +917,14 @@ async fn a_restart_after_a_connect_connects_by_itself_and_issues_nothing_with_th
     let fake = ScriptedTransport::new();
     let env = env();
     let ws = ("VALLY_KIWOOM_WS_URL", socket.url.as_str());
-    let first = spawn(&fake, &env, &[START, ws]);
+    let first = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ws]);
     first.addr().await;
     first.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1);
     first.stop().await;
     let accepts_before = socket.accepts.load(Ordering::SeqCst);
 
-    let second = spawn(&fake, &env, &[START, ws]);
+    let second = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK), ws]);
     second.addr().await;
     second.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1, "저장한 토큰을 쓰므로 발급은 늘지 않는다: {:?}", fake.api_ids());
@@ -943,9 +944,9 @@ async fn a_restart_after_a_connect_connects_by_itself_and_issues_nothing_with_th
 async fn a_restart_with_an_expired_token_connects_by_itself_with_one_issue() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(OFF_HOURS_CLOCK) - 3600;
     write_private(&token_path(&env.lock), json!({"credential": credential_id(APP_KEY), "token": {"value": "expired-token", "expires_dt": "20200101000000", "issued_at": at - 86400}, "last_request_at": at}).to_string().as_bytes());
-    let server = spawn(&fake, &env, &[START]);
+    let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     server.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
@@ -1077,7 +1078,7 @@ async fn a_restart_with_another_app_key_does_not_restore_a_key_rejection() {
 async fn a_restart_after_the_user_disconnects_stays_disconnected() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let first = spawn(&fake, &env, &[START]);
+    let first = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     first.addr().await;
     first.wait_for_state(is_connected).await;
     first.link().disconnect_by_user();
@@ -1086,7 +1087,7 @@ async fn a_restart_after_the_user_disconnects_stays_disconnected() {
     first.stop().await;
     let sent = fake.requests();
 
-    let second = spawn(&fake, &env, &[START]);
+    let second = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     second.addr().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(second.link_state(), LinkState::Disconnected);
@@ -1095,7 +1096,7 @@ async fn a_restart_after_the_user_disconnects_stays_disconnected() {
     assert!(records_file_of(&env)["disconnected"] == false, "다시 연결하면 끊어 둔 기록이 지워진다");
     second.stop().await;
 
-    let third = spawn(&fake, &env, &[START]);
+    let third = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     third.addr().await;
     third.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
@@ -1106,7 +1107,7 @@ async fn a_restart_after_the_user_disconnects_stays_disconnected() {
 async fn a_disconnect_that_a_key_save_or_delete_makes_is_not_remembered() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[START]);
+    let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", OFF_HOURS_CLOCK)]);
     server.addr().await;
     server.wait_for_state(is_connected).await;
     server.link().disconnect();

@@ -24,6 +24,7 @@ const KIWOOM_KEY: &str = "FAKE-APPKEY-kiskeys-kiwoom-6C0Z";
 const KIWOOM_SECRET: &str = "FAKE-SECRET-kiskeys-kiwoom-2V7B";
 const IN_USE_ELSEWHERE: &str = r#"{"header":{"tr_id":null},"body":{"rt_cd":"9","msg_cd":"OPSP8996","msg1":"ALREADY IN USE appkey"}}"#;
 const ISSUE_REFUSED: &str = r#"{"error_description":"유효하지 않은 AppKey입니다.","error_code":"EGW00999"}"#;
+const OFF_HOURS_CLOCK: &str = "20261108020000";
 
 struct FakeKis {
     requests: Mutex<Vec<(String, Value)>>,
@@ -96,7 +97,18 @@ impl Env {
     }
 
     fn spawn(&self, fake: &ScriptedTransport, kis: &Arc<FakeKis>, extra: &[(&str, &str)]) -> Server {
-        let overrides: Vec<(&str, &std::ffi::OsStr)> = extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
+        let mut pairs: Vec<(&str, &str)> = Vec::with_capacity(extra.len() + 3);
+        if !extra.iter().any(|(key, _)| *key == "VALLY_CLOCK_START") {
+            pairs.push(("VALLY_CLOCK_START", OFF_HOURS_CLOCK));
+        }
+        if !extra.iter().any(|(key, _)| *key == "VALLY_KIS_BASE_URL") {
+            pairs.push(("VALLY_KIS_BASE_URL", "http://127.0.0.1:1"));
+        }
+        if !extra.iter().any(|(key, _)| *key == "VALLY_KIS_WS_URL") {
+            pairs.push(("VALLY_KIS_WS_URL", "ws://127.0.0.1:1"));
+        }
+        pairs.extend_from_slice(extra);
+        let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
         Server::spawn_with_kis(fake, Some(kis.clone()), &self.lock, &self.dist, &overrides)
     }
 }

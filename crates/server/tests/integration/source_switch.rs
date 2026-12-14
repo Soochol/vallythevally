@@ -27,6 +27,7 @@ const KIS_BASE: u64 = 70_000;
 const KIWOOM_PRICE: u64 = 51_000;
 const KIWOOM_BASE: u64 = 50_000;
 const ISSUE_REFUSED: &str = r#"{"error_description":"유효하지 않은 AppKey입니다.","error_code":"EGW00999"}"#;
+const AFTER_MARKET_CLOSED: &str = "20261119201000";
 
 struct FakeKis {
     paths: Mutex<Vec<String>>,
@@ -188,7 +189,18 @@ impl Env {
     }
 
     fn spawn(&self, kiwoom: &ScriptedTransport, kis: &Arc<FakeKis>, peer: &KisPeer, extra: &[(&str, &str)]) -> Server {
-        let overrides: Vec<(&str, &std::ffi::OsStr)> = extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
+        let mut pairs: Vec<(&str, &str)> = Vec::with_capacity(extra.len() + 3);
+        if !extra.iter().any(|(key, _)| *key == "VALLY_CLOCK_START") {
+            pairs.push(("VALLY_CLOCK_START", AFTER_MARKET_CLOSED));
+        }
+        if !extra.iter().any(|(key, _)| *key == "VALLY_KIS_BASE_URL") {
+            pairs.push(("VALLY_KIS_BASE_URL", "http://127.0.0.1:1"));
+        }
+        if !extra.iter().any(|(key, _)| *key == "VALLY_KIS_WS_URL") {
+            pairs.push(("VALLY_KIS_WS_URL", "ws://127.0.0.1:1"));
+        }
+        pairs.extend_from_slice(extra);
+        let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
         let parts = KisFeedParts { connect: peer.connect(), master: Arc::new(FakeMaster) };
         Server::spawn_with_kis_feed(kiwoom, Some(kis.clone()), Some(parts), &self.lock, &self.dist, &overrides)
     }

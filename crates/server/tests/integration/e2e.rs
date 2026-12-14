@@ -6,6 +6,12 @@ use std::time::Duration;
 use common::{APP_KEY, APP_SECRET, ScriptedTransport, Server, TOKEN};
 use serde_json::Value;
 
+const OFF_HOURS_CLOCK: &str = "20261108020000";
+
+fn spawn_off_hours(fake: &ScriptedTransport, lock: &std::path::Path, dist: &std::path::Path) -> Server {
+    Server::spawn_with(fake, lock, dist, &[("VALLY_CLOCK_START", std::ffi::OsStr::new(OFF_HOURS_CLOCK))])
+}
+
 fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     let dir = root.join("dist");
     std::fs::create_dir_all(dir.join("assets")).unwrap();
@@ -24,7 +30,7 @@ async fn get(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
 async fn serves_symbols_and_bars_from_injected_transport_and_never_logs_secrets() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -111,7 +117,7 @@ async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_off_hours(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -152,7 +158,7 @@ async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
     let first_logs = server.stop().await;
     assert!(tmp.path().join("run/vally.db").exists(), "DB는 VALLY_DB_PATH(임시 디렉터리)에 있다");
 
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_off_hours(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(get(&client, &base, "/api/watchlists").await, (200, watchlist));
     assert_eq!(get(&client, &base, &format!("/api/layouts/{}", layout["id"].as_str().unwrap())).await, (200, saved));
@@ -172,7 +178,7 @@ async fn second_instance_exits_1_without_touching_kiwoom() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let first = Server::spawn(&first_kiwoom, &lock, &dist);
+    let first = spawn_off_hours(&first_kiwoom, &lock, &dist);
     first.addr().await;
 
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_vally-server"))
@@ -245,7 +251,7 @@ async fn scrolling_back_through_086520_daily_follows_the_kiwoom_chain_to_its_ori
     fake.script("ka10081", pages);
 
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -307,7 +313,7 @@ async fn ten_minute_bars_follow_each_venue_and_a_saved_layout_keeps_them() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_off_hours(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -349,7 +355,7 @@ async fn ten_minute_bars_follow_each_venue_and_a_saved_layout_keeps_them() {
     assert_eq!(saved["windows"], layout["windows"]);
     server.stop().await;
 
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_off_hours(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(get(&client, &base, &path).await, (200, saved));
     server.stop().await;
@@ -362,7 +368,7 @@ async fn a_ten_minute_failure_at_the_first_page_or_a_later_page_stops_only_that_
     fake.respond_with("ka20005", 200, invalid.clone());
     fake.respond_with_for_key("ka10080", "A0059302026110216180000010000", 200, invalid);
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -384,7 +390,7 @@ async fn a_ten_minute_failure_at_the_first_page_or_a_later_page_stops_only_that_
 async fn the_mutual_fund_kind_filter_matches_only_the_camel_case_name() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -403,7 +409,7 @@ async fn the_mutual_fund_kind_filter_matches_only_the_camel_case_name() {
 async fn an_etn_opens_as_a_symbol_and_its_bars_are_requested_by_its_code() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
