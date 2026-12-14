@@ -14,7 +14,8 @@ use crate::wire::{AccountFill, AccountKind, WireError, WsControl};
 
 pub use market_data::to_market_data;
 pub use parse::{
-    hhmmss, index_level, level_centi, parse_broker_side, parse_broker_sides, parse_real_item, parse_ws_frame, reg_message, remove_message, signed_level_centi, vi_reg_message, vi_release_time,
+    FidText, hhmmss, index_level, level_centi, parse_broker_side, parse_broker_sides, parse_real_fields, parse_real_item, parse_ws_frame, reg_message, remove_message, signed_level_centi, vi_reg_message,
+    vi_release_time,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

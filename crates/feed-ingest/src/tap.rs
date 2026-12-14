@@ -11,8 +11,9 @@ pub use hub_tap::{
     Decoder as TapDecoder, FORMAT_FOLDER as TAP_FOLDER, FormatError as TapFormatError, MAX_KEY_NAME_LEN, MAX_RECORD_BYTES, Record as TapRecord,
     RecordKind as TapKind, SOCKET_SUFFIX, is_valid_key_name,
 };
-use kiwoom_core::realtime::{DayTotals, RealItem, RealTick, parse_real_item};
+use kiwoom_core::realtime::{DayTotals, FidText, RealItem, RealTick, parse_real_fields};
 use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use market_time::Clock;
 use server::market_source::stream::StreamEvent;
@@ -141,11 +142,134 @@ struct Envelope<'a> {
 }
 
 #[derive(Deserialize)]
-struct EntryHead<'a> {
+struct Entry<'a> {
     #[serde(rename = "type", borrow)]
     kind: Cow<'a, str>,
     #[serde(borrow)]
     item: Cow<'a, str>,
+    #[serde(borrow, default)]
+    values: Option<&'a RawValue>,
+}
+
+enum BorrowedField<'a> {
+    Str(Cow<'a, str>),
+    Number(serde_json::Number),
+    Other,
+}
+
+impl<'de> serde::Deserialize<'de> for BorrowedField<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FieldVisitor;
+
+        impl<'de> Visitor<'de> for FieldVisitor {
+            type Value = BorrowedField<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a string, number, or JSON value")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Str(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Str(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Str(Cow::Owned(v)))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Number(v.into()))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Number(v.into()))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(serde_json::Number::from_f64(v).map_or(BorrowedField::Other, BorrowedField::Number))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Other)
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Other)
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(BorrowedField::Other)
+            }
+
+            fn visit_some<D2: Deserializer<'de>>(self, deserializer: D2) -> Result<Self::Value, D2::Error> {
+                deserializer.deserialize_any(self)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(BorrowedField::Other)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(BorrowedField::Other)
+            }
+        }
+
+        deserializer.deserialize_any(FieldVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct BorrowedKey<'a>(#[serde(borrow)] Cow<'a, str>);
+
+struct BorrowedValues<'a>(Vec<(Cow<'a, str>, BorrowedField<'a>)>);
+
+impl<'de> serde::Deserialize<'de> for BorrowedValues<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ValuesVisitor;
+
+        impl<'de> Visitor<'de> for ValuesVisitor {
+            type Value = BorrowedValues<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a Kiwoom values map")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::with_capacity(map.size_hint().unwrap_or(0));
+                while let Some((BorrowedKey(key), value)) = map.next_entry::<BorrowedKey<'de>, BorrowedField<'de>>()? {
+                    if !matches!(value, BorrowedField::Other) {
+                        items.push((key, value));
+                    }
+                }
+                Ok(BorrowedValues(items))
+            }
+        }
+
+        deserializer.deserialize_map(ValuesVisitor)
+    }
+}
+
+impl FidText for BorrowedValues<'_> {
+    fn fid(&self, fid: &str) -> Option<&str> {
+        match &self.0.iter().rev().find(|(key, _)| key == fid)?.1 {
+            BorrowedField::Str(text) => Some(text.as_ref()),
+            _ => None,
+        }
+    }
+
+    fn fid_text(&self, fid: &str) -> Option<Cow<'_, str>> {
+        match &self.0.iter().rev().find(|(key, _)| key == fid)?.1 {
+            BorrowedField::Str(text) => Some(Cow::Borrowed(text.as_ref())),
+            BorrowedField::Number(number) => Some(Cow::Owned(number.to_string())),
+            BorrowedField::Other => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -157,7 +281,7 @@ struct TapParseCounts {
     json_value: u64,
 }
 
-fn wanted_entries_counted<'a>(text: &'a str, wanted: &Wanted) -> (Vec<&'a str>, u64, u64) {
+fn wanted_entries_counted<'a>(text: &'a str, wanted: &Wanted) -> (Vec<Entry<'a>>, u64, u64) {
     let Ok(envelope) = serde_json::from_str::<Envelope<'a>>(text) else { return (Vec::new(), 1, 0) };
     if envelope.trnm != "REAL" {
         return (Vec::new(), 1, 0);
@@ -166,17 +290,17 @@ fn wanted_entries_counted<'a>(text: &'a str, wanted: &Wanted) -> (Vec<&'a str>, 
     let picked = envelope
         .data
         .into_iter()
-        .filter(|entry| {
+        .filter_map(|raw| {
             heads += 1;
-            serde_json::from_str::<EntryHead<'_>>(entry.get()).is_ok_and(|head| wanted.wants(&head.kind, &head.item))
+            let entry = serde_json::from_str::<Entry<'_>>(raw.get()).ok()?;
+            wanted.wants(&entry.kind, &entry.item).then_some(entry)
         })
-        .map(|entry| entry.get())
         .collect();
     (picked, 1, heads)
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-fn wanted_entries<'a>(text: &'a str, wanted: &Wanted) -> Vec<&'a str> {
+fn wanted_entries<'a>(text: &'a str, wanted: &Wanted) -> Vec<Entry<'a>> {
     wanted_entries_counted(text, wanted).0
 }
 
@@ -230,14 +354,17 @@ impl Interpreter {
         }
         let at = self.advance(received_at(recv_ms));
         let mut out = Vec::new();
-        for raw in entries {
+        for entry in entries {
+            let Some(raw_values) = entry.values else {
+                tracing::debug!("수집 탭 프레임 항목에 values가 없어 버린다");
+                continue;
+            };
             #[cfg(test)]
             {
                 self.counts.value += 1;
-                self.counts.json_value += 1;
             }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { continue };
-            let event = match parse_real_item(&value) {
+            let Ok(values) = serde_json::from_str::<BorrowedValues<'_>>(raw_values.get()) else { continue };
+            let event = match parse_real_fields(&entry.kind, &entry.item, &values) {
                 Ok(RealItem::Trade(tick)) => StreamEvent::Tick { tick, received_at: at },
                 Ok(RealItem::Expected(quote)) => StreamEvent::Expected { quote, received_at: at },
                 Ok(RealItem::Index { index, hhmmss, price, cumulative, change_centi }) => {
@@ -723,7 +850,7 @@ mod tests {
             ("0w", "005930_AL"),
             ("0E", "005930_AL"),
         ]);
-        let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| serde_json::from_str::<serde_json::Value>(entry).unwrap()).map(|entry| format!("{}:{}", entry["type"].as_str().unwrap(), entry["item"].as_str().unwrap())).collect();
+        let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| format!("{}:{}", entry.kind, entry.item)).collect();
         assert_eq!(picked, vec!["0B:005930_AL", "0D:000660_AL", "0H:000660_AL", "0H:005930_AL", "0J:001", "1h:005930"]);
     }
 
@@ -764,11 +891,83 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
         let fixture = include_str!("../../collector/tests/fixtures/tap_frames.jsonl");
+        let lines: Vec<&str> = fixture.lines().collect();
         let mut recv_ms = 1_796_000_000_000i64;
-        for line in fixture.lines() {
+        for line in &lines {
             let _ = interpreter.frame(line, &wanted, recv_ms);
             recv_ms += 1_000;
         }
-        assert_eq!(interpreter.counts, TapParseCounts { envelope: 11, head: 13, value: 4, json_value: 4 });
+        assert_eq!(interpreter.counts, TapParseCounts { envelope: 11, head: 13, value: 4, json_value: 0 });
+
+        let mut single_wanted = Interpreter::new();
+        let _ = single_wanted.frame(lines[0], &wanted, 1_796_000_000_000);
+        assert_eq!(single_wanted.counts, TapParseCounts { envelope: 1, head: 3, value: 1, json_value: 0 });
+
+        let mut single_unwanted = Interpreter::new();
+        let _ = single_unwanted.frame(lines[2], &wanted, 1_796_000_000_000);
+        assert_eq!(single_unwanted.counts, TapParseCounts { envelope: 1, head: 1, value: 0, json_value: 0 });
+    }
+
+    #[test]
+    fn borrowed_parse_real_fields_matches_parse_real_item_on_every_fixture_item() {
+        use kiwoom_core::realtime::parse_real_item;
+
+        let fixture = include_str!("../../collector/tests/fixtures/tap_frames.jsonl");
+        let mut checked = 0usize;
+        for line in fixture.lines() {
+            let Ok(envelope) = serde_json::from_str::<Envelope<'_>>(line) else {
+                continue;
+            };
+            if envelope.trnm != "REAL" {
+                continue;
+            }
+            for raw in envelope.data {
+                let raw_text = raw.get();
+                let value: serde_json::Value = serde_json::from_str(raw_text).unwrap();
+                let expected = parse_real_item(&value).map_err(|err| err.to_string());
+                let actual = match serde_json::from_str::<Entry<'_>>(raw_text) {
+                    Ok(entry) => match entry.values {
+                        Some(raw_values) => match serde_json::from_str::<BorrowedValues<'_>>(raw_values.get()) {
+                            Ok(values) => parse_real_fields(&entry.kind, &entry.item, &values).map_err(|err| err.to_string()),
+                            Err(err) => Err(err.to_string()),
+                        },
+                        None => Err(format!("{} {}: values가 없습니다", entry.kind, entry.item)),
+                    },
+                    Err(err) => Err(err.to_string()),
+                };
+                match (expected, actual) {
+                    (Ok(exp), Ok(act)) => assert_eq!(format!("{act:?}"), format!("{exp:?}"), "{raw_text}"),
+                    (Err(_), Err(_)) => {}
+                    (exp, act) => panic!("mismatch for {raw_text}: expected={exp:?}, actual={act:?}"),
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked >= 10);
+    }
+
+    #[test]
+    fn interpreter_market_data_matches_golden_on_fixture() {
+        let wanted = Wanted::from_demand(&BTreeSet::from([
+            demand("005930", FeedChannel::Trades),
+            demand("005930", FeedChannel::Bars),
+            demand("005930", FeedChannel::Book),
+            demand("005930", FeedChannel::Program),
+            demand("005930", FeedChannel::Brokers),
+            demand("000660", FeedChannel::Trades),
+            demand("035420", FeedChannel::Trades),
+            demand("IDX:001", FeedChannel::Index),
+            DemandKey::vi(),
+        ]));
+        let mut interpreter = Interpreter::new();
+        let fixture = include_str!("../../collector/tests/fixtures/tap_frames.jsonl");
+        let mut recv_ms = 1_796_000_000_000i64;
+        let mut actual = Vec::new();
+        for line in fixture.lines() {
+            actual.extend(interpreter.frame(line, &wanted, recv_ms));
+            recv_ms += 1_000;
+        }
+        let expected: Vec<MarketData> = serde_json::from_str(include_str!("../tests/fixtures/tap_expected_market_data.json")).unwrap();
+        assert_eq!(actual, expected);
     }
 }

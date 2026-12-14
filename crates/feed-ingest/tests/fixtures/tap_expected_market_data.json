@@ -1,0 +1,280 @@
+[
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "combined",
+    "prints": [
+      {
+        "atMs": 1795997100000,
+        "price": 71000,
+        "quantity": 100,
+        "side": "buy",
+        "venue": "krx"
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "krx",
+    "prints": [
+      {
+        "atMs": 1795997100000,
+        "price": 71000,
+        "quantity": 100,
+        "side": "buy",
+        "venue": "krx"
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "000660",
+    "venue": "combined",
+    "prints": [
+      {
+        "atMs": 1795997100000,
+        "price": 185000,
+        "quantity": 50,
+        "side": "sell",
+        "venue": "nxt"
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "000660",
+    "venue": "nxt",
+    "prints": [
+      {
+        "atMs": 1795997100000,
+        "price": 185000,
+        "quantity": 50,
+        "side": "sell",
+        "venue": "nxt"
+      }
+    ]
+  },
+  {
+    "type": "index",
+    "symbol": "IDX:001",
+    "state": {
+      "atMs": 1795997101000,
+      "levelCenti": 265015,
+      "changeCenti": 1234,
+      "cumulativeVolume": 50000
+    }
+  },
+  {
+    "type": "book",
+    "symbol": "005930",
+    "venue": "combined",
+    "state": {
+      "atMs": 1795997102000,
+      "asks": [
+        {
+          "price": 71100,
+          "quantity": 100
+        },
+        {
+          "price": 71200,
+          "quantity": 200
+        },
+        {
+          "price": 71300,
+          "quantity": 300
+        },
+        {
+          "price": 71400,
+          "quantity": 400
+        },
+        {
+          "price": 71500,
+          "quantity": 500
+        },
+        {
+          "price": 71600,
+          "quantity": 600
+        },
+        {
+          "price": 71700,
+          "quantity": 700
+        },
+        {
+          "price": 71800,
+          "quantity": 800
+        },
+        {
+          "price": 71900,
+          "quantity": 900
+        },
+        {
+          "price": 72000,
+          "quantity": 1000
+        }
+      ],
+      "bids": [
+        {
+          "price": 71000,
+          "quantity": 150
+        },
+        {
+          "price": 70900,
+          "quantity": 250
+        },
+        {
+          "price": 70800,
+          "quantity": 350
+        },
+        {
+          "price": 70700,
+          "quantity": 450
+        },
+        {
+          "price": 70600,
+          "quantity": 550
+        },
+        {
+          "price": 70500,
+          "quantity": 650
+        },
+        {
+          "price": 70400,
+          "quantity": 750
+        },
+        {
+          "price": 70300,
+          "quantity": 850
+        },
+        {
+          "price": 70200,
+          "quantity": 950
+        },
+        {
+          "price": 70100,
+          "quantity": 1050
+        }
+      ],
+      "totalAskQuantity": 5500,
+      "totalBidQuantity": 6000,
+      "expected": null
+    }
+  },
+  {
+    "type": "brokers",
+    "symbol": "005930",
+    "state": {
+      "atMs": 1796000003000,
+      "sells": [
+        {
+          "code": "001",
+          "name": "키움",
+          "cumulativeQty": 1000,
+          "changeQty": 100
+        }
+      ],
+      "buys": [
+        {
+          "code": "002",
+          "name": "미래",
+          "cumulativeQty": 2000,
+          "changeQty": 200
+        }
+      ],
+      "foreignNet": 500,
+      "foreignChange": -50
+    }
+  },
+  {
+    "type": "program",
+    "symbol": "005930",
+    "rows": [
+      {
+        "atMs": 1795997103000,
+        "price": 71000,
+        "sellQty": 100,
+        "sellAmountMw": 71,
+        "buyQty": 150,
+        "buyAmountMw": 106,
+        "netQty": 50,
+        "netQtyChange": 10,
+        "netAmountMw": 35,
+        "netAmountChangeMw": 7
+      }
+    ]
+  },
+  {
+    "type": "vi",
+    "reset": false,
+    "rows": [
+      {
+        "code": "005930",
+        "market": "krx",
+        "active": false,
+        "direction": "up",
+        "triggerPrice": 71000,
+        "base": null,
+        "triggeredAtMs": 1795997104000,
+        "releasedAtMs": null
+      }
+    ]
+  },
+  {
+    "type": "vi",
+    "reset": false,
+    "rows": [
+      {
+        "code": "000660",
+        "market": "nxt",
+        "active": false,
+        "direction": "down",
+        "triggerPrice": 185000,
+        "base": null,
+        "triggeredAtMs": 1795997104000,
+        "releasedAtMs": 1795997224000
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "combined",
+    "prints": [
+      {
+        "atMs": 1795997105000,
+        "price": 71100,
+        "quantity": 10,
+        "side": "buy",
+        "venue": "unknown"
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "combined",
+    "prints": [
+      {
+        "atMs": 1795997106000,
+        "price": 71200,
+        "quantity": 20,
+        "side": "buy",
+        "venue": "krx"
+      }
+    ]
+  },
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "krx",
+    "prints": [
+      {
+        "atMs": 1795997106000,
+        "price": 71200,
+        "quantity": 20,
+        "side": "buy",
+        "venue": "krx"
+      }
+    ]
+  }
+]
