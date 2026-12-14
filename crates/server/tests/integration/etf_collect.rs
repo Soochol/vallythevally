@@ -142,7 +142,7 @@ impl Rig {
         for market_sample in ["ka10051", "ka90005"] {
             kiwoom.respond_with(market_sample, 500, json!({"return_code": 1, "return_msg": "이 시험은 장중 표본을 쓰지 않는다"}));
         }
-        Rig { naver, naver_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: reqwest::Client::new(), base: String::new() }
+        Rig { naver, naver_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: common::http_client(), base: String::new() }
     }
 
     async fn start(&mut self, clock_start: &str) {
@@ -160,6 +160,7 @@ impl Rig {
                 ("VALLY_ETF_COLLECT", OsStr::new("on")),
                 ("VALLY_ETF_CALL_SPACING_MILLIS", OsStr::new(&spacing)),
                 ("VALLY_NAVER_BASE_URL", OsStr::new(&self.naver_base)),
+                ("VALLY_SCREENER_MODE", OsStr::new("copy")),
             ],
         );
         self.base = format!("http://{}", server.addr().await);

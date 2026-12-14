@@ -96,7 +96,8 @@ impl Env {
     }
 
     fn spawn(&self, fake: &ScriptedTransport, kis: &Arc<FakeKis>, extra: &[(&str, &str)]) -> Server {
-        let overrides: Vec<(&str, &std::ffi::OsStr)> = extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
+        let mut overrides: Vec<(&str, &std::ffi::OsStr)> = vec![("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))];
+        overrides.extend(extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))));
         Server::spawn_with_kis(fake, Some(kis.clone()), &self.lock, &self.dist, &overrides)
     }
 }
@@ -108,7 +109,7 @@ struct Client {
 
 impl Client {
     async fn of(server: &Server) -> Client {
-        Client { base: format!("http://{}", server.addr().await), http: reqwest::Client::new() }
+        Client { base: format!("http://{}", server.addr().await), http: common::http_client() }
     }
 
     async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -362,8 +363,6 @@ async fn disabling_the_kiwoom_key_makes_the_kis_key_the_market_source_and_enabli
     let (status, _) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/env/disabled", Some(json!({"disabled": false}))).await;
     assert_eq!(status, 200);
     assert_eq!((client.key("env").await["market"].as_bool(), client.key("env-kis").await["market"].as_bool()), (Some(true), Some(false)));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    eprintln!("DBG {}", client.key("env").await);
     client.until_key_state("env", "connected").await;
     assert_eq!(client.key("env-kis").await["link"]["state"], "connected", "한투 키는 끊기지 않는다");
     assert_eq!(client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "env-kis"}))).await.0, 404, "시세 키를 손으로 고르는 길은 없다");

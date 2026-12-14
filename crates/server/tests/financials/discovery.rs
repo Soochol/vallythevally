@@ -156,59 +156,66 @@ async fn search_and_document_identity_are_unambiguous_and_source_errors_are_retr
 
 #[tokio::test]
 async fn first_and_mid_discovery_failures_retry_in_the_next_update_and_preserve_other_companies() {
-    for collected in [false,true] {
-        for stage in ["search","contents","notice"] {
-            for failure in [Failure::Remote,Failure::Network,Failure::InvalidResponse] {
-                let fake = source().await;
-                let dir = tempdir();
-                let store = open_test_store(&dir.path().join("financials.db")).await;
-                let service = Financials::new(Some(fake.client()),store.clone(),clock());
-                let previous = if collected { Some(settled_stock(&service,COMMON,false).await.collection) } else { None };
-                {
-                    let mut state = fake.state.lock().unwrap();
-                    if stage == "notice" {
-                        match failure {
-                            Failure::Remote => state.notice_status = Some(StatusCode::BAD_GATEWAY),
-                            Failure::Network => state.notice_network_failure = true,
-                            _ => state.notice = Some("<HTML><PRE>일시적인 오류</PRE></HTML>".into()),
-                        }
-                    } else {
-                        match failure {
-                            Failure::Remote => state.discovery_failure = Some((stage.into(),StatusCode::BAD_GATEWAY)),
-                            Failure::Network => state.discovery_network = Some(stage.into()),
-                            _ if stage == "search" => state.discovery_search = Some("페이지 오류".into()),
-                            _ => state.discovery_contents = Some("페이지 오류".into()),
-                        }
-                    }
+    let cases: Vec<_> = [false, true]
+        .into_iter()
+        .flat_map(|collected| {
+            ["search", "contents", "notice"].into_iter().flat_map(move |stage| {
+                [Failure::Remote, Failure::Network, Failure::InvalidResponse]
+                    .into_iter()
+                    .map(move |failure| (collected, stage, failure))
+            })
+        })
+        .collect();
+    futures::future::join_all(cases.into_iter().map(|(collected, stage, failure)| async move {
+        let fake = source().await;
+        let dir = tempdir();
+        let store = open_test_store(&dir.path().join("financials.db")).await;
+        let service = Financials::new(Some(fake.client()),store.clone(),clock());
+        let previous = if collected { Some(settled_stock(&service,COMMON,false).await.collection) } else { None };
+        {
+            let mut state = fake.state.lock().unwrap();
+            if stage == "notice" {
+                match failure {
+                    Failure::Remote => state.notice_status = Some(StatusCode::BAD_GATEWAY),
+                    Failure::Network => state.notice_network_failure = true,
+                    _ => state.notice = Some("<HTML><PRE>일시적인 오류</PRE></HTML>".into()),
                 }
-                let snapshot = settled_stock(&service,STOCK,true).await;
-                assert_eq!(snapshot.state,ReadState::Failed);
-                assert_eq!(snapshot.failure,Some(failure));
-                assert!(store.security(STOCK).await.unwrap().is_none());
-                let before = fake.count(stage);
-                assert_eq!(before,if failure == Failure::InvalidResponse { 1 } else { 3 });
-                assert_eq!(settled_stock(&service,"000001",false).await.state,ReadState::Ready);
-                if let Some(previous) = &previous {
-                    assert_eq!(serde_json::to_value(store.collection(COMPANY).await.unwrap()).unwrap(),serde_json::to_value(previous).unwrap());
-                    assert_eq!(settled_stock(&service,COMMON,false).await.state,ReadState::Ready);
+            } else {
+                match failure {
+                    Failure::Remote => state.discovery_failure = Some((stage.into(),StatusCode::BAD_GATEWAY)),
+                    Failure::Network => state.discovery_network = Some(stage.into()),
+                    _ if stage == "search" => state.discovery_search = Some("페이지 오류".into()),
+                    _ => state.discovery_contents = Some("페이지 오류".into()),
                 }
-                {
-                    let mut state = fake.state.lock().unwrap();
-                    state.discovery_failure = None;
-                    state.discovery_network = None;
-                    state.notice_status = None;
-                    state.notice_network_failure = false;
-                    state.notice = Some(notice_body());
-                    state.discovery_search = Some(search(ENTRY,1));
-                    state.discovery_contents = Some(CONTENTS.into());
-                }
-                let recovered = settled_stock(&service,STOCK,true).await;
-                assert_eq!(recovered.state,ReadState::Ready);
-                assert_eq!(fake.count(stage),before+1);
-                assert_eq!(recovered.security.unwrap().company.corp_code,COMPANY);
             }
         }
-    }
+        let snapshot = settled_stock(&service,STOCK,true).await;
+        assert_eq!(snapshot.state,ReadState::Failed);
+        assert_eq!(snapshot.failure,Some(failure));
+        assert!(store.security(STOCK).await.unwrap().is_none());
+        let before = fake.count(stage);
+        assert_eq!(before,if failure == Failure::InvalidResponse { 1 } else { 3 });
+        assert_eq!(settled_stock(&service,"000001",false).await.state,ReadState::Ready);
+        if let Some(previous) = &previous {
+            assert_eq!(serde_json::to_value(store.collection(COMPANY).await.unwrap()).unwrap(),serde_json::to_value(previous).unwrap());
+            assert_eq!(settled_stock(&service,COMMON,false).await.state,ReadState::Ready);
+        }
+        {
+            let mut state = fake.state.lock().unwrap();
+            state.discovery_failure = None;
+            state.discovery_network = None;
+            state.notice_status = None;
+            state.notice_network_failure = false;
+            state.notice = Some(notice_body());
+            state.discovery_search = Some(search(ENTRY,1));
+            state.discovery_contents = Some(CONTENTS.into());
+        }
+        let recovered = settled_stock(&service,STOCK,true).await;
+        assert_eq!(recovered.state,ReadState::Ready);
+        assert_eq!(fake.count(stage),before+1);
+        assert_eq!(recovered.security.unwrap().company.corp_code,COMPANY);
+    }))
+    .await;
 }
 
 #[tokio::test]

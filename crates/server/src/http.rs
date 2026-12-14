@@ -884,14 +884,14 @@ mod tests {
     async fn fixture(kiwoom_down: bool, loaded: bool) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         tokio::time::resume();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         tokio::time::pause();
         build(kiwoom_down, loaded, dir, db)
     }
 
     async fn live_fixture(loaded: bool) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         build(false, loaded, dir, db)
     }
 
@@ -967,7 +967,7 @@ mod tests {
         }
         let (stream, _desired) = KiwoomStream::detached();
         let (events, receiver) = tokio::sync::mpsc::channel(64);
-        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols, db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let hub = state.hub.clone();
@@ -1858,7 +1858,7 @@ mod tests {
     async fn requests_already_waiting_for_the_symbol_list_end_when_kiwoom_rejects_auth() {
         let dir = tempfile::tempdir().unwrap();
         tokio::time::resume();
-        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
         tokio::time::pause();
         let fake = Arc::new(FakeTransport::new(Duration::from_millis(300), |s| {
             if s.api_id == ApiId::Au10001 {
@@ -1871,7 +1871,7 @@ mod tests {
         let symbols = Arc::new(SymbolDirectory::default());
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, events) = tokio::sync::mpsc::channel(64);
-        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let screener_store = crate::screener::store::Store::pending_read_only(std::path::PathBuf::new(), 1);
         let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols: symbols.clone(), db, screener_store, stream: (stream, events), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let app = router(state);

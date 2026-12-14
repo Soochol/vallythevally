@@ -532,7 +532,9 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     crate::market_overview::start(state.clone(), config.market_samples_dir.clone());
     crate::market::whale_source::start(state.clone(), config.whales_dir.clone()).await;
     crate::etf::start_from_config(state.clone(), config);
-    crate::kiwoom_themes::start_collection(state.clone(), config.kiwoom_themes_dir.clone());
+    if config.kiwoom_themes_collect {
+        crate::kiwoom_themes::start_collection(state.clone(), config.kiwoom_themes_dir.clone());
+    }
 
     state.market_overview.set_financial_db_path(Some(config.financial_db_path.clone()));
     let financials = crate::financials::Financials::read_only(&config.financial_db_path, clock.clone());

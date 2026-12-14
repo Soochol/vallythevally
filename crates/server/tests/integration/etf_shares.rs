@@ -106,7 +106,7 @@ impl SharesRig {
         for market_sample in ["ka10051", "ka90005"] {
             kiwoom.respond_with(market_sample, 500, json!({"return_code": 1, "return_msg": "이 시험은 장중 표본을 쓰지 않는다"}));
         }
-        SharesRig { krx, krx_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: reqwest::Client::new(), base: String::new() }
+        SharesRig { krx, krx_base, kiwoom, tmp: tempfile::tempdir().unwrap(), server: None, client: common::http_client(), base: String::new() }
     }
 
     async fn start(&mut self, clock_start: &str, api_key: Option<&str>, backfill_days: &str) {
@@ -115,6 +115,7 @@ impl SharesRig {
             ("VALLY_ETF_COLLECT", OsStr::new("on")),
             ("VALLY_KRX_BASE_URL", OsStr::new(&self.krx_base)),
             ("VALLY_ETF_SHARES_BACKFILL_DAYS", OsStr::new(backfill_days)),
+            ("VALLY_SCREENER_MODE", OsStr::new("copy")),
         ];
         if let Some(key) = api_key {
             extra.push(("VALLY_KRX_API_KEY", OsStr::new(key)));

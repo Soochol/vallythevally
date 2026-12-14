@@ -12,7 +12,8 @@ use domain::{KstDate, Period, TimeOfDay};
 use duckdb::Connection;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::app::{ApplicationInputs, application};
+use server::app::{ApplicationInputs, application_with_system};
+use server::system_routes::{SystemStartup, SystemState};
 use market_time::{Clock, kst};
 use server::collected::kind::{Brokers, CollectedKind, CollectedTradeTick, ProgramFlow, TradeTicks};
 use server::config::Secret;
@@ -55,12 +56,22 @@ pub(super) fn write_complete(data: &Path, date: &str) {
     std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
 }
 
+pub(super) fn with_duckdb<T>(f: impl FnOnce(&Connection) -> T) -> T {
+    static CONN: std::sync::OnceLock<std::sync::Mutex<Connection>> = std::sync::OnceLock::new();
+    let conn = CONN.get_or_init(|| {
+        let config = duckdb::Config::default().threads(1).unwrap();
+        std::sync::Mutex::new(Connection::open_in_memory_with_flags(config).unwrap())
+    });
+    f(&conn.lock().unwrap())
+}
+
 pub(super) fn write_parquet(data: &Path, date: &str, type_code: &str, symbol_bucket: &str, rows: &[String]) {
     let parquet = data.join("store").join(date).join(type_code).join(bucket_file(symbol_bucket));
     std::fs::create_dir_all(parquet.parent().unwrap()).unwrap();
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.display()))
-        .unwrap();
+    with_duckdb(|conn| {
+        conn.execute_batch(&format!("COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.display()))
+            .unwrap();
+    });
 }
 
 pub(super) fn tick_sql(recv_ms: i64, hhmmss: &str, price: u64, signed_qty: i64) -> String {
@@ -117,18 +128,26 @@ pub(super) struct Harness {
 
 impl Harness {
     pub(super) async fn start(enabled: bool) -> Harness {
-        Self::build(enabled, ScriptedTransport::new().transport(), Access::Closed, None).await
+        Self::build(enabled, ScriptedTransport::new().transport(), Access::Closed, None, false).await
+    }
+
+    pub(super) async fn with_daily_micro() -> Harness {
+        Self::build(true, ScriptedTransport::new().transport(), Access::Closed, None, true).await
     }
 
     pub(super) async fn with_paths(paths: CollectorPaths) -> Harness {
-        Self::build(false, ScriptedTransport::new().transport(), Access::Closed, Some(paths)).await
+        Self::build(false, ScriptedTransport::new().transport(), Access::Closed, Some(paths), false).await
     }
 
     pub(super) async fn with_kiwoom(enabled: bool, transport: Arc<dyn Transport>) -> Harness {
-        Self::build(enabled, transport, Access::Open, None).await
+        Self::build(enabled, transport, Access::Open, None, false).await
     }
 
-    async fn build(enabled: bool, transport: Arc<dyn Transport>, access: Access, custom_paths: Option<CollectorPaths>) -> Harness {
+    pub(super) async fn with_kiwoom_and_daily_micro(transport: Arc<dyn Transport>) -> Harness {
+        Self::build(true, transport, Access::Open, None, true).await
+    }
+
+    async fn build(enabled: bool, transport: Arc<dyn Transport>, access: Access, custom_paths: Option<CollectorPaths>, open_screener: bool) -> Harness {
         let clock = Clock::fake(kst(date_of(24), 10, 0, 0));
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::new(transport, auth, clock.clone());
@@ -136,18 +155,25 @@ impl Harness {
         let db = crate::support::template_db::open_app_db(&tmp.path().join("db.sqlite")).await;
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, events) = tokio::sync::mpsc::channel(1);
-        let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+        let store = if open_screener {
+            crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"))
+        } else {
+            server::screener::store::Store::pending_read_only(PathBuf::new(), 1)
+        };
         let symbols = Arc::new(SymbolDirectory::default());
-        let state = application(ApplicationInputs {
-            rest: rest.clone(),
-            clock: clock.clone(),
-            symbols,
-            db,
-            screener_store: store,
-            stream: (stream, events),
-            static_dir: tmp.path().to_owned(),
-            screener_update_on_connect: false,
-        });
+        let state = application_with_system(
+            ApplicationInputs {
+                rest: rest.clone(),
+                clock: clock.clone(),
+                symbols,
+                db,
+                screener_store: store,
+                stream: (stream, events),
+                static_dir: tmp.path().to_owned(),
+                screener_update_on_connect: false,
+            },
+            SystemStartup::from(SystemState::unconfigured()).with_duckdb_threads(1),
+        );
         rest.set_access(access);
         let data = tmp.path().join("hoga");
         if let Some(paths) = custom_paths {
@@ -169,22 +195,22 @@ impl Harness {
     pub(super) fn write_daily_micro(&self, date: u32, rows: &[(&str, i64, i32)]) {
         let path = daily_micro_path(&self.shared(), date);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "SET threads = 1;
-             CREATE TABLE tmp_micro (date INTEGER, symbol VARCHAR, whale_net_won BIGINT, program_net_won BIGINT, program_share_bps INTEGER, foreign_est_net_qty BIGINT, spoof_cancel_rate_bps INTEGER, vi_count INTEGER, vwap_close_gap_bps INTEGER);",
-        )
-        .unwrap();
-        let mut appender = conn.appender("tmp_micro").unwrap();
-        for &(symbol, program_net_won, program_share_bps) in rows {
-            appender
-                .append_row(duckdb::params![date as i32, symbol, 0i64, program_net_won, program_share_bps, 0i64, 0i32, 0i32, 0i32])
-                .unwrap();
-        }
-        appender.flush().unwrap();
-        drop(appender);
         let escaped = path.to_string_lossy().replace('\'', "''");
-        conn.execute_batch(&format!("COPY tmp_micro TO '{escaped}' (FORMAT parquet);")).unwrap();
+        with_duckdb(|conn| {
+            conn.execute_batch(
+                "CREATE OR REPLACE TEMP TABLE tmp_micro (date INTEGER, symbol VARCHAR, whale_net_won BIGINT, program_net_won BIGINT, program_share_bps INTEGER, foreign_est_net_qty BIGINT, spoof_cancel_rate_bps INTEGER, vi_count INTEGER, vwap_close_gap_bps INTEGER);",
+            )
+            .unwrap();
+            let mut appender = conn.appender("tmp_micro").unwrap();
+            for &(symbol, program_net_won, program_share_bps) in rows {
+                appender
+                    .append_row(duckdb::params![date as i32, symbol, 0i64, program_net_won, program_share_bps, 0i64, 0i32, 0i32, 0i32])
+                    .unwrap();
+            }
+            appender.flush().unwrap();
+            drop(appender);
+            conn.execute_batch(&format!("COPY tmp_micro TO '{escaped}' (FORMAT parquet);")).unwrap();
+        });
     }
 
     pub(super) fn write_flow<K: CollectedKind>(&self, date: &str, key: &str, rows: &[FlowRow]) {

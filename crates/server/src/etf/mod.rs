@@ -618,7 +618,7 @@ mod tests {
             market: Market::Kospi,
             nxt_enabled: false,
         }]));
-        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let db = AppDb::test_at(&tmp.path().join("vally.db")).await;
         let screener_store = Store::pending_read_only(tmp.path().join("screener.duckdb"), 1);
         let rest = KiwoomRest::new(Arc::new(RejectTransport), KiwoomAuth::keyless(None), clock.clone());
         let state = application(ApplicationInputs {

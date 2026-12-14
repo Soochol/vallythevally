@@ -6,7 +6,7 @@ pub use support::{APP_KEY, APP_SECRET, ScriptedTransport, TOKEN};
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::io::Write;
 use std::time::{Duration, Instant};
 use server::kiwoom::link::{ConnectStep, LinkState};
@@ -14,6 +14,11 @@ use tokio::sync::watch;
 use tracing_subscriber::prelude::*;
 
 pub fn token_path(lock: &Path) -> PathBuf { lock.with_file_name("token.json") }
+
+pub fn http_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(reqwest::Client::new).clone()
+}
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -28,6 +33,7 @@ impl Write for Captured {
 
 struct Control {
     link: server::kiwoom::link::Link,
+    rest: server::kiwoom::rest::KiwoomRest,
     runtime: tokio::runtime::Handle,
     clock: market_time::Clock,
     keys: Arc<server::kiwoom::keys::KeyRing>,
@@ -181,7 +187,8 @@ impl Server {
         let cancelled = cancel.clone();
         let observed = transport.clone();
         let thread = std::thread::spawn(move || {
-            let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(move || writer.clone()).with_filter(tracing_subscriber::EnvFilter::new("server=trace,broker_io=trace")));
+            let log_filter = overrides.get("VALLY_LOG").map_or("server=info,broker_io=info", String::as_str);
+            let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(move || writer.clone()).with_filter(tracing_subscriber::EnvFilter::new(log_filter)));
             let _guard = tracing::subscriber::set_default(subscriber);
             let runtime = match overrides.get("SERVER_RUNTIME_THREADS") {
                 Some(threads) => tokio::runtime::Builder::new_multi_thread().worker_threads(threads.parse().unwrap()).enable_all().build().unwrap(),
@@ -200,7 +207,7 @@ impl Server {
             if !overrides.contains_key("VALLY_DB_PATH") {
                 support::template_db::seed_vally_db(&config.db_path);
             }
-            if !overrides.contains_key("VALLY_SCREENER_DB_PATH") {
+            if !overrides.contains_key("VALLY_SCREENER_DB_PATH") && value("VALLY_SCREENER_MODE") != Some("copy") {
                 support::template_db::seed_screener_duckdb(&config.screener_db_path);
             }
             let millis = |key: &str| std::time::Duration::from_millis(value(key).map_or(1, |millis| millis.parse().unwrap()));
@@ -208,9 +215,10 @@ impl Server {
             let adapters = server::app::Adapters { kiwoom: transport.transport(), kis, kis_feed, stream, kiwoom_spacing: Some(millis("KIWOOM_SEND_SPACING_MILLIS")) };
             let started = server::app::start(&config, &instance, adapters).await.unwrap();
             let state = started.state.clone();
+            state.rest.set_retry_delay_override(Duration::from_millis(1));
             let _ = publish_state.set(state.clone());
             let mut background = tokio::task::JoinSet::new();
-            publish.set(Control { link: state.link.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
+            publish.set(Control { link: state.link.clone(), rest: state.rest.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
             if value("VALLY_KIWOOM_CONNECT") == Some("start") {
                 state.keys.connect_at_start();
             } else if value("VALLY_KIWOOM_CONNECT") != Some("off") {
@@ -302,6 +310,8 @@ impl Server {
 
     pub fn link(&self) -> server::kiwoom::link::Link { self.control.get().expect("서버가 아직 준비되지 않았습니다").link.clone() }
 
+    pub fn rest(&self) -> server::kiwoom::rest::KiwoomRest { self.control.get().expect("서버가 아직 준비되지 않았습니다").rest.clone() }
+
     pub fn logs(&self) -> String { String::from_utf8(self.output.0.lock().unwrap().clone()).unwrap() }
 
     pub fn log_reader(&self) -> impl Fn() -> String + Send + Sync + 'static {
@@ -351,7 +361,7 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_SCREENER_DB_PATH", path(&parent.join("screener.duckdb"))),
         ("VALLY_STATIC_DIR", path(static_dir)),
         ("VALLY_BIND", format!("{}:0", value("SERVER_BIND_IP").unwrap_or("127.0.0.1"))),
-        ("VALLY_LOG", "server=trace,broker_io=trace".into()),
+        ("VALLY_LOG", "server=info,broker_io=info".into()),
         ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1".into()),
         ("VALLY_KIS_BASE_URL", "http://127.0.0.1:1".into()),
@@ -361,6 +371,7 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_KRX_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_KIS_MASTER_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_ETF_COLLECT", "off".into()),
+        ("VALLY_KIWOOM_THEMES_COLLECT", "off".into()),
         ("VALLY_ETF_CALL_SPACING_MILLIS", "1".into()),
         ("VALLY_DUCKDB_THREADS", "1".into()),
         ("VALLY_SYMBOL_READY_WAIT_MILLIS", "50".into()),

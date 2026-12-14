@@ -14,6 +14,12 @@ fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     dir
 }
 
+fn spawn_copy(fake: &ScriptedTransport, root: &std::path::Path, more: &[(&str, &str)]) -> Server {
+    let mut env: Vec<(&str, &std::ffi::OsStr)> = vec![("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))];
+    env.extend(more.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))));
+    Server::spawn_with(fake, &root.join("run/server.lock"), &static_dir(root), &env)
+}
+
 async fn get(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
     let resp = client.get(format!("{base}{path}")).send().await.unwrap();
     let status = resp.status().as_u16();
@@ -26,9 +32,9 @@ async fn quote_failure_is_logged_as_a_quote_request() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10095", 503, json!({"return_code": 1, "return_msg": "점검"}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let (status, body) = get(&client, &base, "/api/quotes?symbols=005930").await;
     assert_eq!((status, body["error"]["code"].as_str()), (503, Some("kiwoom_unavailable")), "{body}");
@@ -43,9 +49,9 @@ async fn the_symbol_list_is_not_fetched_again_after(reply: Value) {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 200, reply.clone());
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     server.wait_until("종목 목록 경로 멈춤", || matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(_))).await;
     server.clock().jump(12);
@@ -70,7 +76,7 @@ async fn an_unknown_failure_on_symbol_list_waits_for_the_path_gate() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 200, json!({"return_code": 1, "return_msg": "알 수 없음"}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     server.addr().await;
     server.wait_until("알 수 없는 실패 대기 기록", || server.logs().contains("그 시각에 다시 받습니다")).await;
     server.clock().jump(12);
@@ -86,12 +92,12 @@ async fn a_missing_envelope_is_not_an_empty_symbol_list_and_waits_for_the_long_p
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 200, json!({}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
     server.wait_until("빈 봉투 실패 대기 기록", || server.logs().contains("그 시각에 다시 받습니다")).await;
     server.clock().jump(12);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let (status, body) = get(&reqwest::Client::new(), &base, "/api/symbols?q=005930").await;
+    let (status, body) = get(&common::http_client(), &base, "/api/symbols?q=005930").await;
     assert_eq!(body["error"]["reason"].as_str(), Some("symbol_list_loading"), "빈 봉투는 빈 목록이 아니다: {status} {body}");
     let logs = server.stop().await;
     let list_requests = fake.api_ids().iter().filter(|id| *id == "ka10099").count();
@@ -103,9 +109,9 @@ async fn logs_after_failures(api_id: &str, reply: Value, browser_path: &str) -> 
     let fake = ScriptedTransport::new();
     fake.respond_with(api_id, 200, reply);
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
-    let (status, body) = get(&reqwest::Client::new(), &base, browser_path).await;
+    let (status, body) = get(&common::http_client(), &base, browser_path).await;
     assert!(status >= 400, "{status} {body}");
     let body = body.to_string();
     tokio::time::sleep(Duration::from_millis(30)).await;
@@ -140,9 +146,9 @@ async fn a_request_already_waiting_for_the_symbol_list_ends_when_the_list_path_s
     let held = fake.hold("목록 멈춤 대기", |call| call.api_id == "ka10099");
     fake.respond_with("ka10099", 200, json!({"return_code": 2, "return_msg": "[8104:모의투자 미지원]"}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()), &[("VALLY_SYMBOL_READY_WAIT_MILLIS", std::ffi::OsStr::new("5000"))]);
+    let server = spawn_copy(&fake, tmp.path(), &[("VALLY_SYMBOL_READY_WAIT_MILLIS", "5000")]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     held.arrived().await;
     let started = std::time::Instant::now();
@@ -168,7 +174,7 @@ async fn the_startup_list_retry_waits_for_the_shared_gate() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 500, json!({}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     server.addr().await;
     server.wait_until("재시도 뒤 관문 대기", || server.logs().contains("그 시각에 다시 받습니다")).await;
     server.clock().jump(12);
@@ -183,7 +189,7 @@ async fn a_gateway_outage_on_the_startup_list_is_confirmed_once_stops_nothing_an
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 503, json!({}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     server.addr().await;
     server.wait_until("상류 점검 확인 완료", || matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(_))).await;
     server.clock().jump(12);
@@ -198,9 +204,9 @@ async fn browser_error(api_id: &str, status: u16, reply: Value, path: &str) -> (
     let fake = ScriptedTransport::new();
     fake.respond_with(api_id, status, reply);
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
-    let (status, body) = get(&reqwest::Client::new(), &base, path).await;
+    let (status, body) = get(&common::http_client(), &base, path).await;
     server.stop().await;
     (status, body["error"].clone())
 }
@@ -275,7 +281,7 @@ async fn a_halted_stream_is_reported_to_the_browser() {
 
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", server.addr().await)).await.unwrap();
     ws.send(Message::Text(r#"{"type":"subscribe","sub":"c0","symbol":"005930","venue":null,"period":"D"}"#.into())).await.unwrap();
     server.events.send(server::kiwoom::stream::StreamEvent::Halted).await.unwrap();
@@ -295,15 +301,41 @@ async fn a_halted_stream_is_reported_to_the_browser() {
 
 const SAVED_DAYS_CLOCK: &str = "20261207100000";
 
+struct SavedDaysTemplate {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+    dates: Vec<domain::KstDate>,
+}
+
 fn seed_saved_days(path: &std::path::Path, today: domain::KstDate, days: usize) -> Vec<domain::KstDate> {
     use server::screener::store::{DayBar, Store, Write};
+    static DEFAULT_TEMPLATE: std::sync::OnceLock<SavedDaysTemplate> = std::sync::OnceLock::new();
+    let default_today = server::kiwoom::wire::parse_kst_datetime(SAVED_DAYS_CLOCK).unwrap().kst_date();
+    if today == default_today && days == 5 {
+        let tpl = DEFAULT_TEMPLATE.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let tpl_path = dir.path().join("screener.duckdb");
+            let dates: Vec<domain::KstDate> = (1..=days as i64).rev().map(|back| today.add_days(-back)).collect();
+            let bars = dates.iter().enumerate().map(|(i, day)| {
+                let price = domain::Price::from_centi((70_000 + i as u64 * 100) * 100).unwrap();
+                DayBar { day: *day, ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: server::kiwoom::wire::MillionWon(70) }
+            }).collect();
+            let store = Store::open_with_threads(&tpl_path, 1).unwrap();
+            store.write(&[Write::Extend { code: domain::StockCode::parse("005930").unwrap(), bars, reached_origin: true }]).unwrap();
+            drop(store);
+            SavedDaysTemplate { _dir: dir, path: tpl_path, dates }
+        });
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(&tpl.path, path).unwrap();
+        return tpl.dates.clone();
+    }
     let dates: Vec<domain::KstDate> = (1..=days as i64).rev().map(|back| today.add_days(-back)).collect();
     let bars = dates.iter().enumerate().map(|(i, day)| {
         let price = domain::Price::from_centi((70_000 + i as u64 * 100) * 100).unwrap();
         DayBar { day: *day, ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: server::kiwoom::wire::MillionWon(70) }
     }).collect();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let store = Store::open(path).unwrap();
+    let store = Store::open_with_threads(path, 1).unwrap();
     store.write(&[Write::Extend { code: domain::StockCode::parse("005930").unwrap(), bars, reached_origin: true }]).unwrap();
     dates
 }
@@ -335,7 +367,7 @@ async fn a_single_bad_gateway_page_on_a_chart_request_still_answers_with_broker_
     let tmp = tempfile::tempdir().unwrap();
     let (server, _) = spawn_with_saved_days(&fake, tmp.path());
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
     let (_, health) = get(&client, &base, "/api/system/kiwoom/health").await;
     server.stop().await;
@@ -352,7 +384,7 @@ async fn a_closed_upstream_answers_chart_bars_from_saved_days_with_their_provena
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days(&fake, tmp.path());
     let base = format!("http://{}", server.addr().await);
-    let (status, page) = get(&reqwest::Client::new(), &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    let (status, page) = get(&common::http_client(), &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
     let logs = server.stop().await;
     assert_eq!(status, 200, "{page}\n{logs}");
     assert_eq!(page["source"], json!("saved"), "{page}");
@@ -369,7 +401,7 @@ async fn forcing_saved_bars_skips_the_broker_and_leaves_nothing_behind_once_lift
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days(&fake, tmp.path());
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let until = server.clock().now().unix() + 600;
     let forced: Value = client.post(format!("{base}/api/system/kiwoom/saved-only")).json(&json!({"until": until})).send().await.unwrap().json().await.unwrap();
     assert_eq!(forced["savedOnlyUntil"], json!(until), "{forced}");
@@ -395,10 +427,10 @@ async fn forcing_saved_bars_skips_the_broker_and_leaves_nothing_behind_once_lift
 async fn saved_only_refuses_a_past_or_far_future_time() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, tmp.path(), &[]);
     let base = format!("http://{}", server.addr().await);
     let now = server.clock().now().unix();
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     for until in [now - 1, now + 25 * 3600] {
         let response = client.post(format!("{base}/api/system/kiwoom/saved-only")).json(&json!({"until": until})).send().await.unwrap();
         assert_eq!(response.status(), 400, "{until}");
@@ -420,7 +452,7 @@ async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     assert!(matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(ref failure) if failure.problem == server::kiwoom::link::Problem::UpstreamNotAnswering), "{:?}", server.link_state());
 
     let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
@@ -468,26 +500,32 @@ async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_
 
 #[tokio::test]
 async fn a_connect_that_never_started_or_was_turned_off_still_answers_not_connected() {
-    let fake = ScriptedTransport::new();
-    let tmp = tempfile::tempdir().unwrap();
-    let (keyless, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_KIWOOM_APP_KEY", "")]);
-    let base = format!("http://{}", keyless.addr().await);
-    let client = reqwest::Client::new();
-    let (status, failure) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
-    assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "{failure}");
-    keyless.stop().await;
-
-    let tmp = tempfile::tempdir().unwrap();
-    let (server, _) = spawn_with_saved_days(&fake, tmp.path());
-    let base = format!("http://{}", server.addr().await);
-    let (status, live) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
-    assert_eq!(status, 200, "{live}");
-    assert_ne!(live["source"], json!("saved"), "{live}");
-    server.link().disconnect_by_user();
-    let (status, failure) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
-    server.stop().await;
-    assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "사용자가 끈 연결은 저장 자료로 넘어가지 않는다: {failure}");
-    assert!(!dates.is_empty());
+    let keyless_branch = async {
+        let fake = ScriptedTransport::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let (keyless, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_KIWOOM_APP_KEY", "")]);
+        let base = format!("http://{}", keyless.addr().await);
+        let client = common::http_client();
+        let (status, failure) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+        assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "{failure}");
+        keyless.stop().await;
+        assert!(!dates.is_empty());
+    };
+    let disconnected_branch = async {
+        let fake = ScriptedTransport::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let (server, _) = spawn_with_saved_days(&fake, tmp.path());
+        let base = format!("http://{}", server.addr().await);
+        let client = common::http_client();
+        let (status, live) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+        assert_eq!(status, 200, "{live}");
+        assert_ne!(live["source"], json!("saved"), "{live}");
+        server.link().disconnect_by_user();
+        let (status, failure) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+        server.stop().await;
+        assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "사용자가 끈 연결은 저장 자료로 넘어가지 않는다: {failure}");
+    };
+    tokio::join!(keyless_branch, disconnected_branch);
 }
 
 fn failed(state: &server::kiwoom::link::LinkState) -> bool {
@@ -501,7 +539,7 @@ async fn an_acknowledged_8050_connect_that_meets_a_maintenance_page_goes_back_to
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_KIWOOM_CONNECT", "off"), ("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let blocked = server.connect(false).await;
     assert!(server.link().needs_acknowledgement(), "{blocked:?}");
 
@@ -524,7 +562,7 @@ async fn an_acknowledged_8050_connect_that_meets_a_maintenance_page_goes_back_to
 
 #[tokio::test]
 async fn a_user_disconnect_or_key_replacement_during_the_reconnect_wait_stops_the_reconnect() {
-    for replace_key in [false, true] {
+    let run = |replace_key: bool| async move {
         let fake = ScriptedTransport::new();
         fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
         let tmp = tempfile::tempdir().unwrap();
@@ -542,7 +580,8 @@ async fn a_user_disconnect_or_key_replacement_during_the_reconnect_wait_stops_th
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(fake.issued(), issued_before, "replace_key={replace_key}: {:?}", fake.api_ids());
         server.stop().await;
-    }
+    };
+    tokio::join!(run(false), run(true));
 }
 
 #[tokio::test]
@@ -552,7 +591,7 @@ async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_fro
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let link = server.link();
     server.wait_until("종목 목록 실패", || failed(&link.state())).await;
     let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
@@ -563,7 +602,7 @@ async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_fro
 
 #[tokio::test]
 async fn a_maintenance_page_while_connecting_tells_the_system_page_the_broker_is_not_answering() {
-    for tr in ["au10001", "ka10099"] {
+    let run = |tr: &'static str| async move {
         let fake = ScriptedTransport::new();
         fake.script_raw(tr, vec![(200, MAINTENANCE_PAGE); 2]);
         let tmp = tempfile::tempdir().unwrap();
@@ -571,10 +610,11 @@ async fn a_maintenance_page_while_connecting_tells_the_system_page_the_broker_is
         let base = format!("http://{}", server.addr().await);
         let link = server.link();
         server.wait_until("연결 실패", || failed(&link.state())).await;
-        let (_, status) = get(&reqwest::Client::new(), &base, "/api/system/kiwoom").await;
+        let (_, status) = get(&common::http_client(), &base, "/api/system/kiwoom").await;
         server.stop().await;
         assert_eq!(status["problem"], json!("upstreamNotAnswering"), "{tr}: {status}");
-    }
+    };
+    tokio::join!(run("au10001"), run("ka10099"));
 }
 
 fn failure_of_link(server: &Server) -> server::kiwoom::link::LinkFailure {
@@ -622,7 +662,7 @@ async fn a_reconnect_after_an_interruption_keeps_answering_chart_bars_from_saved
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
     let link = server.link();
     server.wait_until("첫 연결 실패", || failed(&link.state())).await;
 

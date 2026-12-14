@@ -182,7 +182,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}", server.addr().await) }
     }
 
     async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {

@@ -13,6 +13,10 @@ fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     dir
 }
 
+fn spawn_copy(fake: &ScriptedTransport, lock: &std::path::Path, static_dir: &std::path::Path) -> Server {
+    Server::spawn_with(fake, lock, static_dir, &[("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))])
+}
+
 async fn get(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
     let resp = client.get(format!("{base}{path}")).send().await.unwrap();
     let status = resp.status().as_u16();
@@ -24,9 +28,9 @@ async fn get(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
 async fn serves_symbols_and_bars_from_injected_transport_and_never_logs_secrets() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let mut found = Value::Null;
     for _ in 0..100 {
@@ -111,9 +115,9 @@ async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_copy(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let watchlist = serde_json::json!({"lists": [
         {"id": "01900000-0000-7000-8000-000000000002", "name": "기본", "symbols": ["005930", "IDX:001"], "groups": [
@@ -152,7 +156,7 @@ async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
     let first_logs = server.stop().await;
     assert!(tmp.path().join("run/vally.db").exists(), "DB는 VALLY_DB_PATH(임시 디렉터리)에 있다");
 
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_copy(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(get(&client, &base, "/api/watchlists").await, (200, watchlist));
     assert_eq!(get(&client, &base, &format!("/api/layouts/{}", layout["id"].as_str().unwrap())).await, (200, saved));
@@ -172,7 +176,7 @@ async fn second_instance_exits_1_without_touching_kiwoom() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let first = Server::spawn(&first_kiwoom, &lock, &dist);
+    let first = spawn_copy(&first_kiwoom, &lock, &dist);
     first.addr().await;
 
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_vally-server"))
@@ -199,9 +203,9 @@ async fn designated_terminal_stops_after_one_token_attempt(http_status: u16) {
     let fake = ScriptedTransport::new();
     fake.respond_with("au10001", http_status, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     for path in ["/api/symbols/005930", "/api/symbols?q=%EC%82%BC%EC%84%B1", "/api/bars?symbol=005930&period=D", "/api/quotes?symbols=005930", "/api/bars?symbol=IDX:001&period=D"] {
         let (status, body) = get(&client, &base, path).await;
@@ -246,9 +250,9 @@ async fn scrolling_back_through_086520_daily_follows_the_kiwoom_chain_to_its_ori
     fake.script("ka10081", pages);
 
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let mut path = "/api/bars?symbol=086520&period=D&limit=500".to_owned();
     let (mut status, mut page) = get(&client, &base, &path).await;
@@ -308,9 +312,9 @@ async fn ten_minute_bars_follow_each_venue_and_a_saved_layout_keeps_them() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_copy(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let cases = [
         ("symbol=005930", Value::from("combined"), "ka10080", ("stk_cd", "005930_AL")),
@@ -350,7 +354,7 @@ async fn ten_minute_bars_follow_each_venue_and_a_saved_layout_keeps_them() {
     assert_eq!(saved["windows"], layout["windows"]);
     server.stop().await;
 
-    let server = Server::spawn(&fake, &lock, &dist);
+    let server = spawn_copy(&fake, &lock, &dist);
     let base = format!("http://{}", server.addr().await);
     assert_eq!(get(&client, &base, &path).await, (200, saved));
     server.stop().await;
@@ -363,9 +367,9 @@ async fn a_ten_minute_failure_at_the_first_page_or_a_later_page_stops_only_that_
     fake.respond_with("ka20005", 200, invalid.clone());
     fake.respond_with_for_key("ka10080", "A0059302026110216180000010000", 200, invalid);
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let (status, first_page) = get_after_symbol_list(&client, &base, "/api/bars?symbol=IDX:001&period=10m").await;
     assert_eq!((status, &first_page["error"]["reason"]), (500, &Value::from("invalid_request")), "{first_page}");
@@ -385,9 +389,9 @@ async fn a_ten_minute_failure_at_the_first_page_or_a_later_page_stops_only_that_
 async fn the_mutual_fund_kind_filter_matches_only_the_camel_case_name() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let (status, found) = get_after_symbol_list(&client, &base, "/api/symbols?q=094800&kind=mutualFund").await;
     assert_eq!((status, found[0]["code"].as_str(), found[0]["kind"].as_str()), (200, Some("094800"), Some("mutualFund")), "{found}");
@@ -404,9 +408,9 @@ async fn the_mutual_fund_kind_filter_matches_only_the_camel_case_name() {
 async fn an_etn_opens_as_a_symbol_and_its_bars_are_requested_by_its_code() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = spawn_copy(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
-    let client = reqwest::Client::new();
+    let client = common::http_client();
 
     let (status, info) = get_after_symbol_list(&client, &base, "/api/symbols/520100").await;
     assert_eq!((status, info["kind"].as_str(), info["market"].as_str()), (200, Some("etn"), Some("kospi")), "{info}");

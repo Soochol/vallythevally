@@ -122,7 +122,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), url: format!("http://{}/api/screener/run", server.addr().await) }
+        Api { client: common::http_client(), url: format!("http://{}/api/screener/run", server.addr().await) }
     }
 
     async fn run(&self, screen: &Value) -> (Duration, u16, Value) {

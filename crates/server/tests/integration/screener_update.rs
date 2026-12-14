@@ -32,7 +32,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await) }
     }
 
     async fn status(&self) -> Value {
@@ -738,7 +738,7 @@ async fn the_update_asks_for_the_kospi_calendar_behind_chart_requests_that_came_
     let market = compact_market(today);
     fake.set_krx_market(market.clone());
     let tmp = tempfile::tempdir().unwrap();
-    let (server, api) = boot_with_spacing(&fake, tmp.path(), &at(today, "2030"), "20").await;
+    let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
     api.status().await;
     let base = format!("http://{}", server.addr().await);
     let charts: Vec<String> = market
@@ -747,22 +747,25 @@ async fn the_update_asks_for_the_kospi_calendar_behind_chart_requests_that_came_
         .flat_map(|code| ["period=D", "period=W", "period=M", "period=W&venue=krx", "period=M&venue=krx"].map(|q| format!("{base}/api/bars?symbol={code}&{q}&limit=1")))
         .collect();
     let flood = |urls: &[String]| {
-        let client = reqwest::Client::new();
+        let client = common::http_client();
         urls.iter().map(|url| tokio::spawn(client.get(url).send())).collect::<Vec<_>>()
     };
 
     let is_chart = |c: &Call| matches!(c.api_id.as_str(), "ka10082" | "ka10083") || (c.api_id == "ka10081" && c.body["stk_cd"].as_str().unwrap().ends_with("_AL"));
     let seen = fake.calls().len();
+    let rest = server.rest();
+    let chart_queued = || {
+        use server::kiwoom::api::ApiId;
+        rest.queue_depth(ApiId::Ka10081).queued + rest.queue_depth(ApiId::Ka10082).queued + rest.queue_depth(ApiId::Ka10083).queued
+    };
+    let hold = rest.hold_queue();
     let earlier = flood(&charts[..8]);
-    for _ in 0..400 {
-        if fake.calls()[seen..].iter().any(is_chart) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    server.wait_until("먼저 보낸 차트 8건 대기열 진입", || chart_queued() == 8).await;
     api.update(false).await;
-    tokio::time::sleep(Duration::from_millis(25)).await;
+    server.wait_until("코스피 달력 대기열 진입", || rest.queue_depth(server::kiwoom::api::ApiId::Ka20006).queued == 1).await;
     let later = flood(&charts[8..16]);
+    server.wait_until("나중에 보낸 차트 8건 대기열 진입", || chart_queued() == 16).await;
+    drop(hold);
     for chart in earlier.into_iter().chain(later) {
         assert_eq!(chart.await.unwrap().unwrap().status(), 200);
     }

@@ -46,7 +46,7 @@ impl Env {
 
     fn spawn(&self, fake: &ScriptedTransport, extra: &[(&str, &str)]) -> Server {
         let key_path = self.key_path.to_str().unwrap();
-        let mut pairs = vec![NO_KEY, ("VALLY_KIWOOM_KEY_PATH", key_path)];
+        let mut pairs = vec![NO_KEY, ("VALLY_KIWOOM_KEY_PATH", key_path), ("VALLY_SCREENER_MODE", "copy")];
         pairs.extend_from_slice(extra);
         let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
         Server::spawn_with(fake, &self.lock, &self.dist, &overrides)
@@ -60,7 +60,7 @@ struct Client {
 
 impl Client {
     async fn of(server: &Server) -> Client {
-        Client { base: format!("http://{}", server.addr().await), http: reqwest::Client::new() }
+        Client { base: format!("http://{}", server.addr().await), http: common::http_client() }
     }
 
     async fn get(&self, path: &str) -> (u16, Value) {
@@ -752,7 +752,7 @@ async fn five_kiwoom_keys_and_one_kis_key_in_the_file_all_load() {
         std::fs::set_permissions(env.list_path().parent().unwrap(), std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::write(env.list_path(), json!({"version": 1, "keys": file_keys}).to_string()).unwrap();
         std::fs::set_permissions(env.list_path(), std::fs::Permissions::from_mode(0o600)).unwrap();
-        let overrides: Vec<(&str, &std::ffi::OsStr)> = [Some(OFF), Some(NO_KEY), Some(("VALLY_KIWOOM_KEY_PATH", env.key_path.to_str().unwrap())), with_env_key.then_some(ENV_PAIR), with_env_key.then_some(ENV_SECRET)].into_iter().flatten().map(|(key, value)| (key, std::ffi::OsStr::new(value))).collect();
+        let overrides: Vec<(&str, &std::ffi::OsStr)> = [Some(OFF), Some(NO_KEY), Some(("VALLY_KIWOOM_KEY_PATH", env.key_path.to_str().unwrap())), Some(("VALLY_SCREENER_MODE", "copy")), with_env_key.then_some(ENV_PAIR), with_env_key.then_some(ENV_SECRET)].into_iter().flatten().map(|(key, value)| (key, std::ffi::OsStr::new(value))).collect();
         let kis: Arc<dyn server::kis::transport::Transport> = Arc::new(TokenOnlyKis);
         let server = Server::spawn_with_kis(&ScriptedTransport::new(), Some(kis), &env.lock, &env.dist, &overrides);
         let client = Client::of(&server).await;

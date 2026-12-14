@@ -107,6 +107,88 @@ impl AppDb {
         self.read.close().await;
         self.write.close().await;
     }
+
+    #[cfg(test)]
+    pub(crate) fn copy_test_template(dest: &Path) {
+        static TEMPLATE: std::sync::OnceLock<TestTemplate> = std::sync::OnceLock::new();
+        let tpl = TEMPLATE.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("vally.db");
+            let built = path.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                rt.block_on(async move {
+                    let db = AppDb::open_in(&built, KiwoomEnvironment::Real).await.unwrap();
+                    db.close().await;
+                    let opts = SqliteConnectOptions::new()
+                        .filename(&built)
+                        .busy_timeout(BUSY_TIMEOUT)
+                        .journal_mode(SqliteJournalMode::Delete)
+                        .synchronous(SqliteSynchronous::Off);
+                    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+                    pool.close().await;
+                });
+            })
+            .join()
+            .unwrap();
+            TestTemplate { _dir: dir, path }
+        });
+        if let Some(parent) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::copy(&tpl.path, dest).unwrap();
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn test_at(path: &Path) -> AppDb {
+        Self::copy_test_template(path);
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .journal_mode(SqliteJournalMode::Wal)
+            .foreign_keys(true)
+            .busy_timeout(BUSY_TIMEOUT)
+            .synchronous(SqliteSynchronous::Off);
+        let released = Arc::new(watch::channel(0u64).0);
+        let on_release = released.clone();
+        let write = SqlitePoolOptions::new()
+            .max_connections(1)
+            .after_release(move |_, _| {
+                on_release.send_modify(|count| *count += 1);
+                Box::pin(async { Ok(true) })
+            })
+            .connect_with(options.clone())
+            .await
+            .unwrap();
+        let read = SqlitePoolOptions::new().max_connections(1).connect_with(options.read_only(true)).await.unwrap();
+        AppDb { read, write, released }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn test_temp() -> TestDb {
+        let dir = tempfile::tempdir().unwrap();
+        let db = AppDb::test_at(&dir.path().join("vally.db")).await;
+        TestDb { db, _dir: dir }
+    }
+}
+
+#[cfg(test)]
+struct TestTemplate {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+}
+
+#[cfg(test)]
+pub(crate) struct TestDb {
+    db: AppDb,
+    _dir: tempfile::TempDir,
+}
+
+#[cfg(test)]
+impl std::ops::Deref for TestDb {
+    type Target = AppDb;
+    fn deref(&self) -> &AppDb {
+        &self.db
+    }
 }
 
 #[cfg(test)]
@@ -147,8 +229,8 @@ mod tests {
     }
 
     async fn database_from_before_the_mark(path: &Path) {
-        drop(AppDb::open(path).await.unwrap());
-        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path)).await.unwrap();
+        AppDb::copy_test_template(path);
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path).synchronous(SqliteSynchronous::Off)).await.unwrap();
         sqlx::query("DROP TABLE kiwoom_environment").execute(&direct).await.unwrap();
         sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 18").execute(&direct).await.unwrap();
         direct.close().await;
@@ -156,7 +238,7 @@ mod tests {
 
     async fn database_with_user_data_from_before_the_mark(path: &Path) {
         database_from_before_the_mark(path).await;
-        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path)).await.unwrap();
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path).synchronous(SqliteSynchronous::Off)).await.unwrap();
         sqlx::query("INSERT INTO watchlist_items (list_id, symbol, position) VALUES ('01900000-0000-7000-8000-000000000002', '005930', 0)").execute(&direct).await.unwrap();
         direct.close().await;
     }
@@ -199,8 +281,8 @@ mod tests {
     async fn every_kind_of_user_data_keeps_a_database_without_the_mark_real() {
         let base_dir = tempfile::tempdir().unwrap();
         let base_path = base_dir.path().join("base.db");
-        drop(AppDb::open(&base_path).await.unwrap());
-        let base_direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&base_path).journal_mode(SqliteJournalMode::Delete)).await.unwrap();
+        AppDb::copy_test_template(&base_path);
+        let base_direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&base_path).journal_mode(SqliteJournalMode::Delete).synchronous(SqliteSynchronous::Off)).await.unwrap();
         sqlx::query("DROP TABLE kiwoom_environment").execute(&base_direct).await.unwrap();
         sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 18").execute(&base_direct).await.unwrap();
         base_direct.close().await;
@@ -220,7 +302,7 @@ mod tests {
             let tmp = tempfile::tempdir().unwrap();
             let path = tmp.path().join("vally.db");
             std::fs::copy(&base_path, &path).unwrap();
-            let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+            let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path).synchronous(SqliteSynchronous::Off)).await.unwrap();
             sqlx::query(change).execute(&direct).await.unwrap_or_else(|e| panic!("{change}: {e}"));
             direct.close().await;
             assert!(AppDb::open_in(&path, KiwoomEnvironment::Mock).await.is_err(), "{change}");
@@ -240,8 +322,8 @@ mod tests {
     async fn migration_0046_drops_setup_sync_tables_from_existing_db() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
-        drop(AppDb::open(&path).await.unwrap());
-        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+        AppDb::copy_test_template(&path);
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path).synchronous(SqliteSynchronous::Off)).await.unwrap();
         for stmt in [
             "CREATE TABLE local_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL CHECK (length(account_id) BETWEEN 1 AND 128)) STRICT",
             "CREATE TABLE sync_documents (kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, acked_revision INTEGER, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id)) STRICT",
@@ -271,8 +353,8 @@ mod tests {
     async fn migration_0047_drops_trading_tables_from_existing_db() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
-        drop(AppDb::open(&path).await.unwrap());
-        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+        AppDb::copy_test_template(&path);
+        let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path).synchronous(SqliteSynchronous::Off)).await.unwrap();
         for stmt in [
             "CREATE TABLE order_batches (batch_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT",
             "CREATE TABLE order_commands (command_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, fingerprint TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, batch_id TEXT REFERENCES order_batches(batch_id), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT",

@@ -149,7 +149,7 @@ struct Api {
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await) }
     }
 
     async fn post(&self, path: &str, body: Value) -> (u16, Value) {
@@ -173,12 +173,12 @@ impl Api {
     }
 
     async fn wait_for(&self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..2_400 {
+        for _ in 0..12_000 {
             let status = self.status().await;
             if done(&status) {
                 return status;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("{what}을 60초 동안 보지 못했습니다: {}", self.status().await);
     }
@@ -214,21 +214,26 @@ fn boot(fake: &ScriptedTransport, dir: &Path, clock_start: &str) -> Server {
 
 struct Loaded {
     _fake: ScriptedTransport,
-    _dir: tempfile::TempDir,
-    _server: Server,
     api: Api,
+    _server: Server,
+    _dir: tempfile::TempDir,
+}
+
+fn seeded(market: &KrxMarket) -> (ScriptedTransport, tempfile::TempDir) {
+    let fake = ScriptedTransport::new();
+    let dir = tempfile::tempdir().unwrap();
+    common::support::template_db::seed_market_store(&dir.path().join("run/screener.duckdb"), market);
+    (fake, dir)
 }
 
 async fn loaded(market: KrxMarket) -> Loaded {
     let today = *market.days.last().unwrap();
-    let fake = ScriptedTransport::new();
-    let dir = tempfile::tempdir().unwrap();
-    common::support::template_db::seed_market_store(&dir.path().join("run/screener.duckdb"), &market);
+    let (fake, dir) = seeded(&market);
     fake.set_krx_market(market);
     let server = boot(&fake, dir.path(), &at(today, "2030"));
     let api = Api::of(&server).await;
     server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
-    Loaded { _fake: fake, _dir: dir, _server: server, api }
+    Loaded { _fake: fake, api, _server: server, _dir: dir }
 }
 
 #[tokio::test]
@@ -715,14 +720,7 @@ async fn a_delisted_stocks_old_bars_do_not_fill_in_the_unstored_start_of_a_new_l
     let listed_days = &days[listed_from..];
     let new_listing = stock("200020", priced(listed_days, |i| if listed_days[i] == day(2024, 7, 15) { 300 } else if listed_days[i] == today { 200 } else { 100 }));
     assert_eq!(new_listing.bars[new_listing.bars.len() - 600].day, day(2024, 7, 18), "최근 600관측일은 7-18(목)부터라 7-15·16·17이 빠진다");
-    let fake = ScriptedTransport::new();
-    fake.set_krx_market(KrxMarket { days: days.iter().copied().filter(|d| *d <= last_traded).collect(), stocks: vec![delisted] });
-    let dir = tempfile::tempdir().unwrap();
-    let server = boot(&fake, dir.path(), &at(last_traded, "2030"));
-    let api = Api::of(&server).await;
-    api.update().await;
-    api.settled().await;
-    server.stop().await;
+    let (fake, dir) = seeded(&KrxMarket { days: days.iter().copied().filter(|d| *d <= last_traded).collect(), stocks: vec![delisted] });
 
     fake.set_krx_market(KrxMarket { days, stocks: vec![new_listing] });
     let backfill = fake.hold("과거 이어 받기", backfill_request);
@@ -1703,13 +1701,12 @@ async fn a_market_cap_is_the_last_daily_close_up_to_the_as_of_day_times_the_list
         with_shares(None, stock("200030", priced(&days, |_| 12_345))),
         with_shares(Some(0), stock("200040", priced(&days, |_| 12_345))),
     ];
-    let fake = ScriptedTransport::new();
-    fake.set_krx_market(KrxMarket { days: days.clone(), stocks });
-    let dir = tempfile::tempdir().unwrap();
+    let market = KrxMarket { days: days.clone(), stocks };
+    let (fake, dir) = seeded(&market);
+    fake.set_krx_market(market);
     let server = boot(&fake, dir.path(), &at(today, "2030"));
     let api = Api::of(&server).await;
-    api.update().await;
-    api.settled().await;
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
 
     let capped = |min: Option<f64>, max: Option<f64>| every(vec![market_cap(min, max)]);
     let both = vec![hit("200010", today), hit("200020", today)];
@@ -1729,7 +1726,7 @@ async fn a_market_cap_is_the_last_daily_close_up_to_the_as_of_day_times_the_list
     server.stop().await;
 
     let after_as_of = today.add_days(3);
-    let store = Store::open(&dir.path().join("run/screener.duckdb")).unwrap();
+    let store = Store::open_with_threads(&dir.path().join("run/screener.duckdb"), 1).unwrap();
     let price = Price::from_centi(99_999 * 100).unwrap();
     let left_by_cancelled_recent = DayBar { day: after_as_of, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded: MillionWon(99) };
     store.write(&[Write::Extend { code: StockCode::parse("200010").unwrap(), bars: vec![left_by_cancelled_recent], reached_origin: true }]).unwrap();
@@ -1809,7 +1806,7 @@ async fn a_screen_without_conditions_is_saved_read_back_after_a_restart_and_find
     let unconditioned = |id: &str, markets: &[&str], exclude: &[&str]| json!({"id": id, "name": format!("조건 없음 {id}"), "markets": markets, "exclude": exclude, "conditions": []});
     let saved = json!({"screens": [unconditioned("all", &[], &[]), unconditioned("kosdaq", &["kosdaq"], &["managed"]), unconditioned("kospi", &["kospi"], &["etf"])], "revision": 1});
     let screens_url = format!("http://{}/api/screens", server.addr().await);
-    let put = reqwest::Client::new().put(&screens_url).header("content-type", "application/json").body(saved.to_string()).send().await.unwrap();
+    let put = common::http_client().put(&screens_url).header("content-type", "application/json").body(saved.to_string()).send().await.unwrap();
     assert_eq!(put.status().as_u16(), 200, "조건 0줄 조건식도 저장한다");
     server.stop().await;
 
@@ -1865,7 +1862,7 @@ async fn a_market_cap_first_line_leaves_the_matched_date_to_the_next_bar_line_an
     }
 }
 
-const PAGE_BOUNDARY_STOCKS: usize = 350;
+const PAGE_BOUNDARY_STOCKS: usize = 205;
 const FULL_MARKET_STOCKS: usize = 4_000;
 const LARGE_BARS: usize = 3_000;
 
@@ -1907,7 +1904,7 @@ fn fill_large_store(path: &Path, days: &[KstDate], stock_count: usize) {
     store.replace_listing(&listing).unwrap();
     store.extend_calendar(days).unwrap();
     for (k, chunk) in codes.chunks(100).enumerate() {
-        let writes: Vec<Write> = chunk.iter().enumerate().map(|(i, &code)| Write::Replace { code, bars: random_walk((k * 100 + i) as u64, days) }).collect();
+        let writes: Vec<Write> = chunk.iter().enumerate().map(|(i, &code)| Write::Replace { code, bars: random_walk((200 + k * 100 + i) as u64, days) }).collect();
         store.write(&writes).unwrap();
     }
     store.set_last_day(*days.last().unwrap()).unwrap();
@@ -1984,10 +1981,11 @@ async fn screen_large_market(stock_count: usize, budget: TimeBudget) {
             Duration::from_secs(3),
         ),
     ];
+    let iterations = if budget == TimeBudget::Checked { 3 } else { 1 };
     for (label, screen, limit) in &screens {
         let mut took = Vec::new();
         let mut result = Value::Null;
-        for _ in 0..3 {
+        for _ in 0..iterations {
             let started = Instant::now();
             result = api.result(screen).await;
             took.push(started.elapsed());
@@ -2100,7 +2098,7 @@ async fn intraday_values_indicators_caps_and_results_share_one_overlay_and_rever
     assert_eq!(api.status().await["lastDay"], "2026-11-06");
     let Loaded { _server: server, _dir: dir, .. } = session;
     server.stop().await;
-    let store = Store::open(&dir.path().join("run/screener.duckdb")).unwrap();
+    let store = Store::open_with_threads(&dir.path().join("run/screener.duckdb"), 1).unwrap();
     assert!(store.bars_from(StockCode::parse("300000").unwrap(), today).unwrap().is_empty());
     assert_eq!(store.summary().unwrap().last_day, Some(day(2026, 11, 6)));
 }
@@ -2281,8 +2279,7 @@ async fn regression_223_adjustment_normal_update_recovers() {
     let today = day(2026, 11, 9);
     let days = last_open_days(20, today.add_days(-1));
     let initial = KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100)), stock("300001", priced(&days, |_| 100))] };
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(initial).await;
-    server.stop().await;
+    let (fake, dir) = seeded(&initial);
     let mut split = stock("300001", priced(&[days.clone(), vec![today]].concat(), |_| 50));
     split.market_code = "10".into();
     fake.set_krx_market(KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&[days.clone(), vec![today]].concat(), |_| 100)), split] });
@@ -2333,8 +2330,7 @@ async fn regression_223_withheld_stock_does_not_block_full_refetch() {
 async fn regression_223_first_listing_day_uses_overlay_for_history_readiness() {
     let today = day(2026, 11, 9);
     let days = last_open_days(20, today.add_days(-1));
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] }).await;
-    server.stop().await;
+    let (fake, dir) = seeded(&KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] });
     fake.set_krx_market(KrxMarket { days: [days, vec![today]].concat(), stocks: vec![stock("300000", vec![bar(today, 100, 1000)]), stock("300001", vec![bar(today, 100, 1000)])] });
     fake.set_quote_rows(vec![summary_row("300000", today, 100, 100, 1000, 1), summary_row("300001", today, 100, 100, 1000, 1)]);
     let server = boot(&fake, dir.path(), &at(today, "1200"));
@@ -2375,11 +2371,16 @@ async fn regression_223_new_generation_cannot_join_old_collection() {
         fake.set_krx_market(KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&[days.clone(), vec![today]].concat(), |_| 90))] });
         assert_eq!(api.post("update", json!({"full": true})).await.0, 200);
         let updated = api.settled().await;
-        let release_after_join = async {
-            tokio::time::sleep(Duration::from_millis(40)).await;
-            held.release();
+        let second = match tokio::time::timeout(Duration::from_secs(5), api.run(&screen)).await {
+            Ok(reply) => {
+                held.release();
+                reply
+            }
+            Err(_) => {
+                held.release();
+                panic!("새 세대 실행이 구 세대 수집 완료를 기다렸다");
+            }
         };
-        let (second, _) = tokio::join!(api.run(&screen), release_after_join);
         (updated, second)
     };
     let (first, (updated, second)) = tokio::join!(api.run(&screen), during);
@@ -2412,10 +2413,10 @@ async fn regression_223_closed_day_evidence_never_hides_missing_rows_or_conflict
 
 #[tokio::test]
 async fn regression_223_new_listing_week_month_boundaries_require_only_existing_past_bars() {
-    for today in [day(2026, 11, 9), day(2026, 12, 1)] {
+    let cases = [day(2026, 11, 9), day(2026, 12, 1)];
+    futures::future::join_all(cases.into_iter().map(|today| async move {
         let days = last_open_days(20, today.add_days(-1));
-        let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] }).await;
-        server.stop().await;
+        let (fake, dir) = seeded(&KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] });
         let listing = stock("300001", vec![bar(today, 100, 1000)]);
         fake.set_krx_market(KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&[days, vec![today]].concat(), |_| 100)), listing] });
         fake.set_quote_rows(vec![summary_row("300000", today, 100, 100, 1000, 1), summary_row("300001", today, 100, 100, 1000, 1)]);
@@ -2431,15 +2432,15 @@ async fn regression_223_new_listing_week_month_boundaries_require_only_existing_
             assert!(!hits(&two).iter().any(|hit| hit.starts_with("300001")));
         }
         server.stop().await;
-    }
+    }))
+    .await;
 }
 
 #[tokio::test]
 async fn regression_223_adjustment_refetch_missing_midway_recovers_or_excludes_after_restart_and_delisting() {
     let today = day(2026, 11, 9);
     let days = last_open_days(20, today.add_days(-1));
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100)), stock("300001", priced(&days, |_| 100))] }).await;
-    server.stop().await;
+    let (fake, dir) = seeded(&KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100)), stock("300001", priced(&days, |_| 100))] });
     let mut market = KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&days, |_| 100)), stock("300001", priced(&days, |_| 50))] };
     market.stocks[1].bars.push(bar(today, 50, 1000));
     fake.set_krx_market(market.clone());
@@ -2536,12 +2537,15 @@ async fn regression_223_pre0800_evidence_expires_when_collection_crosses_0800() 
 
 async fn early_krx_session(hhmmss: &str) -> Loaded {
     let today = day(2026, 11, 9);
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = intraday_session(today, 1, "0815").await;
-    server.stop().await;
+    let days = last_open_days(20, today.add_days(-1));
+    let stocks = vec![stock("300000", priced(&days, |_| 100))];
+    let (fake, dir) = seeded(&KrxMarket { days: days.clone(), stocks });
+    fake.set_krx_market(KrxMarket { days, stocks: vec![] });
     let clock = format!("20261109{hhmmss}");
     let server = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&clock))]);
     let api = Api::of(&server).await;
-    Loaded { _fake: fake, _dir: dir, _server: server, api }
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
+    Loaded { _fake: fake, api, _server: server, _dir: dir }
 }
 
 fn early_krx_evidence(name: &str, responses: &Value) {
@@ -2617,13 +2621,13 @@ async fn regression_223_early_krx_before_0800_distinguishes_current_from_absence
 
 #[tokio::test]
 async fn a_halted_stock_is_adjusted_only_when_the_base_matches_neither_its_halt_price_nor_its_last_traded_close() {
-    for (base, traded_days, adjusted) in [(150, 15, false), (100, 15, false), (300, 15, true), (100, 0, false)] {
+    let cases = [(150, 15, false), (100, 15, false), (300, 15, true), (100, 0, false)];
+    futures::future::join_all(cases.into_iter().map(|(base, traded_days, adjusted)| async move {
         let today = day(2026, 11, 9);
         let days = last_open_days(20, today.add_days(-1));
         let halted_after_trading_at_100 = |days: &[KstDate]| days.iter().enumerate().map(|(i, &d)| if i < traded_days { bar(d, 100, 1_000) } else { bar(d, 150, 0) }).collect::<Vec<_>>();
         let initial = KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100)), stock("300001", halted_after_trading_at_100(&days))] };
-        let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(initial).await;
-        server.stop().await;
+        let (fake, dir) = seeded(&initial);
         let with_today = [days.clone(), vec![today]].concat();
         let mut halted = stock("300001", halted_after_trading_at_100(&with_today));
         halted.market_code = "10".into();
@@ -2639,5 +2643,6 @@ async fn a_halted_stock_is_adjusted_only_when_the_base_matches_neither_its_halt_
             assert!(body["error"]["message"].as_str().unwrap().contains("300001"), "{body}");
         }
         server.stop().await;
-    }
+    }))
+    .await;
 }

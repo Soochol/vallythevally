@@ -251,6 +251,11 @@ impl KiwoomRest {
         self.inner.lock().metrics.snapshot()
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_retry_delay_override(&self, delay: Duration) {
+        self.inner.lock().retry_delay_override = Some(delay);
+    }
+
     pub fn pause_next_issue(&self) -> IssuePause {
         let (gate, pause) = PauseGate::new();
         self.inner.lock().pause_issue = Some(gate);

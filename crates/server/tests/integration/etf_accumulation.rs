@@ -30,7 +30,7 @@ impl Rig {
         let tmp = tempfile::tempdir().unwrap();
         let server = Server::spawn_with(&kiwoom, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new("20261119110000")), ("VALLY_NAVER_BASE_URL", OsStr::new("http://127.0.0.1:9"))]);
         let base = format!("http://{}", server.addr().await);
-        Rig { tmp, server: Some(server), client: reqwest::Client::new(), base }
+        Rig { tmp, server: Some(server), client: common::http_client(), base }
     }
 
     fn store(&self, fund: &str, day: &str, holdings: &[(&str, f64, u32)]) {
@@ -324,7 +324,7 @@ async fn sell_radar_populates_ma_for_exited_stock_not_in_catalog() {
         &[("VALLY_CLOCK_START", OsStr::new("20261119110000")), ("VALLY_NAVER_BASE_URL", OsStr::new("http://127.0.0.1:9"))],
     );
     let base = format!("http://{}", server.addr().await);
-    let rig = Rig { tmp, server: Some(server), client: reqwest::Client::new(), base };
+    let rig = Rig { tmp, server: Some(server), client: common::http_client(), base };
 
     rig.store(ACTIVE_A, "2026-11-17", &[("005930", 100.0, 5000), ("999991", 100.0, 5000)]);
     rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 10_000)]);
@@ -459,7 +459,7 @@ async fn newly_accumulated_non_catalog_stock_populates_ma_without_screener_gener
         &[("VALLY_CLOCK_START", OsStr::new("20261119110000")), ("VALLY_NAVER_BASE_URL", OsStr::new("http://127.0.0.1:9"))],
     );
     let base = format!("http://{}", server.addr().await);
-    let rig = Rig { tmp, server: Some(server), client: reqwest::Client::new(), base };
+    let rig = Rig { tmp, server: Some(server), client: common::http_client(), base };
 
     rig.store(ACTIVE_A, "2026-11-17", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);
     rig.store(ACTIVE_A, "2026-11-18", &[("005930", 100.0, 5000), ("000660", 100.0, 5000)]);

@@ -1,4 +1,5 @@
 use std::net::IpAddr;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -34,7 +35,13 @@ pub struct ReqwestPublicIp {
 
 impl ReqwestPublicIp {
     pub fn new(url: String) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().tls_backend_rustls().timeout(TIMEOUT).redirect(reqwest::redirect::Policy::none()).build().map_err(reqwest::Error::without_url)?;
+        static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+        let client = if let Some(client) = CLIENT.get() {
+            client.clone()
+        } else {
+            let built = reqwest::Client::builder().tls_backend_rustls().timeout(TIMEOUT).redirect(reqwest::redirect::Policy::none()).build().map_err(reqwest::Error::without_url)?;
+            CLIENT.get_or_init(|| built).clone()
+        };
         Ok(ReqwestPublicIp { client, url })
     }
 }

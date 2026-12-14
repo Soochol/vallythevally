@@ -97,7 +97,9 @@ fn env() -> Env {
 }
 
 fn spawn(fake: &ScriptedTransport, env: &Env, pairs: &[(&str, &str)]) -> Server {
-    Server::spawn_with(fake, &env.lock, &env.dist, &overrides(pairs))
+    let mut env_pairs = vec![("VALLY_SCREENER_MODE", std::ffi::OsStr::new("copy"))];
+    env_pairs.extend(overrides(pairs));
+    Server::spawn_with(fake, &env.lock, &env.dist, &env_pairs)
 }
 
 struct CountedSocket {
