@@ -6,80 +6,8 @@ use tokio::sync::watch;
 
 use super::{Cursor, Priority, SourceError, SourceFailure};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Excludes, Percent, Ranking, RankingFigures, Venue, Won};
+pub use crate::api::RankingKind;
 use domain::StockCode;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum RankingKind {
-    TradeAmount,
-    TradeVolume,
-    Turnover,
-    VolumeSurge,
-    Gainers,
-    Losers,
-    Expected,
-    InvestorNetBuy,
-    ForeignStreak,
-    Program,
-    BidAskBalance,
-    CreditRatio,
-    MostViewed,
-}
-
-impl RankingKind {
-    pub const ALL: [RankingKind; 13] = [
-        RankingKind::TradeAmount,
-        RankingKind::TradeVolume,
-        RankingKind::Turnover,
-        RankingKind::VolumeSurge,
-        RankingKind::Gainers,
-        RankingKind::Losers,
-        RankingKind::Expected,
-        RankingKind::InvestorNetBuy,
-        RankingKind::ForeignStreak,
-        RankingKind::Program,
-        RankingKind::BidAskBalance,
-        RankingKind::CreditRatio,
-        RankingKind::MostViewed,
-    ];
-
-    pub fn of(ranking: &Ranking) -> RankingKind {
-        match ranking {
-            Ranking::TradeAmount { .. } => RankingKind::TradeAmount,
-            Ranking::TradeVolume { .. } => RankingKind::TradeVolume,
-            Ranking::Turnover { .. } => RankingKind::Turnover,
-            Ranking::VolumeSurge { .. } => RankingKind::VolumeSurge,
-            Ranking::Gainers { .. } => RankingKind::Gainers,
-            Ranking::Losers { .. } => RankingKind::Losers,
-            Ranking::Expected { .. } => RankingKind::Expected,
-            Ranking::InvestorNetBuy { .. } => RankingKind::InvestorNetBuy,
-            Ranking::ForeignStreak { .. } => RankingKind::ForeignStreak,
-            Ranking::Program { .. } => RankingKind::Program,
-            Ranking::BidAskBalance { .. } => RankingKind::BidAskBalance,
-            Ranking::CreditRatio { .. } => RankingKind::CreditRatio,
-            Ranking::MostViewed { .. } => RankingKind::MostViewed,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            RankingKind::TradeAmount => "거래대금 순위",
-            RankingKind::TradeVolume => "거래량 순위",
-            RankingKind::Turnover => "회전율 순위",
-            RankingKind::VolumeSurge => "거래 급증 순위",
-            RankingKind::Gainers => "상승 순위",
-            RankingKind::Losers => "하락 순위",
-            RankingKind::Expected => "예상체결 순위",
-            RankingKind::InvestorNetBuy => "투자자별 순매수 순위",
-            RankingKind::ForeignStreak => "외국인 연속 순매수 순위",
-            RankingKind::Program => "프로그램 순매수 순위",
-            RankingKind::BidAskBalance => "호가잔량 순위",
-            RankingKind::CreditRatio => "신용비율 순위",
-            RankingKind::MostViewed => "많이 본 종목 순위",
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RankingChoices {

@@ -477,7 +477,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
     let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
-    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
+    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::system_routes::system_settings(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
     if let Some(factory) = kis_factory {
         system = system.with_kis(factory);
     }

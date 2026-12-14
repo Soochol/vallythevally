@@ -3,14 +3,13 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::time::Instant;
-use ts_rs::TS;
 
 use super::wire::{COVERAGE_REQUEST, CollectorCoverage, CollectorDisk, CollectorStatus, DISK_REQUEST, Line, Reply, WATCH_REQUEST};
+pub use crate::api::DaemonJudgment;
 use crate::api::UnixSeconds;
 
 pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
@@ -19,17 +18,6 @@ pub const RECONNECT_BACKOFF: [Duration; 5] = [Duration::from_secs(1), Duration::
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_LINE_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum DaemonJudgment {
-    Checking,
-    Down,
-    Unresponsive,
-    Healthy,
-    VersionMismatch,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkEvent {
@@ -41,10 +29,10 @@ pub enum LinkEvent {
     Incompatible,
 }
 
-impl DaemonJudgment {
-    pub fn after(self, event: LinkEvent) -> DaemonJudgment {
+impl LinkEvent {
+    pub fn judged_after(self, before: DaemonJudgment) -> DaemonJudgment {
         use DaemonJudgment::*;
-        match (self, event) {
+        match (before, self) {
             (_, LinkEvent::Incompatible) => VersionMismatch,
             (_, LinkEvent::ConnectFailed) => Down,
             (_, LinkEvent::Connected | LinkEvent::Lost) => Checking,
@@ -52,10 +40,6 @@ impl DaemonJudgment {
             (_, LinkEvent::Heartbeat) => Healthy,
             (_, LinkEvent::Silent) => Unresponsive,
         }
-    }
-
-    pub fn warrants_notice(self) -> bool {
-        matches!(self, DaemonJudgment::Down | DaemonJudgment::Unresponsive)
     }
 }
 
@@ -104,7 +88,7 @@ impl Watcher {
     fn apply(&self, event: LinkEvent, now: UnixSeconds) {
         let mut view = self.view.lock().expect("감독 데몬 감시 잠금");
         let before = view.judgment;
-        view.judgment = before.after(event);
+        view.judgment = event.judged_after(before);
         if view.judgment != before {
             self.judgments.send_replace(view.judgment);
             tracing::info!(from = ?before, to = ?view.judgment, "감독 데몬 판단이 바뀌었습니다");
@@ -278,7 +262,7 @@ mod tests {
 
     fn run(events: &[LinkEvent]) -> Vec<DaemonJudgment> {
         events.iter().scan(Checking, |judgment, event| {
-            *judgment = judgment.after(*event);
+            *judgment = event.judged_after(*judgment);
             Some(*judgment)
         }).collect()
     }

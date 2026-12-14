@@ -161,26 +161,24 @@ impl SystemState {
     }
 }
 
-impl api::SystemSettings {
-    pub fn from_config(config: &Config) -> Self {
-        let path = |p: &std::path::Path| p.display().to_string();
-        api::SystemSettings {
-            environment: config.kiwoom_environment,
-            bind: config.bind.socket_addr().to_string(),
-            log_filter: config.log_filter.clone(),
-            static_dir: path(&config.static_dir),
-            db_path: path(&config.db_path),
-            screener_db_path: path(&config.screener_db_path),
-            financial_db_path: path(&config.financial_db_path),
-            hoga_data_dir: config.hoga_data_dir.as_deref().map(path),
-            shared_data_dir: config.shared_data.as_ref().map(|shared| path(&shared.dir)),
-            screener_update_on_start: config.screener_update_on_start,
-            token_path: path(&config.token_path),
-            key_path: path(&config.kiwoom_key_path.with_file_name(crate::kiwoom::key_file::KEY_LIST_FILE_NAME)),
-            lock_path: path(&config.lock_path),
-            kiwoom_target: kiwoom_target(&config.kiwoom_base_url),
-            server_version: env!("CARGO_PKG_VERSION").to_owned(),
-        }
+pub(crate) fn system_settings(config: &Config) -> api::SystemSettings {
+    let path = |p: &std::path::Path| p.display().to_string();
+    api::SystemSettings {
+        environment: config.kiwoom_environment,
+        bind: config.bind.socket_addr().to_string(),
+        log_filter: config.log_filter.clone(),
+        static_dir: path(&config.static_dir),
+        db_path: path(&config.db_path),
+        screener_db_path: path(&config.screener_db_path),
+        financial_db_path: path(&config.financial_db_path),
+        hoga_data_dir: config.hoga_data_dir.as_deref().map(path),
+        shared_data_dir: config.shared_data.as_ref().map(|shared| path(&shared.dir)),
+        screener_update_on_start: config.screener_update_on_start,
+        token_path: path(&config.token_path),
+        key_path: path(&config.kiwoom_key_path.with_file_name(crate::kiwoom::key_file::KEY_LIST_FILE_NAME)),
+        lock_path: path(&config.lock_path),
+        kiwoom_target: kiwoom_target(&config.kiwoom_base_url),
+        server_version: env!("CARGO_PKG_VERSION").to_owned(),
     }
 }
 

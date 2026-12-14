@@ -2,55 +2,9 @@ use domain::{KstDate, KstTime, StockCode};
 use futures::future::BoxFuture;
 
 use super::{Priority, SourceError, SourceFailure};
+pub use crate::api::OverviewFeature;
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Market};
 use crate::investor_days::{InvestorDay, InvestorUnit};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum OverviewFeature {
-    Index,
-    Sectors,
-    Flow,
-    IntradayFlow,
-    Turnover,
-    Streaks,
-    StockInvestors,
-    ForeignHoldings,
-    StockProgramDaily,
-}
-
-impl OverviewFeature {
-    pub const ALL: [OverviewFeature; 9] = [
-        OverviewFeature::Index,
-        OverviewFeature::Sectors,
-        OverviewFeature::Flow,
-        OverviewFeature::IntradayFlow,
-        OverviewFeature::Turnover,
-        OverviewFeature::Streaks,
-        OverviewFeature::StockInvestors,
-        OverviewFeature::ForeignHoldings,
-        OverviewFeature::StockProgramDaily,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            OverviewFeature::Index => "시장 개요 지수·등락 종목 수",
-            OverviewFeature::Sectors => "시장 개요 업종 지도",
-            OverviewFeature::Flow => "시장 개요 기간 수급",
-            OverviewFeature::IntradayFlow => "시장 개요 오늘 누적선",
-            OverviewFeature::Turnover => "시장 개요 거래대금 추이",
-            OverviewFeature::Streaks => "시장 개요 연속 매매",
-            OverviewFeature::StockInvestors => "종목 투자자 일별 순매수",
-            OverviewFeature::ForeignHoldings => "종목 외국인 보유",
-            OverviewFeature::StockProgramDaily => "종목 일별 프로그램매매",
-        }
-    }
-
-    const fn bit(self) -> u16 {
-        1u16 << self as u16
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OverviewFeatures(u16);
@@ -58,12 +12,16 @@ pub struct OverviewFeatures(u16);
 impl OverviewFeatures {
     pub const NONE: OverviewFeatures = OverviewFeatures(0);
 
+    const fn bit(feature: OverviewFeature) -> u16 {
+        1u16 << feature as u16
+    }
+
     pub fn of(features: impl IntoIterator<Item = OverviewFeature>) -> OverviewFeatures {
-        OverviewFeatures(features.into_iter().fold(0, |bits, feature| bits | feature.bit()))
+        OverviewFeatures(features.into_iter().fold(0, |bits, feature| bits | Self::bit(feature)))
     }
 
     pub fn contains(self, feature: OverviewFeature) -> bool {
-        self.0 & feature.bit() != 0
+        self.0 & Self::bit(feature) != 0
     }
 
     pub fn iter(self) -> impl Iterator<Item = OverviewFeature> {
