@@ -1,0 +1,17 @@
+# 자동 추측이다. 검토하고 고친다.
+
+[[verify.step]]
+run = "cargo test --workspace"
+when = ["**/*.rs", "**/Cargo.toml", "Cargo.lock"]
+
+[[verify.step]]
+run = "pnpm --dir web test"
+when = ["web/**"]
+
+[checks]
+required = ["ci-ok"]
+timeout_minutes = 30
+
+[workspace]
+worktrees = "../vallythevally-baton-wt"
+herdr_space = "vallythevally-baton"
