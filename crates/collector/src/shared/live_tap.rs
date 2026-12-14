@@ -18,7 +18,7 @@ use super::minute::{
     task::Aggregator as MinuteAggregator,
 };
 use super::quotes::{self, QuoteFeed, QuoteWorker};
-use super::real_frame::read_real_frame;
+use super::real_frame::{EntryValues, TradeFields, for_each_real_entry};
 use super::trade_minute::{
     self, FileTradeMinuteStore, TradeMinuteFeed, TradeMinuteStats, TradeMinuteStore, TradeMinuteWorker,
     read::{RawTrade, trade_from_fields},
@@ -97,58 +97,59 @@ pub(crate) fn read_trade_and_minute_frame(
     mut on_trade: impl FnMut(RawTrade<'_>),
     mut on_whale: impl FnMut(RawWhaleTrade<'_>),
 ) -> Result<CombinedReading, serde_json::Error> {
-    let frame = read_real_frame(text)?;
-    let mut reading = CombinedReading {
-        minute_skipped: frame.bad_entries,
-        trade_skipped: frame.bad_entries,
-        whales: WhaleReading { skipped: frame.bad_entries, ..WhaleReading::default() },
-        ..CombinedReading::default()
-    };
-    for entry in &frame.entries {
-        let instrument = match entry.kind.as_ref() {
-            "0B" => MinuteInstrument::Stock,
-            "0J" => MinuteInstrument::Index,
-            _ => continue,
-        };
-        let Some(values) = entry.trade_fields() else {
-            reading.minute_skipped += 1;
+    let mut reading = CombinedReading::default();
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == "0B" || kind == "0J",
+        |kind, item, entry_values| {
+            let instrument = if kind == "0B" { MinuteInstrument::Stock } else { MinuteInstrument::Index };
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.minute_skipped += 1;
+                    if instrument == MinuteInstrument::Stock {
+                        reading.trade_skipped += 1;
+                        reading.whales.skipped += 1;
+                    }
+                    return;
+                }
+            };
+            let time = values.time.as_deref();
+            let price = values.price.as_deref();
+            let quantity = values.quantity.as_deref();
+            let cumulative_value = values.cumulative_value.as_deref();
+            let exchange = values.exchange.as_deref();
             if instrument == MinuteInstrument::Stock {
-                reading.trade_skipped += 1;
-                reading.whales.skipped += 1;
-            }
-            continue;
-        };
-        let time = values.time.as_deref();
-        let price = values.price.as_deref();
-        let quantity = values.quantity.as_deref();
-        let cumulative_value = values.cumulative_value.as_deref();
-        let exchange = values.exchange.as_deref();
-        if instrument == MinuteInstrument::Stock {
-            match trade_from_fields(entry.item.as_ref(), time, price, quantity) {
-                Some(trade) => {
-                    reading.trades += 1;
-                    on_trade(trade);
+                match trade_from_fields(item, time, price, quantity) {
+                    Some(trade) => {
+                        reading.trades += 1;
+                        on_trade(trade);
+                    }
+                    None => reading.trade_skipped += 1,
                 }
-                None => reading.trade_skipped += 1,
-            }
-            match whale_from_fields(entry.item.as_ref(), time, price, quantity, exchange) {
-                WhaleParseOutcome::Whale(whale) => {
-                    reading.whales.whales += 1;
-                    on_whale(whale);
+                match whale_from_fields(item, time, price, quantity, exchange) {
+                    WhaleParseOutcome::Whale(whale) => {
+                        reading.whales.whales += 1;
+                        on_whale(whale);
+                    }
+                    WhaleParseOutcome::BelowThreshold => reading.whales.below_threshold += 1,
+                    WhaleParseOutcome::Unsigned => reading.whales.unsigned += 1,
+                    WhaleParseOutcome::Skipped => reading.whales.skipped += 1,
                 }
-                WhaleParseOutcome::BelowThreshold => reading.whales.below_threshold += 1,
-                WhaleParseOutcome::Unsigned => reading.whales.unsigned += 1,
-                WhaleParseOutcome::Skipped => reading.whales.skipped += 1,
             }
-        }
-        match tick_from_fields(entry.item.as_ref(), instrument, time, price, quantity, cumulative_value, exchange) {
-            Some(tick) => {
-                reading.minute_ticks += 1;
-                on_tick(tick);
+            match tick_from_fields(item, instrument, time, price, quantity, cumulative_value, exchange) {
+                Some(tick) => {
+                    reading.minute_ticks += 1;
+                    on_tick(tick);
+                }
+                None => reading.minute_skipped += 1,
             }
-            None => reading.minute_skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.minute_skipped += bad_entries;
+    reading.trade_skipped += bad_entries;
+    reading.whales.skipped += bad_entries;
     Ok(reading)
 }
 

@@ -1,6 +1,6 @@
 use domain::StockCode;
 
-use crate::shared::real_frame::{ItemVenue, read_real_frame, seconds_of_day, split_item, unsigned_magnitude};
+use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude};
 
 const TRADE_TYPE: &str = "0B";
 
@@ -23,24 +23,29 @@ pub struct Reading {
 }
 
 pub fn read_trades(text: &str, mut sink: impl FnMut(RawTrade<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame = read_real_frame(text)?;
-    let mut reading = Reading { trades: 0, skipped: frame.bad_entries };
-    for entry in &frame.entries {
-        if entry.kind.as_ref() != TRADE_TYPE {
-            continue;
-        }
-        let Some(values) = entry.trade_fields() else {
-            reading.skipped += 1;
-            continue;
-        };
-        match trade_from_fields(entry.item.as_ref(), values.time.as_deref(), values.price.as_deref(), values.quantity.as_deref()) {
-            Some(trade) => {
-                reading.trades += 1;
-                sink(trade);
+    let mut reading = Reading::default();
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == TRADE_TYPE,
+        |_, item, entry_values| {
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match trade_from_fields(item, values.time.as_deref(), values.price.as_deref(), values.quantity.as_deref()) {
+                Some(trade) => {
+                    reading.trades += 1;
+                    sink(trade);
+                }
+                None => reading.skipped += 1,
             }
-            None => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 

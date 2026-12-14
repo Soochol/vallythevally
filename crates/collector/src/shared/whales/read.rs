@@ -1,7 +1,7 @@
 use domain::StockCode;
 use server::shared_data::{WHALE_MIN_AMOUNT_WON, WhaleLogSide, WhaleLogVenue};
 
-use crate::shared::real_frame::{ItemVenue, read_real_frame, seconds_of_day, split_item, unsigned_magnitude};
+use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude};
 
 const TRADE_TYPE: &str = "0B";
 
@@ -37,32 +37,37 @@ pub struct Reading {
 }
 
 pub fn read_whales(text: &str, mut sink: impl FnMut(RawWhaleTrade<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame = read_real_frame(text)?;
-    let mut reading = Reading { skipped: frame.bad_entries, ..Default::default() };
-    for entry in &frame.entries {
-        if entry.kind.as_ref() != TRADE_TYPE {
-            continue;
-        }
-        let Some(values) = entry.trade_fields() else {
-            reading.skipped += 1;
-            continue;
-        };
-        match whale_from_fields(
-            entry.item.as_ref(),
-            values.time.as_deref(),
-            values.price.as_deref(),
-            values.quantity.as_deref(),
-            values.exchange.as_deref(),
-        ) {
-            ParseOutcome::Whale(trade) => {
-                reading.whales += 1;
-                sink(trade);
+    let mut reading = Reading::default();
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == TRADE_TYPE,
+        |_, item, entry_values| {
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match whale_from_fields(
+                item,
+                values.time.as_deref(),
+                values.price.as_deref(),
+                values.quantity.as_deref(),
+                values.exchange.as_deref(),
+            ) {
+                ParseOutcome::Whale(trade) => {
+                    reading.whales += 1;
+                    sink(trade);
+                }
+                ParseOutcome::BelowThreshold => reading.below_threshold += 1,
+                ParseOutcome::Unsigned => reading.unsigned += 1,
+                ParseOutcome::Skipped => reading.skipped += 1,
             }
-            ParseOutcome::BelowThreshold => reading.below_threshold += 1,
-            ParseOutcome::Unsigned => reading.unsigned += 1,
-            ParseOutcome::Skipped => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 

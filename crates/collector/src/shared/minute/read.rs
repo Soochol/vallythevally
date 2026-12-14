@@ -1,6 +1,6 @@
 use server::shared_data::MinuteInstrument;
 
-use crate::shared::real_frame::{ItemVenue, read_real_frame, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
+use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
 
 const STOCK_TYPE: &str = "0B";
 const INDEX_TYPE: &str = "0J";
@@ -34,34 +34,38 @@ pub struct Reading {
 }
 
 pub fn read_ticks(text: &str, mut sink: impl FnMut(RawTick<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame = read_real_frame(text)?;
-    let mut reading = Reading { ticks: 0, skipped: frame.bad_entries };
-    for entry in &frame.entries {
-        let instrument = match entry.kind.as_ref() {
-            STOCK_TYPE => MinuteInstrument::Stock,
-            INDEX_TYPE => MinuteInstrument::Index,
-            _ => continue,
-        };
-        let Some(values) = entry.trade_fields() else {
-            reading.skipped += 1;
-            continue;
-        };
-        match tick_from_fields(
-            entry.item.as_ref(),
-            instrument,
-            values.time.as_deref(),
-            values.price.as_deref(),
-            values.quantity.as_deref(),
-            values.cumulative_value.as_deref(),
-            values.exchange.as_deref(),
-        ) {
-            Some(tick) => {
-                reading.ticks += 1;
-                sink(tick);
+    let mut reading = Reading::default();
+    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
+        text,
+        |kind, _| kind == STOCK_TYPE || kind == INDEX_TYPE,
+        |kind, item, entry_values| {
+            let instrument = if kind == STOCK_TYPE { MinuteInstrument::Stock } else { MinuteInstrument::Index };
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => TradeFields::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match tick_from_fields(
+                item,
+                instrument,
+                values.time.as_deref(),
+                values.price.as_deref(),
+                values.quantity.as_deref(),
+                values.cumulative_value.as_deref(),
+                values.exchange.as_deref(),
+            ) {
+                Some(tick) => {
+                    reading.ticks += 1;
+                    sink(tick);
+                }
+                None => reading.skipped += 1,
             }
-            None => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 

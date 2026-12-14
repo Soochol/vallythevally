@@ -1,11 +1,12 @@
-use std::borrow::Cow;
 use std::fmt;
 
+use serde::Deserializer;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
 use server::shared_data::{BOOK_DEPTH, BookLevel, BookRow};
 
-use crate::shared::real_frame::{ItemVenue, read_real_frame, seconds_of_day, split_item, unsigned_quantity};
+use crate::shared::real_frame::{
+    BorrowedKey, EntryValues, ItemVenue, LenientFieldStr, LenientMapVisitor, RealValues, for_each_real_entry, seconds_of_day, split_item, unsigned_quantity,
+};
 
 const QUOTE_TYPE: &str = "0D";
 
@@ -18,10 +19,6 @@ pub struct Reading {
     pub books: u64,
     pub skipped: u64,
 }
-
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct BorrowedStr<'a>(#[serde(borrow)] Cow<'a, str>);
 
 #[derive(Default)]
 struct BookValues {
@@ -56,31 +53,38 @@ fn classify_fid(key: &str) -> Option<(bool, usize, LevelField)> {
     }
 }
 
-impl<'de> Deserialize<'de> for BookValues {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+impl<'de> RealValues<'de> for BookValues {
+    fn deserialize_values<D: Deserializer<'de>>(deserializer: D) -> Result<EntryValues<Self>, D::Error> {
         struct ValuesVisitor;
 
         impl<'de> Visitor<'de> for ValuesVisitor {
-            type Value = BookValues;
+            type Value = Option<BookValues>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("a map of Kiwoom quote fields")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<BookValues, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Option<BookValues>, A::Error> {
                 let mut sec = None;
                 let mut asks = [BookLevel::default(); BOOK_DEPTH];
                 let mut bids = [BookLevel::default(); BOOK_DEPTH];
-                while let Some(BorrowedStr(key)) = map.next_key::<BorrowedStr<'de>>()? {
+                let mut wrong_type = false;
+                while let Some(BorrowedKey(key)) = map.next_key::<BorrowedKey<'de>>()? {
                     if key.as_ref() == "21" {
-                        if let Some(BorrowedStr(value)) = map.next_value::<Option<BorrowedStr<'de>>>()? {
-                            sec = seconds_of_day(value.as_ref());
+                        match map.next_value::<LenientFieldStr<'de>>()? {
+                            LenientFieldStr::Str(value) => sec = seconds_of_day(value.as_ref()),
+                            LenientFieldStr::Absent => {}
+                            LenientFieldStr::WrongType => wrong_type = true,
                         }
                     } else if let Some((is_ask, index, field)) = classify_fid(key.as_ref()) {
-                        let parsed = map
-                            .next_value::<Option<BorrowedStr<'de>>>()?
-                            .and_then(|BorrowedStr(value)| unsigned_quantity(value.as_ref()))
-                            .unwrap_or(0);
+                        let parsed = match map.next_value::<LenientFieldStr<'de>>()? {
+                            LenientFieldStr::Str(value) => unsigned_quantity(value.as_ref()).unwrap_or(0),
+                            LenientFieldStr::Absent => 0,
+                            LenientFieldStr::WrongType => {
+                                wrong_type = true;
+                                0
+                            }
+                        };
                         let level = if is_ask { &mut asks[index] } else { &mut bids[index] };
                         match field {
                             LevelField::Price => level.price = parsed,
@@ -92,33 +96,42 @@ impl<'de> Deserialize<'de> for BookValues {
                         let _: IgnoredAny = map.next_value()?;
                     }
                 }
-                Ok(BookValues { sec, asks, bids })
+                Ok(if wrong_type { None } else { Some(BookValues { sec, asks, bids }) })
             }
         }
 
-        deserializer.deserialize_map(ValuesVisitor)
+        match deserializer.deserialize_any(LenientMapVisitor(ValuesVisitor))? {
+            EntryValues::Parsed(Some(values)) => Ok(EntryValues::Parsed(values)),
+            EntryValues::Parsed(None) | EntryValues::Malformed => Ok(EntryValues::Malformed),
+            EntryValues::Missing => Ok(EntryValues::Missing),
+        }
     }
 }
 
 pub fn read_books(text: &str, mut sink: impl FnMut(&str, &BookRow)) -> Result<Reading, serde_json::Error> {
-    let frame = read_real_frame(text)?;
-    let mut reading = Reading { books: 0, skipped: frame.bad_entries };
-    for entry in &frame.entries {
-        if entry.kind.as_ref() != QUOTE_TYPE {
-            continue;
-        }
-        let Some(Ok(values)) = entry.values_text().map(serde_json::from_str::<BookValues>) else {
-            reading.skipped += 1;
-            continue;
-        };
-        match book_of(entry.item.as_ref(), &values) {
-            Some((code, row)) => {
-                reading.books += 1;
-                sink(code, &row);
+    let mut reading = Reading::default();
+    let bad_entries = for_each_real_entry::<BookValues, _, _>(
+        text,
+        |kind, _| kind == QUOTE_TYPE,
+        |_, item, entry_values| {
+            let values = match entry_values {
+                EntryValues::Parsed(values) => values,
+                EntryValues::Missing => BookValues::default(),
+                EntryValues::Malformed => {
+                    reading.skipped += 1;
+                    return;
+                }
+            };
+            match book_of(item, &values) {
+                Some((code, row)) => {
+                    reading.books += 1;
+                    sink(code, &row);
+                }
+                None => reading.skipped += 1,
             }
-            None => reading.skipped += 1,
-        }
-    }
+        },
+    )?;
+    reading.skipped += bad_entries;
     Ok(reading)
 }
 
@@ -133,7 +146,15 @@ fn book_of<'a>(item: &'a str, values: &BookValues) -> Option<(&'a str, BookRow)>
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
+    use serde::Deserialize;
+
     use super::*;
+
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct BorrowedStr<'a>(#[serde(borrow)] Cow<'a, str>);
 
     #[test]
     fn the_cheap_check_passes_only_order_book_frames() {
