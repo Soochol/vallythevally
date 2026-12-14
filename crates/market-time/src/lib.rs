@@ -111,6 +111,17 @@ impl Clock {
     }
 }
 
+pub const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
+    Some(t) => t,
+    None => unreachable!(),
+};
+
+const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
+
+pub fn observation_day(now: KstTime) -> KstDate {
+    now.plus_secs(-OBSERVATION_DAY_STARTS_SECS).kst_date()
+}
+
 /// `now` 뒤에 처음 오는 KST `at` 시각. `now`가 바로 그 시각이면 다음 날이다.
 pub fn next_daily(now: KstTime, at: TimeOfDay) -> KstTime {
     let today = KstTime::from_kst_civil(now.kst_date(), at);
