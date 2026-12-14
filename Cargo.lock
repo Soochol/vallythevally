@@ -573,6 +573,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "browser-contract"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "domain",
+ "indicators",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3080,6 +3092,7 @@ dependencies = [
  "base64 0.22.1",
  "broker-core",
  "brotli",
+ "browser-contract",
  "cbc",
  "contract",
  "domain",

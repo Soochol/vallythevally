@@ -24,7 +24,7 @@ TEST_STAGES = {
     "script-wasm-test": "-p script-wasm",
     "backtest-test": "-p backtest",
     "setup-test": "-p setup",
-    "contract-test": "-p contract",
+    "contract-test": "-p contract -p browser-contract",
     "api-test": "-p api",
     "feed-ingest-test": "-p feed-ingest",
     "feed-hub-test": "-p feed-hub",
