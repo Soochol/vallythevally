@@ -109,7 +109,7 @@ test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 
 
   await openBook(page);
   await expect(page.getByTestId("book-window").getByTestId("market-symbol-name")).toHaveText(NAME);
-  await expectRows(page.getByTestId("price-ladder").locator(".mw-lr:not([data-empty])"), ".mw-qty-value", 20);
+  await expectRows(page.getByTestId("price-ladder").locator(".mw-lr:not([data-empty])"), ".mw-qty-value", 21);
 
   await addWindow(page, "trades");
   const trades = page.getByTestId("trades-window");

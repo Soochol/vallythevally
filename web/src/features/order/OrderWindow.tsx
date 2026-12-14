@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../../api/queries";
 import { ordersRuntime } from "../../orders/start";
 import type { WindowId } from "../../layout/kinds";
@@ -67,6 +68,7 @@ const sameLadderPrices = (a: LadderPrices | null, b: LadderPrices | null): boole
 interface OrderFooterProps {
   readonly ask: number | null;
   readonly bid: number | null;
+  readonly replayAt?: UnixSeconds | null;
   readonly afterHours: boolean;
   readonly description: string | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
@@ -77,13 +79,14 @@ interface OrderFooterProps {
   readonly drag: OrderDrag;
 }
 
-const OrderFooter = memo(function OrderFooter({ ask, bid, afterHours, description, groups, writable, replayLocked, onReplayBlocked, actions, drag }: OrderFooterProps) {
+const OrderFooter = memo(function OrderFooter({ ask, bid, replayAt, afterHours, description, groups, writable, replayLocked, onReplayBlocked, actions, drag }: OrderFooterProps) {
   return (
     <LadderFooter
       className="od-footer"
       testId="order-totals"
       ask={ask}
       bid={bid}
+      replayAt={replayAt}
       left={(
         <>
           <OrderTotalCell side="sell" groups={groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={onReplayBlocked} actions={actions} drag={drag} />
@@ -356,6 +359,7 @@ function OrderBody({
       <OrderFooter
         ask={totals.ask}
         bid={totals.bid}
+        replayAt={replay.kind === "past" ? replay.at : null}
         afterHours={totals.source === "afterHours"}
         description={totals.description}
         groups={data.groups}

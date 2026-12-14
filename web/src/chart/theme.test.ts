@@ -16,6 +16,7 @@ function makeTokens(
     text2: "#B6B3AB",
     text3: "#8E8B84",
     line: "rgba(255,255,255,0.11)",
+    paneLine: "rgba(255,255,255,0.14)",
     grid: "rgba(255,255,255,0.04)",
     gridH: "rgba(255,255,255,0.06)",
     daySeparator: "rgba(255,255,255,0.15)",

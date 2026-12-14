@@ -11,8 +11,7 @@ import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkey
 import { type BrokerPrefs, mergeBrokerPrefs } from "../layout/windows/brokerPrefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../layout/windows/orderEntries";
 import { resolveLadderDensity, type OrderSettings } from "../layout/windows/orderSettings";
-import { activeThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
-import type { MinAmountKey } from "../feed/tradeTape";
+import { activeThresholdWon, isValidThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { normalizeDisplayName } from "../persist/profile";
@@ -23,6 +22,7 @@ interface UiStore {
   extra: UiExtra;
   revision: number;
   lastCustomHighlightWon: number | null;
+  lastCustomMinWon: number | null;
   load(prefs: UiPrefs, extra: UiExtra): void;
   setLastMinute(period: MinutePeriod): void;
   pushRecent(code: SymbolCode): void;
@@ -45,7 +45,7 @@ interface UiStore {
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
   setTradeHighlight(highlight: TradeHighlight): void;
-  setTradesMinAmount(key: MinAmountKey): void;
+  setTradesMinWon(won: number): void;
   setKeepDateOnPeriodChange(enabled: boolean): void;
   setCrosshairSync(sync: CrosshairSyncPref): void;
   setDisplayName(raw: string): void;
@@ -55,6 +55,9 @@ const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, Orde
 
 const customHighlightWonOf = (highlight: TradeHighlight): number | null =>
   presetOf(highlight.thresholdWon) === "custom" ? highlight.thresholdWon : null;
+
+const customMinWonOf = (won: number): number | null =>
+  won > 0 && presetOf(won) === "custom" ? won : null;
 
 export const useUiStore = create<UiStore>()((set, get) => {
   const edit = (f: (p: UiPrefs) => UiPrefs) =>
@@ -67,7 +70,13 @@ export const useUiStore = create<UiStore>()((set, get) => {
     extra: {},
     revision: 0,
     lastCustomHighlightWon: customHighlightWonOf(DEFAULT_UI_PREFS.tradeHighlight),
-    load: (prefs, extra) => set({ prefs, extra, lastCustomHighlightWon: customHighlightWonOf(prefs.tradeHighlight) }),
+    lastCustomMinWon: customMinWonOf(DEFAULT_UI_PREFS.tradesMinWon),
+    load: (prefs, extra) => set({
+      prefs,
+      extra,
+      lastCustomHighlightWon: customHighlightWonOf(prefs.tradeHighlight),
+      lastCustomMinWon: customMinWonOf(prefs.tradesMinWon),
+    }),
     setLastMinute: (lastMinute) => edit((p) => (p.lastMinute === lastMinute ? p : { ...p, lastMinute })),
     pushRecent: (code) =>
       edit((p) =>
@@ -115,6 +124,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setTradeHighlight: (tradeHighlight) =>
       set((s) => {
+        if (!isValidThresholdWon(tradeHighlight.thresholdWon)) return s;
         const lastCustomHighlightWon = customHighlightWonOf(tradeHighlight) ?? s.lastCustomHighlightWon;
         if (sameTradeHighlight(s.prefs.tradeHighlight, tradeHighlight)) {
           return lastCustomHighlightWon === s.lastCustomHighlightWon ? s : { lastCustomHighlightWon };
@@ -125,8 +135,19 @@ export const useUiStore = create<UiStore>()((set, get) => {
           lastCustomHighlightWon,
         };
       }),
-    setTradesMinAmount: (tradesMinAmount) =>
-      edit((p) => (p.tradesMinAmount === tradesMinAmount ? p : { ...p, tradesMinAmount })),
+    setTradesMinWon: (won) =>
+      set((s) => {
+        if (won !== 0 && !isValidThresholdWon(won)) return s;
+        const lastCustomMinWon = customMinWonOf(won) ?? s.lastCustomMinWon;
+        if (s.prefs.tradesMinWon === won) {
+          return lastCustomMinWon === s.lastCustomMinWon ? s : { lastCustomMinWon };
+        }
+        return {
+          prefs: { ...s.prefs, tradesMinWon: won },
+          revision: s.revision + 1,
+          lastCustomMinWon,
+        };
+      }),
     setKeepDateOnPeriodChange: (keepDateOnPeriodChange) =>
       edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
     setCrosshairSync: (crosshairSync) =>
@@ -205,7 +226,9 @@ export const useTradeHighlightThreshold = (): number | null => useUiStore(select
 
 export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => s.lastCustomHighlightWon);
 
-export const useTradesMinAmount = (): MinAmountKey => useUiStore((s) => s.prefs.tradesMinAmount);
+export const useTradesMinWon = (): number => useUiStore((s) => s.prefs.tradesMinWon);
+
+export const useLastCustomMinWon = (): number | null => useUiStore((s) => s.lastCustomMinWon);
 
 export const useKeepDateOnPeriodChange = (): boolean => useUiStore((s) => s.prefs.keepDateOnPeriodChange);
 

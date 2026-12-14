@@ -11,7 +11,7 @@ import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen
 export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
 
 const ROW =
-  "group pointer-events-auto flex w-max max-w-full items-center gap-1 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-s " +
+  "group pointer-events-auto flex w-max max-w-full items-center gap-1 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-xs " +
   "bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
 const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-2 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
@@ -484,7 +484,7 @@ export class IndicatorLegend {
     grip.title = "끌어서 패널 합치기 · 분리";
     grip.hidden = true;
     const swatch = el("span", "h-0.5 w-2.5 flex-none rounded-full");
-    const name = el("button", "min-w-0 truncate text-text-2 hover:text-text");
+    const name = el("button", "h-[18px] min-w-0 truncate leading-[18px] text-text-2 hover:text-text");
     name.type = "button";
     name.dataset.chartControl = "";
     name.dataset.indicatorEdit = id;

@@ -428,6 +428,41 @@ test("older 합치기는 위 구간과 아래 구간과 floor가 낮은 구간�
     kind: "unavailable",
     reason: "day_not_collected",
   });
+
+  const emptiedByOlder = tapeReducer(
+    run({
+      type: "history",
+      tape: tapeOf([print("10:00:01", 100_000, 5_000)]),
+      floorWon: 500_000_000,
+    }),
+    {
+      type: "older",
+      floorWon: minAmountWon("100m"),
+      untilSecond: 36_001,
+      page: olderPageOf([], null),
+    },
+  );
+  expect(emptiedByOlder.emptyHistoryFloor).toBe(minAmountWon("100m"));
+  expect(visibleEntries(emptiedByOlder, "combined", 0).blocked).toBe(true);
+
+  const highFloorStartOfDay = tapeReducer(
+    run({
+      type: "history",
+      tape: tapeOf([print("10:00:00", 100_000, 10)]),
+      floorWon: 0,
+    }),
+    {
+      type: "older",
+      floorWon: 500_000_000,
+      untilSecond: 36_000,
+      page: olderPageOf([], null),
+    },
+  );
+  expect(visibleEntries(highFloorStartOfDay, "combined", 500_000_000).bottom).toEqual({ kind: "start-of-day" });
+  expect(visibleEntries(highFloorStartOfDay, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 35_999, floorWon: 0 },
+  });
 });
 
 test("첫 쪽·전체·이전 쪽 도착 순서 6가지 모두 같은 visibleEntries를 만든다", () => {
@@ -529,6 +564,29 @@ test("5,000줄을 넘으면 hold 아닐 때 가장 오래된 구간 floor를 0�
   });
   expect(heldRowCount(dropped)).toBe(MAX_HELD_ROWS);
   expect(dropped.bottom).toEqual({ kind: "more", untilSecond: dropped.segments.at(-1)!.oldestSecond, floorWon: minAmountWon("100m") });
+
+  const stateCustom50m: TapeState = {
+    ...emptyTape,
+    segments: [
+      { rows: makeRows(2_600, 36_000, 100_000, 600), floorWon: 50_000_000, newestSecond: 36_000, oldestSecond: 35_481, upperSecond: 36_000 },
+      {
+        rows: [...makeRows(2_200, 35_400, 100_000, 600), ...makeRows(200, 34_900, 100_000, 1_500)],
+        floorWon: 50_000_000,
+        newestSecond: 35_400,
+        oldestSecond: 34_861,
+        upperSecond: 35_400,
+      },
+    ],
+    bottom: { kind: "start-of-day" },
+  };
+  const raisedCustom = tapeReducer(stateCustom50m, {
+    type: "older",
+    floorWon: 50_000_000,
+    untilSecond: 34_860,
+    page: olderPageOf([print("09:30:00", 100_000, 600)], null),
+  });
+  expect(heldRowCount(raisedCustom)).toBeLessThanOrEqual(MAX_HELD_ROWS);
+  expect(raisedCustom.segments.at(-1)!.floorWon).toBe(100_000_000);
 });
 
 test("hold 중에는 5,000줄이 넘어도 줄이지 않고 바닥이 capped가 된다", () => {

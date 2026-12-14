@@ -15,9 +15,9 @@ const LARGE_THRESHOLD_WON = 100_000_000;
 const LEGACY_MAX_TIERS = 3;
 
 export const HIGHLIGHT_PRESETS = Object.freeze([
-  Object.freeze({ key: "small", label: "소형주", thresholdWon: SMALL_THRESHOLD_WON }),
-  Object.freeze({ key: "base", label: "기본", thresholdWon: BASE_THRESHOLD_WON }),
-  Object.freeze({ key: "large", label: "대형주", thresholdWon: LARGE_THRESHOLD_WON }),
+  Object.freeze({ key: "small", label: "소형주", shortLabel: "1천만", thresholdWon: SMALL_THRESHOLD_WON }),
+  Object.freeze({ key: "base", label: "기본", shortLabel: "3천만", thresholdWon: BASE_THRESHOLD_WON }),
+  Object.freeze({ key: "large", label: "대형주", shortLabel: "1억", thresholdWon: LARGE_THRESHOLD_WON }),
 ] as const);
 
 export type HighlightPreset = (typeof HIGHLIGHT_PRESETS)[number];

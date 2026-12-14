@@ -1,53 +1,19 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { useServerSeconds } from "../../api/serverClock";
+import { formatKstClockSeconds } from "../../lib/time";
 import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
+import { useLiveGate } from "../workspace/windowVisibility";
 import { formatQuantity } from "./format";
 import { ratioSplit } from "./ladder";
 import type { WindowId, WindowKind } from "../../layout/kinds";
 import { useLinkedSymbol } from "./MarketWindowGate";
 import { useShownVenue } from "./useShownVenue";
 
-export type TotalRatioMode = "percent" | "multiple";
-
-const RATIO_MODE_KEY = "vally:total-ratio-mode";
-const ratioListeners = new Set<() => void>();
-
-function readRatioMode(): TotalRatioMode {
-  try {
-    return window.localStorage.getItem(RATIO_MODE_KEY) === "multiple" ? "multiple" : "percent";
-  } catch {
-    return "percent";
-  }
-}
-
-let currentRatioMode: TotalRatioMode = typeof window === "undefined" ? "percent" : readRatioMode();
-
-function subscribeRatioMode(listener: () => void): () => void {
-  ratioListeners.add(listener);
-  return () => ratioListeners.delete(listener);
-}
-
-function toggleRatioMode(): void {
-  currentRatioMode = currentRatioMode === "percent" ? "multiple" : "percent";
-  try {
-    window.localStorage.setItem(RATIO_MODE_KEY, currentRatioMode);
-  } catch {
-  }
-  ratioListeners.forEach((listener) => listener());
-}
-
-export function useTotalRatioMode(): readonly [TotalRatioMode, () => void] {
-  const mode = useSyncExternalStore<TotalRatioMode>(subscribeRatioMode, () => currentRatioMode, () => "percent");
-  return [mode, toggleRatioMode] as const;
-}
-
-export function formatTotalRatio(ask: number | null, bid: number | null, mode: TotalRatioMode): string {
+function formatTotalRatio(ask: number | null, bid: number | null): string {
   if (ask === null || bid === null) return "-";
-  if (mode === "multiple") {
-    if (bid <= 0) return ask > 0 ? "∞ : 1" : "-";
-    return `${(ask / bid).toFixed(2)} : 1`;
-  }
   const total = ask + bid;
   if (!(total > 0)) return "-";
   const askPct = Math.round((ask / total) * 100);
@@ -65,32 +31,36 @@ export function FooterRatioBar({ ask, bid }: { ask: number | null; bid: number |
   );
 }
 
-export function TotalRatioToggle({ ask, bid }: { ask: number | null; bid: number | null }) {
-  const [mode, toggle] = useTotalRatioMode();
-  const text = formatTotalRatio(ask, bid, mode);
-  const title = mode === "percent" ? "매도/매수 잔량 비율 (%) · 클릭해 배율(매수=1)로 전환" : "매도/매수 잔량 배율 (매수=1) · 클릭해 비율(%)로 전환";
+export function FooterClock({ ask, bid, replayAt }: { ask: number | null; bid: number | null; replayAt?: UnixSeconds | null }) {
+  const liveSec = useServerSeconds(useLiveGate(replayAt === undefined || replayAt === null));
+  const nowSec = replayAt ?? liveSec;
+  const clock = formatKstClockSeconds(nowSec);
+  const ratio = formatTotalRatio(ask, bid);
+  const label = replayAt != null ? `재생 시각 ${clock}` : `서버 시각 ${clock}`;
+  const title = ratio === "-" ? label : `${label} · 매도/매수 잔량 ${ratio}`;
   return (
-    <button type="button" className="mw-strip-ratio-btn" data-testid="footer-ratio-toggle" data-mode={mode} title={title} aria-label={title} onClick={toggle}>
-      {text}
-    </button>
+    <time className="mw-strip-clock" dateTime={new Date(nowSec * 1000).toISOString()} title={title} aria-label={title} data-testid="footer-clock">
+      {clock}
+    </time>
   );
 }
 
 interface LadderFooterProps {
   readonly ask: number | null;
   readonly bid: number | null;
+  readonly replayAt?: UnixSeconds | null;
   readonly left: ReactNode;
   readonly right: ReactNode;
   readonly className?: string;
   readonly testId?: string;
 }
 
-export function LadderFooter({ ask, bid, left, right, className, testId }: LadderFooterProps) {
+export function LadderFooter({ ask, bid, replayAt, left, right, className, testId }: LadderFooterProps) {
   return (
     <div className={className ? `mw-footer ${className}` : "mw-footer"} data-testid={testId}>
       <FooterRatioBar ask={ask} bid={bid} />
       <div className="mw-footer-side">{left}</div>
-      <TotalRatioToggle ask={ask} bid={bid} />
+      <FooterClock ask={ask} bid={bid} replayAt={replayAt} />
       <div className="mw-footer-side">{right}</div>
     </div>
   );
