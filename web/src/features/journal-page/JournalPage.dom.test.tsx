@@ -2,9 +2,9 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
-import type { LinkView } from "../../gateway/client";
-import { GatewayRefused } from "../../gateway/orders";
-import * as gatewayStart from "../../gateway/start";
+import type { LinkView } from "../../orders/client";
+import { OrderRefused } from "../../orders/orders";
+import * as ordersStart from "../../orders/start";
 import { useServerModeStore } from "../../api/serverMode";
 import type { BrokerPast } from "../../api/executionHistory";
 import { useUiStore } from "../../stores/ui";
@@ -95,7 +95,7 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
   seenPaths.length = 0;
   const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => {
     if (range !== null && range[1] < "2026-11-09") {
-      throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
+      throw new OrderRefused({ code: "unsupported", manualActionRequired: false });
     }
     return {
       history: { accountRef: "kiwoom:5000000100", today: "2026-11-09", from: range?.[0] ?? "2026-11-09", to: range?.[1] ?? "2026-11-09", days: [], pendingDays: 0 },
@@ -109,7 +109,7 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
     message: "",
     accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }],
   };
-  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: {
       watchLink(listener: (view: LinkView) => void) {
         listener({ link: "open", session: null });
@@ -117,7 +117,7 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
       },
     },
     orders: { status: async () => status, executionHistory },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   try {
     useJournalStore.getState().setPeriod({ type: "day", anchor: "2026-11-06" });
     const pubConnected = renderWithProviders(<JournalPage />, { route: "/journal" });
@@ -160,7 +160,7 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
     forensicsAccounts.push(account);
     return { date: date ?? "20261127", account: account ?? "", items: [] };
   });
-  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: {
       watchLink(listener: (view: LinkView) => void) {
         listener({ link: "open", session: null });
@@ -173,7 +173,7 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
           resolveOrders = resolve;
         }),
     },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(() => ({ body: {} }));
 
   try {
@@ -242,7 +242,7 @@ async function stubJournalTradeFetch() {
     account: "acc-1",
     items: [],
   });
-  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: {
       watchLink(listener: (view: LinkView) => void) {
         listener({ link: "open", session: null });
@@ -250,7 +250,7 @@ async function stubJournalTradeFetch() {
       },
     },
     orders: { status: async () => status },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/bars") {
       return {
@@ -345,14 +345,14 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
   const ranges: (readonly [string, string] | null)[] = [];
   const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => {
     ranges.push(range);
-    if (range !== null && range[1] < "2026-01-01") throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
+    if (range !== null && range[1] < "2026-01-01") throw new OrderRefused({ code: "unsupported", manualActionRequired: false });
     return { history: { accountRef: "kiwoom:5000000100", today: "2026-12-04", from: "2026-12-04", to: "2026-12-04", days: [], pendingDays: 0 }, past: { kind: "full" } as const };
   });
   const status: OrdersStatus = { state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }] };
-  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: { watchLink: () => () => {} },
     orders: { status: async () => status, executionHistory },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(({ pathname }) => (pathname === "/api/trading/executions/forensics" ? { body: { date: "20261204", account: "kiwoom:5000000100", items: [] } } : { body: {} }));
   try {
     const view = renderWithProviders(<JournalPage />, { route: "/journal" });
@@ -387,10 +387,10 @@ test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않�
       { keyId: "k2", broker: "kiwoom", alias: "둘째 계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" },
     ],
   };
-  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     client: { watchLink: () => () => {} },
     orders: { status: async () => status, executionHistory },
-  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(() => ({ body: {} }));
   try {
     const blocked = renderWithProviders(<JournalPage />, { route: "/journal" });

@@ -14,7 +14,7 @@ import { pendingWrites } from "./pendingWrites";
 import { useOrderWrites } from "./useOrderWrites";
 
 const gatewayHolder = vi.hoisted(() => ({ orders: null as unknown }));
-vi.mock("../../gateway/start", () => ({ gatewayRuntime: () => (gatewayHolder.orders === null ? null : { orders: gatewayHolder.orders }) }));
+vi.mock("../../orders/start", () => ({ ordersRuntime: () => (gatewayHolder.orders === null ? null : { orders: gatewayHolder.orders }) }));
 
 const BROKER_MS = 120;
 const SERVER_LEG_MS = 30;

@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
-import type { GatewayLink } from "../../gateway/protocol";
-import { gatewayRuntime } from "../../gateway/start";
+import type { OrdersLink } from "../../orders/protocol";
+import { ordersRuntime } from "../../orders/start";
 
 interface GatewayStatus {
-  readonly link: GatewayLink;
+  readonly link: OrdersLink;
   readonly sessions: Readonly<Record<string, BrokerSessionState>>;
 }
 
@@ -13,7 +13,7 @@ let status: GatewayStatus = { link: "closed", sessions: {} };
 let stop: (() => void) | null = null;
 
 function begin(): void {
-  const runtime = gatewayRuntime();
+  const runtime = ordersRuntime();
   if (runtime === null) return;
   const stopLink = runtime.client.watchLink((view) => {
     status = { ...status, link: view.link };

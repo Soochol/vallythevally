@@ -3,7 +3,7 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
-import type { CancelBatchResult, CancelBatchWatch, CancelPricesInput } from "../../gateway/orders";
+import type { CancelBatchResult, CancelBatchWatch, CancelPricesInput } from "../../orders/orders";
 import { marketSocket } from "../../stores/realtime";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";

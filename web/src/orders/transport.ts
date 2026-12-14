@@ -11,8 +11,8 @@ import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
-import { GatewayUnanswered } from "./client";
-import type { GatewayCaller } from "./orders";
+import { OrderUnanswered } from "./client";
+import type { OrderCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
 export const HISTORY_WAIT_MS = 60_000;
@@ -81,11 +81,11 @@ export class EngineTransport {
 
   private send(kind: PendingKind, message: Record<string, unknown>, waitMs: number, sentOnTimeout: boolean): Promise<EngineAnswer> {
     const id = this.channel.request(message);
-    if (id === null) return Promise.reject(new GatewayUnanswered(false));
+    if (id === null) return Promise.reject(new OrderUnanswered(false));
     return new Promise((resolve, reject) => {
       const timer = this.deps.setTimer(() => {
         this.pending.delete(id);
-        reject(new GatewayUnanswered(sentOnTimeout));
+        reject(new OrderUnanswered(sentOnTimeout));
       }, waitMs);
       this.pending.set(id, { kind, sentOnTimeout, resolve, timer });
     });
@@ -142,7 +142,7 @@ export interface EngineCallerDeps {
 const unsupported = (): GatewayOutcome => failure("unsupported");
 const done: GatewayOutcome = { status: "ok", reply: { type: "done" } };
 const accountKey = (target: EngineAccountTarget): string => `${target.broker}:${target.brokerAccount}`;
-export class EngineCaller implements GatewayCaller {
+export class EngineCaller implements OrderCaller {
   private readonly notes = new Map<string, string>();
 
   constructor(
@@ -236,7 +236,7 @@ export interface DirectCallerDeps {
   readonly appOnlyRows?: () => readonly EngineAccountRow[];
 }
 
-export class DirectCaller implements GatewayCaller {
+export class DirectCaller implements OrderCaller {
   constructor(private readonly deps: DirectCallerDeps) {}
 
   async call(call: GatewayCall): Promise<GatewayOutcome> {

@@ -3,7 +3,7 @@ import { useOrderSettings } from "../../stores/ui";
 import { useMockEnvironment } from "../../stores/kiwoomLink";
 import type { OrderAccountChoice } from "./orderAccount";
 import { accountCapabilities } from "./orderApi";
-import { type RouteChoice, settleRoute } from "../../gateway/order/orderCapabilities";
+import { type RouteChoice, settleRoute } from "../../orders/order/orderCapabilities";
 
 export interface OrderRoute extends RouteChoice {
   readonly capabilities: TradingCapabilities;

@@ -5,7 +5,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { formatPrice } from "../../lib/format";
 import type { Settlement } from "./commandLedger";
 import { SIDE_LABEL } from "./orderRules";
-import type { NotedCommand } from "../../gateway/order/notedCommand";
+import type { NotedCommand } from "../../orders/order/notedCommand";
 import { isUnanswered, type OrderStatus, REJECT_TEXT, RETRY_LABEL } from "./statusText";
 
 export type Exclusion = "filled" | "withdrawn" | "unlisted" | "unconfirmed" | "at_target" | "sending";

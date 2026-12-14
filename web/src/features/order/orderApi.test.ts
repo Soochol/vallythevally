@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { stubFetch } from "../../test/domHarness";
 
-vi.mock("../../gateway/start", () => ({ gatewayRuntime: () => null }));
+vi.mock("../../orders/start", () => ({ ordersRuntime: () => null }));
 
 const { cancelAccepted, fetchOpenOrders, placeOrder, putMarginPolicy } = await import("./orderApi");
 

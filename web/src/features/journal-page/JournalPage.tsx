@@ -5,7 +5,7 @@ import { useOrdersStatus } from "../../session/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../../public-mode/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { useAccountStore } from "../../stores/account";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -75,7 +75,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const orderAccount = useOrderAccount();
   const accountStatus = useAccountStore((s) => s.status);
   const accountId = accountStatus?.state === "signed_in" && accountStatus.accountId !== "" ? accountStatus.accountId : null;
-  const engineConnected = gatewayRuntime() !== null;
+  const engineConnected = ordersRuntime() !== null;
   const accountReady = orderAccount.current !== null;
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "";

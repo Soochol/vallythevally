@@ -9,7 +9,7 @@ import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ORDER_QUERY_KEY } from "../order/useOrderWrites";
 import { PhoneLiveProvider } from "../phone-shell/usePhoneVisibility";
-import * as gatewayStart from "../../gateway/start";
+import * as ordersStart from "../../orders/start";
 import { MeAccountSection } from "./MeAccountSection";
 
 resetDomAfterEach();
@@ -93,7 +93,7 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
     ],
   };
 
-  const spy = vi.spyOn(await import("../../gateway/start"), "gatewayRuntime").mockReturnValue({
+  const spy = vi.spyOn(await import("../../orders/start"), "ordersRuntime").mockReturnValue({
     client: {
       watchLink: (listener: (view: { readonly link: "open"; readonly session: null }) => void) => {
         listener({ link: "open", session: null });
@@ -123,7 +123,7 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
       balance: async () => balanceBody,
       openOrders: async () => ({ accountRef: "acc-1", orders: [] }),
     },
-  } as unknown as ReturnType<typeof import("../../gateway/start").gatewayRuntime>);
+  } as unknown as ReturnType<typeof import("../../orders/start").ordersRuntime>);
   stubFetch(() => undefined);
 
   const queryClient = new QueryClient({
@@ -181,7 +181,7 @@ test("M4: 공개 모드이면 게이트웨이가 있어도 계좌 구획이 이 
     connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
   });
   useServerModeStore.setState({ kind: "public" });
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({} as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({} as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
   stubFetch(() => undefined);
 
   render(
@@ -203,7 +203,7 @@ test("M4: 게이트웨이가 없는 로컬 모드는 연결 안 됨 빈 상태�
     connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
   });
   useServerModeStore.setState({ kind: "local" });
-  vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue(null);
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
   stubFetch(() => undefined);
 
   render(

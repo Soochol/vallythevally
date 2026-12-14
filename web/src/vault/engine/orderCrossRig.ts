@@ -5,10 +5,10 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { EngineSink } from "../../feed/enginePort";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../gateway/order/unresolved";
-import { GatewayOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../gateway/orders";
-import { EngineCaller, EngineTransport, type EngineChannel } from "../../gateway/transport";
-import { watchLedger, type LedgerWatch } from "../../gateway/unresolvedWatch";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../orders/order/unresolved";
+import { DirectOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../orders/orders";
+import { EngineCaller, EngineTransport, type EngineChannel } from "../../orders/transport";
+import { watchLedger, type LedgerWatch } from "../../orders/unresolvedWatch";
 import type { StoredKey } from "../store";
 import { EngineHost, type HostDeps } from "./host";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
@@ -369,7 +369,7 @@ class Tab {
   port: RigPort;
   readonly transport: EngineTransport;
   readonly watch: LedgerWatch;
-  readonly orders: GatewayOrders;
+  readonly orders: DirectOrders;
   private readonly caller: EngineCaller;
   private nextId = 1;
   private readonly requests = new Fifo();
@@ -409,7 +409,7 @@ class Tab {
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (handle) => clearTimeout(handle as number),
     });
-    this.orders = new GatewayOrders({
+    this.orders = new DirectOrders({
       gateway: caller,
       commands,
       signer: { publicKey: () => Promise.resolve(new Uint8Array(32).fill(7)), sign: () => Promise.resolve(new Uint8Array(64).fill(9)) },

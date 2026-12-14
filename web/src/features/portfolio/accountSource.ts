@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { CREATABLE_WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 
@@ -38,7 +38,7 @@ export async function refreshAccountSources(now: number = Date.now()): Promise<v
   const store = useAccountSourceStore.getState();
   if (store.checkedAt !== null && now - store.checkedAt < REFRESH_MIN_MS) return;
   store.setGatewayAccounts(store.gatewayAccounts, now);
-  const orders = gatewayRuntime()?.orders;
+  const orders = ordersRuntime()?.orders;
   if (!orders) return;
   try {
     const status = await orders.status();

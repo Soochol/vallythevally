@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, useEffect, useMemo, useState } from "react";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../session/system";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { useEntryContexts, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { usePublicMode } from "../../api/serverMode";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
@@ -71,7 +71,7 @@ export function MeJournalSection({
   onViewStateChange,
 }: MeJournalSectionProps) {
   const publicMode = usePublicMode();
-  if (publicMode || gatewayRuntime() === null) {
+  if (publicMode || ordersRuntime() === null) {
     return (
       <div className="phone-me-section-body" data-testid="phone-me-journal-section">
         <EmptyState kind="none" title="이 기기에서는 일지를 볼 수 없습니다">
@@ -100,7 +100,7 @@ function MeJournalLocalSection({
 }: MeJournalSectionProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
-  const engineConnected = gatewayRuntime() !== null;
+  const engineConnected = ordersRuntime() !== null;
   const accountReady = engineConnected && (orderAccount.current !== null || ordersStatus.isError);
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "__default__";

@@ -234,7 +234,7 @@ def domain_prefixes_for(path):
             if sub in ("financials",):
                 return ("financial", "quarter-year")
             return ("chart-", "legend-", "axis-", "compare", "day-separators", "regular-hours")
-        if area == "gateway":
+        if area == "orders":
             return ("direct-", "order-lock", "portfolio", "sunset", "vault")
         if area in ("vault", "vault-client"):
             return ("vault", "direct-")

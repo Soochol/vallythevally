@@ -4,7 +4,7 @@ import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { invalidateOrdersOnStaleError } from "../../session/system";
 import { Popover } from "../../ui/Popover";
-import { type FundsCard, fundsView, MARGIN_CONFIRM_TEXT, MARGIN_LOCKED_TEXT, marginLocked } from "../../gateway/order/funds";
+import { type FundsCard, fundsView, MARGIN_CONFIRM_TEXT, MARGIN_LOCKED_TEXT, marginLocked } from "../../orders/order/funds";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import { putMarginPolicy } from "./orderApi";
 import { ORDERABLE_QUERY_KEY } from "./orderQueryKeys";

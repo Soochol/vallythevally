@@ -6,7 +6,7 @@ import * as accumulateModel from "../features/accumulate-page/accumulateModel";
 import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
 import * as orderAccount from "../features/order/orderAccount";
-import * as orderCapabilities from "../gateway/order/orderCapabilities";
+import * as orderCapabilities from "../orders/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
 import * as unresolvedText from "../features/order/unresolvedText";
 import * as portfolioConnection from "../features/portfolio/connection";
@@ -56,7 +56,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/portfolio/connection.ts": portfolioConnection,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
   "/src/features/order/orderAccount.ts": orderAccount,
-  "/src/gateway/order/orderCapabilities.ts": orderCapabilities,
+  "/src/orders/order/orderCapabilities.ts": orderCapabilities,
   "/src/features/accumulate-page/accumulateModel.ts": accumulateModel,
   "/src/features/sunset/copy.ts": sunsetCopy,
   "/src/features/relay-limits/copy.ts": relayLimitsCopy,

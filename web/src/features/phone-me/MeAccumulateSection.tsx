@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { fetchRules } from "../../session/accumulate";
 import { basisText, cycleText, minuteText } from "../accumulate-page/accumulateModel";
 import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
@@ -12,7 +12,7 @@ export interface MeAccumulateSectionProps {
 }
 
 export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumulateSectionProps) {
-  const connected = gatewayRuntime() !== null;
+  const connected = ordersRuntime() !== null;
   const rulesQuery = useQuery({
     queryKey: ACCUMULATE_RULES_QUERY_KEY,
     queryFn: () => fetchRules(),

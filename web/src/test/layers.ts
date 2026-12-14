@@ -4,7 +4,7 @@ export const LAYER_OF_FOLDER: Readonly<Record<string, number>> = Object.freeze({
   wasm: 0,
   shell: 0,
   feed: 1,
-  gateway: 1,
+  orders: 1,
   vault: 1,
   "vault-client": 1,
   persist: 1,

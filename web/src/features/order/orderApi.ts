@@ -6,17 +6,17 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import type { Broker } from "../../api/generated/Broker";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { ApiRequestError } from "../../api/http";
-import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type GatewayOrders, type PlaceHandOver } from "../../gateway/orders";
-import { gatewayRuntime } from "../../gateway/start";
-import { capabilitiesOf } from "../../gateway/order/orderCapabilities";
+import { type AcceptedCancelInput, type CancelBatchResult, type CancelBatchWatch, type CancelPricesInput, type DirectOrders, type PlaceHandOver } from "../../orders/orders";
+import { ordersRuntime } from "../../orders/start";
+import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 
 const NOT_CONNECTED_TEXT = "연결 안 됨";
 
 const notConnectedError = (): ApiRequestError => new ApiRequestError("not_prepared", NOT_CONNECTED_TEXT, { reason: "not_connected" });
 
-const gateway = (): GatewayOrders | null => gatewayRuntime()?.orders ?? null;
+const gateway = (): DirectOrders | null => ordersRuntime()?.orders ?? null;
 
-function withOrders<T>(run: (orders: GatewayOrders) => Promise<T>): Promise<T> {
+function withOrders<T>(run: (orders: DirectOrders) => Promise<T>): Promise<T> {
   const orders = gateway();
   if (orders === null) return Promise.reject(notConnectedError());
   return run(orders);

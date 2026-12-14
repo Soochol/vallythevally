@@ -14,7 +14,7 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { PriceKind } from "../../api/generated/contract/profile/PriceKind";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { endsWithFinalConsonant, toward } from "../../lib/josa";
-import { priceKindSupported } from "../../gateway/order/orderCapabilities";
+import { priceKindSupported } from "../../orders/order/orderCapabilities";
 import { BROKERS } from "../../lib/brokers";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;

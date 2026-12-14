@@ -5,7 +5,7 @@ import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccum
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { ApiRequestError, getJson, putJson, responseError, sendNoContent } from "../api/http";
 import { bindDeviceKey, type DeviceSigner } from "../feed/ticket";
-import { signAccumulateRule } from "../gateway/signing";
+import { signAccumulateRule } from "../orders/signing";
 
 export const RULE_DAY_CHOICES = [30, 90, 180, 365] as const;
 export const RUNS_POLL_MS = 60_000;

@@ -11,9 +11,9 @@ import type { DeviceSigner } from "../feed/ticket";
 import { createOrderFence, type OrderFence, useUnresolvedStore } from "./order/unresolved";
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
-import { GatewayUnanswered } from "./client";
-import { GatewayNotSent } from "./notSent";
-import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
+import { OrderUnanswered } from "./client";
+import { OrderNotSent } from "./notSent";
+import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, DirectOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -36,13 +36,13 @@ const signer: DeviceSigner = {
 
 function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands(), fence?: OrderFence, audit?: Pick<OrderAudit, "result">) {
   const calls: GatewayCall[] = [];
-  const orders = new GatewayOrders({
+  const orders = new DirectOrders({
     gateway: {
       call: async (call) => {
         calls.push(call);
         const outcome = answer(call);
-        if (outcome === "unanswered") throw new GatewayUnanswered(false);
-        if (outcome === "lost") throw new GatewayUnanswered(true);
+        if (outcome === "unanswered") throw new OrderUnanswered(false);
+        if (outcome === "lost") throw new OrderUnanswered(true);
         return outcome;
       },
     },
@@ -150,7 +150,7 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(error).toBeInstanceOf(ApiRequestError);
     expect((error as ApiRequestError).code).toBe("network");
     const unsent = harness(() => "unanswered");
-    await expect(unsent.orders.place(place)).rejects.toBeInstanceOf(GatewayNotSent);
+    await expect(unsent.orders.place(place)).rejects.toBeInstanceOf(OrderNotSent);
   });
 
   test("정정·취소는 미체결의 종목과 남은 수량으로 원주문을 가리킨다", async () => {
@@ -379,7 +379,7 @@ describe("게이트웨이 주문 어댑터", () => {
     const calls: GatewayCall[] = [];
     const notes = new Map([["cmd-00000000-0000-0000-0000-000000000001", "주문할 수 없는 종목입니다"]]);
     const commands = memoryCommands();
-    const orders = new GatewayOrders({
+    const orders = new DirectOrders({
       gateway: { call: async (call) => (calls.push(call), call.type === "order" ? err("business_rejected") : ok(ACCOUNTS)) },
       commands,
       signer,
@@ -583,7 +583,7 @@ function held(listed: readonly ReturnType<typeof resting>[]) {
   const calls: GatewayCall[] = [];
   const answers: ((outcome: GatewayOutcome) => void)[] = [];
   const open = [...listed];
-  const orders = new GatewayOrders({
+  const orders = new DirectOrders({
     gateway: {
       call: (call) => {
         calls.push(call);
@@ -659,12 +659,12 @@ describe("모두 취소 묶음", () => {
   test("한 건의 답이 끊기면 나머지 답을 다 받은 뒤 답 없음으로 알린다", async () => {
     const calls: GatewayCall[] = [];
     let release!: (outcome: GatewayOutcome) => void;
-    const orders = new GatewayOrders({
+    const orders = new DirectOrders({
       gateway: {
         call: (call) => {
           if (call.type === "open_orders") return Promise.resolve(ok({ type: "open_orders", items: [resting("0000001"), resting("0000002")] }));
           calls.push(call);
-          return calls.length === 1 ? Promise.reject(new GatewayUnanswered(true)) : new Promise<GatewayOutcome>((resolve) => (release = resolve));
+          return calls.length === 1 ? Promise.reject(new OrderUnanswered(true)) : new Promise<GatewayOutcome>((resolve) => (release = resolve));
         },
       },
       commands: memoryCommands(),
@@ -690,7 +690,7 @@ describe("보내는 중 거두기", () => {
     const sent: string[] = [];
     const withdrawn: string[] = [];
     const commands = memoryCommands();
-    const orders = new GatewayOrders({
+    const orders = new DirectOrders({
       gateway: {
         call: (call) => {
           if (call.type === "order") sent.push(call.order.idempotencyKey);
@@ -721,38 +721,38 @@ describe("보내는 중 거두기", () => {
 
   test("증권사로 나가지 못한 호출 실패는 보내지 않음 오류로 구별된다", async () => {
     const h = desk(async () => {
-      throw new GatewayUnanswered(false);
+      throw new OrderUnanswered(false);
     });
-    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(OrderNotSent);
     const lost = desk(async () => {
-      throw new GatewayUnanswered(true);
+      throw new OrderUnanswered(true);
     });
-    await expect(lost.orders.place(PLACE)).rejects.not.toBeInstanceOf(GatewayNotSent);
+    await expect(lost.orders.place(PLACE)).rejects.not.toBeInstanceOf(OrderNotSent);
   });
 
   test("첫 호출이 나갔을 수 있는 같은 ID의 재전송은 나가지 못해도 보내지 않음이 아니라 결과 모름으로 답한다", async () => {
     let calls = 0;
     const h = desk(async () => {
       calls += 1;
-      throw new GatewayUnanswered(calls === 1);
+      throw new OrderUnanswered(calls === 1);
     });
     await expect(h.orders.place(PLACE)).rejects.toMatchObject({ code: "network" });
     const again = h.orders.place(PLACE);
     await expect(again).rejects.toBeInstanceOf(ApiRequestError);
-    await expect(again).rejects.not.toBeInstanceOf(GatewayNotSent);
+    await expect(again).rejects.not.toBeInstanceOf(OrderNotSent);
     expect(h.commands.load(KIWOOM_REF)).toMatchObject([{ commandId: PLACE.commandId, state: "unknown" }]);
   });
 
   test("나가지 못한 첫 호출의 재전송이 다시 나가지 못하면 계속 보내지 않음으로 답한다", async () => {
     const h = desk(async () => {
-      throw new GatewayUnanswered(false);
+      throw new OrderUnanswered(false);
     });
-    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
-    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(GatewayNotSent);
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(OrderNotSent);
+    await expect(h.orders.place(PLACE)).rejects.toBeInstanceOf(OrderNotSent);
   });
 
   test("보내지 않음 오류는 서버 응답 오류가 아니다", () => {
-    expect(new GatewayNotSent("x")).not.toBeInstanceOf(ApiRequestError);
+    expect(new OrderNotSent("x")).not.toBeInstanceOf(ApiRequestError);
   });
 
   test("넘긴 뒤의 거두기는 같은 멱등 키로 전달되고, 거두기가 없는 호출기에서는 아무 일도 없다", async () => {
@@ -771,7 +771,7 @@ describe("보내는 중 거두기", () => {
     const h = desk(async () => {
       if (!lose) return ok({ type: "order_accepted", orderNo: "0000002", duplicate: false });
       lose = false;
-      throw new GatewayUnanswered(true);
+      throw new OrderUnanswered(true);
     });
     await expect(h.orders.place(PLACE, handOver(false))).rejects.toThrow(ApiRequestError);
     const again = handOver(true);

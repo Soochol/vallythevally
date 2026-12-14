@@ -41,13 +41,13 @@ import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
 import { base64url, type DeviceSigner } from "../feed/ticket";
-import { GatewayUnanswered } from "./client";
-import { GatewayNotSent } from "./notSent";
+import { OrderUnanswered } from "./client";
+import { OrderNotSent } from "./notSent";
 import type { OrderFence } from "./order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
 import { signOrder, signResolution } from "./signing";
 
-export interface GatewayCaller {
+export interface OrderCaller {
   call(call: GatewayCall): Promise<GatewayOutcome>;
   withdraw?(idempotencyKey: string): void;
 }
@@ -176,8 +176,8 @@ export function browserMargins(): MarginStore {
   };
 }
 
-export interface GatewayOrderDeps {
-  readonly gateway: GatewayCaller;
+export interface OrdersDeps {
+  readonly gateway: OrderCaller;
   readonly commands: CommandStore;
   readonly margins?: MarginStore;
   readonly signer: DeviceSigner;
@@ -205,14 +205,14 @@ export function targetOf(ref: string): BrokerAccountRef | null {
   return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 
-export class GatewayRefused extends ApiRequestError {
+export class OrderRefused extends ApiRequestError {
   constructor(readonly error: GatewayError) {
     super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : REFUSED_TEXT, {
       reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
       retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
       manualActionRequired: error.manualActionRequired,
     });
-    this.name = "GatewayRefused";
+    this.name = "OrderRefused";
   }
 }
 
@@ -272,18 +272,18 @@ const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "hold
 
 const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand => command;
 
-export class GatewayOrders {
+export class DirectOrders {
   private readonly signed = new Map<string, GatewayCommand>();
   private readonly mayHaveLeft = new Set<string>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
   private readonly fallbackMargins = memoryMargins();
 
-  constructor(private readonly deps: GatewayOrderDeps) {}
+  constructor(private readonly deps: OrdersDeps) {}
 
   private async ask(call: GatewayCall): Promise<GatewayReply> {
     const outcome = await this.deps.gateway.call(call);
-    if (outcome.status === "err") throw new GatewayRefused(outcome.error);
+    if (outcome.status === "err") throw new OrderRefused(outcome.error);
     if (SERVED_CALLS.has(call.type)) useOutageStore.getState().noteServed();
     return outcome.reply;
   }
@@ -292,7 +292,7 @@ export class GatewayOrders {
     try {
       return await this.ask(call);
     } catch (error) {
-      if (error instanceof GatewayUnanswered) throw new ApiRequestError("network", error.message);
+      if (error instanceof OrderUnanswered) throw new ApiRequestError("network", error.message);
       throw error;
     }
   }
@@ -323,7 +323,7 @@ export class GatewayOrders {
     try {
       reply = await this.askOrNetwork({ type: "accounts" });
     } catch (error) {
-      if (error instanceof GatewayRefused && error.error.code === "not_connected") {
+      if (error instanceof OrderRefused && error.error.code === "not_connected") {
         this.accounts = [];
         return { state: "off", accountRef: null, accountTail: null, message: NOT_CONNECTED_TEXT, accounts: [] };
       }
@@ -584,8 +584,8 @@ export class GatewayOrders {
       handOver?.handedOver(() => this.deps.gateway.withdraw?.(commandId));
       outcome = await answering;
     } catch (error) {
-      if (error instanceof GatewayUnanswered) {
-        if (!error.sent && !this.mayHaveLeft.has(commandId)) throw new GatewayNotSent(error.message);
+      if (error instanceof OrderUnanswered) {
+        if (!error.sent && !this.mayHaveLeft.has(commandId)) throw new OrderNotSent(error.message);
         this.mayHaveLeft.add(commandId);
         record("unknown", null, null);
         throw new ApiRequestError("network", error.message);

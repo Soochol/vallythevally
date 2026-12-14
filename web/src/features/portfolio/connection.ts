@@ -1,6 +1,6 @@
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
 import type { EngineState } from "../../feed/enginePort";
-import type { GatewayLink } from "../../gateway/protocol";
+import type { OrdersLink } from "../../orders/protocol";
 import type { PresenceKey } from "../../stores/keyPresence";
 import type { EnginePoolView } from "../../vault/engine/types";
 import { IP_CARD_TITLE, KEY_STATE_TEXT } from "../../vault-client/directFeedCopy";
@@ -49,7 +49,7 @@ export function engineConnection(key: PresenceKey | undefined, pool: EnginePoolV
   }
 }
 
-export function gatewayConnection(link: GatewayLink, session: BrokerSessionState | undefined): Connection {
+export function gatewayConnection(link: OrdersLink, session: BrokerSessionState | undefined): Connection {
   if (session === "auth_blocked") return "reauth";
   if (session === "key_in_use_elsewhere") return "elsewhere";
   if (session === "closed") return "lost";

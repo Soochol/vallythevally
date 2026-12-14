@@ -2,7 +2,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Connection } from "../../api/connection";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { maskedTail } from "../direct-feed/accountNumber";
 import { newestFirst } from "../order/accountLists";
@@ -17,7 +17,7 @@ export interface AccountReachabilityInput {
   readonly hasGateway?: boolean;
 }
 
-export function isPersonalEngineReachable({ publicMode, connection, hasGateway = gatewayRuntime() !== null }: AccountReachabilityInput): boolean {
+export function isPersonalEngineReachable({ publicMode, connection, hasGateway = ordersRuntime() !== null }: AccountReachabilityInput): boolean {
   if (publicMode || !hasGateway) return false;
   if (connection.socket === "closed") return false;
   return true;

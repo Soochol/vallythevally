@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readFeedHubUrl } from "../../feed/config";
-import { gatewayRuntime } from "../../gateway/start";
+import { ordersRuntime } from "../../orders/start";
 import { usePublicMode } from "../../api/serverMode";
 import { useDirectUsable } from "../../stores/keyPresence";
 
@@ -21,7 +21,7 @@ function setKeyless(next: boolean): void {
 function watchGateway(): void {
   if (watching) return;
   watching = true;
-  const runtime = gatewayRuntime();
+  const runtime = ordersRuntime();
   if (runtime === null) return setKeyless(true);
   runtime.client.watchLink((view) => setKeyless(view.link === "no_keys"));
 }

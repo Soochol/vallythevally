@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { GatewayClient } from "./client";
-import { CLOSED_OUTCOME, closedGatewayLink, closedPageLife } from "./closed";
-import { gatewayRuntime, runtimeKindOf } from "./start";
+import { OrdersClient } from "./client";
+import { CLOSED_OUTCOME, closedWorkerLink, closedPageLife } from "./closed";
+import { ordersRuntime, runtimeKindOf } from "./start";
 
 const doc = (metas: Record<string, string>): Pick<Document, "querySelector"> => ({
   querySelector: ((selector: string) => {
@@ -32,7 +32,7 @@ describe("게이트웨이 런타임 종류", () => {
     vi.stubGlobal("WebSocket", socket);
     vi.stubGlobal("SharedWorker", worker);
     vi.stubGlobal("document", doc({ "tikk-gw": GATEWAY, "tikk-direct": "on", "tikk-vault": VAULT }));
-    const rt = gatewayRuntime();
+    const rt = ordersRuntime();
     expect(rt).not.toBeNull();
     expect(socket).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ describe("게이트웨이 런타임 종류", () => {
 describe("닫힌 게이트웨이", () => {
   function closedClient() {
     const tickets = vi.fn(() => Promise.reject(new Error("입장권 요청")));
-    return { client: new GatewayClient(closedGatewayLink(), tickets, closedPageLife), tickets };
+    return { client: new OrdersClient(closedWorkerLink(), tickets, closedPageLife), tickets };
   }
 
   test("모든 호출이 기다림 없이 not_connected로 끝나고 입장권을 요청하지 않는다", async () => {

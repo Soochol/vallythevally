@@ -10,7 +10,7 @@ import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AccountUpdateOrderState } from "../../api/generated/contract/AccountUpdateOrderState";
 import { type OrderFillReport, subscribeOrderFills } from "../../stores/orderSound";
-import { GatewayRefused } from "../../gateway/orders";
+import { OrderRefused } from "../../orders/orders";
 import { useOutageStore } from "../../api/outage/outageStore";
 
 const SENDS_PER_WINDOW = 5;
@@ -26,7 +26,7 @@ vi.mock("../../lib/haptics", async (importOriginal) => ({
   vibrateFor: (kind: string) => void heard.sounds.push(kind),
 }));
 
-const refusal = () => new GatewayRefused({ code: "rate_limited", manualActionRequired: false });
+const refusal = () => new OrderRefused({ code: "rate_limited", manualActionRequired: false });
 
 async function limitedBalance(): Promise<TradingBalance> {
   broker.balanceCalls += 1;
@@ -63,8 +63,8 @@ vi.mock("./orderApi", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../../gateway/useAccountUpdates", () => ({
-  useGatewayAccountUpdates: (_account: string | null, onUpdate: (notice?: AccountUpdate) => void) => {
+vi.mock("../../orders/useAccountUpdates", () => ({
+  useAccountUpdates: (_account: string | null, onUpdate: (notice?: AccountUpdate) => void) => {
     accountUpdate.emit = onUpdate;
   },
 }));

@@ -1,6 +1,6 @@
-export class GatewayNotSent extends Error {
+export class OrderNotSent extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "GatewayNotSent";
+    this.name = "OrderNotSent";
   }
 }

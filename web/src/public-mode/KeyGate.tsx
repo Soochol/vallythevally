@@ -4,8 +4,8 @@ import { readWizardProgress, type WizardStoredProgress } from "../vault-client/k
 import { openKeyWizard, useWizardStore } from "../stores/setupWizardOpen";
 import { readDirectEnabled } from "../feed/direct/config";
 import { browserDeviceSigner } from "../feed/ticket";
-import type { GatewayLink } from "../gateway/protocol";
-import { gatewayRuntime } from "../gateway/start";
+import type { OrdersLink } from "../orders/protocol";
+import { ordersRuntime } from "../orders/start";
 import { useAccountStore } from "../stores/account";
 import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
 import { readVaultLocation } from "../vault-client/config";
@@ -37,7 +37,7 @@ export function isKeyGated(kind: WindowKind, publicMode: boolean, gatewayOpen = 
   return !canCreateWindow(kind);
 }
 
-export function nextGatewayUnlocked(wasUnlocked: boolean, link: GatewayLink): boolean {
+export function nextGatewayUnlocked(wasUnlocked: boolean, link: OrdersLink): boolean {
   switch (link) {
     case "open":
       return true;
@@ -61,7 +61,7 @@ export function useGatewayOpen(enabled = true): boolean {
       setOpen(false);
       return;
     }
-    const runtime = gatewayRuntime();
+    const runtime = ordersRuntime();
     if (!runtime) {
       setOpen(false);
       return;

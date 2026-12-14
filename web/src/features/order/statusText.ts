@@ -1,9 +1,9 @@
 import type { OrderCommand } from "../../api/generated/OrderCommand";
-import type { NotedCommand } from "../../gateway/order/notedCommand";
+import type { NotedCommand } from "../../orders/order/notedCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
-import { GatewayNotSent } from "../../gateway/notSent";
+import { OrderNotSent } from "../../orders/notSent";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
 import type { OrderFillReport } from "../../stores/orderSound";
@@ -146,7 +146,7 @@ export const statusOfModifying = (from: number, to: number): OrderStatus =>
   ({ tone: "info", text: `${PENDING_TEXT.modifying} · ${won(from)} → ${won(to)}` });
 
 export const isUnanswered = (error: unknown): boolean =>
-  !(error instanceof GatewayNotSent) && (!(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal");
+  !(error instanceof OrderNotSent) && (!(error instanceof ApiRequestError) || error.code === "network" || error.code === "internal");
 
 export const retryLabelOf = (account: string | null): string => (account === null ? RETRY_LABEL : `${RETRY_LABEL} · ${account}`);
 
@@ -162,7 +162,7 @@ function retryableFailure(text: string, retry: (() => void) | undefined, account
 }
 
 export function statusOfFailure(error: unknown, retry?: () => void, account: string | null = null): OrderStatus {
-  if (error instanceof GatewayNotSent) return retryableFailure(ORDER_UNSENT_TEXT, retry, account);
+  if (error instanceof OrderNotSent) return retryableFailure(ORDER_UNSENT_TEXT, retry, account);
   if (!(error instanceof ApiRequestError) || isUnanswered(error)) return retryableFailure("서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다", retry, account);
   return { tone: "error", text: `거절 · ${error.message}` };
 }

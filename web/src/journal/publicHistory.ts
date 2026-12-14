@@ -2,7 +2,7 @@ import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutionDay } from "../api/generated/TradingExecutionDay";
 import { ApiRequestError } from "../api/http";
 import type { BrokerExecutionHistory, BrokerPast, ExecutionHistory } from "../api/executionHistory";
-import { gatewayRuntime } from "../gateway/start";
+import { ordersRuntime } from "../orders/start";
 import { useAccountStore } from "../stores/account";
 import { ANONYMOUS_ACCOUNT_BUCKET, isConfirmedDay, journalHistoryCache, MAX_CACHED_DAYS_PER_ACCOUNT, type JournalHistoryStore } from "./historyCache";
 import { createHistoryLedger, normalizeDay } from "./historyLedger";
@@ -51,7 +51,7 @@ function notConnected(): ApiRequestError {
 }
 
 function connectedOrders() {
-  const runtime = gatewayRuntime();
+  const runtime = ordersRuntime();
   if (runtime === null) throw notConnected();
   return runtime.orders;
 }

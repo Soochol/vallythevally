@@ -8,8 +8,8 @@ import type { Venue } from "../../api/generated/Venue";
 import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../session/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../journal/tradingApi";
 import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll, unansweredIdOf } from "./amendBatch";
-import { type CancelBatchResult } from "../../gateway/orders";
-import { GatewayNotSent } from "../../gateway/notSent";
+import { type CancelBatchResult } from "../../orders/orders";
+import { OrderNotSent } from "../../orders/notSent";
 import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, cancelPricesAction, modifyAction, newIdFor, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelAccepted, cancelOrder, type CancelRoute, cancelRoute, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
@@ -22,7 +22,7 @@ import { needsHighValueConfirm, type PriceGroup } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "../../stores/orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
 import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCancelProgress, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
-import { holdsOrders, settledKey, useUnresolvedStore } from "../../gateway/order/unresolved";
+import { holdsOrders, settledKey, useUnresolvedStore } from "../../orders/order/unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
 const OK_STATUS_MS = 4_000;
@@ -413,7 +413,7 @@ export function useOrderWrites(
       failed: (error) => {
         const sweep = sweepOf();
         if (sweep === null) return null;
-        const unsent = error instanceof GatewayNotSent;
+        const unsent = error instanceof OrderNotSent;
         const unknown = isUnanswered(error) && !unsent;
         sweep.settle(1, unknown ? [{ kind: "unknownPlace" }] : unsent ? [{ kind: "unsent" }] : []);
         return unknown || unsent ? sweep.status() : null;

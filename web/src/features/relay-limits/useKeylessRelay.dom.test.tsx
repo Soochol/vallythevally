@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { act, screen } from "@testing-library/react";
 import { beforeAll, expect, test, vi } from "vitest";
-import type { GatewayLink } from "../../gateway/protocol";
+import type { OrdersLink } from "../../orders/protocol";
 import { useServerModeStore } from "../../api/serverMode";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 
-const gateway = vi.hoisted(() => ({ emit: (_link: GatewayLink) => {} }));
+const gateway = vi.hoisted(() => ({ emit: (_link: OrdersLink) => {} }));
 
-vi.mock("../../gateway/start", () => ({
-  gatewayRuntime: () => ({
+vi.mock("../../orders/start", () => ({
+  ordersRuntime: () => ({
     client: {
-      watchLink: (listener: (view: { link: GatewayLink }) => void) => {
+      watchLink: (listener: (view: { link: OrdersLink }) => void) => {
         gateway.emit = (link) => listener({ link });
         listener({ link: "closed" });
         return () => {};

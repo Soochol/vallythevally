@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import { fetchEntryContexts, fetchExecutionForensics, fetchTradingExecutionHistory } from "./tradingApi";
-import * as gatewayStart from "../gateway/start";
+import * as ordersStart from "../orders/start";
 import { useServerModeStore } from "../api/serverMode";
 import { combineDayExecutionsWithForensics } from "../features/journal-page/journalNotes";
 import { createForensicsClient, type ForensicsClient, type ForensicsWorkerLike } from "./forensicsClient";
@@ -222,14 +222,14 @@ describe("trading.ts mode branching", () => {
 
     requestedPaths.length = 0;
     useServerModeStore.setState({ kind: "public" });
-    vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
       orders: {
         executionHistory: async () => ({
           history: { accountRef: "kiwoom:5000000100", today: "2026-11-09", from: "2026-11-09", to: "2026-11-09", days: [], pendingDays: 0 },
           past: { kind: "full" },
         }),
       },
-    } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+    } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
 
     await fetchTradingExecutionHistory("kiwoom:5000000100", ["2026-11-09", "2026-11-09"]);
     await fetchExecutionForensics("kiwoom:5000000100", "20261109", undefined, []);

@@ -21,7 +21,7 @@ import { accountQueryKey, balanceQueryKey, commandsQueryKey, executionsQueryKey,
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
-import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
+import { useAccountUpdates } from "../../orders/useAccountUpdates";
 import { useLiveGate } from "../workspace/windowVisibility";
 
 const POLL_MS = 5000;
@@ -110,7 +110,7 @@ export function useOrderData(
   const live = useLiveGate(open);
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useGatewayAccountUpdates(live ? account : null, (notice?: AccountUpdate) => {
+  useAccountUpdates(live ? account : null, (notice?: AccountUpdate) => {
     const detail = detailOf(notice);
     if (detail === null || account === null) {
       refreshOrderQueries(client, accountQueryKey(account));

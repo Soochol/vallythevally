@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AuditEntry } from "../api/generated/contract/AuditEntry";
 import type { AuditPage } from "../api/generated/contract/AuditPage";
 import type { DeviceSigner } from "../feed/ticket";
-import { deviceKeyFingerprint } from "../gateway/signing";
+import { deviceKeyFingerprint } from "../orders/signing";
 import { readSession } from "../session/session";
 import { useAccountStore } from "../stores/account";
 import type { VaultStatus } from "../vault/protocol";
