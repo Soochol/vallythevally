@@ -45,7 +45,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
 }
 
 async fn execute(config: RunConfig) -> ExitCode {
-    let RunConfig { database, data_dir, key, state_folder, telegram, dart_base_url, kind_base_url, spacing } = config;
+    let RunConfig { database, data_dir, key, state_folder, telegram, dart_base_url, kind_base_url, spacing, alert_poll_interval } = config;
     let client = match spacing {
         Some(spacing) => Client::with_spacing(key, dart_base_url, kind_base_url, spacing),
         None => Client::new(key, dart_base_url, kind_base_url),
@@ -72,7 +72,7 @@ async fn execute(config: RunConfig) -> ExitCode {
     tokio::spawn(socket::serve(socket, Arc::new(Control { service: service.clone(), listing })));
     if let Some(telegram) = telegram {
         let alert_state = state_folder.clone();
-        tokio::spawn(async move { alert::run(service.clone(), telegram, &alert_state, clock, alert::POLL_INTERVAL).await });
+        tokio::spawn(async move { alert::run(service.clone(), telegram, &alert_state, clock, alert_poll_interval).await });
     }
     tracing::info!(database = %database.display(), data = %data_dir.display(), "재무 수집 프로세스를 시작했습니다");
     let (stop, mut stopped) = watch::channel(false);

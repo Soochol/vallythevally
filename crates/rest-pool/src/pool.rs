@@ -162,6 +162,15 @@ enum Sent<T> {
 impl RestPool {
     pub fn new(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
         let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new(spec, transport.clone(), clock.clone(), settings.total_per_second)).collect();
+        Self::from_lanes(lanes, clock, settings)
+    }
+
+    pub fn unpaced(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
+        let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new_unpaced(spec, transport.clone(), clock.clone())).collect();
+        Self::from_lanes(lanes, clock, settings)
+    }
+
+    fn from_lanes(lanes: Vec<Lane>, clock: Clock, settings: PoolSettings) -> RestPool {
         let states = lanes.iter().map(|_| LaneState { in_flight: 0, shared_in_flight: 0, breaker: Breaker::new() }).collect();
         let shared_guarantee = settings.shared_guarantee(lanes.len());
         RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0, shared_in_flight: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), shared_guarantee, freed: Notify::new(), halted: watch::channel(false).0 }
@@ -519,7 +528,7 @@ mod tests {
         LaneSpec { name: name.to_owned(), token_path, credential }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn call_on_returns_lane_lost_on_daily_limit_when_sibling_open_and_cooling_when_all_daily_limited() {
         let root = tempfile::tempdir().unwrap();
         let now = KstTime::from_unix(1_796_000_000);
@@ -575,7 +584,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn concurrent_in_flight_answer_after_daily_limit_keeps_call_on_returning_lane_lost() {
         let root = tempfile::tempdir().unwrap();
         let now = KstTime::from_unix(1_796_000_000);

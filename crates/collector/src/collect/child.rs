@@ -21,6 +21,7 @@ use crate::shared::{HubTapSetting, LiveTapConfig, spawn_live_tap};
 
 pub const WS_URL_VARIABLE: &str = "VALLY_COLLECTOR_WS_URL";
 pub const CLOCK_START_VARIABLE: &str = "VALLY_CLOCK_START";
+pub const HEARTBEAT_MS_VARIABLE: &str = "VALLY_TEST_HEARTBEAT_MS";
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 pub struct ChildParts {
@@ -36,6 +37,10 @@ pub struct ChildParts {
 }
 
 pub async fn run_session(parts: ChildParts) -> Finish {
+    run_session_with_heartbeat(parts, HEARTBEAT_EVERY).await
+}
+
+async fn run_session_with_heartbeat(parts: ChildParts, heartbeat_every: Duration) -> Finish {
     let ChildParts { key, data_dir, connector, wall_clock, timings, commands, events, shutdown, tap } = parts;
     if let Err(error) = std::fs::create_dir_all(data_dir.join("raw")) {
         let halt = Halt::Output(error);
@@ -45,7 +50,7 @@ pub async fn run_session(parts: ChildParts) -> Finish {
     let output = Output::for_key(data_dir, key.clone());
     let (state, observed_state) = watch::channel(SessionState::WaitingForToken);
     let progress = Arc::new(LoopProgress::new());
-    let heartbeat = tokio::spawn(heartbeat(events.clone(), output.throughput(), observed_state, progress.clone(), HEARTBEAT_EVERY * 2));
+    let heartbeat = tokio::spawn(heartbeat_with_interval(events.clone(), output.throughput(), observed_state, progress.clone(), HEARTBEAT_EVERY * 2, heartbeat_every));
     let (tap_feed, tap_worker) = match spawn_live_tap(tap, key, wall_clock.clone()) {
         Some((feed, worker)) => (Some(feed), Some(worker)),
         None => (None, None),
@@ -70,6 +75,7 @@ pub async fn run_session(parts: ChildParts) -> Finish {
     finish
 }
 
+#[cfg(test)]
 pub(super) async fn heartbeat(
     events: Events,
     throughput: Arc<Throughput>,
@@ -77,7 +83,18 @@ pub(super) async fn heartbeat(
     progress: Arc<LoopProgress>,
     stall_limit: Duration,
 ) {
-    let mut tick = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
+    heartbeat_with_interval(events, throughput, state, progress, stall_limit, HEARTBEAT_EVERY).await;
+}
+
+async fn heartbeat_with_interval(
+    events: Events,
+    throughput: Arc<Throughput>,
+    state: watch::Receiver<SessionState>,
+    progress: Arc<LoopProgress>,
+    stall_limit: Duration,
+    every: Duration,
+) {
+    let mut tick = interval_at(Instant::now() + every, every);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
@@ -222,6 +239,20 @@ pub fn clock_start(variables: &Variables) -> Result<Option<domain::KstTime>, Str
         .ok_or_else(|| format!("{CLOCK_START_VARIABLE}는 KST YYYYMMDDHHMMSS입니다: {text}"))
 }
 
+pub fn heartbeat_every(variables: &Variables) -> Result<Duration, String> {
+    let Some(text) = variables.get(HEARTBEAT_MS_VARIABLE).filter(|value| !value.is_empty()) else {
+        return Ok(HEARTBEAT_EVERY);
+    };
+    if !variables.get(WS_URL_VARIABLE).filter(|url| !url.is_empty()).is_some_and(|url| is_loopback_ws(url)) {
+        return Err(format!("{HEARTBEAT_MS_VARIABLE}는 루프백 {WS_URL_VARIABLE}와만 쓸 수 있습니다"));
+    }
+    let millis: u64 = text.parse().map_err(|_| format!("{HEARTBEAT_MS_VARIABLE}는 밀리초 양의 정수입니다: {text}"))?;
+    if millis == 0 {
+        return Err(format!("{HEARTBEAT_MS_VARIABLE}는 1 이상이어야 합니다: {text}"));
+    }
+    Ok(Duration::from_millis(millis))
+}
+
 pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap_dir: Option<PathBuf>) -> ExitCode {
     init_logging();
     match die_with_parent() {
@@ -245,6 +276,13 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
     };
     let clock_start = match clock_start(&variables) {
         Ok(start) => start,
+        Err(message) => {
+            eprintln!("collect: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let heartbeat_interval = match heartbeat_every(&variables) {
+        Ok(interval) => interval,
         Err(message) => {
             eprintln!("collect: {message}");
             return ExitCode::from(2);
@@ -276,17 +314,20 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
         let tap = shared_dir
             .map_or_else(LiveTapConfig::none, |dir| LiveTapConfig::for_shared_dir(dir, &key))
             .with_hub(hub_tap_dir.map(|dir| HubTapSetting { dir, events: events.clone() }));
-        run_session(ChildParts {
-            key,
-            data_dir,
-            connector: Arc::new(connector),
-            wall_clock,
-            timings: Timings::default(),
-            commands,
-            events: events.clone(),
-            shutdown,
-            tap,
-        })
+        run_session_with_heartbeat(
+            ChildParts {
+                key,
+                data_dir,
+                connector: Arc::new(connector),
+                wall_clock,
+                timings: Timings::default(),
+                commands,
+                events: events.clone(),
+                shutdown,
+                tap,
+            },
+            heartbeat_interval,
+        )
         .await
     });
     drop(events);

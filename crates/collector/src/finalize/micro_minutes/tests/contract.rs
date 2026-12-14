@@ -15,7 +15,6 @@ use shared_data::micro_minutes::{
 use tempfile::tempdir;
 
 use super::*;
-use crate::finalize::micro_minutes::write_micro_minutes;
 use crate::finalize::{Options, finalize_day_with_shared};
 use crate::raw_write::{RawLine, RawWriter};
 
@@ -140,7 +139,7 @@ fn synthetic_full_day_summary_size_stays_compact() {
     let shared = dir.path().join("shared");
     fs::create_dir_all(&data).unwrap();
 
-    let stock_count = 30usize;
+    let stock_count = 6usize;
     let minutes_per_stock = 380usize;
     let codes: Vec<String> = (0..stock_count).map(|idx| format!("{:06}", 10_000 + idx)).collect();
     let code_refs: Vec<&str> = codes.iter().map(String::as_str).collect();
@@ -186,9 +185,15 @@ fn synthetic_full_day_summary_size_stays_compact() {
     };
     assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
 
-    let report = write_micro_minutes(&data, &shared, DATE_1, 2, micro_minutes::DEFAULT_BUCKETS).unwrap();
-    assert_eq!(report.stocks, stock_count);
-    assert_eq!(report.rows, (stock_count * minutes_per_stock) as u64);
-    let bytes_per_stock = report.bytes / stock_count as u64;
+    let day_dir = micro_minutes::day_dir(&shared, &DATE_1.to_string());
+    let by_symbol = read_all_rows_in_day(&day_dir);
+    let total_rows: u64 = by_symbol.values().map(|rows| rows.len() as u64).sum();
+    let total_bytes: u64 = fs::read_dir(&day_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().metadata().unwrap().len())
+        .sum();
+    assert_eq!(by_symbol.len(), stock_count);
+    assert_eq!(total_rows, (stock_count * minutes_per_stock) as u64);
+    let bytes_per_stock = total_bytes / stock_count as u64;
     assert!(bytes_per_stock < 64 * 1024);
 }

@@ -43,9 +43,15 @@ impl Default for LoopProgress {
     }
 }
 
+#[derive(Clone)]
+enum EventSink {
+    Sync(Sender<Event>),
+    Async(mpsc::UnboundedSender<Event>),
+}
+
 #[derive(Clone, Default)]
 pub struct Events {
-    sink: Option<Sender<Event>>,
+    sink: Option<EventSink>,
 }
 
 impl Events {
@@ -54,7 +60,11 @@ impl Events {
     }
 
     pub fn to(sink: Sender<Event>) -> Events {
-        Events { sink: Some(sink) }
+        Events { sink: Some(EventSink::Sync(sink)) }
+    }
+
+    pub fn to_unbounded(sink: mpsc::UnboundedSender<Event>) -> Events {
+        Events { sink: Some(EventSink::Async(sink)) }
     }
 
     pub fn enabled(&self) -> bool {
@@ -62,8 +72,14 @@ impl Events {
     }
 
     pub fn emit(&self, event: Event) {
-        if let Some(sink) = &self.sink {
-            let _ = sink.send(event);
+        match &self.sink {
+            Some(EventSink::Sync(sink)) => {
+                let _ = sink.send(event);
+            }
+            Some(EventSink::Async(sink)) => {
+                let _ = sink.send(event);
+            }
+            None => {}
         }
     }
 
