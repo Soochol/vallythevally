@@ -119,7 +119,7 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
 }
 
 fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {
-    let themes: server::api::HeatmapThemes = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
+    let themes: browser_contract::HeatmapThemes = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
     crate::heatmap_catalog::check_heatmap_themes(&themes)
 }
 

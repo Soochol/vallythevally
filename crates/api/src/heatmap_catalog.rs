@@ -69,7 +69,7 @@ fn normalize_note(note: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(Some(trimmed.to_owned()))
 }
 
-pub(crate) fn check_heatmap_themes(themes: &server::api::HeatmapThemes) -> Result<(), ApiError> {
+pub(crate) fn check_heatmap_themes(themes: &browser_contract::HeatmapThemes) -> Result<(), ApiError> {
     server::setup_documents::check_heatmap_themes(themes)
         .map_err(|refusal| ApiError::invalid_request_message(refusal.reason()))
 }
@@ -140,7 +140,7 @@ async fn read_workspace(State(state): Shared, headers: HeaderMap) -> Result<Json
 async fn write_workspace(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     let account = workspace_account(&state, &headers)?;
     let request: DocumentWrite = parse_body(&body)?;
-    let themes: server::api::HeatmapThemes = serde_json::from_value(request.body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
+    let themes: browser_contract::HeatmapThemes = serde_json::from_value(request.body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
     check_heatmap_themes(&themes)?;
     let mutation = Mutation::Put { read_version: request.read_version, body: request.body };
     Ok(match state.store.mutate_document(account, DocumentKind::HeatmapThemes, SINGLETON_DOCUMENT_ID, mutation, state.clock.now_ms()).await? {
@@ -172,7 +172,7 @@ async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): 
     };
     let wanted = query.get("q").map_or("", String::as_str);
     if server::symbols::normalize(wanted).is_empty() {
-        return Ok(Json(Vec::<server::api::SymbolInfo>::new()).into_response());
+        return Ok(Json(Vec::<browser_contract::SymbolInfo>::new()).into_response());
     }
     Ok(match reads.directory() {
         Ok(directory) => Json(server::shared_reads::search_in(directory.as_ref(), wanted, filter)).into_response(),
