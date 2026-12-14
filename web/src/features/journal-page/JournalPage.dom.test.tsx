@@ -144,12 +144,13 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
   const publicForensics = await import("../../journal/publicForensics");
   const histSpy = vi.spyOn(publicHistory, "fetchPublicExecutionHistory").mockImplementation(async (account) => {
     historyAccounts.push(account);
+    const today = todayKstIso();
     return {
       history: {
         accountRef: account ?? "",
-        today: "2026-11-27",
-        from: "2026-11-27",
-        to: "2026-11-27",
+        today,
+        from: today,
+        to: today,
         days: [],
         pendingDays: 0,
       },
