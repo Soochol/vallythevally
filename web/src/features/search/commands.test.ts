@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useAccountSourceStore } from "../portfolio/accountSource";
+import { useLayoutsStore } from "../layouts/controller";
 import { CREATABLE_WINDOW_KINDS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
@@ -123,6 +124,7 @@ test("창 배치 방식 명령은 지금 방식이 아닌 쪽 이름으로 오�
   const run = (id: string) => find(id).run({ queryClient: client, cellId: windowId("cell-0"), navigate: () => {} });
   vi.stubGlobal("requestAnimationFrame", () => 0);
   vi.stubGlobal("document", { activeElement: null });
+  useLayoutsStore.setState({ phase: "ready" });
   useUiStore.getState().setPlacementMode("canvas");
   expect(find("layout-placement-mode").label).toBe("도킹 배치로 바꾸기");
   expect(find("layout-tidy").label).toBe("가지런히 놓기");
@@ -130,6 +132,10 @@ test("창 배치 방식 명령은 지금 방식이 아닌 쪽 이름으로 오�
   expect(useUiStore.getState().prefs.placementMode).toBe("dock");
   expect(find("layout-placement-mode").label).toBe("캔버스 배치로 바꾸기");
   expect(find("layout-tidy").label).toBe("기본 배치로");
+  useLayoutsStore.setState({ phase: "busy" });
+  run("layout-placement-mode");
+  expect(useUiStore.getState().prefs.placementMode).toBe("dock");
+  useLayoutsStore.setState({ phase: "ready" });
   run("layout-placement-mode");
   expect(useUiStore.getState().prefs.placementMode).toBe("canvas");
   vi.unstubAllGlobals();

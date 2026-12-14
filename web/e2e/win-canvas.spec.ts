@@ -5,7 +5,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { windowId } from "../src/layout/kinds";
 import { parsePlacement } from "../src/layout/placement";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, type Scenario, test } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -123,7 +123,7 @@ async function choosePlacementMode(page: Page, name: "도킹" | "캔버스") {
 test("레이아웃 메뉴에서 도킹과 캔버스를 오가면 방식마다 마지막 배치로 돌아가고 고른 방식은 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   const canvasBefore = saved(scenario).canvas;
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   const boxesBefore = await Promise.all(PLACED.map((id) => boxOf(frame(page, id))));
 
@@ -136,7 +136,7 @@ test("레이아웃 메뉴에서 도킹과 캔버스를 오가면 방식마다 �
   const dock = saved(scenario).dock;
   await screenshot(page, "mode-dock");
 
-  await page.reload();
+  await reloadChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-dock-group]").first()).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
@@ -152,7 +152,7 @@ test("레이아웃 메뉴에서 도킹과 캔버스를 오가면 방식마다 �
 
 test("명령 찾기의 배치 방식 명령으로 도킹과 캔버스를 오간다", async ({ page, scenario }) => {
   seedCanvas(scenario);
-  await page.goto("/");
+  await openChart(page);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await runCommand(page, "도킹 배치로 바꾸기");
   await expect(page.locator("[data-dock-group]").first()).toBeVisible();

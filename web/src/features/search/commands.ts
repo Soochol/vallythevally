@@ -5,7 +5,7 @@ import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { WINDOW_KINDS } from "../../layout/kinds";
 import { creatableWindowKinds, paletteAccountSource } from "../portfolio/accountSource";
-import { layoutCommands } from "../layouts/controller";
+import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, DockIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
@@ -76,7 +76,10 @@ const redoLayoutCommand = layoutCommand({ id: "layout-redo", label: "배치 다�
 
 const tidyLayoutCommand = (docked: boolean) => layoutCommand({ id: "layout-tidy", label: docked ? "기본 배치로" : "가지런히 놓기", keywords: "창 레이아웃 정리 겹침 기본 tidy", icon: TidyIcon }, () => layoutCommands.resetPlacement());
 
-const placementModeCommand = (docked: boolean) => layoutCommand({ id: "layout-placement-mode", label: docked ? "캔버스 배치로 바꾸기" : "도킹 배치로 바꾸기", keywords: "창 배치 방식 도킹 캔버스 떠 있는 dock canvas floating", icon: DockIcon }, () => setPlacementMode(docked ? "canvas" : "dock"));
+const placementModeCommand = (docked: boolean) => layoutCommand({ id: "layout-placement-mode", label: docked ? "캔버스 배치로 바꾸기" : "도킹 배치로 바꾸기", keywords: "창 배치 방식 도킹 캔버스 떠 있는 dock canvas floating", icon: DockIcon }, () => {
+  if (useLayoutsStore.getState().phase !== "ready") return;
+  setPlacementMode(docked ? "canvas" : "dock");
+});
 
 const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
