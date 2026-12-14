@@ -40,18 +40,6 @@ const noteBlocksPointer = (page: Page) =>
     return hit !== null && element.contains(hit);
   });
 
-const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
-
-const tokenColor = (page: Page, token: string) =>
-  page.evaluate((name) => {
-    const probe = document.createElement("span");
-    probe.style.color = `var(${name})`;
-    document.body.append(probe);
-    const color = getComputedStyle(probe).color;
-    probe.remove();
-    return color;
-  }, token);
-
 function watch(scenario: Scenario, symbols: string[], quotes: Quote[]) {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols } : list), revision: current.revision + 1 });
@@ -65,7 +53,7 @@ test.describe("장 시작 08:59:40", () => {
     await page.clock.install({ time: scenario.now });
     await page.goto("/");
     await pauseClock(page);
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 장전 동시호가$/);
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:59:50");
     await expect(note(page)).toHaveText("정규장까지 10");
@@ -76,7 +64,7 @@ test.describe("장 시작 08:59:40", () => {
     await expect(note(page)).toHaveText("정규장까지 1");
 
     await advanceBy(page, 1);
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("정규장");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 정규장$/);
     await expect(note(page)).toHaveText("정규장 시작");
     await expect(note(page)).toHaveAttribute("data-moment", "regular-open");
 
@@ -106,10 +94,8 @@ test.describe("동시호가 진입", () => {
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
     await expect(note(page)).toHaveText("동시호가 · 예상체결가로 보입니다");
-    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-2"));
     await advanceBy(page, 4);
     await expect(note(page)).toHaveCount(0);
-    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-3"));
   });
 });
 
@@ -123,9 +109,9 @@ test.describe("장 마감 15:29:45", () => {
     await page.clock.install({ time: scenario.now });
     await page.goto("/");
     await pauseClock(page);
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장후 동시호가");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 장후 동시호가$/);
     await advanceTo(page, "15:30:00");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
+    await expect(chip(page)).toHaveAttribute("aria-label", / NXT 애프터$/);
     await advanceBy(page, 4);
     await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveText(/장 마감 · 관심종목 상승 2 · 하락 1 · 가장 많이 오른 SK하이닉스 \+2\.01%/);
   });
@@ -145,14 +131,14 @@ test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
     await pauseClock(page);
     await advanceTo(page, "08:50:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 휴장$/);
     await advanceBy(page, 1);
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:59:50");
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "09:00:01");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 휴장$/);
     await expect(note(page)).toHaveCount(0);
   });
 });
@@ -168,7 +154,7 @@ test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
     await pauseClock(page);
     await advanceTo(page, "15:30:00");
     await expect(chip(page)).toHaveAttribute("data-session", "closed");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
+    await expect(chip(page)).toHaveAttribute("aria-label", / 휴장$/);
     await advanceBy(page, 4);
     await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveCount(0);
   });
@@ -187,7 +173,7 @@ for (const { clockStart, name, flash } of FLASH_BY_CLOCK) {
     test(`${name}의 깜빡임 강도는 ${flash ?? "그대로"}다`, async ({ page, scenario }) => {
       await page.clock.install({ time: scenario.now });
       await page.goto("/");
-      await expect(chip(page).locator(".topbar-clock-session")).toHaveText(name);
+      await expect(chip(page)).toHaveAttribute("aria-label", new RegExp(` ${name}$`));
       if (flash === null) await expect(page.locator("html")).not.toHaveAttribute("data-flash", /.+/);
       else await expect(page.locator("html")).toHaveAttribute("data-flash", flash);
     });

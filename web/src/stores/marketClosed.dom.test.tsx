@@ -176,7 +176,7 @@ describe("F3·F14: 서버 휴장 판정 단일화 및 자정 재조회", () => {
           <MarketClock />
         </>,
       );
-      expect(screen.getByTestId("topbar-clock").textContent).toContain("휴장");
+      expect(screen.getByTestId("topbar-clock").getAttribute("aria-label")).toContain("휴장");
       expect(screen.getByLabelText("장 상태").textContent).toBe("휴장");
 
       const fridayClose = kstSec("2026-11-06T19:59:47");
@@ -221,7 +221,7 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
         <Freshness source={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }} />
       </>,
     );
-    expect(screen.getByTestId("topbar-clock").textContent).toContain("정규장");
+    expect(screen.getByTestId("topbar-clock").getAttribute("aria-label")).toContain("정규장");
     expect(screen.getByLabelText("장 상태").textContent).toBe("정규장");
     expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("ok");
 
@@ -252,8 +252,8 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
         <Freshness source={{ clock: { receivedAt: satClose, live: false }, content: <span>장 마감 · 11/07 마감 기준</span> }} />
       </>,
     );
-    expect(screen.getByTestId("topbar-clock").textContent).toContain("장 마감");
-    expect(screen.getByTestId("topbar-clock").textContent).not.toContain("휴장");
+    expect(screen.getByTestId("topbar-clock").getAttribute("aria-label")).toContain("장 마감");
+    expect(screen.getByTestId("topbar-clock").getAttribute("aria-label")).not.toContain("휴장");
     expect(screen.getByLabelText("장 상태").textContent).toBe("장 마감");
     expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("closed");
   });

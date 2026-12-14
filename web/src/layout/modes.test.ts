@@ -116,3 +116,19 @@ test("처음 캔버스로 옮길 때 픽셀 그대로면 겹친 쌍이 셋을 �
   expect(toPx(kept.rects[a]!, room.canvas)).toEqual({ x: 0, y: 0, ...room.dock.area });
   expect(countOverlaps(Object.values(rectsForArea(kept, [six[0], six[1]!, six[2]!], room.canvas)))).toBe(3);
 });
+
+test("빈 배치의 창 목록이 기본 틀과 같으면 두 방식 모두 틀의 위·아래 배치로 시작해 겹치지 않는다", () => {
+  const chart = windowId("cell-0"), watchlist = windowId("watchlist"), screener = windowId("screener");
+  const basic: WindowList = [{ id: chart, kind: "chart" }, { id: watchlist, kind: "watchlist" }, { id: screener, kind: "screener" }];
+  const empty: Placement = { v: 1, dock: null, canvas: null };
+  const canvas = placementForMode(empty, basic, "canvas", room).canvas!;
+  const boxes = basic.map((window) => toPx(canvas.rects[window.id]!, room.canvas));
+  expect(countOverlaps(boxes)).toBe(0);
+  const [, top, bottom] = boxes;
+  expect(top!.x).toBe(bottom!.x);
+  expect(top!.y + top!.h).toBeLessThan(bottom!.y);
+  const dock = placementForMode(empty, basic, "dock", room).dock!;
+  expect(listGroups(dock.root).map((group) => group.tabs)).toEqual([[chart], [watchlist], [screener]]);
+  const more: WindowList = [...basic, { id: windowId("trades"), kind: "trades" }];
+  expect(listGroups(placementForMode(empty, more, "dock", room).dock!.root).some((group) => group.tabs.length > 1)).toBe(true);
+});

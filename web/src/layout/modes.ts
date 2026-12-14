@@ -5,6 +5,7 @@ import { defaultDock, fitDock, type StackRoom, type WindowList } from "./dock/fi
 import { drawDock, layoutDock, wholePixels, type Size } from "./dock/geometry";
 import type { WindowId } from "./kinds";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
+import { presetPlacementFor } from "./presets";
 
 export type LayoutMode = "dock" | "canvas";
 export type PlacementRoom = { dock: { area: Size; gap: number }; canvas: Area };
@@ -55,6 +56,8 @@ export function dockFromCanvas(canvas: CanvasPlacement, windows: WindowList, roo
 }
 
 export function placementForMode(placement: Placement, windows: WindowList, target: LayoutMode, room: PlacementRoom): Placement {
+  const preset = placement.dock || placement.canvas ? null : presetPlacementFor(windows);
+  if (preset) return placementForMode(preset, windows, target, room);
   if (target === "dock") {
     const dock = placement.dock ? fitDock(placement.dock, windows) : placement.canvas ? dockFromCanvas(placement.canvas, windows, stackRoom(room)) : defaultDock(windows, stackRoom(room));
     return dock === placement.dock ? placement : { ...placement, dock };
