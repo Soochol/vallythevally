@@ -18,7 +18,7 @@ function seedCanvas(scenario: Scenario) {
   ];
   const canvas = { rects: { "cell-0": { x: 0, y: 0, w: .3, h: .9 }, ranking: { x: .32, y: 0, w: .4, h: .9 }, watchlist: { x: .74, y: 0, w: .25, h: .9 } }, order: ["cell-0", "ranking", "watchlist"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
 }
 
 const frame = (page: Page, id: string) => page.locator(`section[data-canvas-window="${id}"]`);

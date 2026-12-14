@@ -827,7 +827,7 @@ test("캔버스 배치의 창 머리에도 과거 보기 칩이 붙고 클릭으
   await page.addInitScript(() => {
     const raw = window.localStorage.getItem("vally.ui.v1");
     const next = raw ? JSON.parse(raw) : {};
-    window.localStorage.setItem("vally.ui.v1", JSON.stringify({ ...next, layoutMode: "canvas" }));
+    window.localStorage.setItem("vally.ui.v1", JSON.stringify({ ...next, placementMode: "canvas" }));
   });
   await ready(page);
   const date = dateBack(scenario, 8);
@@ -1204,7 +1204,7 @@ test("캔버스 최소 폭 차트 창에서 과거 보기 필이 열려도 닫�
     },
     revision: layout.revision + 1,
   });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await ready(page);
 
   await cell(page, 2).focus();
@@ -1300,7 +1300,7 @@ test("280px 최소 캔버스 창에서 비교·미반영 표식이 있는 15분 
     },
     revision: layout.revision + 1,
   });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await ready(page);
 
   await cell(page, 2).focus();

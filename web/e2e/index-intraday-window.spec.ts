@@ -200,7 +200,7 @@ test("320x220 좁은 창과 390px 폰 화면에서 가로 넘침이 없다", asy
   registerIndexBars(scenario);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, layoutMode: "canvas", revision: ui.revision + 1 });
+  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
   scenario.documents.saveLayout({
     ...layout,
     windows: [
@@ -295,7 +295,7 @@ function overlappingPairs(boxes: readonly Box[]): string[] {
 async function placeIndexWindowCanvas(page: Page, scenario: Scenario, windowWidthPx: number) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, layoutMode: "canvas", revision: ui.revision + 1 });
+  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
   const windows = [...layout.windows, { id: "index_intraday", link: null, kind: "index_intraday" } as const];
   const rects = Object.fromEntries(
     windows.map((w, index) =>

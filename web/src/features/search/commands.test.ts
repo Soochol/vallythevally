@@ -3,10 +3,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useAccountSourceStore } from "../portfolio/accountSource";
+import { useLayoutsStore } from "../layouts/controller";
 import { CREATABLE_WINDOW_KINDS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import type { RunOutcome } from "../screener/screenEditing";
@@ -84,7 +86,7 @@ test("창 더하기 명령의 아이콘은 kindIcons와 모두 일치한다", ()
 
 test("이미 있는 동작이 명령으로 올라 있다", () => {
   const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
-  expect(ids).toEqual(expect.arrayContaining(["add-window-order", "add-window-chart", "layout-tidy", "layout-undo", "layout-redo", "page-market", "page-heatmap", "page-etf", "hotkey-sheet"]));
+  expect(ids).toEqual(expect.arrayContaining(["add-window-order", "add-window-chart", "layout-tidy", "layout-placement-mode", "layout-undo", "layout-redo", "page-market", "page-heatmap", "page-etf", "hotkey-sheet"]));
 });
 
 test("배치 되돌리기 명령은 되돌릴 것이 없으면 알리고 단축키 판 명령은 판을 연다", () => {
@@ -117,12 +119,35 @@ test("배치 다시 하기 명령은 되돌린 배치를 다시 하고 없으면
   vi.unstubAllGlobals();
 });
 
+test("창 배치 방식 명령은 지금 방식이 아닌 쪽 이름으로 오르고 실행하면 그 방식으로 바꾼다", () => {
+  const find = (id: string) => defaultSearchCommands(DEFAULT_KEYS).find((command) => command.id === id)!;
+  const run = (id: string) => find(id).run({ queryClient: client, cellId: windowId("cell-0"), navigate: () => {} });
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  vi.stubGlobal("document", { activeElement: null });
+  useLayoutsStore.setState({ phase: "ready" });
+  useUiStore.getState().setPlacementMode("canvas");
+  expect(find("layout-placement-mode").label).toBe("도킹 배치로 바꾸기");
+  expect(find("layout-tidy").label).toBe("가지런히 놓기");
+  run("layout-placement-mode");
+  expect(useUiStore.getState().prefs.placementMode).toBe("dock");
+  expect(find("layout-placement-mode").label).toBe("캔버스 배치로 바꾸기");
+  expect(find("layout-tidy").label).toBe("기본 배치로");
+  useLayoutsStore.setState({ phase: "busy" });
+  run("layout-placement-mode");
+  expect(useUiStore.getState().prefs.placementMode).toBe("dock");
+  useLayoutsStore.setState({ phase: "ready" });
+  run("layout-placement-mode");
+  expect(useUiStore.getState().prefs.placementMode).toBe("canvas");
+  vi.unstubAllGlobals();
+});
+
 test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {
   const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
   try {
     const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
     expect(ids.some((id) => id.startsWith("add-window-"))).toBe(false);
     expect(ids).not.toContain("layout-tidy");
+    expect(ids).not.toContain("layout-placement-mode");
     expect(ids).not.toContain("layout-undo");
     expect(ids).not.toContain("layout-redo");
     expect(ids).not.toContain("watch-panel");

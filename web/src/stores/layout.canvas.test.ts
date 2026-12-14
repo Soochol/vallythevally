@@ -13,7 +13,7 @@ const activate = () => {
   const { layout } = state();
   state().settlePlacement(placementForMode(layout.placement, windowRefs(layout.windows), "canvas", room));
   state().setCanvasArea(room.canvas);
-  useUiStore.getState().setLayoutMode("canvas");
+  useUiStore.getState().setPlacementMode("canvas");
 };
 
 beforeEach(() => {
@@ -85,7 +85,7 @@ test("같은 자리와 차례는 기록하지 않고 방식을 떠난 트랜잭�
   const expected = state().layout.placement.canvas!;
   expect(state().commitCanvas({ session: 1, expected, next: structuredClone(expected) })).toBe(true);
   expect(state().steps).toHaveLength(0);
-  useUiStore.getState().setLayoutMode("dock");
+  useUiStore.getState().setPlacementMode("dock");
   const next = { ...expected, order: [...expected.order].reverse() };
   expect(state().commitCanvas({ session: 1, expected, next })).toBe(false);
   expect(state().steps).toHaveLength(0);

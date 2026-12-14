@@ -200,7 +200,7 @@ test("창 폭 340·640·980에서 자동 프리셋 열 수가 5·10·16으로 �
   if (!chart || chart.kind !== "chart") throw new Error("기본 차트 창이 없습니다");
 
   const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, layoutMode: "canvas", revision: ui.revision + 1 });
+  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
 
   await page.setViewportSize({ width: 1440, height: 900 });
 

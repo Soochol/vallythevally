@@ -162,7 +162,7 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({
     ...scenario.documents.uiState(),
-    layoutMode: "canvas",
+    placementMode: "canvas",
     orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "auto", rate: true },
   });
 

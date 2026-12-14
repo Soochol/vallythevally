@@ -221,15 +221,14 @@ html.canvas-gesturing[data-canvas-cursor="nwse-resize"], html.canvas-gesturing[d
 html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[data-canvas-cursor="nesw-resize"] * { cursor:nesw-resize !important; }
 .canvas-guide { position:absolute; z-index:101; pointer-events:none; background:var(--accent); }
 .canvas-guide-x { top:0; bottom:0; width:var(--size-1); } .canvas-guide-y { left:0; right:0; height:var(--size-1); }
-.layout-mode-control { display:flex; flex-direction:column; gap:var(--s2); margin-top:var(--s0); padding:var(--s2); border-top:var(--size-1) solid var(--line); color:var(--text-2); font-size:var(--fs-s); }
-.layout-mode-segments { width:100%; background:var(--bg); }
+.layout-mode-control { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border-top:var(--size-1) solid var(--line); color:var(--text-2); font-size:var(--ctrl-fs-s); }
+.layout-mode-segments { flex:none; }
 .symbol-drag-chip { position:fixed; left:0; top:0; z-index:var(--z-dock-drag); display:inline-flex; align-items:center; gap:var(--s1); padding:var(--size-4) var(--size-10); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:600; white-space:nowrap; pointer-events:none; will-change:transform; }
 .symbol-drag-chip-code { color:var(--text-2); font-size:var(--fs-xs); font-weight:500; font-variant-numeric:tabular-nums; }
 .dock-group[data-symbol-drop-active], .window-frame[data-symbol-drop-active] { border-color:var(--accent); box-shadow:inset 0 0 0 var(--size-2) var(--accent); }
 .dock-tab-group[data-symbol-drop-target] { border-radius:var(--r-m); background:var(--accent-soft); box-shadow:inset 0 0 0 var(--size-1) var(--accent); color:var(--accent); }
 .symbol-drop-overlay { position:absolute; inset:var(--ctl-m) 0 0 0; z-index:var(--z-banner); display:grid; place-items:center; background:color-mix(in srgb,var(--accent) 10%,transparent); pointer-events:none; }
 .symbol-drop-badge { padding:var(--size-6) var(--size-12); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:600; white-space:nowrap; }
-.layout-mode-segments .ui-seg-item { flex:1; }
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-s); }
 .dock-floats .window-head { background:var(--raised); }

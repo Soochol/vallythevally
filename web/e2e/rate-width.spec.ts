@@ -31,7 +31,7 @@ async function canvasWith(page: Page, scenario: Scenario, rects: Record<string, 
   ];
   const canvas = { rects: { "cell-0": { x: 0, y: 0, w: 0.2, h: 0.3 }, ...rects }, order: ["cell-0", "book", "order"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } });
   pinQuote(scenario, CODE, BASE);
   afterPin?.();
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: LIMITS.upper, lowerLimit: LIMITS.lower, ...FUNDAMENTAL_FIGURES } });

@@ -28,7 +28,7 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "ready" }, saves: { layout: { kind: "idle" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } } });
   useLayoutsStore.setState({ phase: "ready", layouts: SAMPLE_LAYOUTS });
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
-  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, placementMode: "canvas" } }));
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useLayoutStore.getState().setCanvasArea(workArea(1280, 720));
 });
@@ -39,15 +39,57 @@ afterEach(() => {
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
 });
 
-test("레이아웃 팝오버에는 창 배치 하단 줄이 없다", async () => {
+test("레이아웃 팝오버 아래 줄에는 배치 명령 없이 창 배치 방식 조각만 있고 첫 초점은 지금 레이아웃이다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
   expect(within(menu).queryByRole("group", { name: "배치" })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: /^가지런히|^배치/ })).toBeNull();
-  expect(screen.queryByRole("group", { name: "창 배치 방식" })).toBeNull();
   expect(screen.queryByRole("group", { name: "십자선 연동" })).toBeNull();
-  expect(menu.contains(document.activeElement)).toBe(true);
+  const modes = within(within(menu).getByRole("group", { name: "창 배치 방식" })).getAllByRole("menuitemradio");
+  expect(modes.map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["도킹", "false"], ["캔버스", "true"]]);
+  expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "기본" }));
+});
+
+test("창 배치 방식 조각을 고르면 앱 전체 방식이 바뀌고 메뉴와 미리보기 DOM이 그 방식을 따른다", async () => {
+  useLayoutStore.getState().load({
+    ...DEFAULT_LAYOUT,
+    windows: [
+      DEFAULT_LAYOUT.windows[0]!,
+      DEFAULT_LAYOUT.windows[1]!,
+    ],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          [windowId("cell-0")]: { x: 0.5, y: 0.1, w: 0.45, h: 0.6 },
+          [windowId("watchlist")]: { x: 0.02, y: 0.1, w: 0.3, h: 0.6 },
+        },
+        order: [windowId("watchlist"), windowId("cell-0")],
+      },
+    },
+  });
+  render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  const group = within(menu).getByRole("group", { name: "창 배치 방식" });
+  const preview = menu.querySelector("[data-layout-preview]")!;
+  const chartBox = () => [...preview.querySelectorAll<HTMLElement>(".ws-mm-box")].find((box) => box.textContent === "차트")!;
+  expect(Number.parseFloat(chartBox().style.left)).toBeCloseTo(50, 3);
+  expect(Number.parseFloat(chartBox().style.top)).toBeCloseTo(10, 3);
+
+  fireEvent.click(within(group).getByRole("menuitemradio", { name: "도킹" }));
+  expect(useUiStore.getState().prefs.placementMode).toBe("dock");
+  expect(within(group).getByRole("menuitemradio", { name: "도킹" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("menu", { name: "레이아웃" })).toBe(menu);
+  expect(Number.parseFloat(chartBox().style.left)).toBe(0);
+  expect(Number.parseFloat(chartBox().style.top)).toBe(0);
+
+  fireEvent.click(within(group).getByRole("menuitemradio", { name: "캔버스" }));
+  expect(useUiStore.getState().prefs.placementMode).toBe("canvas");
+  expect(Number.parseFloat(chartBox().style.left)).toBeCloseTo(50, 3);
+  expect(Number.parseFloat(chartBox().style.top)).toBeCloseTo(10, 3);
 });
 
 test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
@@ -175,6 +217,57 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   expect(container.querySelector(".ws-mm-empty")).toBeNull();
   const labels = [...container.querySelectorAll(".ws-mm-label")].map((el) => el.textContent);
   expect(labels).toEqual(["차트", "스크리너", "관심종목"]);
+
+  const dockOnlyBoxes = previewBoxes({
+    windows: [
+      { id: windowId("cell-0"), kind: "chart" },
+      { id: windowId("watchlist"), kind: "watchlist" },
+    ],
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.35,
+          first: { kind: "group", id: "g1", tabs: [windowId("cell-0")], active: windowId("cell-0") },
+          second: { kind: "group", id: "g2", tabs: [windowId("watchlist")], active: windowId("watchlist") },
+        },
+        floats: [],
+      },
+      canvas: null,
+    },
+    mode: "canvas",
+    canvasArea: workArea(1280, 720),
+  });
+  const dockChart = dockOnlyBoxes.find((box) => box.label === "차트")!;
+  const dockWatchlist = dockOnlyBoxes.find((box) => box.label === "관심종목")!;
+  expect(dockChart.w).toBeCloseTo(35, 0);
+  expect(dockWatchlist.x + dockWatchlist.w).toBeCloseTo(100, 1);
+
+  const fourChartBoxes = previewBoxes({
+    windows: [
+      { id: windowId("c1"), kind: "chart" },
+      { id: windowId("c2"), kind: "chart" },
+      { id: windowId("c3"), kind: "chart" },
+      { id: windowId("c4"), kind: "chart" },
+    ],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          [windowId("c1")]: { x: 0, y: 0, w: 0.5, h: 0.5 },
+          [windowId("c2")]: { x: 0.5, y: 0, w: 0.5, h: 0.5 },
+          [windowId("c3")]: { x: 0, y: 0.5, w: 0.5, h: 0.5 },
+          [windowId("c4")]: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+        },
+        order: [windowId("c1"), windowId("c2"), windowId("c3"), windowId("c4")],
+      },
+    },
+    mode: "dock",
+  });
+  expect(fourChartBoxes.map((box) => box.label)).toEqual(["차트", "차트 +2"]);
 });
 
 test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 둔다", async () => {

@@ -3,13 +3,15 @@ import { type Area, clamp, workArea } from "../../layout/canvas/geometry";
 import { fitDock } from "../../layout/dock/fit";
 import { presetPlacementFor } from "../../layout/presets";
 import { layoutDock } from "../../layout/dock/geometry";
+import { canvasFromDock, dockFromCanvas } from "../../layout/modes";
+import { DOCK_GAP } from "../workspace/size";
 import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowKind, type WindowRef } from "../../layout/kinds";
 import type { Placement, Rect } from "../../layout/placement";
 import { kstDay, KST_OFFSET_SECONDS } from "../../lib/kst";
 import type { Density } from "../../persist/density";
 import type { UiPrefs } from "../../persist/uiState";
 
-type LayoutMode = UiPrefs["layoutMode"];
+type LayoutMode = UiPrefs["placementMode"];
 
 export interface PreviewBox {
   readonly id: string;
@@ -56,13 +58,14 @@ export function previewBoxes(input: {
   const [first, ...rest] = refs;
   if (!first) return [];
   const kindById = new Map(windows.map((window) => [window.id, window.kind]));
-  if (mode === "canvas" || placement.canvas !== null) {
+  if (mode === "canvas") {
     const area = canvasArea ?? DEFAULT_CANVAS_AREA;
-    const start = placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null);
-    const fitted = fitCanvas(start, refs, area);
-    const rects = rectsForArea(fitted, refs, area);
+    const canvas = placement.canvas === null && placement.dock !== null
+      ? canvasFromDock(fitDock(placement.dock, [first, ...rest]), [first, ...rest], { dock: { area, gap: DOCK_GAP }, canvas: area })
+      : fitCanvas(placement.canvas ?? (placement.dock === null ? presetPlacementFor(windows)?.canvas ?? null : null), refs, area);
+    const rects = rectsForArea(canvas, refs, area);
     const boxes: PreviewBox[] = [];
-    for (const id of fitted.order) {
+    for (const id of canvas.order) {
       const rect = rects[id];
       const kind = kindById.get(id);
       if (!rect || !kind) continue;
@@ -75,7 +78,9 @@ export function previewBoxes(input: {
     }
     return boxes;
   }
-  const dock = fitDock(placement.dock, [first, ...rest]);
+  const dock = placement.dock === null && placement.canvas !== null
+    ? dockFromCanvas(placement.canvas, [first, ...rest], { h: DOCK_VIRTUAL_AREA.h, gap: DOCK_VIRTUAL_GAP })
+    : fitDock(placement.dock, [first, ...rest]);
   const laid = layoutDock(dock.root, DOCK_VIRTUAL_AREA, DOCK_VIRTUAL_GAP);
   const boxes: PreviewBox[] = laid.groups.map(({ group, rect }) => {
     const activeKind = kindById.get(group.active) ?? kindById.get(group.tabs[0]!);

@@ -94,7 +94,7 @@ test("활성 캔버스 차트 닫기와 남은 차트 앞으로 보이기는 한
   const canvasArea = workArea(1256, 636)!;
   state().settlePlacement(placementForMode(layout().placement, windowRefs(layout().windows), "canvas", { dock: room, canvas: canvasArea }));
   state().setCanvasArea(canvasArea);
-  useUiStore.getState().setLayoutMode("canvas");
+  useUiStore.getState().setPlacementMode("canvas");
   const id = addWindow("chart", room)!;
   state().setPeriod(id, "W");
   const before = layout().placement;

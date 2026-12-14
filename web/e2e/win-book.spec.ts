@@ -858,7 +858,7 @@ test("캔버스 배치에서 NXT 불가 종목을 NXT로 보면 10호가 창에 
   bookWindow(scenario, CODE);
   replyBook(scenario, 70000);
   scenario.documents.saveLayout({ ...scenario.documents.layout(DEFAULT_LAYOUT_ID), placement: { v: 1, dock: null, canvas: null }, revision: scenario.documents.layout(DEFAULT_LAYOUT_ID).revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pickDesktopVenue(page, "NXT");
@@ -1459,7 +1459,7 @@ test.describe("10호가 창 높이 축소", () => {
     ];
     const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, book: { x: 0.01, y: 0.01, w: 0.05, h: 0.05 } }, order: ["cell-0", "book"] };
     scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ladderDensity: "ultra", rate: true } });
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ladderDensity: "ultra", rate: true } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: bookFitSnapshot() });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
@@ -1488,7 +1488,7 @@ test.describe("10호가 창 높이 축소", () => {
     ];
     const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, book: { x: 0.01, y: 0.01, w: 0.05, h: 0.05 } }, order: ["cell-0", "book"] };
     scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { version: ORDER_SETTINGS_VERSION, ladderDensity: "max", rate: false } });
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { version: ORDER_SETTINGS_VERSION, ladderDensity: "max", rate: false } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES } });
     const wide = bookFitSnapshot();
     const eightDigits = { ...wide, asks: wide.asks.map((level, index) => ({ ...level, quantity: 12_345_678 - index })), bids: wide.bids.map((level, index) => ({ ...level, quantity: 12_345_678 - index })) };

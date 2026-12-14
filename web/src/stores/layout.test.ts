@@ -372,7 +372,7 @@ test("settlePlacement(dirty: false)는 배치를 메모리에 반영하되 revis
 
 
 test("도킹 떠 있는 창의 한 동작을 한 단계로 기록하고 되돌리기는 원래 묶음 기억도 되살린다", () => {
-  useUiStore.setState((s) => ({ prefs: { ...s.prefs, layoutMode: "dock" } }));
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "dock" } }));
   state().load(structuredClone(DEFAULT_LAYOUT));
   const dock = fittedDock(state().layout);
   state().settleDock(dock);
@@ -399,7 +399,7 @@ test("도킹 떠 있는 창의 한 동작을 한 단계로 기록하고 되돌�
 });
 
 test("오래된 도킹 세션·배치·방식의 커밋을 거절하고 같은 배치는 기록하지 않는다", () => {
-  useUiStore.setState((s) => ({ prefs: { ...s.prefs, layoutMode: "dock" } }));
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "dock" } }));
   state().load(structuredClone(DEFAULT_LAYOUT));
   const dock = fittedDock(state().layout);
   state().settleDock(dock);
@@ -409,9 +409,9 @@ test("오래된 도킹 세션·배치·방식의 커밋을 거절하고 같은 �
   expect(state().steps).toHaveLength(0);
   expect(state().commitDock({ session: session - 1, expected: dock, next })).toBe(false);
   expect(state().commitDock({ session, expected: { ...dock }, next })).toBe(false);
-  useUiStore.setState((s) => ({ prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "canvas" } }));
   expect(state().commitDock({ session, expected: dock, next })).toBe(false);
-  useUiStore.setState((s) => ({ prefs: { ...s.prefs, layoutMode: "dock" } }));
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "dock" } }));
   state().commitDock({ session, expected: dock, next });
   state().load(state().layout);
   expect(state().dockOrigins.size).toBe(0);
@@ -422,7 +422,7 @@ test("오래된 도킹 세션·배치·방식의 커밋을 거절하고 같은 �
 
 
 test("저장하지 않은 기본 도킹의 커밋은 초기 저장 없이 원래 묶음을 기억하고 한 단계로 되돌린다", () => {
-  useUiStore.getState().setLayoutMode("dock");
+  useUiStore.getState().setPlacementMode("dock");
   state().load(structuredClone(DEFAULT_LAYOUT));
   const dock = fittedDock(state().layout);
   expect(state().commitDock({ session: state().session, expected: null, next: dock })).toBe(true);
@@ -764,7 +764,7 @@ test("다시 하기로 돌아오는 연동 차트는 지금 같은 색인 차트
 });
 
 test("빈 배치에서 시작한 기록을 되돌린 뒤 settlePlacement로 처음 배치를 만들고 다시 하면 빈 배치로 돌아가지 않는다", () => {
-  useUiStore.getState().setLayoutMode("dock");
+  useUiStore.getState().setPlacementMode("dock");
   state().load(structuredClone(DEFAULT_LAYOUT));
   const dock = fittedDock(state().layout);
   const floated = detachWindow(dock, windowId("screener"), { x: .2, y: .2, w: .3, h: .4 });

@@ -214,7 +214,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     const reclaimed = reclaimWindow(layoutId, window);
     set((s) => ({ steps: s.steps.map((step, i) => (i === s.steps.length - 1 ? withReclaimed(step, reclaimed) : step)) }));
   };
-  const canvasActive = () => useUiStore.getState().prefs.layoutMode === "canvas" && get().canvasArea !== null;
+  const canvasActive = () => useUiStore.getState().prefs.placementMode === "canvas" && get().canvasArea !== null;
   const arrangeCanvas = (windows: WindowState[], canvas: CanvasPlacement) => {
     const { layout } = get();
     if (windows === layout.windows && canvas === layout.placement.canvas) return;
@@ -272,14 +272,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     lockedWindows: [],
     commitDock: ({ session, expected, next }) => {
       const state = get();
-      if (useUiStore.getState().prefs.layoutMode !== "dock" || session !== state.session || expected !== state.layout.placement.dock) return false;
+      if (useUiStore.getState().prefs.placementMode !== "dock" || session !== state.session || expected !== state.layout.placement.dock) return false;
       if (next !== expected && JSON.stringify(next) !== JSON.stringify(expected ?? fittedDock(state.layout))) arrangeDock(state.layout.windows, next);
       return true;
     },
     attachFloat: (window) => {
       const state = get();
       const dock = state.layout.placement.dock;
-      if (dock && useUiStore.getState().prefs.layoutMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, window, state.dockOrigins.get(window), windowRefs(state.layout.windows)) });
+      if (dock && useUiStore.getState().prefs.placementMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, window, state.dockOrigins.get(window), windowRefs(state.layout.windows)) });
     },
     workspaceArea: null,
     setWorkspaceArea: (workspaceArea) => set({ workspaceArea }),
