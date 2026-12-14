@@ -174,3 +174,5 @@ python3 scripts/dev.py cargo test -p server financials::client::tls_tests
 실행 시작과 종료의 source나 기록한 산출물 실물이 다르면 실패로 기록한다. SIGTERM·SIGINT 처리 범위와 명령별 자식 종료 코드 구분은 [실행 근거 확인](web-checks.md#실행-근거-확인)을 따른다. 실제 DART smoke는 공유 `target/dev/bin`을 직접 실행하지 않고 검증한 실행별 사본을 사용한다. E2E에는 네이티브 실행 파일이 없다.
 
 서버 artifact의 `files`는 요청한 실행 파일만 기록한다. 기본값은 `vally-server`, `--bin dart-smoke`는 `dart-smoke`다. 동적 `libduckdb.so`는 별도 DuckDB artifact다. 이후 정상적인 라이브러리 설치를 서버 파일 변경으로 세지 않으며, 기록한 실행 파일과 라이브러리의 바이트 변경은 계속 거절한다. 웹 실행별 사본도 이 파일 목록을 유지한다.
+
+`python3 scripts/dev.py cargo test`를 `--no-run` 없이 실행하면 `manifest.json`의 `results.tests`에 시험 집계를 기록한다. `status`(`passed` 또는 `failed`), 패키지별 `packages.<패키지>`(`passed`, `failed`, `ignored`), 전체 합계 `totals`를 남기며, 패키지를 특정할 수 없는 결과가 있을 때만 `unmapped`를 추가한다. 사전 컴파일(`--no-run`) 단계에서 사용자가 `--message-format`을 따로 지정하지 않으면 `--message-format=json-render-diagnostics`를 붙여 산출물 JSON을 표준 출력에서 수집하고, 각 시험 바이너리의 실행 파일 경로와 `Doc-tests` 대상 이름으로 패키지를 매핑한다. 바이너리 이름이 여러 패키지에 겹쳐도 실행 파일 경로로 소속 패키지를 구분하며, 산출물 JSON은 명령 로그에 남기지 않는다. 시험 바이너리가 실패하거나 요약 줄을 내기 전에 비정상 종료해 Cargo가 중단되면 그때까지 완료된 바이너리의 부분 집계와 `status: "failed"`를 기록한다.
