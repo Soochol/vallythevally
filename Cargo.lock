@@ -1218,8 +1218,8 @@ dependencies = [
  "market-time",
  "serde",
  "serde_json",
- "server",
  "service-env",
+ "shared-data",
  "test-features",
  "tokio",
  "tokio-tungstenite",
@@ -1231,6 +1231,8 @@ dependencies = [
 name = "feed-ingest"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
+ "browser-contract",
  "contract",
  "domain",
  "hub-tap",
@@ -1239,6 +1241,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "shared-data",
  "test-features",
  "tokio",
  "tracing",

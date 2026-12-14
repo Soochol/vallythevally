@@ -6,7 +6,7 @@ use feed_ingest::broker::{BarWants, Normalizer};
 use feed_ingest::expected::NxtListing;
 use kiwoom_core::realtime::{RealItem, WsFrame, parse_ws_frame, to_market_data};
 use serde_json::{Value, json};
-use server::market_source::stream::StreamEvent;
+use broker_io::market_source::stream::StreamEvent;
 
 fn received_at() -> KstTime {
     KstTime::from_kst_civil(KstDate::parse_yyyymmdd("20261204").unwrap(), TimeOfDay::hms(9, 30, 2).unwrap())

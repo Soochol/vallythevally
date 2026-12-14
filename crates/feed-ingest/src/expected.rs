@@ -4,10 +4,10 @@ use std::sync::{Arc, RwLock};
 use contract::feed::{ViDirection as ContractViDirection, ViMarket as ContractViMarket, ViRow};
 use contract::ingest::MarketData;
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, resolve_trade_time};
-use server::api;
+use browser_contract as api;
 use server::market::vi::{BaseAfterRelease, ViBoard};
-use server::market_source::stream::{BookSnapshot, Exchange, ExpectedQuote, ExpectedTrade};
-use server::market_source::vi::{ViAlert, ViMarket, ViSignal};
+use broker_io::market_source::stream::{BookSnapshot, Exchange, ExpectedQuote, ExpectedTrade};
+use broker_io::market_source::vi::{ViAlert, ViMarket, ViSignal};
 use server::quotes;
 
 const BOOK_VENUES: [Venue; 3] = [Venue::Combined, Venue::Krx, Venue::Nxt];

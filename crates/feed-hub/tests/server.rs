@@ -411,21 +411,21 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
 
     let day_str = "20261203";
     let t0 = KstTime::from_kst_civil(KstDate::new(2026, 12, 3).unwrap(), TimeOfDay::hms(9, 10, 0).unwrap());
-    let mut writer = server::shared_data::WhaleLogWriter::open(&server::shared_data::whale_log_path(&dir, day_str, "k1")).unwrap();
+    let mut writer = shared_data::WhaleLogWriter::open(&shared_data::whale_log_path(&dir, day_str, "k1")).unwrap();
     writer
-        .append_one(&server::shared_data::WhaleLogRecord {
+        .append_one(&shared_data::WhaleLogRecord {
             seq: 1,
             at_ms: t0.unix() * 1_000,
             sec: 33_000,
             symbol: "005930".to_owned(),
-            side: server::shared_data::WhaleLogSide::Buy,
+            side: shared_data::WhaleLogSide::Buy,
             price_won: 75_000,
             qty: 2_000,
             amount_won: 150_000_000,
-            venue: server::shared_data::WhaleLogVenue::Krx,
+            venue: shared_data::WhaleLogVenue::Krx,
         })
         .unwrap();
-    let link_path = server::shared_data::flow_links_path(&dir, day_str, "k1");
+    let link_path = shared_data::flow_links_path(&dir, day_str, "k1");
     std::fs::create_dir_all(link_path.parent().unwrap()).unwrap();
     std::fs::write(&link_path, format!("{{\"t\":{},\"event\":\"live\"}}\n", t0.unix() * 1_000)).unwrap();
 
