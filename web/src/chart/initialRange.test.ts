@@ -250,3 +250,90 @@ describe("holding the first range", () => {
     expect(calls.at(-1)).toBe("lock false");
   });
 });
+
+describe("refitting while the first range is held", () => {
+  function setupLive(initialBars: Bar[]) {
+    let data = initialBars;
+    let plotWidth = 750;
+    let current: IRange<number> | null = null;
+    const paints: (() => void)[] = [];
+    const placed: IRange<number>[] = [];
+    const scale: RangeScale = {
+      timeToIndex: (t) => {
+        const index = data.findIndex((bar) => Number(toChartTime(bar.t)) === Number(t));
+        return (index === -1 ? null : index) as ReturnType<RangeScale["timeToIndex"]>;
+      },
+      setVisibleLogicalRange: (r) => { current = r as IRange<number>; placed.push(current); },
+      getVisibleLogicalRange: () => current,
+      applyOptions: () => {},
+      width: () => plotWidth,
+    };
+    const initial = new InitialRange(() => scale, () => ({ width: 900, height: 400 }), (callback) => { paints.push(callback); });
+    const input = (visibleBars: number | null = null) => ({ bars: data, period: "1m" as const, visibleBars, narrow: false });
+    return {
+      initial,
+      placed,
+      paints,
+      input,
+      narrowPlot: (width: number) => { plotWidth = width; },
+      setBars: (next: Bar[]) => { data = next; },
+      moveRange: (range: IRange<number>) => { current = range; },
+      current: () => current,
+    };
+  }
+
+  const FIVE_DAYS = minuteDays(5, 100);
+
+  test("after the plot narrows the held range stays where it was", () => {
+    const { initial, placed, input, narrowPlot, paints } = setupLive(FIVE_DAYS);
+    const first = initial.fit(input());
+    paints[0]!();
+    narrowPlot(700);
+    expect(initial.refit(input())).toEqual(first);
+    expect(placed).toEqual([first]);
+    expect(initial.held).toBe(true);
+  });
+
+  test("after minute bars arrive the held range keeps its span and its distance from the last bar", () => {
+    const { initial, input, setBars, paints } = setupLive(FIVE_DAYS.slice(0, 500));
+    const first = initial.fit(input())!;
+    paints[0]!();
+    setBars(minuteDays(6, 100).slice(0, 530));
+    expect(initial.refit(input())).toEqual({ from: first.from + 30, to: first.to + 30 });
+    expect(initial.held).toBe(true);
+  });
+
+  test("changing the chosen visible bars computes the range again", () => {
+    const { initial, input } = setupLive(FIVE_DAYS);
+    initial.fit(input());
+    expect(initial.refit(input(50))).toEqual({ from: 450, to: 499 + RIGHT_OFFSET });
+  });
+
+  test("a refit with nothing held fits from scratch", () => {
+    const { initial, input, narrowPlot } = setupLive(FIVE_DAYS);
+    narrowPlot(700);
+    expect(initial.refit(input())).toEqual(initialRangeOf({ ...input(), plotWidth: 700 }, 0, 499));
+    expect(initial.held).toBe(true);
+  });
+
+  test("older bars prepended before the deferred paint do not release the hold", () => {
+    const { initial, input, setBars, moveRange, paints, current } = setupLive(FIVE_DAYS.slice(100));
+    const first = initial.fit(input())!;
+    setBars(FIVE_DAYS);
+    moveRange({ from: first.from + 100, to: first.to + 100 });
+    paints[0]!();
+    expect(initial.held).toBe(true);
+    initial.rangeChanged(current());
+    expect(initial.held).toBe(true);
+  });
+
+  test("a range moved by the user after bars were prepended still releases", () => {
+    const { initial, input, setBars, moveRange, paints } = setupLive(FIVE_DAYS.slice(100));
+    const first = initial.fit(input())!;
+    setBars(FIVE_DAYS);
+    moveRange({ from: first.from + 100, to: first.to + 100 });
+    paints[0]!();
+    initial.rangeChanged({ from: first.from + 90, to: first.to + 90 });
+    expect(initial.held).toBe(false);
+  });
+});
