@@ -100,7 +100,7 @@ impl AlertState {
 #[cfg(test)]
 mod tests {
     use domain::{KstDate, KstTime, TimeOfDay};
-    use server::api::{KstDate as ApiDate, UnixSeconds};
+    use browser_contract::{KstDate as ApiDate, UnixSeconds};
     use server::screener::status_file::{CopyStatusFile, DaemonRunState, RefetchSummaryStatus, STATUS_FILE_VERSION};
 
     use super::{AlertState, ScreenerAlert};

@@ -5,7 +5,7 @@ use server::screener::memory::Edition;
 use server::screener::refetch_policy::{AUTO_REFETCH_MAX_SYMBOLS, AutoRefetchPolicy};
 use server::screener::store::{Store, StoreError};
 use server::screener::{detect_snapshot_adjustments, detect_snapshot_resolved_mismatches};
-use server::shared_data::{Loaded, SnapshotBody};
+use shared_data::{Loaded, SnapshotBody};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,11 +111,11 @@ mod tests {
     use std::num::NonZeroU64;
 
     use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume};
-    use server::api::Market;
-    use server::kiwoom::wire::MillionWon;
-    use server::market_source::ScreenerListing;
+    use browser_contract::Market;
+    use broker_io::kiwoom::wire::MillionWon;
+    use broker_io::market_source::ScreenerListing;
     use server::screener::store::{DayBar, Store, Write};
-    use server::shared_data::{DataKind, Header, Loaded, SnapshotBody, SnapshotRow};
+    use shared_data::{DataKind, Header, Loaded, SnapshotBody, SnapshotRow};
 
     use server::screener::refetch_policy::{AUTO_REFETCH_MAX_DAILY_RETRIES, AUTO_REFETCH_MAX_SYMBOLS};
 

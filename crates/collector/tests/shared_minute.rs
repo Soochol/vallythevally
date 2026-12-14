@@ -21,7 +21,7 @@ use futures::future::BoxFuture;
 use futures::{Sink, Stream, StreamExt};
 use serde_json::{Value, json};
 use server::config::Secret;
-use server::shared_data::{MinuteBar, MinuteInstrument, MinuteVenue, TradeMinuteLine, minute_path};
+use shared_data::{MinuteBar, MinuteInstrument, MinuteVenue, TradeMinuteLine, minute_path};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
@@ -615,7 +615,7 @@ async fn the_session_feeds_books_to_the_quote_minutes() {
     let run = start_with_quotes(&data, "k1", store, Some(shared.clone())).await;
     let frames = [book("005930", "090001", 7), book("005930", "090059", 9), book("005930", "090100", 11)];
     frames.iter().for_each(|frame| run.push(frame));
-    let quotes = || server::shared_data::read_quote_day(&shared, &DAY.to_string(), "005930").unwrap();
+    let quotes = || shared_data::read_quote_day(&shared, &DAY.to_string(), "005930").unwrap();
     for _ in 0..200 {
         settle().await;
         if quotes().is_some_and(|day| day.minutes.len() == 2) {

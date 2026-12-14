@@ -2,7 +2,7 @@ pub(crate) mod read;
 pub(crate) mod task;
 
 use domain::{MicroEvent, MicroEventKind, MicroSide};
-use server::shared_data::FlowRow;
+use shared_data::FlowRow;
 
 pub use task::{FLUSH_EVERY, MicroFeed, MicroStats, MicroWorker, spawn};
 

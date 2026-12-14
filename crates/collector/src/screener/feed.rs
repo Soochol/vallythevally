@@ -9,14 +9,14 @@ use futures::future::BoxFuture;
 use reqwest::Url;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use server::api::{ApiError, ApiErrorCode, ApiErrorReason, BarsPage};
+use browser_contract::{ApiError, ApiErrorCode, ApiErrorReason, BarsPage};
 use server::bars::BarError;
-use server::kiwoom::wire::{KrxDailyRow, KrxDayQuote};
-use server::market_source::{ScreenerListing, SourceFailure};
+use broker_io::kiwoom::wire::{KrxDailyRow, KrxDayQuote};
+use broker_io::market_source::{ScreenerListing, SourceFailure};
 use server::screener::feed::{CalendarUse, DailyCursor, DailyPage, MAX_HISTORY_PAGES, ScreenerFeed};
 use server::screener::snapshot_row_to_day_quote;
 use server::screener::store::DayBar;
-use server::shared_data::{Board, DataKind, Loaded, SnapshotBody, SymbolsBody};
+use shared_data::{Board, DataKind, Loaded, SnapshotBody, SymbolsBody};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
@@ -360,10 +360,10 @@ mod tests {
     use axum::extract::Json;
     use axum::routing::post;
     use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
-    use server::kiwoom::wire::{KrxDayQuote, MillionWon, StockQuotesResponse, parse_krx_quotes};
+    use broker_io::kiwoom::wire::{KrxDayQuote, MillionWon, StockQuotesResponse, parse_krx_quotes};
     use server::screener::feed::ScreenerFeed;
     use server::screener::store::{DayBar, Write};
-    use server::shared_data::{DataKind, Header, SnapshotBody, SnapshotRow, write_snapshot};
+    use shared_data::{DataKind, Header, SnapshotBody, SnapshotRow, write_snapshot};
     use tokio::net::UnixListener;
 
     use super::QuerySocketFeed;

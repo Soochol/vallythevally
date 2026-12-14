@@ -9,7 +9,7 @@ use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, write_plan
 use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
 use serde_json::{Map, json};
-use server::shared_data::{closed_day_dir, live_day_dir, read_quote_day};
+use shared_data::{closed_day_dir, live_day_dir, read_quote_day};
 use tempfile::tempdir;
 
 const BROKEN: u32 = 20_261_118;

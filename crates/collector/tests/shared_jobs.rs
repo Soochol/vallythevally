@@ -24,9 +24,9 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
 use server::config::Secret;
-use server::kiwoom::token_file::credential_id;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::Broker;
+use broker_io::kiwoom::token_file::credential_id;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use shared_data::Broker;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep};
 
@@ -870,15 +870,15 @@ async fn a_kiwoom_rest_child_that_halts_on_8050_retires_at_once_and_rebalances_s
 
 struct FakeKisTransport;
 
-impl server::kis::transport::Transport for FakeKisTransport {
-    fn send(&self, request: server::kis::transport::HttpRequest) -> BoxFuture<'static, Result<server::kis::transport::HttpResponse, server::kis::transport::TransportError>> {
+impl broker_io::kis::transport::Transport for FakeKisTransport {
+    fn send(&self, request: broker_io::kis::transport::HttpRequest) -> BoxFuture<'static, Result<broker_io::kis::transport::HttpResponse, broker_io::kis::transport::TransportError>> {
         let reply = match request.path {
-            "/oauth2/tokenP" => Ok(server::kis::transport::HttpResponse {
+            "/oauth2/tokenP" => Ok(broker_io::kis::transport::HttpResponse {
                 status: 200,
                 tr_cont: None,
                 body: json!({"access_token": "FAKE-KIS-TOKEN-1", "access_token_token_expired": "2099-12-31 00:00:00"}).to_string(),
             }),
-            _ => Ok(server::kis::transport::HttpResponse {
+            _ => Ok(broker_io::kis::transport::HttpResponse {
                 status: 200,
                 tr_cont: None,
                 body: json!({"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상", "output": []}).to_string(),

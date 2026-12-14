@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use contract::Broker;
 use rest_pool::{CoolingCause, Health, LaneReport};
-use server::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, UpstreamFault, Witness};
+use broker_io::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, UpstreamFault, Witness};
 
 use crate::protocol::{SourceLine, SourcePhase};
 
@@ -89,7 +89,7 @@ mod tests {
     use std::time::Duration;
 
     use domain::KstTime;
-    use server::market_source::health::HealthBoard;
+    use broker_io::market_source::health::HealthBoard;
 
     use super::*;
 

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use domain::{StockCode, Venue};
 use serde::{Deserialize, Serialize};
-use server::kiwoom::api::StockQuotes;
-use server::kiwoom::rest::{KiwoomRest, MergeScope, Priority};
-use server::kiwoom::wire::QuoteRow;
+use broker_io::kiwoom::api::StockQuotes;
+use broker_io::kiwoom::rest::{KiwoomRest, MergeScope, Priority};
+use broker_io::kiwoom::wire::QuoteRow;
 
 use crate::build::store::write_atomically;
 use crate::kst::KstTime;

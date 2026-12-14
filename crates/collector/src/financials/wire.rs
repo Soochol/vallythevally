@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use server::api::FinancialUpdatePage;
+use browser_contract::FinancialUpdatePage;
 
 use super::listing::ListingInfo;
 

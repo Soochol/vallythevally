@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use server::shared_data::{daily_micro_path, micro_minutes};
+use shared_data::{daily_micro_path, micro_minutes};
 use tempfile::tempdir;
 
 use super::*;

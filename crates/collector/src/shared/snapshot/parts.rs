@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::{KstDate, KstTime};
-use server::shared_data::{Broker, DataKind, Header, SnapshotBody, SnapshotRow, SourceKey, write_snapshot};
+use shared_data::{Broker, DataKind, Header, SnapshotBody, SnapshotRow, SourceKey, write_snapshot};
 
 use super::VenueName;
 use super::fetch::Part;

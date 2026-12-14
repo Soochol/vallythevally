@@ -11,20 +11,20 @@ use collector::shared::{JobLoop, LoopStats, Market, Slice};
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::api::{Excludes, Ranking, RankingMarket, Venue};
+use browser_contract::{Excludes, Ranking, RankingMarket, Venue};
 use market_time::{Clock, kst};
 use server::config::{KisCredentials, Secret};
-use server::kis::api::KisApiId;
-use server::kis::auth::KisAuth;
-use server::kis::rest::KisRest;
-use server::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::market_source::Priority;
-use server::market_source::rankings::{Demand, RankingSource, condition_key};
+use broker_io::kis::api::KisApiId;
+use broker_io::kis::auth::KisAuth;
+use broker_io::kis::rest::KisRest;
+use broker_io::kis::token_file::{Saved, SavedToken, TokenFile, credential_id};
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::KiwoomRest;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::market_source::Priority;
+use broker_io::market_source::rankings::{Demand, RankingSource, condition_key};
 use server::rankings::KiwoomRankings;
-use server::shared_data::{Broker, ConditionState, MergedRankings, SharedData, default_rankings};
+use shared_data::{Broker, ConditionState, MergedRankings, SharedData, default_rankings};
 use tokio::time::sleep;
 
 const DATE: u32 = 20261118;
@@ -130,12 +130,12 @@ fn kis_fixture_of(path: &str) -> &'static str {
     .unwrap_or_else(|| panic!("모르는 한투 경로 {path}"))
 }
 
-impl server::kis::transport::Transport for FakeKis {
-    fn send(&self, request: server::kis::transport::HttpRequest) -> BoxFuture<'static, Result<server::kis::transport::HttpResponse, server::kis::transport::TransportError>> {
+impl broker_io::kis::transport::Transport for FakeKis {
+    fn send(&self, request: broker_io::kis::transport::HttpRequest) -> BoxFuture<'static, Result<broker_io::kis::transport::HttpResponse, broker_io::kis::transport::TransportError>> {
         self.sent.lock().unwrap().push(request.path);
         let body = server_fixture(&format!("kis/rankings/{}", kis_fixture_of(request.path)));
         let status = if self.answering.load(Ordering::SeqCst) { 200 } else { 500 };
-        Box::pin(async move { Ok(server::kis::transport::HttpResponse { status, tr_cont: None, body }) })
+        Box::pin(async move { Ok(broker_io::kis::transport::HttpResponse { status, tr_cont: None, body }) })
     }
 }
 
@@ -154,7 +154,7 @@ fn kis_rest(fake: &Arc<FakeKis>, clock: &Clock, folder: &Path) -> KisRest {
         })
         .unwrap();
     let credentials = KisCredentials { app_key: Secret::new(KIS_APP_KEY.into()), app_secret: Secret::new("FAKE-KIS-SECRET".into()) };
-    let transport: Arc<dyn server::kis::transport::Transport> = fake.clone();
+    let transport: Arc<dyn broker_io::kis::transport::Transport> = fake.clone();
     KisRest::new(transport.clone(), KisAuth::new(credentials, path, transport, clock.clone()))
 }
 
@@ -317,7 +317,7 @@ async fn when_one_condition_fails_the_others_are_new_and_it_keeps_its_old_value_
 
     assert_eq!(stats.runs(), 2);
     let merged = merged_of(folder.path());
-    let rankings = [Ranking::TradeAmount { market: RankingMarket::All, venue: Venue::Combined, excludes: KEEP_ALL, exclude_managed: false }, Ranking::Gainers { market: RankingMarket::Kospi, venue: Venue::Combined, include_limit: true, min_trade_amount: server::api::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false }];
+    let rankings = [Ranking::TradeAmount { market: RankingMarket::All, venue: Venue::Combined, excludes: KEEP_ALL, exclude_managed: false }, Ranking::Gainers { market: RankingMarket::Kospi, venue: Venue::Combined, include_limit: true, min_trade_amount: browser_contract::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false }];
     let fresh = merged.find(&rankings[0], 1).unwrap();
     let failed = merged.find(&rankings[1], 1).unwrap();
     assert_eq!(fresh.state, ConditionState::Ready);
@@ -376,7 +376,7 @@ async fn a_job_started_after_a_reassignment_keeps_the_previous_value_when_its_fi
     let restarted = loop_of(options, Slice::WHOLE, &[Broker::Kiwoom]);
     run_for(&restarted, Market::Kiwoom(&rest), "rest-01", folder.path(), &clock, &LoopStats::default(), 5).await;
     let merged = merged_of(folder.path());
-    let gainers = Ranking::Gainers { market: RankingMarket::Kospi, venue: Venue::Combined, include_limit: true, min_trade_amount: server::api::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false };
+    let gainers = Ranking::Gainers { market: RankingMarket::Kospi, venue: Venue::Combined, include_limit: true, min_trade_amount: browser_contract::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false };
     let found = merged.find(&gainers, 1).unwrap();
     assert!(matches!(found.state, ConditionState::Failed { .. }), "{:?}", found.state);
     assert!(found.last.is_some(), "새로 뜬 일도 파일의 이전 값을 이어받는다");
@@ -427,11 +427,11 @@ fn pool_of(folder: &Path, transport: Arc<LaneKiwoom>, clock: &Clock) -> Arc<rest
         .into_iter()
         .map(|name| {
             let path = folder.join("keys").join(name).join("token.json");
-            let lock = server::instance::InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
-            let credential = server::kiwoom::token_file::credential_id(&format!("FAKE-APPKEY-{name}"));
-            let token = server::kiwoom::token_file::SavedToken { value: format!("FAKE-TOKEN-{name}"), expires_dt: "20991231000000".to_owned(), issued_at: 1 };
-            let saved = server::kiwoom::token_file::Saved { credential: Some(credential.clone()), token: Some(token), last_request_at: 1, ..Default::default() };
-            server::kiwoom::token_file::TokenFile::new(path.clone(), &lock).save(&saved).unwrap();
+            let lock = broker_io::instance::InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
+            let credential = broker_io::kiwoom::token_file::credential_id(&format!("FAKE-APPKEY-{name}"));
+            let token = broker_io::kiwoom::token_file::SavedToken { value: format!("FAKE-TOKEN-{name}"), expires_dt: "20991231000000".to_owned(), issued_at: 1 };
+            let saved = broker_io::kiwoom::token_file::Saved { credential: Some(credential.clone()), token: Some(token), last_request_at: 1, ..Default::default() };
+            broker_io::kiwoom::token_file::TokenFile::new(path.clone(), &lock).save(&saved).unwrap();
             rest_pool::LaneSpec { name: name.to_owned(), token_path: path, credential }
         })
         .collect();

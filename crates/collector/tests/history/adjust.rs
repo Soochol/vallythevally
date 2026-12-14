@@ -12,8 +12,8 @@ use market_time::{Clock, kst};
 use server::history::{
     AdjustmentRatio, AdjustmentState, DailyBar, DataKind, FillBound, HistoryWriter, MinuteBar, MinuteDay, MinuteOfDay, SeriesRead,
 };
-use server::kiwoom::wire::WON_PER_MILLION_U64;
-use server::shared_data::SnapshotRow;
+use broker_io::kiwoom::wire::WON_PER_MILLION_U64;
+use shared_data::SnapshotRow;
 use tokio::sync::watch;
 
 use crate::support::{SyntheticState, TestRig, base_price_won, code, d, load_test_calendar, write_test_snapshot};

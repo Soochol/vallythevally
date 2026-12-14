@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow_array::{Array, Int64Array, StringArray};
 use domain::StockCode;
-use server::market_source::stream::TradeSide;
-use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteBucket, StockMinuteFolder, is_foreign_broker_name, parse_hhmmss};
+use broker_io::market_source::stream::TradeSide;
+use shared_data::micro_minutes::{DayBounds, ProgramMinuteBucket, StockMinuteFolder, is_foreign_broker_name, parse_hhmmss};
 
 use super::super::daily_micro::{bool_col, int64_col, projected_reader, string_col};
 use super::super::merge::into_io;

@@ -10,7 +10,7 @@ use parquet::basic::{Compression, Encoding, ZstdLevel};
 use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::schema::types::ColumnPath;
-use server::shared_data::micro_minutes::{
+use shared_data::micro_minutes::{
     self, BrokerMinuteSummary, ColumnType, FORMAT_VERSION, METADATA_BUCKET, METADATA_BUCKETS, METADATA_FORMAT_VERSION, MicroMinuteRow,
     ProgramMinuteSummary, SCHEMA_COLUMNS, TickMinuteSummary,
 };

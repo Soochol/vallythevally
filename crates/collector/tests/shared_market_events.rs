@@ -8,13 +8,13 @@ use collector::shared::{JobLoop, JobName, LoopStats, Market, Slice};
 use domain::KstDate;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use server::api::{Market as ApiMarket, ViDirection};
+use browser_contract::{Market as ApiMarket, ViDirection};
 use market_time::{Clock, kst};
 use server::config::Secret;
-use server::kiwoom::auth::KiwoomAuth;
-use server::kiwoom::rest::{Access, KiwoomRest};
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{DataKind, SharedData};
+use broker_io::kiwoom::auth::KiwoomAuth;
+use broker_io::kiwoom::rest::{Access, KiwoomRest};
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use shared_data::{DataKind, SharedData};
 use tokio::time::sleep;
 
 fn today() -> KstDate {

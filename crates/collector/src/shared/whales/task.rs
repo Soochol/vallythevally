@@ -271,7 +271,7 @@ mod tests {
     use std::io;
     use std::sync::Mutex;
 
-    use server::shared_data::{WhaleLogSide, WhaleLogVenue};
+    use shared_data::{WhaleLogSide, WhaleLogVenue};
 
     use super::*;
 

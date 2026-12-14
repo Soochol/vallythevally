@@ -8,11 +8,11 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{KstDate, StockCode, Venue};
 use rest_pool::{PoolError, RestPool};
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
-use server::kiwoom::api::{DailyChart, StockQuotes};
-use server::kiwoom::market_source::KiwoomPages;
-use server::kiwoom::wire::{parse_krx_daily, parse_krx_quotes};
-use server::market_source::{Cursor, MergeScope, Priority, SourceError};
+use browser_contract::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
+use broker_io::kiwoom::api::{DailyChart, StockQuotes};
+use broker_io::kiwoom::market_source::KiwoomPages;
+use broker_io::kiwoom::wire::{parse_krx_daily, parse_krx_quotes};
+use broker_io::market_source::{Cursor, MergeScope, Priority, SourceError};
 
 use super::screener_wire::{
     DAILY_PATH, DAY_QUOTES_PATH, DailyBar, DailyCursor, DailyPage, DayQuote, DayQuotesRequest, DayQuotesResponse, MAX_DAY_QUOTES,
@@ -86,7 +86,7 @@ struct DailyRequest {
 }
 
 fn parse_base_date(raw: &str) -> Option<KstDate> {
-    KstDate::parse_yyyymmdd(raw).or_else(|| raw.parse::<server::api::KstDate>().ok().map(|date| date.0))
+    KstDate::parse_yyyymmdd(raw).or_else(|| raw.parse::<browser_contract::KstDate>().ok().map(|date| date.0))
 }
 
 fn parse_daily_request(params: &HashMap<String, String>) -> Result<DailyRequest, AnswerError> {

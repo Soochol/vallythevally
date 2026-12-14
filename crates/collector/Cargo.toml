@@ -16,10 +16,13 @@ name = "collector"
 path = "src/main.rs"
 
 [dependencies]
+broker-io = { path = "../broker-io" }
+browser-contract = { path = "../browser-contract" }
 hoga-format = { path = "../hoga-format" }
 hub-tap = { path = "../hub-tap" }
 market-time = { path = "../market-time" }
 server = { path = "../server", default-features = false }
+shared-data = { path = "../shared-data" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 rest-pool = { path = "../rest-pool" }

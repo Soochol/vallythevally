@@ -9,8 +9,8 @@ use serde_json::json;
 use server::collected::Collected;
 use server::collected_store::CollectedStore;
 use server::micro_series::{bucket_brokers_by_minute, bucket_program_by_minute};
-use server::shared_data::CollectorPaths;
-use server::shared_data::micro_minutes::{
+use shared_data::CollectorPaths;
+use shared_data::micro_minutes::{
     self, BrokerMinuteSummary, MicroMinuteRow, ProgramMinuteSummary, TickMinuteSummary,
 };
 use tempfile::tempdir;
