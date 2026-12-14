@@ -3,28 +3,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::{Notify, Semaphore};
 
-pub(crate) struct PauseGate {
+pub struct PauseGate {
     arrived: Notify,
     has_arrived: AtomicBool,
     released: Semaphore,
 }
 
 impl PauseGate {
-    pub(crate) fn new() -> (Arc<Self>, Pause) {
+    pub fn new() -> (Arc<Self>, Pause) {
         let gate = Arc::new(Self { arrived: Notify::new(), has_arrived: AtomicBool::new(false), released: Semaphore::new(0) });
         (gate.clone(), Pause(gate))
     }
 
-    pub(crate) fn is_released(&self) -> bool {
+    pub fn is_released(&self) -> bool {
         self.released.is_closed()
     }
 
-    pub(crate) fn arrive(&self) {
+    pub fn arrive(&self) {
         self.has_arrived.store(true, Ordering::SeqCst);
         self.arrived.notify_waiters();
     }
 
-    pub(crate) async fn wait_for_release(&self) {
+    pub async fn wait_for_release(&self) {
         let _ = self.released.acquire().await;
     }
 }

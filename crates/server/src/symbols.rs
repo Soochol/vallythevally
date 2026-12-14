@@ -12,7 +12,7 @@ use crate::kiwoom::rest::{KiwoomError, KiwoomRest};
 use crate::market_source::{GenerationTicket, MarketSource, Priority, SourceError, SourceGeneration};
 use crate::shared_data::SymbolsBody;
 
-pub use crate::kiwoom::market_source::ListingPages;
+pub use crate::kiwoom::market_source::{ListingPages, fetch_listing_rows};
 pub use crate::market_source::{Directory, MAX_LIST_PAGES, SearchFilter, directory_of, normalize};
 
 pub const READY_WAIT: Duration = Duration::from_secs(10);

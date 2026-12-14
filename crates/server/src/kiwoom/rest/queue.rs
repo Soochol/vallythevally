@@ -174,13 +174,13 @@ pub struct Usage {
 
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QueueDepth {
-    pub(crate) queued: usize,
-    pub(crate) abandoned: usize,
+pub struct QueueDepth {
+    pub queued: usize,
+    pub abandoned: usize,
 }
 
 #[cfg(test)]
-pub(crate) struct QueueHold(pub(super) Arc<Inner>);
+pub struct QueueHold(pub(super) Arc<Inner>);
 
 #[cfg(test)]
 impl Drop for QueueHold {

@@ -121,7 +121,7 @@ impl KiwoomStream {
         (KiwoomStream { desired, account: AccountFeed::new(), vi_backfill: None, restart: Restart::new().0 }, rx)
     }
 
-    pub(crate) fn with_vi_backfill(self, rest: KiwoomRest, clock: Clock) -> KiwoomStream {
+    pub fn with_vi_backfill(self, rest: KiwoomRest, clock: Clock) -> KiwoomStream {
         KiwoomStream { vi_backfill: Some(ViBackfill::new(rest, clock)), ..self }
     }
 

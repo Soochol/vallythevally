@@ -1,7 +1,13 @@
 use std::collections::BTreeSet;
+use std::fmt;
 use std::time::Duration;
 
+use aes::Aes256;
+use base64::Engine;
+use cbc::cipher::block_padding::Pkcs7;
+use cbc::cipher::{BlockDecryptMut, KeyIvInit};
 use futures::{Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
+use kiwoom_core::secret::Secret;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{mpsc, watch};
@@ -9,9 +15,35 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::auth::{AuthError, KisAuth};
-use super::notice::NoticeCipher;
 use super::error::{Category, Failure, judge_control};
 use crate::market_source::stream::Restart;
+
+const KEY_BYTES: usize = 32;
+const IV_BYTES: usize = 16;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct NoticeCipher {
+    key: Secret<String>,
+    iv: Secret<String>,
+}
+
+impl NoticeCipher {
+    pub fn new(key: String, iv: String) -> Option<NoticeCipher> {
+        (key.len() == KEY_BYTES && iv.len() == IV_BYTES).then(|| NoticeCipher { key: Secret::new(key), iv: Secret::new(iv) })
+    }
+
+    pub fn open(&self, sealed: &str) -> Option<String> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(sealed.trim()).ok()?;
+        let decryptor = cbc::Decryptor::<Aes256>::new_from_slices(self.key.expose().as_bytes(), self.iv.expose().as_bytes()).ok()?;
+        String::from_utf8(decryptor.decrypt_padded_vec_mut::<Pkcs7>(&bytes).ok()?).ok()
+    }
+}
+
+impl fmt::Debug for NoticeCipher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("NoticeCipher([가림])")
+    }
+}
 
 pub const KIS_REALTIME_LIMIT: usize = 40;
 const EVENT_BUFFER: usize = 4096;

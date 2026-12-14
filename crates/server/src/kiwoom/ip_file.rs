@@ -17,7 +17,7 @@ pub struct RegisteredIpFile {
 }
 
 impl RegisteredIpFile {
-    pub(super) fn new(file: PrivateFile) -> Self {
+    pub fn new(file: PrivateFile) -> Self {
         RegisteredIpFile { file }
     }
 

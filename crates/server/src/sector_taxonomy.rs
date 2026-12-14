@@ -109,7 +109,7 @@ pub fn tracked_sector_codes(market: Market) -> impl Iterator<Item = &'static str
         .map(|entry| entry.common)
 }
 
-pub(crate) fn warn_unknown_once(market: Market, code: &str) {
+pub fn warn_unknown_once(market: Market, code: &str) {
     static WARNED: OnceLock<Mutex<HashSet<(Market, String)>>> = OnceLock::new();
     let seen = WARNED.get_or_init(|| Mutex::new(HashSet::new()));
     let mut guard = seen.lock().unwrap_or_else(|e| e.into_inner());

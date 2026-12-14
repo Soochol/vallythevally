@@ -156,7 +156,7 @@ pub struct PreparedRebind {
 }
 
 impl PreparedRebind {
-    pub(crate) fn merge_displaced(&mut self, displaced: &DisplacedRecords) {
+    pub fn merge_displaced(&mut self, displaced: &DisplacedRecords) {
         if self.state.credentials.as_ref().map(|c| c.id.as_str()) != displaced.credential_id.as_deref() {
             return;
         }
@@ -302,7 +302,7 @@ impl KiwoomAuth {
         displaced
     }
 
-    pub(crate) fn merge_displaced(&self, displaced: &DisplacedRecords) {
+    pub fn merge_displaced(&self, displaced: &DisplacedRecords) {
         let halt = {
             let mut st = self.lock();
             if st.credentials.as_ref().map(|c| c.id.as_str()) != displaced.credential_id.as_deref() {
