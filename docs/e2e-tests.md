@@ -74,6 +74,12 @@ Playwright 설정이 `fullyParallel: true`라서 같은 파일의 시험도 서�
 
 `retries`는 0이다. 흔들리는 시험은 다시 시도로 덮지 않고 원인을 고친다.
 
+기본 설정의 Playwright `trace`는 `"off"`다. 실패 원인을 추적하려면 `VALLY_E2E_TRACE=retain-on-failure`(또는 `on`, `1`)를 켜고 해당 spec·줄만 다시 실행해 실행 폴더의 `results/`와 `report/`를 확인한다.
+
+```sh
+env VALLY_E2E_TRACE=retain-on-failure python3 scripts/web.py e2e e2e/<파일>.spec.ts:<줄>
+```
+
 ## 시간에 민감한 새 시험은 부하에서 반복해 확인한다
 
 대기, 애니메이션, 실시간 프레임, 늦은 응답을 다루는 새 시험은 부하를 흉내 내 반복으로 확인하고, 명령과 결과를 PR 본문에 적는다.

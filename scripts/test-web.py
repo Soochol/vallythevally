@@ -303,9 +303,11 @@ class WebWorkflowTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertLessEqual(workers, web.MAX_E2E_WORKERS)
 
-    def test_playwright_config_retains_trace_on_failure(self):
+    def test_playwright_config_defaults_trace_off_with_env_opt_in(self):
         config = (ROOT / "web/playwright.config.ts").read_text()
-        self.assertIn('trace: "retain-on-failure"', config)
+        self.assertIn('return "off"', config)
+        self.assertIn("VALLY_E2E_TRACE", config)
+        self.assertIn("retain-on-failure", config)
 
     def test_local_tls_uses_system_tmpdir(self):
         source = (ROOT / "web/e2e/fixtures/local-tls.ts").read_text()

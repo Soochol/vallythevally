@@ -43,6 +43,24 @@ const BROKER_SPECS = [
   "**/workspace-tick-replay.spec.ts",
 ];
 
+const TRACE_MODES = [
+  "off",
+  "on",
+  "retain-on-failure",
+  "on-first-retry",
+  "on-all-retries",
+  "retain-on-first-failure",
+  "retain-on-failure-and-retries",
+] as const;
+type TraceMode = (typeof TRACE_MODES)[number];
+
+function resolveTraceMode(raw: string | undefined): TraceMode {
+  if (!raw) return "off";
+  if (raw === "1") return "retain-on-failure";
+  if ((TRACE_MODES as readonly string[]).includes(raw)) return raw as TraceMode;
+  throw new Error(`Invalid VALLY_E2E_TRACE=${JSON.stringify(raw)} (expected one of ${TRACE_MODES.join(", ")}, or "1")`);
+}
+
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: !!process.env.CI,
@@ -57,7 +75,7 @@ export default defineConfig({
   use: {
     baseURL: origin,
     serviceWorkers: "block",
-    trace: "retain-on-failure",
+    trace: resolveTraceMode(process.env.VALLY_E2E_TRACE),
     screenshot: "off",
     locale: "ko-KR",
     timezoneId: "Asia/Seoul",
