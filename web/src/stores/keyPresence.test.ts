@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, directUsable, hasDirectAccount, useKeyPresenceStore } from "./keyPresence";
+import { accountSignatureOf, directUsable, hasDirectAccount, presenceAccountsSettling, presenceHasAccount, useKeyPresenceStore } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -199,5 +199,45 @@ describe("키 보유 스토어", () => {
       if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
       else Reflect.deleteProperty(globalThis, "window");
     }
+  });
+
+  test("엔진 기동 중이나 키 계좌 도착 전에는 계좌 목록이 확정되지 않은 것으로 본다", () => {
+    state().setVault({ type: "unknown" });
+    expect(presenceAccountsSettling(state())).toBe(true);
+
+    state().setVault({ type: "keys", count: 0 });
+    expect(presenceAccountsSettling(state())).toBe(false);
+
+    state().setVault({ type: "keys", count: 2 });
+    expect(presenceAccountsSettling(state())).toBe(true);
+    state().setEngine("starting");
+    expect(presenceAccountsSettling(state())).toBe(true);
+
+    state().setEngine("ready");
+    expect(presenceAccountsSettling(state())).toBe(true);
+
+    state().receiveKeys(LIST);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    state().receiveEvent(view(A, "ready"));
+    expect(presenceAccountsSettling(state())).toBe(true);
+
+    state().receiveEvent({ type: "key_account", key: B, account: "50000501" });
+    expect(presenceAccountsSettling(state())).toBe(false);
+    expect(presenceHasAccount(state(), "kiwoom:50000501")).toBe(true);
+    expect(presenceHasAccount(state(), "kiwoom:99999999")).toBe(false);
+
+    state().setEngine("off");
+    state().setVault({ type: "keys", count: 2 });
+    state().setEngine("ready");
+    state().receiveKeys([LIST[0]!, { ...LIST[1]!, disabled: true }]);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    expect(presenceAccountsSettling(state())).toBe(false);
+
+    state().receiveKeys(LIST);
+    state().receiveEvent({ type: "key", key: B, view: { type: "waiting" } });
+    expect(presenceAccountsSettling(state())).toBe(false);
+
+    state().setVault({ type: "silent" });
+    expect(presenceAccountsSettling(state())).toBe(false);
   });
 });

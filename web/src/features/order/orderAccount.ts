@@ -34,11 +34,12 @@ export const isPickable = (account: OrdersAccount): boolean => account.state ===
 
 const currentOf = (account: OrdersAccount, accounts: readonly OrdersAccount[]): CurrentAccount => ({ keyId: account.keyId, broker: account.broker, brokerTag: brokerTagAmong(account.broker, accounts), ref: account.accountRef, tail: account.accountTail, state: account.state, message: "" });
 
-export function chooseAccount(status: OrdersStatus | undefined, saved: string | null): OrderAccountChoice {
+export function chooseAccount(status: OrdersStatus | undefined, saved: string | null, settling = false): OrderAccountChoice {
   if (status === undefined) return { accounts: [], current: null, fellBack: false };
   const accounts = status.accounts;
   const picked = saved === null ? undefined : accounts.find((account) => account.accountRef === saved && isPickable(account));
   if (picked) return { accounts, current: currentOf(picked, accounts), fellBack: false };
+  if (saved !== null && settling) return { accounts, current: null, fellBack: false };
   const market = accounts.find((account) => account.market);
   if (market) {
     return { accounts, current: { keyId: market.keyId, broker: market.broker, brokerTag: brokerTagAmong(market.broker, accounts), ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };

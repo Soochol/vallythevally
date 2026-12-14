@@ -34,6 +34,12 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
   it("상태를 받기 전에는 돌아가지 않는다", () => {
     expect(chooseAccount(undefined, "ref-b")).toEqual({ accounts: [], current: null, fellBack: false });
   });
+  it("엔진 계좌가 아직 모이는 중이면 고른 계좌가 아직 없어도 시세 키로 되돌리지 않는다", () => {
+    expect(chooseAccount(status([]), "ref-b", true)).toEqual({ accounts: [], current: null, fellBack: false });
+    expect(chooseAccount(status([accounts[0]!]), "ref-b", true)).toEqual({ accounts: [accounts[0]!], current: null, fellBack: false });
+    expect(chooseAccount(status(accounts), "ref-b", true)).toMatchObject({ current: { keyId: "b", ref: "ref-b" }, fellBack: false });
+    expect(chooseAccount(status([accounts[0]!]), "ref-b", false)).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fellBack: true });
+  });
   it("시세 키 계좌가 꺼져 있으면 위쪽 상태의 꺼짐과 문구를 그대로 쓴다", () => {
     const choice = chooseAccount(status(accounts, { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다" }), null);
     expect(choice.current).toMatchObject({ state: "off", ref: null, message: "주문 사용이 꺼져 있습니다" });

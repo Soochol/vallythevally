@@ -146,4 +146,27 @@ export const accountNeedsReconnect = (state: Pick<KeyPresenceState, "keys">, acc
   return holders.length > 0 && holders.every((key) => key.view?.type === "blocked");
 };
 
+const SETTLED_KEY_VIEWS: ReadonlySet<EngineKeyView["type"]> = new Set(["blocked", "disabled", "unsupported", "waiting"]);
+
+export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" | "engine" | "keys" | "appOnlyAccounts">): boolean {
+  if (state.vault.type === "silent") return false;
+  if (state.vault.type === "keys" && state.vault.count === 0) return false;
+  if (state.engine === "unavailable") return false;
+  if (state.engine === "off") return state.vault.type === "unknown" || (state.vault.type === "keys" && state.vault.count > 0);
+  if (state.engine !== "ready") return true;
+  if (state.keys.length === 0 && state.appOnlyAccounts.length === 0) return true;
+  return state.keys.some((key) => {
+    if (key.disabled || !isBrokerDirectHere(key.broker) || key.account !== null) return false;
+    if (key.owner === "elsewhere" || key.owner === "taken_over") return false;
+    return key.view === null || !SETTLED_KEY_VIEWS.has(key.view.type);
+  });
+}
+
+export function presenceHasAccount(state: Pick<KeyPresenceState, "keys" | "appOnlyAccounts">, accountRef: string): boolean {
+  return (
+    state.keys.some((key) => key.account !== null && `${key.broker}:${key.account}` === accountRef) ||
+    state.appOnlyAccounts.some((item) => item.brokerAccount !== null && `${item.broker}:${item.brokerAccount}` === accountRef)
+  );
+}
+
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);

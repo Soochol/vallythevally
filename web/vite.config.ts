@@ -7,6 +7,9 @@ import { fakeApi } from "./dev/fakeApi.ts";
 
 const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 835 }];
 
+const VAULT_ONLY = /([\\/]vault\.html$|[\\/]index\.html$|[\\/]src[\\/]main\.tsx$|[\\/]src[\\/]vault[\\/]|[\\/]src[\\/]wasm[\\/](engine|accumulate)[\\/])/;
+const VAULT_SHARED = /([\\/]src[\\/]vault[\\/](brokerKeys|bytes|protocol|sync|engine[\\/]kisBridge)|[\\/]src[\\/]api[\\/]generated[\\/]brokerProfiles|[\\/]src[\\/]lib[\\/](brokerGuides|keyShape|kiwoomPortal)|modulepreload-polyfill)/;
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const useFakeApi = env.VITE_FAKE_API !== "0";
@@ -14,7 +17,20 @@ export default defineConfig(({ mode }) => {
   const chunkReportDir = process.env.VALLY_CHUNK_REPORT;
   return {
     plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null],
-    build: { rollupOptions: { input: { main: "index.html", vault: "vault.html" } } },
+    build: {
+      rolldownOptions: {
+        input: { main: "index.html", vault: "vault.html" },
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: "vendor", test: /[\\/]node_modules[\\/]/, tags: ["$initial"], priority: 30 },
+              { name: "vault-shared", test: VAULT_SHARED, tags: ["$initial"], priority: 20 },
+              { name: "app", test: (id) => !VAULT_ONLY.test(id) && !VAULT_SHARED.test(id), tags: ["$initial"], priority: 10 },
+            ],
+          },
+        },
+      },
+    },
     server: {
       host: "127.0.0.1",
       proxy: useFakeApi
