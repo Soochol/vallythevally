@@ -25,6 +25,7 @@ TEST_STAGES = {
     "backtest-test": "-p backtest",
     "setup-test": "-p setup",
     "contract-test": "-p contract -p browser-contract",
+    "shared-data-test": "-p shared-data",
     "api-test": "-p api",
     "feed-ingest-test": "-p feed-ingest",
     "feed-hub-test": "-p feed-hub",

@@ -1,0 +1,24 @@
+[package]
+name = "shared-data"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+browser-contract = { path = "../browser-contract" }
+domain = { path = "../domain" }
+kiwoom-core = { path = "../kiwoom-core" }
+market-time = { path = "../market-time" }
+flate2 = "1.1.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "time"] }
+tracing = "0.1"
+zstd = "0.13"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "macros", "test-util"] }
+
+[lints]
+workspace = true
