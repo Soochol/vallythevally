@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::shared::TapParseStats;
 use super::read::{MicroInput, mentions_micro_type, read_micro_frame};
 use super::{MICRO_FIDS, MICRO_TYPE_CODE, event_to_flow_row};
 use crate::kst::KstTime;
@@ -109,9 +110,13 @@ impl MicroWorker {
 }
 
 pub fn spawn(store: FileFlowStore, now_ms: i64) -> (MicroFeed, MicroWorker) {
+    spawn_counted(store, now_ms, Arc::new(TapParseStats::default()))
+}
+
+pub(crate) fn spawn_counted(store: FileFlowStore, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (MicroFeed, MicroWorker) {
     let (input, receiver) = mpsc::channel(INPUT_CAPACITY);
     let stats = Arc::new(MicroStats::default());
-    let task = tokio::spawn(run(receiver, store, stats.clone(), now_ms));
+    let task = tokio::spawn(run(receiver, store, stats.clone(), now_ms, parse_stats));
     (MicroFeed { input, stats: stats.clone() }, MicroWorker { task, stats })
 }
 
@@ -149,9 +154,10 @@ struct Runner {
     symbols: HashMap<String, SymbolState>,
     pending: BTreeMap<PendingKey, VecDeque<FlowRow>>,
     stats: Arc<MicroStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
-async fn run(mut receiver: mpsc::Receiver<Input>, store: FileFlowStore, stats: Arc<MicroStats>, now_ms: i64) {
+async fn run(mut receiver: mpsc::Receiver<Input>, store: FileFlowStore, stats: Arc<MicroStats>, now_ms: i64, parse_stats: Arc<TapParseStats>) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
     let mut runner = Runner {
@@ -160,6 +166,7 @@ async fn run(mut receiver: mpsc::Receiver<Input>, store: FileFlowStore, stats: A
         symbols: HashMap::new(),
         pending: BTreeMap::new(),
         stats,
+        parse_stats,
     };
     loop {
         tokio::select! {
@@ -212,6 +219,7 @@ impl Runner {
         let symbols = &mut self.symbols;
         let pending = &mut self.pending;
         let stats = &self.stats;
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let result = read_micro_frame(text.as_str(), |input| match input {
             MicroInput::Trade { code, price_won, signed_qty } => {
                 if let Some(state) = symbol_state(symbols, code, recv_ms) {

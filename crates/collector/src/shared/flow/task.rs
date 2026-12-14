@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::shared::TapParseStats;
 use super::FlowKindSpec;
 use super::read::{CompiledKind, read_rows};
 use super::store::FileFlowStore;
@@ -107,10 +108,14 @@ impl FlowWorker {
 }
 
 pub fn spawn(kinds: &'static [FlowKindSpec], store: FileFlowStore, now_ms: i64) -> (FlowFeed, FlowWorker) {
+    spawn_counted(kinds, store, now_ms, Arc::new(TapParseStats::default()))
+}
+
+pub(crate) fn spawn_counted(kinds: &'static [FlowKindSpec], store: FileFlowStore, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (FlowFeed, FlowWorker) {
     let (input, receiver) = mpsc::channel(INPUT_CAPACITY);
     let needles = Arc::new(kinds.iter().map(|spec| format!("\"{}\"", spec.type_code)).collect());
     let stats = Arc::new(FlowStats::default());
-    let task = tokio::spawn(run(receiver, kinds, store, stats.clone(), now_ms));
+    let task = tokio::spawn(run(receiver, kinds, store, stats.clone(), now_ms, parse_stats));
     (FlowFeed { input, needles, stats: stats.clone() }, FlowWorker { task, stats })
 }
 
@@ -397,6 +402,7 @@ struct Writer {
     started_at: Instant,
     last_ms: i64,
     stats: Arc<FlowStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
 async fn run(
@@ -405,6 +411,7 @@ async fn run(
     store: FileFlowStore,
     stats: Arc<FlowStats>,
     now_ms: i64,
+    parse_stats: Arc<TapParseStats>,
 ) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut live_micro = delayed_interval(LIVE_MICRO_EVERY);
@@ -421,6 +428,7 @@ async fn run(
         started_at: Instant::now(),
         last_ms: now_ms,
         stats,
+        parse_stats,
     };
     writer.load_live_micro(initial_date).await;
     writer.record_link(now_ms, LinkEvent::Start).await;
@@ -484,6 +492,7 @@ impl Writer {
         let pending = &mut self.pending;
         let live_micro = &mut self.live_micro;
         let stats = &self.stats;
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let result = read_rows(text.as_str(), recv_ms, &self.kinds, |extracted| {
             live_micro.record(date, extracted.type_code, extracted.raw_item, extracted.symbol, extracted.fids, &extracted.row);
             let key = StreamKey { date, type_code: extracted.type_code, symbol: extracted.symbol.to_owned() };

@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::shared::TapParseStats;
 use super::read::{RawTrade, mentions_trade_type, read_trades};
 use super::state::MinuteState;
 use super::store::TradeMinuteStore;
@@ -85,9 +86,13 @@ impl TradeMinuteWorker {
 }
 
 pub fn spawn(store: Box<dyn TradeMinuteStore>, wall: Arc<dyn WallClock>) -> (TradeMinuteFeed, TradeMinuteWorker) {
+    spawn_counted(store, wall, Arc::new(TapParseStats::default()))
+}
+
+pub(crate) fn spawn_counted(store: Box<dyn TradeMinuteStore>, wall: Arc<dyn WallClock>, parse_stats: Arc<TapParseStats>) -> (TradeMinuteFeed, TradeMinuteWorker) {
     let (input, frames) = mpsc::channel(INPUT_CAPACITY);
     let stats = Arc::new(TradeMinuteStats::default());
-    let task = tokio::spawn(run(frames, store, wall, stats.clone()));
+    let task = tokio::spawn(run(frames, store, wall, stats.clone(), parse_stats));
     (TradeMinuteFeed { input, stats: stats.clone() }, TradeMinuteWorker { task, stats })
 }
 
@@ -96,6 +101,7 @@ pub(crate) struct Aggregator {
     wall: Arc<dyn WallClock>,
     state: MinuteState,
     stats: Arc<TradeMinuteStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
 async fn run(
@@ -103,10 +109,11 @@ async fn run(
     store: Box<dyn TradeMinuteStore>,
     wall: Arc<dyn WallClock>,
     stats: Arc<TradeMinuteStats>,
+    parse_stats: Arc<TapParseStats>,
 ) {
     let mut tick = delayed_interval(TICK_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
-    let mut aggregator = Aggregator::new(store, wall, stats);
+    let mut aggregator = Aggregator::with_counter(store, wall, stats, parse_stats);
     loop {
         tokio::select! {
             received = frames.recv() => match received {
@@ -126,7 +133,11 @@ async fn run(
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn TradeMinuteStore>, wall: Arc<dyn WallClock>, stats: Arc<TradeMinuteStats>) -> Aggregator {
-        Aggregator { store: BlockingStore::new(store), wall, state: MinuteState::default(), stats }
+        Aggregator::with_counter(store, wall, stats, Arc::new(TapParseStats::default()))
+    }
+
+    fn with_counter(store: Box<dyn TradeMinuteStore>, wall: Arc<dyn WallClock>, stats: Arc<TradeMinuteStats>, parse_stats: Arc<TapParseStats>) -> Aggregator {
+        Aggregator { store: BlockingStore::new(store), wall, state: MinuteState::default(), stats, parse_stats }
     }
 
     async fn with_store<T: Send + 'static>(&mut self, work: impl FnOnce(&mut dyn TradeMinuteStore) -> T + Send + 'static) -> Option<T> {
@@ -175,6 +186,7 @@ impl Aggregator {
         if !self.prepare_frame(frame.recv_ms).await {
             return;
         }
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let read = read_trades(frame.text.as_str(), |trade| self.apply_trade(trade));
         match read {
             Ok(reading) => self.record_read(reading.trades, reading.skipped),

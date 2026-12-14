@@ -1,6 +1,6 @@
-mod read;
+pub(crate) mod read;
 mod store;
-mod task;
+pub(crate) mod task;
 
 pub use store::{FileFlowStore, remove_finished_days};
 pub use task::{FLUSH_EVERY, FlowFeed, FlowStats, FlowWorker, LIVE_MICRO_EVERY, spawn};

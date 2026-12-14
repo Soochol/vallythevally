@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::shared::TapParseStats;
 use super::read::{RawWhaleTrade, Reading, mentions_whale_trade_type, read_whales};
 use super::store::{PendingWhale, WhaleStore};
 use crate::kst::KstTime;
@@ -91,9 +92,13 @@ impl WhaleWorker {
 }
 
 pub fn spawn(store: Box<dyn WhaleStore>) -> (WhaleFeed, WhaleWorker) {
+    spawn_counted(store, Arc::new(TapParseStats::default()))
+}
+
+pub(crate) fn spawn_counted(store: Box<dyn WhaleStore>, parse_stats: Arc<TapParseStats>) -> (WhaleFeed, WhaleWorker) {
     let (input, frames) = mpsc::channel(INPUT_CAPACITY);
     let stats = Arc::new(WhaleStats::default());
-    let task = tokio::spawn(run(frames, store, stats.clone()));
+    let task = tokio::spawn(run(frames, store, stats.clone(), parse_stats));
     (WhaleFeed { input, stats: stats.clone() }, WhaleWorker { task, stats })
 }
 
@@ -101,12 +106,13 @@ pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn WhaleStore>>,
     pending: BTreeMap<u32, Vec<PendingWhale>>,
     stats: Arc<WhaleStats>,
+    parse_stats: Arc<TapParseStats>,
 }
 
-async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>) {
+async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>, parse_stats: Arc<TapParseStats>) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
-    let mut aggregator = Aggregator::new(store, stats);
+    let mut aggregator = Aggregator::with_counter(store, stats, parse_stats);
     loop {
         tokio::select! {
             received = frames.recv() => match received {
@@ -126,7 +132,11 @@ async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn WhaleStore>, stat
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>) -> Aggregator {
-        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats }
+        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats, parse_stats: Arc::new(TapParseStats::default()) }
+    }
+
+    fn with_counter(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>, parse_stats: Arc<TapParseStats>) -> Aggregator {
+        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats, parse_stats }
     }
 
     pub(crate) fn record_dropped(&self, count: u64) {
@@ -162,6 +172,7 @@ impl Aggregator {
 
     fn take(&mut self, frame: Frame) {
         let recv_ms = frame.recv_ms;
+        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
         let mut pushed = Vec::new();
         let read = read_whales(frame.text.as_str(), |trade| pushed.push(to_pending(recv_ms, trade)));
         match read {

@@ -1,5 +1,5 @@
-mod read;
-mod task;
+pub(crate) mod read;
+pub(crate) mod task;
 
 use domain::{MicroEvent, MicroEventKind, MicroSide};
 use server::shared_data::FlowRow;
