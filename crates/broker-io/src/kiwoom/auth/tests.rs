@@ -1,5 +1,5 @@
 use super::*;
-use crate::clock::kst;
+use market_time::kst;
 use domain::KstDate;
 
 const KEY: &str = "FAKE-APPKEY-auth-3333";
@@ -330,7 +330,7 @@ async fn disconnect_by_user_persists_even_when_non_auth_blocked_or_8050_halt_rac
 #[tokio::test]
 async fn wait_until_usable_wakes_on_issue_rebind_replace_and_recheck() {
     let t0 = kst(d(9), 9, 0, 0);
-    let clock = crate::clock::Clock::frozen(t0);
+    let clock = market_time::Clock::frozen(t0);
     let auth = auth();
     {
         let waiter = auth.wait_until_usable(&clock);

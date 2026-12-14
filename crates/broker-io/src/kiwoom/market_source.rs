@@ -10,7 +10,7 @@ use super::api::{
 };
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
-use crate::api;
+use browser_contract as api;
 use crate::market_source::{
     ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals,
     TapePage, directory_of,

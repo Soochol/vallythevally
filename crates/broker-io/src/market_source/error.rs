@@ -2,7 +2,7 @@ use std::fmt;
 
 use domain::KstTime;
 
-use crate::api::{ApiErrorCode, ApiErrorReason, LinkClosure};
+use browser_contract::{ApiErrorCode, ApiErrorReason, LinkClosure};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFailure {

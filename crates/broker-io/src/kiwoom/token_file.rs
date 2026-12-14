@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::error::CodeKey;
 use super::private_file::{parse_stamped, render_stamped};
-use crate::api::KiwoomEnvironment;
+use browser_contract::KiwoomEnvironment;
 use crate::instance::InstanceLock;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default)]

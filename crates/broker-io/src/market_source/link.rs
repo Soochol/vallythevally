@@ -6,8 +6,8 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use tokio::sync::watch;
 
-use crate::api::{KiwoomConnectStep, KiwoomLinkProblem};
-use crate::clock::Clock;
+use browser_contract::{KiwoomConnectStep, KiwoomLinkProblem};
+use market_time::Clock;
 
 pub const DAILY_TOKEN_GIVE_UP_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
     Some(t) => t,
@@ -306,7 +306,7 @@ mod tests {
     use domain::KstDate;
 
     use super::*;
-    use crate::clock::kst;
+    use market_time::kst;
 
     #[tokio::test]
     async fn join_or_start_deduplicates_concurrent_callers_and_clears_slot() {

@@ -1,6 +1,6 @@
 use domain::SeriesKey;
 
-pub use crate::api::MarketFeature;
+pub use browser_contract::MarketFeature;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MarketFeatures(u16);

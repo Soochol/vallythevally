@@ -255,10 +255,10 @@ pub struct StockInvestorDays {
 }
 
 impl StockInvestorDays {
-    pub fn new(code: StockCode, anchor: KstDate, unit: crate::api::InvestorUnit) -> Self {
+    pub fn new(code: StockCode, anchor: KstDate, unit: browser_contract::InvestorUnit) -> Self {
         let amt_qty_tp = match unit {
-            crate::api::InvestorUnit::Amount => AMOUNT,
-            crate::api::InvestorUnit::Shares => QUANTITY,
+            browser_contract::InvestorUnit::Amount => AMOUNT,
+            browser_contract::InvestorUnit::Shares => QUANTITY,
         };
         StockInvestorDays { dt: anchor.yyyymmdd(), stk_cd: kiwoom_stock_code(code, Venue::Krx), amt_qty_tp, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
     }
@@ -1254,11 +1254,11 @@ mod tests {
         let c = StockCode::parse("247540").unwrap();
         assert_eq!(serde_json::to_value(StockForeignHoldings::new(c)).unwrap(), json!({"stk_cd": "247540"}));
         assert_eq!(
-            serde_json::to_value(StockInvestorDays::new(c, today(), crate::api::InvestorUnit::Shares)).unwrap(),
+            serde_json::to_value(StockInvestorDays::new(c, today(), browser_contract::InvestorUnit::Shares)).unwrap(),
             json!({"dt": "20261109", "stk_cd": "247540", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"})
         );
         assert_eq!(
-            serde_json::to_value(StockInvestorDays::new(c, KstDate::new(2026, 6, 30).unwrap(), crate::api::InvestorUnit::Amount)).unwrap(),
+            serde_json::to_value(StockInvestorDays::new(c, KstDate::new(2026, 6, 30).unwrap(), browser_contract::InvestorUnit::Amount)).unwrap(),
             json!({"dt": "20260630", "stk_cd": "247540", "amt_qty_tp": "1", "trde_tp": "0", "unit_tp": "1"})
         );
         assert_eq!((<StockForeignHoldings as MarketRequest>::API_ID.as_str(), ApiId::Ka10008.path()), ("ka10008", "/api/dostk/frgnistt"));

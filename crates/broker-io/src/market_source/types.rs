@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use domain::{Bucket, KstDate, KstTime, Ohlcv, StockCode, Venue, Volume};
 
-use crate::api::{self, ExcludeKind};
+use browser_contract::{self, ExcludeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Priority {

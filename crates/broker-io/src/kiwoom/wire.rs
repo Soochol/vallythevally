@@ -11,8 +11,8 @@ use super::api::InvestorUnit;
 pub use kiwoom_core::realtime::{AccountEvent, RealItem, RealType, Registrations, WsFrame, parse_broker_side, parse_broker_sides, parse_real_item, parse_ws_frame, reg_message, remove_message, vi_reg_message};
 use kiwoom_core::realtime::{hhmmss, vi_release_time};
 pub use kiwoom_core::wire::{AccountFill, AccountKind, TokenResponse, WireError, WsControl, account_reg_message, account_remove_message, parse_kst_datetime, signed, stock_price, unsigned};
-use crate::api::{self, ExcludeKind};
-use crate::api::InvestorDay;
+use browser_contract::{self, ExcludeKind};
+use browser_contract::InvestorDay;
 use kiwoom_core::secret::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
@@ -1241,8 +1241,8 @@ struct ViTriggeredWireRow {
 pub struct ViTriggeredEvent {
     pub code: StockCode,
     pub name: String,
-    pub market: Option<crate::api::Market>,
-    pub direction: crate::api::ViDirection,
+    pub market: Option<browser_contract::Market>,
+    pub direction: browser_contract::ViDirection,
     pub triggered: TimeOfDay,
     pub released: Option<TimeOfDay>,
     pub trigger_price: Option<u64>,
@@ -1286,11 +1286,11 @@ impl ViTriggeredStocksResponse {
             let static_vi = static_rate.is_some() || kind.contains("정적") || kind == "1" || kind == "3";
             let dynamic_vi = dynamic_rate.is_some() || kind.contains("동적") || kind == "2" || kind == "3";
             let direction = match dispersion_rate {
-                Some(rate) if rate < 0.0 => crate::api::ViDirection::Down,
-                Some(_) => crate::api::ViDirection::Up,
+                Some(rate) if rate < 0.0 => browser_contract::ViDirection::Down,
+                Some(_) => browser_contract::ViDirection::Up,
                 None => match (trigger_price, static_base) {
-                    (Some(price), Some(base)) if price < base => crate::api::ViDirection::Down,
-                    _ => crate::api::ViDirection::Up,
+                    (Some(price), Some(base)) if price < base => browser_contract::ViDirection::Down,
+                    _ => browser_contract::ViDirection::Up,
                 },
             };
             Ok(ViTriggeredEvent {
@@ -1315,10 +1315,10 @@ fn nonzero_signed_decimal(text: &str) -> Option<f64> {
     signed_decimal(text).ok().filter(|rate| *rate != 0.0)
 }
 
-fn parse_vi_market(text: &str) -> Option<crate::api::Market> {
+fn parse_vi_market(text: &str) -> Option<browser_contract::Market> {
     match text.trim() {
-        "코스피" | "거래소" | "KOSPI" | "kospi" => Some(crate::api::Market::Kospi),
-        "코스닥" | "KOSDAQ" | "kosdaq" => Some(crate::api::Market::Kosdaq),
+        "코스피" | "거래소" | "KOSPI" | "kospi" => Some(browser_contract::Market::Kospi),
+        "코스닥" | "KOSDAQ" | "kosdaq" => Some(browser_contract::Market::Kosdaq),
         _ => None,
     }
 }
@@ -2477,7 +2477,7 @@ mod tests {
 
 
     fn fixture(name: &str) -> String {
-        let path = format!("{}/tests/fixtures/kiwoom/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../server/tests/fixtures/kiwoom/{name}.json", env!("CARGO_MANIFEST_DIR"));
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
     }
 

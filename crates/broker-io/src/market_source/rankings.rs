@@ -4,8 +4,8 @@ use futures::future::BoxFuture;
 use tokio::sync::watch;
 
 use super::{Cursor, Priority, SourceError, SourceFailure};
-use crate::api::{self, ApiErrorCode, ApiErrorReason, Excludes, Percent, Ranking, RankingFigures, Venue, Won};
-pub use crate::api::RankingKind;
+use browser_contract::{self, ApiErrorCode, ApiErrorReason, Excludes, Percent, Ranking, RankingFigures, Venue, Won};
+pub use browser_contract::RankingKind;
 use domain::StockCode;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -123,7 +123,7 @@ pub fn excludes_of(ranking: &Ranking) -> Excludes {
     }
 }
 
-pub use crate::shared_data::condition_key;
+pub use shared_data::condition_key;
 
 pub trait RankingSource: Send + Sync + 'static {
     fn name(&self) -> &'static str;

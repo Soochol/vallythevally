@@ -15,8 +15,8 @@ use super::rest::{Access, KiwoomRest, spread_outage_wait};
 use super::vi::ViBackfill;
 pub use super::wire::{AccountEvent, AccountFill, AccountKind};
 use super::wire::{self, RealItem, RealType, Registrations, WsControl, WsFrame};
-use crate::api::KiwoomEnvironment;
-use crate::clock::Clock;
+use browser_contract::KiwoomEnvironment;
+use market_time::Clock;
 pub use crate::market_source::stream::StreamEvent;
 use crate::market_source::stream::{DayTotals, DesiredFeeds, MarketStream, RealTick, Restart, SeatRules, StreamKind};
 use crate::market_source::vi::{ViHistory, ViSignal};
@@ -1131,7 +1131,7 @@ pub(crate) mod tests {
     }
 
     fn clock() -> Clock {
-        Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 9).unwrap(), 9, 30, 0))
+        Clock::fake(market_time::kst(KstDate::new(2026, 11, 9).unwrap(), 9, 30, 0))
     }
 
     fn rest(clock: &Clock) -> (KiwoomRest, Arc<FakeTransport>) {
@@ -1936,7 +1936,7 @@ pub(crate) mod tests {
     async fn changes_around_the_opening_bell_are_sent_together() {
         for ((h, m, s), regs) in [((8, 59, 50), 2), ((9, 30, 0), 3)] {
             let peer = Peer::ok();
-            let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 9).unwrap(), h, m, s));
+            let clock = Clock::fake(market_time::kst(KstDate::new(2026, 11, 9).unwrap(), h, m, s));
             let (rest, _) = rest(&clock);
             let (stream, mut events) = peer.start_rest(rest, clock, fast(), &[samsung()]);
             assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));

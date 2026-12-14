@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
-use crate::api::Market;
+use browser_contract::Market;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectorRole {

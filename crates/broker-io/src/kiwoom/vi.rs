@@ -4,8 +4,8 @@ use domain::KstDate;
 
 use super::api::ViTriggeredStocks;
 use super::rest::{KiwoomRest, Priority};
-use crate::api::KiwoomEnvironment;
-use crate::clock::Clock;
+use browser_contract::KiwoomEnvironment;
+use market_time::Clock;
 use crate::market_source::MergeScope;
 use crate::market_source::vi::{ViAlert, ViHistory, vi_session_open};
 

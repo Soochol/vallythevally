@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::error::{Category, Failure, judge_issue};
 use super::token_file::{FileError, Saved, SavedToken, TokenFile, credential_id};
 use super::transport::{HttpRequest, Method, Transport, TransportError};
-use crate::clock::Clock;
+use market_time::Clock;
 use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone)]
@@ -641,7 +641,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state").join("kis-token.json");
-        let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let clock = Clock::fake(market_time::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
         let transport: Arc<dyn Transport> = Arc::new(UnusedTransport);
         let credentials = KisCredentials {
             app_key: Secret::new("FAKE-KIS-APPKEY-f15".into()),

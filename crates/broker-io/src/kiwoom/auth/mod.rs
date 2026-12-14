@@ -585,7 +585,7 @@ impl KiwoomAuth {
         halt.clone().expect("Some을 기다렸다")
     }
 
-    pub async fn wait_until_usable(&self, clock: &crate::clock::Clock) {
+    pub async fn wait_until_usable(&self, clock: &market_time::Clock) {
         let mut rx = self.inner.token_updates.subscribe();
         while self.current(clock.now()).is_none() {
             rx.changed().await.expect("보내는 쪽은 self가 쥐고 있다");

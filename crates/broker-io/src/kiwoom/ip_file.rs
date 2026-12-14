@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 
 use super::private_file::{FileError, PrivateFile};
-use crate::api::{RegisteredIp, UnixSeconds};
+use browser_contract::{RegisteredIp, UnixSeconds};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

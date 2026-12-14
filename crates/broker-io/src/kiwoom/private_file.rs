@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::api::KiwoomEnvironment;
+use browser_contract::KiwoomEnvironment;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileError(String);

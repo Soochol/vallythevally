@@ -4,7 +4,7 @@ use serde::Deserialize;
 use super::api::KisApiId;
 use super::error::Category;
 use super::rest::{KisError, KisPage, Priority as KisPriority};
-use crate::api::{ApiErrorCode, ApiErrorReason};
+use browser_contract::{ApiErrorCode, ApiErrorReason};
 use crate::market_source::{Priority, SourceError, SourceFailure};
 
 pub fn kis_priority(priority: Priority) -> KisPriority {

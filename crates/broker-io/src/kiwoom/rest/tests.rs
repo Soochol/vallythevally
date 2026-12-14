@@ -12,7 +12,7 @@ use super::super::api::TradingApiId;
 const SEND_SPACING: Duration = Duration::from_millis(260);
 use crate::kiwoom::api::ApiId;
 use crate::kiwoom::error::{CONFIRM_WINDOW, CodeKey};
-use crate::clock::kst;
+use market_time::kst;
 use crate::kiwoom::api::StockList;
 use domain::KstDate;
 
@@ -102,7 +102,7 @@ async fn the_window_holds_across_token_retries_and_continuations() {
 }
 
 fn basic_info_ok() -> Result<HttpResponse, TransportError> {
-    let mut body: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/kiwoom/ka10001_005930_AL.json")).unwrap();
+    let mut body: serde_json::Value = serde_json::from_str(include_str!("../../../../server/tests/fixtures/kiwoom/ka10001_005930_AL.json")).unwrap();
     body["return_code"] = 0.into();
     body["return_msg"] = "정상".into();
     ok(body, None)
@@ -1419,7 +1419,7 @@ async fn nothing_is_sent_when_the_issue_request_time_cannot_be_saved() {
 }
 #[test]
 fn a_kiwoom_failure_shows_its_code_reason_and_resume_time_from_one_place() {
-    use crate::api::{ApiErrorCode as C, ApiErrorReason as R};
+    use browser_contract::{ApiErrorCode as C, ApiErrorReason as R};
     use crate::kiwoom::error::judge;
     use crate::kiwoom::transport::{Stage, TransportError};
     let rejected = |detail: u16| KiwoomError::Failed(judge(ApiId::Ka10081, 200, &format!(r#"{{"return_code": 3, "return_msg": "실패[{detail}:사유]"}}"#)).unwrap_err());

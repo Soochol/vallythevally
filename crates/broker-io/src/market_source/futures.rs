@@ -2,7 +2,7 @@ use futures::future::BoxFuture;
 
 use super::{Priority, SourceError};
 
-pub use crate::api::IndexFutures;
+pub use browser_contract::IndexFutures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FuturesNet {

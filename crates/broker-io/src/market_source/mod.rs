@@ -25,7 +25,7 @@ pub use types::{
     ChartPage, Cursor, DaySummary, MergeScope, OrderBookSnapshot, PeriodBar, Priority, QuoteRow, ScreenerListing, StockFundamentals, TapePage,
 };
 
-use crate::api;
+use browser_contract as api;
 
 pub trait MarketSource: Send + Sync + 'static {
     fn features(&self) -> MarketFeatures;

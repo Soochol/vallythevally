@@ -8,7 +8,7 @@ use super::auth::{AuthError, KiwoomAuth, TokenGen, format_kst_datetime};
 use super::private_file::{FileError, PrivateFile, parse_stamped};
 use super::token_file::Saved;
 use super::wire::{TokenResponse, parse_kst_datetime};
-use crate::api::KiwoomEnvironment;
+use browser_contract::KiwoomEnvironment;
 use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
