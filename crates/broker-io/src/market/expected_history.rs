@@ -652,7 +652,7 @@ fn session_order(key: ExpectedSessionKey) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::kst;
+    use market_time::kst;
 
     const SAMSUNG: &str = "005930";
 

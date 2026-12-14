@@ -1,13 +1,11 @@
 //! 실시간(backend.md §5.3, §5.5): 구독 관리자와 `MarketHub` 액터.
 
-pub mod expected_history;
+pub use broker_io::market::{expected_history, vi, whale};
 pub mod hub;
 pub mod outbox;
 pub mod realtime_alert;
 pub mod subscriptions;
-pub mod vi;
 pub mod venue_volume;
-pub mod whale;
 pub mod whale_source;
 
 /// 브라우저 WebSocket 연결 하나. 서버가 연결마다 새로 붙인다.

@@ -2,6 +2,8 @@ use domain::{KstDate, KstTime, TimeOfDay, Weekday};
 
 use super::dto::MarketOverviewPhase;
 
+pub use crate::clock::observation_day;
+
 const fn at(hour: u32, minute: u32) -> TimeOfDay {
     match TimeOfDay::hms(hour, minute, 0) {
         Some(time) => time,
@@ -16,7 +18,6 @@ const REGULAR_CLOSES: TimeOfDay = at(15, 30);
 const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
 pub(super) const FUTURES_TALLY_CLOSES: TimeOfDay = at(16, 10);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
-const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
 
 pub const SAMPLE_INTERVAL_SECS: i64 = 60;
 
@@ -67,10 +68,6 @@ pub(crate) fn premarket_open_at(day: KstDate) -> KstTime {
 
 pub(crate) fn regular_open_at(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, REGULAR_OPENS)
-}
-
-pub fn observation_day(now: KstTime) -> KstDate {
-    now.plus_secs(-OBSERVATION_DAY_STARTS_SECS).kst_date()
 }
 
 pub(crate) fn board_matches_day(observation_date: &str, expected_day: &str, allow_previous_day: bool) -> bool {

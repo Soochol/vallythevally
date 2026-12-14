@@ -2,9 +2,9 @@ use std::collections::{HashMap, VecDeque};
 
 use domain::{KstTime, StockCode, Symbol};
 
-use crate::api::{ServerMessage, SymbolCode, UnixSeconds, WhaleEvent, WhaleSide, WhaleStockSummary};
+use browser_contract::{ServerMessage, SymbolCode, UnixSeconds, WhaleEvent, WhaleSide, WhaleStockSummary};
 use crate::market_source::stream::{Exchange, RealTick, TradeSide};
-use crate::shared_data::{KeyedWhaleRecord, WHALE_MIN_AMOUNT_WON, WhaleLogRecord, WhaleLogSide, WhaleLogVenue};
+use shared_data::{KeyedWhaleRecord, WHALE_MIN_AMOUNT_WON, WhaleLogRecord, WhaleLogSide, WhaleLogVenue};
 
 pub const WHALE_RECORD_MIN_WON: i64 = WHALE_MIN_AMOUNT_WON;
 pub const WHALE_MAX_EVENTS: usize = 2_000;
