@@ -2,7 +2,6 @@ import { defineConfig, devices } from "@playwright/test";
 import { BROKER_BROWSER_ARGS } from "./e2e/fixtures/broker-args";
 
 const origin = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
-const EXTERNAL_DNS_BLOCK_ARG = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1,localhost";
 const BROKER_SPECS = [
   "**/account-band.spec.ts",
   "**/book-replay-order.spec.ts",
@@ -83,10 +82,10 @@ export default defineConfig({
     screenshot: "off",
     locale: "ko-KR",
     timezoneId: "Asia/Seoul",
-    launchOptions: { chromiumSandbox: true, args: [EXTERNAL_DNS_BLOCK_ARG] },
+    launchOptions: { chromiumSandbox: true },
   },
   projects: [
     { name: "chromium", workers: 12, testIgnore: BROKER_SPECS, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "broker", workers: 12, testMatch: BROKER_SPECS, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, launchOptions: { chromiumSandbox: true, args: [...BROKER_BROWSER_ARGS, EXTERNAL_DNS_BLOCK_ARG] } } },
+    { name: "broker", workers: 12, testMatch: BROKER_SPECS, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } } },
   ],
 });

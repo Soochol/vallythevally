@@ -276,15 +276,16 @@ export class Scenario {
     this.contexts.add(context);
     const baseUrl = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
     const base = new URL(baseUrl);
+    const escapedOrigin = base.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const scenarioApiPattern = new RegExp(`^${escapedOrigin}/(?:api|v1)/`);
+    const externalUrlPattern = new RegExp(`^(?!${escapedOrigin}(?:/|$)|blob:${escapedOrigin}/)`);
     context.on("request", request => { if (isScenarioPath(new URL(request.url()).pathname)) this.requests.push(request); });
-    context.on("requestfailed", request => {
-      const url = new URL(request.url());
-      if (url.origin !== base.origin && !url.href.startsWith(`blob:${base.origin}/`) && request.failure()?.errorText === "net::ERR_NAME_NOT_RESOLVED") {
-        this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
-      }
+    await context.route(externalUrlPattern, async route => {
+      const url = new URL(route.request().url());
+      this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
+      return route.abort("blockedbyclient");
     });
-    await context.route(`${base.origin}/api/**`, route => this.fulfill(route));
-    await context.route(`${base.origin}/v1/**`, route => this.fulfill(route));
+    await context.route(scenarioApiPattern, route => this.fulfill(route));
     await context.routeWebSocket("**/*", socket => {
       const url = new URL(socket.url());
       if (url.pathname === "/api/ws" && url.host === base.host) this.live.connect(socket);
