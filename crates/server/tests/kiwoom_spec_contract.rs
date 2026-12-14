@@ -12,11 +12,10 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, IntoDeser
 use serde_json::{Value, json};
 use market_time::Clock;
 use server::config::Secret;
-use server::history::{InvestorSide as HistoryInvestorSide, InvestorUnit as HistoryInvestorUnit};
 use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
-    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
+    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
     ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
@@ -394,8 +393,8 @@ fn market_samples() -> Vec<Sample> {
         sample_reading(ThemeMembers::new("123", 5, Venue::Combined).unwrap(), theme_member_paths),
         sample(InstitutionForeignStreak::new(StreakSide::Buying, ListedMarket::Kospi)),
         sample(ViTriggeredStocks::KRX_TODAY),
-        sample(StockInvestorChart::new(code, Venue::Combined, today, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
-        sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
+        sample(StockInvestorChart::new(code, Venue::Combined, today, InvestorTradeSide::Buy, InvestorUnit::Amount)),
+        sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorTradeSide::Buy, InvestorUnit::Amount)),
         sample(DailyStockPrice::new(code, today)),
         sample(StockProgramStatus::new(today, ListedMarket::Kospi, Venue::Combined)),
     ]

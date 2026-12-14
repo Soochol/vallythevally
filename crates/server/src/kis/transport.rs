@@ -2,7 +2,7 @@ use futures::future::BoxFuture;
 
 pub use crate::kiwoom::transport::{SEND_TIMEOUT, Stage, TransportError};
 
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {

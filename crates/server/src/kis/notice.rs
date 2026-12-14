@@ -1,23 +1,17 @@
 use std::collections::BTreeSet;
-use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 
-use aes::Aes256;
-use base64::Engine;
-use cbc::cipher::block_padding::Pkcs7;
-use cbc::cipher::{BlockDecryptMut, KeyIvInit};
 use domain::Venue;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::auth::KisAuth;
+pub use super::stream::NoticeCipher;
 use super::stream::{Connector, KisStream, RealFrame, SealedFrame, StreamEvent, Subscription};
 use crate::config::Secret;
 use crate::kiwoom::link::LinkState;
 
 pub const FILL_NOTICE_TR_ID: &str = "H0STCNI0";
-const KEY_BYTES: usize = 32;
-const IV_BYTES: usize = 16;
 const NOTICE_BUFFER: usize = 64;
 const ACCOUNT_COLUMN: usize = 1;
 const ORDER_COLUMN: usize = 2;
@@ -27,30 +21,6 @@ const EXCHANGE_COLUMN: usize = 19;
 const FILLED: &str = "2";
 
 pub type NoticeConnect = Arc<dyn Fn() -> Box<dyn Connector> + Send + Sync>;
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct NoticeCipher {
-    key: Secret<String>,
-    iv: Secret<String>,
-}
-
-impl NoticeCipher {
-    pub fn new(key: String, iv: String) -> Option<NoticeCipher> {
-        (key.len() == KEY_BYTES && iv.len() == IV_BYTES).then(|| NoticeCipher { key: Secret::new(key), iv: Secret::new(iv) })
-    }
-
-    pub fn open(&self, sealed: &str) -> Option<String> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(sealed.trim()).ok()?;
-        let decryptor = cbc::Decryptor::<Aes256>::new_from_slices(self.key.expose().as_bytes(), self.iv.expose().as_bytes()).ok()?;
-        String::from_utf8(decryptor.decrypt_padded_vec_mut::<Pkcs7>(&bytes).ok()?).ok()
-    }
-}
-
-impl fmt::Debug for NoticeCipher {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("NoticeCipher([가림])")
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct FillNotice {
@@ -236,11 +206,15 @@ async fn drive(notices: Weak<Inner>, connect: NoticeConnect, auth: KisAuth, mut 
 
 #[cfg(test)]
 mod tests {
+    use aes::Aes256;
+    use base64::Engine;
+    use cbc::cipher::block_padding::Pkcs7;
+    use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+
     use super::*;
 
     #[test]
     fn a_sealed_notice_opens_with_its_key_and_iv_and_a_wrong_key_reads_nothing() {
-        use cbc::cipher::BlockEncryptMut;
         let (key, iv) = ("FAKE-NOTICE-KEY-0123456789abcdef".to_owned(), "FAKE-NOTICE-IV-0".to_owned());
         let plain = "fakeuser^5001235601^0000117057^^02^0^00^0^005930^1^71000^093001^0^2^2^91252^1^합성^0^4^Y^^^^^71000";
         let sealed = base64::engine::general_purpose::STANDARD.encode(cbc::Encryptor::<Aes256>::new_from_slices(key.as_bytes(), iv.as_bytes()).unwrap().encrypt_padded_vec_mut::<Pkcs7>(plain.as_bytes()));

@@ -12,18 +12,9 @@ use crate::api::KiwoomEnvironment;
 use crate::kiwoom::wire::parse_kst_datetime;
 
 pub use kiwoom_core::secret::Secret;
-
-#[derive(Debug, Clone)]
-pub struct KiwoomCredentials {
-    pub app_key: Secret<String>,
-    pub app_secret: Secret<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct KisCredentials {
-    pub app_key: Secret<String>,
-    pub app_secret: Secret<String>,
-}
+pub use crate::kis::auth::KisCredentials;
+pub use crate::kis::token_file::KIS_TOKEN_FILE_NAME;
+pub use crate::kiwoom::auth::KiwoomCredentials;
 
 pub const KIS_BASE_URL: &str = "https://openapi.koreainvestment.com:9443";
 pub const KIS_WS_URL: &str = "ws://ops.koreainvestment.com:21000";
@@ -32,7 +23,6 @@ const KIS_BASE_HOST: &str = "openapi.koreainvestment.com";
 const KIS_BASE_PORT: u16 = 9443;
 const KIS_WS_HOST: &str = "ops.koreainvestment.com";
 const KIS_WS_PORT: u16 = 21000;
-pub const KIS_TOKEN_FILE_NAME: &str = "kis-token.json";
 
 pub const KIWOOM_BASE_URL: &str = "https://api.kiwoom.com";
 pub const KIWOOM_WS_URL: &str = "wss://api.kiwoom.com:10000/api/dostk/websocket";

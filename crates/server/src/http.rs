@@ -1876,7 +1876,7 @@ mod tests {
             json(&app, "/api/symbols/005930"),
             json(&app, "/api/bars?symbol=005930&period=D&before=1794182400"),
             put(&app, "/api/layouts/L2", &nxt_layout),
-            crate::kiwoom::market_source::refresh_symbols(&symbols, &rest, crate::kiwoom::rest::Priority::Screen),
+            crate::symbols::refresh_symbols(&symbols, &rest, crate::kiwoom::rest::Priority::Screen),
         );
         let list = list.unwrap_err();
         let failure = list.failure().expect("키움 판정");

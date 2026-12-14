@@ -17,5 +17,6 @@ pub mod token_file;
 pub mod token_watch;
 pub mod transport;
 pub mod upstream;
+pub mod upstream_alert;
 pub mod vi;
 pub mod wire;

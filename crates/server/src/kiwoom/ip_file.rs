@@ -17,7 +17,7 @@ pub struct RegisteredIpFile {
 }
 
 impl RegisteredIpFile {
-    pub(super) fn new(file: PrivateFile) -> Self {
+    pub fn new(file: PrivateFile) -> Self {
         RegisteredIpFile { file }
     }
 
@@ -39,12 +39,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::kiwoom::key_file::registered_ip_file;
 
     #[test]
     fn round_trip_next_to_the_key_file_with_private_permissions() {
         let dir = tempfile::tempdir().unwrap();
-        let file = registered_ip_file(dir.path().join("state/vallythevally/kiwoom-ip.json"));
+        let file = RegisteredIpFile::new(PrivateFile::new(dir.path().join("state/vallythevally/kiwoom-ip.json")));
         assert_eq!(file.load().unwrap(), None);
         let registered = RegisteredIp { ip: "203.0.113.7".into(), at: UnixSeconds(1_700_000_000) };
         file.save(&registered).unwrap();

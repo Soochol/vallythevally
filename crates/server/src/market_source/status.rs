@@ -3,7 +3,7 @@ use super::route::RouteProfile;
 use super::switch::MarketSourceState;
 use crate::api::{self, KiwoomLinkState, MarketSourceStatus, UnixSeconds};
 use super::link::{ConnectStep, LinkState};
-use crate::system_routes::{connect_step, problem};
+pub use super::link::{connect_step, link_problem};
 
 fn choices_view(choices: RankingChoices) -> api::RankingChoicesView {
     api::RankingChoicesView {
@@ -39,7 +39,7 @@ pub fn status_of(state: MarketSourceState, feed: Option<RouteProfile>) -> Market
             (KiwoomLinkState::Connecting, None, Some(connect_step(step)), retry_at)
         }
         LinkState::Connected => (KiwoomLinkState::Connected, None, None, None),
-        LinkState::Failed(failure) => (KiwoomLinkState::Failed, Some(problem(failure.problem)), None, failure.retry_at.map(|at| UnixSeconds(at.unix()))),
+        LinkState::Failed(failure) => (KiwoomLinkState::Failed, Some(link_problem(failure.problem)), None, failure.retry_at.map(|at| UnixSeconds(at.unix()))),
     };
     MarketSourceStatus {
         broker: state.broker,

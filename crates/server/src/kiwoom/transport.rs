@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 
 use super::api::Endpoint;
 use super::rest::ContKey;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 
 /// Debug를 두지 않는다. au10001 본문에는 앱키와 시크릿이 들어 있다.
 pub struct HttpRequest {

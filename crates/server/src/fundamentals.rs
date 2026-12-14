@@ -5,7 +5,7 @@ use crate::bars::BarError;
 use crate::market_source::{MarketFeature, MarketSource, Priority};
 
 pub async fn fundamentals(source: &dyn MarketSource, code: StockCode) -> Result<api::Fundamentals, BarError> {
-    source.requires(MarketFeature::Fundamentals)?;
+    crate::bars::require_feature(source, MarketFeature::Fundamentals)?;
     let f = source.fundamentals(code, Priority::Screen).await?.ok_or(BarError::UnknownSymbol)?;
     Ok(api::Fundamentals {
         symbol: api::SymbolCode(Symbol::Stock(code).as_wire()),

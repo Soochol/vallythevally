@@ -9,12 +9,15 @@ use axum::routing::post;
 use domain::{IndexCode, KstDate, Period, StockCode};
 use rest_pool::{PoolError, RestPool};
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
+use server::history::{
+    DroppedChartRow, DroppedHistoryRow, parse_after_close_investor_rows, parse_credit_rows, parse_foreign_holding_rows,
+    parse_history_daily_bars, parse_history_minute_bars, parse_program_status_rows, parse_stock_investor_chart_rows,
+};
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, DailyChart, DailyStockPrice, IndexDailyChart, IndexMinuteChart, MinuteChart, StockForeignHoldings, StockInvestorChart, StockProgramStatus,
 };
 use server::kiwoom::error::CodeKey;
 use server::kiwoom::market_source::KiwoomPages;
-use server::kiwoom::wire::{DroppedChartRow, DroppedHistoryRow, parse_history_daily_bars, parse_history_minute_bars};
 use server::market_source::{Cursor, MergeScope, Priority, SourceError};
 
 use crate::history::wire::{
@@ -230,17 +233,17 @@ async fn fetch(
         HistoryRequestKind::InvestorHistory { code, venue, dt, side, unit } => {
             let stock = parse_stock_code(&code)?;
             let dt = parse_date(&dt, "dt")?;
-            let req = StockInvestorChart::new(stock, venue, dt, side, unit);
+            let req = StockInvestorChart::new(stock, venue, dt, side.into(), unit.into());
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_rows(side, unit);
+            let parsed = parse_stock_investor_chart_rows(&paged.body, side, unit);
             let count = parsed.rows.len();
             build_response(&pool, HistoryPayload::InvestorHistory { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::InvestorAfterClose { market, venue, day, side, unit } => {
             let day = parse_date(&day, "day")?;
-            let req = AfterCloseInvestorTrade::new(market, venue, side, unit);
+            let req = AfterCloseInvestorTrade::new(market, venue, side.into(), unit.into());
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_rows(day, side, unit);
+            let parsed = parse_after_close_investor_rows(&paged.body, day, side, unit);
             let count = parsed.rows.len();
             build_response(&pool, HistoryPayload::InvestorAfterClose { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped("ka10066", parsed.dropped), count, paged.next)
         }
@@ -248,7 +251,7 @@ async fn fetch(
             let dt = parse_date(&dt, "dt")?;
             let req = StockProgramStatus::new(dt, market, venue);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_rows(dt);
+            let parsed = parse_program_status_rows(&paged.body, dt);
             let count = parsed.rows.len();
             build_response(&pool, HistoryPayload::ProgramDaily { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped("ka90004", parsed.dropped), count, paged.next)
         }
@@ -256,7 +259,7 @@ async fn fetch(
             let stock = parse_stock_code(&code)?;
             let req = StockForeignHoldings::new(stock);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_history_rows();
+            let parsed = parse_foreign_holding_rows(&paged.body);
             let count = parsed.rows.len();
             build_response(&pool, HistoryPayload::ForeignHolding { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
@@ -265,7 +268,7 @@ async fn fetch(
             let qry_dt = parse_date(&qry_dt, "qry_dt")?;
             let req = DailyStockPrice::new(stock, qry_dt);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_credit_rows();
+            let parsed = parse_credit_rows(&paged.body);
             let count = parsed.rows.len();
             build_response(&pool, HistoryPayload::CreditBalance { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }

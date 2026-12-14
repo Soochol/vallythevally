@@ -1,5 +1,6 @@
 pub mod active;
 pub mod control;
+mod directory;
 mod error;
 mod feature;
 #[path = "futures.rs"]
@@ -23,6 +24,7 @@ mod tests;
 use domain::{KstDate, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
+pub use directory::{Directory, MAX_LIST_PAGES, SearchFilter, directory_of, normalize};
 pub use error::{SourceError, SourceFailure};
 pub use feature::{MarketFeature, MarketFeatures};
 pub use index_futures::{FuturesFlowSource, FuturesNet, IndexFutures};
@@ -34,7 +36,6 @@ pub use types::{
 };
 
 use crate::api;
-use crate::symbols::Directory;
 
 pub trait MarketSource: Send + Sync + 'static {
     fn features(&self) -> MarketFeatures;
@@ -57,11 +58,5 @@ pub trait MarketSource: Send + Sync + 'static {
     fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>>;
     fn supports_past_program_trades(&self) -> bool {
         false
-    }
-}
-
-impl dyn MarketSource {
-    pub fn requires(&self, feature: MarketFeature) -> Result<(), crate::bars::BarError> {
-        if self.features().contains(feature) { Ok(()) } else { Err(crate::bars::BarError::Unsupported(feature)) }
     }
 }

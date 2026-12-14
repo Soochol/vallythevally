@@ -11,7 +11,13 @@ use super::error::{Category, Failure, judge_issue};
 use super::token_file::{FileError, Saved, SavedToken, TokenFile, credential_id};
 use super::transport::{HttpRequest, Method, Transport, TransportError};
 use crate::clock::Clock;
-use crate::config::{KisCredentials, Secret};
+use kiwoom_core::secret::Secret;
+
+#[derive(Debug, Clone)]
+pub struct KisCredentials {
+    pub app_key: Secret<String>,
+    pub app_secret: Secret<String>,
+}
 
 pub const MIN_ISSUE_INTERVAL_SECS: i64 = 10 * 60;
 const EXPIRY_MARGIN_SECS: i64 = 10 * 60;

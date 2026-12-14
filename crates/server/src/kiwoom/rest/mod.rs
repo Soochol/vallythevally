@@ -21,7 +21,7 @@ pub use queue::{GateReport, GateView, MinuteUsage, PathGateReport, TrUsage, Usag
 use dispatch::{queue_gone, report_counters, run, tick_upstream};
 use queue::{DedupeKey, Dispatch, Gate, Pacing, Queue, RateWindows, SendWindow};
 #[cfg(test)]
-pub(crate) use queue::{QueueDepth, QueueHold};
+pub use queue::{QueueDepth, QueueHold};
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -40,7 +40,7 @@ use super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use super::wire::TokenResponse;
 use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, LinkClosure, UnixSeconds};
 use crate::clock::Clock;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
 use crate::pause_gate::{Pause, PauseGate};
 use domain::KstTime;
 
@@ -217,7 +217,7 @@ impl KiwoomRest {
         Self::build(transport, auth, clock, send_spacing, KiwoomEnvironment::Real)
     }
 
-    pub(crate) fn build(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, send_spacing: Duration, environment: KiwoomEnvironment) -> Self {
+    pub fn build(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, send_spacing: Duration, environment: KiwoomEnvironment) -> Self {
         Self::start(transport, auth, clock, Pacing::SharedSpacing(send_spacing), environment, None)
     }
 
@@ -241,24 +241,24 @@ impl KiwoomRest {
     }
 
     #[cfg(test)]
-    pub(crate) fn hold_queue(&self) -> QueueHold {
+    pub fn hold_queue(&self) -> QueueHold {
         self.inner.lock().held = true;
         QueueHold(self.inner.clone())
     }
 
     #[cfg(test)]
-    pub(crate) fn dispatch_metrics(&self) -> (usize, usize) {
+    pub fn dispatch_metrics(&self) -> (usize, usize) {
         self.inner.lock().metrics.snapshot()
     }
 
-    pub(crate) fn pause_next_issue(&self) -> IssuePause {
+    pub fn pause_next_issue(&self) -> IssuePause {
         let (gate, pause) = PauseGate::new();
         self.inner.lock().pause_issue = Some(gate);
         IssuePause { inner: self.inner.clone(), pause: Some(pause) }
     }
 
     #[cfg(test)]
-    pub(crate) fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
+    pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
         let api_id = api_id.into();
         let q = self.inner.lock();
         let mut queued = 0;

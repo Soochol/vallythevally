@@ -6,6 +6,7 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use tokio::sync::watch;
 
+use crate::api::{KiwoomConnectStep, KiwoomLinkProblem};
 use crate::clock::Clock;
 
 pub const DAILY_TOKEN_GIVE_UP_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
@@ -275,6 +276,29 @@ pub async fn retry_reissue_until(
     }
 }
 
+pub fn connect_step(step: ConnectStep) -> KiwoomConnectStep {
+    match step {
+        ConnectStep::CheckingKey => KiwoomConnectStep::CheckingKey,
+        ConnectStep::Token => KiwoomConnectStep::Token,
+        ConnectStep::IssueInterval(_) => KiwoomConnectStep::IssueInterval,
+        ConnectStep::Symbols => KiwoomConnectStep::Symbols,
+        ConnectStep::Realtime => KiwoomConnectStep::Realtime,
+    }
+}
+
+pub fn link_problem(problem: Problem) -> KiwoomLinkProblem {
+    match problem {
+        Problem::AuthBlocked8050 => KiwoomLinkProblem::AuthBlocked8050,
+        Problem::KeyNeedsCheck => KiwoomLinkProblem::KeyNeedsCheck,
+        Problem::IssueIntervalWait => KiwoomLinkProblem::IssueIntervalWait,
+        Problem::AuthUncertain => KiwoomLinkProblem::AuthUncertain,
+        Problem::Network => KiwoomLinkProblem::Network,
+        Problem::UpstreamNotAnswering => KiwoomLinkProblem::UpstreamNotAnswering,
+        Problem::TokenFileUnusable => KiwoomLinkProblem::TokenFileUnusable,
+        Problem::PathStopped => KiwoomLinkProblem::PathStopped,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -390,5 +414,24 @@ mod tests {
         clock.jump(DAILY_TOKEN_RETRY_SECS);
         assert!(handle.await.unwrap());
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn connect_step_and_link_problem_map_every_variant() {
+        let t = kst(KstDate::new(2026, 11, 25).unwrap(), 9, 0, 0);
+        assert_eq!(connect_step(ConnectStep::CheckingKey), KiwoomConnectStep::CheckingKey);
+        assert_eq!(connect_step(ConnectStep::Token), KiwoomConnectStep::Token);
+        assert_eq!(connect_step(ConnectStep::IssueInterval(t)), KiwoomConnectStep::IssueInterval);
+        assert_eq!(connect_step(ConnectStep::Symbols), KiwoomConnectStep::Symbols);
+        assert_eq!(connect_step(ConnectStep::Realtime), KiwoomConnectStep::Realtime);
+
+        assert_eq!(link_problem(Problem::AuthBlocked8050), KiwoomLinkProblem::AuthBlocked8050);
+        assert_eq!(link_problem(Problem::KeyNeedsCheck), KiwoomLinkProblem::KeyNeedsCheck);
+        assert_eq!(link_problem(Problem::IssueIntervalWait), KiwoomLinkProblem::IssueIntervalWait);
+        assert_eq!(link_problem(Problem::AuthUncertain), KiwoomLinkProblem::AuthUncertain);
+        assert_eq!(link_problem(Problem::Network), KiwoomLinkProblem::Network);
+        assert_eq!(link_problem(Problem::UpstreamNotAnswering), KiwoomLinkProblem::UpstreamNotAnswering);
+        assert_eq!(link_problem(Problem::TokenFileUnusable), KiwoomLinkProblem::TokenFileUnusable);
+        assert_eq!(link_problem(Problem::PathStopped), KiwoomLinkProblem::PathStopped);
     }
 }

@@ -121,7 +121,7 @@ impl KiwoomStream {
         (KiwoomStream { desired, account: AccountFeed::new(), vi_backfill: None, restart: Restart::new().0 }, rx)
     }
 
-    pub(crate) fn with_vi_backfill(self, rest: KiwoomRest, clock: Clock) -> KiwoomStream {
+    pub fn with_vi_backfill(self, rest: KiwoomRest, clock: Clock) -> KiwoomStream {
         KiwoomStream { vi_backfill: Some(ViBackfill::new(rest, clock)), ..self }
     }
 
@@ -1063,7 +1063,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::config::Secret;
+    use kiwoom_core::secret::Secret;
     use crate::kiwoom::auth::KiwoomAuth;
     use crate::kiwoom::rest::testing::{FakeTransport, token};
     use crate::kiwoom::wire::TokenResponse;
@@ -2235,7 +2235,7 @@ pub(crate) mod tests {
 
     mod trading_account {
         use super::*;
-        use crate::config::Secret;
+        use kiwoom_core::secret::Secret;
 
         const SYNTHETIC_ACCOUNT: &str = "5550123401";
 

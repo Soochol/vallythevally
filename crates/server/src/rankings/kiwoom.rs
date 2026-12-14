@@ -103,28 +103,28 @@ pub enum Query {
 fn plan(ranking: api::Ranking) -> Query {
     use api::Ranking as R;
     match ranking {
-        R::TradeAmount { market, venue, exclude_managed, .. } => Query::TradeAmount(TradeValueRanking::new(market.into(), venue.into(), managed(exclude_managed))),
+        R::TradeAmount { market, venue, exclude_managed, .. } => Query::TradeAmount(TradeValueRanking::new(rank_market(market), venue.into(), managed(exclude_managed))),
         R::TradeVolume { market, venue, session, exclude_managed, .. } => {
-            Query::TradeVolume(TradingVolumeRanking::new(VolumeOrder::Volume, market.into(), venue.into(), trading_session(session), managed(exclude_managed)))
+            Query::TradeVolume(TradingVolumeRanking::new(VolumeOrder::Volume, rank_market(market), venue.into(), trading_session(session), managed(exclude_managed)))
         }
         R::Turnover { market, venue, exclude_managed, .. } => {
-            Query::Turnover(TradingVolumeRanking::new(VolumeOrder::Turnover, market.into(), venue.into(), TradingSession::All, managed(exclude_managed)))
+            Query::Turnover(TradingVolumeRanking::new(VolumeOrder::Turnover, rank_market(market), venue.into(), TradingSession::All, managed(exclude_managed)))
         }
         R::VolumeSurge { market, venue, baseline, sort, exclude_managed, .. } => {
-            Query::VolumeSurge(VolumeSurgeRanking::new(market.into(), venue.into(), surge_baseline(baseline), surge_order(sort), managed(exclude_managed)))
+            Query::VolumeSurge(VolumeSurgeRanking::new(rank_market(market), venue.into(), surge_baseline(baseline), surge_order(sort), managed(exclude_managed)))
         }
         R::Gainers { market, venue, include_limit, min_trade_amount, exclude_managed, .. } => {
-            Query::Movers(PriceChangeRanking::new(PriceDirection::Rising, market.into(), venue.into(), limit_moves(include_limit), minimum_trade_value(min_trade_amount), managed(exclude_managed)))
+            Query::Movers(PriceChangeRanking::new(PriceDirection::Rising, rank_market(market), venue.into(), limit_moves(include_limit), minimum_trade_value(min_trade_amount), managed(exclude_managed)))
         }
         R::Losers { market, venue, include_limit, min_trade_amount, exclude_managed, .. } => {
-            Query::Movers(PriceChangeRanking::new(PriceDirection::Falling, market.into(), venue.into(), limit_moves(include_limit), minimum_trade_value(min_trade_amount), managed(exclude_managed)))
+            Query::Movers(PriceChangeRanking::new(PriceDirection::Falling, rank_market(market), venue.into(), limit_moves(include_limit), minimum_trade_value(min_trade_amount), managed(exclude_managed)))
         }
         R::Expected { market, venue, sort, exclude_managed, .. } => {
             let order = match sort {
                 api::ExpectedSort::Gainers => ExpectedOrder::Rising,
                 api::ExpectedSort::Losers => ExpectedOrder::Falling,
             };
-            Query::Expected(ExpectedExecutionRanking::new(order, market.into(), venue.into(), managed(exclude_managed)))
+            Query::Expected(ExpectedExecutionRanking::new(order, rank_market(market), venue.into(), managed(exclude_managed)))
         }
         R::InvestorNetBuy { market, investor, direction, unit, .. } => {
             let unit = match unit {
@@ -135,14 +135,14 @@ fn plan(ranking: api::Ranking) -> Query {
                 api::NetDirection::NetBuy => NetSide::Buying,
                 api::NetDirection::NetSell => NetSide::Selling,
             };
-            Query::InvestorNet(InvestorNetRanking::new(investor_group(investor), side, unit, market.into()), unit)
+            Query::InvestorNet(InvestorNetRanking::new(investor_group(investor), side, unit, rank_market(market)), unit)
         }
         R::ForeignStreak { market, venue, direction, .. } => {
             let side = match direction {
                 api::NetDirection::NetBuy => StreakSide::Buying,
                 api::NetDirection::NetSell => StreakSide::Selling,
             };
-            Query::ForeignStreak(ForeignStreakRanking::new(side, market.into(), venue.into()))
+            Query::ForeignStreak(ForeignStreakRanking::new(side, rank_market(market), venue.into()))
         }
         R::Program { market, venue, direction, .. } => {
             let side = match direction {
@@ -160,7 +160,7 @@ fn plan(ranking: api::Ranking) -> Query {
             };
             Query::BidAskBalance(OrderBookBalanceRanking::new(order, listed_market(market), venue.into(), managed(exclude_managed)))
         }
-        R::CreditRatio { market, venue, exclude_managed, .. } => Query::CreditRatio(CreditRatioRanking::new(market.into(), venue.into(), managed(exclude_managed))),
+        R::CreditRatio { market, venue, exclude_managed, .. } => Query::CreditRatio(CreditRatioRanking::new(rank_market(market), venue.into(), managed(exclude_managed))),
         R::MostViewed { span, .. } => {
             let window = match span {
                 api::ViewSpan::Seconds30 => ViewWindow::ThirtySeconds,
@@ -174,13 +174,11 @@ fn plan(ranking: api::Ranking) -> Query {
     }
 }
 
-impl From<api::RankingMarket> for RankMarket {
-    fn from(market: api::RankingMarket) -> Self {
-        match market {
-            api::RankingMarket::All => RankMarket::All,
-            api::RankingMarket::Kospi => RankMarket::Kospi,
-            api::RankingMarket::Kosdaq => RankMarket::Kosdaq,
-        }
+fn rank_market(market: api::RankingMarket) -> RankMarket {
+    match market {
+        api::RankingMarket::All => RankMarket::All,
+        api::RankingMarket::Kospi => RankMarket::Kospi,
+        api::RankingMarket::Kosdaq => RankMarket::Kosdaq,
     }
 }
 

@@ -11,7 +11,13 @@ use tokio::sync::watch;
 use super::error::{Category, CodeKey, Failure};
 use super::token_file::{FileError, KeyRecords, RecordFile, Saved, SavedAuthBlock, SavedToken, TokenFile, credential_id};
 use super::wire::TokenResponse;
-use crate::config::Secret;
+use kiwoom_core::secret::Secret;
+
+#[derive(Debug, Clone)]
+pub struct KiwoomCredentials {
+    pub app_key: Secret<String>,
+    pub app_secret: Secret<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TokenGen(pub u64);
@@ -150,7 +156,7 @@ pub struct PreparedRebind {
 }
 
 impl PreparedRebind {
-    pub(crate) fn merge_displaced(&mut self, displaced: &DisplacedRecords) {
+    pub fn merge_displaced(&mut self, displaced: &DisplacedRecords) {
         if self.state.credentials.as_ref().map(|c| c.id.as_str()) != displaced.credential_id.as_deref() {
             return;
         }
@@ -296,7 +302,7 @@ impl KiwoomAuth {
         displaced
     }
 
-    pub(crate) fn merge_displaced(&self, displaced: &DisplacedRecords) {
+    pub fn merge_displaced(&self, displaced: &DisplacedRecords) {
         let halt = {
             let mut st = self.lock();
             if st.credentials.as_ref().map(|c| c.id.as_str()) != displaced.credential_id.as_deref() {

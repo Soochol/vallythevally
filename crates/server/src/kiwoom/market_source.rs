@@ -11,11 +11,10 @@ use super::api::{
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
 use crate::api;
-use crate::market_source::KiwoomHandle;
 use crate::market_source::{
-    ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
+    ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals,
+    TapePage, directory_of,
 };
-use crate::symbols::{Directory, MAX_LIST_PAGES, SymbolDirectory};
 
 impl From<&KiwoomError> for SourceFailure {
     fn from(e: &KiwoomError) -> Self {
@@ -100,22 +99,6 @@ impl<P: KiwoomPages> KiwoomPages for Arc<P> {
     }
 }
 
-impl KiwoomPages for KiwoomHandle {
-    type Error = KiwoomError;
-
-    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, KiwoomError>
-    where
-        R: MarketRequest,
-        R::Response: Send,
-    {
-        self.rest()?.page(req, cursor, priority, scope).await
-    }
-
-    fn accepts_requests(&self) -> bool {
-        self.rest().is_ok_and(|rest| rest.accepts_requests())
-    }
-}
-
 pub struct ListingPages {
     pub rows: Vec<domain::ListingRow>,
     pub stopped_at_page_limit_with_pages_left: bool,
@@ -140,16 +123,10 @@ pub async fn fetch_listing_rows<P: KiwoomPages>(pages: &P, priority: Priority) -
 }
 
 /// ka10099를 `mrkt_tp=0`, `10`으로 불러 목록을 만든다.
-async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
-    let dir = crate::symbols::directory_of(&fetch_listing_rows(pages, priority).await?.rows);
+pub async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
+    let dir = directory_of(&fetch_listing_rows(pages, priority).await?.rows);
     tracing::info!(count = dir.len(), "종목 목록을 받았습니다");
     Ok(dir)
-}
-
-pub async fn refresh_symbols(symbols: &SymbolDirectory, rest: &KiwoomRest, priority: Priority) -> Result<(), KiwoomError> {
-    let started = symbols.generation().ticket();
-    symbols.replace_if_current(started, fetch_directory(rest, priority).await?);
-    Ok(())
 }
 
 async fn chart<P, R>(pages: &P, req: &R, cursor: Option<Cursor>, period: Period, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>

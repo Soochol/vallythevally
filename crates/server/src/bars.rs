@@ -70,6 +70,10 @@ impl From<SourceError> for BarError {
     }
 }
 
+pub fn require_feature(source: &dyn MarketSource, feature: MarketFeature) -> Result<(), BarError> {
+    if source.features().contains(feature) { Ok(()) } else { Err(BarError::Unsupported(feature)) }
+}
+
 pub(crate) fn unless_cursor_lost(key: SeriesKey, fetched: Result<Fetched, BarError>) -> Result<Option<Fetched>, BarError> {
     match fetched {
         Err(BarError::Source(failure)) if failure.reason == ApiErrorReason::InvalidRequest => {
@@ -1724,5 +1728,33 @@ mod tests {
         let page = bars.page(key(SAMSUNG, Period::Day), None, MAX_PAGINATION_PAGES + 50).await.unwrap();
         assert_eq!(page.next_before, None);
         assert_eq!(fake.market_sent().len(), MAX_PAGINATION_PAGES + 1);
+    }
+
+    #[tokio::test]
+    async fn require_feature_allows_supported_and_rejects_missing_feature() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| unreachable!()));
+        let clock = Clock::fake(monday_night());
+        let rest = KiwoomRest::new(Arc::new(fake), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock);
+        assert_eq!(require_feature(&rest, MarketFeature::Quotes), Ok(()));
+
+        struct EmptySource;
+        impl MarketSource for EmptySource {
+            fn features(&self) -> crate::market_source::MarketFeatures {
+                crate::market_source::MarketFeatures::NONE
+            }
+            fn outage(&self) -> Option<SourceError> { None }
+            fn list_outage(&self) -> Option<SourceError> { None }
+            fn until_outage(&self) -> futures::future::BoxFuture<'_, SourceError> { Box::pin(std::future::pending()) }
+            fn until_list_outage(&self) -> futures::future::BoxFuture<'_, SourceError> { Box::pin(std::future::pending()) }
+            fn directory(&self, _: Priority) -> futures::future::BoxFuture<'_, Result<Directory, SourceError>> { unreachable!() }
+            fn fundamentals(&self, _: domain::StockCode, _: Priority) -> futures::future::BoxFuture<'_, Result<Option<crate::market_source::StockFundamentals>, SourceError>> { unreachable!() }
+            fn quotes(&self, _: Vec<(domain::StockCode, Venue)>, _: Priority) -> futures::future::BoxFuture<'_, Result<Vec<crate::market_source::QuoteRow>, SourceError>> { unreachable!() }
+            fn day_summary(&self, _: domain::StockCode, _: Venue, _: Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::DaySummary, SourceError>> { unreachable!() }
+            fn chart_page(&self, _: SeriesKey, _: domain::KstDate, _: Option<Cursor>, _: Priority, _: MergeScope) -> futures::future::BoxFuture<'_, Result<crate::market_source::ChartPage, SourceError>> { unreachable!() }
+            fn order_book(&self, _: domain::StockCode, _: Venue, _: Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::OrderBookSnapshot, SourceError>> { unreachable!() }
+            fn trades_page(&self, _: domain::StockCode, _: Venue, _: Option<Cursor>, _: Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::TradePrint>, SourceError>> { unreachable!() }
+            fn program_trades_page(&self, _: domain::StockCode, _: domain::KstDate, _: Option<Cursor>, _: Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::ProgramTradePoint>, SourceError>> { unreachable!() }
+        }
+        assert_eq!(require_feature(&EmptySource, MarketFeature::Quotes), Err(BarError::Unsupported(MarketFeature::Quotes)));
     }
 }
