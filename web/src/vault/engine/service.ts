@@ -1,93 +1,32 @@
-import type { PersistedAccumulateState } from "../../accumulate-engine/persistedState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import { isBrokerAccount } from "../brokerKeys";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type VaultFailure } from "../protocol";
-import type { AccumulateHook, AccumulateHookFactory, AccumulateHost, AccumulateOrderOutcome } from "./accumulateHook";
-import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace } from "../protocol";
+import type { AccumulateHook, AccumulateHost, AccumulateOrderOutcome } from "./accumulateHook";
+import { MarketBatcher, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
-import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
+import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineWorkerKey } from "./keys";
 import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
 import { joinMarketItems, skimMarketBatch, type MarketItemRef } from "./marketWire";
 import { ModuleRelay } from "./moduleRelay";
-import type { OrderAudit } from "./orderAudit";
-import { OrderDesk, type OrderTarget, type RetiredOrderStorage } from "./orderDesk";
+import { OrderDesk } from "./orderDesk";
+import { APP_EVENT_TYPES, parseAppPortMessage, type ControlToWorker, type WorkerToApp } from "./portProtocol";
+import { QueryDesk } from "./queries";
 import {
-  APP_EVENT_TYPES,
-  parseAppPortMessage,
-  type ControlToWorker,
-  type OrderTiming,
-  type WorkerToApp,
-  type WorkerToControl,
-} from "./portProtocol";
-import { QueryDesk, type QueryTarget } from "./queries";
+  NOT_CONNECTED,
+  makeTarget,
+  type AppPort,
+  type AppPortState,
+  type ControlPort,
+  type EngineStartHooks,
+  type PortTarget,
+  type ServiceDeps,
+  type Stage,
+  type WorkerStore,
+} from "./serviceTypes";
 import { ORDER_EVENT_TYPES, type EngineAccountQuery, type EngineAccountTarget, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineOrderEvent } from "./types";
 
-export interface ControlPort {
-  postMessage(message: WorkerToControl): void;
-}
-
-export interface AppPort {
-  postMessage(message: WorkerToApp, transfer?: Transferable[]): void;
-}
-
-export interface RunningEngine {
-  command(command: EngineCommandWire): void;
-  setKisBridge?(bridge: KisBridgeConfig | null): void;
-  dispose(): void;
-}
-
-export interface WorkerStore extends EngineKeySource, RetiredOrderStorage {
-  saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
-  accumulateState?(): Promise<unknown | null>;
-  saveAccumulateState?(state: PersistedAccumulateState): Promise<void>;
-}
-
-export interface EngineStartHooks {
-  readonly measure: () => boolean;
-  readonly epochNow: () => number;
-  readonly beforeOrderSend: (key: string) => Promise<boolean>;
-  readonly onOrderSend: (key: string, atMs: number) => void;
-  readonly kisBridge?: KisBridgeConfig | null;
-}
-
-export type VaultSignal = "changed" | "lock";
-
-export interface ServiceDeps extends BatcherDeps {
-  readonly epochNow?: () => number;
-  readonly ownEngine: () => Promise<boolean>;
-  readonly waitEngineOwnership?: () => Promise<boolean>;
-  readonly startEngine: (
-    bytes: ArrayBuffer,
-    endpoints: EngineEndpoints,
-    onEvent: (event: EngineEvent) => void,
-    onMarket: (batch: Uint8Array, timing?: BatcherTiming) => void,
-    hooks: EngineStartHooks,
-  ) => Promise<RunningEngine>;
-  readonly openStore: () => Promise<WorkerStore>;
-  readonly createAudit: (auditOrigin: string) => OrderAudit;
-  readonly checkPublicIp?: () => Promise<string | null>;
-  readonly watchTab?: (lockName: string, onGone: () => void) => () => void;
-  readonly onVaultChange?: (onSignal: (signal: VaultSignal) => void) => () => void;
-  readonly accumulate?: AccumulateHookFactory | null;
-}
-
-type PortTarget = OrderTarget & QueryTarget;
-
-interface AppPortState {
-  wants: readonly string[];
-  wantSet: ReadonlySet<string>;
-  tabLock: string | null;
-  measure: boolean;
-  cancelWatch: (() => void) | null;
-  readonly target: PortTarget;
-}
-
-type Stage =
-  | { readonly name: "idle" }
-  | { readonly name: "other_engine" }
-  | { readonly name: "loading"; readonly relay: ModuleRelay<{ type: "need_module" }, ControlPort>; readonly waitingApps: Set<AppPort> }
-  | { readonly name: "running"; readonly engine: RunningEngine };
+export type { AppPort, ControlPort, EngineStartHooks, RunningEngine, ServiceDeps, VaultSignal, WorkerStore } from "./serviceTypes";
 
 interface AppliedKey {
   readonly disabled: boolean;
@@ -95,24 +34,6 @@ interface AppliedKey {
 }
 
 const credentialOf = (key: EngineWorkerKey["key"]): string => JSON.stringify([key.broker, key.label, key.appKey, key.appSecret, key.htsId ?? null, key.accountNo ?? null]);
-
-const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
-
-function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
-  return {
-    orderResult: (id, key, outcome, text, timing?: OrderTiming) =>
-      port.postMessage({
-        type: "order_result",
-        id,
-        key,
-        outcome,
-        ...(text === undefined ? {} : { text }),
-        ...(measure() && timing !== undefined ? { timing } : {}),
-      }),
-    queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
-    failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
-  };
-}
 
 const isSettledKeyView = (view: string): boolean => view === "blocked" || view === "disabled" || view === "unsupported" || view === "waiting";
 
