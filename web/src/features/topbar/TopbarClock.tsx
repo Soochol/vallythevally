@@ -22,6 +22,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
       data-session={session}
     >
       <span className="topbar-clock-time">{clockText}</span>
+      <span className="topbar-clock-session">{sessionLabel}</span>
       <SessionMoments nowSec={nowSec} session={session} closedToday={closedToday} />
     </time>
   );

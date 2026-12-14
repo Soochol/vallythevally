@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { getJson } from "../../api/http";
@@ -8,13 +9,13 @@ import { useServerClock } from "../../api/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { ConnectionViewHost } from "./ConnectionViewHost";
-import { MarketClock } from "./MarketClock";
+import { TopbarClock } from "../topbar/TopbarClock";
 
 function ClockHarness() {
   return (
     <footer>
       <ConnectionViewHost />
-      <MarketClock />
+      <TopbarClock />
       <ConnectionIndicator view={useConnectionView()} />
     </footer>
   );
@@ -69,9 +70,9 @@ for (const [serverTime, browserTime, market, connection] of [
     );
 
     await getJson("/api/server-mode");
-    render(<ClockHarness />);
+    render(<QueryClientProvider client={new QueryClient()}><ClockHarness /></QueryClientProvider>);
 
-    expect(screen.getByLabelText("장 상태").textContent).toContain(market);
+    expect(screen.getByTestId("topbar-clock").querySelector(".topbar-clock-session")?.textContent).toBe(market);
     expect(screen.getByRole("status").textContent).toBe(connection);
   });
 }
