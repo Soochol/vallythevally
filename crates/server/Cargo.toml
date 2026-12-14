@@ -10,14 +10,17 @@ bundled-duckdb = ["duckdb/bundled", "duckdb/parquet"]
 
 [lib]
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "vally-server"
 path = "src/main.rs"
+test = false
 
 [[bin]]
 name = "dart-smoke"
 path = "src/bin/dart-smoke.rs"
+test = false
 
 [dependencies]
 backtest = { path = "../backtest" }

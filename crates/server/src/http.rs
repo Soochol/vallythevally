@@ -105,6 +105,7 @@ impl AppState {
 
     pub fn begin_shutdown(&self) {
         self.shutdown.signal.send_replace(true);
+        self.screener.begin_shutdown();
     }
 
     pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
@@ -1406,11 +1407,16 @@ mod tests {
     async fn watchlists_take_every_list_the_old_single_list_limit_took() {
         let f = live_fixture(true).await;
         let legacy_body = |codes: &[String]| json!({"symbols": codes, "revision": i64::MAX}).to_string();
-        let mut codes: Vec<String> = Vec::new();
+        let empty_len = legacy_body(&[]).len();
+        let mut count = (setup::JSON_LIMIT - empty_len + 1) / 9;
+        let mut codes: Vec<String> = (0..count).map(|i| format!("{:06}", 100_000 + i)).collect();
         while legacy_body(&codes).len() <= setup::JSON_LIMIT {
-            codes.push(format!("{:06}", 100_000 + codes.len()));
+            codes.push(format!("{:06}", 100_000 + count));
+            count += 1;
         }
+        assert!(legacy_body(&codes).len() > setup::JSON_LIMIT);
         codes.pop();
+        assert!(legacy_body(&codes).len() <= setup::JSON_LIMIT);
         assert!(codes.len() >= 7_274, "리뷰 반례(7,274종목)보다 크다: {}", codes.len());
 
         let lists: Vec<Value> = (0..20)

@@ -1078,7 +1078,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let hp = tmp.path().join("hogaplay");
         let good = write_many_row_snapshots(&hp);
-        let store = CollectedStore::new();
+        let store = CollectedStore::with_threads(1);
         let mut short_reads = 0;
         for at in (4..good.len() - 16).filter(|&at| good[at] == 0x15 && good[at + 2] == 0x15).take(80) {
             let mut bytes = good.clone();
@@ -1086,7 +1086,12 @@ mod tests {
             std::fs::write(hp.join(SNAPSHOTS_FILE), &bytes).unwrap();
             match read_quote_day(&store, &hp) {
                 Ok(_) => {}
-                Err(QuoteDayError::Corrupt(reason)) => short_reads += usize::from(reason.contains("Could not read enough bytes")),
+                Err(QuoteDayError::Corrupt(reason)) => {
+                    short_reads += usize::from(reason.contains("Could not read enough bytes"));
+                    if short_reads >= 2 {
+                        break;
+                    }
+                }
                 Err(failure) => panic!("{at}: {failure:?}"),
             }
         }

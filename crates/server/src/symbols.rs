@@ -33,6 +33,7 @@ pub struct SymbolDirectory {
     current: watch::Sender<Option<Arc<Directory>>>,
     generation: SourceGeneration,
     revision: AtomicU64,
+    ready_wait: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,11 +44,14 @@ pub enum NotReady {
 
 impl Default for SymbolDirectory {
     fn default() -> Self {
-        SymbolDirectory { current: watch::channel(None).0, generation: SourceGeneration::default(), revision: AtomicU64::new(0) }
+        Self::with_ready_wait(READY_WAIT)
     }
 }
 
 impl SymbolDirectory {
+    pub fn with_ready_wait(ready_wait: Duration) -> Self {
+        SymbolDirectory { current: watch::channel(None).0, generation: SourceGeneration::default(), revision: AtomicU64::new(0), ready_wait }
+    }
     /// 처음 받기 전에는 None.
     pub fn updates(&self) -> watch::Receiver<Option<Arc<Directory>>> {
         self.current.subscribe()
@@ -101,7 +105,7 @@ impl SymbolDirectory {
         }
         tokio::select! {
             biased;
-            dir = tokio::time::timeout(READY_WAIT, rx.wait_for(Option::is_some)) => match dir {
+            dir = tokio::time::timeout(self.ready_wait, rx.wait_for(Option::is_some)) => match dir {
                 Ok(Ok(dir)) => Ok(dir.clone().expect("wait_for가 Some을 기다렸다")),
                 _ => Err(NotReady::Timeout),
             },

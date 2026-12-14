@@ -211,7 +211,8 @@ async fn designated_terminal_stops_after_one_token_attempt(http_status: u16) {
     assert_eq!(failure.problem, server::kiwoom::link::Problem::AuthBlocked8050);
     assert!(!failure.message.contains("8050") && failure.message.contains("공인 IP를 증권사 포털에 등록하세요") && failure.message.contains("시스템 설정에서 다시 연결하세요"), "{}", failure.message);
 
-    tokio::time::sleep(Duration::from_secs(11)).await;
+    server.clock().jump(15);
+    tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(fake.api_ids(), ["au10001"], "발급 시도는 한 번뿐이고 시세 요청은 없다");
     assert!(matches!(server.connect(false).await, server::kiwoom::link::LinkState::Failed(f) if f.problem == server::kiwoom::link::Problem::AuthBlocked8050), "확인 없이는 다시 연결하지 못한다");
     assert_eq!(fake.api_ids(), ["au10001"], "확인 없는 연결 시도는 요청을 보내지 않는다");

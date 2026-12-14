@@ -112,6 +112,7 @@ impl SharesRig {
     async fn start(&mut self, clock_start: &str, api_key: Option<&str>, backfill_days: &str) {
         let mut extra: Vec<(&str, &OsStr)> = vec![
             ("VALLY_CLOCK_START", OsStr::new(clock_start)),
+            ("VALLY_ETF_COLLECT", OsStr::new("on")),
             ("VALLY_KRX_BASE_URL", OsStr::new(&self.krx_base)),
             ("VALLY_ETF_SHARES_BACKFILL_DAYS", OsStr::new(backfill_days)),
         ];
@@ -142,11 +143,11 @@ impl SharesRig {
     }
 
     async fn until<F: Future<Output = bool>>(&self, what: &str, mut condition: impl FnMut() -> F) {
-        for _ in 0..300 {
+        for _ in 0..3000 {
             if condition().await {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("{what}: 시간 안에 이뤄지지 않았습니다. 서버 로그: {}", self.server.as_ref().map(Server::logs).unwrap_or_default());
     }
@@ -244,7 +245,7 @@ async fn reverse_backfill_computes_flows_adjusts_splits_persists_across_restart_
         flows["status"]["state"] == "ready" && flows["status"]["collectedDays"] == 3
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(rig.krx.call_count(), calls_before_restart);
 }
 

@@ -357,6 +357,13 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_KIS_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_KIS_WS_URL", "ws://127.0.0.1:1".into()),
         ("VALLY_PUBLIC_IP_URL", "http://127.0.0.1:1".into()),
+        ("VALLY_NAVER_BASE_URL", "http://127.0.0.1:1".into()),
+        ("VALLY_KRX_BASE_URL", "http://127.0.0.1:1".into()),
+        ("VALLY_KIS_MASTER_BASE_URL", "http://127.0.0.1:1".into()),
+        ("VALLY_ETF_COLLECT", "off".into()),
+        ("VALLY_ETF_CALL_SPACING_MILLIS", "1".into()),
+        ("VALLY_DUCKDB_THREADS", "1".into()),
+        ("VALLY_SYMBOL_READY_WAIT_MILLIS", "50".into()),
         ("VALLY_SCREENER_UPDATE_ON_START", "off".into()),
         ("VALLY_CLOCK_START", DEFAULT_CLOCK_START.into()),
     ].into_iter().map(|(key, value)| (key.to_owned(), value)).collect();

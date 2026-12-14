@@ -18,10 +18,10 @@ use server::symbols::{Directory, SymbolDirectory};
 use tower::ServiceExt;
 use tracing_subscriber::fmt::MakeWriter;
 
-mod support;
+use crate::support;
 use support::ScriptedTransport;
 
-const EMBEDDED: &str = include_str!("../data/etf/funds.json");
+const EMBEDDED: &str = include_str!("../../data/etf/funds.json");
 
 struct Harness {
     app: Router,
@@ -227,16 +227,6 @@ impl<'a> MakeWriter<'a> for Captured {
     fn make_writer(&'a self) -> Captured { self.clone() }
 }
 
-fn captured_logs() -> Captured {
-    static LOGS: std::sync::OnceLock<Captured> = std::sync::OnceLock::new();
-    LOGS.get_or_init(|| {
-        let logs = Captured::default();
-        tracing::subscriber::set_global_default(tracing_subscriber::fmt().with_writer(logs.clone()).with_ansi(false).finish()).unwrap();
-        logs
-    })
-    .clone()
-}
-
 #[test]
 fn funds_that_fail_validation_are_not_loaded_and_the_reason_is_logged() {
     let snapshot = json!({
@@ -260,7 +250,9 @@ fn funds_that_fail_validation_are_not_loaded_and_the_reason_is_logged() {
         ],
         "stocks": {"005930": "삼성전자", "000660": "SK하이닉스"},
     });
-    let logs = captured_logs();
+    let logs = Captured::default();
+    let subscriber = tracing_subscriber::fmt().with_writer(logs.clone()).with_ansi(false).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let loaded = Catalog::load(&snapshot.to_string());
 
     let kept: Vec<_> = loaded.catalog.funds().iter().map(|f| f.code.as_str().to_owned()).collect();

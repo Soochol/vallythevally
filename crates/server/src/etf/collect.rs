@@ -51,7 +51,7 @@ struct Collected {
 
 impl Default for EtfBook {
     fn default() -> Self {
-        let base = Arc::new(Catalog::embedded());
+        let base = Catalog::embedded();
         EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: AtomicU64::new(0), shares: super::shares::EtfSharesBook::default() }
     }
 }
@@ -410,12 +410,17 @@ async fn read_stored(path: &Path, code: &str, day: KstDate) -> Result<CollectedF
 }
 
 pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String) -> tokio::task::JoinHandle<()> {
+    start_with_spacing(state, dir, base_url, CALL_SPACING)
+}
+
+pub(super) fn start_with_spacing(state: Arc<AppState>, dir: PathBuf, base_url: String, spacing: Duration) -> tokio::task::JoinHandle<()> {
     state.etf.pdf_dir.set(dir.clone()).ok();
     tokio::spawn(async move {
         match NaverClient::new(base_url) {
             Ok(naver) => {
                 let (_keep, stop) = watch::channel(false);
-                run_loop(state, dir, naver, PdfSchedule::server_default(), stop).await;
+                let schedule = PdfSchedule { spacing, ..PdfSchedule::server_default() };
+                run_loop(state, dir, naver, schedule, stop).await;
             }
             Err(e) => tracing::error!(error = %e, "ETF 구성내역 수집용 HTTP 클라이언트를 만들 수 없습니다"),
         }

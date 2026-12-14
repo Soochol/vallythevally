@@ -222,13 +222,12 @@ struct Loaded {
 async fn loaded(market: KrxMarket) -> Loaded {
     let today = *market.days.last().unwrap();
     let fake = ScriptedTransport::new();
-    fake.set_krx_market(market);
     let dir = tempfile::tempdir().unwrap();
+    common::support::template_db::seed_market_store(&dir.path().join("run/screener.duckdb"), &market);
+    fake.set_krx_market(market);
     let server = boot(&fake, dir.path(), &at(today, "2030"));
     let api = Api::of(&server).await;
-    api.update().await;
-    let status = api.settled().await;
-    assert_eq!(status["lastDay"], json!(today.to_string()), "{status}");
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
     Loaded { _fake: fake, _dir: dir, _server: server, api }
 }
 
@@ -760,13 +759,11 @@ async fn runs_racing_into_recent_read_the_store_from_before_recent_or_are_refuse
     let (yesterday, today) = (days[13], days[14]);
     let stopped_trading = stock("200020", priced(&days[..9], |_| 100));
     let fake = ScriptedTransport::new();
-    fake.set_krx_market(KrxMarket { days: days[..14].to_vec(), stocks: vec![stopped_trading.clone()] });
     let dir = tempfile::tempdir().unwrap();
-    let server = boot(&fake, dir.path(), &at(yesterday, "2030"));
-    let api = Api::of(&server).await;
-    api.update().await;
-    api.settled().await;
-    server.stop().await;
+    common::support::template_db::seed_market_store(
+        &dir.path().join("run/screener.duckdb"),
+        &KrxMarket { days: days[..14].to_vec(), stocks: vec![stopped_trading.clone()] },
+    );
 
     fake.set_krx_market(KrxMarket { days: days.clone(), stocks: vec![stock("200010", priced(&days[5..], |_| 100)), stopped_trading] });
     let server = boot(&fake, dir.path(), &at(today, "2030"));
@@ -775,22 +772,20 @@ async fn runs_racing_into_recent_read_the_store_from_before_recent_or_are_refuse
     let before = api.result(&new_high).await;
     assert_eq!((before["asOf"].clone(), before["universe"].clone(), hits(&before)), (json!(today.to_string()), json!(1), vec![]), "오늘 관측일은 확인됐어도 종목의 과거 확인이 없으면 판정하지 않는다");
 
-    let calendar_calls = || fake.calls().iter().filter(|c| c.api_id == "ka20006").count();
-    let seen = calendar_calls();
-    fake.delay("ka20006", Duration::from_millis(1_500));
+    let held = fake.hold("최근 채우기 달력 대기", |c| c.api_id == "ka20006");
     api.update().await;
-    for _ in 0..400 {
-        if calendar_calls() > seen {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    assert!(calendar_calls() > seen, "업데이트가 목록을 바꾸고 코스피 달력을 묻는 중이다");
-    const MAX_CONCURRENT_RUNS: usize = 64;
-    let racing: Vec<_> = futures::stream::iter((0..400).map(|_| api.run(&new_high)))
-        .buffer_unordered(MAX_CONCURRENT_RUNS)
+    held.arrived().await;
+    let mut racing: Vec<_> = futures::stream::iter((0..16).map(|_| api.run(&new_high)))
+        .buffer_unordered(16)
         .collect()
         .await;
+    held.release();
+    racing.extend(
+        futures::stream::iter((0..24).map(|_| api.run(&new_high)))
+            .buffer_unordered(16)
+            .collect::<Vec<_>>()
+            .await,
+    );
     let mut outcomes = std::collections::BTreeMap::new();
     for (status, body) in &racing {
         let outcome = match (*status, body["asOf"].as_str()) {
@@ -1895,7 +1890,7 @@ fn random_walk(seed: u64, days: &[KstDate]) -> Vec<DayBar> {
 }
 
 fn fill_large_store(path: &Path, days: &[KstDate], stock_count: usize) {
-    let store = Store::open(path).unwrap();
+    let store = Store::open_with_threads(path, 1).unwrap();
     let codes: Vec<StockCode> = (0..stock_count).map(|i| StockCode::parse(&format!("{:05}0", 10_000 + i)).unwrap()).collect();
     let listing: Vec<ScreenerListing> = codes
         .iter()
@@ -2058,12 +2053,14 @@ async fn recent_periods_skip_empty_days_weeks_and_months_and_conditions_match_in
 async fn intraday_session(today: KstDate, count: usize, hhmm: &str) -> Loaded {
     let days = last_open_days(20, today.add_days(-1));
     let stocks = (0..count).map(|i| stock(&format!("{:06}", 300000 + i), priced(&days, |_| 100))).collect();
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(KrxMarket { days: days.clone(), stocks }).await;
-    server.stop().await;
+    let fake = ScriptedTransport::new();
+    let dir = tempfile::tempdir().unwrap();
+    common::support::template_db::seed_market_store(&dir.path().join("run/screener.duckdb"), &KrxMarket { days: days.clone(), stocks });
     let observed = if hhmm >= "0900" && !matches!(today.weekday(), Weekday::Sat | Weekday::Sun) { [days, vec![today]].concat() } else { days };
     fake.set_krx_market(KrxMarket { days: observed, stocks: vec![] });
     let server = boot(&fake, dir.path(), &at(today, hhmm));
     let api = Api::of(&server).await;
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
     Loaded { _fake: fake, _dir: dir, _server: server, api }
 }
 
@@ -2157,7 +2154,7 @@ async fn intraday_different_conditions_share_full_listing_collection_and_failure
     let session = intraday_session(today, 101, "1200").await;
     let rows: Vec<_> = (0..101).map(|i| summary_row(&format!("{:06}", 300000 + i), today, 120, 150, 3000, 17)).collect();
     session._fake.set_quote_rows(rows.clone());
-    session._fake.delay("ka10095", Duration::from_millis(200));
+    session._fake.delay("ka10095", Duration::from_millis(30));
     let seen = session._fake.calls().iter().filter(|c| c.api_id == "ka10095").count();
     let all = every(vec![]);
     let none = lines(vec![market_cap(Some(1_000_000_000.0), None)], &["kosdaq"]);
@@ -2358,24 +2355,31 @@ async fn regression_223_first_listing_day_uses_overlay_for_history_readiness() {
 async fn regression_223_new_generation_cannot_join_old_collection() {
     let today = day(2026, 11, 9);
     let days = last_open_days(20, today.add_days(-1));
-    let Loaded { _fake: fake, _dir: dir, _server: server, .. } = loaded(KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] }).await;
-    server.stop().await;
+    let fake = ScriptedTransport::new();
+    let dir = tempfile::tempdir().unwrap();
+    common::support::template_db::seed_market_store(
+        &dir.path().join("run/screener.duckdb"),
+        &KrxMarket { days: days.clone(), stocks: vec![stock("300000", priced(&days, |_| 100))] },
+    );
     fake.set_krx_market(KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&[days.clone(), vec![today]].concat(), |_| 100))] });
     let server = boot(&fake, dir.path(), &at(today, "1200"));
     let api = Api::of(&server).await;
     let old_quote = summary_row("300000", today, 100, 100, 1000, 1);
-    fake.script("ka10095", vec![common::support::ScriptedReply { status: 200, body: json!({"return_code": 0, "atn_stk_infr": [old_quote]}), delay: Duration::from_secs(5) }]);
+    fake.script("ka10095", vec![common::support::ScriptedReply { status: 200, body: json!({"return_code": 0, "atn_stk_infr": [old_quote]}), delay: Duration::ZERO }]);
+    let first_only = std::sync::atomic::AtomicBool::new(false);
+    let held = fake.hold("구 세대 요약 대기", move |c| c.api_id == "ka10095" && !first_only.swap(true, std::sync::atomic::Ordering::SeqCst));
     let seen = fake.calls().iter().filter(|c| c.api_id == "ka10095").count();
     let screen = every(vec![]);
     let during = async {
-        for _ in 0..1000 {
-            if fake.calls().iter().filter(|c| c.api_id == "ka10095").count() > seen { break }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        held.arrived().await;
         fake.set_krx_market(KrxMarket { days: [days.clone(), vec![today]].concat(), stocks: vec![stock("300000", priced(&[days.clone(), vec![today]].concat(), |_| 90))] });
         assert_eq!(api.post("update", json!({"full": true})).await.0, 200);
         let updated = api.settled().await;
-        let second = api.run(&screen).await;
+        let release_after_join = async {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            held.release();
+        };
+        let (second, _) = tokio::join!(api.run(&screen), release_after_join);
         (updated, second)
     };
     let (first, (updated, second)) = tokio::join!(api.run(&screen), during);

@@ -41,6 +41,12 @@ fn operator_vars(work: &Path, clock_start: &str) -> BTreeMap<String, String> {
         ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1".to_owned()),
         ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1".to_owned()),
         ("VALLY_PUBLIC_IP_URL", "http://127.0.0.1:1".to_owned()),
+        ("VALLY_NAVER_BASE_URL", "http://127.0.0.1:1".to_owned()),
+        ("VALLY_KRX_BASE_URL", "http://127.0.0.1:1".to_owned()),
+        ("VALLY_KIS_MASTER_BASE_URL", "http://127.0.0.1:1".to_owned()),
+        ("VALLY_ETF_COLLECT", "off".to_owned()),
+        ("VALLY_DUCKDB_THREADS", "1".to_owned()),
+        ("VALLY_SYMBOL_READY_WAIT_MILLIS", "50".to_owned()),
         ("VALLY_SCREENER_UPDATE_ON_START", "off".to_owned()),
         ("VALLY_CLOCK_START", clock_start.to_owned()),
         ("VALLY_KIWOOM_APP_KEY", APP_KEY.to_owned()),
@@ -101,7 +107,7 @@ impl LiveSite {
         support::template_db::seed_screener_duckdb(&config.screener_db_path);
         let lock = server::instance::InstanceLock::acquire(&config.lock_path).unwrap();
         let (events, stream_events) = tokio::sync::mpsc::channel(16);
-        let adapters = Adapters { kiwoom: fake.transport(), kis: None, kis_feed: None, stream: StreamSource::Detached(stream_events), kiwoom_spacing: None };
+        let adapters = Adapters { kiwoom: fake.transport(), kis: None, kis_feed: None, stream: StreamSource::Detached(stream_events), kiwoom_spacing: Some(Duration::ZERO) };
         let started = server::app::start_with(&config, &lock, adapters, server::app::StartOptions { frozen_clock: true })
             .await
             .unwrap_or_else(|_| panic!("서버가 시작하지 못했다"));

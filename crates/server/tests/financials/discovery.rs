@@ -73,6 +73,7 @@ async fn discovers_unlisted_preferred_preserves_provenance_and_shares_company_bu
 #[tokio::test]
 async fn rejects_changed_issuer_codes_classes_duplicates_and_unrelated_text() {
     let fake = source().await;
+    let client = fake.client();
     let notice = notice_body();
     for changed in [
         notice.replace("현대자동차(주)","다른회사(주)"),
@@ -88,7 +89,7 @@ async fn rejects_changed_issuer_codes_classes_duplicates_and_unrelated_text() {
         notice.replace("▶ 업종코드", "▶ 2우선주 표준코드 : KR7005382007 (단축코드:A005387)\n▶ 업종코드"),
     ] {
         fake.state.lock().unwrap().notice = Some(changed);
-        assert!(fake.client().resolve(STOCK,true).await.unwrap().is_none());
+        assert!(client.resolve(STOCK,true).await.unwrap().is_none());
     }
     assert_eq!(fake.count("company.json"),0);
 }
@@ -96,6 +97,7 @@ async fn rejects_changed_issuer_codes_classes_duplicates_and_unrelated_text() {
 #[tokio::test]
 async fn exact_common_company_chain_is_required_and_direct_results_keep_precedence() {
     let fake = source().await;
+    let client = fake.client();
     let good = fake.state.lock().unwrap().kind_responses[COMMON].clone();
     let mut cases = vec![json!([]),json!([good[0].clone(),good[0].clone()])];
     for (key, value) in [("fssunqno","00000002"),("repisusrtcd2","005385"),("repisusrtcd","A005385"),("repisucd","KR7005382007"),("secugrpId","EF"),("comabbrv","다른회사")] {
@@ -105,7 +107,7 @@ async fn exact_common_company_chain_is_required_and_direct_results_keep_preceden
     }
     for changed in cases {
         fake.state.lock().unwrap().kind_responses.insert(COMMON.into(),changed);
-        assert!(fake.client().resolve(STOCK,true).await.unwrap().is_none());
+        assert!(client.resolve(STOCK,true).await.unwrap().is_none());
     }
     fake.state.lock().unwrap().kind_responses.insert(COMMON.into(),good);
     let directory = fake_directory(&fake.state);
@@ -115,14 +117,14 @@ async fn exact_common_company_chain_is_required_and_direct_results_keep_preceden
     }
     fake.state.lock().unwrap().directory = Some(directory);
     fake.state.lock().unwrap().company_code = Some("00000002".into());
-    assert_eq!(fake.client().resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
+    assert_eq!(client.resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
     let count = fake.count("search");
     for (code, preferred) in [(STOCK,false),("A005387",true)] {
-        assert!(fake.client().resolve(code,preferred).await.unwrap().is_none());
+        assert!(client.resolve(code,preferred).await.unwrap().is_none());
     }
     for rows in [json!([{"repisusrtcd2":COMMON,"secugrpId":"ST","fssunqno":COMPANY}]),json!([{},{}])] {
         fake.state.lock().unwrap().kind_responses.insert(STOCK.into(),rows);
-        assert!(fake.client().resolve(STOCK,true).await.unwrap().is_none());
+        assert!(client.resolve(STOCK,true).await.unwrap().is_none());
     }
     assert_eq!(fake.count("search"),count);
 }
@@ -130,23 +132,24 @@ async fn exact_common_company_chain_is_required_and_direct_results_keep_preceden
 #[tokio::test]
 async fn search_and_document_identity_are_unambiguous_and_source_errors_are_retryable() {
     let fake = source().await;
+    let client = fake.client();
     let newer_unsupported = ENTRY.replace("주식소각","주식병합").replace("20260917000117","20261017000117").replace("20260917000264","20261017000264").replace("2026-09-17","2026-10-17");
     for body in [search(&format!("{ENTRY}{newer_unsupported}"),2),search(&format!("{ENTRY}{ENTRY}"),2),search(&format!("{ENTRY}{}",ENTRY.replace("20260917000264","20260917000265")),2),search(&ENTRY.replace("변경</b><b>상장</b> 주식소각","변경</b><b>상장</b> 알 수 없음"),1)] {
         fake.state.lock().unwrap().discovery_search = Some(body);
-        assert!(fake.client().resolve(STOCK,true).await.unwrap().is_none());
+        assert!(client.resolve(STOCK,true).await.unwrap().is_none());
     }
     for body in ["".into(),"<html>페이지 오류</html>".into(),search("",1),search(ENTRY,0),search(&ENTRY.replace("20260917000117","bad"),1)] {
         fake.state.lock().unwrap().discovery_search = Some(body);
-        assert_eq!(fake.client().resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
+        assert_eq!(client.resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
     }
     fake.state.lock().unwrap().discovery_search = Some(search(ENTRY,1));
     for body in [CONTENTS.replace("20260917000264/68155","20260917000265/68155"),CONTENTS.replace("/000117/","/000118/"),CONTENTS.repeat(2)] {
         fake.state.lock().unwrap().discovery_contents = Some(body);
-        assert!(fake.client().resolve(STOCK,true).await.unwrap().is_none());
+        assert!(client.resolve(STOCK,true).await.unwrap().is_none());
     }
     for body in [String::new(),CONTENTS.replace("https://kind.krx.co.kr","https://untrusted.invalid")] {
         fake.state.lock().unwrap().discovery_contents = Some(body);
-        assert_eq!(fake.client().resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
+        assert_eq!(client.resolve(STOCK,true).await.unwrap_err(),Interrupt::Failure(Failure::InvalidResponse));
     }
     assert_eq!(fake.count("company.json"),0);
 }
@@ -262,13 +265,14 @@ async fn selects_latest_notice_and_explicitly_identifies_multiple_preferred_clas
         state.notice = Some(notice);
         state.discovery_search = Some(search(&format!("{earlier}{ENTRY}"),2));
     }
+    let client = fake.client();
     for (stock, class) in [("005385","1우선주"),(STOCK,"2우선주"),("005389","3우선주")] {
-        let security = fake.client().resolve(stock,true).await.unwrap().unwrap();
+        let security = client.resolve(stock,true).await.unwrap().unwrap();
         let evidence: Value = serde_json::from_str(&security.evidence).unwrap();
         assert_eq!(evidence["issue_class"],class);
         assert_eq!(evidence["stock_code"],stock);
         assert!(security.share_class.is_none());
     }
     assert!(fake.state.lock().unwrap().calls.iter().filter(|(name,_)| name == "contents").all(|(_,params)| params["docNo"] == "20260917000264"));
-    assert!(fake.client().resolve("00538K",true).await.unwrap().is_none());
+    assert!(client.resolve("00538K",true).await.unwrap().is_none());
 }

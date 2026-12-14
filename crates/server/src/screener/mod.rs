@@ -21,7 +21,7 @@ pub mod update;
 pub mod writer;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -243,6 +243,7 @@ pub struct Screener {
     copy_path: OnceLock<PathBuf>,
     writer: writer::WriterSeat,
     judge_permits: Arc<tokio::sync::Semaphore>,
+    shutting_down: AtomicBool,
 }
 
 fn default_judge_permits() -> usize {
@@ -274,7 +275,12 @@ impl Screener {
             copy_path: OnceLock::new(),
             writer: writer::WriterSeat::default(),
             judge_permits: Arc::new(tokio::sync::Semaphore::new(default_judge_permits())),
+            shutting_down: AtomicBool::new(false),
         }
+    }
+
+    pub fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
     }
 
     pub fn is_copy_mode(&self) -> bool {
@@ -423,11 +429,14 @@ impl Screener {
     }
 
     pub fn warm_memory(self: &Arc<Self>) {
-        if !self.is_configured() {
+        if !self.is_configured() || self.shutting_down.load(Ordering::Acquire) {
             return;
         }
         let me = self.clone();
         tokio::spawn(async move {
+            if me.shutting_down.load(Ordering::Acquire) {
+                return;
+            }
             let generation = match me.with_store(|store| Ok(store.generation())).await {
                 Ok(generation) => generation,
                 Err(e) => {
@@ -435,6 +444,9 @@ impl Screener {
                     return;
                 }
             };
+            if me.shutting_down.load(Ordering::Acquire) {
+                return;
+            }
             if let Err(e) = me.memory.edition_for(&me.store, generation).await {
                 tracing::warn!(error = %e, "스크리너 메모리 판을 미리 올리지 못했습니다. 실행할 때 다시 올립니다");
             }

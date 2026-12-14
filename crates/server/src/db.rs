@@ -197,6 +197,13 @@ mod tests {
 
     #[tokio::test]
     async fn every_kind_of_user_data_keeps_a_database_without_the_mark_real() {
+        let base_dir = tempfile::tempdir().unwrap();
+        let base_path = base_dir.path().join("base.db");
+        drop(AppDb::open(&base_path).await.unwrap());
+        let base_direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&base_path).journal_mode(SqliteJournalMode::Delete)).await.unwrap();
+        sqlx::query("DROP TABLE kiwoom_environment").execute(&base_direct).await.unwrap();
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 18").execute(&base_direct).await.unwrap();
+        base_direct.close().await;
         for change in [
             "INSERT INTO watchlist_items (list_id, symbol, position) VALUES ('01900000-0000-7000-8000-000000000002', '005930', 0)",
             "UPDATE layouts SET revision = 1",
@@ -212,11 +219,9 @@ mod tests {
         ] {
             let tmp = tempfile::tempdir().unwrap();
             let path = tmp.path().join("vally.db");
-            drop(AppDb::open(&path).await.unwrap());
+            std::fs::copy(&base_path, &path).unwrap();
             let direct = sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
             sqlx::query(change).execute(&direct).await.unwrap_or_else(|e| panic!("{change}: {e}"));
-            sqlx::query("DROP TABLE kiwoom_environment").execute(&direct).await.unwrap();
-            sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 18").execute(&direct).await.unwrap();
             direct.close().await;
             assert!(AppDb::open_in(&path, KiwoomEnvironment::Mock).await.is_err(), "{change}");
         }

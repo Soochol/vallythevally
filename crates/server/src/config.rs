@@ -160,9 +160,11 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_KRX_BASE_URL",
     "VALLY_KIS_MASTER_BASE_URL",
     "VALLY_ETF_COLLECT",
+    "VALLY_ETF_CALL_SPACING_MILLIS",
     "VALLY_ETF_PDF_DIR",
     "VALLY_ETF_SHARES_DIR",
     "VALLY_ETF_SHARES_BACKFILL_DAYS",
+    "VALLY_SYMBOL_READY_WAIT_MILLIS",
     "VALLY_PUBLIC_IP_URL",
     "VALLY_FINANCIAL_DB_PATH",
     "VALLY_MARKET_SAMPLES_DIR",
@@ -220,9 +222,11 @@ pub struct Config {
     pub krx_base_url: String,
     pub kis_master_base_url: String,
     pub etf_collect: bool,
+    pub etf_call_spacing: Duration,
     pub etf_pdf_dir: PathBuf,
     pub etf_shares_dir: PathBuf,
     pub etf_shares_backfill_days: u32,
+    pub symbol_ready_wait: Duration,
     pub public_ip_url: String,
     pub financial_db_path: PathBuf,
     pub market_samples_dir: PathBuf,
@@ -281,6 +285,16 @@ fn etf_shares_backfill_days(vars: &BTreeMap<String, String>) -> Result<u32, Conf
         Some(s) => match s.parse::<u32>() {
             Ok(days) if (1..=MAX_ETF_SHARES_BACKFILL_DAYS).contains(&days) => Ok(days),
             _ => Err(ConfigError(format!("VALLY_ETF_SHARES_BACKFILL_DAYS는 1~{MAX_ETF_SHARES_BACKFILL_DAYS} 정수입니다: {s}"))),
+        },
+    }
+}
+
+fn positive_millis(vars: &BTreeMap<String, String>, key: &str, default: Duration) -> Result<Duration, ConfigError> {
+    match vars.get(key).filter(|v| !v.is_empty()) {
+        None => Ok(default),
+        Some(s) => match s.parse::<u64>() {
+            Ok(millis) if millis > 0 => Ok(Duration::from_millis(millis)),
+            _ => Err(ConfigError(format!("{key}는 1 이상의 정수입니다: {s}"))),
         },
     }
 }
@@ -621,7 +635,9 @@ impl Config {
                 Some("off") => false,
                 Some(other) => return Err(ConfigError(format!("VALLY_ETF_COLLECT는 on이나 off입니다: {other}"))),
             },
+            etf_call_spacing: positive_millis(&vars, "VALLY_ETF_CALL_SPACING_MILLIS", crate::etf::PDF_CALL_SPACING)?,
             etf_pdf_dir: vars.get("VALLY_ETF_PDF_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("etf-pdf")),
+            symbol_ready_wait: positive_millis(&vars, "VALLY_SYMBOL_READY_WAIT_MILLIS", crate::symbols::READY_WAIT)?,
             public_ip_url,
             financial_db_path: vars.get("VALLY_FINANCIAL_DB_PATH").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("financials.db")),
             market_samples_dir: vars.get("VALLY_MARKET_SAMPLES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("market-samples")),

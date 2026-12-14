@@ -435,7 +435,7 @@ async fn a_company_remote_failure_has_a_bounded_retry_budget_and_preserves_previ
     let fake = Fake::start().await;
     fake.state.lock().unwrap().directory = Some(format!("<result><list><corp_code>{CORP}</corp_code><stock_code>005930</stock_code></list><list><corp_code>00000002</corp_code><stock_code>000020</stock_code></list></result>"));
     let dir = tempdir();
-    let server = collector::Collector::open_spaced(&fake, dir.path(), "20151231120000", TWO, Duration::from_millis(250)).await;
+    let server = collector::Collector::open_spaced(&fake, dir.path(), "20151231120000", TWO, Duration::from_millis(30)).await;
     server.start().await;
     assert_eq!(server.finished(&fake).await["historyComplete"], true);
     let before = server.get("/api/symbols/005930/financial-source").await;
@@ -451,7 +451,7 @@ async fn a_company_remote_failure_has_a_bounded_retry_budget_and_preserves_previ
     assert_eq!(job["failedCompanies"], 1);
     assert_eq!(job["completedCompanies"], 1);
     let calls = fake.state.lock().unwrap().calls[offset..].to_vec();
-    assert!(fake.state.lock().unwrap().request_times.windows(2).all(|times| times[1].duration_since(times[0]) >= Duration::from_millis(200)), "all companies and retries share the DART transmission interval");
+    assert!(fake.state.lock().unwrap().request_times.windows(2).all(|times| times[1].duration_since(times[0]) >= Duration::from_millis(20)), "all companies and retries share the DART transmission interval");
     assert_eq!(calls.iter().filter(|(name, params)| name == "fnlttSinglAcntAll.json" && params["corp_code"] == CORP && params["reprt_code"] == "11014").count(), 3, "one initial attempt and two bounded retries");
     let after = server.get("/api/symbols/005930/financial-source").await;
     assert_eq!(after["collection"]["reports"]["2015/11014"]["statement"]["last_success_at"], before["collection"]["reports"]["2015/11014"]["statement"]["last_success_at"]);
@@ -535,7 +535,7 @@ async fn automatic_start_catches_up_once_and_same_day_restart_does_not_create_an
     server.crash().await;
     let restarted = collector::Collector::open(&fake, dir.path(), "20151231220000", ONE).await;
     let (_listings_restarted, _scheduler_restarted) = restarted.start_automatic().await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(restarted.status().await["id"], done["id"]);
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
     restarted.crash().await;

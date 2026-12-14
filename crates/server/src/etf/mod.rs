@@ -47,13 +47,14 @@ pub fn start_folder_reader(state: Arc<AppState>, pdf_dir: PathBuf, shares_dir: P
 
 pub fn start_from_config(state: Arc<AppState>, config: &crate::config::Config) {
     if config.etf_collect {
-        start_collection(state.clone(), config.etf_pdf_dir.clone(), config.naver_base_url.clone());
-        start_shares_collection(
+        collect::start_with_spacing(state.clone(), config.etf_pdf_dir.clone(), config.naver_base_url.clone(), config.etf_call_spacing);
+        shares::start_with_spacing(
             state,
             config.etf_shares_dir.clone(),
             config.krx_base_url.clone(),
             config.krx_api_key.clone(),
             config.etf_shares_backfill_days,
+            config.etf_call_spacing,
         );
     } else {
         tracing::info!("VALLY_ETF_COLLECT=off로 ETF 수집을 끄고 폴더만 읽습니다");

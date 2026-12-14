@@ -335,7 +335,40 @@ async fn settled_stock(service: &Arc<Financials>, stock: &str, preferred: bool) 
 
 async fn settled(service: &Arc<Financials>) -> ReadSnapshot { settled_stock(service,"005930",false).await }
 
+fn seed_financials_db(dest: &std::path::Path) {
+    static TEMPLATE: std::sync::OnceLock<(tempfile::TempDir, std::path::PathBuf)> = std::sync::OnceLock::new();
+    let (_, src) = TEMPLATE.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("financials.db");
+        let built = path.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async move {
+                let store = server::financials::store::testing::open_without_fsync(&built).await.unwrap();
+                drop(store);
+                use sqlx::Connection;
+                let opts = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&built)
+                    .busy_timeout(Duration::from_secs(5))
+                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete);
+                let conn = sqlx::SqliteConnection::connect_with(&opts).await.unwrap();
+                conn.close().await.unwrap();
+            });
+        })
+        .join()
+        .unwrap();
+        (dir, path)
+    });
+    if !dest.exists() {
+        if let Some(parent) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::copy(src, dest).unwrap();
+    }
+}
+
 async fn open_test_store(path: &std::path::Path) -> Store {
+    seed_financials_db(path);
     server::financials::store::testing::open_without_fsync(path).await.unwrap()
 }
 

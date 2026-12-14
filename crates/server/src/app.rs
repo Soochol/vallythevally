@@ -435,7 +435,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         Some(spacing) => KiwoomRest::build(kiwoom, auth, clock.clone(), spacing, config.kiwoom_environment),
     };
     rest.set_access(crate::kiwoom::rest::Access::Closed);
-    let symbols = Arc::new(SymbolDirectory::default());
+    let symbols = Arc::new(SymbolDirectory::with_ready_wait(config.symbol_ready_wait));
     let (stream, lane_ws_url) = match stream_source {
         StreamSource::Connect => (KiwoomStream::spawn_market_lane(config.kiwoom_ws_url.clone(), rest.clone(), clock.clone()), Some(config.kiwoom_ws_url.clone())),
         StreamSource::Detached(events) => ((KiwoomStream::detached().0, events), None),

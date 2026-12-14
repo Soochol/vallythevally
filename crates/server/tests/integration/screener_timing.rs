@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use std::ffi::OsStr;
 use std::num::NonZeroU64;
