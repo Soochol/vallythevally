@@ -18,8 +18,8 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
 use server::config::Secret;
-use server::kiwoom::token_file::credential_id;
-use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::kiwoom::token_file::credential_id;
+use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -142,7 +142,7 @@ fn active_keys_for(folder: &Path, plan: &PlanFile) -> Vec<ActiveKey> {
     plan.keys
         .iter()
         .map(|share| ActiveKey {
-            broker: server::shared_data::Broker::Kiwoom,
+            broker: shared_data::Broker::Kiwoom,
             identity: KeyIdentity { name: share.name.clone(), role: share.role, app_key_hash: share.app_key_hash.clone() },
             app_key: Secret::new(app_key_of(share.name.as_str())),
             app_secret: Secret::new(format!("FAKE-SECRET-{}", share.name)),

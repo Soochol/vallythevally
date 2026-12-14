@@ -3,7 +3,7 @@ use super::route::RouteProfile;
 use super::switch::MarketSourceState;
 use crate::api::{self, KiwoomLinkState, MarketSourceStatus, UnixSeconds};
 use super::link::{ConnectStep, LinkState};
-pub use super::link::{connect_step, link_problem};
+pub(crate) use super::link::{connect_step, link_problem};
 
 fn choices_view(choices: RankingChoices) -> api::RankingChoicesView {
     api::RankingChoicesView {

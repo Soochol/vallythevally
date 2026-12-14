@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use server::shared_data::minute_closed::KRX_REGULAR_CLOSE_MINUTE;
-use server::shared_data::{BookRow, CurrentQuotes, QuoteMinute, QuoteMinuteBuilder};
+use shared_data::minute_closed::KRX_REGULAR_CLOSE_MINUTE;
+use shared_data::{BookRow, CurrentQuotes, QuoteMinute, QuoteMinuteBuilder};
 
 pub const CLOSE_AFTER_SECS: u32 = 5;
 

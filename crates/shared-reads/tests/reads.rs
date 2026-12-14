@@ -8,10 +8,10 @@ use axum::http::Request;
 use axum::response::IntoResponse;
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::{Value, json};
-use server::api::{Excludes, Ranking, RankingMarket, Venue};
+use browser_contract::{Excludes, Ranking, RankingMarket, Venue};
 use market_time::Clock;
-use server::market_source::rankings::condition_key;
-use server::shared_data::{
+use broker_io::market_source::rankings::condition_key;
+use shared_data::{
     Broker, ClosedQuotes, ConditionEntry, ConditionState, DataKind, Header, Ladder, LevelQty, ListedRow, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, OverviewBody, QuoteMinute, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, VenueQuote, closed_day_dir, data_path, part_path, write_closed_quotes, write_micro_live, write_snapshot_at,
 };
 use contract::ticket::AccountId;
@@ -171,7 +171,7 @@ async fn a_prepared_ranking_is_answered_from_the_board_and_anything_else_is_not_
     assert_eq!(page["rows"].as_array().unwrap().iter().map(|row| row["code"].as_str().unwrap()).collect::<Vec<_>>(), vec!["005930", "000660"]);
     assert_eq!((page["fetchedAt"].as_i64(), page["source"].as_str()), (Some(RECEIVED_AT), Some("kiwoom")));
     assert!(not_prepared(&h.rank(trade_amount(), 6).await));
-    let gainers = Ranking::Gainers { market: RankingMarket::All, venue: Venue::Combined, include_limit: true, min_trade_amount: server::api::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false };
+    let gainers = Ranking::Gainers { market: RankingMarket::All, venue: Venue::Combined, include_limit: true, min_trade_amount: browser_contract::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false };
     assert!(not_prepared(&h.rank(gainers, 1).await));
     let oversized = Request::post("/api/rankings").header("content-type", "application/json").body(Body::from(" ".repeat(shared_reads::RANKING_BODY_LIMIT + 1))).unwrap();
     let (status, body) = h.send(oversized).await;
@@ -235,7 +235,7 @@ async fn financial_reads_are_not_prepared_until_the_symbol_dictionary_arrives() 
 #[tokio::test]
 async fn the_kinds_it_serves_are_read_and_others_are_not() {
     let h = Harness::start();
-    let snapshot: server::shared_data::SnapshotBody = serde_json::from_value(json!({"closing": false, "requested": 0, "missing": 0, "stocks": [], "indices": []})).unwrap();
+    let snapshot: shared_data::SnapshotBody = serde_json::from_value(json!({"closing": false, "requested": 0, "missing": 0, "stocks": [], "indices": []})).unwrap();
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), header(DataKind::SnapshotCombined), snapshot).unwrap();
     write_symbols(h.shared());
     h.refresh().await;
@@ -244,12 +244,12 @@ async fn the_kinds_it_serves_are_read_and_others_are_not() {
     assert!(h.reads.shared().probe.current().is_none());
 }
 
-fn snapshot_row(code: &str, current: u64, base: u64) -> server::shared_data::SnapshotRow {
-    server::shared_data::SnapshotRow { code: code.into(), day: DAY.into(), current_won: current, base_won: base, open_won: base, high_won: current.max(base), low_won: current.min(base), volume: 100, traded_million_won: 500, traded_at: Some(RECEIVED_AT) }
+fn snapshot_row(code: &str, current: u64, base: u64) -> shared_data::SnapshotRow {
+    shared_data::SnapshotRow { code: code.into(), day: DAY.into(), current_won: current, base_won: base, open_won: base, high_won: current.max(base), low_won: current.min(base), volume: 100, traded_million_won: 500, traded_at: Some(RECEIVED_AT) }
 }
 
-fn write_snapshot(dir: &Path, rows: Vec<server::shared_data::SnapshotRow>) {
-    let body = server::shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
+fn write_snapshot(dir: &Path, rows: Vec<shared_data::SnapshotRow>) {
+    let body = shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
     write_snapshot_at(data_path(dir, DataKind::SnapshotCombined, DAY, "json"), header(DataKind::SnapshotCombined), body).unwrap();
 }
 
@@ -363,42 +363,42 @@ impl FakeBroker {
     }
 }
 
-fn refused<T: Send + 'static>() -> futures::future::BoxFuture<'static, Result<T, server::market_source::SourceError>> {
-    Box::pin(async { Err(server::market_source::SourceError::UnknownSymbol) })
+fn refused<T: Send + 'static>() -> futures::future::BoxFuture<'static, Result<T, broker_io::market_source::SourceError>> {
+    Box::pin(async { Err(broker_io::market_source::SourceError::UnknownSymbol) })
 }
 
 fn won(price: u64) -> domain::Price {
     domain::Price::from_centi(price * 100).unwrap()
 }
 
-impl server::market_source::MarketSource for FakeBroker {
-    fn features(&self) -> server::market_source::MarketFeatures {
-        server::market_source::MarketFeatures::ALL
+impl broker_io::market_source::MarketSource for FakeBroker {
+    fn features(&self) -> broker_io::market_source::MarketFeatures {
+        broker_io::market_source::MarketFeatures::ALL
     }
 
-    fn outage(&self) -> Option<server::market_source::SourceError> {
+    fn outage(&self) -> Option<broker_io::market_source::SourceError> {
         None
     }
 
-    fn list_outage(&self) -> Option<server::market_source::SourceError> {
+    fn list_outage(&self) -> Option<broker_io::market_source::SourceError> {
         None
     }
 
-    fn until_outage(&self) -> futures::future::BoxFuture<'_, server::market_source::SourceError> {
+    fn until_outage(&self) -> futures::future::BoxFuture<'_, broker_io::market_source::SourceError> {
         Box::pin(std::future::pending())
     }
 
-    fn until_list_outage(&self) -> futures::future::BoxFuture<'_, server::market_source::SourceError> {
+    fn until_list_outage(&self) -> futures::future::BoxFuture<'_, broker_io::market_source::SourceError> {
         Box::pin(std::future::pending())
     }
 
-    fn directory(&self, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::symbols::Directory, server::market_source::SourceError>> {
+    fn directory(&self, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::Directory, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn fundamentals(&self, code: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
+    fn fundamentals(&self, code: domain::StockCode, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<broker_io::market_source::StockFundamentals>, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("fundamentals {}", code.as_str()), None));
-        let fundamentals = server::market_source::StockFundamentals {
+        let fundamentals = broker_io::market_source::StockFundamentals {
             market_cap_won: Some(400_000_000_000_000),
             listed_shares: Some(5_969_782_550),
             per: None,
@@ -416,68 +416,68 @@ impl server::market_source::MarketSource for FakeBroker {
         Box::pin(async move { Ok(Some(fundamentals)) })
     }
 
-    fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
+    fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::QuoteRow>, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("quotes {}", rows.iter().map(|(code, _)| code.as_str().to_owned()).collect::<Vec<_>>().join(",")), None));
         let at = clock().now();
-        let quotes = rows.into_iter().map(|(code, venue)| server::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, volume: domain::Volume(3), traded_million_won: None, at }).collect();
+        let quotes = rows.into_iter().map(|(code, venue)| broker_io::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, volume: domain::Volume(3), traded_million_won: None, at }).collect();
         Box::pin(async move { Ok(quotes) })
     }
 
-    fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
+    fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::DaySummary, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("day-summary {} {venue:?}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomAuthFailed, server::api::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
-            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomAuthFailed, browser_contract::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
         }
-        Box::pin(async { Ok(server::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
+        Box::pin(async { Ok(broker_io::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
     }
 
-    fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority, _: server::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<server::market_source::ChartPage, server::market_source::SourceError>> {
+    fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<broker_io::market_source::Cursor>, _: broker_io::market_source::Priority, _: broker_io::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::ChartPage, broker_io::market_source::SourceError>> {
         let given: usize = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((key.period, base.to_string(), cursor.map(|cursor| cursor.as_str().to_owned())));
         if self.upstream_down.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomUnavailable, server::api::ApiErrorReason::UpstreamMaintenance, "운영자 진단: 상류 응답 없음").retrying_at(Some(clock().now().plus_secs(60)));
-            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomUnavailable, browser_contract::ApiErrorReason::UpstreamMaintenance, "운영자 진단: 상류 응답 없음").retrying_at(Some(clock().now().plus_secs(60)));
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
         }
-        let all: Vec<server::market_source::PeriodBar> = self.rows.iter().filter(|(period, _, _)| *period == key.period).map(|(period, at, price)| server::market_source::PeriodBar {
+        let all: Vec<broker_io::market_source::PeriodBar> = self.rows.iter().filter(|(period, _, _)| *period == key.period).map(|(period, at, price)| broker_io::market_source::PeriodBar {
             bucket: period.bucket(*at),
             ohlcv: domain::Ohlcv::try_new(won(*price), won(*price), won(*price), won(*price), domain::Volume(7)).unwrap(),
         }).collect();
         let end = all.len().saturating_sub(given);
         let start = end.saturating_sub(self.page_size);
-        let next = (start > 0).then(|| server::market_source::Cursor::new((given + end - start).to_string()));
+        let next = (start > 0).then(|| broker_io::market_source::Cursor::new((given + end - start).to_string()));
         let bars = all[start..end].to_vec();
-        Box::pin(async move { Ok(server::market_source::ChartPage { bars, next }) })
+        Box::pin(async move { Ok(broker_io::market_source::ChartPage { bars, next }) })
     }
 
-    fn order_book(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
+    fn order_book(&self, code: domain::StockCode, venue: domain::Venue, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::OrderBookSnapshot, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("order-book {} {venue:?}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::Internal, server::api::ApiErrorReason::NotConnected, "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다").requiring_manual_action();
-            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::Internal, browser_contract::ApiErrorReason::NotConnected, "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다").requiring_manual_action();
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
         }
-        Box::pin(async { Ok(server::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
+        Box::pin(async { Ok(broker_io::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
     }
 
-    fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
+    fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<broker_io::market_source::Cursor>, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::TapePage<browser_contract::TradePrint>, broker_io::market_source::SourceError>> {
         let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((domain::Period::Day, format!("trades {} {page}", code.as_str()), None));
-        let row = server::api::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None, strength: None };
-        Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
+        let row = browser_contract::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None, strength: None };
+        Box::pin(async move { Ok(broker_io::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(broker_io::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 
-    fn program_trades_page(&self, code: domain::StockCode, _: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
+    fn program_trades_page(&self, code: domain::StockCode, _: KstDate, cursor: Option<broker_io::market_source::Cursor>, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::TapePage<browser_contract::ProgramTradePoint>, broker_io::market_source::SourceError>> {
         let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((domain::Period::Day, format!("program {} {page}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomAuthFailed, server::api::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
-            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomAuthFailed, browser_contract::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
         }
         if self.program_empty.load(std::sync::atomic::Ordering::SeqCst) {
-            return Box::pin(async { Ok(server::market_source::TapePage { rows: Vec::new(), skipped: 0, next: None }) });
+            return Box::pin(async { Ok(broker_io::market_source::TapePage { rows: Vec::new(), skipped: 0, next: None }) });
         }
-        let point = server::api::ProgramTradePoint { time: format!("09:{:02}:00", 59 - page), price: Some(71_000), buy_quantity: 3, sell_quantity: 1, net_quantity: 2, buy_amount: 300, sell_amount: 100, net_amount: 200 };
-        Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![point], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
+        let point = browser_contract::ProgramTradePoint { time: format!("09:{:02}:00", 59 - page), price: Some(71_000), buy_quantity: 3, sell_quantity: 1, net_quantity: 2, buy_amount: 300, sell_amount: 100, net_amount: 200 };
+        Box::pin(async move { Ok(broker_io::market_source::TapePage { rows: vec![point], skipped: 0, next: Some(broker_io::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 }
 
@@ -494,7 +494,7 @@ fn collected_index(symbol: &str, minute: u16, open: f64, high: f64, low: f64, cl
 }
 
 fn write_minutes(dir: &Path, lines: &[Value]) {
-    let path = server::shared_data::minute_path(dir, DAY, "collect-01");
+    let path = shared_data::minute_path(dir, DAY, "collect-01");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut text = serde_json::to_string(&header(DataKind::Minute)).unwrap();
     text.push('\n');
@@ -713,7 +713,7 @@ async fn symbol_reads_go_to_the_operator_source_and_quotes_prefer_the_snapshot()
     let h = with_broker(broker.clone());
     write_symbols(h.shared());
     let now = clock().now().unix();
-    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let body = shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
     let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
     h.refresh().await;
@@ -776,7 +776,7 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
         assert_eq!(h.get(&format!("/api/kiwoom-themes/{bad}")).await.1["error"]["code"], "bad_request", "{bad}");
     }
     assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
-    server::shared_data::write_closed_quotes(&server::shared_data::closed_day_dir(h.shared(), "20261106"), "20261106", "005930", &server::shared_data::ClosedQuotes { minutes: Vec::new(), gaps: Vec::new() }).unwrap();
+    shared_data::write_closed_quotes(&shared_data::closed_day_dir(h.shared(), "20261106"), "20261106", "005930", &shared_data::ClosedQuotes { minutes: Vec::new(), gaps: Vec::new() }).unwrap();
     let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-09&to=2026-11-09").await;
     assert_eq!(status, 200, "{totals}");
     assert_eq!(totals["available"], true);
@@ -816,19 +816,19 @@ fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-fn venue_row(code: &str, traded_million_won: u64) -> server::shared_data::SnapshotRow {
-    server::shared_data::SnapshotRow { traded_million_won, ..snapshot_row(code, 71_000, 70_000) }
+fn venue_row(code: &str, traded_million_won: u64) -> shared_data::SnapshotRow {
+    shared_data::SnapshotRow { traded_million_won, ..snapshot_row(code, 71_000, 70_000) }
 }
 
-fn write_venue_snapshot(dir: &Path, kind: DataKind, rows: Vec<server::shared_data::SnapshotRow>) {
-    let body = server::shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
+fn write_venue_snapshot(dir: &Path, kind: DataKind, rows: Vec<shared_data::SnapshotRow>) {
+    let body = shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
     write_snapshot_at(data_path(dir, kind, DAY, "json"), header(kind), body).unwrap();
 }
 
 fn write_samples(dir: &Path) {
-    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40 } };
-    let program = server::market_overview::Sample { at: at(DAY, 9, 59).unix(), received_at: RECEIVED_AT + 60, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 25_000 } };
-    let folder = dir.join(server::shared_data::SAMPLES_FOLDER);
+    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: browser_contract::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40 } };
+    let program = server::market_overview::Sample { at: at(DAY, 9, 59).unix(), received_at: RECEIVED_AT + 60, market: browser_contract::Market::Kospi, value: server::market_overview::SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 25_000 } };
+    let folder = dir.join(shared_data::SAMPLES_FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     let lines: String = [investors, program].iter().map(|sample| format!("{}\n", serde_json::to_string(sample).unwrap())).collect();
     std::fs::write(folder.join(format!("{DAY}.jsonl")), lines).unwrap();
@@ -972,7 +972,7 @@ async fn operator_key_failures_reach_users_without_operator_details() {
     assert_eq!((status, unknown["error"]["code"].as_str(), unknown["error"]["manualActionRequired"].as_bool()), (404, Some("unknown_symbol"), Some(false)));
 }
 
-fn broker_flow_row(recv_s: i64, buy_qty: &str) -> server::shared_data::FlowRow {
+fn broker_flow_row(recv_s: i64, buy_qty: &str) -> shared_data::FlowRow {
     let values = (141..=180)
         .map(|fid| match fid {
             141 => Some("삼  성 ".to_owned()),
@@ -986,14 +986,14 @@ fn broker_flow_row(recv_s: i64, buy_qty: &str) -> server::shared_data::FlowRow {
             _ => None,
         })
         .collect();
-    server::shared_data::FlowRow { recv_ms: recv_s * 1000 + 250, values }
+    shared_data::FlowRow { recv_ms: recv_s * 1000 + 250, values }
 }
 
-fn write_broker_flow(dir: &Path, rows: &[server::shared_data::FlowRow]) {
-    let path = server::shared_data::flow_path(dir, DAY, "0F", "005930", "collect-01");
+fn write_broker_flow(dir: &Path, rows: &[shared_data::FlowRow]) {
+    let path = shared_data::flow_path(dir, DAY, "0F", "005930", "collect-01");
     let fids: Vec<u32> = (141..=180).collect();
-    server::shared_data::FlowWriter::open(&path, server::shared_data::FlowDescription::new("0F", "005930", DAY, "collect-01", &fids)).unwrap().append(rows).unwrap();
-    let links = server::shared_data::flow_links_path(dir, DAY, "collect-01");
+    shared_data::FlowWriter::open(&path, shared_data::FlowDescription::new("0F", "005930", DAY, "collect-01", &fids)).unwrap().append(rows).unwrap();
+    let links = shared_data::flow_links_path(dir, DAY, "collect-01");
     std::fs::create_dir_all(links.parent().unwrap()).unwrap();
     std::fs::write(links, format!("{}\n{}\n", json!({"t": at(DAY, 8, 0).unix() * 1000, "event": "live"}), json!({"t": at(DAY, 9, 59).unix() * 1000, "event": "alive"}))).unwrap();
 }
@@ -1076,7 +1076,7 @@ struct FakeOverview {
 }
 
 impl FakeOverview {
-    fn record<T: Send + 'static>(&self, what: &str, range: server::market_source::DayRange) -> futures::future::BoxFuture<'static, Result<T, server::market_source::SourceError>> {
+    fn record<T: Send + 'static>(&self, what: &str, range: broker_io::market_source::DayRange) -> futures::future::BoxFuture<'static, Result<T, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((what.to_owned(), range.from(), range.to()));
         refused()
     }
@@ -1086,71 +1086,71 @@ impl FakeOverview {
     }
 }
 
-impl server::market_source::OverviewSource for FakeOverview {
-    fn broker(&self) -> server::api::Broker {
-        server::api::Broker::Kiwoom
+impl broker_io::market_source::OverviewSource for FakeOverview {
+    fn broker(&self) -> browser_contract::Broker {
+        browser_contract::Broker::Kiwoom
     }
 
-    fn features(&self) -> server::market_source::OverviewFeatures {
-        server::market_source::OverviewFeatures::of(server::market_source::OverviewFeature::ALL)
+    fn features(&self) -> broker_io::market_source::OverviewFeatures {
+        broker_io::market_source::OverviewFeatures::of(broker_io::market_source::OverviewFeature::ALL)
     }
 
     fn is_open(&self) -> bool {
         true
     }
 
-    fn index(&self, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::MarketIndexSnapshot, server::market_source::SourceError>> {
+    fn index(&self, _: browser_contract::Market, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::MarketIndexSnapshot, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn sector_levels(&self, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::IndexLevel>, server::market_source::SourceError>> {
+    fn sector_levels(&self, _: browser_contract::Market, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::IndexLevel>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn sector_flows(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::SectorFlow>, server::market_source::SourceError>> {
+    fn sector_flows(&self, _: browser_contract::Market, _: KstDate, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::SectorFlow>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn trading_days(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::TradingDay>, server::market_source::SourceError>> {
+    fn trading_days(&self, _: browser_contract::Market, _: KstDate, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::TradingDay>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::InvestorNetEok>, server::market_source::SourceError>> {
+    fn investor_day(&self, _: browser_contract::Market, _: KstDate, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<broker_io::market_source::InvestorNetEok>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn program_days(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::ProgramDay>, server::market_source::SourceError>> {
+    fn program_days(&self, _: browser_contract::Market, _: KstDate, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::ProgramDay>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn intraday_investors(&self, _: server::api::Market, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::InvestorNetEok>, server::market_source::SourceError>> {
+    fn intraday_investors(&self, _: browser_contract::Market, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<broker_io::market_source::InvestorNetEok>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn intraday_program(&self, _: server::api::Market, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::IntradayProgram>, server::market_source::SourceError>> {
+    fn intraday_program(&self, _: browser_contract::Market, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<broker_io::market_source::IntradayProgram>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn streaks(&self, _: server::market_source::StreakSide, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::StreakRow>, server::market_source::SourceError>> {
+    fn streaks(&self, _: broker_io::market_source::StreakSide, _: browser_contract::Market, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::StreakRow>, broker_io::market_source::SourceError>> {
         refused()
     }
 
-    fn stock_investor_days(&self, _: domain::StockCode, unit: server::investor_days::InvestorUnit, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::investor_days::InvestorDay>, server::market_source::SourceError>> {
+    fn stock_investor_days(&self, _: domain::StockCode, unit: server::investor_days::InvestorUnit, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<server::investor_days::InvestorDay>, broker_io::market_source::SourceError>> {
         self.record(match unit {
             server::investor_days::InvestorUnit::Amount => "investors-amount",
             server::investor_days::InvestorUnit::Shares => "investors-shares",
         }, range)
     }
 
-    fn foreign_holdings(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::ForeignHoldingDay>, server::market_source::SourceError>> {
+    fn foreign_holdings(&self, _: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::ForeignHoldingDay>, broker_io::market_source::SourceError>> {
         self.record("foreign", range)
     }
 
-    fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
+    fn stock_program_daily(&self, _: domain::StockCode, range: broker_io::market_source::DayRange, _: KstTime, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<browser_contract::DayHistory<browser_contract::StockProgramDailyDay>, broker_io::market_source::SourceError>> {
         if self.program_unreachable {
             self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
-            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomUnavailable, server::api::ApiErrorReason::NotConnected, "끊김");
-            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomUnavailable, browser_contract::ApiErrorReason::NotConnected, "끊김");
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
         }
         self.record("program-daily", range)
     }
@@ -1429,7 +1429,7 @@ async fn keyless_users_get_watchlist_quotes_from_the_shared_snapshot_only() {
     let h = Harness::start();
     write_symbols(h.shared());
     let now = clock().now().unix();
-    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let body = shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
     let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
     h.refresh().await;
@@ -1609,7 +1609,7 @@ async fn a_day_summary_comes_from_a_fresh_snapshot_and_falls_back_to_the_broker_
     let h = with_broker(broker.clone());
     write_symbols(h.shared());
     let stale_at = clock().now().unix() - 600;
-    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let body = shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
     let stale = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), stale_at, stale_at, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), stale, body).unwrap();
     h.refresh().await;
@@ -1623,8 +1623,8 @@ async fn a_snapshot_day_summary_leaves_untraded_fields_empty_like_kiwoom() {
     let h = with_broker(broker.clone());
     write_symbols(h.shared());
     let now = clock().now().unix();
-    let row = server::shared_data::SnapshotRow { code: "005930".into(), day: DAY.into(), current_won: 70000, base_won: 70000, open_won: 0, high_won: 0, low_won: 0, volume: 0, traded_million_won: 0, traded_at: None };
-    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+    let row = shared_data::SnapshotRow { code: "005930".into(), day: DAY.into(), current_won: 70000, base_won: 70000, open_won: 0, high_won: 0, low_won: 0, volume: 0, traded_million_won: 0, traded_at: None };
+    let body = shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
     let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
     h.refresh().await;
@@ -1642,12 +1642,12 @@ async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_upd
         let prev = KstDate::new(2026, 11, 6).unwrap();
         let code = domain::StockCode::parse("005930").unwrap();
         operator
-            .replace_listing(&[server::kiwoom::wire::ScreenerListing {
+            .replace_listing(&[broker_io::kiwoom::wire::ScreenerListing {
                 code,
                 name: "삼성전자".into(),
                 listed_on: Some(prev),
                 excludable_as: vec![],
-                market: server::api::Market::Kospi,
+                market: browser_contract::Market::Kospi,
                 listed_shares: std::num::NonZeroU64::new(1_000_000),
             }])
             .unwrap();
@@ -1656,7 +1656,7 @@ async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_upd
         let bar = server::screener::store::DayBar {
             day: prev,
             ohlcv: domain::Ohlcv::try_new(p, p, p, p, domain::Volume(10_000)).unwrap(),
-            traded: server::kiwoom::wire::MillionWon(700),
+            traded: broker_io::kiwoom::wire::MillionWon(700),
         };
         operator.write(&[server::screener::store::Write::Replace { code, bars: vec![bar] }]).unwrap();
         operator.set_last_day(prev).unwrap();
@@ -1667,7 +1667,7 @@ async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_upd
     let h = Harness::with(|dir| ReadsConfig { screener_db: Some(setup_copy(dir)), ..config(dir) }, None);
     write_symbols(h.shared());
     let now = clock().now().unix();
-    let row = server::shared_data::SnapshotRow {
+    let row = shared_data::SnapshotRow {
         code: "005930".into(),
         day: DAY.into(),
         current_won: 72_000,
@@ -1679,7 +1679,7 @@ async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_upd
         traded_million_won: 1_440,
         traded_at: Some(now),
     };
-    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+    let body = shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
     let fresh = Header::new(DataKind::SnapshotKrx, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"), fresh, body).unwrap();
     h.refresh().await;
@@ -1738,7 +1738,7 @@ fn saved_days_copy(dir: &Path) -> std::path::PathBuf {
     let today = KstDate::parse_yyyymmdd(DAY).unwrap();
     let bars = (1..=3).rev().map(|back| {
         let price = domain::Price::from_centi((70_000 + back as u64) * 100).unwrap();
-        DayBar { day: today.add_days(-back), ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: server::kiwoom::wire::MillionWon(70) }
+        DayBar { day: today.add_days(-back), ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: broker_io::kiwoom::wire::MillionWon(70) }
     }).collect();
     operator.write(&[Write::Extend { code: domain::StockCode::parse("005930").unwrap(), bars, reached_origin: true }]).unwrap();
     let copy = dir.join("saved-copy.duckdb");
@@ -1831,17 +1831,17 @@ async fn a_broker_whose_upstream_is_down_is_answered_with_saved_days_and_recover
 
 struct SilentTransport;
 
-impl server::kiwoom::transport::Transport for SilentTransport {
-    fn send(&self, _: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
-        Box::pin(async { Err(server::kiwoom::transport::TransportError::refused()) })
+impl broker_io::kiwoom::transport::Transport for SilentTransport {
+    fn send(&self, _: broker_io::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<broker_io::kiwoom::transport::HttpResponse, broker_io::kiwoom::transport::TransportError>> {
+        Box::pin(async { Err(broker_io::kiwoom::transport::TransportError::refused()) })
     }
 }
 
 #[tokio::test]
 async fn a_link_closed_by_an_upstream_that_does_not_answer_is_answered_with_saved_days_but_one_never_connected_is_not() {
-    use server::kiwoom::rest::Access;
+    use broker_io::kiwoom::rest::Access;
     for (access, answered_saved) in [(Access::Interrupted { retry_at: None }, true), (Access::Closed, false)] {
-        let rest = server::kiwoom::rest::KiwoomRest::new(Arc::new(SilentTransport), server::kiwoom::auth::KiwoomAuth::keyless(None), clock());
+        let rest = broker_io::kiwoom::rest::KiwoomRest::new(Arc::new(SilentTransport), broker_io::kiwoom::auth::KiwoomAuth::keyless(None), clock());
         rest.set_access(access);
         let dir = work_dir();
         write_symbols(dir.path());
@@ -1923,7 +1923,7 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
         "kosdaq": {"index": index_card("kosdaq", 800.0), "turnover": [], "flow": []}
     }))
     .unwrap();
-    let themes_body = server::shared_data::IntradayThemesBody {
+    let themes_body = shared_data::IntradayThemesBody {
         themes: vec![server::kiwoom_themes::KiwoomTheme {
             code: "100".into(),
             name: "반도체".into(),
@@ -1938,12 +1938,12 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
         complete: true,
         skipped: 0,
     };
-    let vi_body = server::shared_data::ViEventsBody {
-        events: vec![server::shared_data::ViEventRow {
+    let vi_body = shared_data::ViEventsBody {
+        events: vec![shared_data::ViEventRow {
             code: "005930".into(),
             name: "삼성전자".into(),
-            market: server::api::Market::Kospi,
-            direction: server::api::ViDirection::Up,
+            market: browser_contract::Market::Kospi,
+            direction: browser_contract::ViDirection::Up,
             triggered_at: "14:00:00".into(),
             released_at: None,
             trigger_price: Some(70000),
@@ -2082,7 +2082,7 @@ async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regula
 
     write_symbols(h.shared());
     let pre_header = |kind| Header::new(kind, monday, pre_as_of, pre_as_of, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
-    let pre_row = |code: &str, current: u64, base: u64, traded_million: u64| server::shared_data::SnapshotRow {
+    let pre_row = |code: &str, current: u64, base: u64, traded_million: u64| shared_data::SnapshotRow {
         code: code.into(),
         day: DAY.into(),
         current_won: current,
@@ -2097,25 +2097,25 @@ async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regula
     write_snapshot_at(
         data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"),
         pre_header(DataKind::SnapshotCombined),
-        server::shared_data::SnapshotBody {
+        shared_data::SnapshotBody {
             closing: false,
             requested: 1,
             missing: 0,
             stocks: vec![pre_row("005930", 72_000, 70_000, 400)],
-            indices: vec![server::shared_data::IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+            indices: vec![shared_data::IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
         },
     )
     .unwrap();
     write_snapshot_at(
         data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"),
         pre_header(DataKind::SnapshotKrx),
-        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 70_000, 70_000, 0)], indices: Vec::new() },
+        shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 70_000, 70_000, 0)], indices: Vec::new() },
     )
     .unwrap();
     write_snapshot_at(
         data_path(h.shared(), DataKind::SnapshotNxt, DAY, "json"),
         pre_header(DataKind::SnapshotNxt),
-        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 72_000, 70_000, 400)], indices: Vec::new() },
+        shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 72_000, 70_000, 400)], indices: Vec::new() },
     )
     .unwrap();
     h.refresh().await;

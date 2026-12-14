@@ -47,7 +47,6 @@ pub mod micro_events;
 pub mod fresh_walls;
 pub mod micro_series;
 pub mod pattern_run;
-pub use broker_io::pause_gate;
 pub mod premarket;
 pub mod public_ip;
 pub mod quote_minutes;

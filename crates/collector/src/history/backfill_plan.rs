@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use domain::{Feed, IndexCode, KstDate, StockCode, Venue};
 use server::history::{DailyBar, FillBound, HistoryWriter, Series};
-use server::kiwoom::wire::WON_PER_MILLION_U64;
+use broker_io::kiwoom::wire::WON_PER_MILLION_U64;
 use server::screener::store::Store;
-use server::shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
+use shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
 
 use crate::calendar::Calendar;
 use crate::history::run::{UniverseStock, date_to_u32};

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use server::shared_data::TradeMinuteLine;
+use shared_data::TradeMinuteLine;
 
 use crate::kst::KstTime;
 

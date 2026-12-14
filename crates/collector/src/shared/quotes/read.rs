@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::Deserializer;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
-use server::shared_data::{BOOK_DEPTH, BookLevel, BookRow};
+use shared_data::{BOOK_DEPTH, BookLevel, BookRow};
 
 use crate::shared::real_frame::{
     BorrowedKey, EntryValues, ItemVenue, LenientFieldStr, LenientMapVisitor, RealValues, for_each_real_entry, seconds_of_day, split_item, unsigned_quantity,

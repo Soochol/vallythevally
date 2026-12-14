@@ -5,7 +5,7 @@ use std::time::Duration;
 use collector::protocol::KeyName;
 use collector::shared::quotes::{FLUSH_EVERY, QuoteFeed, QuoteWorker, prune_old_quote_cell_live_dirs, spawn};
 use serde_json::{Map, Value, json};
-use server::shared_data::{
+use shared_data::{
     CurrentQuoteCellEntry, QuoteCell, QuoteCellFeedLine, live_quote_cell_current_path, live_quote_cell_feed_path,
     live_quote_cell_root, read_live_quote_cell_current, read_live_quote_cell_feed, read_quote_day,
 };

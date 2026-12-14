@@ -343,7 +343,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use domain::{KstDate, KstTime as DomainKstTime, TimeOfDay};
-    use server::shared_data::{
+    use shared_data::{
         ClosedMinutePeriod, DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, minute_closed,
         minute_path,
     };

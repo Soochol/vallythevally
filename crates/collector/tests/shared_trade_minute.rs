@@ -8,7 +8,7 @@ use collector::collect::session::WallClock;
 use collector::protocol::KeyName;
 use collector::shared::trade_minute::{FileTradeMinuteStore, TradeMinuteStore, spawn};
 use serde_json::json;
-use server::shared_data::{TradeMinuteLine, trade_minute_path};
+use shared_data::{TradeMinuteLine, trade_minute_path};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY_START_MS: i64 = 1_795_359_600_000;

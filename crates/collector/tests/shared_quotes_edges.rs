@@ -3,7 +3,7 @@ use std::time::Duration;
 use collector::protocol::KeyName;
 use collector::shared::quotes::{FLUSH_EVERY, QuoteStats, read_books, spawn};
 use serde_json::{Map, Value, json};
-use server::shared_data::{BookLevel, BookRow, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
+use shared_data::{BookLevel, BookRow, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY_ONE: u32 = 20_261_123;

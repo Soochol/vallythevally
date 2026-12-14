@@ -217,7 +217,7 @@ pub fn clock_start(variables: &Variables) -> Result<Option<domain::KstTime>, Str
     if !variables.get(WS_URL_VARIABLE).filter(|url| !url.is_empty()).is_some_and(|url| is_loopback_ws(url)) {
         return Err(format!("{CLOCK_START_VARIABLE}는 루프백 {WS_URL_VARIABLE}와만 쓸 수 있습니다"));
     }
-    server::kiwoom::wire::parse_kst_datetime(text)
+    broker_io::kiwoom::wire::parse_kst_datetime(text)
         .map(Some)
         .ok_or_else(|| format!("{CLOCK_START_VARIABLE}는 KST YYYYMMDDHHMMSS입니다: {text}"))
 }

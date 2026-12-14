@@ -4,7 +4,7 @@ use std::path::Path;
 use collector::protocol::KeyName;
 use collector::shared::flow::{FLOW_KINDS, FileFlowStore, spawn};
 use serde_json::{Value, json};
-use server::shared_data::{FlowCursor, flow_links_path, flow_path};
+use shared_data::{FlowCursor, flow_links_path, flow_path};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY: &str = "20261124";

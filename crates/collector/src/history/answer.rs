@@ -8,17 +8,17 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use domain::{IndexCode, KstDate, Period, StockCode};
 use rest_pool::{PoolError, RestPool};
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
+use browser_contract::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
 use server::history::{
     DroppedChartRow, DroppedHistoryRow, parse_after_close_investor_rows, parse_credit_rows, parse_foreign_holding_rows,
     parse_history_daily_bars, parse_history_minute_bars, parse_program_status_rows, parse_stock_investor_chart_rows,
 };
-use server::kiwoom::api::{
+use broker_io::kiwoom::api::{
     AfterCloseInvestorTrade, DailyChart, DailyStockPrice, IndexDailyChart, IndexMinuteChart, MinuteChart, StockForeignHoldings, StockInvestorChart, StockProgramStatus,
 };
-use server::kiwoom::error::CodeKey;
-use server::kiwoom::market_source::KiwoomPages;
-use server::market_source::{Cursor, MergeScope, Priority, SourceError};
+use broker_io::kiwoom::error::CodeKey;
+use broker_io::kiwoom::market_source::KiwoomPages;
+use broker_io::market_source::{Cursor, MergeScope, Priority, SourceError};
 
 use crate::history::wire::{
     ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER, ERROR_KIND_LANE_LOST, FETCH_PATH, HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload,
@@ -120,7 +120,7 @@ impl IntoResponse for AnswerError {
 
 fn parse_date(raw: &str, field: &str) -> Result<KstDate, AnswerError> {
     KstDate::parse_yyyymmdd(raw)
-        .or_else(|| raw.parse::<server::api::KstDate>().ok().map(|date| date.0))
+        .or_else(|| raw.parse::<browser_contract::KstDate>().ok().map(|date| date.0))
         .ok_or_else(|| AnswerError::bad_request(format!("{field}는 YYYYMMDD 또는 YYYY-MM-DD 날짜여야 합니다")))
 }
 
@@ -289,10 +289,10 @@ mod tests {
     use serde_json::json;
     use market_time::{Clock, kst};
     use server::history::{InvestorSide, InvestorUnit};
-    use server::instance::InstanceLock;
-    use server::kiwoom::api::ListedMarket;
-    use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
-    use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use broker_io::instance::InstanceLock;
+    use broker_io::kiwoom::api::ListedMarket;
+    use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
+    use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
     use tokio::net::UnixListener;
     use tokio::sync::watch;
 
@@ -610,13 +610,13 @@ mod tests {
             .unwrap_err();
         assert!(matches!(limited, FetchError::DailyLimit(_)), "{limited:?}");
 
-        let failure = server::kiwoom::error::judge(
-            server::kiwoom::api::ApiId::Ka10008,
+        let failure = broker_io::kiwoom::error::judge(
+            broker_io::kiwoom::api::ApiId::Ka10008,
             429,
             r#"{"return_code":5,"return_msg":"[1701:일일 조회 한도 초과]"}"#,
         )
         .unwrap_err();
-        let response = AnswerError::from_pool(PoolError::Kiwoom(server::kiwoom::rest::KiwoomError::Failed(failure))).into_response();
+        let response = AnswerError::from_pool(PoolError::Kiwoom(broker_io::kiwoom::rest::KiwoomError::Failed(failure))).into_response();
         assert_eq!(
             response.headers().get(ERROR_KIND_HEADER).and_then(|value| value.to_str().ok()),
             Some(ERROR_KIND_DAILY_LIMIT)

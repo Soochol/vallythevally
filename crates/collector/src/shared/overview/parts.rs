@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use domain::{KstDate, KstTime};
 use serde::{Deserialize, Serialize};
-use server::shared_data::{Broker, DataKind, Header, MadeCard, OverviewBody, SourceKey, write_snapshot};
+use shared_data::{Broker, DataKind, Header, MadeCard, OverviewBody, SourceKey, write_snapshot};
 
 use crate::protocol::KeyName;
 

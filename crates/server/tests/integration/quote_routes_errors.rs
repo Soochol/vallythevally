@@ -102,7 +102,7 @@ fn server_vars(work: &Path, hoga: &Path, shared: Option<&Path>) -> BTreeMap<Stri
         ("VALLY_STATIC_DIR", show(work.join("dist"))),
         ("VALLY_COLLECTOR_TELEGRAM", show(work.join("data/no-telegram.json"))),
         ("VALLY_BIND", "127.0.0.1:0".to_owned()),
-        ("VALLY_LOG", "server=warn".to_owned()),
+        ("VALLY_LOG", "server=warn,broker_io=warn".to_owned()),
         ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1".to_owned()),
         ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1".to_owned()),
         ("VALLY_PUBLIC_IP_URL", "http://127.0.0.1:1".to_owned()),

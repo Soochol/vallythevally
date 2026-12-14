@@ -100,6 +100,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "broker-io",
+ "browser-contract",
  "contract",
  "domain",
  "fake-idp",
@@ -113,6 +115,7 @@ dependencies = [
  "server",
  "service-env",
  "sha2 0.10.9",
+ "shared-data",
  "shared-reads",
  "sqlx",
  "subtle",
@@ -725,7 +728,9 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "axum",
+ "broker-io",
  "brotli",
+ "browser-contract",
  "contract",
  "domain",
  "duckdb",
@@ -742,6 +747,7 @@ dependencies = [
  "serde_json",
  "server",
  "sha2 0.11.1",
+ "shared-data",
  "shared-reads",
  "sqlx",
  "tempfile",
@@ -1218,8 +1224,8 @@ dependencies = [
  "market-time",
  "serde",
  "serde_json",
- "server",
  "service-env",
+ "shared-data",
  "test-features",
  "tokio",
  "tokio-tungstenite",
@@ -1231,6 +1237,8 @@ dependencies = [
 name = "feed-ingest"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
+ "browser-contract",
  "contract",
  "domain",
  "hub-tap",
@@ -1239,6 +1247,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "shared-data",
  "test-features",
  "tokio",
  "tracing",
@@ -2780,11 +2789,12 @@ dependencies = [
 name = "rest-pool"
 version = "0.1.0"
 dependencies = [
+ "broker-io",
+ "browser-contract",
  "domain",
  "futures",
  "market-time",
  "serde_json",
- "server",
  "tempfile",
  "test-features",
  "tokio",
@@ -3271,6 +3281,8 @@ name = "shared-reads"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "broker-io",
+ "browser-contract",
  "contract",
  "domain",
  "duckdb",
@@ -3281,6 +3293,7 @@ dependencies = [
  "market-time",
  "serde_json",
  "server",
+ "shared-data",
  "tempfile",
  "test-features",
  "tokio",

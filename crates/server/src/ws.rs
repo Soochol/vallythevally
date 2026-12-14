@@ -43,7 +43,7 @@ pub mod testing {
     use std::time::Duration;
 
     use crate::api::ServerMessage;
-    use crate::pause_gate::{Pause, PauseGate};
+    use broker_io::pause_gate::{Pause, PauseGate};
     use crate::system_routes::SystemStartup;
 
     #[derive(Clone)]

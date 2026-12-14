@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use server::kiwoom::error::Category;
-use server::kiwoom::transport::HttpResponse;
+use broker_io::kiwoom::error::Category;
+use broker_io::kiwoom::transport::HttpResponse;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -346,7 +346,7 @@ async fn a_second_collector_on_the_same_lock_fails_at_once_without_touching_kiwo
     let second_peer = Peer::accepting();
     let second = launch(&paths, &second_peer, &second_kiwoom, timings());
     let result = second.finish().await;
-    assert!(matches!(result, Err(super::start::StartError::Lock(server::instance::LockError::Held { .. }))), "{result:?}");
+    assert!(matches!(result, Err(super::start::StartError::Lock(broker_io::instance::LockError::Held { .. }))), "{result:?}");
     assert_eq!(second_kiwoom.issue_count(), 0);
     assert_eq!(second_peer.connect_count(), 0);
     running.stop().await;

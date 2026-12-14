@@ -10,11 +10,11 @@ use collector::history::status::{
     HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, SectorDailyStatus, render_status_text,
 };
 use domain::{Feed, IndexCode, KstDate};
-use server::api::Market;
+use browser_contract::Market;
 use market_time::{Clock, kst};
 use server::history::{DataKind, HistoryWriter, Series, SeriesRead};
-use server::kiwoom::wire::WON_PER_MILLION_U64;
-use server::sector_taxonomy::tracked_sector_codes;
+use broker_io::kiwoom::wire::WON_PER_MILLION_U64;
+use broker_io::sector_taxonomy::tracked_sector_codes;
 use tokio::sync::watch;
 
 use crate::support::{
