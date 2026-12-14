@@ -935,4 +935,81 @@ mod tests {
         assert_eq!(measured.quotes.parses, 1);
         assert_eq!(measured.micro.parses, 4);
     }
+
+    fn collect_seven_lanes(line: &str) -> serde_json::Value {
+        let base_ms = 1_796_000_000_000i64;
+        let flow_kinds = flow::read::CompiledKind::compile_all(FLOW_KINDS);
+
+        let c_events = std::cell::RefCell::new(Vec::new());
+        let combined = match read_trade_and_minute_frame(
+            line,
+            |tick| c_events.borrow_mut().push(format!("tick:{tick:?}")),
+            |trade| c_events.borrow_mut().push(format!("trade:{trade:?}")),
+            |whale| c_events.borrow_mut().push(format!("whale:{whale:?}")),
+        ) {
+            Ok(r) => serde_json::json!({
+                "ok": {
+                    "events": c_events.into_inner(),
+                    "reading": [r.minute_ticks, r.minute_skipped, r.trades, r.trade_skipped, r.whales.whales, r.whales.below_threshold, r.whales.unsigned, r.whales.skipped]
+                }
+            }),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut m_events = Vec::new();
+        let minute = match minute::read::read_ticks(line, |t| m_events.push(format!("{t:?}"))) {
+            Ok(r) => serde_json::json!({"ok": {"events": m_events, "reading": [r.ticks, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut t_events = Vec::new();
+        let trade_minute = match trade_minute::read::read_trades(line, |t| t_events.push(format!("{t:?}"))) {
+            Ok(r) => serde_json::json!({"ok": {"events": t_events, "reading": [r.trades, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut w_events = Vec::new();
+        let whales = match whales::read::read_whales(line, |w| w_events.push(format!("{w:?}"))) {
+            Ok(r) => serde_json::json!({"ok": {"events": w_events, "reading": [r.whales, r.below_threshold, r.unsigned, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut q_events = Vec::new();
+        let quotes = match quotes::read::read_books(line, |c, row| q_events.push(format!("{c}:{row:?}"))) {
+            Ok(r) => serde_json::json!({"ok": {"events": q_events, "reading": [r.books, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut u_events = Vec::new();
+        let micro = match micro::read::read_micro_frame(line, |u| u_events.push(format!("{u:?}"))) {
+            Ok(r) => serde_json::json!({"ok": {"events": u_events, "reading": [r.books, r.trades, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        let mut f_events = Vec::new();
+        let flow = match flow::read::read_rows(line, base_ms, &flow_kinds, |e| {
+            f_events.push(format!("{}:{}:{}:{:?}", e.type_code, e.raw_item, e.symbol, e.row));
+        }) {
+            Ok(r) => serde_json::json!({"ok": {"events": f_events, "reading": [r.rows, r.skipped]}}),
+            Err(_) => serde_json::json!({"err": true}),
+        };
+
+        serde_json::json!({
+            "combined": combined,
+            "minute": minute,
+            "trade_minute": trade_minute,
+            "whales": whales,
+            "quotes": quotes,
+            "micro": micro,
+            "flow": flow,
+        })
+    }
+
+    #[test]
+    fn seven_lane_readers_baseline_on_fixture() {
+        let fixture = include_str!("../../tests/fixtures/tap_frames.jsonl");
+        let actual: Vec<serde_json::Value> = fixture.lines().map(collect_seven_lanes).collect();
+        let expected: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../tests/fixtures/lane_reads_baseline.json")).unwrap();
+        assert_eq!(actual, expected);
+    }
 }

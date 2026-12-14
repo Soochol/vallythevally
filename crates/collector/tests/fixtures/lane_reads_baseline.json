@@ -1,0 +1,768 @@
+[
+  {
+    "combined": {
+      "ok": {
+        "events": [
+          "trade:RawTrade { code: \"005930\", sec: 32700, price: 71000, quantity: 100 }",
+          "tick:RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32700, price: 71000.0, volume: 100, cumulative_value: Some(85200) }",
+          "trade:RawTrade { code: \"000660\", sec: 32700, price: 185000, quantity: -50 }",
+          "tick:RawTick { symbol: \"000660\", instrument: Stock, exchange: Nxt, sec: 32700, price: 185000.0, volume: 50, cumulative_value: Some(92500) }"
+        ],
+        "reading": [
+          2,
+          1,
+          2,
+          1,
+          0,
+          2,
+          0,
+          1
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0B:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"090500\"), Some(\"+71000\"), Some(\"+100\"), Some(\"120.5\"), Some(\"KRX\")] }",
+          "0B:000660_AL:000660:FlowRow { recv_ms: 1796000000000, values: [Some(\"090500\"), Some(\"-185000\"), Some(\"-50\"), Some(\"98.1\"), Some(\"NXT\")] }",
+          "0B:035420_AL:035420:FlowRow { recv_ms: 1796000000000, values: [Some(\"090500\"), Some(\"200000\"), Some(\"0\"), None, None] }"
+        ],
+        "reading": [
+          3,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [
+          "Trade { code: \"005930\", price_won: 71000, signed_qty: 100 }",
+          "Trade { code: \"000660\", price_won: 185000, signed_qty: -50 }"
+        ],
+        "reading": [
+          0,
+          2,
+          1
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [
+          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32700, price: 71000.0, volume: 100, cumulative_value: Some(85200) }",
+          "RawTick { symbol: \"000660\", instrument: Stock, exchange: Nxt, sec: 32700, price: 185000.0, volume: 50, cumulative_value: Some(92500) }"
+        ],
+        "reading": [
+          2,
+          1
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [
+          "RawTrade { code: \"005930\", sec: 32700, price: 71000, quantity: 100 }",
+          "RawTrade { code: \"000660\", sec: 32700, price: 185000, quantity: -50 }"
+        ],
+        "reading": [
+          2,
+          1
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          2,
+          0,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [
+          "tick:RawTick { symbol: \"001\", instrument: Index, exchange: Unstated, sec: 32701, price: 2650.15, volume: 0, cumulative_value: Some(100000) }"
+        ],
+        "reading": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [
+          "RawTick { symbol: \"001\", instrument: Index, exchange: Unstated, sec: 32701, price: 2650.15, volume: 0, cumulative_value: Some(100000) }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [
+          "Book { code: \"005930\", asks: [BookSideLevel { price_won: 71100, qty: 100 }, BookSideLevel { price_won: 71200, qty: 200 }, BookSideLevel { price_won: 71300, qty: 300 }, BookSideLevel { price_won: 71400, qty: 400 }, BookSideLevel { price_won: 71500, qty: 500 }, BookSideLevel { price_won: 71600, qty: 600 }, BookSideLevel { price_won: 71700, qty: 700 }, BookSideLevel { price_won: 71800, qty: 800 }, BookSideLevel { price_won: 71900, qty: 900 }, BookSideLevel { price_won: 72000, qty: 1000 }], bids: [BookSideLevel { price_won: 71000, qty: 150 }, BookSideLevel { price_won: 70900, qty: 250 }, BookSideLevel { price_won: 70800, qty: 350 }, BookSideLevel { price_won: 70700, qty: 450 }, BookSideLevel { price_won: 70600, qty: 550 }, BookSideLevel { price_won: 70500, qty: 650 }, BookSideLevel { price_won: 70400, qty: 750 }, BookSideLevel { price_won: 70300, qty: 850 }, BookSideLevel { price_won: 70200, qty: 950 }, BookSideLevel { price_won: 70100, qty: 1050 }] }"
+        ],
+        "reading": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [
+          "005930:BookRow { sec: 32702, asks: [BookLevel { price: 71100, combined: 100, krx: 0, nxt: 0 }, BookLevel { price: 71200, combined: 200, krx: 0, nxt: 0 }, BookLevel { price: 71300, combined: 300, krx: 0, nxt: 0 }, BookLevel { price: 71400, combined: 400, krx: 0, nxt: 0 }, BookLevel { price: 71500, combined: 500, krx: 0, nxt: 0 }, BookLevel { price: 71600, combined: 600, krx: 0, nxt: 0 }, BookLevel { price: 71700, combined: 700, krx: 0, nxt: 0 }, BookLevel { price: 71800, combined: 800, krx: 0, nxt: 0 }, BookLevel { price: 71900, combined: 900, krx: 0, nxt: 0 }, BookLevel { price: 72000, combined: 1000, krx: 0, nxt: 0 }], bids: [BookLevel { price: 71000, combined: 150, krx: 0, nxt: 0 }, BookLevel { price: 70900, combined: 250, krx: 0, nxt: 0 }, BookLevel { price: 70800, combined: 350, krx: 0, nxt: 0 }, BookLevel { price: 70700, combined: 450, krx: 0, nxt: 0 }, BookLevel { price: 70600, combined: 550, krx: 0, nxt: 0 }, BookLevel { price: 70500, combined: 650, krx: 0, nxt: 0 }, BookLevel { price: 70400, combined: 750, krx: 0, nxt: 0 }, BookLevel { price: 70300, combined: 850, krx: 0, nxt: 0 }, BookLevel { price: 70200, combined: 950, krx: 0, nxt: 0 }, BookLevel { price: 70100, combined: 1050, krx: 0, nxt: 0 }] }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0F:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"키움\"), None, None, None, None, Some(\"001\"), None, None, None, None, Some(\"미래\"), None, None, None, None, Some(\"002\"), None, None, None, None, Some(\"1000\"), None, None, None, None, Some(\"+100\"), None, None, None, None, Some(\"2000\"), None, None, None, None, Some(\"+200\"), None, None, None, None, None, None, None, None, Some(\"500\"), Some(\"-50\")] }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0w:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"090503\"), Some(\"+71000\"), Some(\"100\"), Some(\"71\"), Some(\"150\"), Some(\"106\"), Some(\"50\"), Some(\"10\"), Some(\"35\"), Some(\"7\")] }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "1h:005930:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"005930\"), Some(\"1\"), Some(\"1\"), Some(\"71000\"), Some(\"090504\"), Some(\"\"), None, Some(\"64500\"), None, None, None, None, None] }",
+          "1h:000660_NX:000660:FlowRow { recv_ms: 1796000000000, values: [Some(\"000660_NX\"), Some(\"2\"), Some(\"2\"), Some(\"185000\"), Some(\"090504\"), Some(\"090704\"), None, Some(\"205000\"), None, None, None, None, None] }"
+        ],
+        "reading": [
+          2,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0H:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"085500\"), Some(\"+71000\"), Some(\"+500\"), Some(\"+0.71\"), Some(\"50000\"), Some(\"50000\"), Some(\"1\")] }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "err": true
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0B:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"090505\"), Some(\"+71100\"), Some(\"+10\"), None, None] }"
+        ],
+        "reading": [
+          1,
+          1
+        ]
+      }
+    },
+    "micro": {
+      "err": true
+    },
+    "minute": {
+      "err": true
+    },
+    "quotes": {
+      "err": true
+    },
+    "trade_minute": {
+      "err": true
+    },
+    "whales": {
+      "err": true
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [
+          "trade:RawTrade { code: \"005930\", sec: 32706, price: 71200, quantity: 20 }",
+          "tick:RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32706, price: 71200.0, volume: 20, cumulative_value: Some(85400) }"
+        ],
+        "reading": [
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [
+          "0B:005930_AL:005930:FlowRow { recv_ms: 1796000000000, values: [Some(\"090506\"), Some(\"+71200\"), Some(\"+20\"), None, Some(\"KRX\")] }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [
+          "Trade { code: \"005930\", price_won: 71200, signed_qty: 20 }"
+        ],
+        "reading": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [
+          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32706, price: 71200.0, volume: 20, cumulative_value: Some(85400) }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [
+          "RawTrade { code: \"005930\", sec: 32706, price: 71200, quantity: 20 }"
+        ],
+        "reading": [
+          1,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          1,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "combined": {
+      "err": true
+    },
+    "flow": {
+      "err": true
+    },
+    "micro": {
+      "err": true
+    },
+    "minute": {
+      "err": true
+    },
+    "quotes": {
+      "err": true
+    },
+    "trade_minute": {
+      "err": true
+    },
+    "whales": {
+      "err": true
+    }
+  },
+  {
+    "combined": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "micro": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "quotes": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "trade_minute": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0
+        ]
+      }
+    },
+    "whales": {
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+]
