@@ -1245,7 +1245,7 @@ mod tests {
     use domain::KstTime;
 
     use super::*;
-    use crate::shared_data::{
+    use crate::{
         ClosedQuotes, Ladder, SharedData, VenueQuote, closed_day_dir as quote_closed_day_dir,
         read_closed_quotes_file, write_closed_quotes,
     };

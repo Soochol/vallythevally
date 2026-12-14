@@ -734,7 +734,7 @@ mod tests {
     use domain::KstTime;
 
     use super::*;
-    use crate::shared_data::SharedData;
+    use crate::SharedData;
 
     fn krx_bar(symbol: &str, minute: u16, ohlc: [f64; 4], volume: i64, value: i64) -> MinuteBar {
         MinuteBar {

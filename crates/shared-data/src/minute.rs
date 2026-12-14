@@ -541,7 +541,7 @@ mod tests {
 
     fn write_file(dir: &Path, key: &str, bars: &[MinuteBar]) {
         let header = Header::new(DataKind::Minute, KstDate::new(2026, 11, 23).unwrap(), 1, 1, Vec::new());
-        let mut writer = crate::shared_data::FeedWriter::open_at(&minute_path(dir, "20261123", key), header).unwrap();
+        let mut writer = crate::FeedWriter::open_at(&minute_path(dir, "20261123", key), header).unwrap();
         for bar in bars {
             writer.append(bar).unwrap();
         }

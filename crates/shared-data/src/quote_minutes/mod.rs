@@ -11,7 +11,7 @@ mod tests {
     use domain::KstTime;
 
     use super::*;
-    use crate::shared_data::{DataKind, SharedData};
+    use crate::{DataKind, SharedData};
 
     #[test]
     fn json_uses_camel_case_and_omits_empty_ladders() {
