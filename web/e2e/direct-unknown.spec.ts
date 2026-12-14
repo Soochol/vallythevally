@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { OPEN_PAGE, OPEN_ROW, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect, fixedWait } from "./harness";
+import { activateWindow, expect, fixedWait } from "./harness";
 import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
@@ -27,10 +27,8 @@ function answering(kiwoom: Kiwoom, answer: Answer): void {
 async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1], context: Parameters<typeof showDirectMeta>[0], kiwoom: Kiwoom) {
   await showDirectMeta(context);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);

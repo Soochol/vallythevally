@@ -1,5 +1,5 @@
 import { bookFrame, IP_REJECTED } from "./fixtures/kiwoom-direct/synthetic";
-import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 
@@ -15,10 +15,8 @@ async function open(page: import("@playwright/test").Page) {
 }
 
 async function openWithKey(page: import("@playwright/test").Page, book: boolean) {
+  await seedVaultKeys(page, [KEY_ONE]);
   await open(page);
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (book) {
     await activateWindow(page, /^10호가/);
     await expect(page.getByTestId("book-window")).toBeVisible();
@@ -30,11 +28,9 @@ const hexOf = async (appKey: string) => Buffer.from(await fingerprintOf(appKey),
 test("키 하나가 주인이 되면 직결로 호가를 받고 허브에는 그 종목 구독이 남지 않는다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
-  await open(page);
-  await storeVaultKey(page, KEY_ONE);
+  await seedVaultKeys(page, [KEY_ONE]);
   expect(kiwoom.tokenRequests).toHaveLength(0);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await open(page);
   await activateWindow(page, /^10호가/);
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
 

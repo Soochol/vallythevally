@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/features/setup-bundle/types";
 import { chartPoint, mirror, pickTool } from "./drawing-probe";
-import { APP_ORIGIN, showDirectMeta, storeVaultKey, test as directTest } from "./fixtures/direct-app";
+import { APP_ORIGIN, seedVaultKeys, showDirectMeta, test as directTest } from "./fixtures/direct-app";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import { ACK_OK } from "./fixtures/kiwoom-direct/synthetic";
@@ -417,10 +417,8 @@ directTest.describe("주문 길", () => {
       return undefined;
     };
 
+    await seedVaultKeys(page, [KEY_ONE]);
     await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-    await storeVaultKey(page, KEY_ONE);
-    await page.reload();
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
     await expect(orderWin(page)).toBeVisible();
     await expect(orderWin(page)).toContainText(`****-**${userTail(ACCOUNT)}`);

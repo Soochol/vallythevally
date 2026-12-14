@@ -1,18 +1,16 @@
 import type { Page } from "@playwright/test";
 import { ACK_OK, NXT_UNORDERABLE, OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
-import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, sendTo, showDirectMeta, test } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect } from "./harness";
+import { activateWindow, expect } from "./harness";
 import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 
 async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWindow>[1], kiwoom: { accounts: Record<string, string> }) {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
