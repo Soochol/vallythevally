@@ -34,7 +34,7 @@ interface UiStore {
   moveWatchColumn(column: WatchColumn, step: -1 | 1): void;
   setDrawingPrefs(patch: Partial<DrawingPrefs>): void;
   setWatchGroupCollapsed(id: string, collapsed: boolean, known: readonly string[]): void;
-  setLayoutMode(mode: LayoutMode): void;
+  setPlacementMode(mode: LayoutMode): void;
   setVenue(venue: Venue): void;
   setOrderSettings(settings: OrderSettings): void;
   rememberOrderEntry(key: string, entry: OrderEntry): void;
@@ -87,7 +87,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
     clearRecent: () => edit((p) => (p.recentSymbols.length === 0 ? p : { ...p, recentSymbols: [] })),
     setLastLayoutId: (id) => edit((p) => (p.lastLayoutId === id ? p : { ...p, lastLayoutId: id })),
     setActiveWatchlist: (id) => edit((p) => (p.activeWatchlistId === id ? p : { ...p, activeWatchlistId: id })),
-    setLayoutMode: (layoutMode) => edit((p) => (p.layoutMode === layoutMode ? p : { ...p, layoutMode })),
+    setPlacementMode: (placementMode) => edit((p) => (p.placementMode === placementMode ? p : { ...p, placementMode })),
     setOrderSettings: (orderSettings) => edit((p) => (p.orderSettings === orderSettings ? p : { ...p, orderSettings })),
     rememberOrderEntry: (key, entry) => edit((p) => ({ ...p, orderEntries: withOrderEntry(p.orderEntries, key, entry) })),
     takeOrderWindow: (layoutId, window) => {

@@ -8,7 +8,7 @@ import { creatableWindowKinds, paletteAccountSource } from "../portfolio/account
 import { layoutCommands } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, DockIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { railPagesFor } from "../page-rail/pages";
@@ -19,6 +19,8 @@ import { applyArrangementHistory, leaveChartCellAfterDialogCloses } from "../wor
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
+import { setPlacementMode } from "../workspace/canvasCommands";
+import { useUiStore } from "../../stores/ui";
 
 const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
 
@@ -72,7 +74,9 @@ const undoLayoutCommand = layoutCommand({ id: "layout-undo", label: "배치 되�
 
 const redoLayoutCommand = layoutCommand({ id: "layout-redo", label: "배치 다시 하기", keywords: "창 레이아웃 redo", shortcut: "Ctrl+Shift+Z", icon: RedoIcon }, () => applyArrangementHistory("redo"));
 
-const tidyLayoutCommand = layoutCommand({ id: "layout-tidy", label: "가지런히 놓기", keywords: "창 레이아웃 정리 겹침 tidy", icon: TidyIcon }, () => layoutCommands.resetPlacement());
+const tidyLayoutCommand = (docked: boolean) => layoutCommand({ id: "layout-tidy", label: docked ? "기본 배치로" : "가지런히 놓기", keywords: "창 레이아웃 정리 겹침 기본 tidy", icon: TidyIcon }, () => layoutCommands.resetPlacement());
+
+const placementModeCommand = (docked: boolean) => layoutCommand({ id: "layout-placement-mode", label: docked ? "캔버스 배치로 바꾸기" : "도킹 배치로 바꾸기", keywords: "창 배치 방식 도킹 캔버스 떠 있는 dock canvas floating", icon: DockIcon }, () => setPlacementMode(docked ? "canvas" : "dock"));
 
 const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
@@ -95,6 +99,7 @@ const hotkeySheetCommand: SearchCommand = {
 
 export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[] => {
   const surface = getWorkspaceSurface();
+  const docked = useUiStore.getState().prefs.placementMode === "dock";
   return [
     ...HOTKEY_ACTIONS.flatMap(({ id: actionId, name: label, effect: action }): SearchCommand[] => {
       const shortcut = shortcutOf(keys, actionId);
@@ -118,7 +123,7 @@ export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[
       }
     }),
     screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null)),
-    ...(surface.supportsWindowLayout ? [...addWindowCommands(), tidyLayoutCommand, undoLayoutCommand, redoLayoutCommand] : []),
+    ...(surface.supportsWindowLayout ? [...addWindowCommands(), tidyLayoutCommand(docked), placementModeCommand(docked), undoLayoutCommand, redoLayoutCommand] : []),
     ...pageCommands(),
     hotkeySheetCommand,
   ];

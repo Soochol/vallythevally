@@ -188,7 +188,7 @@ function seedReplayScenario(
     revision: layout.revision + 1,
   });
   if (options?.crowded) {
-    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   }
 
   if (options?.mock) {

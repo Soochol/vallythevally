@@ -13,7 +13,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
     collapsedWatchGroups: ["G1"],
-    layoutMode: "canvas",
+    placementMode: "canvas",
     venue: "krx",
     phone: { symbol: "000660" },
   };
@@ -27,7 +27,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
     collapsedWatchGroups: ["G1"],
-    layoutMode: "canvas",
+    placementMode: "canvas",
     venue: "krx",
     orderSettings: DEFAULT_UI_PREFS.orderSettings,
     orderEntries: {},
@@ -42,7 +42,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     profile: DEFAULT_UI_PREFS.profile,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -134,17 +134,30 @@ test("고정 드로잉 도구는 도구 이름만 중복 없이 읽고 새로고
 });
 
 
-test("창 배치 방식은 없거나 도킹이거나 틀리면 캔버스이고 캔버스 설정은 왕복한다", () => {
+test("창 배치 방식은 없거나 틀리면 캔버스이고 도킹·캔버스 설정은 왕복한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { layoutMode: _mode, ...older } = DEFAULT_UI_PREFS;
-  expect(parseUiState(older).prefs.layoutMode).toBe("canvas");
-  expect(parseUiState({ ...older, layoutMode: "dock" }).prefs.layoutMode).toBe("canvas");
+  const { placementMode: _mode, ...older } = DEFAULT_UI_PREFS;
+  expect(parseUiState(older).prefs.placementMode).toBe("canvas");
   expect(warn).not.toHaveBeenCalled();
-  expect(parseUiState({ ...older, layoutMode: "free" }).prefs.layoutMode).toBe("canvas");
+  expect(parseUiState({ ...older, placementMode: "free" }).prefs.placementMode).toBe("canvas");
   expect(warn).toHaveBeenCalledOnce();
-  const state = parseUiState({ ...older, layoutMode: "canvas" });
+  for (const mode of ["dock", "canvas"] as const) {
+    const state = parseUiState({ ...older, placementMode: mode });
+    expect(state.prefs.placementMode).toBe(mode);
+    expect(state.extra).not.toHaveProperty("placementMode");
+    expect(parseUiState(toUiState(state.prefs, state.extra)).prefs.placementMode).toBe(mode);
+  }
+});
+
+test("옛 layoutMode 키는 도킹이어도 캔버스로 열고 다시 저장할 때 버린다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { placementMode: _mode, ...older } = DEFAULT_UI_PREFS;
+  const state = parseUiState({ ...older, layoutMode: "dock" });
+  expect(state.prefs.placementMode).toBe("canvas");
   expect(state.extra).not.toHaveProperty("layoutMode");
-  expect(parseUiState(toUiState(state.prefs, state.extra)).prefs.layoutMode).toBe("canvas");
+  expect(toUiState(state.prefs, state.extra)).not.toHaveProperty("layoutMode");
+  expect(parseUiState({ ...older, layoutMode: "canvas", placementMode: "dock" }).prefs.placementMode).toBe("dock");
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test("거래소는 통합·KRX·NXT만 받고 없거나 틀리면 통합이다", () => {

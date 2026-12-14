@@ -38,7 +38,7 @@ export interface UiPrefs {
   drawing: DrawingPrefs;
   lastMinute: MinutePeriod;
   collapsedWatchGroups: readonly string[];
-  layoutMode: LayoutMode;
+  placementMode: LayoutMode;
   venue: Venue;
   orderSettings: OrderSettings;
   orderEntries: OrderEntries;
@@ -73,7 +73,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   drawing: DEFAULT_DRAWING_PREFS,
   lastMinute: "3m",
   collapsedWatchGroups: [],
-  layoutMode: "canvas",
+  placementMode: "canvas",
   venue: "combined",
   orderSettings: DEFAULT_ORDER_SETTINGS,
   orderEntries: NO_ORDER_ENTRIES,
@@ -107,7 +107,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -123,7 +123,6 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     return DEFAULT_UI_PREFS.tradesMinWon;
   };
   pick("theme", theme, (x): x is Theme => x === "dark" || x === "light", DEFAULT_UI_PREFS.theme);
-  pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.layoutMode, true);
   const parsedHotkeys = parseHotkeys(hotkeys);
   if (!parsedHotkeys.clean) bad.push("hotkeys");
   const parsedChartPeriodTemplates = parseChartPeriodTemplates(chartPeriodTemplates);
@@ -135,7 +134,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     activeWatchlistId: pick("activeWatchlistId", activeWatchlistId, (x): x is string | null => x === null || typeof x === "string", null, true),
     watchColumns: pick("watchColumns", watchColumns, isColumns, DEFAULT_WATCH_COLUMNS, true),
     drawing: parseDrawingPrefs(drawing),
-    layoutMode: "canvas",
+    placementMode: pick("placementMode", placementMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.placementMode, true),
     venue: pick("venue", venue, (x): x is Venue => typeof x === "string" && isVenue(x), DEFAULT_UI_PREFS.venue, true),
     orderSettings: parseOrderSettings(orderSettings),
     orderEntries: parseOrderEntries(orderEntries),

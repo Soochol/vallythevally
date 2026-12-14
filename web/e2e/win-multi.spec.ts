@@ -30,7 +30,7 @@ const charts: LayoutWindow[] = [
 function saveWindows(scenario: Scenario, others: LayoutWindow[], mode: "dock" | "canvas" = "canvas") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, windows: [...charts, ...others], placement: {}, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: mode });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: mode });
 }
 
 async function open(page: Page) {
@@ -278,7 +278,7 @@ function seedWatch(scenario: Scenario, windows: { id: string; list?: string }[],
     ],
   });
   saveWindows(scenario, windows.map((w) => ({ id: w.id, link: null, kind: "watchlist" as const, ...(w.list === undefined ? {} : { list: w.list }) })), "canvas");
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", activeWatchlistId: active });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", activeWatchlistId: active });
 }
 
 async function chooseWatchList(page: Page, index: number, name: string) {
@@ -386,7 +386,7 @@ function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREE
   const layout = saved(scenario);
   const rects = { "cell-0": { x: 0, y: 0, w: .3, h: .3 }, "cell-1": { x: .3, y: 0, w: .3, h: .3 }, screener: { x: .02, y: .05, w: .46, h: .9 }, "screener-2": { x: .52, y: .05, w: .46, h: .9 } };
   scenario.documents.saveLayout({ ...layout, windows: [...charts, ...windows], placement: { v: 1, dock: null, canvas: { rects, order: ["cell-0", "cell-1", "screener", "screener-2"] } }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
   return ran;
 }
 

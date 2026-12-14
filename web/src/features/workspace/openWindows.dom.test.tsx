@@ -35,7 +35,7 @@ beforeEach(() => {
   if (!HTMLElement.prototype.showPopover) HTMLElement.prototype.showPopover = function () { this.setAttribute("data-popover-open", ""); };
   if (!HTMLElement.prototype.hidePopover) HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-popover-open"); };
   stubFetch(() => undefined);
-  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, placementMode: "canvas" } }));
   seed();
 });
 
@@ -95,7 +95,7 @@ test("핀 단추는 항상 위를 바꾸고 마지막 차트의 닫기는 막힌
 });
 
 test("도킹에서는 핀 단추가 없다", async () => {
-  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "dock" } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, placementMode: "dock" } }));
   useLayoutStore.getState().setCanvasArea(null);
   renderWithProviders(<OpenWindowsMenu />);
   fireEvent.click(screen.getByRole("button", { name: /^열린 창 \d/ }));

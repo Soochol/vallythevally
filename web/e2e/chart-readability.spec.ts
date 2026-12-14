@@ -32,7 +32,7 @@ function seedFourCharts(scenario: Scenario) {
 }
 
 function seedDockState(scenario: Scenario) {
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "dock" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
   const watchlists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ ...watchlists, lists: watchlists.lists.map((list) => ({ ...list, symbols: ["035420", "000660"] })) });
 }
@@ -161,7 +161,7 @@ for (const pinned of [false, true]) test(`short canvas rail retains help and ${p
     placement: { v: 1, dock: null, canvas: { rects: { "cell-0": { x: .02, y: .02, w: .28, h: .32 } }, order: ["cell-0"] } },
   });
   const state = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...state, layoutMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: pinned ? TOOLS.map((tool) => tool.tool) : [] } });
+  scenario.documents.saveUiState({ ...state, placementMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: pinned ? TOOLS.map((tool) => tool.tool) : [] } });
   await page.addInitScript(installChartProbe);
   await page.setViewportSize({ width: 1024, height: 768 });
   await openChart(page);
@@ -356,7 +356,7 @@ test("rail fold boundary keeps stable frames and real help", async ({ page, scen
   seed(scenario);
   const base = scenario.documents.layout();
   scenario.documents.saveLayout({ ...base, windows: base.windows.filter((window) => window.kind === "chart"), placement: { v: 1, dock: null, canvas: { rects: { "cell-0": { x: .02, y: .02, w: .5, h: .38 } }, order: ["cell-0"] } } });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.map((tool) => tool.tool) } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: TOOLS.map((tool) => tool.tool) } });
   await page.setViewportSize({ width: 1015, height: 768 });
   await openChart(page);
   await settle(page, 1);

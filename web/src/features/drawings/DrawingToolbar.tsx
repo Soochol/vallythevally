@@ -106,7 +106,7 @@ function chartShown(layout: EditableLayout, mode: "dock" | "canvas") {
 }
 
 export function DrawingToolbar() {
-  const mode = useUiStore((s) => s.prefs.layoutMode);
+  const mode = useUiStore((s) => s.prefs.placementMode);
   const shown = useLayoutStore((s) => chartShown(s.layout, mode));
   const hidden = useUiStore((s) => s.prefs.drawing.toolbarHidden);
   const cellId = useSelectionStore((s) => s.activeCell);

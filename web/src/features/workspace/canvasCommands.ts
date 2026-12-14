@@ -15,11 +15,11 @@ export function workspacePlacementRoom(): PlacementRoom | null {
   return area && canvas ? { dock: { area, gap: currentDockGap() }, canvas } : null;
 }
 
-export function setLayoutMode(mode: LayoutMode) {
+export function setPlacementMode(mode: LayoutMode) {
   const room = workspacePlacementRoom();
   const state = useLayoutStore.getState();
   if (room) state.settlePlacement(placementForMode(state.layout.placement, windowRefs(state.layout.windows), mode, room));
-  useUiStore.getState().setLayoutMode(mode);
+  useUiStore.getState().setPlacementMode(mode);
 }
 
 let lastRateShift: { session: number; restores: boolean; docks: DockMemory } | null = null;
@@ -33,7 +33,7 @@ export function setLadderRate(show: boolean) {
   const docks = new Map<string, DockPlacement>();
   if (room) {
     reshapePlacements(({ windows, placement }) => {
-      const shifted = shiftForLadderRate(placement, { show, windows: windowRefs(windows), mode: prefs.layoutMode, room }, memory);
+      const shifted = shiftForLadderRate(placement, { show, windows: windowRefs(windows), mode: prefs.placementMode, room }, memory);
       if (shifted.remembered && !docks.has(shifted.remembered[0])) docks.set(...shifted.remembered);
       return shifted.placement;
     });

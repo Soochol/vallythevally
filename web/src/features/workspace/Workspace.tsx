@@ -43,7 +43,7 @@ export function Workspace() {
   const root = useRef<HTMLElement>(null);
   const parking = useRef<HTMLDivElement>(null);
   const area = useElementSize(root);
-  const mode = useUiStore((s) => s.prefs.layoutMode);
+  const mode = useUiStore((s) => s.prefs.placementMode);
   const placement = useLayoutStore((s) => s.layout.placement);
   const canvasArea = useMemo(() => area && workArea(area.w, area.h), [area]);
   const windows = useLayoutStore((s) => s.layout.windows);

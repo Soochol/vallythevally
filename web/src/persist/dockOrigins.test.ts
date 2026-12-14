@@ -22,7 +22,7 @@ function customFloat(): EditableLayout {
 beforeEach(() => {
   memory.clear();
   vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value), removeItem: (key: string) => memory.delete(key) });
-  useUiStore.getState().setLayoutMode("dock");
+  useUiStore.getState().setPlacementMode("dock");
   state().load(structuredClone(DEFAULT_LAYOUT));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -84,8 +84,8 @@ test("설정·종목·연동·이름 변경과 모드 왕복 뒤에도 최신 �
   state().setStyle(chart, "line");
   state().setSymbol(chart, { code: "005930" });
   state().setLink(id, "b", chart);
-  useUiStore.getState().setLayoutMode("canvas");
-  useUiStore.getState().setLayoutMode("dock");
+  useUiStore.getState().setPlacementMode("canvas");
+  useUiStore.getState().setPlacementMode("dock");
   const snapshot = structuredClone(state().layout);
   state().load(snapshot);
   expect(state().dockOrigins.get(id)).toBe("g1");

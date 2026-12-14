@@ -52,7 +52,6 @@ function seedCharts(scenario: Scenario, windows: LayoutWindow[], options: { keep
   const others = options.keepOthers ? layout.windows.filter((window) => window.kind !== "chart") : [];
   const placement = options.rows ? gridPlacement(options.rows) : {};
   scenario.documents.saveLayout({ ...layout, windows: [...windows, ...others], placement, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "dock" });
 }
 
 async function frames(page: Page, count = 12) {

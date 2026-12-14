@@ -67,7 +67,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const state = useLayoutStore.getState();
     const now = latest.current;
     const stage = start.capture.closest<HTMLElement>("[data-canvas-stage]");
-    return stage?.clientWidth === start.area.w && stage.clientHeight === start.area.h && useUiStore.getState().prefs.layoutMode === "canvas" && state.canvasArea?.w === start.area.w && state.canvasArea.h === start.area.h && state.session === start.session && state.layout.placement.canvas === start.expected && topologyOf(state.layout.windows) === start.topology && now.area.w === start.area.w && now.area.h === start.area.h;
+    return stage?.clientWidth === start.area.w && stage.clientHeight === start.area.h && useUiStore.getState().prefs.placementMode === "canvas" && state.canvasArea?.w === start.area.w && state.canvasArea.h === start.area.h && state.session === start.session && state.layout.placement.canvas === start.expected && topologyOf(state.layout.windows) === start.topology && now.area.w === start.area.w && now.area.h === start.area.h;
   };
 
   const gesture = usePointerGesture<Start>({

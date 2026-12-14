@@ -222,11 +222,16 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
+  const placementModes = menu(page).getByRole("group", { name: "창 배치 방식" });
   await page.keyboard.press("End");
-  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
+  await expect(placementModes.getByRole("menuitemradio", { name: "캔버스" })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
+  await expect(placementModes.getByRole("menuitemradio", { name: "캔버스" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(placementModes.getByRole("menuitemradio", { name: "도킹" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
@@ -261,7 +266,8 @@ test("레이아웃 메뉴는 목록 라디오 묶음과 관리 동작만 보이�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).click();
   await expectLayoutOrder(page, ["기본", "복기"]);
-  await expect(menu(page).getByRole("menuitemradio")).toHaveCount(2);
+  await expect(listGroup(page).getByRole("menuitemradio")).toHaveCount(2);
+  await expect(menu(page).getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio")).toHaveCount(2);
   await expect(menu(page).getByRole("group", { name: "십자선 연동" })).toHaveCount(0);
   await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveAccessibleName("기본");
   await expect(menu(page).locator("[data-layout-preview]")).toContainText("창 3");
@@ -285,13 +291,14 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
-  for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
+  const mode = (name: string) => menu(page).getByRole("group", { name: "창 배치 방식" }).getByRole("menuitemradio", { name, exact: true });
+  for (const target of [mode("도킹"), mode("캔버스"), item("이름 바꾸기"), item("새 이름으로 저장"), item("지우기")]) {
     await page.keyboard.press("ArrowDown");
-    await expect(item(name)).toBeFocused();
+    await expect(target).toBeFocused();
   }
-  for (const name of ["새 이름으로 저장", "이름 바꾸기"]) {
+  for (const target of [item("새 이름으로 저장"), item("이름 바꾸기"), mode("캔버스"), mode("도킹")]) {
     await page.keyboard.press("ArrowUp");
-    await expect(item(name)).toBeFocused();
+    await expect(target).toBeFocused();
   }
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();

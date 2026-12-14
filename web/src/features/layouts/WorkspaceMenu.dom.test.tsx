@@ -28,7 +28,7 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "ready" }, saves: { layout: { kind: "idle" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } } });
   useLayoutsStore.setState({ phase: "ready", layouts: SAMPLE_LAYOUTS });
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
-  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, placementMode: "canvas" } }));
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useLayoutStore.getState().setCanvasArea(workArea(1280, 720));
 });
@@ -39,15 +39,33 @@ afterEach(() => {
   useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
 });
 
-test("레이아웃 팝오버에는 창 배치 하단 줄이 없다", async () => {
+test("레이아웃 팝오버 아래 줄에는 배치 명령 없이 창 배치 방식 조각만 있고 첫 초점은 지금 레이아웃이다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
   expect(within(menu).queryByRole("group", { name: "배치" })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: /^가지런히|^배치/ })).toBeNull();
-  expect(screen.queryByRole("group", { name: "창 배치 방식" })).toBeNull();
   expect(screen.queryByRole("group", { name: "십자선 연동" })).toBeNull();
-  expect(menu.contains(document.activeElement)).toBe(true);
+  const modes = within(within(menu).getByRole("group", { name: "창 배치 방식" })).getAllByRole("menuitemradio");
+  expect(modes.map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["도킹", "false"], ["캔버스", "true"]]);
+  expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "기본" }));
+});
+
+test("창 배치 방식 조각을 고르면 앱 전체 방식이 바뀌고 메뉴와 미리보기가 그 방식을 따른다", async () => {
+  render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  const group = within(menu).getByRole("group", { name: "창 배치 방식" });
+  fireEvent.click(within(group).getByRole("menuitemradio", { name: "도킹" }));
+  expect(useUiStore.getState().prefs.placementMode).toBe("dock");
+  expect(within(group).getByRole("menuitemradio", { name: "도킹" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("menu", { name: "레이아웃" })).toBe(menu);
+  const windows = [{ id: windowId("cell-0"), kind: "chart" as const }, { id: windowId("watchlist"), kind: "watchlist" as const }];
+  const placement = { v: 1 as const, dock: null, canvas: { rects: { "cell-0": { x: 0.5, y: 0.1, w: 0.45, h: 0.6 }, watchlist: { x: 0.02, y: 0.1, w: 0.3, h: 0.6 } }, order: [windowId("watchlist"), windowId("cell-0")] } };
+  expect(previewBoxes({ windows, placement, mode: "dock" }).find((box) => box.label === "차트")).toMatchObject({ x: 0, y: 0 });
+  expect(previewBoxes({ windows, placement, mode: "canvas", canvasArea: workArea(1280, 720) }).find((box) => box.label === "차트")?.x).toBeGreaterThan(40);
+  fireEvent.click(within(group).getByRole("menuitemradio", { name: "캔버스" }));
+  expect(useUiStore.getState().prefs.placementMode).toBe("canvas");
 });
 
 test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
