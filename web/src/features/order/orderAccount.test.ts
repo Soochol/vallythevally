@@ -15,38 +15,37 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
     const choice = chooseAccount(status(accounts), null);
     expect(choice.current?.ref).toBe("ref-a");
     expect(choice.current?.keyId).toBe("a");
-    expect(choice.fellBack).toBe(false);
+    expect(choice.fallback).toBe("none");
   });
   it("주문이 켜진 고른 계좌를 그대로 쓴다", () => {
     const choice = chooseAccount(status(accounts), "ref-b");
     expect(choice.current).toMatchObject({ keyId: "b", ref: "ref-b", tail: "05", state: "on" });
-    expect(choice.fellBack).toBe(false);
+    expect(choice.fallback).toBe("none");
   });
   it("고른 계좌가 목록에 없으면 시세 키 계좌로 돌아가고 알린다", () => {
     const choice = chooseAccount(status(accounts), "ref-gone");
     expect(choice.current?.ref).toBe("ref-a");
-    expect(choice.fellBack).toBe(true);
-    expect(choice.forget).toBe(true);
+    expect(choice.fallback).toBe("forgetSaved");
   });
   it("고른 계좌의 주문 사용이 꺼졌거나 계좌가 바뀌었으면 돌아간다", () => {
-    expect(chooseAccount(status([accounts[0]!, account("b", { state: "off" })]), "ref-b").fellBack).toBe(true);
-    expect(chooseAccount(status([accounts[0]!, account("b", { state: "account_changed" })]), "ref-b").fellBack).toBe(true);
+    expect(chooseAccount(status([accounts[0]!, account("b", { state: "off" })]), "ref-b").fallback).toBe("forgetSaved");
+    expect(chooseAccount(status([accounts[0]!, account("b", { state: "account_changed" })]), "ref-b").fallback).toBe("forgetSaved");
   });
   it("상태를 받기 전에는 돌아가지 않는다", () => {
-    expect(chooseAccount(undefined, "ref-b")).toEqual({ accounts: [], current: null, fellBack: false, forget: false });
+    expect(chooseAccount(undefined, "ref-b")).toEqual({ accounts: [], current: null, fallback: "none" });
   });
   it("엔진 계좌가 아직 모이는 중이면 고른 계좌가 아직 없어도 시세 키로 되돌리지 않는다", () => {
-    expect(chooseAccount(status([]), "ref-b", "settling")).toEqual({ accounts: [], current: null, fellBack: false, forget: false });
-    expect(chooseAccount(status([accounts[0]!]), "ref-b", "settling")).toEqual({ accounts: [accounts[0]!], current: null, fellBack: false, forget: false });
-    expect(chooseAccount(status(accounts), "ref-b", "settling")).toMatchObject({ current: { keyId: "b", ref: "ref-b" }, fellBack: false, forget: false });
-    expect(chooseAccount(status([accounts[0]!]), "ref-b", "settled")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fellBack: true, forget: true });
+    expect(chooseAccount(status([]), "ref-b", "settling")).toEqual({ accounts: [], current: null, fallback: "none" });
+    expect(chooseAccount(status([accounts[0]!]), "ref-b", "settling")).toEqual({ accounts: [accounts[0]!], current: null, fallback: "none" });
+    expect(chooseAccount(status(accounts), "ref-b", "settling")).toMatchObject({ current: { keyId: "b", ref: "ref-b" }, fallback: "none" });
+    expect(chooseAccount(status([accounts[0]!]), "ref-b", "settled")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fallback: "forgetSaved" });
   });
   it("계좌 확정이 늦어지면 시세 키로 돌아가 알리되 고른 계좌는 지우지 않는다", () => {
-    expect(chooseAccount(status([accounts[0]!]), "ref-b", "overdue")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fellBack: true, forget: false });
-    expect(chooseAccount(status([]), "ref-b", "overdue")).toMatchObject({ current: { keyId: null, ref: "ref-a" }, fellBack: true, forget: false });
-    expect(chooseAccount(status(accounts), "ref-b", "overdue")).toMatchObject({ current: { keyId: "b", ref: "ref-b" }, fellBack: false, forget: false });
-    expect(chooseAccount(status([accounts[0]!]), null, "overdue")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fellBack: false, forget: false });
-    expect(chooseAccount(status([accounts[0]!]), null, "settling")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fellBack: false, forget: false });
+    expect(chooseAccount(status([accounts[0]!]), "ref-b", "overdue")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fallback: "keepSaved" });
+    expect(chooseAccount(status([]), "ref-b", "overdue")).toMatchObject({ current: { keyId: null, ref: "ref-a" }, fallback: "keepSaved" });
+    expect(chooseAccount(status(accounts), "ref-b", "overdue")).toMatchObject({ current: { keyId: "b", ref: "ref-b" }, fallback: "none" });
+    expect(chooseAccount(status([accounts[0]!]), null, "overdue")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fallback: "none" });
+    expect(chooseAccount(status([accounts[0]!]), null, "settling")).toMatchObject({ current: { keyId: "a", ref: "ref-a" }, fallback: "none" });
   });
   it("시세 키 계좌가 꺼져 있으면 위쪽 상태의 꺼짐과 문구를 그대로 쓴다", () => {
     const choice = chooseAccount(status(accounts, { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다" }), null);
@@ -61,26 +60,26 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
     const kisOnly = [account("kis1", { broker: "kis", alias: "한투 1", market: false, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
     const choice = chooseAccount(status(kisOnly, { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다" }), null);
     expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: "ref-kis1", tail: "34", state: "on", message: "" });
-    expect(choice.fellBack).toBe(false);
+    expect(choice.fallback).toBe("none");
 
     const mixedKis = [
       account("kis-off", { broker: "kis", market: false, state: "off", accountRef: null, accountTail: null }),
       account("kis-on", { broker: "kis", market: false, state: "on", accountRef: "ref-kis-on", accountTail: "56" }),
     ];
     expect(chooseAccount(status(mixedKis, { state: "off", accountRef: null, accountTail: null }), null).current).toMatchObject({ keyId: "kis-on", broker: "kis", ref: "ref-kis-on", tail: "56", state: "on" });
-    expect(chooseAccount(status(mixedKis, { state: "off", accountRef: null, accountTail: null }), "ref-gone")).toMatchObject({ current: { keyId: "kis-on", broker: "kis", ref: "ref-kis-on", state: "on" }, fellBack: true });
+    expect(chooseAccount(status(mixedKis, { state: "off", accountRef: null, accountTail: null }), "ref-gone")).toMatchObject({ current: { keyId: "kis-on", broker: "kis", ref: "ref-kis-on", state: "on" }, fallback: "forgetSaved" });
   });
   it("시세 계좌와 주문 가능한 계좌가 모두 없으면 유일한 계좌를 고른다", () => {
     const soleOffKis = [account("kis1", { broker: "kis", market: false, state: "off", accountRef: null, accountTail: "34" })];
     const choice = chooseAccount(status(soleOffKis, { state: "off", accountRef: null, accountTail: null, message: "한투 주문 꺼짐" }), null);
     expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: null, tail: "34", state: "off", message: "한투 주문 꺼짐" });
-    expect(choice.fellBack).toBe(false);
+    expect(choice.fallback).toBe("none");
   });
   it("단독 한투 시세 계좌가 켜져 있으면 그대로 고른다", () => {
     const kisMarket = [account("kis1", { broker: "kis", alias: "한투 1", market: true, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
     const choice = chooseAccount(status(kisMarket, { state: "on", accountRef: "ref-kis1", accountTail: "34", message: "주문 사용이 켜져 있습니다" }), null);
     expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", brokerTag: null, ref: "ref-kis1", tail: "34", state: "on", message: "주문 사용이 켜져 있습니다" });
-    expect(choice.fellBack).toBe(false);
+    expect(choice.fallback).toBe("none");
   });
 });
 

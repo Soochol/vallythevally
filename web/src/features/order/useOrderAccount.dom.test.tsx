@@ -10,7 +10,7 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount } from "./useOrderAccount";
+import { ACCOUNT_SETTLE_LIMIT_MS, useOrderAccount, usePickableOrderAccount } from "./useOrderAccount";
 
 const runtime = vi.hoisted(() => ({ kind: "closed" as "closed" | "none", accounts: [] as OrdersAccount[] }));
 vi.mock("../../orders/start", () => ({
@@ -39,13 +39,31 @@ const elapse = (ms: number) => act(async () => {
   await vi.advanceTimersByTimeAsync(ms);
 });
 
-async function renderChoice() {
+async function renderInClient<T>(use: () => T) {
   const client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  const hook = renderHook(() => useOrderAccount(), { wrapper });
+  const hook = renderHook(use, { wrapper });
   await flush();
   return { hook, client };
 }
+
+const renderChoice = () => renderInClient(useOrderAccount);
+
+const saveAccount = (account: string | null) => {
+  const ui = useUiStore.getState();
+  ui.setOrderSettings({ ...ui.prefs.orderSettings, account });
+};
+
+const savedAccount = () => useUiStore.getState().prefs.orderSettings.account;
+
+const lateAccountB = () => {
+  runtime.accounts = [accountA, accountB];
+  act(() => {
+    engineReadyWithAccountA();
+    presence().receiveEvent({ type: "key", key: B, view: { type: "ready" } });
+    presence().receiveEvent({ type: "key_account", key: B, account: "50000501" });
+  });
+};
 
 const engineStartingWithTwoKeys = () => {
   presence().setVault({ type: "keys", count: 2 });
@@ -78,27 +96,27 @@ describe("주문창 계좌 확정 대기", () => {
     runtime.kind = "none";
     engineStartingWithTwoKeys();
     const { hook, client } = await renderChoice();
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: true });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "forgetSaved" });
     client.clear();
   });
 
   test("직결에서 엔진 계좌가 모이는 동안은 계좌를 비워 두고, 한도가 지나면 지우지 않고 돌아가며, 확정되면 그때 지운다", async () => {
     engineStartingWithTwoKeys();
     const { hook, client } = await renderChoice();
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
 
     await elapse(ACCOUNT_SETTLE_LIMIT_MS - 1);
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
 
     await elapse(1);
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: false });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
 
     act(() => {
       engineReadyWithAccountA();
       presence().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } });
     });
     await flush();
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: true });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "forgetSaved" });
     client.clear();
   });
 
@@ -107,16 +125,56 @@ describe("주문창 계좌 확정 대기", () => {
     const { hook, client } = await renderChoice();
     act(() => engineReadyWithAccountA());
     await flush();
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
 
     runtime.accounts = [accountA, accountB];
     act(() => presence().receiveEvent({ type: "key_account", key: B, account: "50000501" }));
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
     await flush();
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
 
     await elapse(ACCOUNT_SETTLE_LIMIT_MS);
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    client.clear();
+  });
+
+  test("한도가 지나 돌아간 창은 고른 계좌가 늦게 와도 돌아간 계좌를 지키고, 저장값이 바뀌면 그 계좌를 쓴다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderChoice();
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    lateAccountB();
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+    expect(savedAccount()).toBe(REF_B);
+
+    const next = await renderChoice();
+    expect(next.hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    next.client.clear();
+
+    act(() => saveAccount(REF_A));
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "none" });
+
+    act(() => saveAccount(REF_B));
+    await flush();
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    client.clear();
+  });
+
+  test("돌아간 창에서 고른 계좌를 목록으로 다시 고르면 그 계좌를 쓴다", async () => {
+    engineStartingWithTwoKeys();
+    const { hook, client } = await renderInClient(usePickableOrderAccount);
+    await elapse(ACCOUNT_SETTLE_LIMIT_MS);
+    lateAccountB();
+    await flush();
+    expect(hook.result.current.choice).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
+
+    act(() => hook.result.current.pick(REF_B));
+    await flush();
+    expect(hook.result.current.choice).toMatchObject({ current: { ref: REF_B }, fallback: "none" });
+    expect(savedAccount()).toBe(REF_B);
     client.clear();
   });
 
@@ -125,10 +183,10 @@ describe("주문창 계좌 확정 대기", () => {
     presence().receiveEvent({ type: "key", key: B, view: { type: "ready" } });
     presence().receiveEvent({ type: "key_account", key: B, account: "50000501" });
     const { hook, client } = await renderChoice();
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
 
     await elapse(ACCOUNT_SETTLE_LIMIT_MS);
-    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fellBack: true, forget: false });
+    expect(hook.result.current).toMatchObject({ current: { ref: REF_A }, fallback: "keepSaved" });
     client.clear();
   });
 
@@ -145,15 +203,15 @@ describe("주문창 계좌 확정 대기", () => {
       presence().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
     });
     await flush();
-    expect(hook.result.current).toMatchObject({ fellBack: true, forget: true });
+    expect(hook.result.current).toMatchObject({ fallback: "forgetSaved" });
 
     act(() => presence().receiveEvent({ type: "key", key: B, view: { type: "issuing" } }));
     await flush();
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
     await elapse(ACCOUNT_SETTLE_LIMIT_MS - 1);
-    expect(hook.result.current).toMatchObject({ current: null, fellBack: false, forget: false });
+    expect(hook.result.current).toMatchObject({ current: null, fallback: "none" });
     await elapse(1);
-    expect(hook.result.current).toMatchObject({ fellBack: true, forget: false });
+    expect(hook.result.current).toMatchObject({ fallback: "keepSaved" });
     client.clear();
   });
 });

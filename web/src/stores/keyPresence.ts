@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { isBrokerDirectHere } from "../shell";
+import { accountRefOf } from "../orders/orders";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
@@ -132,17 +133,20 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some((key) => key.owner === "owned" && key.view?.type === "ready");
 
-export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string =>
-  [
-    ...state.keys.flatMap((key) => (key.account === null ? [] : [`${key.broker}:${key.account}`])),
-    ...(state.appOnlyAccounts ?? []).flatMap((item) => (item.brokerAccount === null ? [] : [`${item.broker}:${item.brokerAccount}`])),
-  ].join("|");
+const keyAccountRefOf = (key: Pick<PresenceKey, "broker" | "account">): string | null => (key.account === null ? null : accountRefOf({ broker: key.broker, brokerAccount: key.account }));
+
+const presenceAccountRefs = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string[] => [
+  ...state.keys.flatMap((key) => keyAccountRefOf(key) ?? []),
+  ...(state.appOnlyAccounts ?? []).flatMap((item) => (item.brokerAccount === null ? [] : [accountRefOf({ broker: item.broker, brokerAccount: item.brokerAccount })])),
+];
+
+export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string => presenceAccountRefs(state).join("|");
 
 export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>
   state.keys.some((key) => key.account !== null && isBrokerDirectHere(key.broker));
 
 export const accountNeedsReconnect = (state: Pick<KeyPresenceState, "keys">, accountRef: string | null): boolean => {
-  const holders = state.keys.filter((key) => key.account !== null && `${key.broker}:${key.account}` === accountRef);
+  const holders = state.keys.filter((key) => keyAccountRefOf(key) === accountRef);
   return holders.length > 0 && holders.every((key) => key.view?.type === "blocked");
 };
 
@@ -163,11 +167,6 @@ export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" |
   });
 }
 
-export function presenceHasAccount(state: Pick<KeyPresenceState, "keys" | "appOnlyAccounts">, accountRef: string): boolean {
-  return (
-    state.keys.some((key) => key.account !== null && `${key.broker}:${key.account}` === accountRef) ||
-    state.appOnlyAccounts.some((item) => item.brokerAccount !== null && `${item.broker}:${item.brokerAccount}` === accountRef)
-  );
-}
+export const presenceHasAccount = (state: Pick<KeyPresenceState, "keys" | "appOnlyAccounts">, accountRef: string): boolean => presenceAccountRefs(state).includes(accountRef);
 
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);
