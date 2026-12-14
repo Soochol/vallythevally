@@ -41,9 +41,6 @@ impl Env {
     fn spawn(&self, fake: &ScriptedTransport, extra: &[(&str, &str)]) -> Server {
         let key_path = self.key_path.to_str().unwrap();
         let mut pairs = vec![OFF, NO_KEY, ("VALLY_KIWOOM_KEY_PATH", key_path)];
-        if !extra.iter().any(|(key, _)| *key == "VALLY_CLOCK_START") {
-            pairs.push(("VALLY_CLOCK_START", "20261108020000"));
-        }
         pairs.extend_from_slice(extra);
         let overrides: Vec<(&str, &std::ffi::OsStr)> = pairs.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))).collect();
         Server::spawn_with(fake, &self.lock, &self.dist, &overrides)

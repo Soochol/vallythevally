@@ -7,12 +7,6 @@ use std::time::Duration;
 use common::{ScriptedTransport, Server};
 use serde_json::{Value, json};
 
-const OFF_HOURS_CLOCK: &str = "20261108020000";
-
-fn spawn_off_hours(fake: &ScriptedTransport, lock: &std::path::Path, dist: &std::path::Path) -> Server {
-    Server::spawn_with(fake, lock, dist, &[("VALLY_CLOCK_START", std::ffi::OsStr::new(OFF_HOURS_CLOCK))])
-}
-
 fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     let dir = root.join("dist");
     std::fs::create_dir_all(&dir).unwrap();
@@ -32,7 +26,7 @@ async fn quote_failure_is_logged_as_a_quote_request() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10095", 503, json!({"return_code": 1, "return_msg": "점검"}));
     let tmp = tempfile::tempdir().unwrap();
-    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
@@ -103,11 +97,7 @@ async fn logs_after_failures(api_id: &str, reply: Value, browser_path: &str) -> 
     let fake = ScriptedTransport::new();
     fake.respond_with(api_id, 200, reply);
     let tmp = tempfile::tempdir().unwrap();
-    let server = if api_id == "ka10095" {
-        spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()))
-    } else {
-        Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()))
-    };
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let (status, body) = get(&reqwest::Client::new(), &base, browser_path).await;
     assert!(status >= 400, "{status} {body}");
@@ -186,7 +176,7 @@ async fn browser_error(api_id: &str, status: u16, reply: Value, path: &str) -> (
     let fake = ScriptedTransport::new();
     fake.respond_with(api_id, status, reply);
     let tmp = tempfile::tempdir().unwrap();
-    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let (status, body) = get(&reqwest::Client::new(), &base, path).await;
     server.stop().await;
@@ -250,7 +240,7 @@ async fn a_halted_stream_is_reported_to_the_browser() {
 
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", server.addr().await)).await.unwrap();
     ws.send(Message::Text(r#"{"type":"subscribe","sub":"c0","symbol":"005930","venue":null,"period":"D"}"#.into())).await.unwrap();
     server.events.send(server::kiwoom::stream::StreamEvent::Halted).await.unwrap();
@@ -370,7 +360,7 @@ async fn forcing_saved_bars_skips_the_broker_and_leaves_nothing_behind_once_lift
 async fn saved_only_refuses_a_past_or_far_future_time() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = spawn_off_hours(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
     let now = server.clock().now().unix();
     let client = reqwest::Client::new();

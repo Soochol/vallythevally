@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 use common::{ScriptedTransport, Server};
 use server::kiwoom::link::LinkState;
 
-const OFF_HOURS_CLOCK: &str = "20261108020000";
-
 fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     let dir = root.join("dist");
     std::fs::create_dir_all(&dir).unwrap();
@@ -25,7 +23,7 @@ fn panic_text(error: tokio::task::JoinError) -> String {
 async fn a_request_outside_the_script_fails_the_waiting_test_within_seconds() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Arc::new(Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()), &[("VALLY_CLOCK_START", OsStr::new(OFF_HOURS_CLOCK))]));
+    let server = Arc::new(Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path())));
     let base = format!("http://{}", server.addr().await);
     server.wait_for_state(|state| *state == LinkState::Connected).await;
 
@@ -45,7 +43,7 @@ async fn a_request_outside_the_script_fails_the_waiting_test_within_seconds() {
 async fn a_test_that_outlasts_its_real_time_limit_stops_with_what_it_was_waiting_for() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
-    let server = Arc::new(Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()), &[("VALLY_TEST_TIME_LIMIT_SECS", OsStr::new("2")), ("VALLY_CLOCK_START", OsStr::new(OFF_HOURS_CLOCK))]));
+    let server = Arc::new(Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()), &[("VALLY_TEST_TIME_LIMIT_SECS", OsStr::new("2"))]));
     server.addr().await;
     server.wait_for_state(|state| *state == LinkState::Connected).await;
 

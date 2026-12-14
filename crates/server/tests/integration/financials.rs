@@ -470,7 +470,7 @@ async fn real_price_api_remains_available_without_a_financial_database_and_none_
     let kiwoom = common::ScriptedTransport::new();
     let client = reqwest::Client::new();
     let dir = tempfile::tempdir().unwrap();
-    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_CLOCK_START",std::ffi::OsStr::new("20261108020000"))]);
+    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
     let addr = server.addr().await;
     let price_url = format!("http://{addr}/api/bars?symbol=005930&period=D&limit=5");
     let initial = client.get(&price_url).send().await.unwrap();
@@ -708,7 +708,6 @@ async fn review_unavailable_financial_store_keeps_real_price_and_user_data_route
     std::fs::create_dir(&db_directory).unwrap();
     let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[
         ("VALLY_FINANCIAL_DB_PATH",db_directory.as_os_str()),
-        ("VALLY_CLOCK_START",std::ffi::OsStr::new("20261108020000")),
     ]);
     let base = format!("http://{}",server.addr().await);
     let client = reqwest::Client::new();
@@ -958,7 +957,7 @@ async fn calculated_http_contract_validates_period_and_reads_the_stored_state() 
         let dir = tempfile::tempdir().unwrap();
         if stored { Store::open_for_collection(&dir.path().join("run/financials.db")).await.unwrap(); }
         private_run_dir(dir.path());
-        let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_CLOCK_START",std::ffi::OsStr::new("20261108020000"))]);
+        let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
         let base = format!("http://{}",server.addr().await);
         symbols_loaded(&client,&base).await;
         let url = format!("{base}/api/symbols/005930/financials");
@@ -987,7 +986,7 @@ async fn calculated_http_reads_saved_values_and_applies_a_correction_another_pro
     settled(&service).await;
     release(service).await;
     private_run_dir(dir.path());
-    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[("VALLY_CLOCK_START",std::ffi::OsStr::new("20261108020000"))]);
+    let server = common::Server::spawn_with(&kiwoom,&dir.path().join("run/server.lock"),dir.path(),&[]);
     let base = format!("http://{}",server.addr().await);
     let client = reqwest::Client::new();
     symbols_loaded(&client,&base).await;
