@@ -27,10 +27,22 @@ test("일봉 현재 봉과 재연결 상태를 표시하고 연결 회복 뒤 �
 });
 
 test("확정 분봉 뒤 새 현재 봉을 받고 기존 봉과 함께 표시한다", async ({ page, scenario }) => {
+  const first = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/bars" && !url.searchParams.has("before");
+  });
+  const older = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/bars" && url.searchParams.has("before");
+  });
   await page.goto("/?symbol=005930&period=1m");
+  const firstPage = (await (await first).json()) as { bars: unknown[]; current: unknown | null };
+  const firstCount = firstPage.bars.length + (firstPage.current ? 1 : 0);
+  await older;
   const chart = chartOf(cell(page));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => scenario.live.subscriptions().some(value => value.period === "1m")).toBe(true);
+  await expect.poll(async () => Number(await chart.getAttribute("data-bar-count"))).toBeGreaterThan(firstCount);
   const count = Number(await chart.getAttribute("data-bar-count"));
   scenario.live.bar("005930", bar(AT_1000, 201_000));
   await expect(chart).toHaveAttribute("data-last-close", "201000");

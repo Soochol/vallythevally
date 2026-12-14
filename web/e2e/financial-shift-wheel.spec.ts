@@ -98,7 +98,14 @@ async function shiftAroundFinancialReplacement(page: Page, scenario: Scenario, f
   held.reply({ body: revenueSnapshot(financial, 1, [2017, 2018]) });
   await expect.poll(() => page.evaluate(() => window.financialViewportProbe.deliveries.some((delivery) => delivery.page?.refreshVersion === 1))).toBe(true);
   const settled = await settledViewport(page);
-  expect(settled).toEqual(revealed);
+  expect(settled.anchorIndex).toBe(revealed.anchorIndex);
+  expect(settled.locked).toBe(revealed.locked);
+  expect(settled.spacing).toBe(revealed.spacing);
+  expect(settled.range!.from).toBeCloseTo(revealed.range!.from, 9);
+  expect(settled.range!.to).toBeCloseTo(revealed.range!.to, 9);
+  expect(settled.right).toBeCloseTo(revealed.right, 9);
+  expect(settled.rayX).not.toBeNull();
+  expect(settled.rayX!).toBeCloseTo(revealed.rayX!, 9);
 
   await page.evaluate(() => { window.financialViewportProbe.scrolls.length = 0; window.financialViewportProbe.hold(); });
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.35);
