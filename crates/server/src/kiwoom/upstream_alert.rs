@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
-use super::upstream::UpstreamNotice;
+use broker_io::kiwoom::upstream::UpstreamNotice;
 use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
 
 const REST_TARGET: &str = "kiwoom-rest";

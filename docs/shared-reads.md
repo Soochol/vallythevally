@@ -9,7 +9,7 @@
   - 읽기 전용 재무 저장소(`Financials`, 켰을 때)
   - 증권사 없는 스크리너(켰을 때): 스크리너 저장소 **사본**과 `KiwoomHandle::absent()`, 늘 거절하는 시세 공급원 `NoBroker`로 세운다. 공개 모드(`from_shared_data_only`)로만 돌아 자동 재조회를 시작하지 않는다. 분봉 조건은 공용 자료의 오늘 1분봉(`MinuteBook`)과 닫힌 날 분봉 판(`minute-closed/<YYYYMMDD>/<주기>.bin`)만 읽어 증권사를 부르지 않으며, 확정 봉 기준으로 다중 사용자 결과를 재사용한다([ADR 0068](adr/0068-screener-minute-bars-from-collector-closed-editions-and-live-book.md)).
   - ETF 장부(켰을 때): 기존 서버가 모은 PDF·좌수 폴더를 30분마다 다시 읽는다(`EtfBook::read_folders`). 네이버·KRX는 부르지 않는다.
-- **공용 자료만 읽는 계산**은 서버 크레이트의 `server::shared_reads`에 둔다. 순위(`find_ranking`, `SharedRanking::present`), 시장 개요 칸(`overview_*`), 종목 검색·조회(`search_in`, `symbol_in`)다. 기존 서버의 운영자·공개 리스너 핸들러도 공용 자료 모드에서 같은 함수를 부른다. 그래서 두 길의 응답이 같다. 형식 타입이 `shared-data` 크레이트(`server::shared_data`로 재수출)에 있고 수집기도 그 타입으로 쓰기 때문이다.
+- **공용 자료만 읽는 계산**은 서버 크레이트의 `server::shared_reads`에 둔다. 순위(`find_ranking`, `SharedRanking::present`), 시장 개요 칸(`overview_*`), 종목 검색·조회(`search_in`, `symbol_in`)다. 기존 서버의 운영자·공개 리스너 핸들러도 공용 자료 모드에서 같은 함수를 부른다. 그래서 두 길의 응답이 같다. 형식 타입이 `shared-data` 크레이트에 있고 수집기와 공용 읽기 모두 그 타입을 직접 쓰기 때문이다.
 - **읽는 판**은 이 경로들이 쓰는 것뿐이다(`SharedData::poll_reads`): 순위, 장중 테마, VI 발동, 시장 개요, 종목 사전, 시세 스냅샷(스크리너·히트맵 보드), 키움 테마(히트맵 키움 출처), 1분봉(히트맵 흐름·스크리너 오늘 분봉), 장중 표본(`market-samples`, 장중 수급·프로 카드). 닫힌 날 분봉 판(`minute-closed`)은 스크리너가 쓰는 주기만 지연 적재해 30분 유휴 시 해제한다. 시험용 판은 읽지 않는다.
 - **ETF 핸들러**는 `EtfHost`(ETF 장부, 스크리너, 종목 사전)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `EtfReads`가 함께 구현한다.
 - **시장 개요 파생·프로·장중 수급**(`derived`·`pro`·`flow/intraday`) 핸들러는 `OverviewHost`(시계, 공용 자료 판, 종목 사전, 스크리너(없을 수 있음), `MarketOverview`의 이평선·공시·표본 캐시, 키움 테마 카탈로그, 스냅샷 저장소, 대체 증권사 표시)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `Reads`가 함께 구현한다.

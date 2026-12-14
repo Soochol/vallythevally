@@ -141,7 +141,7 @@
 
 ## 시세 공급원 경계와 한투 구현
 
-이 경로의 응답은 시세 경계(`crates/server/src/market_source/overview.rs`)의 중립 타입에서 만든다. 키움 호출과 해석은 `market_overview/kiwoom_overview.rs`, 한투 호출과 해석은 `kis/overview.rs`가 맡는다. 어느 쪽이 받는지는 `MarketOverview::choose`로 정하고, 정하지 않으면 키움이다. 금액은 경계에서 억원으로 맞춘다.
+이 경로의 응답은 시세 경계(`crates/broker-io/src/market_source/overview.rs`)의 중립 타입에서 만든다. 키움 호출과 해석은 `market_overview/kiwoom_overview.rs`, 한투 호출과 해석은 `kis/overview.rs`가 맡는다. 어느 쪽이 받는지는 `MarketOverview::choose`로 정하고, 정하지 않으면 키움이다. 금액은 경계에서 억원으로 맞춘다.
 
 | 칸 | 키움 | 한투 |
 |---|---|---|
