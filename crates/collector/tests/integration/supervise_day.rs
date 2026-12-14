@@ -578,19 +578,18 @@ impl Harness {
     }
 
     async fn until_finalize_finished(&self, runs: usize) {
-        let reached = timeout(Duration::from_secs(200_000), async {
-            loop {
-                let notified = self.finalizer.done.notified();
-                if self.finalizer.finished.load(Ordering::SeqCst) >= runs {
-                    sleep(Duration::from_secs(1)).await;
-                    return;
-                }
-                notified.await;
+        loop {
+            let notified = self.finalizer.done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.finalizer.finished.load(Ordering::SeqCst) >= runs {
+                sleep(Duration::from_secs(1)).await;
+                return;
             }
-        })
-        .await;
-        if reached.is_err() {
-            panic!("finalize가 끝나지 않았다");
+            if self.done.is_finished() {
+                panic!("finalize가 끝나기 전에 데몬이 종료됐다");
+            }
+            notified.await;
         }
     }
 
