@@ -1,4 +1,7 @@
 /// <reference types="vitest/config" />
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
@@ -10,12 +13,63 @@ const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzip
 const OUTSIDE_APP_GROUP = /([\\/]vault\.html$|[\\/]index\.html$|[\\/]src[\\/]main\.tsx$|[\\/]src[\\/]vault[\\/]|[\\/]src[\\/]wasm[\\/](engine|accumulate)[\\/])/;
 const VAULT_SHARED = /([\\/]src[\\/]vault[\\/](brokerKeys|bytes|protocol|sync|engine[\\/]kisBridge)\.ts$|[\\/]src[\\/]api[\\/]generated[\\/]brokerProfiles\.ts$|[\\/]src[\\/]lib[\\/](brokerGuides|keyShape|kiwoomPortal)\.ts$|[\\/]modulepreload-polyfill\.js$)/;
 
+const CONFIG_DIR = dirname(fileURLToPath(import.meta.url));
+const ISOLATED_TEST_PATTERN = /\bvi\.(?:do)?(?:mock|unmock|Mock|Unmock)\(|\bvi\.resetModules\(/;
+const HAPPY_DOM_PATTERN = /@vitest-environment\s+happy-dom\b/;
+
+interface TestProjectFiles {
+  readonly node: string[];
+  readonly dom: string[];
+  readonly isolated: string[];
+}
+
+function classifyTestFiles(rootDir: string): TestProjectFiles {
+  const groups: TestProjectFiles = { node: [], dom: [], isolated: [] };
+  const visit = (relativeDir: string, allowTsx: boolean): void => {
+    const dirPath = resolve(rootDir, relativeDir);
+    if (!existsSync(dirPath)) return;
+    for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+      const relativePath = `${relativeDir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        visit(relativePath, allowTsx);
+        continue;
+      }
+      if (!(allowTsx ? /\.test\.tsx?$/ : /\.test\.ts$/).test(entry.name)) continue;
+      const source = readFileSync(resolve(rootDir, relativePath), "utf8");
+      if (ISOLATED_TEST_PATTERN.test(source)) groups.isolated.push(relativePath);
+      else if (HAPPY_DOM_PATTERN.test(source)) groups.dom.push(relativePath);
+      else groups.node.push(relativePath);
+    }
+  };
+  visit("src", true);
+  visit("dev", false);
+  return groups;
+}
+
+function buildTestConfig() {
+  const shared = { setupFiles: ["src/test/appApiSession.ts"], css: { include: [/\.css\?raw$/] } };
+  if (!process.env.VITEST) {
+    return { environment: "node", include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts"], ...shared };
+  }
+  const groups = classifyTestFiles(CONFIG_DIR);
+  return {
+    projects: [
+      { extends: true, test: { ...shared, name: "node", environment: "node", isolate: false, include: groups.node } },
+      { extends: true, test: { ...shared, setupFiles: ["src/test/domAfterAll.ts", "src/test/appApiSession.ts"], name: "dom", environment: "happy-dom", isolate: false, include: groups.dom } },
+      { extends: true, test: { ...shared, name: "isolated", environment: "node", isolate: true, include: groups.isolated } },
+    ].filter((project) => project.test.include.length > 0),
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const useFakeApi = env.VITE_FAKE_API !== "0";
   const backend = env.VITE_API_TARGET || "http://127.0.0.1:8080";
   const chunkReportDir = process.env.VALLY_CHUNK_REPORT;
   return {
+    resolve: process.env.VITEST
+      ? { alias: [{ find: /^zustand$/, replacement: resolve(CONFIG_DIR, "src/test/zustandTracker.ts") }] }
+      : undefined,
     plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null],
     build: {
       rolldownOptions: {
@@ -50,6 +104,6 @@ export default defineConfig(({ mode }) => {
             },
           },
     },
-    test: { environment: "node", include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts"], setupFiles: ["src/test/appApiSession.ts"], css: { include: [/\.css\?raw$/] } },
+    test: buildTestConfig(),
   };
 });

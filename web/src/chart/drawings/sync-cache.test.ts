@@ -42,6 +42,7 @@ function setup(fetcher: typeof fetch, values: Record<string, string> = {}, reada
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   return { client, sync: new DrawingSync(client, layout.receipt), layout };
 }
+const waitFor = <T,>(check: () => T): Promise<T> => vi.waitFor(check, { interval: 1 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 test("failed initial list remains incomplete and retryable after a successful creation ACK", async () => {
@@ -54,10 +55,10 @@ test("failed initial list remains incomplete and retryable after a successful cr
   });
   const first = sync.load(body.symbol);
   sync.commit(CELL, [{ kind: "create", after: body }]);
-  await vi.waitFor(() => expect(accepted).toBe(true));
+  await waitFor(() => expect(accepted).toBe(true));
   list.resolve(Response.json({ code: "internal", message: "list failed" }, { status: 500 }));
   await first;
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(sync.loadError(body.symbol)).toContain("HTTP 500");
   expect(sync.drawings(body.symbol).map((d) => d.id)).toEqual(["new"]);
   await sync.load(body.symbol);
@@ -75,12 +76,12 @@ test("ACK also waits for a new load started as the previous load finishes", asyn
   const loading = sync.load(body.symbol);
   void loading.then(() => { void sync.load(body.symbol); });
   sync.commit(CELL, [{ kind: "create", after: body }]);
-  await vi.waitFor(() => expect(accepted).toBe(true));
+  await waitFor(() => expect(accepted).toBe(true));
   first.resolve(Response.json([saved({ ...body, id: "existing" }, 1)]));
   await loading;
-  await vi.waitFor(() => expect(reads).toBe(2));
+  await waitFor(() => expect(reads).toBe(2));
   second.resolve(Response.json([saved({ ...body, text: "newer other tab" }, 20), saved({ ...body, id: "existing" }, 1)]));
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(client.getQueryData<Drawing[]>(["drawings", body.symbol])?.find((d) => d.id === body.id)?.text).toBe("newer other tab");
   expect(sync.drawings(body.symbol)).toHaveLength(2);
 });
@@ -101,7 +102,7 @@ test("retry after an initial storage scan failure restores the persisted intent 
   expect(sent).toEqual([]);
   readable = true;
   sync.retry();
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(sent).toEqual([{ ...body, revision: 10 }]);
   expect(Object.keys(values)).toEqual([completionKey(body.id)]);
 });
@@ -111,7 +112,7 @@ test("a rejected synchronous recovery write does not consume Undo history", asyn
   const { sync } = setup(async (_input, options) => Response.json(options?.method === "PUT" ? saved(body, 10) : []));
   await sync.load(body.symbol);
   sync.commit(CELL, [{ kind: "create", after: body }]);
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   const history = sync.history(CELL);
   const nativeSet = localStorage.setItem;
   localStorage.setItem = (key, value) => {
@@ -140,7 +141,7 @@ test("drawing edits, clone, object visibility and delete-toast Undo keep persist
   const current = () => { const d = sync.drawings(body.symbol).find((d) => d.id === body.id); if (!d) throw new Error("드로잉이 필요합니다"); return d; };
   const edit = async (change: (before: DrawingBody) => DrawingBody) => {
     const before = current(); sync.commit(CELL, [{ kind: "update", before, after: change(before) }]);
-    await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+    await waitFor(() => expect(sync.save.kind).toBe("saved"));
   };
   await edit((d) => ({ ...d, style: { ...(d.style as object), objectName: "지지선" } }));
   await edit((d) => ({ ...d, style: hline.bar.lineColor?.set(d.style, "#123456") }));
@@ -149,18 +150,18 @@ test("drawing edits, clone, object visibility and delete-toast Undo keep persist
   const clip = copy([current()], body.symbol); if (!clip) throw new Error("복사할 드로잉이 필요합니다");
   const clone = paste(clip, { symbol: body.symbol, scope: body.scope, period: "D", topZ: 1, newId: () => "clone", shiftBars: (t, n) => t + n });
   sync.commit(CELL, clone.bodies.map((after) => ({ kind: "create", after })));
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(remote.get("clone")).toMatchObject({ locked: false, z: 2, style: { objectName: "지지선", line: { color: "#123456", width: 5, dash: "dotted" } } });
   await edit((d) => ({ ...d, locked: false, z: 3 }));
   expect(remote.get(body.id)).toMatchObject({ locked: false, z: 3 });
   const before = current();
   sync.commitWithUndo(CELL, [{ kind: "delete", before }], "드로잉을 지웠습니다");
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(remote.has(body.id)).toBe(false);
   const undo = useSelectionStore.getState().toast?.undo;
   expect(undo?.available()).toBe(true);
   undo?.run();
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(remote.get(body.id)).toMatchObject({ z: 3, style: { objectName: "지지선", line: { color: "#123456", width: 5, dash: "dotted" } } });
   expect(undo?.available()).toBe(false);
   await sync.load(body.symbol);
@@ -190,12 +191,12 @@ test("a cell drawing waits for the layout save to confirm its chart window and i
     return Response.json([]);
   }, {}, () => true, layout);
   sync.commit(CELL, [{ kind: "create", after: cellBody }]);
-  await vi.waitFor(() => expect(sync.save.kind).toBe("pending"));
+  await waitFor(() => expect(sync.save.kind).toBe("pending"));
   await new Promise((done) => setTimeout(done, 20));
   expect(sent).toEqual([]);
   layout.state.holding.delete(WINDOW);
   layout.emit("changed");
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(puts(sent)).toEqual(["cell"]);
 });
 
@@ -206,7 +207,7 @@ test("a held cell drawing shows as failed while the layout save is failing", asy
   sync.commit(CELL, [{ kind: "create", after: cellBody }]);
   layout.state.failed = true;
   layout.emit("changed");
-  await vi.waitFor(() => expect(sync.save).toEqual({ kind: "failed", reason: "error", message: "레이아웃이 저장되지 않아 드로잉을 기다립니다" }));
+  await waitFor(() => expect(sync.save).toEqual({ kind: "failed", reason: "error", message: "레이아웃이 저장되지 않아 드로잉을 기다립니다" }));
   layout.state.failed = false;
   layout.emit("changed");
   expect(sync.save.kind).toBe("pending");
@@ -226,12 +227,12 @@ test("a rejection after the window left the layout is retried and the drawing mo
   }, {}, () => true, layout);
   layout.state.dropped.add(WINDOW);
   sync.commit(CELL, [{ kind: "create", after: cellBody }]);
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
-  await vi.waitFor(() => expect(sync.save.kind).toBe("pending"));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => expect(sync.save.kind).toBe("pending"));
   layout.state.holding.add(WINDOW);
   layout.state.layout = { id: "L1", charts: new Set() };
   layout.emit("saved");
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(puts(sent)).toEqual(["cell", "layout"]);
   expect(sync.history(CELL).past).toHaveLength(1);
 });
@@ -247,17 +248,17 @@ test("acquire tracks mounted symbols by refcount and refresh skips released symb
   const releaseA1 = sync.acquire("005930");
   const releaseA2 = sync.acquire("005930");
   const releaseB = sync.acquire("000660");
-  await vi.waitFor(() => expect(fetched).toEqual(["005930", "000660"]));
+  await waitFor(() => expect(fetched).toEqual(["005930", "000660"]));
   await settle();
   fetched.length = 0;
   releaseA1();
   sync.refresh();
-  await vi.waitFor(() => expect(fetched.sort()).toEqual(["000660", "005930"]));
+  await waitFor(() => expect(fetched.sort()).toEqual(["000660", "005930"]));
   await settle();
   fetched.length = 0;
   releaseA2();
   sync.refresh();
-  await vi.waitFor(() => expect(fetched).toEqual(["000660"]));
+  await waitFor(() => expect(fetched).toEqual(["000660"]));
   await settle();
   fetched.length = 0;
   releaseB();
@@ -284,7 +285,7 @@ test("recordHistory groups live updates without history into a single undoable e
   const afterFirst = sync.drawings(body.symbol)[0]!;
   const secondEdit: DrawingBody = { ...afterFirst, text: "둘째 변경" };
   expect(sync.commit(CELL, [{ kind: "update", before: afterFirst, after: secondEdit }], false)).toBe(true);
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(sync.history(CELL).past).toHaveLength(0);
 
   expect(sync.recordHistory(CELL, [{ kind: "update", before: initial, after: initial }])).toBe(false);
@@ -295,7 +296,7 @@ test("recordHistory groups live updates without history into a single undoable e
   expect(sync.history(CELL).past).toHaveLength(1);
 
   sync.undo(CELL);
-  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  await waitFor(() => expect(sync.save.kind).toBe("saved"));
   expect(remote.get(body.id)?.text).toBeNull();
   expect(sync.history(CELL).past).toHaveLength(0);
 });

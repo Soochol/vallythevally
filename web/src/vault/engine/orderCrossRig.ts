@@ -54,6 +54,8 @@ export type CrossStep =
 export interface CrossDeps {
   readonly engine: (nowMs: number) => EngineLike;
   readonly advance: (ms: number) => Promise<void>;
+  readonly jump?: (ms: number) => void;
+  readonly trace?: boolean;
   readonly workerAudit?: (server: FakeLedgerServer) => OrderAudit;
   readonly brokerMs?: number;
 }
@@ -104,7 +106,7 @@ class Net {
 class CrossServer extends FakeLedgerServer {
   readonly workerPosts = new Map<string, number>();
   readonly resultVersion = new Map<string, number>();
-  log: (line: string) => void = () => undefined;
+  log: ((line: string) => void) | null = null;
 
   sync(): void {
     this.nowMs = Date.now();
@@ -119,7 +121,7 @@ class CrossServer extends FakeLedgerServer {
   override async sendStarted(key: string): Promise<SendStartVerdict> {
     this.sync();
     const verdict = await super.sendStarted(key);
-    this.log("server send-started " + key + " -> " + verdict + " v" + this.version);
+    this.log?.("server send-started " + key + " -> " + verdict + " v" + this.version);
     return verdict;
   }
 
@@ -127,14 +129,14 @@ class CrossServer extends FakeLedgerServer {
     this.sync();
     const verdict = await super.result(request);
     if (verdict.kind === "recorded") this.resultVersion.set(request.idempotencyKey, this.version);
-    this.log("server result " + request.idempotencyKey + " " + resultText(request.result) + " -> " + verdict.kind + " v" + this.version);
+    this.log?.("server result " + request.idempotencyKey + " " + resultText(request.result) + " -> " + verdict.kind + " v" + this.version);
     return verdict;
   }
 
   override async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.sync();
     const view = await super.ledger(keys);
-    if (keys.length > 0) this.log("server ledger asked " + keys.join(",") + " answered " + (view?.results.map((row) => row.idempotencyKey + "=" + resultText(row.result)).join(",") ?? "-") + " v" + view?.version);
+    if (keys.length > 0 && this.log !== null) this.log("server ledger asked " + keys.join(",") + " answered " + (view?.results.map((row) => row.idempotencyKey + "=" + resultText(row.result)).join(",") ?? "-") + " v" + view?.version);
     return view;
   }
 }
@@ -375,7 +377,7 @@ class Tab {
   private readonly requests = new Fifo();
   private ready = false;
   deskVersion: number | null = null;
-  log: (line: string) => void = () => undefined;
+  log: ((line: string) => void) | null = null;
 
   constructor(
     private service: EngineService,
@@ -451,7 +453,7 @@ class Tab {
       case "order_event": {
         const event = message.event as { type: string; ledger?: { version: number } };
         if (event.type === "order_ledger" && event.ledger !== undefined) this.deskVersion = event.ledger.version;
-        if (event.type === "order_view" || event.type === "order_closed") this.log("tab got " + JSON.stringify(event));
+        if (this.log !== null && (event.type === "order_view" || event.type === "order_closed")) this.log("tab got " + JSON.stringify(event));
         for (const sink of [...this.sinks]) sink.reply?.(message as never);
         return;
       }
@@ -553,6 +555,7 @@ export class CrossRun {
   tab: Tab;
   locked = false;
   placed = 0;
+  private readonly tracing: boolean;
   private vaultSignal: (signal: VaultSignal) => void = () => undefined;
   private stopStore: () => void;
 
@@ -560,11 +563,12 @@ export class CrossRun {
     readonly seed: number,
     private readonly deps: CrossDeps,
   ) {
+    this.tracing = deps.trace === true;
     this.rng = rngOf(seed);
     this.sideRng = rngOf(seed ^ 0x3c6ef372);
-    this.server.log = (line) => this.note(line);
+    this.server.log = this.tracing ? (line) => this.note(line) : null;
     this.net = new Net(rngOf(seed ^ 0x5bd1e995));
-    this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), (line) => this.note(line), (key) => {
+    this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), this.tracing ? (line) => this.note(line) : () => undefined, (key) => {
       if (this.server.rows.get(key)?.sendStartedAtMs === undefined) this.fail("kiwoom: (ix) 서버에 보냄 시작 표시가 확정되기 전에 " + key + "를 증권사로 보냈다");
     });
     this.kiwoom.latencyMs = deps.brokerMs ?? null;
@@ -660,6 +664,7 @@ export class CrossRun {
   }
 
   note(line: string): void {
+    if (!this.tracing) return;
     this.trace.push(Math.round((Date.now() - CROSS_START_MS) / 100) / 10 + "s " + line);
   }
 
@@ -670,7 +675,7 @@ export class CrossRun {
 
   private engineEvent(event: EngineEvent): void {
     const typed = event as { type: string; key?: string; outcome?: { status: string; error?: { code: string } }; orderNo?: string | null; by?: string };
-    if (typed.type.startsWith("order_")) this.note("engine " + typed.type + " " + (typed.key ?? "") + (typed.outcome ? " " + (typed.outcome.status === "ok" ? "ok" : typed.outcome.error?.code) : "") + (typed.orderNo !== undefined ? " no=" + typed.orderNo : ""));
+    if (this.tracing && typed.type.startsWith("order_")) this.note("engine " + typed.type + " " + (typed.key ?? "") + (typed.outcome ? " " + (typed.outcome.status === "ok" ? "ok" : typed.outcome.error?.code) : "") + (typed.orderNo !== undefined ? " no=" + typed.orderNo : ""));
     if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown" && typed.key !== undefined) this.ownUnknown.add(typed.key);
     if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown_pending" && typed.key !== undefined && !this.engineHoldsAnother(typed.key)) this.engineFenced.push(typed.key);
     if (typed.type === "order_resolved" && typeof typed.orderNo === "string" && typed.key !== undefined && this.refusedBy.get(typed.key) === this.generation) this.fail("engine: (iv) 이 워커가 보내지 않았다고 답한 " + typed.key + "에 엔진이 주문번호 " + typed.orderNo + "를 붙였다");
@@ -691,8 +696,8 @@ export class CrossRun {
 
   private openTab(): Tab {
     const tab = new Tab(this.service, new NetAudit(this.server, this.net, false), this.commands);
-    tab.log = (line) => this.note(line);
-    tab.heard = (type) => this.note("tab got " + type);
+    tab.log = this.tracing ? (line) => this.note(line) : null;
+    tab.heard = this.tracing ? (type) => this.note("tab got " + type) : () => undefined;
     if (!this.locked) this.attach(tab);
     return tab;
   }
@@ -726,7 +731,7 @@ export class CrossRun {
   }
 
   async step(step: CrossStep): Promise<void> {
-    this.note("step " + JSON.stringify(step));
+    if (this.tracing) this.note("step " + JSON.stringify(step));
     switch (step.type) {
       case "place": {
         const quantity = this.place();
@@ -773,6 +778,12 @@ export class CrossRun {
         break;
       }
       case "expire":
+        if (this.deps.jump !== undefined) {
+          await this.deps.advance(QUIET_MS);
+          this.deps.jump(ORDER_WINDOW_MS - QUIET_MS);
+          await this.deps.advance(60_000);
+          return;
+        }
         await this.deps.advance(ORDER_WINDOW_MS + 60_000);
         return;
       case "beat":

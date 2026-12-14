@@ -362,6 +362,7 @@ test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르�
   const initial = indicatorOf(id)!;
 
   const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={() => {}} foldColors />);
+  await Promise.resolve();
   const themeRows = [...container.querySelectorAll<HTMLElement>('[role="group"][aria-label="테마 색"]')];
 
   for (const row of themeRows) {
@@ -371,13 +372,9 @@ test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르�
       const wasPressed = button.getAttribute("aria-pressed") === "true";
       const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
       fireEvent.click(button);
-      await waitFor(() => {
-        expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
-      });
+      expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
       if (!wasPressed) {
-        await waitFor(() => {
-          expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
-        });
+        expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
       }
     }
   }

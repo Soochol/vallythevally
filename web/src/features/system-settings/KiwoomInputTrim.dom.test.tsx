@@ -115,7 +115,6 @@ test("SetupWizard 2단계에서 .env 키 푸시가 오면 읽기 전용으로 �
   });
 
   const { client } = renderWithProviders(<SetupWizard />);
-  await screen.findByText("키 준비 목록", {}, { timeout: 1000 }).catch(() => null);
   const checkbox = await screen.findByRole("checkbox", { name: /포털에 지금 공인 IP를 등록했습니다/ });
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole("button", { name: "다음" }));

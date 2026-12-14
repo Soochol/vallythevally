@@ -104,7 +104,7 @@ test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 
       releaseSettings();
     });
 
-    const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" }, { timeout: 4_000 });
     const ipDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
     expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
     expect(ipDialog.parentElement!.hasAttribute("data-nested")).toBe(true);

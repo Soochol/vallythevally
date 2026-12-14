@@ -17,6 +17,7 @@ import { pendingWrites } from "./pendingWrites";
 import { ORDER_QUERY_KEY, type OrderWriteGuard, type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
 afterEach(() => {
+  vi.useRealTimers();
   marketSocket.stop();
 });
 
@@ -157,6 +158,7 @@ test("연속 주문 중 한 건이 409 orders_off로 실패하면 ORDERS_QUERY_K
 });
 
 test("보류된 무효화가 남은 채 언마운트하면 즉시 흘려보내고 남은 요청 완료도 누락하지 않는다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { env, gates } = gatedPlaces<{ body: OrderCommand }>(2);
   const view = mount("order-unmount");
 
@@ -174,7 +176,10 @@ test("보류된 무효화가 남은 채 언마운트하면 즉시 흘려보내�
   expect(invalidationCounts(view.spy)).toEqual({ order: 1, forensics: 1, ordersStatus: 0 });
 
   gates[1]!.resolve(acceptedSell(idOf(env, 1), "0000302"));
-  await waitFor(() => expect(invalidationCounts(view.spy)).toEqual({ order: 2, forensics: 2, ordersStatus: 0 }), { timeout: ORDER_REFRESH_SPACING_MS + 1_000 });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ORDER_REFRESH_SPACING_MS + 50);
+  });
+  expect(invalidationCounts(view.spy)).toEqual({ order: 2, forensics: 2, ordersStatus: 0 });
 
   view.client.clear();
 });
@@ -205,6 +210,7 @@ test("같은 주문의 앞 쓰기를 기다리던 취소가 보내기 직전 gua
 });
 
 test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 조용해진 뒤에 묻는다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   setupOrderEnv();
   const view = mount("order-quiet");
   noticesOf(view.client).hear(ACCOUNT, { kind: "holding", holding: { symbol: CODE, quantity: 1, sellableQuantity: 1, averagePrice: BASE } }, { open: ["open"], balance: ["balance"] });
@@ -215,7 +221,10 @@ test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 �
   expect(invalidationCounts(view.spy).order).toBe(0);
   expect(account()).toBe(0);
 
-  await waitFor(() => expect(account()).toBe(1), { timeout: ORDER_QUIET_MS + 1_000 });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ORDER_QUIET_MS + 50);
+  });
+  expect(account()).toBe(1);
   expect(invalidationCounts(view.spy).order).toBe(0);
   view.unmount();
   view.client.clear();
