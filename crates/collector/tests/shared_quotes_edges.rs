@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use collector::protocol::KeyName;
-use collector::shared::quotes::{FLUSH_EVERY, read_books, spawn};
+use collector::shared::quotes::{FLUSH_EVERY, QuoteStats, read_books, spawn};
 use serde_json::{Map, Value, json};
 use server::shared_data::{BookLevel, BookRow, QuoteMinute, QuoteMinuteBuilder, read_quote_day};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -41,19 +41,22 @@ fn frame_for(item: &str, book: &BookRow) -> Utf8Bytes {
     json!({"trnm": "REAL", "data": [{"type": "0D", "item": item, "values": values}]}).to_string().into()
 }
 
-async fn settle() {
-    for _ in 0..50 {
+async fn until(what: &str, reached: impl Fn() -> bool) {
+    for _ in 0..10_000 {
+        if reached() {
+            return;
+        }
         tokio::task::yield_now().await;
         tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
     }
+    panic!("{what} 상태에 이르지 못했습니다");
 }
 
-async fn flushed() {
-    for _ in 0..3 {
-        settle().await;
-        tokio::time::advance(FLUSH_EVERY).await;
-    }
-    settle().await;
+async fn flushed_after_books(stats: &QuoteStats, books: u64) {
+    until("프레임 집계", || stats.books() == books).await;
+    let flushes_before = stats.flushes();
+    tokio::time::advance(FLUSH_EVERY).await;
+    until("5초 flush", || stats.flushes() > flushes_before).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -64,12 +67,13 @@ async fn a_new_day_closes_the_open_minutes_of_the_old_one() {
     let day_one_ms = DAY_ONE_START_MS + i64::from(sec(15, 29, 50)) * 1000;
     let day_two_ms = DAY_ONE_START_MS + DAY_MS + i64::from(sec(9, 0, 1)) * 1000;
     let (feed, worker) = spawn(shared.clone(), key, day_one_ms);
+    let stats = worker.stats();
 
     let first = row(sec(15, 29, 50), 10);
     let second = row(sec(9, 0, 1), 20);
     feed.offer(day_one_ms, &frame_for("005930_AL", &first));
     feed.offer(day_two_ms, &frame_for("005930_AL", &second));
-    flushed().await;
+    flushed_after_books(&stats, 2).await;
 
     let old_stock_file = shared.join("quote-minutes-live").join(DAY_ONE.to_string()).join("collect-01").join("005930.jsonl");
     let old_lines: Vec<String> = std::fs::read_to_string(&old_stock_file).unwrap().lines().map(str::to_owned).collect();
