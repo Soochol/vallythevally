@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
+use browser_contract::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
 use market_time::Clock;
-use server::market_source::health::HealthPhase;
+use broker_io::market_source::health::HealthPhase;
 use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
@@ -197,7 +197,7 @@ impl QueryForward {
 
     fn unavailable(&self) -> Response {
         let retry_at = UnixSeconds(self.clock.now().unix() + RETRY_AFTER_SECS);
-        let body = ApiError { error: ApiErrorBody { code: ApiErrorCode::KiwoomUnavailable, message: "시세 조회를 잠시 할 수 없습니다. 잠시 뒤 다시 시도하세요".to_owned(), reason: Some(ApiErrorReason::KiwoomUnreachable), retry_at: Some(retry_at), manual_action_required: false, link_closure: server::api::LinkClosure::NotClosed } };
+        let body = ApiError { error: ApiErrorBody { code: ApiErrorCode::KiwoomUnavailable, message: "시세 조회를 잠시 할 수 없습니다. 잠시 뒤 다시 시도하세요".to_owned(), reason: Some(ApiErrorReason::KiwoomUnreachable), retry_at: Some(retry_at), manual_action_required: false, link_closure: browser_contract::LinkClosure::NotClosed } };
         let mut response = (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response();
         response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECS));
         response
