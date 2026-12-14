@@ -61,7 +61,7 @@ export class SyntheticSocket {
   }
 
   send(text: string): void {
-    if (this.closed) return;
+    if (this.closed || this.connection.destroyed) return;
     const body = Buffer.from(text, "utf8");
     const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65_536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 0xff]) : Buffer.concat([Buffer.from([0x81, 127]), Buffer.alloc(8)]);
     if (body.length >= 65_536) head.writeBigUInt64BE(BigInt(body.length), 2);
@@ -122,21 +122,32 @@ export class SyntheticKiwoom {
   onWsMessage?: (message: Record<string, unknown>) => void;
   tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   private readonly attempts = new Map<string, number>();
+  private stopped = false;
 
   private constructor(
     private readonly server: Server,
     readonly port: number,
     private readonly allowedOrigin: string,
+    private readonly connections: Set<Duplex>,
   ) {}
 
   static async start(allowedOrigin: string): Promise<SyntheticKiwoom> {
+    const connections = new Set<Duplex>();
     let instance: SyntheticKiwoom | null = null;
     const server = createServer(localTlsCredentials(), (request, response) => {
-      void instance!.rest(request, response);
+      void instance!.rest(request, response).catch((error) => {
+        if (!instance?.stopped) throw error;
+      });
+    });
+    server.on("connection", (connection) => {
+      connections.add(connection);
+      connection.once("close", () => {
+        connections.delete(connection);
+      });
     });
     server.on("upgrade", (request, connection) => instance!.upgrade(request, connection));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    instance = new SyntheticKiwoom(server, (server.address() as AddressInfo).port, allowedOrigin);
+    instance = new SyntheticKiwoom(server, (server.address() as AddressInfo).port, allowedOrigin, connections);
     return instance;
   }
 
@@ -161,10 +172,12 @@ export class SyntheticKiwoom {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     for (const socket of this.sockets) socket.close();
     await new Promise<void>((resolve) => {
       this.server.close(() => resolve());
       this.server.closeAllConnections();
+      for (const connection of this.connections) connection.destroy();
     });
   }
 
@@ -180,6 +193,7 @@ export class SyntheticKiwoom {
     }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
+    if (this.stopped || response.destroyed) return;
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { appkey?: string };
     if (request.url !== "/oauth2/token") return this.api(request, response, body as Record<string, string>);
     const appKey = body.appkey ?? "";
@@ -202,6 +216,7 @@ export class SyntheticKiwoom {
     };
     this.apiRequests.push(call);
     const answer = (await this.apiAnswer(call)) ?? this.defaultAnswer(call);
+    if (this.stopped || response.destroyed) return;
     if (answer === "hang") return;
     if (answer === "reset") {
       request.socket.destroy();

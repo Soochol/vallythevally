@@ -93,17 +93,20 @@ export class InitialRange {
     if (start === null || end === null) return null;
     const range = initialRangeOf({ ...input, plotWidth: scale.width() }, start, end);
     const current = scale.getVisibleLogicalRange();
-    const entry = { range, host: this.host(), applied: current !== null && sameRange(current, range) };
+    const alreadySettled = !this.pending && current !== null && sameRange(current, range);
+    const entry = { range, host: this.host(), applied: alreadySettled };
     this.fitted = null;
     scale.applyOptions({ lockVisibleTimeRangeOnResize: true });
-    scale.setVisibleLogicalRange(range);
+    if (!alreadySettled) scale.setVisibleLogicalRange(range);
     this.fitted = entry;
-    this.afterNextPaint(() => {
-      if (this.fitted !== entry) return;
-      entry.applied = true;
-      const settled = this.scale().getVisibleLogicalRange();
-      if (settled && !sameRange(settled, entry.range)) this.release();
-    });
+    if (!alreadySettled) {
+      this.afterNextPaint(() => {
+        if (this.fitted !== entry) return;
+        entry.applied = true;
+        const settled = this.scale().getVisibleLogicalRange();
+        if (settled && !sameRange(settled, entry.range)) this.release();
+      });
+    }
     return range;
   }
 
