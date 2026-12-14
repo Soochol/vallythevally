@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
+import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CLOSE_ACTION, IP_MENU_ACTION } from "../../vault-client/directFeedCopy";
 import { DirectIpCard, IpCheckSection, useIpRegistrationNeeded } from "./DirectIpCard";
@@ -30,7 +31,8 @@ function OpenIpDialog({ onClose }: { onClose(): void }) {
 export function IpDialog() {
   const open = useIpDialog((state) => state.open);
   const hide = useIpDialog((state) => state.hide);
-  const [belowSettled, setBelowSettled] = useState(false);
-  useEffect(() => setBelowSettled(open), [open]);
-  return open && belowSettled ? <OpenIpDialog onClose={hide} /> : null;
+  const settingsOpen = useSelectionStore((s) => s.dialog?.kind === "system-settings");
+  const settingsMounted = useSelectionStore((s) => s.systemSettingsMounted);
+  if (!open || (settingsOpen && !settingsMounted)) return null;
+  return <OpenIpDialog onClose={hide} />;
 }

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, sendTo, showDirectMeta, test } from "./fixtures/direct-app";
 import { type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
@@ -65,14 +65,12 @@ async function layoutWith(page: Page, scenario: Scenario, withOrderWindow: boole
 
 async function openPortfolio(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoom, options: { order?: boolean; keys?: boolean; kis?: boolean } = {}): Promise<void> {
   const keys = options.keys ?? true;
-  if (keys) kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT, [KEY_TWO.appKey]: ACCOUNT_TWO };
+  if (keys) {
+    kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT, [KEY_TWO.appKey]: ACCOUNT_TWO };
+    await seedVaultKeys(page, options.kis === true ? [KEY_ONE, KEY_TWO, KIS_KEY] : [KEY_ONE, KEY_TWO]);
+  }
   await layoutWith(page, scenario, options.order === true);
   if (keys) {
-    await storeVaultKey(page, KEY_ONE);
-    await storeVaultKey(page, KEY_TWO);
-    if (options.kis === true) await storeVaultKey(page, KIS_KEY);
-    await page.reload();
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 45_000 }).toBe(2);
   }
   await activateWindow(page, "계좌 모아보기");

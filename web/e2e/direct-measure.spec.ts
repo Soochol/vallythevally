@@ -11,7 +11,7 @@ import {
   summarizeSeries,
 } from "../src/feed/direct/measureStats";
 import { ACK_OK, bookFrame, type SyntheticKiwoom, type SyntheticSocket } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, seedVaultKeys, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE, KEY_TWO, ownerOf, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, openOrderWindow, win } from "./order-window";
@@ -137,12 +137,9 @@ async function openDirectTwoKeys(page: Page, context: BrowserContext, scenario: 
   await showMeasureMeta(context);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT, [KEY_TWO.appKey]: ACCOUNT_TWO };
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" }, bars: { history: 5, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
+  await seedVaultKeys(page, [KEY_ONE, KEY_TWO]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
-  await storeVaultKey(page, KEY_TWO);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(2);
   await activateWindow(page, /^10호가/);
@@ -200,11 +197,9 @@ test("측정 표시가 없으면 __tikkMeasure 버퍼를 만들지 않는다 @me
   await showDirectMeta(context);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" } });
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(1);
   expect(await page.evaluate(() => "__tikkMeasure" in window)).toBe(false);
@@ -215,11 +210,9 @@ test("직결 시세 구간 분해: 한 종목 한가함 @measure", async ({ page
   await showMeasureMeta(context);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   marketLayout(scenario, { chart: { symbol: CODE, period: "1m" }, bars: { history: 5, current: { o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 1_000 }, asOfClock: "09:30:10" } });
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length, { timeout: 20_000 }).toBe(1);
 
@@ -354,10 +347,8 @@ test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과
     return undefined;
   };
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);

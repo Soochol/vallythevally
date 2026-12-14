@@ -20,7 +20,7 @@ import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
 import type { LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
-import { APP_ORIGIN, type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, sendTo, showDirectMeta, storeVaultKey, test as directAppTest } from "./fixtures/direct-app";
+import { type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, seedVaultKeys as seedVaultStorage, sendTo, showDirectMeta, test as directAppTest, type VaultSeedKey } from "./fixtures/direct-app";
 import type { FakeFeedHub } from "./fixtures/feed-hub";
 import { ACK_OK, type ApiAnswer, type ApiRequest, NXT_UNORDERABLE, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { daySummaryOf } from "./fixtures/scenario";
@@ -355,25 +355,19 @@ function bridgeScenarioLive(rig: DirectRig, scenario: Scenario): void {
   };
 }
 
-async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: typeof KEY_ONE; readonly accountNo: string }[], force = false): Promise<void> {
+async function seedVaultKeys(rig: DirectRig, keys: readonly { readonly key: VaultSeedKey; readonly accountNo: string }[], force = false, targetPage?: Page): Promise<void> {
   const missing = force ? keys : keys.filter((entry) => !rig.seededKeys.has(entry.key.appKey));
   if (missing.length === 0) return;
-  const seedPage = await rig.context.newPage();
-  await seedPage.route(`${APP_ORIGIN}/__e2e_seed__`, (route) =>
-    route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><html><head></head><body></body></html>" }),
-  );
-  await seedPage.goto(`${APP_ORIGIN}/__e2e_seed__`);
   for (const entry of missing) {
     rig.kiwoom.accounts[entry.key.appKey] = entry.accountNo;
-    await storeVaultKey(seedPage, entry.key);
     rig.seededKeys.add(entry.key.appKey);
   }
-  await seedPage.close();
+  await seedVaultStorage(targetPage ?? rig.context, missing.map((entry) => entry.key));
 }
 
 export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
   directOrderRig: [
-    async ({ context, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
+    async ({ context, page, scenario, kiwoom, gateway, hub, owners, audits }, use) => {
       await showDirectMeta(context, gateway);
       await context.addInitScript(() => {
         try {
@@ -402,7 +396,7 @@ export const test = directAppTest.extend<{ directOrderRig: DirectRig }>({
       };
       kiwoom.accounts = rig.keyAccounts;
       bridgeScenarioLive(rig, scenario);
-      await seedVaultKeys(rig, [{ key: KEY_ONE, accountNo: ENGINE_ACCOUNT }]);
+      await seedVaultKeys(rig, [{ key: KEY_ONE, accountNo: ENGINE_ACCOUNT }], false, page);
       directRigs.set(scenario, rig);
       await use(rig);
       hub.onClientMessage = undefined;
@@ -837,14 +831,14 @@ function ordersBelowCharts(windows: readonly LayoutWindow[]): DockTree {
 export async function openOrderWindow(page: Page, scenario: Scenario, withSecondChart = false, savedVenue: Venue = "krx", limits: { upper: number | null; lower: number | null } = { upper: 91_000, lower: 49_000 }, bookFails = false, book: ReturnType<typeof snapshot> = snapshot(BASE), arrange: (windows: LayoutWindow[]) => LayoutWindow[] = (windows) => windows, waitForWindow = true): Promise<void> {
   const rig = directRigs.get(scenario);
   if (rig) {
+    const updates: { readonly key: VaultSeedKey; readonly accountNo: string }[] = [];
     if (rig.firstKeyLabel !== undefined) {
-      await seedVaultKeys(rig, [{ key: { ...KEY_ONE, label: rig.firstKeyLabel }, accountNo: rig.keyAccounts[KEY_ONE.appKey] ?? ENGINE_ACCOUNT }], true);
+      updates.push({ key: { ...KEY_ONE, label: rig.firstKeyLabel }, accountNo: rig.keyAccounts[KEY_ONE.appKey] ?? ENGINE_ACCOUNT });
     }
-    const extra = Object.entries(rig.desiredAccounts).map(([appKey, info]) => ({
-      key: { ...KEY_TWO, appKey, label: info.label },
-      accountNo: info.accountNo,
-    }));
-    await seedVaultKeys(rig, extra);
+    for (const [appKey, info] of Object.entries(rig.desiredAccounts)) {
+      updates.push({ key: { ...KEY_TWO, appKey, label: info.label }, accountNo: info.accountNo });
+    }
+    await seedVaultKeys(rig, updates, rig.firstKeyLabel !== undefined, page);
     if (rig.api && rig.api.policy === "allow_margin") {
       const ref = accountRefFor(rig, KEY_ONE.appKey);
       await page.addInitScript((targetRef: string) => {
@@ -857,7 +851,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
     ...(withSecondChart ? [{ id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } satisfies LayoutWindow] : []),
-    ...layout.windows.filter((w) => w.kind !== "chart"),
+    ...layout.windows.filter((w) => w.kind !== "chart" && w.kind !== "watchlist" && w.kind !== "screener"),
     { id: "order", link: null, kind: "order", venue: savedVenue },
   ];
   const arranged = arrange(windows);

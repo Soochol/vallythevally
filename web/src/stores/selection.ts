@@ -51,6 +51,7 @@ interface SelectionState {
   activeCell: WindowId;
   hoveredCell: WindowId | null;
   dialog: null | Dialog;
+  systemSettingsMounted: boolean;
   chartPop: ChartPop | null;
   chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
   toast: ToastEntry | null;
@@ -72,6 +73,7 @@ interface SelectionState {
   openScreenEditor(window: WindowId | null): void;
   openHotkeySheet(): void;
   openSystemSettings(menu: SystemMenuId | null): void;
+  setSystemSettingsMounted(mounted: boolean): void;
   closeDialog(): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;
   clearToast(id: number): void;
@@ -84,6 +86,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   activeCell: chartWindows(DEFAULT_LAYOUT)[0]!.id,
   hoveredCell: null,
   dialog: null,
+  systemSettingsMounted: false,
   chartPop: null,
   chartRightPanels: {},
   toast: null,
@@ -198,6 +201,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
   openSystemSettings: (menu) => set({ dialog: { kind: "system-settings", menu } }),
+  setSystemSettingsMounted: (systemSettingsMounted) => set((s) => (s.systemSettingsMounted === systemSettingsMounted ? s : { systemSettingsMounted })),
   closeDialog: () => set({ dialog: null }),
   showToast: (text, options = {}) => set((s) => {
     const { tone = "info", undo } = isUndo(options) ? { undo: options } : options;

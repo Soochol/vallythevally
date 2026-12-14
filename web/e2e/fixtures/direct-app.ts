@@ -261,7 +261,92 @@ export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub)
   });
 }
 
-export async function storeVaultKey(page: Page, key: { broker?: "kiwoom" | "kis"; label: string; appKey: string; appSecret: string; accountNo?: string }): Promise<void> {
+export interface VaultSeedKey {
+  readonly broker?: "kiwoom" | "kis";
+  readonly label: string;
+  readonly appKey: string;
+  readonly appSecret: string;
+  readonly htsId?: string;
+  readonly accountNo?: string;
+}
+
+const APP_SEED_URL = `${APP_ORIGIN}/__e2e_seed__`;
+const VAULT_SEED_URL = `${VAULT_ORIGIN}/__e2e_seed_vault__`;
+const APP_SEED_HTML = `<!doctype html><html><head></head><body><iframe src="${VAULT_SEED_URL}"></iframe></body></html>`;
+const VAULT_SEED_HTML = "<!doctype html><html><head></head><body></body></html>";
+
+export async function seedVaultKeys(target: Page | BrowserContext, keys: readonly VaultSeedKey[]): Promise<void> {
+  if (keys.length === 0) return;
+  const reusePage = "goto" in target && (target.url() === "about:blank" || target.url() === APP_SEED_URL);
+  const page = reusePage ? target : await ("context" in target ? target.context() : target).newPage();
+  const appRoute = (route: Route) => route.fulfill({ status: 200, contentType: "text/html", body: APP_SEED_HTML });
+  const vaultRoute = (route: Route) => route.fulfill({ status: 200, contentType: "text/html", body: VAULT_SEED_HTML });
+  await page.route(APP_SEED_URL, appRoute);
+  await page.route(VAULT_SEED_URL, vaultRoute);
+  try {
+    await page.goto(APP_SEED_URL);
+    const frame = page.frames().find((entry) => entry.url() === VAULT_SEED_URL);
+    if (!frame) throw new Error("vault seed frame did not load");
+    await frame.evaluate(
+      async ({ entries }) => {
+        const req = <T>(r: IDBRequest<T>) =>
+          new Promise<T>((resolve, reject) => {
+            r.onsuccess = () => resolve(r.result);
+            r.onerror = () => reject(r.error);
+          });
+        const opening = indexedDB.open("tikk-vault", 1);
+        opening.onupgradeneeded = () => {
+          if (!opening.result.objectStoreNames.contains("vault")) {
+            opening.result.createObjectStore("vault");
+          }
+        };
+        const db = await req(opening);
+        try {
+          let wrap = (await req(db.transaction("vault", "readonly").objectStore("vault").get("wrap"))) as CryptoKey | undefined;
+          if (!wrap) {
+            wrap = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+            await req(db.transaction("vault", "readwrite").objectStore("vault").put(wrap, "wrap"));
+          }
+          let existing: { broker: string; label: string; appKey: string; appSecret: string; htsId?: string; accountNo?: string }[] = [];
+          const sealed = (await req(db.transaction("vault", "readonly").objectStore("vault").get("keys"))) as
+            | { iv: Uint8Array; data: Uint8Array }
+            | undefined;
+          if (sealed) {
+            const plain = new Uint8Array(
+              await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv as BufferSource }, wrap, sealed.data as BufferSource),
+            );
+            existing = JSON.parse(new TextDecoder().decode(plain));
+            plain.fill(0);
+          }
+          const normalized = entries.map((entry) => ({
+            broker: entry.broker ?? "kiwoom",
+            label: entry.label,
+            appKey: entry.appKey,
+            appSecret: entry.appSecret,
+            ...(entry.htsId ? { htsId: entry.htsId } : {}),
+            ...(entry.accountNo ? { accountNo: entry.accountNo } : {}),
+          }));
+          const replaced = new Set(normalized.map((entry) => `${entry.broker}|${entry.appKey}`));
+          const merged = [...existing.filter((stored) => !replaced.has(`${stored.broker}|${stored.appKey}`)), ...normalized];
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const plain = new TextEncoder().encode(JSON.stringify(merged));
+          const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, wrap, plain));
+          plain.fill(0);
+          await req(db.transaction("vault", "readwrite").objectStore("vault").put({ iv, data }, "keys"));
+        } finally {
+          db.close();
+        }
+      },
+      { entries: keys },
+    );
+  } finally {
+    await page.unroute(VAULT_SEED_URL, vaultRoute);
+    await page.unroute(APP_SEED_URL, appRoute);
+    if (!reusePage) await page.close();
+  }
+}
+
+export async function storeVaultKey(page: Page, key: VaultSeedKey): Promise<void> {
   await mountVault(page);
   await saveVaultKey(page, key);
   await page.evaluate(() => document.querySelector('iframe[title="엔진 시험 금고"]')?.remove());

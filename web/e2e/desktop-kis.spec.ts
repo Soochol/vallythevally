@@ -1,10 +1,10 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { SUNSET_TITLE } from "../src/features/sunset/copy";
-import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
+import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { mountVault, vault, userTail } from "./fixtures/vault-engine";
+import { userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base, type Scenario } from "./harness";
 import { BASE, cellAt, openOrderWindow, pinQuote, SETTINGS, status, win } from "./order-window";
 
@@ -73,20 +73,6 @@ async function installDesktopShell(context: BrowserContext, bridge: SyntheticKis
   );
 }
 
-async function storeKisKey(page: Page): Promise<void> {
-  await mountVault(page);
-  const frame = vault(page);
-  await frame.getByLabel("증권사").selectOption("kis");
-  await frame.getByRole("textbox", { name: "키 이름" }).fill(KIS_KEY.label);
-  await frame.getByRole("textbox", { name: "앱키" }).fill(KIS_KEY.appKey);
-  await frame.getByLabel("시크릿").fill(KIS_KEY.appSecret);
-  await frame.getByRole("textbox", { name: "계좌번호" }).fill(KIS_KEY.accountNo);
-  await frame.getByRole("textbox", { name: "HTS ID" }).fill(KIS_KEY.htsId);
-  await frame.getByRole("button", { name: "키 저장" }).click();
-  await expect(frame.getByText(`한국투자 · ${KIS_KEY.label}`)).toBeVisible();
-  await page.evaluate(() => document.querySelector('iframe[title="엔진 시험 금고"]')?.remove());
-}
-
 function portfolioLayout(scenario: Scenario): void {
   const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
@@ -119,10 +105,8 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
     return undefined;
   };
 
+  await seedVaultKeys(page, [{ broker: "kis", ...KIS_KEY }]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeKisKey(page);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect.poll(() => kisBridge.restRequests.some((req) => req.path === "/oauth2/tokenP")).toBe(true);
   await expect.poll(() => kisBridge.sockets.some((sock) => sock.received.length > 0)).toBe(true);
@@ -172,11 +156,9 @@ test("앱 안 계좌 모아보기에서는 한투 계좌의 잔고·예수금·�
   await showDirectMeta(context, vaultGateway);
   portfolioLayout(scenario);
 
+  await seedVaultKeys(page, [{ broker: "kis", ...KIS_KEY }]);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeKisKey(page);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(page.getByRole("alertdialog", { name: SUNSET_TITLE })).toHaveCount(0);
