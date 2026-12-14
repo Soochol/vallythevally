@@ -80,8 +80,34 @@ class LandActions(unittest.TestCase):
     def test_a_cancelled_candidate_stops_the_round_without_ejecting(self):
         self.assertEqual(queue.land_actions([candidate(1), candidate(2)], ["cancelled", "success"]), [])
 
-    def test_a_single_candidate_ignores_the_skipped_second_slot(self):
-        self.assertEqual(queue.land_actions([candidate(1)], ["success", "skipped"]), [("merge", candidate(1))])
+    def test_a_single_candidate_ignores_the_skipped_later_slots(self):
+        self.assertEqual(queue.land_actions([candidate(1)], ["success", "skipped", "skipped"]), [("merge", candidate(1))])
+
+    def test_when_the_third_fails_the_first_two_merge_and_the_third_is_ejected(self):
+        self.assertEqual(
+            queue.land_actions([candidate(1), candidate(2), candidate(3)], ["success", "success", "failure"]),
+            [("merge", candidate(1)), ("merge", candidate(2)), ("eject", candidate(3))],
+        )
+
+    def test_a_failing_second_candidate_leaves_the_third_for_the_next_round(self):
+        self.assertEqual(
+            queue.land_actions([candidate(1), candidate(2), candidate(3)], ["success", "failure", "success"]),
+            [("merge", candidate(1)), ("eject", candidate(2))],
+        )
+
+
+class SlotOutputs(unittest.TestCase):
+    def test_each_slot_gets_its_candidate_and_empty_slots_stay_blank(self):
+        self.assertEqual(queue.slot_outputs([candidate(1), candidate(2)]), {"first": f"{101:040d}", "second": f"{102:040d}", "third": ""})
+
+    def test_every_slot_output_has_a_ci_job_and_a_result_in_the_workflow(self):
+        workflow = Path(__file__).resolve().parent.parent.joinpath(".github/workflows/merge-queue.yml").read_text(encoding="utf-8")
+        for slot, key in enumerate(queue.SLOT_OUTPUTS, start=1):
+            self.assertIn(f"{key}: ${{{{ steps.plan.outputs.{key} }}}}", workflow)
+            self.assertIn(f"  ci-{slot}:\n", workflow)
+            self.assertIn(f"ref: ${{{{ needs.plan.outputs.{key} }}}}", workflow)
+            self.assertIn(f"${{{{ needs.ci-{slot}.result }}}}", workflow)
+        self.assertNotIn(f"  ci-{queue.DEPTH + 1}:\n", workflow)
 
 
 if __name__ == "__main__":

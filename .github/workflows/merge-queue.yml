@@ -26,6 +26,7 @@ jobs:
       candidates: ${{ steps.plan.outputs.candidates }}
       first: ${{ steps.plan.outputs.first }}
       second: ${{ steps.plan.outputs.second }}
+      third: ${{ steps.plan.outputs.third }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -54,8 +55,17 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.second }}
 
+  ci-3:
+    needs: plan
+    if: needs.plan.outputs.third != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.third }}
+
   land:
-    needs: [plan, ci-1, ci-2]
+    needs: [plan, ci-1, ci-2, ci-3]
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.first != ''
     runs-on: ubuntu-latest
     permissions:
@@ -70,6 +80,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.plan.outputs.base }}
           CANDIDATES: ${{ needs.plan.outputs.candidates }}
-          RESULTS: ${{ needs.ci-1.result }} ${{ needs.ci-2.result }}
+          RESULTS: ${{ needs.ci-1.result }} ${{ needs.ci-2.result }} ${{ needs.ci-3.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 -I scripts/merge-queue.py land

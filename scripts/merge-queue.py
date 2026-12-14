@@ -5,7 +5,8 @@ import sys
 from dataclasses import asdict, dataclass
 
 LABEL = "queue"
-DEPTH = 2
+SLOT_OUTPUTS = ("first", "second", "third")
+DEPTH = len(SLOT_OUTPUTS)
 CHECK = "ci-ok"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
@@ -99,6 +100,11 @@ def triage(entries):
     return ready, rejected
 
 
+def slot_outputs(candidates):
+    tested = [candidate.tested_sha for candidate in candidates] + [""] * DEPTH
+    return dict(zip(SLOT_OUTPUTS, tested))
+
+
 def land_actions(candidates, results):
     actions = []
     for candidate, result in zip(candidates, results):
@@ -172,12 +178,10 @@ def plan():
     for entry, reason in rejected:
         eject(entry.number, reason)
     base, candidates = build(ready) if ready else ("", [])
-    tested = [candidate.tested_sha for candidate in candidates] + ["", ""]
     write_outputs({
         "base": base,
         "candidates": json.dumps([asdict(candidate) for candidate in candidates]),
-        "first": tested[0],
-        "second": tested[1],
+        **slot_outputs(candidates),
     })
     return 0
 
