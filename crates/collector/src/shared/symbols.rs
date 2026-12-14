@@ -4,7 +4,7 @@ use domain::{KstTime, TimeOfDay};
 use serde_json::Value;
 use broker_io::kiwoom::rest::Priority;
 use shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, SymbolsBody, data_path, write_snapshot};
-use server::symbols::fetch_listing_rows;
+use broker_io::kiwoom::market_source::fetch_listing_rows;
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 

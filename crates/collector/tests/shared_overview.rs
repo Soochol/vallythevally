@@ -25,8 +25,9 @@ use broker_io::kiwoom::auth::KiwoomAuth;
 use broker_io::kiwoom::rest::{Access, KiwoomRest};
 use broker_io::kiwoom::stream::KiwoomStream;
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use broker_io::market_source::Directory;
 use shared_data::{Board, Broker, DataKind, OverviewBody};
-use server::symbols::{Directory, SymbolDirectory};
+use server::symbols::SymbolDirectory;
 use tokio::time::sleep;
 use tower::ServiceExt;
 

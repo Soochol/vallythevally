@@ -18,7 +18,8 @@ use server::financials::Financials;
 use shared_data::{CollectorPaths, Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
 use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
-use server::symbols::{Directory, SymbolDirectory};
+use broker_io::market_source::Directory;
+use server::symbols::SymbolDirectory;
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
 pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
@@ -442,7 +443,7 @@ async fn program_series_split(State(split): State<Arc<ProgramSplit>>, Query(q): 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<browser_contract::SymbolInfo>>, ReadFailure> {
     let filter = reads::search_filter(&q)?;
     let query = q.get("q").map_or("", String::as_str);
-    if server::symbols::normalize(query).is_empty() {
+    if broker_io::market_source::normalize(query).is_empty() {
         return Ok(Json(Vec::new()));
     }
     let directory: Arc<Directory> = r.directory()?;

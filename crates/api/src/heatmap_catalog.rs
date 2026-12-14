@@ -171,7 +171,7 @@ async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): 
         Err(failure) => return Ok(flat_failure(failure)),
     };
     let wanted = query.get("q").map_or("", String::as_str);
-    if server::symbols::normalize(wanted).is_empty() {
+    if broker_io::market_source::normalize(wanted).is_empty() {
         return Ok(Json(Vec::<browser_contract::SymbolInfo>::new()).into_response());
     }
     Ok(match reads.directory() {

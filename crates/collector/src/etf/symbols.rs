@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shared_data::{Board, DataKind, SymbolsBody};
-use server::symbols::Directory;
+use broker_io::market_source::Directory;
 use tokio::sync::watch;
 
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);

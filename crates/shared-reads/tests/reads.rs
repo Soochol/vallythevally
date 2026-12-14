@@ -392,7 +392,7 @@ impl broker_io::market_source::MarketSource for FakeBroker {
         Box::pin(std::future::pending())
     }
 
-    fn directory(&self, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::symbols::Directory, broker_io::market_source::SourceError>> {
+    fn directory(&self, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::Directory, broker_io::market_source::SourceError>> {
         refused()
     }
 
