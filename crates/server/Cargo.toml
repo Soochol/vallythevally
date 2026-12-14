@@ -23,6 +23,7 @@ path = "src/bin/dart-smoke.rs"
 backtest = { path = "../backtest" }
 broker-core = { path = "../broker-core" }
 browser-contract = { path = "../browser-contract" }
+shared-data = { path = "../shared-data" }
 kis-core = { path = "../kis-core" }
 kiwoom-core = { path = "../kiwoom-core" }
 contract = { path = "../contract" }

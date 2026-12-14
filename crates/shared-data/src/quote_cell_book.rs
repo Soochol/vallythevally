@@ -835,7 +835,7 @@ fn read_tail(path: &Path, tail: &mut Tail, errors: &AtomicU64) -> Option<(bool, 
 mod tests {
     use super::*;
     use market_time::kst;
-    use crate::shared_data::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter, read_live_quote_cell_current};
+    use crate::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter, read_live_quote_cell_current};
 
     fn day(y: i32, m: u8, d: u8) -> KstDate {
         KstDate::new(y, m, d).unwrap()
@@ -1006,8 +1006,8 @@ mod tests {
 
     #[test]
     fn post_close_minutes_do_not_alter_confirmed_closing_buckets_and_match_closed_sidecar() {
-        use crate::shared_data::quote_cell::{aggregate_quote_day, extract_screener_day_quote_cells};
-        use crate::shared_data::{Ladder, LevelQty, QuoteMinute, VenueQuote};
+        use crate::quote_cell::{aggregate_quote_day, extract_screener_day_quote_cells};
+        use crate::{Ladder, LevelQty, QuoteMinute, VenueQuote};
 
         let dir = tempfile::tempdir().unwrap();
         let d = day(2026, 12, 3);
@@ -1128,7 +1128,7 @@ mod tests {
         let legacy_dir = tempfile::tempdir().unwrap();
         let mut legacy_w = LiveQuoteCellWriter::open(legacy_dir.path(), &date, "old-k1", 100).unwrap();
         legacy_w.append_cell("005930", 600, 600 * 60 + 50, cell(70_000, 2_000, 69_900, 1_000, 5_000, 4_000)).unwrap();
-        let legacy_cur_path = crate::shared_data::live_quote_cell_current_path(legacy_dir.path(), &date, "old-k1");
+        let legacy_cur_path = crate::live_quote_cell_current_path(legacy_dir.path(), &date, "old-k1");
         fs::create_dir_all(legacy_cur_path.parent().unwrap()).unwrap();
         let legacy_json = serde_json::json!({
             "header": {

@@ -132,8 +132,8 @@ mod tests {
     use domain::KstDate;
 
     use super::*;
-    use crate::shared_data::format::{Header, ProbeBody, data_path};
-    use crate::shared_data::snapshot::{SnapshotBody, SnapshotRow};
+    use crate::format::{Header, ProbeBody, data_path};
+    use crate::snapshot::{SnapshotBody, SnapshotRow};
 
     thread_local! {
         static JSON_PARSES: Cell<usize> = const { Cell::new(0) };

@@ -1,6 +1,6 @@
 # 공용 자료 파일
 
-수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 형식 타입과 쓰기 함수는 `crates/server/src/shared_data/`에 있고, 수집기는 그 타입으로 쓴다.
+수집 데몬이 공용 자료를 파일로 쓰고 `vally-server`가 읽는다. 결정은 [ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)에 있다. 형식 타입과 쓰기 함수는 `shared-data` 크레이트(`crates/shared-data/src/`, `server::shared_data`로 재수출)에 있고, 수집기는 그 타입으로 쓴다.
 
 ## 서버 설정
 
@@ -126,11 +126,11 @@ TR 줄:
 
 ## 종목 사전 (`symbols`)
 
-공용 자료 일 `symbols`(키움 `rest` 키)가 관측일마다 07:30 뒤 한 번 키움 `ka10099`(거래소·코스닥)로 전체 종목 행을 받아 `symbols/<YYYYMMDD>.json`에 쓴다. 본문은 행을 원문 글자 그대로 담는다(`ListedRow`: `code`, `name`, `marketCode`, `companyClassName`, `nxtEnable`, `regDay`, `auditInfo`, `listCount`). 읽는 쪽은 `SymbolsBody::directory()`로 서버와 같은 분류(`domain::classify`)를 거쳐 종목 사전을 만든다. 서버의 키움 종목 목록도 같은 함수(`directory_of`)를 쓴다. 오늘 파일이 있으면 다시 받지 않고, 받지 못하면 5분 뒤 다시 묻는다. 연속조회가 쪽 한도에서 잘렸거나 가장 최근 파일보다 3%를 넘게 줄었으면(종목 목록 파일과 같은 기준) 쓰지 않고 5분 뒤 다시 묻는다. 증권사 키 없이 종목 검색·조회를 하는 [공용 읽기](shared-reads.md)가 이 파일을 쓴다.
+공용 자료 일 `symbols`(키움 `rest` 키)가 관측일마다 07:30 뒤 한 번 키움 `ka10099`(거래소·코스닥)로 전체 종목 행을 받아 `symbols/<YYYYMMDD>.json`에 쓴다. 본문은 행을 원문 글자 그대로 담는다(`ListedRow`: `code`, `name`, `marketCode`, `companyClassName`, `nxtEnable`, `regDay`, `auditInfo`, `listCount`). 읽는 쪽은 `server::symbols::directory_of_body`로 서버와 같은 분류(`domain::classify`)를 거쳐 종목 사전을 만든다. 서버의 키움 종목 목록도 같은 함수(`directory_of`)를 쓴다. 오늘 파일이 있으면 다시 받지 않고, 받지 못하면 5분 뒤 다시 묻는다. 연속조회가 쪽 한도에서 잘렸거나 가장 최근 파일보다 3%를 넘게 줄었으면(종목 목록 파일과 같은 기준) 쓰지 않고 5분 뒤 다시 묻는다. 증권사 키 없이 종목 검색·조회를 하는 [공용 읽기](shared-reads.md)가 이 파일을 쓴다.
 
 ## 1분봉
 
-`collect` 자식이 받은 실시간 `0B`(종목 체결)와 `0J`(업종 지수)로 1분봉을 만들어 5초마다 `<공용 자료 폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다. 데몬은 자식을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더>`로 띄운다. `--shared`가 없으면 집계하지 않는다. 형식과 합치기 함수는 `crates/server/src/shared_data/minute.rs`, 집계는 `crates/collector/src/shared/minute/`에 있다.
+`collect` 자식이 받은 실시간 `0B`(종목 체결)와 `0J`(업종 지수)로 1분봉을 만들어 5초마다 `<공용 자료 폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다. 데몬은 자식을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더>`로 띄운다. `--shared`가 없으면 집계하지 않는다. 형식과 합치기 함수는 `crates/shared-data/src/minute.rs`, 집계는 `crates/collector/src/shared/minute/`에 있다.
 
 줄(camelCase, 첫 줄은 `kind: "minute"` 머리):
 
@@ -151,7 +151,7 @@ TR 줄:
 
 ## 닫힌 분봉 (`minuteClosed`)
 
-장 마감 뒤 그날의 `minute/<YYYYMMDD>/*.jsonl`을 주기별 이진 판으로 접어 `<공용 자료 폴더>/minute-closed/<YYYYMMDD>/<주기>.bin`에 쓴다. 형식·집계·읽기는 `crates/server/src/shared_data/minute_closed.rs`, 마감·보충·정리는 `crates/collector/src/shared/minute/archive.rs`에 있다. 요청 때만 읽으므로 `SharedData::poll_once`에는 넣지 않는다.
+장 마감 뒤 그날의 `minute/<YYYYMMDD>/*.jsonl`을 주기별 이진 판으로 접어 `<공용 자료 폴더>/minute-closed/<YYYYMMDD>/<주기>.bin`에 쓴다. 형식·집계·읽기는 `crates/shared-data/src/minute_closed.rs`, 마감·보충·정리는 `crates/collector/src/shared/minute/archive.rs`에 있다. 요청 때만 읽으므로 `SharedData::poll_once`에는 넣지 않는다.
 
 - **대상과 집계**: `instrument == "stock"`이고 `venue == "krx"`인 KRX 종목 1분봉만 모은다(NXT·통합·지수는 제외). 파일마다 `(종목, 분)`의 마지막 줄만 취하고, 여러 키 파일에 나뉜 같은 분은 `MinuteBar::merged_with`로 합친다. `minute >= 1440`, `volume <= 0`, 유한하지 않거나 양수가 아니거나 `u32` 범위를 넘는 가격은 건너뛴다. 가격은 반올림해 `u32`로 맞추고, 음수 거래대금은 0으로 자른다. 주기 `N`분(1·3·5·10·15·30·60)은 `minute - (minute % N)` 구간으로 오름차순 집계하며, 유효 봉이 없는 종목은 뺀다.
 - **이진 형식(`VMB1`, 리틀엔디언)**:
@@ -184,7 +184,7 @@ TR 줄:
 
 ## 분 호가 (`quoteMinutes`)
 
-수집기가 한 종목의 1분 동안 받은 10호가를 줄여 장중 파일과 닫힌 날 파일로 쓰고, 서버는 요청한 날짜·종목만 읽는다([ADR 0050](adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md)). 형식·집계·쓰기·읽기는 `crates/server/src/shared_data/quote_minutes/`에 있다. 760종목 하루치를 메모리에 올리지 않으므로 `SharedData::poll_once`에는 넣지 않는다.
+수집기가 한 종목의 1분 동안 받은 10호가를 줄여 장중 파일과 닫힌 날 파일로 쓰고, 서버는 요청한 날짜·종목만 읽는다([ADR 0050](adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md)). 형식·집계·쓰기·읽기는 `crates/shared-data/src/quote_minutes/`에 있다. 760종목 하루치를 메모리에 올리지 않으므로 `SharedData::poll_once`에는 넣지 않는다.
 
 - 장중(`quote-minutes-live/<YYYYMMDD>/<키 이름>/`):
   - `<종목>.jsonl`: 끝난 분을 한 줄씩 덧붙인다(`FeedWriter`, 머리 `kind: "quoteMinutes"`). 종목 파일은 처음 쓸 때 연다.
@@ -237,7 +237,7 @@ TR 줄:
 
 ## 1분 체결 (`tradeMinute`)
 
-`collect` 자식이 `--shared`가 있을 때 받은 실시간 `0B`(주식체결)에서 종목별 마지막 체결 10건을 분이 끝난 뒤 `<공용 자료 폴더>/trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl`에 한 줄씩 덧붙인다. 형식(`TradeMinuteLine`, `trade_minute_path`)은 `crates/server/src/shared_data/trade_minute.rs`, 집계·쓰기는 `crates/collector/src/shared/trade_minute/`에 있다. `0D`는 읽지 않는다(호가는 `quote-minutes-live`가 맡는다).
+`collect` 자식이 `--shared`가 있을 때 받은 실시간 `0B`(주식체결)에서 종목별 마지막 체결 10건을 분이 끝난 뒤 `<공용 자료 폴더>/trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl`에 한 줄씩 덧붙인다. 형식(`TradeMinuteLine`, `trade_minute_path`)은 `crates/shared-data/src/trade_minute.rs`, 집계·쓰기는 `crates/collector/src/shared/trade_minute/`에 있다. `0D`는 읽지 않는다(호가는 `quote-minutes-live`가 맡는다).
 
 - 대상: `_AL`로 끝나고 `domain::StockCode::parse`를 지나는 종목의 `0B`만 읽는다. 수량(`f15`)이 0이거나 가격(`f10`)이 0이거나 읽을 수 없는 항목은 건너뛰고 센다. 체결이 없는 종목은 쓰지 않는다.
 - 줄(camelCase, 첫 줄은 `kind: "tradeMinute"` 머리): `{"minute":540,"trades":[[32401,71000,3],[32402,71010,-4]]}`. `minute`은 `recv_ms`의 KST 분이고 `trades`는 `[체결 초(f20), 가격(절댓값), 부호 있는 수량]` 튜플 최대 10건이다.
@@ -256,11 +256,11 @@ TR 줄:
 - 연속 매매의 ETF·ETN 제외는 그날 종목 행 파일(`<데이터 폴더>/listing/`)의 `exchange_traded: true` 종목을 가리는 것이다(서버는 종목 사전의 종류로 같은 종목을 가린다). 이 칸은 없으면 거짓이라 쓰지 않는다. 파일이 없으면 그 칸이 `collector_unavailable` 실패다.
 - 한투 키의 자식은 데몬이 넘긴 한투 전송과 토큰으로 `KisRest`를 만든다. 한투 연결이 없는 자식에서는 그 키가 이 일의 자기 칸을 `이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다` 오류로 쓴다.
 
-일 `intraday_samples`(08:45~16:11, 매 분)는 ADR 0034 줄 형식 그대로 `market-samples/<관측일>.jsonl`에 장중 표본을 덧붙인다. 형식은 서버의 `market_overview::Sample`이다. 정규장(09:00~15:30)에는 시장마다 투자자·프로그램을 한 줄씩 쓰고(한 분 4줄), 한투 키가 배정된 경우 08:45~16:10에 코스피200 지수선물 수급 표본(`kind: "futures"`)을 한 줄씩 같은 파일에 함께 쓴다. 16:10(선물 투자자 집계 마감) 이후 다음 관측일 07:45 롤오버 전 틱에서는 그날 원장 줄이 아직 기록되지 않았을 때 15:45(선물 거래 종료) 이후의 마지막 선물 표본으로 `market-futures-days/days.jsonl`에 확정 일별 원장 한 줄을 멱등하게 기록한다(지수별 최근 120거래일 보관, [ADR 0073](adr/0073-index-futures-day-ledger.md)). 일의 이름은 `overview`, `intraday_samples`이고 키움·한투 키를 받는다.
+일 `intraday_samples`(08:45~16:11, 매 분)는 ADR 0034 줄 형식 그대로 `market-samples/<관측일>.jsonl`에 장중 표본을 덧붙인다. 형식은 `shared_data::Sample`이다. 정규장(09:00~15:30)에는 시장마다 투자자·프로그램을 한 줄씩 쓰고(한 분 4줄), 한투 키가 배정된 경우 08:45~16:10에 코스피200 지수선물 수급 표본(`kind: "futures"`)을 한 줄씩 같은 파일에 함께 쓴다. 16:10(선물 투자자 집계 마감) 이후 다음 관측일 07:45 롤오버 전 틱에서는 그날 원장 줄이 아직 기록되지 않았을 때 15:45(선물 거래 종료) 이후의 마지막 선물 표본으로 `market-futures-days/days.jsonl`에 확정 일별 원장 한 줄을 멱등하게 기록한다(지수별 최근 120거래일 보관, [ADR 0073](adr/0073-index-futures-day-ledger.md)). 일의 이름은 `overview`, `intraday_samples`이고 키움·한투 키를 받는다.
 
 ## 순위 (`rankings`)
 
-수집 데몬이 배정표에 적은 조건의 순위를 10초(기본)마다 미리 받아 파일로 쓰고, 서버는 읽기만 한다. 서버가 읽는 일은 따로 한다. 서버 쪽 읽기는 `crates/server/src/shared_data/rankings.rs`다.
+수집 데몬이 배정표에 적은 조건의 순위를 10초(기본)마다 미리 받아 파일로 쓰고, 서버는 읽기만 한다. 서버가 읽는 일은 따로 한다. 서버 쪽 읽기는 `crates/shared-data/src/rankings.rs`다.
 
 배정 예:
 
@@ -271,7 +271,7 @@ TR 줄:
 
 - `options.variants`는 미리 만들 조건 목록이다. 항목은 서버 `api::Ranking`의 JSON에서 `excludes`를 뺀 것이다(적어도 무시한다). 없으면 기본 목록(`default_rankings()`)이다. 종류마다 기본 선택값(웹의 시작 선택값) × 시장(전체·코스피·코스닥, 프로그램·호가잔량은 코스피·코스닥, 많이 본 종목은 시장 없음) × 통합 거래소로 35개다. `options.pages`는 조건마다 받을 쪽 수로 기본 5(1~30)다. 같은 조건을 두 번 적으면 읽기 오류다.
 - 시간대는 관측일 08:00~20:00이다.
-- 조건의 키는 서버 순위 캐시 `QueryKey`의 본문과 같은 규칙(`market_source::rankings::condition_key`: `Ranking`의 JSON에서 `excludes`를 뺀 글자)이다. 서버는 요청의 조건을 같은 함수로 키로 만들어 찾는다.
+- 조건의 키는 순위 캐시 `QueryKey`의 본문과 같은 규칙(`shared_data::condition_key`, `market_source::rankings::condition_key`로 재수출: `Ranking`의 JSON에서 `excludes`를 뺀 글자)이다. 서버는 요청의 조건을 같은 함수로 키로 만들어 찾는다.
 - 받을 키는 `keys` 순서가 우선순위다. 조건마다 그 키가 받을 수 있는지(`RankingSource::check`: 종류, 선택값, 조합)를 보고, 처음 받을 수 있는 키의 증권사에 속한 키들이 그 조건을 조건 번호 순으로 나눠 받는다. 받을 수 있는 키가 없으면 첫 키가 그 조건을 `unavailable`로 적는다. 예: 한투 키가 첫째, 키움 키가 둘째면 한투가 받지 못하는 조건(외국인 연속 순매수, 프로그램 순매수, 한투가 당일 누적만 받는 많이 본 종목 `minute1` 등)만 키움 키로 나간다.
 - 연속조회는 `pages`쪽까지 걷는다. 목록이 먼저 끝나면(`end`) 거기서 멈춘다. 한투 순위는 한 쪽으로 끝난다.
 - 조건 하나가 실패하면 그 조건만 이전 값(`last`)을 두고 `state`를 `failed`로 적는다. 다른 조건은 새 값이다.
@@ -288,7 +288,7 @@ TR 줄:
 
 ## 종목 흐름
 
-`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/server/src/shared_data/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다([수집 거래원 API](collected-brokers-api.md)).
+`collect` 자식이 받은 실시간 프레임 가운데 종류 표(`crates/collector/src/shared/flow/mod.rs`의 `FLOW_KINDS`)에 든 타입을 종목마다 1초 묶음으로 `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`에 덧붙인다. `--shared`가 없으면 쓰지 않는다. 종목코드는 `_AL`을 뗀 글자다. 형식과 쓰기·읽기 타입(`FlowDescription`, `FlowRow`, `FlowBlock`, `FlowWriter`, `FlowCursor`)은 `crates/shared-data/src/symbol_flow.rs`에 있다. 종목마다 파일이 나뉘므로 `DataKind`와 서버의 `SharedData` 주기 폴링에는 넣지 않는다. 서버는 거래원(`0F`) 흐름을 요청한 종목에 한해 읽어 준다([수집 거래원 API](collected-brokers-api.md)).
 
 - **경로**:
   - 흐름 파일: `<공용 자료 폴더>/symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow` (`flow_path`)
@@ -307,7 +307,7 @@ TR 줄:
 
 ## 고래 체결 (`whales`)
 
-`collect` 자식이 `--shared`가 있을 때 받은 실시간 `0B`(주식체결)에서 체결 금액이 1,000만 원 이상인 부호 있는 체결만 골라 250ms마다 `<공용 자료 폴더>/whales/<YYYYMMDD>/<키 이름>.jsonl`에 묶어 덧붙인다. 형식과 작성기·커서(`WhaleLogRecord`, `WhaleLogWriter`, `WhaleLogCursor`, `WhaleDayTailer`)는 `crates/server/src/shared_data/whales.rs`, 수집 탭은 `crates/collector/src/shared/whales/`에 있다. `DataKind`와 서버의 `SharedData::poll_once`에는 넣지 않고, 서버 고래 소스가 250ms 주기로 당일 폴더를 직접 tail한다.
+`collect` 자식이 `--shared`가 있을 때 받은 실시간 `0B`(주식체결)에서 체결 금액이 1,000만 원 이상인 부호 있는 체결만 골라 250ms마다 `<공용 자료 폴더>/whales/<YYYYMMDD>/<키 이름>.jsonl`에 묶어 덧붙인다. 형식과 작성기·커서(`WhaleLogRecord`, `WhaleLogWriter`, `WhaleLogCursor`, `WhaleDayTailer`)는 `crates/shared-data/src/whales.rs`, 수집 탭은 `crates/collector/src/shared/whales/`에 있다. `DataKind`와 서버의 `SharedData::poll_once`에는 넣지 않고, 서버 고래 소스가 250ms 주기로 당일 폴더를 직접 tail한다.
 
 - **대상과 부호 규칙**: `_AL`로 끝나고 `domain::StockCode::parse`를 지나는 종목의 `0B`만 읽는다. 수량(`f15`) 원문 접두사 `'+'`는 `buy`, `'-'`는 `sell`로 기록하고, 부호가 없는 동시호가 체결은 제외한다. `priceWon × qty < 10_000_000` 항목도 쓰지 않는다.
 - **줄 형식(camelCase, 머리 줄 없음)**:

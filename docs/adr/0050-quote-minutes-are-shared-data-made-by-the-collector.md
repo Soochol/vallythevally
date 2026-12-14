@@ -21,5 +21,5 @@
 ## Consequences
 
 - 오늘과 지난 날 모두 수집기 공용 자료를 읽는다. 앱 서버는 호가 지표를 위한 당일 저장소를 두지 않는다.
-- 형식·집계·파일 입출력은 `crates/server/src/shared_data/quote_minutes/` 한 곳에 두고, 수집기(장중·마감 정리)와 서버 HTTP 경로가 같은 타입과 함수를 쓴다.
+- 형식·집계·파일 입출력은 `crates/shared-data/src/quote_minutes/` 한 곳에 두고, 수집기(장중·마감 정리)와 서버 HTTP 경로가 같은 타입과 함수를 쓴다.
 - 상세 파일 배치와 JSON 형식은 [`docs/collector-shared-data.md`](../collector-shared-data.md)의 "분 호가" 절을 따른다.
