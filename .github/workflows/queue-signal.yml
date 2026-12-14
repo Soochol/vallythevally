@@ -1,0 +1,16 @@
+name: Queue signal
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.event.label.name == 'queue'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "queue label on PR $PR_NUMBER"
