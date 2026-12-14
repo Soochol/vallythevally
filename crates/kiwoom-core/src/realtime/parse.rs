@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -85,11 +86,53 @@ pub(crate) fn parse_account_event(entry: &Value) -> Option<AccountEvent> {
     Some(AccountEvent { kind, account: Secret::new(account), fill })
 }
 
+pub trait FidText {
+    fn fid(&self, fid: &str) -> Option<&str>;
+
+    fn fid_text(&self, fid: &str) -> Option<Cow<'_, str>> {
+        self.fid(fid).map(Cow::Borrowed)
+    }
+
+    fn is_fid_object(&self) -> bool {
+        true
+    }
+
+    fn account_fill(&self) -> Option<AccountFill> {
+        None
+    }
+}
+
+impl FidText for Value {
+    fn fid(&self, fid: &str) -> Option<&str> {
+        self.get(fid).and_then(Value::as_str)
+    }
+
+    fn fid_text(&self, fid: &str) -> Option<Cow<'_, str>> {
+        match self.get(fid)? {
+            Value::String(text) => Some(Cow::Borrowed(text.as_str())),
+            Value::Number(number) => Some(Cow::Owned(number.to_string())),
+            _ => None,
+        }
+    }
+
+    fn is_fid_object(&self) -> bool {
+        self.is_object()
+    }
+
+    fn account_fill(&self) -> Option<AccountFill> {
+        parse_account_fill(self)
+    }
+}
+
 pub fn parse_real_item(entry: &Value) -> Result<RealItem, WireError> {
     let text = |k: &str| entry.get(k).and_then(Value::as_str).ok_or_else(|| WireError(format!("REAL 항목에 {k}가 없습니다")));
     let (kind, item) = (text("type")?, text("item")?);
     let values = entry.get("values").ok_or_else(|| WireError(format!("{kind} {item}: values가 없습니다")))?;
-    let field = |fid: &str| values.get(fid).and_then(Value::as_str).ok_or_else(|| WireError(format!("{kind} {item}: FID {fid}가 없습니다")));
+    parse_real_fields(kind, item, values)
+}
+
+pub fn parse_real_fields(kind: &str, item: &str, values: &dyn FidText) -> Result<RealItem, WireError> {
+    let field = |fid: &str| values.fid(fid).ok_or_else(|| WireError(format!("{kind} {item}: FID {fid}가 없습니다")));
     match kind {
         "0B" => {
             let code = item.strip_suffix("_AL").ok_or_else(|| WireError(format!("0B 통합 시세(_AL)가 아닙니다: {item:?}")))?;
@@ -104,7 +147,7 @@ pub fn parse_real_item(entry: &Value) -> Result<RealItem, WireError> {
             if qty == 0 {
                 return Ok(RealItem::AuctionOnly);
             }
-            let exchange = match values.get("9081").and_then(Value::as_str).map(str::trim) {
+            let exchange = match values.fid("9081").map(str::trim) {
                 Some("KRX") => Some(Exchange::Krx),
                 Some("NXT") => Some(Exchange::Nxt),
                 _ => None,
@@ -115,7 +158,7 @@ pub fn parse_real_item(entry: &Value) -> Result<RealItem, WireError> {
                 Some(DayTotals { change_centi, cumulative: Volume(unsigned(field("13").ok()?).ok()?), traded_million_won })
             })();
             let strength_centi = field("228").ok().and_then(|s| level_centi(s.trim().trim_start_matches(['+', '-'])));
-            let same_time_ratio_centi = values.get("851").and_then(Value::as_str).and_then(|s| {
+            let same_time_ratio_centi = values.fid("851").and_then(|s| {
                 let s = s.trim();
                 if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
                     return None;
@@ -144,7 +187,7 @@ pub fn parse_real_item(entry: &Value) -> Result<RealItem, WireError> {
         VI_REAL_TYPE => parse_vi(item, values),
         "00" | "04" => {
             let kind = account_kind(kind).expect("계좌 실시간 구분");
-            let fill = (kind == AccountKind::OrderFill).then(|| parse_account_fill(values)).flatten();
+            let fill = (kind == AccountKind::OrderFill).then(|| values.account_fill()).flatten();
             Ok(RealItem::Account(AccountEvent { kind, account: Secret::new(field("9201")?.trim().to_owned()), fill }))
         }
         other => Ok(RealItem::OtherType(other.to_owned())),
@@ -165,24 +208,21 @@ fn book_item(item: &str) -> Result<(Symbol, Venue), WireError> {
     StockCode::parse(code).map(|code| (Symbol::Stock(code), venue)).map_err(|e| WireError(format!("{e}: {item:?}")))
 }
 
-fn fid_or<T: Default>(values: &Value, fid: impl fmt::Display, read: fn(&str) -> Result<T, WireError>) -> Result<T, WireError> {
-    let text = match values.get(fid.to_string()) {
-        Some(Value::String(text)) => text.trim().to_owned(),
-        Some(Value::Number(number)) => number.to_string(),
-        _ => String::new(),
-    };
-    if text.is_empty() { Ok(T::default()) } else { read(&text) }
+fn fid_or<T: Default>(values: &dyn FidText, fid: impl fmt::Display, read: fn(&str) -> Result<T, WireError>) -> Result<T, WireError> {
+    let text = values.fid_text(&fid.to_string());
+    let trimmed = text.as_deref().map(str::trim).unwrap_or_default();
+    if trimmed.is_empty() { Ok(T::default()) } else { read(trimmed) }
 }
 
-fn required_time(values: &Value, fid: &str, kind: &str, item: &str) -> Result<TimeOfDay, WireError> {
-    hhmmss(values.get(fid).and_then(Value::as_str).ok_or_else(|| WireError(format!("{kind} {item}: FID {fid}가 없습니다")))?)
+fn required_time(values: &dyn FidText, fid: &str, kind: &str, item: &str) -> Result<TimeOfDay, WireError> {
+    hhmmss(values.fid(fid).ok_or_else(|| WireError(format!("{kind} {item}: FID {fid}가 없습니다")))?)
 }
 
-fn won_or_absent(values: &Value, fid: u32) -> Result<Option<Price>, WireError> {
+fn won_or_absent(values: &dyn FidText, fid: u32) -> Result<Option<Price>, WireError> {
     Ok(Price::from_centi(fid_or(values, fid, unsigned)?.checked_mul(100).ok_or_else(|| WireError(format!("FID {fid}: 가격이 너무 큽니다")))?))
 }
 
-fn book_side(values: &Value, price_base: u32, qty_base: u32) -> Result<[Option<BookLevel>; BOOK_DEPTH], WireError> {
+fn book_side(values: &dyn FidText, price_base: u32, qty_base: u32) -> Result<[Option<BookLevel>; BOOK_DEPTH], WireError> {
     let mut levels = [None; BOOK_DEPTH];
     for (depth, level) in levels.iter_mut().enumerate() {
         let depth = depth as u32 + 1;
@@ -192,7 +232,7 @@ fn book_side(values: &Value, price_base: u32, qty_base: u32) -> Result<[Option<B
     Ok(levels)
 }
 
-fn book_expected(values: &Value) -> Option<ExpectedTrade> {
+fn book_expected(values: &dyn FidText) -> Option<ExpectedTrade> {
     let read = |price_fid: u32, qty_fid: u32| -> Option<ExpectedTrade> {
         let price = won_or_absent(values, price_fid).ok()??;
         let qty = fid_or(values, qty_fid, unsigned).ok()?;
@@ -201,7 +241,7 @@ fn book_expected(values: &Value) -> Option<ExpectedTrade> {
     read(291, 292).or_else(|| read(23, 24))
 }
 
-fn parse_book(item: &str, values: &Value) -> Result<BookSnapshot, WireError> {
+fn parse_book(item: &str, values: &dyn FidText) -> Result<BookSnapshot, WireError> {
     let expected = book_expected(values);
     let (symbol, venue) = book_item(item)?;
     Ok(BookSnapshot {
@@ -216,7 +256,7 @@ fn parse_book(item: &str, values: &Value) -> Result<BookSnapshot, WireError> {
     })
 }
 
-fn parse_after_hours(item: &str, values: &Value) -> Result<AfterHoursTotals, WireError> {
+fn parse_after_hours(item: &str, values: &dyn FidText) -> Result<AfterHoursTotals, WireError> {
     Ok(AfterHoursTotals {
         symbol: combined_stock("0E", item)?,
         hhmmss: required_time(values, "21", "0E", item)?,
@@ -234,8 +274,8 @@ fn vi_target(item: &str) -> Option<(StockCode, ViMarket)> {
     StockCode::parse(raw).ok().map(|code| (code, market))
 }
 
-fn parse_vi(item: &str, values: &Value) -> Result<RealItem, WireError> {
-    let text = |fid: &str| values.get(fid).and_then(Value::as_str).map(str::trim).unwrap_or_default();
+fn parse_vi(item: &str, values: &dyn FidText) -> Result<RealItem, WireError> {
+    let text = |fid: &str| values.fid(fid).map(str::trim).unwrap_or_default();
     let Some((code, market)) = vi_target(item) else {
         return Ok(RealItem::IgnoredVi);
     };
@@ -265,7 +305,7 @@ pub fn vi_release_time(text: &str) -> Result<Option<TimeOfDay>, WireError> {
     }
 }
 
-fn parse_program(item: &str, values: &Value) -> Result<RealProgramTrade, WireError> {
+fn parse_program(item: &str, values: &dyn FidText) -> Result<RealProgramTrade, WireError> {
     Ok(RealProgramTrade {
         symbol: combined_stock("0w", item)?,
         hhmmss: required_time(values, "20", "0w", item)?,
@@ -321,26 +361,16 @@ pub fn parse_broker_sides<'a>(
     Ok((sells, buys))
 }
 
-fn broker_side(values: &Value, code_base: u32, name_base: u32, qty_base: u32, change_base: u32) -> Result<Vec<BrokerEntry>, WireError> {
-    let get = |fid: u32| match values.get(fid.to_string()) {
-        Some(Value::String(text)) => Some(std::borrow::Cow::Borrowed(text.as_str())),
-        Some(Value::Number(number)) => Some(std::borrow::Cow::Owned(number.to_string())),
-        _ => None,
-    };
+fn broker_side(values: &dyn FidText, code_base: u32, name_base: u32, qty_base: u32, change_base: u32) -> Result<Vec<BrokerEntry>, WireError> {
+    let get = |fid: u32| values.fid_text(&fid.to_string());
     parse_broker_side(&get, code_base, name_base, qty_base, change_base)
 }
 
-fn parse_broker(item: &str, values: &Value) -> Result<BrokerSnapshot, WireError> {
-    if !values.is_object() {
+fn parse_broker(item: &str, values: &dyn FidText) -> Result<BrokerSnapshot, WireError> {
+    if !values.is_fid_object() {
         return Err(WireError(format!("0F {item}: values가 객체가 아닙니다")));
     }
-    let parse_opt_i64 = |fid: &str| {
-        values.get(fid).and_then(|v| match v {
-            Value::String(s) => s.trim().replace(',', "").parse::<i64>().ok(),
-            Value::Number(n) => n.as_i64(),
-            _ => None,
-        })
-    };
+    let parse_opt_i64 = |fid: &str| values.fid_text(fid).and_then(|text| text.trim().replace(',', "").parse::<i64>().ok());
     Ok(BrokerSnapshot {
         symbol: combined_stock("0F", item)?,
         sells: broker_side(values, 145, 140, 160, 165)?,
