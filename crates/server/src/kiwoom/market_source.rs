@@ -13,9 +13,9 @@ use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesRespo
 use crate::api;
 use crate::market_source::KiwoomHandle;
 use crate::market_source::{
-    ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
+    ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals,
+    TapePage, directory_of,
 };
-use crate::symbols::{Directory, MAX_LIST_PAGES, SymbolDirectory};
 
 impl From<&KiwoomError> for SourceFailure {
     fn from(e: &KiwoomError) -> Self {
@@ -140,16 +140,10 @@ pub async fn fetch_listing_rows<P: KiwoomPages>(pages: &P, priority: Priority) -
 }
 
 /// ka10099를 `mrkt_tp=0`, `10`으로 불러 목록을 만든다.
-async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
-    let dir = crate::symbols::directory_of(&fetch_listing_rows(pages, priority).await?.rows);
+pub async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
+    let dir = directory_of(&fetch_listing_rows(pages, priority).await?.rows);
     tracing::info!(count = dir.len(), "종목 목록을 받았습니다");
     Ok(dir)
-}
-
-pub async fn refresh_symbols(symbols: &SymbolDirectory, rest: &KiwoomRest, priority: Priority) -> Result<(), KiwoomError> {
-    let started = symbols.generation().ticket();
-    symbols.replace_if_current(started, fetch_directory(rest, priority).await?);
-    Ok(())
 }
 
 async fn chart<P, R>(pages: &P, req: &R, cursor: Option<Cursor>, period: Period, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>

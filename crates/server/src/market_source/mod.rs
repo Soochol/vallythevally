@@ -1,5 +1,6 @@
 pub mod active;
 pub mod control;
+mod directory;
 mod error;
 mod feature;
 #[path = "futures.rs"]
@@ -23,6 +24,7 @@ mod tests;
 use domain::{KstDate, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
+pub use directory::{Directory, MAX_LIST_PAGES, SearchFilter, directory_of, normalize};
 pub use error::{SourceError, SourceFailure};
 pub use feature::{MarketFeature, MarketFeatures};
 pub use index_futures::{FuturesFlowSource, FuturesNet, IndexFutures};
@@ -34,7 +36,6 @@ pub use types::{
 };
 
 use crate::api;
-use crate::symbols::Directory;
 
 pub trait MarketSource: Send + Sync + 'static {
     fn features(&self) -> MarketFeatures;
