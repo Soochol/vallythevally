@@ -9,8 +9,9 @@ use contract::ticket::{AccountId, Audience, TicketPublicKey, TicketRequest, Tick
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use url::Url;
 
 pub const START_SECS: i64 = 1_800_000_000;
@@ -305,4 +306,28 @@ impl Device {
         let request = TicketRequest { audience, signed_at_ms, signature: self.sign(&TicketRequest::signing_input(audience, signed_at_ms)) };
         serde_json::to_string(&request).unwrap()
     }
+}
+
+#[derive(Clone)]
+pub struct Captured(pub Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn captured_logs() -> &'static Captured {
+    static LOGS: OnceLock<Captured> = OnceLock::new();
+    LOGS.get_or_init(|| {
+        let logs = Captured(Arc::default());
+        let writer = logs.clone();
+        let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_ansi(false).with_writer(move || writer.clone()).try_init();
+        logs
+    })
 }

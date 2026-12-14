@@ -6,10 +6,17 @@ publish.workspace = true
 
 [lib]
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "tikk-api"
 path = "src/main.rs"
+test = false
+
+[[bin]]
+name = "tikk-api-restore"
+path = "src/bin/tikk-api-restore.rs"
+test = false
 
 [dependencies]
 service-env = { path = "../service-env" }
