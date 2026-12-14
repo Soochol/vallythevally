@@ -554,7 +554,22 @@
   },
   {
     "combined": {
-      "err": true
+      "ok": {
+        "events": [
+          "trade:RawTrade { code: \"005930\", sec: 32705, price: 71100, quantity: 10 }",
+          "tick:RawTick { symbol: \"005930\", instrument: Stock, exchange: Unstated, sec: 32705, price: 71100.0, volume: 10, cumulative_value: Some(85300) }"
+        ],
+        "reading": [
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1
+        ]
+      }
     },
     "flow": {
       "ok": {
@@ -568,19 +583,58 @@
       }
     },
     "micro": {
-      "err": true
+      "ok": {
+        "events": [
+          "Trade { code: \"005930\", price_won: 71100, signed_qty: 10 }"
+        ],
+        "reading": [
+          0,
+          1,
+          1
+        ]
+      }
     },
     "minute": {
-      "err": true
+      "ok": {
+        "events": [
+          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Unstated, sec: 32705, price: 71100.0, volume: 10, cumulative_value: Some(85300) }"
+        ],
+        "reading": [
+          1,
+          1
+        ]
+      }
     },
     "quotes": {
-      "err": true
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          1
+        ]
+      }
     },
     "trade_minute": {
-      "err": true
+      "ok": {
+        "events": [
+          "RawTrade { code: \"005930\", sec: 32705, price: 71100, quantity: 10 }"
+        ],
+        "reading": [
+          1,
+          1
+        ]
+      }
     },
     "whales": {
-      "err": true
+      "ok": {
+        "events": [],
+        "reading": [
+          0,
+          1,
+          0,
+          1
+        ]
+      }
     }
   },
   {

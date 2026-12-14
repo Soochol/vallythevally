@@ -14,6 +14,7 @@ mod overview;
 mod probe;
 pub mod quotes;
 pub mod rankings;
+pub(crate) mod real_frame;
 mod runner;
 mod themes;
 pub mod snapshot;

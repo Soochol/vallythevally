@@ -5,12 +5,11 @@ use domain::{BookSideLevel, StockCode};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use crate::shared::live_tap::unsigned_quantity;
+use crate::shared::real_frame::{ItemVenue, read_real_frame, split_item, unsigned_quantity};
 
 const BOOK_DEPTH: usize = 10;
 const QUOTE_TYPE: &str = "0D";
 const TRADE_TYPE: &str = "0B";
-const COMBINED_SUFFIX: &str = "_AL";
 
 pub fn mentions_micro_type(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -33,22 +32,6 @@ pub struct Reading {
 pub enum MicroInput<'a> {
     Book { code: &'a str, asks: &'a [BookSideLevel], bids: &'a [BookSideLevel] },
     Trade { code: &'a str, price_won: u64, signed_qty: i64 },
-}
-
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<Entry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(default)]
-    values: MicroValues,
 }
 
 #[derive(Deserialize)]
@@ -224,22 +207,30 @@ pub fn read_micro_frame(text: &str, mut sink: impl FnMut(MicroInput<'_>)) -> Res
 }
 
 fn read_micro_serde(text: &str, mut sink: impl FnMut(MicroInput<'_>)) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
-    let mut reading = Reading::default();
-    for entry in &frame.data {
+    let frame = read_real_frame(text)?;
+    let mut reading = Reading { skipped: frame.bad_entries, ..Default::default() };
+    for entry in &frame.entries {
         let kind = entry.kind.as_ref();
         if kind != QUOTE_TYPE && kind != TRADE_TYPE {
             continue;
         }
-        let Some(code) = entry.item.strip_suffix(COMBINED_SUFFIX).filter(|code| StockCode::parse(code).is_ok()) else {
+        let (code, ItemVenue::Combined) = split_item(entry.item.as_ref()) else {
+            reading.skipped += 1;
+            continue;
+        };
+        if StockCode::parse(code).is_err() {
+            reading.skipped += 1;
+            continue;
+        }
+        let Some(Ok(values)) = entry.values_text().map(serde_json::from_str::<MicroValues>) else {
             reading.skipped += 1;
             continue;
         };
         if kind == QUOTE_TYPE {
             reading.books += 1;
-            sink(MicroInput::Book { code, asks: &entry.values.asks, bids: &entry.values.bids });
+            sink(MicroInput::Book { code, asks: &values.asks, bids: &values.bids });
         } else {
-            match (entry.values.trade_price, entry.values.trade_qty) {
+            match (values.trade_price, values.trade_qty) {
                 (Some(price_won), Some(signed_qty)) => {
                     reading.trades += 1;
                     sink(MicroInput::Trade { code, price_won, signed_qty });

@@ -1,18 +1,16 @@
-use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use serde::Deserialize;
 use server::shared_data::MinuteInstrument;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
-use super::hub::{self, HubFeed, HubStats, HubTapSetting, HubWorker};
 use super::flow::{self, FLOW_KINDS, FileFlowStore, FlowFeed, FlowWorker};
+use super::hub::{self, HubFeed, HubStats, HubTapSetting, HubWorker};
 use super::micro::{self, MicroFeed, MicroWorker};
 use super::minute::{
     self, FLUSH_EVERY as MINUTE_FLUSH_EVERY, FileMinuteStore, MinuteFeed, MinuteStats, MinuteStore, MinuteWorker,
@@ -20,6 +18,7 @@ use super::minute::{
     task::Aggregator as MinuteAggregator,
 };
 use super::quotes::{self, QuoteFeed, QuoteWorker};
+use super::real_frame::read_real_frame;
 use super::trade_minute::{
     self, FileTradeMinuteStore, TradeMinuteFeed, TradeMinuteStats, TradeMinuteStore, TradeMinuteWorker,
     read::{RawTrade, trade_from_fields},
@@ -83,58 +82,6 @@ impl<S: Send + 'static> BlockingStore<S> {
     }
 }
 
-pub(crate) fn seconds_of_day(text: &str) -> Option<u32> {
-    let text = text.trim();
-    if text.len() != 6 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let part = |range: std::ops::Range<usize>| text[range].parse::<u32>().ok();
-    let (hour, minute, second) = (part(0..2)?, part(2..4)?, part(4..6)?);
-    (hour < 24 && minute < 60 && second < 60).then_some(hour * 3600 + minute * 60 + second)
-}
-
-pub(crate) fn unsigned_quantity(text: &str) -> Option<i64> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Some(0);
-    }
-    let magnitude = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
-    if magnitude.is_empty() || !magnitude.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    magnitude.parse().ok()
-}
-
-#[derive(Deserialize)]
-struct TradeFrame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<TradeEntry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct TradeEntry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(borrow, default)]
-    values: TradeValues<'a>,
-}
-
-#[derive(Deserialize, Default)]
-struct TradeValues<'a> {
-    #[serde(rename = "20", borrow)]
-    time: Option<Cow<'a, str>>,
-    #[serde(rename = "10", borrow)]
-    price: Option<Cow<'a, str>>,
-    #[serde(rename = "15", borrow)]
-    quantity: Option<Cow<'a, str>>,
-    #[serde(rename = "14", borrow)]
-    cumulative_value: Option<Cow<'a, str>>,
-    #[serde(rename = "9081", borrow)]
-    exchange: Option<Cow<'a, str>>,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CombinedReading {
     pub(crate) minute_ticks: u64,
@@ -150,37 +97,50 @@ pub(crate) fn read_trade_and_minute_frame(
     mut on_trade: impl FnMut(RawTrade<'_>),
     mut on_whale: impl FnMut(RawWhaleTrade<'_>),
 ) -> Result<CombinedReading, serde_json::Error> {
-    let frame: TradeFrame<'_> = serde_json::from_str(text)?;
-    let mut reading = CombinedReading::default();
-    for entry in &frame.data {
-        let time = entry.values.time.as_deref();
-        let price = entry.values.price.as_deref();
-        let quantity = entry.values.quantity.as_deref();
-        let cumulative_value = entry.values.cumulative_value.as_deref();
-        let exchange = entry.values.exchange.as_deref();
+    let frame = read_real_frame(text)?;
+    let mut reading = CombinedReading {
+        minute_skipped: frame.bad_entries,
+        trade_skipped: frame.bad_entries,
+        whales: WhaleReading { skipped: frame.bad_entries, ..WhaleReading::default() },
+        ..CombinedReading::default()
+    };
+    for entry in &frame.entries {
         let instrument = match entry.kind.as_ref() {
-            "0B" => {
-                match trade_from_fields(entry.item.as_ref(), time, price, quantity) {
-                    Some(trade) => {
-                        reading.trades += 1;
-                        on_trade(trade);
-                    }
-                    None => reading.trade_skipped += 1,
-                }
-                match whale_from_fields(entry.item.as_ref(), time, price, quantity, exchange) {
-                    WhaleParseOutcome::Whale(whale) => {
-                        reading.whales.whales += 1;
-                        on_whale(whale);
-                    }
-                    WhaleParseOutcome::BelowThreshold => reading.whales.below_threshold += 1,
-                    WhaleParseOutcome::Unsigned => reading.whales.unsigned += 1,
-                    WhaleParseOutcome::Skipped => reading.whales.skipped += 1,
-                }
-                MinuteInstrument::Stock
-            }
+            "0B" => MinuteInstrument::Stock,
             "0J" => MinuteInstrument::Index,
             _ => continue,
         };
+        let Some(values) = entry.trade_fields() else {
+            reading.minute_skipped += 1;
+            if instrument == MinuteInstrument::Stock {
+                reading.trade_skipped += 1;
+                reading.whales.skipped += 1;
+            }
+            continue;
+        };
+        let time = values.time.as_deref();
+        let price = values.price.as_deref();
+        let quantity = values.quantity.as_deref();
+        let cumulative_value = values.cumulative_value.as_deref();
+        let exchange = values.exchange.as_deref();
+        if instrument == MinuteInstrument::Stock {
+            match trade_from_fields(entry.item.as_ref(), time, price, quantity) {
+                Some(trade) => {
+                    reading.trades += 1;
+                    on_trade(trade);
+                }
+                None => reading.trade_skipped += 1,
+            }
+            match whale_from_fields(entry.item.as_ref(), time, price, quantity, exchange) {
+                WhaleParseOutcome::Whale(whale) => {
+                    reading.whales.whales += 1;
+                    on_whale(whale);
+                }
+                WhaleParseOutcome::BelowThreshold => reading.whales.below_threshold += 1,
+                WhaleParseOutcome::Unsigned => reading.whales.unsigned += 1,
+                WhaleParseOutcome::Skipped => reading.whales.skipped += 1,
+            }
+        }
         match tick_from_fields(entry.item.as_ref(), instrument, time, price, quantity, cumulative_value, exchange) {
             Some(tick) => {
                 reading.minute_ticks += 1;
@@ -740,6 +700,7 @@ mod tests {
     use std::io;
     use std::sync::Mutex;
 
+    use crate::shared::real_frame::{seconds_of_day, unsigned_quantity};
     use server::shared_data::{MinuteBar, TradeMinuteLine};
 
     use super::*;

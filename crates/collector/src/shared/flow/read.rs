@@ -1,13 +1,12 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use serde::Deserialize;
 use serde_json::value::RawValue;
 use server::shared_data::FlowRow;
 
+use crate::shared::real_frame::{ItemVenue, read_real_frame, split_item};
 use super::FlowKindSpec;
 
-const COMBINED_SUFFIX: &str = "_AL";
 const NXT_SUFFIX: &str = "_NX";
 const VI_TYPE_CODE: &str = "1h";
 const VI_SYMBOL_FID: u32 = 9001;
@@ -45,22 +44,6 @@ pub(crate) struct Reading {
     pub(crate) skipped: u64,
 }
 
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Option<Vec<&'a RawValue>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Option<Cow<'a, str>>,
-    #[serde(borrow, default)]
-    item: Option<Cow<'a, str>>,
-    #[serde(borrow, default)]
-    values: Option<&'a RawValue>,
-}
-
 fn value_text(raw: &RawValue) -> Option<String> {
     let text = raw.get().trim();
     match text.as_bytes().first().copied()? {
@@ -76,43 +59,32 @@ pub(crate) fn read_rows(
     kinds: &[CompiledKind],
     mut sink: impl FnMut(Extracted<'_>),
 ) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
-    let mut reading = Reading::default();
-    let Some(entries) = frame.data else {
-        return Ok(reading);
-    };
-    for raw_entry in entries {
-        let Ok(entry) = serde_json::from_str::<Entry<'_>>(raw_entry.get()) else {
-            reading.skipped += 1;
+    let frame = read_real_frame(text)?;
+    let mut reading = Reading { rows: 0, skipped: frame.bad_entries };
+    for entry in &frame.entries {
+        let Some(compiled) = kinds.iter().find(|candidate| candidate.spec.type_code == entry.kind.as_ref()) else {
             continue;
         };
-        let Some(kind) = entry.kind.as_deref() else {
-            continue;
-        };
-        let Some(compiled) = kinds.iter().find(|candidate| candidate.spec.type_code == kind) else {
-            continue;
-        };
-        let Some(item) = entry.item.as_deref() else {
-            reading.skipped += 1;
-            continue;
-        };
+        let item = entry.item.as_ref();
         let (symbol, is_nxt_vi) = if compiled.spec.type_code == VI_TYPE_CODE {
-            if item.ends_with(COMBINED_SUFFIX) {
-                continue;
-            }
-            match item.strip_suffix(NXT_SUFFIX) {
-                Some(base) => (base, true),
-                None => (item, false),
+            match split_item(item) {
+                (_, ItemVenue::Combined) => continue,
+                (base, ItemVenue::Nxt) => (base, true),
+                (base, ItemVenue::Plain) => (base, false),
             }
         } else {
-            (item.strip_suffix(COMBINED_SUFFIX).unwrap_or(item), false)
+            let symbol = match split_item(item) {
+                (code, ItemVenue::Combined) => code,
+                _ => item,
+            };
+            (symbol, false)
         };
         if symbol.len() > MAX_SYMBOL_LEN || !crate::build::day::is_path_safe_symbol(symbol) {
             reading.skipped += 1;
             continue;
         }
-        let values_map: HashMap<Cow<'_, str>, &RawValue> = match entry.values {
-            Some(raw) => match serde_json::from_str(raw.get()) {
+        let values_map: HashMap<Cow<'_, str>, &RawValue> = match entry.values_text() {
+            Some(raw) => match serde_json::from_str(raw) {
                 Ok(map) => map,
                 Err(_) => {
                     reading.skipped += 1;

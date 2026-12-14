@@ -5,10 +5,9 @@ use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use server::shared_data::{BOOK_DEPTH, BookLevel, BookRow};
 
-use crate::shared::live_tap::{seconds_of_day, unsigned_quantity};
+use crate::shared::real_frame::{ItemVenue, read_real_frame, seconds_of_day, split_item, unsigned_quantity};
 
 const QUOTE_TYPE: &str = "0D";
-const COMBINED_SUFFIX: &str = "_AL";
 
 pub fn mentions_quote_type(text: &str) -> bool {
     text.contains("\"0D\"")
@@ -18,22 +17,6 @@ pub fn mentions_quote_type(text: &str) -> bool {
 pub struct Reading {
     pub books: u64,
     pub skipped: u64,
-}
-
-#[derive(Deserialize)]
-struct Frame<'a> {
-    #[serde(borrow, default)]
-    data: Vec<Entry<'a>>,
-}
-
-#[derive(Deserialize)]
-struct Entry<'a> {
-    #[serde(rename = "type", borrow, default)]
-    kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    item: Cow<'a, str>,
-    #[serde(default)]
-    values: BookValues,
 }
 
 #[derive(Deserialize)]
@@ -118,13 +101,17 @@ impl<'de> Deserialize<'de> for BookValues {
 }
 
 pub fn read_books(text: &str, mut sink: impl FnMut(&str, &BookRow)) -> Result<Reading, serde_json::Error> {
-    let frame: Frame<'_> = serde_json::from_str(text)?;
-    let mut reading = Reading::default();
-    for entry in &frame.data {
+    let frame = read_real_frame(text)?;
+    let mut reading = Reading { books: 0, skipped: frame.bad_entries };
+    for entry in &frame.entries {
         if entry.kind.as_ref() != QUOTE_TYPE {
             continue;
         }
-        match book_of(entry) {
+        let Some(Ok(values)) = entry.values_text().map(serde_json::from_str::<BookValues>) else {
+            reading.skipped += 1;
+            continue;
+        };
+        match book_of(entry.item.as_ref(), &values) {
             Some((code, row)) => {
                 reading.books += 1;
                 sink(code, &row);
@@ -135,11 +122,13 @@ pub fn read_books(text: &str, mut sink: impl FnMut(&str, &BookRow)) -> Result<Re
     Ok(reading)
 }
 
-fn book_of<'a>(entry: &'a Entry<'_>) -> Option<(&'a str, BookRow)> {
-    let code = entry.item.strip_suffix(COMBINED_SUFFIX)?;
+fn book_of<'a>(item: &'a str, values: &BookValues) -> Option<(&'a str, BookRow)> {
+    let (code, ItemVenue::Combined) = split_item(item) else {
+        return None;
+    };
     domain::StockCode::parse(code).ok()?;
-    let sec = entry.values.sec?;
-    Some((code, BookRow { sec, asks: entry.values.asks, bids: entry.values.bids }))
+    let sec = values.sec?;
+    Some((code, BookRow { sec, asks: values.asks, bids: values.bids }))
 }
 
 #[cfg(test)]
