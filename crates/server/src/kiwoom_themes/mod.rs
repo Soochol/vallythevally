@@ -27,22 +27,7 @@ pub const FRESH_SECS: i64 = 45;
 pub const MAX_PAGES: usize = 20;
 const DEFAULT_PERIOD_DAYS: u8 = 1;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct KiwoomTheme {
-    pub code: String,
-    pub name: String,
-    #[ts(type = "number")]
-    pub stock_count: u64,
-    pub change_rate: f64,
-    pub period_return: f64,
-    #[ts(type = "number")]
-    pub rising: u64,
-    #[ts(type = "number")]
-    pub falling: u64,
-    pub leaders: Vec<String>,
-}
+pub use crate::api::KiwoomTheme;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -5327,3 +5327,30 @@ pub struct ServerMode {
     #[ts(optional)]
     pub open_overrides: Option<Vec<String>>,
 }
+
+pub mod market_overview;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexFutures {
+    Kospi200,
+    Kosdaq150,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KiwoomTheme {
+    pub code: String,
+    pub name: String,
+    #[ts(type = "number")]
+    pub stock_count: u64,
+    pub change_rate: f64,
+    pub period_return: f64,
+    #[ts(type = "number")]
+    pub rising: u64,
+    #[ts(type = "number")]
+    pub falling: u64,
+    pub leaders: Vec<String>,
+}
