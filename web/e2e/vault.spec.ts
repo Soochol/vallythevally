@@ -1,5 +1,4 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { clickVaultButton, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
@@ -53,8 +52,6 @@ const test = base.extend<{
     await use(bodies);
   },
 });
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const vault = (page: Page): FrameLocator => page.frameLocator('iframe[title="증권사 키 금고"]');

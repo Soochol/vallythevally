@@ -31,7 +31,9 @@ export const fillDaysAsked = (kiwoom: SyntheticKiwoom): string[] => kiwoom.apiRe
 
 export async function openDirectJournal(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
-  await page.goto("/journal");
+  await page.route("**/__e2e_seed__", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("/__e2e_seed__");
   await storeVaultKey(page, KEY_ONE);
-  await page.reload();
+  await page.unroute("**/__e2e_seed__");
+  await page.goto("/journal");
 }

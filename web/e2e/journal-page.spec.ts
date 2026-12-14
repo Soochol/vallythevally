@@ -24,7 +24,7 @@ interface HistoryDayFixture {
 
 const DEFAULT_TODAY_DAYS: readonly HistoryDayFixture[] = [
   {
-    day: "2026-11-27",
+    day: "2026-11-02",
     executions: [
       { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 70_000, time: "09:05:00", venue: "krx" },
       { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 72_000, time: "09:22:00", venue: "krx" },
@@ -35,13 +35,13 @@ const DEFAULT_TODAY_DAYS: readonly HistoryDayFixture[] = [
   },
 ];
 
-const MULTI_PERIOD_TODAY = "2026-03-27";
-const MULTI_PERIOD_NOW = new Date("2026-03-27T10:30:00+09:00");
-const MULTI_PERIOD_OLDEST = "20251210";
+const MULTI_PERIOD_TODAY = "2026-03-17";
+const MULTI_PERIOD_NOW = new Date("2026-03-17T10:30:00+09:00");
+const MULTI_PERIOD_OLDEST = "20251231";
 
 const MULTI_PERIOD_DAYS: readonly HistoryDayFixture[] = [
   {
-    day: "2025-12-12",
+    day: "2025-12-31",
     executions: [
       { orderNo: "Y0B1", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 180_000, time: "09:10:00", venue: "krx" },
       { orderNo: "Y0S1", code: "035420", name: "NAVER", side: "sell", quantity: 5, price: 190_000, time: "10:15:00", venue: "krx" },
@@ -69,7 +69,7 @@ const MULTI_PERIOD_DAYS: readonly HistoryDayFixture[] = [
     ],
   },
   {
-    day: "2026-03-24",
+    day: "2026-03-16",
     executions: [
       { orderNo: "W1B1", code: "012450", name: "한화에어로스페이스", side: "buy", quantity: 4, price: 350_000, time: "09:15:00", venue: "krx" },
       { orderNo: "W1S1", code: "012450", name: "한화에어로스페이스", side: "sell", quantity: 4, price: 360_000, time: "10:20:00", venue: "krx" },
@@ -83,7 +83,7 @@ const MULTI_PERIOD_DAYS: readonly HistoryDayFixture[] = [
 
 const RICH_DAYS: readonly HistoryDayFixture[] = [
   {
-    day: "2026-11-27",
+    day: "2026-11-02",
     executions: [
       { orderNo: "T1B", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
       { orderNo: "T1S", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_500, time: "09:15:00", venue: "krx" },
@@ -108,7 +108,7 @@ const RICH_DAYS: readonly HistoryDayFixture[] = [
   },
 ];
 
-const JOURNAL_NOW = new Date("2026-11-27T10:30:00+09:00");
+const JOURNAL_NOW = new Date("2026-11-02T10:30:00+09:00");
 
 function kt00007Answer(days: readonly HistoryDayFixture[], oldestCompact?: string): (request: ApiRequest) => { body: string } | undefined {
   const byDay = new Map(days.map((entry) => [entry.day.replaceAll("-", ""), entry.executions]));
@@ -251,9 +251,9 @@ test("/journal과 /journal/analytics 2페이지가 분리되어 오가며 날짜
   await page.getByTestId("analytics-cost-switch").click();
 
   await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
-  await page.getByTestId("analytics-cal-day-2026-11-27").click();
+  await page.getByTestId("analytics-cal-day-2026-11-02").click();
   await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-period-label")).toContainText("2026.11.27");
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.11.02");
 
   await page.getByTestId("journal-go-analytics").click();
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
@@ -297,7 +297,7 @@ test("/journal과 /journal/analytics에서 과거 기간(주·월·이전월·�
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "전체", exact: true }).click();
   await expect(page.getByTestId("period-pnl-row-2025-12")).toBeVisible({ timeout: 30_000 });
-  expect(fillDaysAsked(kiwoom)).toContain("20251212");
+  expect(fillDaysAsked(kiwoom)).toContain("20251231");
 
   await page.getByTestId("period-pnl-jump-2025-12").click();
   await expect(page).toHaveURL(/\/journal$/);
@@ -363,7 +363,7 @@ test("/journal/analytics 기간별 손익 표가 년→월→주→일→/journa
 
   await page.getByTestId("period-pnl-row-2026-03").click();
   await expect(page.getByTestId("period-pnl-crumbs")).toContainText("2026년 3월");
-  await expect(page.getByTestId("period-pnl-row-2026-03-23")).toContainText("진행 중");
+  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toContainText("진행 중");
   await expect(page.getByTestId("period-pnl-row-2026-03-02")).toBeVisible();
   await expect(page.getByTestId("period-pnl-row-2026-03-09")).toHaveCount(0);
 
@@ -372,12 +372,12 @@ test("/journal/analytics 기간별 손익 표가 년→월→주→일→/journa
   await page.getByTestId("period-pnl-empty-toggle").click();
   await expect(page.getByTestId("period-pnl-row-2026-03-09")).toHaveCount(0);
 
-  await page.getByTestId("period-pnl-row-2026-03-23").click();
-  await expect(page.getByTestId("period-pnl-row-2026-03-27")).toBeVisible();
-  await expect(page.getByTestId("period-pnl-row-2026-03-24")).toBeVisible();
+  await page.getByTestId("period-pnl-row-2026-03-16").click();
+  await expect(page.getByTestId("period-pnl-row-2026-03-17")).toBeVisible();
+  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toBeVisible();
 
   await page.keyboard.press("Backspace");
-  await expect(page.getByTestId("period-pnl-row-2026-03-23")).toBeVisible();
+  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toBeVisible();
 
   await page.getByTestId("period-pnl-crumb-0").click();
   await expect(page.getByTestId("period-pnl-row-2025")).toBeVisible();
@@ -389,10 +389,10 @@ test("/journal/analytics 기간별 손익 표가 년→월→주→일→/journa
 
   await page.getByTestId("period-pnl-row-2026").click();
   await page.getByTestId("period-pnl-row-2026-03").click();
-  await page.getByTestId("period-pnl-row-2026-03-23").click();
-  await page.getByTestId("period-pnl-row-2026-03-27").click();
+  await page.getByTestId("period-pnl-row-2026-03-16").click();
+  await page.getByTestId("period-pnl-row-2026-03-17").click();
   await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-period-label")).toContainText("2026.03.27");
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.03.17");
 });
 
 test("장기 과거 기간이 나눠 동기화되면 자동으로 이어 받아 과거 거래를 채운다", async ({ page, context, scenario, kiwoom, gateway }) => {
@@ -410,7 +410,7 @@ test("매매복기 차트가 1·3·5·10분·일봉을 모두 지원하고 왼�
   const periodsRequested: string[] = [];
   const beforeRequested: string[] = [];
 
-  const baseT = Math.floor(Date.parse("2026-11-27T09:00:00+09:00") / 1000);
+  const baseT = Math.floor(Date.parse("2026-11-02T09:00:00+09:00") / 1000);
   const makeMinuteBars = (start: number, stepSec: number, count: number) =>
     Array.from({ length: count }, (_, i) => ({
       t: start + i * stepSec,
@@ -537,7 +537,7 @@ test("과거일 분봉 점프가 비어 있으면 당일 봉이나 합성 봉을
     },
   );
 
-  await setupDirectJournal(page, context, scenario, kiwoom, gateway, crossMonthDays);
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, crossMonthDays, new Date("2026-11-03T10:30:00+09:00"));
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
   await expect(page.getByTestId("journal-trade-row-035420")).toBeVisible();
 
@@ -550,14 +550,14 @@ test("과거일 분봉 점프가 비어 있으면 당일 봉이나 합성 봉을
 test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 우측 회차 탭과 체결 행 스포트라이트로 복기한다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const groupedDays: readonly HistoryDayFixture[] = [
     {
-      day: "2026-11-26",
+      day: "2026-11-02",
       executions: [
         { orderNo: "L0B1", code: "328130", name: "루닛", side: "buy", quantity: 10, price: 51_000, time: "09:10:00", venue: "krx" },
         { orderNo: "L0S1", code: "328130", name: "루닛", side: "sell", quantity: 10, price: 52_500, time: "09:30:00", venue: "krx" },
       ],
     },
     {
-      day: "2026-11-27",
+      day: "2026-11-03",
       executions: [
         { orderNo: "L1B1", code: "328130", name: "루닛", side: "buy", quantity: 10, price: 54_000, time: "09:06:05", venue: "krx" },
         { orderNo: "L1B2", code: "328130", name: "루닛", side: "buy", quantity: 15, price: 54_200, time: "09:06:22", venue: "krx" },
@@ -571,13 +571,13 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
       ],
     },
   ];
-  await setupDirectJournal(page, context, scenario, kiwoom, gateway, groupedDays);
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, groupedDays, new Date("2026-11-03T10:30:00+09:00"));
 
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
   const lunitRows = page.getByTestId("journal-trade-row-328130");
   await expect(lunitRows).toHaveCount(2);
 
-  const lunitTodayRow = page.locator('[data-group-key="2026-11-27|328130"]');
+  const lunitTodayRow = page.locator('[data-group-key="2026-11-03|328130"]');
   await expect(lunitTodayRow).toHaveAttribute("data-group-count", "2");
   await expect(lunitTodayRow).toContainText("2건");
   await expect(lunitTodayRow).toHaveAttribute("aria-selected", "true");
@@ -603,15 +603,15 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
   await expect(page.getByTestId("journal-group-memos")).toContainText("09:06 3분할 돌파 진입");
 
   await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "손익", exact: true }).click();
-  await expect(page.locator('[data-group-key="2026-11-27|328130"]')).toHaveAttribute("data-group-count", "2");
+  await expect(page.locator('[data-group-key="2026-11-03|328130"]')).toHaveAttribute("data-group-count", "2");
   await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "수익률", exact: true }).click();
-  await expect(page.locator('[data-group-key="2026-11-27|328130"]')).toHaveAttribute("data-group-count", "2");
+  await expect(page.locator('[data-group-key="2026-11-03|328130"]')).toHaveAttribute("data-group-count", "2");
 });
 
 test("같은 날 KRX+NXT 혼합 거래 그룹을 선택하면 combined 거래소로 봉을 조회하고 단일 거래 탭에서는 해당 거래소를 조회한다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const mixedDays: readonly HistoryDayFixture[] = [
     {
-      day: "2026-11-27",
+      day: "2026-11-02",
       executions: [
         { orderNo: "K1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
         { orderNo: "K1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
@@ -756,7 +756,7 @@ test.describe("휴대폰 매매 복기", () => {
   test("390×844에서 겹친 세로 스크롤 없이 차트 높이가 400px 이하이고 터치 대상과 넘침 기준을 지킨다", async ({ page, context, scenario, kiwoom, gateway }) => {
     await setupDirectJournal(page, context, scenario, kiwoom, gateway, [
       {
-        day: "2026-11-09",
+        day: "2026-11-02",
         executions: [
           { orderNo: "M1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:15:00", venue: "krx" },
           { orderNo: "M1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_000, time: "10:10:00", venue: "krx" },
@@ -798,17 +798,17 @@ test.describe("휴대폰 매매 복기", () => {
     await expectNoHorizontalScroll(page);
 
     await page.getByTestId("period-pnl-card-2026-03").click();
-    await expect(page.getByTestId("period-pnl-card-2026-03-23")).toBeVisible();
+    await expect(page.getByTestId("period-pnl-card-2026-03-16")).toBeVisible();
   });
 });
 
 const ZOOM_START = Date.parse("2000-01-03T00:00:00+09:00") / 1000;
-const JOURNAL_END = Date.parse("2026-11-27T15:30:00+09:00") / 1000;
+const JOURNAL_END = Date.parse("2026-11-02T15:30:00+09:00") / 1000;
 const BAR_STEP: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "10m": 600, D: 86_400 };
 
 test("일지 차트도 줌아웃하면 비는 만큼 과거 봉을 이어 받는다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const days: readonly HistoryDayFixture[] = [{
-    day: "2026-11-27",
+    day: "2026-11-02",
     executions: [
       { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 5000, time: "14:05:00", venue: "krx" },
       { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 5100, time: "14:22:00", venue: "krx" },

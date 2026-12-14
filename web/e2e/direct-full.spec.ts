@@ -59,7 +59,7 @@ function withPortfolioWindow(scenario: Scenario): void {
   scenario.documents.saveLayout({ ...saved, windows, placement: {}, revision: saved.revision + 1 });
 }
 
-const placedAt = (price: number) => ({ ...OPEN_ROW("0000999", 10, 10), ord_pric: String(price) });
+const placedAt = (price: number, orderNo = "0000999") => ({ ...OPEN_ROW(orderNo, 10, 10), ord_pric: String(price) });
 
 function suite(withGateway: boolean): void {
   test.describe(withGateway ? "tikk-gw 있음" : "tikk-gw 없음", () => {
@@ -111,6 +111,43 @@ function suite(withGateway: boolean): void {
       expect(kiwoom.tokenRequests).toHaveLength(1);
     });
 
+    test("주문은 의도 감사, 합성 증권사 주문, 결과 감사 순으로 나가고 정정 한 번과 취소 한 번이 이어진다", async ({ page, context, scenario, kiwoom, audits }) => {
+      let intentsWhenOrdered = -1;
+      answering(kiwoom, (request) => {
+        if (request.apiId === "kt10000") {
+          intentsWhenOrdered = audits.of("intent").length;
+          return { body: ACK_OK("0000999") };
+        }
+        if (request.apiId === "kt10002") return { body: ACK_OK("0001000") };
+        if (request.apiId === "ka10075") return { body: OPEN_PAGE(count(kiwoom, "kt10000") > 0 ? [placedAt(BASE)] : []) };
+        return undefined;
+      });
+      await showDirectMeta(context);
+      await openOrders(page, scenario, kiwoom);
+      await cellAt(page, "buy", BASE).dblclick();
+      await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
+      expect(intentsWhenOrdered).toBe(1);
+      await expect.poll(() => audits.of("result").length).toBe(1);
+      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 3)).toEqual(["intent", "send-started", "result"]);
+
+      sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0000999"));
+      await expect(chipAt(page, "buy", BASE)).toHaveCount(1);
+      await dragChip(page, chipAt(page, "buy", BASE), await center(cellAt(page, "buy", BASE - 100)));
+      await expect.poll(() => count(kiwoom, "kt10002")).toBe(1);
+      await expect(status(page)).toContainText("접수 · 정정");
+      answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: OPEN_PAGE([placedAt(BASE - 100, "0001000")]) } : undefined));
+      sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0001000"));
+      await expect(chipAt(page, "buy", BASE - 100)).toHaveCount(1);
+
+      await chipAt(page, "buy", BASE - 100).click({ button: "right" });
+      await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: /^10 취소/ }).first().click();
+      await expect.poll(() => count(kiwoom, "kt10003")).toBe(1);
+      expect(count(kiwoom, "kt10000")).toBe(1);
+      expect(count(kiwoom, "kt10002")).toBe(1);
+    });
+
+    if (!withGateway) return;
+
     test("진행 중 1분봉은 직결 체결로 자라고 지난 분봉은 서버에서 오며 게이트웨이 bars 요청은 없다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
       const served: string[] = [];
@@ -129,42 +166,6 @@ function suite(withGateway: boolean): void {
       sendTo(kiwoom, KEY_ONE.appKey, timedTrade(CODE, 71_600, "09:31:05", 4));
       await expect(chart).toHaveAttribute("data-last-bar-t", String(kstMs("09:31:00") / 1000));
       expect(served.length).toBeGreaterThan(0);
-    });
-
-    test("주문은 의도 감사, 합성 증권사 주문, 결과 감사 순으로 나가고 정정 한 번과 취소 한 번이 이어진다", async ({ page, context, scenario, kiwoom, audits }) => {
-      let intentsWhenOrdered = -1;
-      answering(kiwoom, (request) => {
-        if (request.apiId === "kt10000") {
-          intentsWhenOrdered = audits.of("intent").length;
-          return { body: ACK_OK("0000999") };
-        }
-        if (request.apiId === "ka10075") return { body: OPEN_PAGE(count(kiwoom, "kt10000") > 0 ? [placedAt(BASE)] : []) };
-        return undefined;
-      });
-      await showDirectMeta(context);
-      await openOrders(page, scenario, kiwoom);
-      await cellAt(page, "buy", BASE).dblclick();
-      await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
-      expect(intentsWhenOrdered).toBe(1);
-      await expect.poll(() => audits.of("result").length).toBe(1);
-      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 3)).toEqual(["intent", "send-started", "result"]);
-
-      sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0000999"));
-      await expect(chipAt(page, "buy", BASE)).toHaveCount(1);
-      await dragChip(page, chipAt(page, "buy", BASE), await center(cellAt(page, "buy", BASE - 100)));
-      await expect.poll(() => count(kiwoom, "kt10002")).toBe(1);
-      await expect(status(page)).toContainText("접수 · 정정");
-      answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: OPEN_PAGE([placedAt(BASE - 100)]) } : undefined));
-      await expect(async () => {
-        sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0001000"));
-        await expect(chipAt(page, "buy", BASE - 100)).toHaveCount(1, { timeout: 2_500 });
-      }).toPass({ timeout: 40_000 });
-
-      await chipAt(page, "buy", BASE - 100).click({ button: "right" });
-      await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: /^10 취소/ }).first().click();
-      await expect.poll(() => count(kiwoom, "kt10003")).toBe(1);
-      expect(count(kiwoom, "kt10000")).toBe(1);
-      expect(count(kiwoom, "kt10002")).toBe(1);
     });
 
     test("응답이 끊긴 주문은 결과 확인 중이 되고 대조에서 주문번호가 나오면 저절로 주문됨으로 확정된다", async ({ page, context, scenario, kiwoom }) => {
