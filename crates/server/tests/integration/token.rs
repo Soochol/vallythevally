@@ -31,8 +31,8 @@ fn static_dir(root: &Path) -> PathBuf {
     dir
 }
 
-fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+fn unix_of(kst: &str) -> i64 {
+    server::kiwoom::wire::parse_kst_datetime(kst).unwrap().unix()
 }
 
 async fn get(base: &str, path: &str) -> (u16, Value) {
@@ -89,7 +89,7 @@ async fn restarting_three_times_issues_one_token_kept_in_a_private_file() {
     assert_eq!(saved["token"]["value"], TOKEN);
     assert_eq!(saved["credential"], credential_id(APP_KEY));
     assert_eq!(saved["token"]["expires_dt"], "20991231000000");
-    assert!(saved["last_request_at"].as_i64().unwrap() > now_unix() - 60);
+    assert!(saved["last_request_at"].as_i64().unwrap() >= unix_of(common::DEFAULT_CLOCK_START));
     for secret in [APP_KEY, APP_SECRET, TOKEN] {
         assert!(!logs.contains(secret), "로그에 비밀값 {secret}이 있다:\n{logs}");
     }
@@ -100,7 +100,7 @@ async fn a_valid_saved_token_is_used_without_issuing() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": TOKEN, "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     run_until_symbols_load(&fake, &lock, &static_dir(tmp.path())).await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
@@ -113,7 +113,7 @@ async fn no_issue_within_ten_minutes_of_the_last_request_even_across_restarts() 
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let last_request = now_unix() - 60;
+    let last_request = unix_of(common::DEFAULT_CLOCK_START) - 60;
     write_token_file(&lock, json!({"token": null, "last_request_at": last_request}));
     let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
@@ -132,7 +132,7 @@ async fn an_invalid_saved_token_halts_the_key_and_is_not_reissued_on_its_own() {
     fake.reject_token("FAKE-TOKEN-old-0001");
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
     server.addr().await;
@@ -155,7 +155,7 @@ async fn reconnecting_after_an_invalid_token_issues_a_new_one_only_on_the_users_
     fake.reject_token("FAKE-TOKEN-old-0001");
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
@@ -198,7 +198,7 @@ fn with_contents(contents: &'static str) -> Setup {
 fn with_modes(dir_mode: u32, file_mode: u32) -> Setup {
     Box::new(move |root: &Path| {
         let path = root.join("state/token.json");
-        let at = now_unix() - 3600;
+        let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
         let valid = json!({"credential": credential_id(APP_KEY), "token": {"value": TOKEN, "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at});
         write_private(&path, valid.to_string().as_bytes());
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(file_mode)).unwrap();
@@ -269,7 +269,8 @@ async fn a_token_saved_for_another_app_key_is_never_sent_and_the_interval_stays_
     server.addr().await;
     let until = waiting_until(server.link_state());
     server.stop().await;
-    assert!(until > now_unix() && until <= now_unix() + 600, "{until}");
+    let clock_start = unix_of(common::DEFAULT_CLOCK_START);
+    assert!(until >= clock_start && until <= clock_start + 600, "{until}");
     assert_eq!(fake.requests(), sent_before, "토큰 파일을 다른 앱키가 써도 처음 앱키의 발급 간격은 따라와 10분 안에는 아무것도 보내지 않는다: {:?}", fake.api_ids());
 }
 
@@ -284,7 +285,7 @@ async fn a_token_file_from_before_the_records_is_read_and_keeps_working() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": TOKEN, "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     let server = Server::spawn_with(&fake, &lock, &static_dir(tmp.path()), &[("VALLY_KIWOOM_CONNECT", "start".as_ref())]);
     server.addr().await;
@@ -299,7 +300,7 @@ async fn a_token_file_from_before_the_records_is_read_and_keeps_working() {
 async fn the_block_and_disconnect_records_are_read_again_at_the_next_start() {
     let tmp = tempfile::tempdir().unwrap();
     let dist = static_dir(tmp.path());
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     let start: &[(&str, &std::ffi::OsStr)] = &[("VALLY_KIWOOM_CONNECT", "start".as_ref())];
 
     let fake = ScriptedTransport::new();

@@ -38,6 +38,7 @@ const TEST_TIME_LIMIT_SECS: u64 = 300;
 const UNSCRIPTED_GRACE: Duration = Duration::from_secs(3);
 const ABORT_GRACE: Duration = Duration::from_secs(15);
 const GUARD_POLL: Duration = Duration::from_millis(50);
+pub const DEFAULT_CLOCK_START: &str = "20261108020000";
 
 static TEST_DEADLINES: LazyLock<Mutex<std::collections::HashMap<String, Instant>>> = LazyLock::new(Default::default);
 
@@ -353,13 +354,19 @@ fn harness_config(overrides: &std::collections::HashMap<String, String>, lock: &
         ("VALLY_LOG", "server=trace".into()),
         ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1".into()),
         ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1".into()),
+        ("VALLY_KIS_BASE_URL", "http://127.0.0.1:1".into()),
+        ("VALLY_KIS_WS_URL", "ws://127.0.0.1:1".into()),
         ("VALLY_PUBLIC_IP_URL", "http://127.0.0.1:1".into()),
         ("VALLY_SCREENER_UPDATE_ON_START", "off".into()),
+        ("VALLY_CLOCK_START", DEFAULT_CLOCK_START.into()),
     ].into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
     let (key_name, secret_name) = if value("VALLY_KIWOOM_ENV") == Some("mock") { ("VALLY_KIWOOM_MOCK_APP_KEY", "VALLY_KIWOOM_MOCK_APP_SECRET") } else { ("VALLY_KIWOOM_APP_KEY", "VALLY_KIWOOM_APP_SECRET") };
     vars.insert(key_name.into(), APP_KEY.into());
     vars.insert(secret_name.into(), APP_SECRET.into());
     vars.extend(overrides.iter().filter(|(key, _)| !HARNESS_ONLY.contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())));
+    if overrides.get("VALLY_CLOCK_START").is_some_and(String::is_empty) {
+        vars.remove("VALLY_CLOCK_START");
+    }
     if value(key_name) == Some("") { vars.insert(secret_name.into(), String::new()); }
     server::config::Config::from_values(vars).unwrap().0
 }

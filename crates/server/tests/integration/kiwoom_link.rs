@@ -28,10 +28,6 @@ fn static_dir(root: &Path) -> PathBuf {
     dir
 }
 
-fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
-}
-
 async fn get(base: &str, path: &str) -> (u16, Value) {
     let resp = reqwest::get(format!("{base}{path}")).await.unwrap();
     let status = resp.status().as_u16();
@@ -224,7 +220,7 @@ async fn many_connects_at_once_issue_one_token() {
 async fn a_valid_saved_token_for_the_same_app_key_means_connect_issues_nothing() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_private(&token_path(&env.lock), json!({"credential": credential_id(APP_KEY), "token": {"value": "saved-token", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}).to_string().as_bytes());
     let server = spawn(&fake, &env, &[OFF]);
     server.addr().await;
@@ -238,7 +234,7 @@ async fn a_valid_saved_token_for_the_same_app_key_means_connect_issues_nothing()
 async fn inside_the_issue_interval_connect_waits_without_issuing_and_says_until_when() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let last_request = now_unix() - 60;
+    let last_request = unix_of(common::DEFAULT_CLOCK_START) - 60;
     write_private(&token_path(&env.lock), json!({"token": null, "last_request_at": last_request}).to_string().as_bytes());
     let server = spawn(&fake, &env, &[OFF]);
     server.addr().await;
@@ -372,7 +368,7 @@ async fn a_bars_request_before_connecting_answers_not_connected() {
 async fn rechecking_an_unreadable_token_file_clears_the_stop_without_asking_kiwoom() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     let path = token_path(&env.lock);
     write_private(&path, json!({"credential": credential_id(APP_KEY), "token": {"value": "saved-token", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}).to_string().as_bytes());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -863,7 +859,7 @@ async fn a_rejected_saved_token_inside_the_issue_interval_halts_the_connect_with
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 200, json!({"return_code": 3, "return_msg": "인증 실패[8005:Token이 유효하지 않습니다]"}));
     let env = env();
-    let at = now_unix() - 60;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 60;
     write_private(&token_path(&env.lock), json!({"credential": credential_id(APP_KEY), "token": {"value": "saved-token", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}).to_string().as_bytes());
     let server = spawn(&fake, &env, &[OFF]);
     server.addr().await;
@@ -943,7 +939,7 @@ async fn a_restart_after_a_connect_connects_by_itself_and_issues_nothing_with_th
 async fn a_restart_with_an_expired_token_connects_by_itself_with_one_issue() {
     let fake = ScriptedTransport::new();
     let env = env();
-    let at = now_unix() - 3600;
+    let at = unix_of(common::DEFAULT_CLOCK_START) - 3600;
     write_private(&token_path(&env.lock), json!({"credential": credential_id(APP_KEY), "token": {"value": "expired-token", "expires_dt": "20200101000000", "issued_at": at - 86400}, "last_request_at": at}).to_string().as_bytes());
     let server = spawn(&fake, &env, &[START]);
     server.addr().await;

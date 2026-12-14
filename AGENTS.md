@@ -7,7 +7,7 @@
 - 키움 시험은 주입한 합성 transport·세션을 사용한다. 실제 키움은 호출하지 않는다.
 - 부하·타이밍 재현은 지연 주입·가짜 시계 같은 결정적 방법이나 그 실행에만 거는 제한으로 한다. 무한 루프, `stress` 도구, 같은 시험을 여러 벌 동시에 돌리는 식으로 PC 전체에 부하를 걸지 않는다. 수단은 [`docs/e2e-tests.md`](docs/e2e-tests.md)와 [`docs/development-builds.md`](docs/development-builds.md)를 따른다.
 - 큰 빌드 출력과 임시 파일은 작업 폴더 안에 둔다.
-- PR은 CI(`ci-ok`) 통과 뒤 GitHub에서 머지한다. main에 직접 push하지 않는다.
+- PR은 `queue` 라벨을 붙여 머지 큐로 머지한다. 큐는 최신 main과 합쳐 CI(`ci-ok`)를 다시 돌린 뒤 머지한다. main에 직접 push하지 않는다.
 - 저장소 문서에는 지금 코드와 운영이 그런 것만 적는다. 누가 언제 승인했는지 같은 경위와 PR·리뷰 번호는 적지 않는다. 결정의 이유는 ADR에 적는다.
 - 설계·계획·리뷰·작업 상태 문서와 UI·UX 제안은 저장소에 두지 않고 저장소 밖 `~/.local/state/handoffs/vallythevally/<YYYY-MM-DD>-<작업>/`에 두고, 구조는 `~/.local/state/handoffs/README.md`를 따른다. 본 checkout의 `handoffs`는 그 프로젝트 폴더를 가리키는 링크이고 git이 무시한다.
 - UI·UX 제안은 외부 자원 없이 혼자 열리는 HTML 한 파일(`proposal.html`)로 만들고, 보고와 답변에는 그 파일을 `file://` 절대 경로 링크로 준다.

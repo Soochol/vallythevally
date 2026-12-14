@@ -29,7 +29,7 @@ python3 scripts/test-dev.py
 
 ### 계약 타입 TypeScript 생성
 
-`web/src/api/generated/`의 `.ts` 파일은 `#[ts(export)]`가 붙은 타입을 가진 크레이트의 단위 시험이 만든다. 브라우저 계약 DTO(`crates/browser-contract/src/lib.rs`)를 바꿨을 때는 `browser-contract` 시험을 돌려야 하며, `cargo test -p server`만 돌려서는 `browser-contract` 타입이 갱신되지 않는다. `contract/` 아래 타입은 `contract` 시험이, `server` 내부 모듈(스크리너·재무 등)에 남은 타입은 `server` 시험이 만든다. 커밋된 `web/src/api/generated/`와 일치 여부는 `crates/server/tests/integration/contract.rs`가 `HEAD` 기준으로 검사한다.
+`web/src/api/generated/`의 `.ts` 파일은 `#[ts(export)]`가 붙은 타입을 가진 크레이트의 단위 시험이 만든다. 브라우저 계약 DTO(`crates/browser-contract/src/`)를 바꿨을 때는 `browser-contract` 시험을 돌려야 하며, `cargo test -p server`만 돌려서는 `browser-contract` 타입이 갱신되지 않는다. `contract/` 아래 타입은 `contract` 시험이, `server` 내부 모듈(스크리너·재무 등)에 남은 타입은 `server` 시험이 만든다. 커밋된 `web/src/api/generated/`와 일치 여부는 `crates/server/tests/integration/contract.rs`가 `HEAD` 기준으로 검사한다.
 
 ```sh
 python3 scripts/dev.py cargo test -p browser-contract
