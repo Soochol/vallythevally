@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { CODE, marketLayout, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { CODE, marketLayout, seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { cell, chartOf, expect, type Scenario } from "./harness";
 
@@ -31,13 +31,11 @@ function refuseChartLoads(scenario: Scenario, reason: Reason) {
 
 async function openRefused(page: Page, scenario: Scenario, reason: Reason, refusals: number) {
   const state = refuseChartLoads(scenario, reason);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
+  await seedVaultKeys(page, [KEY_ONE]);
   state.remaining = refusals;
   state.loads = 0;
-  await page.reload();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
   return state;
 }
 

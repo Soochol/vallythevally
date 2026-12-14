@@ -6,9 +6,9 @@ use contract::feed::{SourceState, WhaleRow, WhaleSide as FeedWhaleSide, WhaleSum
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
 use domain::KstTime;
 use browser_contract::{WhaleEvent, WhaleSide, WhaleStockSummary};
-use market_time::Clock;
-use server::market::whale::WhaleBoard;
-use server::market::whale_source::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorWhaleTail, whale_observation_day};
+use market_time::{Clock, observation_day};
+use broker_io::market::whale::WhaleBoard;
+use shared_data::whale_tail::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorWhaleTail};
 use shared_data::{Board, DataKind, SymbolsBody};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -68,7 +68,7 @@ pub struct WhaleProducer {
 
 impl WhaleProducer {
     pub fn new(shared_dir: PathBuf, now: KstTime, link_stale_timeout: Duration) -> WhaleProducer {
-        let day = whale_observation_day(now);
+        let day = observation_day(now);
         WhaleProducer {
             tail: CollectorWhaleTail::new(shared_dir, day, link_stale_timeout),
             board: WhaleBoard::default(),
@@ -101,7 +101,7 @@ impl WhaleProducer {
     pub fn poll(&mut self, now: KstTime) -> Vec<IngestEvent> {
         let mut out = Vec::new();
         self.symbols.poll(self.tail.shared_dir());
-        let now_day = whale_observation_day(now);
+        let now_day = observation_day(now);
 
         if !self.initialized {
             self.initialized = true;

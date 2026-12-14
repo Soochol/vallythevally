@@ -30,8 +30,11 @@ export async function mountVault(page: Page): Promise<void> {
       holder.frameReplies = frameStore;
       holder.portReplies = portStore;
       holder.enginePort = undefined;
+      const iframe = document.createElement("iframe");
+      iframe.title = "엔진 시험 금고";
+      iframe.src = `${origin}/vault.html`;
       window.addEventListener("message", (event) => {
-        if (event.origin !== origin) return;
+        if (event.origin !== origin || event.source !== iframe.contentWindow) return;
         frameStore.push(event.data);
         store.push(event.data);
         if (event.data && typeof event.data === "object" && (event.data as { type?: string }).type === "engine_port" && event.ports[0]) {
@@ -46,9 +49,6 @@ export async function mountVault(page: Page): Promise<void> {
           port.start();
         }
       });
-      const iframe = document.createElement("iframe");
-      iframe.title = "엔진 시험 금고";
-      iframe.src = `${origin}/vault.html`;
       document.body.append(iframe);
     },
     { origin: VAULT_ORIGIN },
@@ -67,7 +67,7 @@ export const typed = async (page: Page, type: string) => (await replies(page)).f
 export const portTyped = async (page: Page, type: string) => (await portReplies(page)).filter((reply) => reply.type === type);
 
 export async function post(page: Page, message: Record<string, unknown>): Promise<void> {
-  await page.evaluate(({ origin, message: body }) => document.querySelector("iframe")!.contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, message });
+  await page.evaluate(({ origin, message: body }) => document.querySelector<HTMLIFrameElement>('iframe[title="엔진 시험 금고"]')!.contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, message });
 }
 
 export async function postPort(page: Page, message: Record<string, unknown>): Promise<void> {

@@ -1,4 +1,3 @@
-mod state;
 #[cfg(test)]
 mod tests;
 
@@ -16,7 +15,7 @@ use crate::market::hub::HubHandle;
 pub use crate::market_overview::observation_day as whale_observation_day;
 use crate::shared_data::{CollectorPathsSlot, WhaleLogRecord};
 
-pub use self::state::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorPollOutcome, CollectorTailPoll, CollectorWhaleTail, InitialWhaleRestore, WhaleSourceState};
+pub use shared_data::whale_tail::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorPollOutcome, CollectorTailPoll, CollectorWhaleTail, InitialWhaleRestore, WhaleSourceState};
 
 pub const WHALE_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_LOCAL_PENDING: usize = 65_536;

@@ -1,9 +1,9 @@
 import { SUNSET_TITLE } from "../src/features/sunset/copy";
-import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta, storeVaultKey } from "./fixtures/direct-app";
+import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect, test as base } from "./harness";
+import { activateWindow, expect, test as base } from "./harness";
 import { BASE, cellAt, openOrderWindow, win } from "./order-window";
 
 const KIS_KEY = { broker: "kis" as const, label: "한투 계좌", appKey: "SYNTH-KIS-LOCK-01", appSecret: "SYNTH-KIS-SECRET-01", accountNo: "50112233-44" };
@@ -36,11 +36,8 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
   scenario.publicMode.enable(PUBLIC_SESSION);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   await showDirectMeta(context, vaultGateway);
+  await seedVaultKeys(page, [KEY_ONE, KIS_KEY]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeVaultKey(page, KEY_ONE);
-  await storeVaultKey(page, KIS_KEY);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("alertdialog", { name: SUNSET_TITLE }).getByRole("button", { name: "확인" }).click();
 
   await activateWindow(page, "호가주문");

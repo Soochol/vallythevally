@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
@@ -27,11 +27,9 @@ const count = (kiwoom: SyntheticKiwoom, apiId: string): number => kiwoom.apiRequ
 const accountEvent = (orderNo: string): string => JSON.stringify({ trnm: "REAL", data: [{ type: "00", item: "", values: { "9201": ACCOUNT, "9203": orderNo, "913": "접수", "915": "+0" } }] });
 
 async function openMarket(page: Page, withBook: boolean): Promise<void> {
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (withBook) {
     await activateWindow(page, /^10호가/);
@@ -41,10 +39,8 @@ async function openMarket(page: Page, withBook: boolean): Promise<void> {
 
 async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);

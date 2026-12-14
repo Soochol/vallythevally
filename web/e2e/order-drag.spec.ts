@@ -168,7 +168,7 @@ test("사다리 밖에서는 사다리 둘레에 취소 틀이 생기고 알약�
 
 test("목록이 덮었던 자리 아래 칸에 놓으면 그 주문을 정정한다", async ({ page, scenario }) => {
   const api = await openWithOrders(page, scenario);
-  await chipAt(page, "buy", 70_000).click({ button: "right" });
+  await chipAt(page, "buy", 70_000).click({ button: "right", position: { x: 4, y: 10 } });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const box = (await menu.boundingBox())!;
   const covered = await page.locator('[data-order-cell][data-side="buy"]').evaluateAll((cells, area) => cells

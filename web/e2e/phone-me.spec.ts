@@ -1,5 +1,5 @@
 import type { StrategySummary } from "../src/api/generated/StrategySummary";
-import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { fillDaysAsked } from "./fixtures/journal-direct";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
@@ -60,9 +60,8 @@ test("공개 모드는 개인 엔진에 연결돼 있어도 계좌 구획이 이
   await showDirectMeta(context, gateway);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
 
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.goto("/?tab=me");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
@@ -87,9 +86,8 @@ test("내 것 탭에서 공개 모드 일지 구획은 막힘을 보이고 체�
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   seedBacktest(scenario);
 
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.goto("/?tab=me&section=journal");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();

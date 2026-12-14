@@ -1,4 +1,4 @@
-import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { fillDaysAsked } from "./fixtures/journal-direct";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import { expect } from "./harness";
@@ -14,9 +14,8 @@ for (const [name, device] of [["세로 390×844", PHONE], ["가로 844×390", PH
       await showDirectMeta(context, gateway);
       kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
 
+      await seedVaultKeys(page, [KEY_ONE]);
       await page.goto("/?tab=me&section=journal");
-      await storeVaultKey(page, KEY_ONE);
-      await page.reload();
       await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
       const journal = page.locator("[data-phone-pane='me']").getByTestId("phone-me-journal-section");
       await expect(journal).toContainText("이 기기에서는 일지를 볼 수 없습니다");

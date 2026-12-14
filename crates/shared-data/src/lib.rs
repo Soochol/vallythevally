@@ -1,5 +1,6 @@
 mod board;
 mod feed;
+pub mod file_stamp;
 mod format;
 pub mod futures_days;
 pub mod krx_minutes;
@@ -19,6 +20,7 @@ mod themes;
 mod trade_minute;
 mod vi;
 mod whales;
+pub mod whale_tail;
 mod write;
 
 use std::path::{Path, PathBuf};

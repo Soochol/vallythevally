@@ -2,19 +2,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use domain::{KstTime, Price, StockCode, Symbol, Venue};
 
-use crate::api::{self, UnixSeconds};
+use browser_contract::{self as api, UnixSeconds};
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket, ViReading, ViTurn, vi_session_open, vi_triggers_at};
 
-pub(crate) const ACTIVE_LIMIT_SECS: i64 = 5 * 60;
+pub const ACTIVE_LIMIT_SECS: i64 = 5 * 60;
 
-pub(crate) fn api_vi_market(market: ViMarket) -> api::ViMarket {
+pub fn api_vi_market(market: ViMarket) -> api::ViMarket {
     match market {
         ViMarket::Krx => api::ViMarket::Krx,
         ViMarket::Nxt => api::ViMarket::Nxt,
     }
 }
 
-pub(crate) fn api_vi_direction(direction: ViDirection) -> api::ViDirection {
+pub fn api_vi_direction(direction: ViDirection) -> api::ViDirection {
     match direction {
         ViDirection::Up => api::ViDirection::Up,
         ViDirection::Down => api::ViDirection::Down,
@@ -271,7 +271,7 @@ impl ViBoard {
     }
 }
 
-pub(crate) fn markets_for_venue(venue: Venue) -> &'static [ViMarket] {
+pub fn markets_for_venue(venue: Venue) -> &'static [ViMarket] {
     match venue {
         Venue::Krx => &[ViMarket::Krx],
         Venue::Nxt => &[ViMarket::Nxt],
@@ -284,7 +284,7 @@ mod tests {
     use domain::{KstDate, TimeOfDay};
 
     use super::*;
-    use crate::clock::kst;
+    use market_time::kst;
 
     const SAMSUNG: &str = "005930";
     const HYNIX: &str = "000660";

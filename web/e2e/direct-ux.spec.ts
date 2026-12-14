@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
@@ -12,11 +12,9 @@ const FORBIDDEN = /키움|한투|8005|8050|1904|점검|장애/;
 const SINCE_MS = Date.parse("2026-12-06T10:05:00+09:00");
 
 async function openWithKey(page: Page, withBook = true) {
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
-  await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (withBook) {
     await activateWindow(page, /^10호가/);
@@ -182,6 +180,7 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await expect(keyCard(page)).toContainText("시세 연결 키 없음");
   await expect(keyCard(page).getByRole("menuitem", { name: "키 등록 시작" })).toBeVisible();
   await page.keyboard.press("Escape");
+  expect(kiwoom.tokenRequests).toHaveLength(0);
 
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
@@ -325,9 +324,8 @@ test("IP가 막힌 계좌 줄은 IP 등록 필요와 해결만 말하고, 해결
 test("휴대폰에서는 더 보기가 아래 시트이고 계좌 줄이 가로로 넘치지 않는다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await storeVaultKey(page, KEY_ONE);
   await page.goto("/?tab=me");
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await openPhoneMoreItem(page, "증권사 · 계좌");

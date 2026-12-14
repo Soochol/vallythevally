@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Fill } from "../../src/api/generated/contract/Fill";
 import type { FillDay } from "../../src/api/generated/contract/FillDay";
-import { storeVaultKey } from "./direct-app";
+import { seedVaultKeys } from "./direct-app";
 import type { ApiAnswer, ApiRequest, SyntheticKiwoom } from "./kiwoom-direct/synthetic";
 import { ACCOUNT, KEY_ONE } from "./vault-engine";
 
@@ -31,9 +31,6 @@ export const fillDaysAsked = (kiwoom: SyntheticKiwoom): string[] => kiwoom.apiRe
 
 export async function openDirectJournal(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
-  await page.route("**/__e2e_seed__", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><body></body>" }));
-  await page.goto("/__e2e_seed__");
-  await storeVaultKey(page, KEY_ONE);
-  await page.unroute("**/__e2e_seed__");
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.goto("/journal");
 }

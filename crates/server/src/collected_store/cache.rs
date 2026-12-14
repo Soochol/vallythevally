@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-use super::day_index::FileStamp;
+use shared_data::file_stamp::FileStamp;
 
 pub(crate) const DEFAULT_CAPACITY: usize = 16;
 

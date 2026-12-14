@@ -1,7 +1,7 @@
 import { findForbiddenPublicCopy } from "../src/lib/publicCopy";
-import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
-import { cell, expect } from "./harness";
+import { expect } from "./harness";
 
 const kstStamp = (atMs: number): string => new Date(atMs + 9 * 3_600_000).toISOString().replace(/\D/g, "").slice(0, 14);
 const HISTORY_LIMIT = JSON.stringify({ return_code: 20, return_msg: "[2000](500001:합성 사유)" });
@@ -19,9 +19,7 @@ test("직결 일지는 증권사가 안 주는 지난 날을 빈 화면만 두�
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
   kiwoom.apiAnswer = (request) => (request.apiId === "kt00007" && (request.body.ord_dt ?? oldestServed) < oldestServed ? { body: HISTORY_LIMIT } : undefined);
   await showDirectMeta(context);
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await storeVaultKey(page, KEY_ONE);
+  await seedVaultKeys(page, [KEY_ONE]);
   await page.goto("/journal");
 
   const notice = page.getByTestId("journal-past-unavailable");

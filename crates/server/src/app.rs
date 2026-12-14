@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{KstTime, TimeOfDay};
+use domain::KstTime;
 use tokio::net::{TcpListener, TcpSocket};
 use tracing::{Level, Metadata};
 use tracing_subscriber::{Layer, Registry};
@@ -44,10 +44,7 @@ use crate::system_routes::{SystemStartup, SystemState};
 use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, kiwoom_lane_key, startup_keys_with_kis};
 use crate::kiwoom::keys::{KeyRing, KeySetup, KisFactory, Lane, LaneFactory};
 
-pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
-    Some(t) => t,
-    None => unreachable!(),
-};
+pub(crate) use crate::clock::DAILY_RESET_AT;
 const DAILY_LIST_RETRY: Duration = Duration::from_secs(5 * 60);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const LISTEN_BACKLOG: u32 = 1024;

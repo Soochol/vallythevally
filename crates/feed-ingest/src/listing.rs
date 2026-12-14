@@ -2,9 +2,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use domain::{StockCode, Symbol};
-use market_time::{Clock, next_daily};
+use market_time::{Clock, DAILY_RESET_AT, next_daily};
 use broker_io::market_source::{Directory, MarketSource, Priority, SourceError};
-use server::shared_reads::DAILY_RESET_AT;
 use tokio::task::JoinHandle;
 
 use crate::expected::NxtListing;

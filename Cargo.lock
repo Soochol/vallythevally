@@ -1246,7 +1246,6 @@ dependencies = [
  "market-time",
  "serde",
  "serde_json",
- "server",
  "shared-data",
  "test-features",
  "tokio",
