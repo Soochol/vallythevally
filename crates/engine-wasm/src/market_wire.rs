@@ -7,6 +7,7 @@ const TAG_BOOK: u8 = 1;
 const TAG_PROGRAM: u8 = 2;
 const TAG_BROKERS: u8 = 3;
 const TAG_QUOTE: u8 = 4;
+const TAG_INDEX: u8 = 5;
 
 pub struct EncodedBatch {
     pub bytes: Option<Vec<u8>>,
@@ -149,8 +150,17 @@ impl BatchEncoder {
                 self.bytes.extend_from_slice(&(state.traded_won as f64).to_le_bytes());
                 Ok(())
             }
+            MarketData::Index { symbol, state } => {
+                self.bytes.push(TAG_INDEX);
+                push_short_string(&mut self.bytes, symbol.as_str())?;
+                self.bytes.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+                self.bytes.extend_from_slice(&state.level_centi.to_le_bytes());
+                self.bytes.push(u8::from(state.change_centi.is_some()));
+                self.bytes.extend_from_slice(&state.change_centi.unwrap_or(0).to_le_bytes());
+                self.bytes.extend_from_slice(&(state.cumulative_volume as f64).to_le_bytes());
+                Ok(())
+            }
             MarketData::Bars { .. }
-            | MarketData::Index { .. }
             | MarketData::AfterHours { .. }
             | MarketData::Vi { .. }
             | MarketData::Whales { .. } => Err(()),
@@ -181,16 +191,16 @@ fn push_u8(out: &mut Vec<u8>, value: usize) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use contract::SymbolCode;
-    use contract::feed::{BookLevel, BookState, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
+    use contract::feed::{AfterHoursState, BookLevel, BookState, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
 
     use super::*;
 
     #[test]
     fn mixed_wire_and_unsupported_items_skip_only_unsupported_ones() {
         let mut enc = BatchEncoder::new();
-        enc.push(&MarketData::Index {
-            symbol: SymbolCode::parse("IDX:001").unwrap(),
-            state: IndexState { at_ms: 1, level_centi: 250_000, change_centi: None, cumulative_volume: 1 },
+        enc.push(&MarketData::AfterHours {
+            symbol: SymbolCode::parse("005930").unwrap(),
+            state: AfterHoursState { at_ms: 1, total_ask: 10, total_bid: 20 },
         });
         enc.push(&MarketData::Trades {
             symbol: SymbolCode::parse("005930").unwrap(),
@@ -207,9 +217,9 @@ mod tests {
     #[test]
     fn only_unsupported_items_produce_no_bytes() {
         let mut enc = BatchEncoder::new();
-        enc.push(&MarketData::Index {
-            symbol: SymbolCode::parse("IDX:001").unwrap(),
-            state: IndexState { at_ms: 1, level_centi: 250_000, change_centi: None, cumulative_volume: 1 },
+        enc.push(&MarketData::AfterHours {
+            symbol: SymbolCode::parse("005930").unwrap(),
+            state: AfterHoursState { at_ms: 1, total_ask: 10, total_bid: 20 },
         });
         let batch = enc.finish();
         assert_eq!(batch.skipped, 1);
@@ -269,6 +279,40 @@ mod tests {
         expected.extend_from_slice(&state.low.to_le_bytes());
         expected.extend_from_slice(&(state.volume as f64).to_le_bytes());
         expected.extend_from_slice(&(state.traded_won as f64).to_le_bytes());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn index_item_encodes_with_tag_and_fixed_fields() {
+        let mut enc = BatchEncoder::new();
+        let kospi = IndexState {
+            at_ms: 1_762_650_000_123,
+            level_centi: 254_321,
+            change_centi: Some(-1_234),
+            cumulative_volume: 456_789_012,
+        };
+        let kosdaq = IndexState {
+            at_ms: 1_762_650_001_456,
+            level_centi: 85_010,
+            change_centi: None,
+            cumulative_volume: 0,
+        };
+        enc.push(&MarketData::Index { symbol: SymbolCode::parse("IDX:001").unwrap(), state: kospi });
+        enc.push(&MarketData::Index { symbol: SymbolCode::parse("IDX:101").unwrap(), state: kosdaq });
+        let batch = enc.finish();
+        assert_eq!(batch.skipped, 0);
+        let bytes = batch.bytes.expect("지수 항목은 인코딩된다");
+        let mut expected = vec![MARKET_WIRE_VERSION, 2, 0];
+        for (code, state) in [(b"IDX:001", kospi), (b"IDX:101", kosdaq)] {
+            expected.push(TAG_INDEX);
+            expected.push(code.len() as u8);
+            expected.extend_from_slice(code);
+            expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+            expected.extend_from_slice(&state.level_centi.to_le_bytes());
+            expected.push(u8::from(state.change_centi.is_some()));
+            expected.extend_from_slice(&state.change_centi.unwrap_or(0).to_le_bytes());
+            expected.extend_from_slice(&(state.cumulative_volume as f64).to_le_bytes());
+        }
         assert_eq!(bytes, expected);
     }
 }

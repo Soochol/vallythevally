@@ -82,8 +82,8 @@ fn channels_the_collector_does_not_carry_are_not_served() {
     assert!(!tap_serves(&demand("005930", FeedChannel::AfterHours)));
     assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
     assert!(tap_serves(&demand("005930", FeedChannel::Quote)));
-    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }));
-    assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }));
+    assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }));
+    assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }));
     assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Nxt }));
 }
 
@@ -115,6 +115,34 @@ fn quote_only_demand_picks_0b_without_0h_and_filters_output_channels() {
     let mut trades_interpreter = Interpreter::new();
     let trades_out = trades_interpreter.frame(&frame, &trades_wanted, recv_ms);
     assert!(trades_out.iter().all(|data| matches!(data, MarketData::Trades { .. })), "{trades_out:?}");
+
+    let krx_wanted = Wanted::from_demand(&BTreeSet::from([DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Krx }]));
+    let nxt_wanted = Wanted::from_demand(&BTreeSet::from([DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue: FeedVenue::Nxt }]));
+    let nxt_frame = serde_json::json!({
+        "trnm": "REAL",
+        "data": [{
+            "type": "0B",
+            "item": "005930_AL",
+            "values": {"20": "093002", "10": "+71800", "11": "+1800", "13": "6500", "14": "460", "15": "+3", "16": "+70500", "17": "+71800", "18": "-70100", "9081": "NXT"}
+        }]
+    })
+    .to_string();
+
+    let mut krx_interpreter = Interpreter::new();
+    let krx_from_krx = krx_interpreter.frame(&frame, &krx_wanted, recv_ms);
+    assert_eq!(krx_from_krx.len(), 1);
+    let MarketData::Quote { symbol, venue, state } = &krx_from_krx[0] else { panic!("{krx_from_krx:?}") };
+    assert_eq!((symbol.as_str(), *venue), ("005930", FeedVenue::Krx));
+    assert_eq!((state.price, state.previous_close, state.open, state.high, state.low, state.volume, state.traded_won), (71_200, 70_000, 0, 0, 0, 0, 0));
+    assert!(krx_interpreter.frame(&nxt_frame, &krx_wanted, recv_ms + 1_000).is_empty());
+
+    let mut nxt_interpreter = Interpreter::new();
+    assert!(nxt_interpreter.frame(&frame, &nxt_wanted, recv_ms).is_empty());
+    let nxt_from_nxt = nxt_interpreter.frame(&nxt_frame, &nxt_wanted, recv_ms + 1_000);
+    assert_eq!(nxt_from_nxt.len(), 1);
+    let MarketData::Quote { symbol, venue, state } = &nxt_from_nxt[0] else { panic!("{nxt_from_nxt:?}") };
+    assert_eq!((symbol.as_str(), *venue), ("005930", FeedVenue::Nxt));
+    assert_eq!((state.price, state.previous_close, state.open, state.high, state.low, state.volume, state.traded_won), (71_800, 70_000, 0, 0, 0, 0, 0));
 }
 
 #[test]

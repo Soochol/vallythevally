@@ -214,9 +214,7 @@ impl Normalizer {
                         out.push(SessionEvent::Data(bars));
                     }
                 }
-                if let Some(quote) = quote_data(&tick, received_at) {
-                    out.push(SessionEvent::Data(quote));
-                }
+                out.extend(quote_data(&tick, received_at).into_iter().map(SessionEvent::Data));
                 out
             }
             StreamEvent::Book { book, received_at } => {

@@ -69,10 +69,18 @@ impl TapConfig {
     }
 }
 
+fn venue_index(venue: FeedVenue) -> usize {
+    match venue {
+        FeedVenue::Combined => 0,
+        FeedVenue::Krx => 1,
+        FeedVenue::Nxt => 2,
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct StockWants {
     trades: bool,
-    quote: bool,
+    quote: [bool; 3],
     book: bool,
     program: bool,
     brokers: bool,
@@ -87,8 +95,8 @@ struct Wanted {
 
 fn tap_serves(demand: &DemandKey) -> bool {
     match demand.channel {
-        FeedChannel::Trades | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi => true,
-        FeedChannel::Book | FeedChannel::Quote => demand.venue == FeedVenue::Combined,
+        FeedChannel::Trades | FeedChannel::Quote | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi => true,
+        FeedChannel::Book => demand.venue == FeedVenue::Combined,
         FeedChannel::AfterHours | FeedChannel::Whales => false,
     }
 }
@@ -109,7 +117,7 @@ impl Wanted {
                     let stock = wanted.stocks.entry(symbol.to_owned()).or_default();
                     match channel {
                         FeedChannel::Trades | FeedChannel::Bars => stock.trades = true,
-                        FeedChannel::Quote => stock.quote = true,
+                        FeedChannel::Quote => stock.quote[venue_index(demand.venue)] = true,
                         FeedChannel::Book => stock.book = true,
                         FeedChannel::Program => stock.program = true,
                         FeedChannel::Brokers => stock.brokers = true,
@@ -124,7 +132,7 @@ impl Wanted {
     fn wants(&self, kind: &str, item: &str) -> bool {
         let stock = |pick: fn(&StockWants) -> bool| self.stocks.get(item.strip_suffix("_AL").unwrap_or(item)).is_some_and(pick);
         match kind {
-            "0B" => stock(|wants| wants.trades || wants.quote),
+            "0B" => stock(|wants| wants.trades || wants.quote.iter().any(|wanted| *wanted)),
             "0D" => stock(|wants| wants.book),
             "0H" => stock(|wants| wants.book || wants.trades),
             "0w" => stock(|wants| wants.program),
@@ -138,7 +146,7 @@ impl Wanted {
     fn wants_data(&self, data: &MarketData) -> bool {
         match data {
             MarketData::Trades { symbol, .. } | MarketData::Bars { symbol, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.trades),
-            MarketData::Quote { symbol, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.quote),
+            MarketData::Quote { symbol, venue, .. } => self.stocks.get(symbol.as_str()).is_some_and(|wants| wants.quote[venue_index(*venue)]),
             _ => true,
         }
     }

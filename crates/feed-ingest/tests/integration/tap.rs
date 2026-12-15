@@ -704,3 +704,86 @@ async fn a_quote_only_subscription_streams_quote_from_0b_without_trades() {
     );
     tap.quiet().await;
 }
+
+#[tokio::test]
+async fn venue_quote_demand_emits_only_matching_exchange_without_combined_volume() {
+    let mut tap = start("quotevenue", plan(&[("live-1", &["005930"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    let krx_quote = DemandKey { symbol: code("005930"), channel: FeedChannel::Quote, venue: FeedVenue::Krx };
+    let nxt_quote = DemandKey { symbol: code("005930"), channel: FeedChannel::Quote, venue: FeedVenue::Nxt };
+
+    let krx_frame = raw_frame(
+        "0B",
+        "005930_AL",
+        serde_json::json!({
+            "20": "093001",
+            "10": "+71200",
+            "11": "+1200",
+            "13": "54321",
+            "14": "3890",
+            "15": "+5",
+            "16": "+70500",
+            "17": "+71500",
+            "18": "-70100",
+            "9081": "KRX",
+        }),
+    );
+    let nxt_frame = raw_frame(
+        "0B",
+        "005930_AL",
+        serde_json::json!({
+            "20": "093002",
+            "10": "+71900",
+            "11": "+1900",
+            "13": "60000",
+            "14": "4300",
+            "15": "+8",
+            "16": "+70500",
+            "17": "+71900",
+            "18": "-70100",
+            "9081": "NXT",
+        }),
+    );
+
+    tap.demand(std::slice::from_ref(&krx_quote)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut stream, recv_ms(1), 0, &nxt_frame).await;
+    send(&mut stream, recv_ms(2), 0, &krx_frame).await;
+    let MarketData::Quote { symbol, venue, state } = tap.next_data().await else { panic!("시세가 아니다") };
+    assert_eq!((symbol.as_str(), venue), ("005930", FeedVenue::Krx));
+    assert_eq!(
+        state,
+        QuoteState {
+            at_ms: recv_ms(1),
+            price: 71_200,
+            previous_close: 70_000,
+            open: 0,
+            high: 0,
+            low: 0,
+            volume: 0,
+            traded_won: 0,
+        }
+    );
+    tap.quiet().await;
+
+    tap.demand(std::slice::from_ref(&nxt_quote)).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    send(&mut stream, recv_ms(3), 0, &krx_frame).await;
+    send(&mut stream, recv_ms(4), 0, &nxt_frame).await;
+    let MarketData::Quote { symbol, venue, state } = tap.next_data().await else { panic!("시세가 아니다") };
+    assert_eq!((symbol.as_str(), venue), ("005930", FeedVenue::Nxt));
+    assert_eq!(
+        state,
+        QuoteState {
+            at_ms: recv_ms(2),
+            price: 71_900,
+            previous_close: 70_000,
+            open: 0,
+            high: 0,
+            low: 0,
+            volume: 0,
+            traded_won: 0,
+        }
+    );
+    tap.quiet().await;
+}

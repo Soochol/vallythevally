@@ -640,11 +640,13 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
     let (quote_demanded, mut quote_demanded_rx) = watch::channel(false);
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
-            let has_quote = demand.keys.iter().any(|key| key.channel == FeedChannel::Quote && key.symbol.as_str() == "005930");
+            let has_all_venues = FeedVenue::ALL.into_iter().all(|venue| {
+                demand.keys.iter().any(|key| key.channel == FeedChannel::Quote && key.venue == venue && key.symbol.as_str() == "005930")
+            });
             if commands.send(IngestCommand::Demand(demand)).await.is_err() {
                 return;
             }
-            if has_quote {
+            if has_all_venues {
                 let _ = quote_demanded.send(true);
             }
         }
@@ -664,10 +666,12 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
     };
 
     for (venue, symbol, reason) in [
-        (FeedVenue::Krx, "005930", FeedRejectReason::UnsupportedStream),
-        (FeedVenue::Nxt, "005930", FeedRejectReason::UnsupportedStream),
         (FeedVenue::Combined, "IDX:001", FeedRejectReason::UnsupportedStream),
+        (FeedVenue::Krx, "IDX:001", FeedRejectReason::UnsupportedStream),
+        (FeedVenue::Nxt, "IDX:001", FeedRejectReason::UnsupportedStream),
         (FeedVenue::Combined, "000660", FeedRejectReason::NotCollected),
+        (FeedVenue::Krx, "000660", FeedRejectReason::NotCollected),
+        (FeedVenue::Nxt, "000660", FeedRejectReason::NotCollected),
     ] {
         socket.send(Message::Text(send_sub(FeedChannel::Quote, venue, symbol).into())).await.unwrap();
         assert!(is_rejected(&next_control(&mut socket).await, reason));
@@ -677,8 +681,18 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
     let FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Combined, symbol_id, .. } = next_control(&mut socket).await else {
         panic!("quote Subscribed를 기대했다")
     };
+    let mut krx_socket = connect_to(&base, &ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW)).await.unwrap();
+    krx_socket.send(Message::Text(send_sub(FeedChannel::Quote, FeedVenue::Krx, "005930").into())).await.unwrap();
+    let FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Krx, symbol_id: krx_symbol_id, .. } = next_control(&mut krx_socket).await else {
+        panic!("krx quote Subscribed를 기대했다")
+    };
+    let mut nxt_socket = connect_to(&base, &ticket_for(AccountId::from_bytes([3; 16]), Audience::Rt, NOW)).await.unwrap();
+    nxt_socket.send(Message::Text(send_sub(FeedChannel::Quote, FeedVenue::Nxt, "005930").into())).await.unwrap();
+    let FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Nxt, symbol_id: nxt_symbol_id, .. } = next_control(&mut nxt_socket).await else {
+        panic!("nxt quote Subscribed를 기대했다")
+    };
     timeout(Duration::from_secs(5), quote_demanded_rx.wait_for(|seen| *seen)).await.unwrap().unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
 
     let first_at = (start.unix() + 1) * 1000;
     let first_frame = serde_json::json!({
@@ -711,6 +725,26 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
         })
     );
 
+    let krx_msg = timeout(Duration::from_secs(5), krx_socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(krx_bytes) = krx_msg else { panic!("{krx_msg:?}") };
+    let krx_decoded = FeedFrame::decode(&krx_bytes).unwrap();
+    assert_eq!(krx_decoded.kind, FrameKind::Snapshot);
+    assert_eq!((krx_decoded.venue, krx_decoded.symbol, krx_decoded.sequence), (FeedVenue::Krx, krx_symbol_id, Sequence(1)));
+    assert_eq!(
+        krx_decoded.body,
+        FeedBody::Quote(QuoteState {
+            at_ms: first_at,
+            price: 71_200,
+            previous_close: 70_000,
+            open: 0,
+            high: 0,
+            low: 0,
+            volume: 0,
+            traded_won: 0,
+        })
+    );
+    assert!(timeout(Duration::from_millis(150), nxt_socket.next()).await.is_err());
+
     let second_at = (start.unix() + 2) * 1000;
     let second_frame = serde_json::json!({
         "trnm": "REAL",
@@ -741,4 +775,24 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
             traded_won: 890_000_000,
         })
     );
+
+    let nxt_msg = timeout(Duration::from_secs(5), nxt_socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(nxt_bytes) = nxt_msg else { panic!("{nxt_msg:?}") };
+    let nxt_decoded = FeedFrame::decode(&nxt_bytes).unwrap();
+    assert_eq!(nxt_decoded.kind, FrameKind::Snapshot);
+    assert_eq!((nxt_decoded.venue, nxt_decoded.symbol, nxt_decoded.sequence), (FeedVenue::Nxt, nxt_symbol_id, Sequence(1)));
+    assert_eq!(
+        nxt_decoded.body,
+        FeedBody::Quote(QuoteState {
+            at_ms: second_at,
+            price: 71_800,
+            previous_close: 70_000,
+            open: 0,
+            high: 0,
+            low: 0,
+            volume: 0,
+            traded_won: 0,
+        })
+    );
+    assert!(timeout(Duration::from_millis(150), krx_socket.next()).await.is_err());
 }

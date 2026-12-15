@@ -170,9 +170,11 @@ fn brokers_serve_only_what_they_can_deliver() {
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Trades, FeedVenue::Combined)));
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Book, FeedVenue::Nxt)));
     assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
-    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Krx)));
-    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Nxt)));
+    assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Krx)));
+    assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Nxt)));
     assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Quote, FeedVenue::Krx)));
+    assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Quote, FeedVenue::Nxt)));
     assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Quote, FeedVenue::Combined)));
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Combined)));
     assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Krx)));
@@ -478,15 +480,15 @@ fn program_broker_and_after_hours_events_normalize_to_their_channels() {
 }
 
 #[test]
-fn stock_ticks_with_day_totals_emit_combined_quote_and_skip_invalid_bases() {
+fn stock_ticks_with_day_totals_emit_combined_and_exchange_quotes_and_skip_invalid_bases() {
     let mut normalizer = Normalizer::default();
-    let make_tick = |won: u64, day: Option<DayTotals>| StreamEvent::Tick {
+    let make_tick = |won: u64, exchange: Option<Exchange>, day: Option<DayTotals>| StreamEvent::Tick {
         tick: RealTick {
             symbol: Symbol::parse("005930").unwrap(),
             hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
             price: won_price(won),
             qty: Volume(10),
-            exchange: Some(Exchange::Krx),
+            exchange,
             day,
             strength_centi: None,
             same_time_ratio_centi: None,
@@ -506,6 +508,7 @@ fn stock_ticks_with_day_totals_emit_combined_quote_and_skip_invalid_bases() {
 
     let full = make_tick(
         71_200,
+        Some(Exchange::Krx),
         Some(DayTotals {
             change_centi: 120_000,
             cumulative: Volume(123_456),
@@ -517,23 +520,83 @@ fn stock_ticks_with_day_totals_emit_combined_quote_and_skip_invalid_bases() {
     );
     assert_eq!(
         quotes(normalizer.push(full)),
-        vec![(
-            FeedVenue::Combined,
-            QuoteState {
-                at_ms: at_ms(),
-                price: 71_200,
-                previous_close: 70_000,
-                open: 70_500,
-                high: 71_500,
-                low: 70_100,
-                volume: 123_456,
-                traded_won: 8_765_000_000,
-            },
-        )]
+        vec![
+            (
+                FeedVenue::Combined,
+                QuoteState {
+                    at_ms: at_ms(),
+                    price: 71_200,
+                    previous_close: 70_000,
+                    open: 70_500,
+                    high: 71_500,
+                    low: 70_100,
+                    volume: 123_456,
+                    traded_won: 8_765_000_000,
+                },
+            ),
+            (
+                FeedVenue::Krx,
+                QuoteState {
+                    at_ms: at_ms(),
+                    price: 71_200,
+                    previous_close: 70_000,
+                    open: 0,
+                    high: 0,
+                    low: 0,
+                    volume: 0,
+                    traded_won: 0,
+                },
+            ),
+        ]
+    );
+
+    let nxt = make_tick(
+        71_400,
+        Some(Exchange::Nxt),
+        Some(DayTotals {
+            change_centi: 140_000,
+            cumulative: Volume(200_000),
+            traded_million_won: Some(14_000),
+            open: Some(won_price(70_500)),
+            high: Some(won_price(71_600)),
+            low: Some(won_price(70_100)),
+        }),
+    );
+    assert_eq!(
+        quotes(normalizer.push(nxt)),
+        vec![
+            (
+                FeedVenue::Combined,
+                QuoteState {
+                    at_ms: at_ms(),
+                    price: 71_400,
+                    previous_close: 70_000,
+                    open: 70_500,
+                    high: 71_600,
+                    low: 70_100,
+                    volume: 200_000,
+                    traded_won: 14_000_000_000,
+                },
+            ),
+            (
+                FeedVenue::Nxt,
+                QuoteState {
+                    at_ms: at_ms(),
+                    price: 71_400,
+                    previous_close: 70_000,
+                    open: 0,
+                    high: 0,
+                    low: 0,
+                    volume: 0,
+                    traded_won: 0,
+                },
+            ),
+        ]
     );
 
     let negative_and_partial = make_tick(
         68_500,
+        None,
         Some(DayTotals { change_centi: -150_000, cumulative: Volume(500), traded_million_won: None, open: None, high: None, low: None }),
     );
     assert_eq!(
@@ -544,10 +607,10 @@ fn stock_ticks_with_day_totals_emit_combined_quote_and_skip_invalid_bases() {
         )]
     );
 
-    assert!(quotes(normalizer.push(make_tick(70_000, None))).is_empty());
-    let zero_base = make_tick(70_000, Some(DayTotals { change_centi: 7_000_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
+    assert!(quotes(normalizer.push(make_tick(70_000, Some(Exchange::Krx), None))).is_empty());
+    let zero_base = make_tick(70_000, Some(Exchange::Krx), Some(DayTotals { change_centi: 7_000_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
     assert!(quotes(normalizer.push(zero_base)).is_empty());
-    let negative_base = make_tick(70_000, Some(DayTotals { change_centi: 7_100_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
+    let negative_base = make_tick(70_000, Some(Exchange::Krx), Some(DayTotals { change_centi: 7_100_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
     assert!(quotes(normalizer.push(negative_base)).is_empty());
 }
 
