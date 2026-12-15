@@ -1,3 +1,4 @@
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -245,19 +246,20 @@ impl Hub {
                 let (epoch, seq) = (stream.epoch(), stream.seq());
                 let cursor = resume_after.filter(|after| resume_epoch == Some(epoch) && *after <= seq);
                 let Some(conn) = self.conns.get_mut(&id) else { return };
-                if conn.cursors.insert(key, cursor).is_none() {
+                if let Entry::Vacant(entry) = conn.cursors.entry(key) {
+                    entry.insert(cursor);
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.watch();
                     }
                     if counted {
                         self.quota.acquire(conn.account, key.symbol);
                     }
+                    self.demand_changed = true;
                 }
                 conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
                 if let Some(state) = self.sources.get(&key) {
                     conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
                 }
-                self.demand_changed = true;
             }
             FeedClientMessage::Unsubscribe { channel, venue, symbol } => {
                 let Some(symbol) = self.registry.find(&symbol) else { return };

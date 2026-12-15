@@ -481,16 +481,15 @@ fn ring_overflow_snapshot_resync_logs_summary_without_account_id() {
 
     tracing::dispatcher::with_default(&dispatch, || {
         let mut hub = Hub::new(HubConfig { ring_frames: 4, epoch_seed: 1_000, ..HubConfig::default() });
-        let outbox = Outbox::default();
-        hub.connect(ConnId(1), account, outbox);
         for n in 0..10u32 {
             let print = TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
             hub.ingest(IngestEvent::Data { data: MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints: vec![print] } });
             hub.flush();
         }
-        for _ in 0..3 {
+        for conn in 1..=3 {
+            hub.connect(ConnId(conn), account, Outbox::default());
             hub.client_message(
-                ConnId(1),
+                ConnId(conn),
                 FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930"), resume_after: Some(Sequence(2)), resume_epoch: Some(1_001) },
             );
             hub.flush();
