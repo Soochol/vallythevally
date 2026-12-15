@@ -152,6 +152,25 @@ export class FakeFeedHub {
     for (const connection of this.open()) if (connection.streams.has(key)) connection.sendFrame(frame);
   }
 
+  pushSnapshot(stream: StreamRef, body: FeedFrame["body"]): void {
+    const key = keyOf(stream);
+    const ring = this.rings.get(key) ?? [];
+    this.rings.set(key, ring);
+    const frame: FeedFrame = { kind: "snapshot", venue: stream.venue, symbol: this.symbolId(stream.symbol), sequence: ring.length + 1, body };
+    ring.push(frame);
+    for (const connection of this.open()) if (connection.streams.has(key)) connection.sendFrame(frame);
+  }
+
+  sendSource(stream: StreamRef, state: "interrupted" | "restored"): void {
+    const key = keyOf(stream);
+    const symbolId = this.symbolId(stream.symbol);
+    for (const connection of this.open()) {
+      if (connection.streams.has(key)) {
+        connection.sendText({ type: "source", channel: stream.channel, venue: stream.venue, symbolId, state });
+      }
+    }
+  }
+
   async close(): Promise<void> {
     for (const connection of this.open()) connection.close();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));

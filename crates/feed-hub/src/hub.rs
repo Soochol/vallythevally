@@ -6,6 +6,7 @@ pub use contract::feed::is_supported_stream;
 use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, SourceState, StreamKey, SymbolId};
 use contract::ingest::{DemandKey, IngestEvent};
 use contract::ticket::AccountId;
+use feed_ingest::tap::{MAX_LOG_ITEMS, format_bounded_list};
 
 use crate::outbox::{Outbound, Outbox};
 use crate::quota::{AccountQuota, DEFAULT_ACCOUNT_SYMBOLS, counts_toward_quota};
@@ -82,6 +83,52 @@ pub struct Hub {
     quota: AccountQuota,
     collected: Option<Arc<HashSet<SymbolCode>>>,
     stats: Arc<HubStats>,
+    resync_log: RingResyncBatch,
+    resync_flushes: u32,
+}
+
+const RESYNC_LOG_FLUSHES: u32 = 10;
+
+#[derive(Default)]
+struct RingResyncBatch {
+    count: usize,
+    dropped: u64,
+    symbols: BTreeSet<SymbolCode>,
+    channels: BTreeSet<FeedChannel>,
+}
+
+impl RingResyncBatch {
+    fn record(&mut self, symbol: SymbolCode, channel: FeedChannel, missed: u64) {
+        self.count += 1;
+        self.dropped += missed;
+        self.symbols.insert(symbol);
+        self.channels.insert(channel);
+    }
+
+    fn flush(&mut self) {
+        if self.count == 0 {
+            return;
+        }
+        let symbols = format_bounded_list(self.symbols.iter().map(SymbolCode::as_str), MAX_LOG_ITEMS);
+        let channels = format_bounded_list(self.channels.iter().map(|channel| channel.as_str()), FeedChannel::ALL.len());
+        tracing::info!(
+            symbol = %symbols,
+            channel = %channels,
+            count = self.count,
+            dropped = self.dropped,
+            "링 버퍼 초과로 스냅샷을 다시 보냈다"
+        );
+        self.count = 0;
+        self.dropped = 0;
+        self.symbols.clear();
+        self.channels.clear();
+    }
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.resync_log.flush();
+    }
 }
 
 fn text(message: &FeedServerMessage) -> Outbound {
@@ -102,6 +149,8 @@ impl Hub {
             quota: AccountQuota::new(config.account_symbols),
             collected: None,
             stats: Arc::new(HubStats::new(config.whales_enabled)),
+            resync_log: RingResyncBatch::default(),
+            resync_flushes: 0,
         }
     }
 
@@ -259,6 +308,8 @@ impl Hub {
         }
         let mut slow = Vec::new();
         let (mut sent, mut dropped) = (0u64, 0u64);
+        let registry = &self.registry;
+        let resync_log = &mut self.resync_log;
         for (id, conn) in &mut self.conns {
             if conn.outbox.bytes() >= config.outbox_bytes {
                 conn.lagging += 1;
@@ -275,7 +326,9 @@ impl Hub {
                 let frames = match (*cursor, stream.delivery()) {
                     (Some(at), _) if at == seq => continue,
                     (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| {
-                        dropped += seq.0 - at.0;
+                        let missed = seq.0 - at.0;
+                        dropped += missed;
+                        resync_log.record(registry.code(key.symbol).clone(), key.channel, missed);
                         stream.snapshot(*key)
                     }),
                     (Some(at), Delivery::Latest) => {
@@ -290,6 +343,15 @@ impl Hub {
                 }
                 *cursor = Some(seq);
             }
+        }
+        if self.resync_log.count > 0 {
+            self.resync_flushes += 1;
+            if self.resync_flushes >= RESYNC_LOG_FLUSHES {
+                self.resync_log.flush();
+                self.resync_flushes = 0;
+            }
+        } else {
+            self.resync_flushes = 0;
         }
         self.stats.count_batch(sent);
         self.stats.count_dropped(dropped);

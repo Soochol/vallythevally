@@ -1,16 +1,19 @@
 import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { FeedEvent, WhaleSocketEvent } from "./marketSocket";
+import type { FeedGapCause } from "./protocol";
 import { kstDayStart } from "../lib/kst";
 import { describeMarketDay, FIRST_SESSION_SECOND } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
 
+export type { FeedGapCause };
 export type FeedLinkState = "live" | "lost" | "quiet";
 
 export type ScreenFeedEvent =
   | Exclude<FeedEvent, { type: "feed_link" } | { type: "resync" }>
-  | { readonly type: "feed_link"; readonly sub: string; readonly link: FeedLinkState; readonly at: UnixSeconds; readonly reason?: FeedCloseReason }
-  | { readonly type: "resync"; readonly at: UnixSeconds; readonly missed: boolean };
+  | { readonly type: "feed_link"; readonly sub: string; readonly link: "live"; readonly at: UnixSeconds }
+  | { readonly type: "feed_link"; readonly sub: string; readonly link: "lost" | "quiet"; readonly at: UnixSeconds; readonly reason?: FeedCloseReason; readonly cause: FeedGapCause }
+  | { readonly type: "resync"; readonly at: UnixSeconds; readonly missed: boolean; readonly cause: FeedGapCause };
 
 export interface FeedLossContext {
   readonly nowSec: UnixSeconds;
@@ -60,9 +63,10 @@ interface Outage {
   readonly since: UnixSeconds;
   readonly link: "lost" | "quiet";
   readonly reason: FeedCloseReason | undefined;
+  readonly cause: FeedGapCause;
 }
 
-function createOutageJudge(report: (link: "lost" | "quiet", atSec: UnixSeconds, reason: FeedCloseReason | undefined) => void, deps: FeedLossDeps) {
+function createOutageJudge(report: (link: "lost" | "quiet", atSec: UnixSeconds, reason: FeedCloseReason | undefined, cause: FeedGapCause) => void, deps: FeedLossDeps) {
   let outage: Outage | null = null;
   let timer: unknown = null;
   let unwatch: (() => void) | null = null;
@@ -73,7 +77,7 @@ function createOutageJudge(report: (link: "lost" | "quiet", atSec: UnixSeconds, 
     const at = dueOpening();
     if (at === null || outage === null) return false;
     outage = { ...outage, link: "lost" };
-    report("lost", at, outage.reason);
+    report("lost", at, outage.reason, outage.cause);
     return true;
   };
   const release = () => {
@@ -89,8 +93,8 @@ function createOutageJudge(report: (link: "lost" | "quiet", atSec: UnixSeconds, 
     const link = real(outage.reason) ? "lost" : "quiet";
     if (link === outage.link) return;
     const at = Math.floor(deps.now());
-    outage = { since: at, link, reason: outage.reason };
-    report(link, at, outage.reason);
+    outage = { since: at, link, reason: outage.reason, cause: outage.cause };
+    report(link, at, outage.reason, outage.cause);
   };
   const tick = () => {
     timer = deps.setTimer(() => {
@@ -106,13 +110,13 @@ function createOutageJudge(report: (link: "lost" | "quiet", atSec: UnixSeconds, 
     openIfDue,
     release,
     quiet: () => outage?.link === "quiet",
-    lost: (atSec: UnixSeconds, reason?: FeedCloseReason) => {
+    lost: (atSec: UnixSeconds, reason?: FeedCloseReason, cause: FeedGapCause = "source_interrupted") => {
       openIfDue();
       const link = real(reason) ? "lost" : "quiet";
-      outage = { since: outage?.link === link ? outage.since : atSec, link, reason };
+      outage = { since: outage?.link === link ? outage.since : atSec, link, reason, cause };
       unwatch ??= deps.watch(rejudge);
       if (timer === null) tick();
-      report(link, atSec, reason);
+      report(link, atSec, reason, cause);
     },
   };
 }
@@ -127,22 +131,30 @@ export function createFeedLossGate(sub: string, handler: (event: ScreenFeedEvent
   const emit = (event: ScreenFeedEvent) => {
     if (!disposed) handler(event);
   };
-  const linked = (link: FeedLinkState, at: UnixSeconds, reason?: FeedCloseReason) =>
-    emit(reason === undefined ? { type: "feed_link", sub, link, at } : { type: "feed_link", sub, link, at, reason });
+  const linked = (link: "lost" | "quiet", at: UnixSeconds, reason: FeedCloseReason | undefined, cause: FeedGapCause) =>
+    emit({
+      type: "feed_link",
+      sub,
+      link,
+      at,
+      ...(reason !== undefined ? { reason } : {}),
+      cause,
+    });
+  const liveLink = (at: UnixSeconds) => emit({ type: "feed_link", sub, link: "live", at });
   const judge = createOutageJudge(linked, deps);
 
   return {
     receive: (event) => {
       switch (event.type) {
         case "feed_link":
-          if (!event.live) return judge.lost(event.at, event.reason);
+          if (!event.live) return judge.lost(event.at, event.reason, event.cause ?? "source_interrupted");
           judge.openIfDue();
           judge.release();
-          return linked("live", event.at);
+          return liveLink(event.at);
         case "resync":
           judge.openIfDue();
           if (judge.quiet()) judge.release();
-          return emit({ type: "resync", at: Math.floor(deps.now()), missed: judge.real() });
+          return emit({ type: "resync", at: Math.floor(deps.now()), missed: judge.real(), cause: event.cause ?? "snapshot_resync" });
         case "feed_subscribed":
           if (judge.dueOpening() === null) judge.release();
           return emit(event);
@@ -151,7 +163,7 @@ export function createFeedLossGate(sub: string, handler: (event: ScreenFeedEvent
         default: {
           const reopened = judge.openIfDue();
           judge.release();
-          if (reopened) linked("live", Math.floor(deps.now()));
+          if (reopened) liveLink(Math.floor(deps.now()));
           return emit(event);
         }
       }
@@ -181,16 +193,16 @@ export function createWhaleLossGate(handler: (event: WhaleSocketEvent) => void, 
 }
 
 export interface FeedGapSink {
-  open(atSec: UnixSeconds): void;
+  open(atSec: UnixSeconds, cause: FeedGapCause): void;
   close?(atSec: UnixSeconds): void;
 }
 
 export function recordFeedGap(event: ScreenFeedEvent, sink: FeedGapSink): void {
   if (event.type === "feed_link") {
-    if (event.link === "lost") sink.open(event.at);
+    if (event.link === "lost") sink.open(event.at, event.cause);
     else if (event.link === "live") sink.close?.(event.at);
   } else if (event.type === "resync") {
-    if (event.missed) sink.open(event.at);
+    if (event.missed) sink.open(event.at, event.cause);
     sink.close?.(event.at);
   }
 }

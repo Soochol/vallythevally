@@ -30,6 +30,11 @@ use crate::engine::{COMMAND_BUFFER, IngestCommand, IngestConfig, SESSION_EVENT_B
 use crate::expected::NxtListing;
 use crate::pool::KeyName;
 
+mod log;
+
+pub use log::{MAX_LOG_ITEMS, SOURCE_LOG_WINDOW, format_bounded_list};
+use log::SourceLogBatch;
+
 pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const READ_BYTES: usize = 64 * 1024;
 const VI_SETTLE_TICK_SECS: i64 = 5;
@@ -440,6 +445,11 @@ enum KeyMsg {
     Data(MarketData),
 }
 
+enum ServeOutcome {
+    Stop,
+    Reconnect(&'static str),
+}
+
 struct KeyTask {
     name: KeyName,
     path: PathBuf,
@@ -465,18 +475,26 @@ impl KeyTask {
 
     async fn run(mut self) {
         let mut interpreter = Interpreter::new();
+        let mut reconnect: Option<(&'static str, u64)> = None;
         loop {
             let Ok(stream) = UnixStream::connect(&self.path).await else {
+                if let Some((_, attempts)) = &mut reconnect {
+                    *attempts += 1;
+                }
                 sleep(self.reconnect).await;
                 continue;
             };
+            if let Some((reason, attempts)) = reconnect.take() {
+                tracing::info!(key = %self.name.0, reason = %reason, attempts = attempts + 1, "수집 탭 소켓에 재연결했다");
+            }
             if !self.send(KeyMsg::Socket(true)).await {
                 return;
             }
             interpreter.reset(self.clock.now());
-            if !self.serve(stream, &mut interpreter).await {
+            let ServeOutcome::Reconnect(reason) = self.serve(stream, &mut interpreter).await else {
                 return;
-            }
+            };
+            reconnect = Some((reason, 0));
             if !self.send(KeyMsg::Socket(false)).await {
                 return;
             }
@@ -484,7 +502,7 @@ impl KeyTask {
         }
     }
 
-    async fn serve(&mut self, mut stream: UnixStream, interpreter: &mut Interpreter) -> bool {
+    async fn serve(&mut self, mut stream: UnixStream, interpreter: &mut Interpreter) -> ServeOutcome {
         let mut decoder = TapDecoder::default();
         let mut buffer = vec![0u8; READ_BYTES];
         let mut seen = self.shared.borrow_and_update().clone();
@@ -496,7 +514,7 @@ impl KeyTask {
             tokio::select! {
                 changed = self.shared.changed() => {
                     if changed.is_err() {
-                        return false;
+                        return ServeOutcome::Stop;
                     }
                     seen = self.shared.borrow_and_update().clone();
                     interpreter.bars.replace(&seen.desired);
@@ -505,17 +523,18 @@ impl KeyTask {
                     let now = self.clock.now();
                     next_tick = now.plus_secs(VI_SETTLE_TICK_SECS);
                     if let Some(vi) = interpreter.settle(now) && phase == LinkPhase::Live && !self.send(KeyMsg::ViSnapshot(vi)).await {
-                        return false;
+                        return ServeOutcome::Stop;
                     }
                 }
                 read = stream.read(&mut buffer) => {
                     let count = match read {
-                        Ok(0) | Err(_) => return true,
+                        Ok(0) => return ServeOutcome::Reconnect("eof"),
+                        Err(_) => return ServeOutcome::Reconnect("read_error"),
                         Ok(count) => count,
                     };
                     let Ok(records) = decoder.push(&buffer[..count]) else {
                         tracing::warn!(key = %self.name.0, "수집 탭 레코드 형식이 틀려 연결을 다시 맺는다");
-                        return true;
+                        return ServeOutcome::Reconnect("corrupt_record");
                     };
                     for record in records {
                         match record.kind {
@@ -526,11 +545,11 @@ impl KeyTask {
                                 if phase != LinkPhase::Live {
                                     phase = LinkPhase::Live;
                                     if !self.send(KeyMsg::Link(true)).await {
-                                        return false;
+                                        return ServeOutcome::Stop;
                                     }
                                     let snapshot = interpreter.link_up(record.recv_ms);
                                     if !self.send(KeyMsg::ViSnapshot(snapshot)).await {
-                                        return false;
+                                        return ServeOutcome::Stop;
                                     }
                                 }
                                 let output = match std::str::from_utf8(&record.payload) {
@@ -538,24 +557,24 @@ impl KeyTask {
                                     Err(_) => Vec::new(),
                                 };
                                 if !self.send_all(output).await {
-                                    return false;
+                                    return ServeOutcome::Stop;
                                 }
                             }
                             TapKind::LinkUp => {
                                 phase = LinkPhase::Live;
                                 if !self.send(KeyMsg::Link(true)).await {
-                                    return false;
+                                    return ServeOutcome::Stop;
                                 }
                                 let snapshot = interpreter.link_up(record.recv_ms);
                                 if !self.send(KeyMsg::ViSnapshot(snapshot)).await {
-                                    return false;
+                                    return ServeOutcome::Stop;
                                 }
                             }
                             TapKind::LinkDown => {
                                 phase = LinkPhase::Down;
                                 down_at_ms = record.recv_ms;
                                 if !self.send(KeyMsg::Link(false)).await {
-                                    return false;
+                                    return ServeOutcome::Stop;
                                 }
                                 interpreter.link_down(record.recv_ms);
                             }
@@ -600,6 +619,7 @@ struct Coordinator {
     states: BTreeMap<KeyName, KeyState>,
     tasks: BTreeMap<KeyName, AbortOnDrop>,
     announced: BTreeSet<DemandKey>,
+    source_log: Option<SourceLogBatch>,
     shared: watch::Sender<Arc<Shared>>,
     events: mpsc::Sender<(KeyName, KeyMsg)>,
     outlet: mpsc::Sender<IngestEvent>,
@@ -624,6 +644,7 @@ pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapP
         states: BTreeMap::new(),
         tasks: BTreeMap::new(),
         announced: BTreeSet::new(),
+        source_log: None,
         shared,
         events,
         outlet,
@@ -639,6 +660,7 @@ impl Coordinator {
         let mut plan_open = true;
         loop {
             let expiry = self.book.next_expiry();
+            let source_flush = self.source_log.as_ref().map(SourceLogBatch::flush_at);
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(IngestCommand::Demand(demand)) => {
@@ -649,7 +671,10 @@ impl Coordinator {
                         self.book.drop_hub(hub, Instant::now());
                         self.reconcile().await;
                     }
-                    None => return,
+                    None => {
+                        self.flush_source_log();
+                        return;
+                    }
                 },
                 changed = plan.changed(), if plan_open => match changed {
                     Ok(()) => {
@@ -664,6 +689,9 @@ impl Coordinator {
                     if self.book.expire(Instant::now()) {
                         self.reconcile().await;
                     }
+                }
+                () = sleep_until(source_flush.unwrap_or_else(Instant::now)), if source_flush.is_some() => {
+                    self.flush_source_log();
                 }
             }
         }
@@ -717,7 +745,24 @@ impl Coordinator {
         self.serving_key(demand).is_none_or(|name| !self.key_up(name))
     }
 
-    async fn emit(&self, key: DemandKey, state: SourceState) {
+    fn record_source_log(&mut self, key: &DemandKey, state: SourceState, serving: String) {
+        let now = Instant::now();
+        if self.source_log.as_ref().is_some_and(|batch| batch.flush_at() <= now) {
+            self.flush_source_log();
+        }
+        let flush_at = now + SOURCE_LOG_WINDOW;
+        self.source_log.get_or_insert_with(|| SourceLogBatch::new(flush_at)).push(key, state, serving);
+    }
+
+    fn flush_source_log(&mut self) {
+        if let Some(batch) = self.source_log.take() {
+            batch.emit();
+        }
+    }
+
+    async fn emit(&mut self, key: DemandKey, state: SourceState) {
+        let serving = self.serving_key(&key).map_or("none", |name| name.0.as_str()).to_owned();
+        self.record_source_log(&key, state, serving);
         let _ = self.outlet.send(IngestEvent::Source { key, state }).await;
     }
 

@@ -103,7 +103,7 @@ describe("엔진 피드", () => {
     feed.setSeats(new Set(["005930"]), true);
     setNow(MIN + 5_000);
     feed.setSeats(new Set(["005930"]), false);
-    expect(got.events.at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: MIN + 5_000 });
+    expect(got.events.at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: MIN + 5_000, cause: "source_interrupted" });
     feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
     expect(got.events.filter((event) => event.type === "frame")).toHaveLength(1);
     feed.setSeats(new Set(["005930"]), true);

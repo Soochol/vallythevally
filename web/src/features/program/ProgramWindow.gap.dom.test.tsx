@@ -49,10 +49,14 @@ test("개장 전에 끊기고 개장 뒤에 이어지면 개장 시각의 끊김
   };
   const row = { t: kst("07:59:00") / 1000, price: 70_000, sellQty: 1, sellAmount: 0, buyQty: 2, buyAmount: 0, netQty: 1, netQtyChange: 1, netAmount: 1, netAmountChange: 0 };
   await send("07:59:00", { type: "feed_program", sub: "s1", row });
-  await send("07:59:59", { type: "feed_link", sub: "s1", live: false, at: kst("07:59:59") / 1000 });
+  await send("07:59:59", { type: "feed_link", sub: "s1", live: false, at: kst("07:59:59") / 1000, cause: "socket_close" });
   expect(screen.queryByTestId("program-gap")).toBeNull();
   await send("08:02:00", { type: "feed_link", sub: "s1", live: true, at: kst("08:02:00") / 1000 });
-  await waitFor(() => expect(screen.getByTestId("program-gap").textContent).toContain("08:00:00 끊김"));
+  await waitFor(() => {
+    const gap = screen.getByTestId("program-gap");
+    expect(gap.textContent).toContain("08:00:00 끊김");
+    expect(gap.getAttribute("data-cause")).toBe("socket_close");
+  });
   client.clear();
   unmount();
 });

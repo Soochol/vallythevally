@@ -99,6 +99,21 @@ impl FeedChannel {
         FeedChannel::Whales,
     ];
 
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            FeedChannel::Trades => "trades",
+            FeedChannel::Book => "book",
+            FeedChannel::Quote => "quote",
+            FeedChannel::Bars => "bars",
+            FeedChannel::Index => "index",
+            FeedChannel::Program => "program",
+            FeedChannel::Brokers => "brokers",
+            FeedChannel::AfterHours => "after_hours",
+            FeedChannel::Vi => "vi",
+            FeedChannel::Whales => "whales",
+        }
+    }
+
     pub const fn wire(self) -> u8 {
         match self {
             FeedChannel::Trades => 1,

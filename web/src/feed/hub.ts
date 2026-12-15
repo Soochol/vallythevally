@@ -431,9 +431,9 @@ export class FeedHub {
     stream.watchers++;
     if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
       tab.limitNotified.add(id);
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit" } });
+      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit", cause: "socket_close" } });
     } else if (this.link.kind === "backoff" && tab.limitNotified.delete(id)) {
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now() } });
+      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), cause: "socket_close" } });
     }
     if (stream.watchers === 1) {
       this.rebalance();
@@ -598,7 +598,7 @@ export class FeedHub {
       for (const id of [...tab.limitNotified]) {
         tab.limitNotified.delete(id);
         const ref = tab.wants.get(id);
-        if (ref) port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs } });
+        if (ref) port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs, cause: "socket_close" } });
       }
     }
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
@@ -656,8 +656,8 @@ export class FeedHub {
         if (!wasLive && !notifyLimit && !clearLimit) continue;
         if (notifyLimit) tab.limitNotified.add(id);
         const event: HubEvent = notifyLimit
-          ? { type: "link", stream: ref, live: false, atMs, reason: "connection_limit" }
-          : { type: "link", stream: ref, live: false, atMs };
+          ? { type: "link", stream: ref, live: false, atMs, reason: "connection_limit", cause: "socket_close" }
+          : { type: "link", stream: ref, live: false, atMs, cause: "socket_close" };
         port.post({ type: "event", event });
       }
     }
@@ -722,7 +722,12 @@ export class FeedHub {
       case "source": {
         const id = this.bySymbolId.get(wireKey(message.channel, message.venue, message.symbolId));
         const stream = id === undefined ? undefined : this.streams.get(id);
-        if (stream?.sent) this.emit(stream.ref, { type: "link", stream: stream.ref, live: message.state === "restored", atMs: this.deps.now() });
+        if (stream?.sent) {
+          const event: HubEvent = message.state === "restored"
+            ? { type: "link", stream: stream.ref, live: true, atMs: this.deps.now() }
+            : { type: "link", stream: stream.ref, live: false, atMs: this.deps.now(), cause: "source_interrupted" };
+          this.emit(stream.ref, event);
+        }
         return;
       }
       case "closing":
