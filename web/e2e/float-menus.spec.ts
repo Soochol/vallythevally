@@ -24,7 +24,7 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
   await open(page);
   await openChartMenu(page, 0.9);
   await expect(chartMenu(page)).toContainText(/[\d,]+ · \d{4}-\d{2}-\d{2}/);
-  await expect(chartMenu(page).getByRole("menuitem", { name: /차트로 이동/ })).toHaveCount(0);
+  await expect(chartMenu(page).getByRole("menuitem", { name: /차트에서 보기/ })).toHaveCount(0);
   await expect(chartMenu(page).getByRole("menuitem", { name: "축 자동 맞춤" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await openChartMenu(page);

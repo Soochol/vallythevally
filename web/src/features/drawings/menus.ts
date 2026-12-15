@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { kstDateOf as barKstDate, jumpTargets } from "../../chart/barJump";
+import { jumpAnchor, kstDateOf as barKstDate, jumpTargets } from "../../chart/barJump";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
@@ -21,7 +21,7 @@ import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
 import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, Icon, PlusIcon } from "../../ui/icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
-import { jumpToBar } from "../jump/jumpToBar";
+import { jumpToAnchor } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../../replay/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
@@ -108,24 +108,24 @@ function tickReplayItems(
   ];
 }
 
-function jumpItems(surface: DrawingSurface): MenuItem[] {
-  const anchor = controllerFor(surface.cellId)?.jumpAnchor();
+function jumpTargetName(periods: readonly Period[]): string {
+  if (periods.every(isIntraday)) return "분봉";
+  const [first, ...others] = new Set(periods);
+  return first !== undefined && others.length === 0 ? `${PERIOD_LABEL[first]}봉` : "짧은 주기 ";
+}
+
+function jumpItems(surface: DrawingSurface, period: Period, barTime: number | null): MenuItem[] {
+  const anchor = jumpAnchor(barTime === null ? null : { t: barTime }, period);
   if (!anchor) return [];
   const charts = chartWindows(useLayoutStore.getState().layout);
   const targets = jumpTargets(charts, surface.cellId, anchor.period);
   if (targets.length === 0) return [];
-  const keys = currentActionKeys();
-  const suffix = anchor.label.startsWith("바로가기 · ") ? anchor.label.slice("바로가기 · ".length) : anchor.date;
-  const singleTarget = targets.length === 1 ? charts.find((chart) => chart.id === targets[0]) : undefined;
-  const label = singleTarget
-    ? `${PERIOD_LABEL[singleTarget.period]}봉 차트로 이동 · ${suffix}`
-    : `짧은 주기 차트로 이동 · ${suffix}`;
+  const periods = charts.filter((chart) => targets.includes(chart.id)).map((chart) => chart.period);
   return [{
     kind: "action",
-    label,
+    label: `${jumpTargetName(periods)}차트에서 보기 · ${anchor.label}`,
     icon: glyph("M4 12h13M12 6l6 6-6 6M21 5v14"),
-    hint: shortcutOf(keys, "jump"),
-    onSelect: () => void jumpToBar(surface.cellId),
+    onSelect: () => void jumpToAnchor(surface.cellId, anchor),
   }];
 }
 
@@ -152,7 +152,7 @@ function chartItems(
   const timeActions: MenuItem[] = [
     ...pastViewItems(surface, view.period, barTime),
     ...tickReplayItems(surface, view.symbol, barTime, tickReplay),
-    ...jumpItems(surface),
+    ...jumpItems(surface, view.period, barTime),
   ];
   return [
     { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },

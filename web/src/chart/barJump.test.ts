@@ -51,8 +51,8 @@ describe("기준 봉", () => {
   });
 
   test("메뉴 이름: 일봉은 날짜, 분봉은 날짜와 시각", () => {
-    expect(jumpAnchor(bar(kst("2026-11-09T00:00:00")), "D")?.label).toBe("바로가기 · 2026-11-09");
-    expect(jumpAnchor(bar(kst("2026-11-09T10:30:00")), "5m")?.label).toBe("바로가기 · 2026-11-09 10:30");
+    expect(jumpAnchor(bar(kst("2026-11-09T00:00:00")), "D")?.label).toBe("2026-11-09");
+    expect(jumpAnchor(bar(kst("2026-11-09T10:30:00")), "5m")?.label).toBe("2026-11-09 10:30");
   });
 
   test("기준 날짜는 구간 마지막 순간의 한국 날짜다", () => {

@@ -11,7 +11,7 @@ vi.mock("../grid/controllers", () => ({ controllerFor: (id: string) => controlle
 vi.mock("../../stores/layout", () => ({ chartWindows: () => charts.list, useLayoutStore: { getState: () => ({ layout: {} }) } }));
 vi.mock("../../stores/selection", () => ({ useSelectionStore: { getState: () => ({ showToast: toast }) } }));
 
-const anchor: JumpAnchor = { period: "D", interval: { start: 100, end: 200, period: "D" }, date: "2026-11-09", label: "바로가기 · 2026-11-09" };
+const anchor: JumpAnchor = { period: "D", interval: { start: 100, end: 200, period: "D" }, date: "2026-11-09", label: "2026-11-09" };
 const chart = (id: string, symbol: string, period: string) => ({ id, symbol, period });
 
 function controller(outcome: JumpOutcome, source: JumpAnchor | null = null) {

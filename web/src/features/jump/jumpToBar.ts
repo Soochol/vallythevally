@@ -1,4 +1,4 @@
-import { type JumpResult, jumpNotice, jumpTargets } from "../../chart/barJump";
+import { type JumpAnchor, type JumpResult, jumpNotice, jumpTargets } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -7,9 +7,12 @@ import { controllerFor } from "../grid/controllers";
 export const NO_JUMP_TARGET = "같은 종목의 더 짧은 주기 차트가 없습니다";
 
 export async function jumpToBar(sourceId: WindowId): Promise<void> {
-  const toast = useSelectionStore.getState().showToast;
   const anchor = controllerFor(sourceId)?.jumpAnchor();
-  if (!anchor) return;
+  if (anchor) await jumpToAnchor(sourceId, anchor);
+}
+
+export async function jumpToAnchor(sourceId: WindowId, anchor: JumpAnchor): Promise<void> {
+  const toast = useSelectionStore.getState().showToast;
   const charts = chartWindows(useLayoutStore.getState().layout);
   const targets = jumpTargets(charts, sourceId, anchor.period);
   if (targets.length === 0) return toast(NO_JUMP_TARGET);

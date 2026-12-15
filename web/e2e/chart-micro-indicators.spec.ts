@@ -539,7 +539,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
     probe?.chart.timeScale().setVisibleLogicalRange({ from: index - 49, to: index });
   }, { back: 8 });
 
-  const clickedBar = dailyBars.at(-1 - 20)!;
+  const clickedBar = dailyBars.at(-1 - 8)!;
   const clickPt = await page.evaluate(({ time }) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     const x = probe?.chart.timeScale().timeToCoordinate(time);
@@ -550,7 +550,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
 
   await page.mouse.click(clickPt.x, clickPt.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
-  await menu.getByRole("menuitem", { name: `5분봉 차트로 이동 · ${targetDate}` }).click();
+  await menu.getByRole("menuitem", { name: `분봉차트에서 보기 · ${targetDate}` }).click();
 
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(jumpLastBar.t));
   await pollSaved(
