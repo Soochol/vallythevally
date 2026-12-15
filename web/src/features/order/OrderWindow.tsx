@@ -14,6 +14,7 @@ import { exitActiveReplay } from "../../stores/tickReplay";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
+import { resolveFeedStatus } from "../market-window/feedStatus";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -299,8 +300,8 @@ function OrderBody({
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const feedStatus = useMemo(
-    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }),
-    [feed.connected, feed.rejected, market.downSince, feed.downReason],
+    () => resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }, market.feedClosed),
+    [feed.connected, feed.rejected, market.downSince, feed.downReason, market.feedClosed],
   );
 
   return (
@@ -347,7 +348,7 @@ function OrderBody({
         onInput={changeInput}
         onBuyRatio={setBuyRatio}
       />
-      <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
+      <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feedStatus.connected ? "" : undefined} data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
         {replayLocked && (replay.kind === "none" || !shownLadder) && <OrderReplayBanner onUnlock={exitActiveReplay} />}
         {replay.kind === "none" ? (
           <EmptyState title={replay.reason} />

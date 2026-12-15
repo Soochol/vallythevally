@@ -163,6 +163,7 @@ interface MarketFeedStatusBarProps {
   readonly showVenueBadge?: boolean;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
+  readonly feedClosed?: boolean;
 }
 
 export function MarketFeedStatusBar({
@@ -174,9 +175,10 @@ export function MarketFeedStatusBar({
   showVenueBadge = false,
   liveNotice = null,
   closingNote = null,
+  feedClosed = false,
 }: MarketFeedStatusBarProps) {
   const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
-  const reconnecting = replay.kind === "live" && linkState !== null && linkState !== "connected";
+  const reconnecting = !feedClosed && replay.kind === "live" && linkState !== null && linkState !== "connected";
   return (
     <MarketStatusSlot testId={testId}>
       {hasFeedStatusAlert(feed, replay.kind) ? (
@@ -205,9 +207,10 @@ interface BookStatusBarProps {
   readonly replayEnabled: boolean;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
+  readonly feedClosed?: boolean;
 }
 
-export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, closingNote = null }: BookStatusBarProps) {
+export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, closingNote = null, feedClosed = false }: BookStatusBarProps) {
   return (
     <MarketFeedStatusBar
       testId="book-status-slot"
@@ -218,6 +221,7 @@ export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null, 
       showVenueBadge
       liveNotice={liveNotice}
       closingNote={closingNote}
+      feedClosed={feedClosed}
     />
   );
 }

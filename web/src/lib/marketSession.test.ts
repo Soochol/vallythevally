@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { describeMarketDay, isPollWindowKst, isWeekendKst, marketSession, pollIntervalMs, POLL_GRACE_SECONDS, SESSION_LABEL, sessionLabelOf } from "./marketSession";
+import {
+  describeMarketDay,
+  isAfterMarketUnsupported,
+  isPollWindowKst,
+  isSymbolRegularClosed,
+  isWeekendKst,
+  marketSession,
+  pollIntervalMs,
+  POLL_GRACE_SECONDS,
+  SESSION_LABEL,
+  sessionLabelOf,
+} from "./marketSession";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -93,5 +104,54 @@ describe("pollIntervalMs", () => {
   it("서버가 알려 주지 않으면 주말 낮에도 원래 주기를 유지한다", () => {
     expect(pollIntervalMs(REFRESH, kst("2026-11-28T10:00:00"), undefined)).toBe(REFRESH);
     expect(pollIntervalMs(REFRESH, kst("2026-11-28T10:00:00"), false)).toBe(REFRESH);
+  });
+});
+
+describe("isAfterMarketUnsupported and isSymbolRegularClosed", () => {
+  const etf = { kind: "etf", nxtEnabled: false } as const;
+  const etfNxt = { kind: "etf", nxtEnabled: true } as const;
+  const etn = { kind: "etn", nxtEnabled: false } as const;
+  const etnNxt = { kind: "etn", nxtEnabled: true } as const;
+  const common = { kind: "common", nxtEnabled: false } as const;
+  const commonNxt = { kind: "common", nxtEnabled: true } as const;
+  const preferred = { kind: "preferred", nxtEnabled: false } as const;
+
+  it("NXT 미지원 ETF와 ETN만 애프터마켓 미지원 종목으로 판정한다", () => {
+    expect(isAfterMarketUnsupported(etf)).toBe(true);
+    expect(isAfterMarketUnsupported(etn)).toBe(true);
+    expect(isAfterMarketUnsupported(etfNxt)).toBe(false);
+    expect(isAfterMarketUnsupported(etnNxt)).toBe(false);
+    expect(isAfterMarketUnsupported(common)).toBe(false);
+    expect(isAfterMarketUnsupported(commonNxt)).toBe(false);
+    expect(isAfterMarketUnsupported(preferred)).toBe(false);
+    expect(isAfterMarketUnsupported(null)).toBe(false);
+    expect(isAfterMarketUnsupported(undefined)).toBe(false);
+  });
+
+  it("ETF·ETN(NXT 미지원)은 장중에는 열림이고 15:30 이후·장전·주말·휴장일에는 닫힘으로 판정한다", () => {
+    for (const symbol of [etf, etn]) {
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T08:00:00"), false)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T10:00:00"), false)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T15:29:59"), false)).toBe(false);
+
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T15:30:00"), false)).toBe(true);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T16:30:00"), false)).toBe(true);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T20:30:00"), false)).toBe(true);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T07:59:59"), false)).toBe(true);
+
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-28T10:00:00"))).toBe(true);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T10:00:00"), true)).toBe(true);
+    }
+  });
+
+  it("일반 주식·우선주·NXT 지원 ETF/ETN은 장 마감 뒤에도 false를 반환한다", () => {
+    const afterClose = kst("2026-11-27T16:30:00");
+    const night = kst("2026-11-27T20:30:00");
+    for (const symbol of [common, commonNxt, preferred, etfNxt, etnNxt, null, undefined]) {
+      expect(isSymbolRegularClosed(symbol, afterClose, false)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, night, false)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-28T10:00:00"))).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-27T10:00:00"), true)).toBe(false);
+    }
   });
 });

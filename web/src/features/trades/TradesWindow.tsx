@@ -5,6 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
 import { tapeRowHeightPx } from "../../persist/density";
+import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue, useDensity } from "../../stores/ui";
@@ -16,6 +17,7 @@ import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { formatThresholdWon, presetOf } from "../../layout/windows/tradeHighlight";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
+import { resolveFeedStatus } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
@@ -68,6 +70,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [filterFocus, setFilterFocus] = useState<MinAmountFocusRequest | null>(null);
   const { state, dispatch, history, historyDone, rejected, connected, downSince, downReason, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const feedClosed = useSymbolRegularClosed(code);
   const effectiveVenue = state.historyVenue ?? venue;
   const quote = useDayQuote(code, effectiveVenue, windowVisible);
   const [dayVolumeAnchor, setDayVolumeAnchor] = useState<DayVolumeAnchor | null>(null);
@@ -362,10 +365,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       </div>
       <MarketFeedStatusBar
         testId="trades-status-slot"
-        feed={{ connected, rejected, downSince, downReason }}
+        feed={resolveFeedStatus({ connected, rejected, downSince, downReason }, feedClosed)}
         subject="체결"
         replay={replay}
         replayEnabled={replayEnabled}
+        feedClosed={feedClosed}
       />
     </div>
   );

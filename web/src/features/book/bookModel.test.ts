@@ -486,3 +486,10 @@ test("같은 날 숨겼다가 복귀한 뒤 빈 단이 낀 프레임은 앞 실�
   expect(next.view.bids).toHaveLength(10);
   expect(next.view.bids[5]).toEqual({ price: 70_500, quantity: 60, change: 0 });
 });
+
+test("같은 날 더 이른 스냅샷이 와도 더 최신 마감 호가 캐시를 덮어쓰지 않는다", () => {
+  const newer = keepClosingDepth(null, depthAt(at("15:29:58")));
+  const older = depthAt(at("15:29:45"));
+  expect(keepClosingDepth(newer, older)).toBe(newer);
+  expect(shownOf(krxOnlyBook(older, newer, null, at("16:30:00"))).depthAt).toBe(at("15:29:58"));
+});

@@ -1,4 +1,6 @@
+import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import { isEtfOrEtn } from "./symbol";
 import { isMarketOpen } from "./time";
 import { DAY_SECONDS, KST_OFFSET_SECONDS } from "./kst";
 
@@ -96,4 +98,20 @@ export function describeMarketDay(nowSec: UnixSeconds, serverClosed?: boolean): 
   const openNow = session !== "closed";
   const sessionLabel = sessionLabelOf(session, closedToday);
   return { closedToday, openNow, session, sessionLabel };
+}
+
+export type FeedScheduleSymbol = Pick<SymbolInfo, "kind" | "nxtEnabled">;
+
+export function isAfterMarketUnsupported(symbol: FeedScheduleSymbol | null | undefined): boolean {
+  return symbol != null && isEtfOrEtn(symbol.kind) && !symbol.nxtEnabled;
+}
+
+export function isSymbolRegularClosed(
+  symbol: FeedScheduleSymbol | null | undefined,
+  nowSec: UnixSeconds,
+  closedToday?: boolean,
+): boolean {
+  if (!isAfterMarketUnsupported(symbol)) return false;
+  const { session } = describeMarketDay(nowSec, closedToday);
+  return session === "closed" || session === "nxtAfter";
 }

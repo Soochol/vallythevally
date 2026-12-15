@@ -15,6 +15,7 @@ import { closingBookNote, regularCloseOf } from "./sessionWindows";
 import type { BookFeed } from "./useBookFeed";
 
 function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): boolean {
+  if (!received.data.available) return true;
   const day = kstDay(closeAt);
   const point = lastDepthUntil(received.data.points, closeAt);
   if (point === null) return receivedAfterGiveUp(received, day);

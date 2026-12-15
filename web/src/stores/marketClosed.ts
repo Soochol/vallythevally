@@ -1,5 +1,8 @@
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
-import { describeMarketDay, type MarketDayState } from "../lib/marketSession";
+import { useSymbolInfo } from "../api/queries";
+import { useMarketSessionSeconds } from "../api/serverClock";
+import { describeMarketDay, isAfterMarketUnsupported, isSymbolRegularClosed, type MarketDayState } from "../lib/marketSession";
 import { useServerModeStore } from "../api/serverMode";
 import { useRealtimeStore } from "./realtime";
 
@@ -27,4 +30,12 @@ export function useServerMarketClosed(): boolean | undefined {
 
 export function useMarketDayState(nowSec: UnixSeconds): MarketDayState {
   return describeMarketDay(nowSec, useServerMarketClosed());
+}
+
+export function useSymbolRegularClosed(code: SymbolCode): boolean {
+  const info = useSymbolInfo(code).data;
+  const candidate = isAfterMarketUnsupported(info);
+  const nowSec = useMarketSessionSeconds(candidate, false);
+  const closedToday = useServerMarketClosed();
+  return candidate && isSymbolRegularClosed(info, nowSec, closedToday);
 }
