@@ -478,17 +478,19 @@ export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor
   const maxTop = Math.max(minTop, pane.top + pane.height - 160);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
   return (
-    <div
-      data-chart-control
-      ref={anchor}
-      style={{
-        position: "absolute",
-        left: Math.max(8, Math.min(at?.x ?? 80, Math.max(8, pane.width - TEXT_EDITOR_WIDTH))),
-        top: Math.max(minTop, Math.min(at ? pane.top + at.y : pane.top + 80, maxTop)),
-      }}
-    >
+    <>
+      <div
+        data-chart-control
+        ref={anchor}
+        style={{
+          position: "absolute",
+          left: Math.max(8, Math.min(at?.x ?? 80, Math.max(8, pane.width - TEXT_EDITOR_WIDTH))),
+          top: Math.max(minTop, Math.min(at ? pane.top + at.y : pane.top + 80, maxTop)),
+        }}
+      />
       <Popover
-        anchor={anchor}
+        data-chart-control
+        anchorRect={() => anchor.current?.getBoundingClientRect()}
         onClose={(reason) => (reason === "escape" ? revertDrawingEditor(cellId) : keepDrawingEditor(cellId))}
         className="draw-text-editor"
       >
@@ -516,6 +518,6 @@ export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor
           <button type="button" className="btn btn-sm" onClick={() => switchEditorKind(cellId, "settings")}>세부 설정</button>
         </div>
       </Popover>
-    </div>
+    </>
   );
 }

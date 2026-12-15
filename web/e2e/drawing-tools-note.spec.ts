@@ -67,6 +67,26 @@ test("주석 도구: 글자·말풍선·가격 라벨·화살표를 놓고 새�
   expect(errors).toEqual([]);
 });
 
+test("글자 입력 칸은 열리는 순간부터 드로잉 곁에 있다", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.addEventListener("focusin", (event) => {
+      const panel = event.target instanceof Element ? event.target.closest<HTMLElement>(".draw-text-editor") : null;
+      if (!panel || panel.dataset.openedAt) return;
+      const { x, y } = panel.getBoundingClientRect();
+      panel.dataset.openedAt = JSON.stringify({ x, y });
+    }, true);
+  });
+  await open(page);
+  await cell(page).focus(); await page.keyboard.press("X");
+  const clicked = await chartPoint(page, 0.3, 0.6);
+  await page.mouse.click(clicked.x, clicked.y);
+  const panel = page.locator(".draw-text-editor");
+  await expect(panel).toHaveAttribute("data-opened-at", /x/);
+  const openedAt: { x: number; y: number } = JSON.parse((await panel.getAttribute("data-opened-at"))!);
+  expect(Math.abs(openedAt.x - clicked.x)).toBeLessThan(40);
+  expect(Math.abs(openedAt.y - clicked.y)).toBeLessThan(40);
+});
+
 test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 누르면 확정하고, 입력 칸에서 세부 설정을 연다", async ({ page, scenario }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await open(page);
