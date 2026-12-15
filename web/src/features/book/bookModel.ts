@@ -3,9 +3,10 @@ import type { FeedAfterHoursTotals } from "../../api/generated/FeedAfterHoursTot
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { kstDay } from "../../lib/kst";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
-import type { AfterHoursTotals } from "./sessionWindows";
+import { type AfterHoursTotals, isAfterRegularClose, isWithinClosingBook, regularCloseOf } from "./sessionWindows";
 
 export interface BookView {
   readonly t: number | null;
@@ -72,8 +73,8 @@ function sameExpected(a: BookView["expected"], b: BookView["expected"]): boolean
 }
 
 function retainPreviousLevels(previous: BookView, next: BookView): BookView {
-  if (hasDepth(next)) return next;
-  if (!hasDepth(previous)) {
+  if (hasLevels(next)) return next;
+  if (!hasLevels(previous)) {
     return previous.t === next.t
       && previous.totalAsk === next.totalAsk
       && previous.totalBid === next.totalBid
@@ -113,7 +114,7 @@ export function resumeBook(state: BookState): BookState {
   };
 }
 
-export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: UnixSeconds | null = null): BookState {
+export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: UnixSeconds | null = null, serverReceivedAt: UnixSeconds | null = fetchedAt): BookState {
   if (state.phase === "live") return state;
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
   const asks = withChange(null, book.asks);
@@ -125,12 +126,12 @@ export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: Uni
     totalBid: book.totalBidQuantity,
     expected,
     t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
-    depthAt: depthStamp({ asks, bids }, snapshotTime(book.bookTime, fetchedAt)),
+    depthAt: depthStamp({ asks, bids }, snapshotTime(book.bookTime, serverReceivedAt)),
   };
   if (state.phase === "snapshot") {
     const view = retainPreviousLevels(state.view, next);
     if (view === state.view) return state;
-    const liveBaseline = hasDepth(next) ? false : state.liveBaseline === true;
+    const liveBaseline = hasLevels(next) ? false : state.liveBaseline === true;
     return { phase: "snapshot", view, liveBaseline };
   }
   return { phase: "snapshot", view: next, liveBaseline: false };
@@ -162,7 +163,7 @@ export function acceptLive(state: BookState, book: FeedBook): BookState {
     expected: book.expected,
     depthAt: depthStamp({ asks, bids }, book.t),
   };
-  if (!hasDepth(next)) {
+  if (!hasLevels(next)) {
     if (state.phase === "empty") return { phase: "snapshot", view: next, liveBaseline: false };
     const view = retainPreviousLevels(state.view, next);
     if (state.phase === "live") return view === state.view ? state : { phase: "live", view };
@@ -190,22 +191,54 @@ export function lastDepthUntil(points: readonly QuoteDepthPoint[], until: UnixSe
   return last;
 }
 
-export function withClosingDepth(state: BookState, point: QuoteDepthPoint | null): BookState {
-  if (point === null || (state.phase !== "empty" && state.view.depthAt !== undefined)) return state;
+const viewOf = (book: BookState): BookView | null => (book.phase === "empty" ? null : book.view);
+
+export function keepClosingDepth(kept: BookView | null, book: BookState): BookView | null {
+  const view = viewOf(book);
+  return view?.depthAt !== undefined && isWithinClosingBook(view.depthAt) ? view : kept;
+}
+
+const isFromToday = (view: BookView | null, now: UnixSeconds): boolean => view?.depthAt !== undefined && kstDay(view.depthAt) === kstDay(now);
+
+function latestDepthToday(book: BookState, kept: BookView | null, now: UnixSeconds): BookView | null {
+  return [viewOf(book), kept].find((view) => isFromToday(view, now)) ?? null;
+}
+
+export function needsClosingDepth(book: BookState, kept: BookView | null, now: UnixSeconds): boolean {
+  return isAfterRegularClose(now) && (latestDepthToday(book, kept, now)?.depthAt ?? 0) < regularCloseOf(now);
+}
+
+function withoutPastDepth(book: BookState, now: UnixSeconds): BookState {
+  if (book.phase === "empty" || book.view.depthAt === undefined || isFromToday(book.view, now)) return book;
+  return { ...book, view: { ...book.view, asks: [], bids: [], totalAsk: 0, totalBid: 0, depthAt: undefined } };
+}
+
+function servedDepth(point: QuoteDepthPoint): BookView {
   const asks = depthLevels("ask", point.asks);
   const bids = depthLevels("bid", point.bids);
-  const kept = state.phase === "empty" ? null : state.view;
+  return {
+    t: null,
+    asks,
+    bids,
+    totalAsk: asks.reduce((sum, level) => sum + level.quantity, 0),
+    totalBid: bids.reduce((sum, level) => sum + level.quantity, 0),
+    expected: null,
+    depthAt: point.t,
+  };
+}
+
+const minuteOf = (time: UnixSeconds): number => Math.floor(time / 60);
+
+export function krxOnlyBook(book: BookState, kept: BookView | null, served: QuoteDepthPoint | null, now: UnixSeconds): BookState {
+  const current = withoutPastDepth(book, now);
+  if (!isAfterRegularClose(now)) return current;
+  const held = latestDepthToday(current, kept, now);
+  const depth = served !== null && minuteOf(served.t) > minuteOf(held?.depthAt ?? 0) ? servedDepth(served) : held;
+  const view = viewOf(current);
+  if (depth === null || depth === view) return current;
   return {
     phase: "snapshot",
-    view: {
-      t: kept?.t ?? null,
-      asks,
-      bids,
-      totalAsk: asks.reduce((sum, level) => sum + level.quantity, 0),
-      totalBid: bids.reduce((sum, level) => sum + level.quantity, 0),
-      expected: kept?.expected ?? null,
-      depthAt: point.t,
-    },
+    view: { ...depth, asks: zeroChangeLevels(depth.asks), bids: zeroChangeLevels(depth.bids), t: view?.t ?? null, expected: view?.expected ?? null },
   };
 }
 

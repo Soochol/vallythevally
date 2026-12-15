@@ -47,9 +47,11 @@ export const regularCloseOf = (time: UnixSeconds): UnixSeconds => kstDayStart(ti
 
 export const isAfterRegularClose = (now: UnixSeconds): boolean => secondOfDay(now) >= REGULAR_CLOSE_SECOND;
 
+export const isWithinClosingBook = (depthAt: UnixSeconds): boolean => secondOfDay(depthAt) < REGULAR_CLOSE_SECOND + CLOSE_MINUTE_SECONDS;
+
 export function closingBookNote(depthAt: UnixSeconds | undefined, now: UnixSeconds, nxtEnabled: boolean): string | null {
   if (depthAt === undefined || nxtEnabled || kstDay(depthAt) !== kstDay(now) || !isAfterRegularClose(now)) return null;
-  return secondOfDay(depthAt) < REGULAR_CLOSE_SECOND + CLOSE_MINUTE_SECONDS ? CLOSING_BOOK_NOTE : null;
+  return isWithinClosingBook(depthAt) ? CLOSING_BOOK_NOTE : null;
 }
 
 export function isRegularSession(time: UnixSeconds): boolean {
