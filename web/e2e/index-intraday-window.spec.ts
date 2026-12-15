@@ -1,8 +1,11 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
+import type { IndexIntradayView } from "../src/api/generated/IndexIntradayView";
+import type { IndexSeries } from "../src/api/generated/IndexSeries";
+import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Quote } from "../src/api/generated/Quote";
-import { DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
+import { DEFAULT_LAYOUT_ID, expect, firstChart, withFirstChart, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109103000" });
 
@@ -78,98 +81,121 @@ async function openIndexIntradayWindow(page: Page) {
   return win;
 }
 
-test("메뉴로 지수 당일 창을 열면 기본 세 시리즈 칩·선 세 개가 보이고 끝 값 태그가 겹치지 않는다", async ({ page, scenario }) => {
-  registerIndexBars(scenario);
-  await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
+const win = (page: Page) => page.locator("[data-index-intraday-window]").first();
+const label = (page: Page, series: IndexSeries) => win(page).locator(`[data-series-label="${series}"]`);
 
-  await expect(win.locator('[data-series-chip="kospi"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(win.locator('[data-series-chip="kosdaq"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(win.locator('[data-series-chip="kospi200"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
-
-  const tags = await win.locator("[data-end-tag]").evaluateAll((nodes) =>
-    nodes
-      .map((node) => ({
-        id: node.getAttribute("data-end-tag"),
-        top: Number(node.getAttribute("data-tag-top")),
-        height: Number(node.getAttribute("data-tag-height")),
-      }))
-      .sort((a, b) => a.top - b.top),
-  );
-  expect(tags).toHaveLength(3);
-  for (let i = 1; i < tags.length; i++) {
-    expect(tags[i]!.top).toBeGreaterThanOrEqual(tags[i - 1]!.top + tags[i - 1]!.height);
-  }
-});
-
-test("칩을 눌러 코스닥을 끄면 선이 사라지고 새로고침 뒤에도 꺼져 있다", async ({ page, scenario }) => {
-  registerIndexBars(scenario);
-  await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
-
-  await win.locator('[data-series-chip="kosdaq"]').click();
-  await expect(win.locator('[data-series-line="kosdaq"]')).toHaveCount(0);
-  await expect(win.locator("[data-series-line]")).toHaveCount(2);
-
-  await pollSaved(() => {
-    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    const saved = layout.windows.find((w) => w.kind === "index_intraday");
-    return saved?.kind === "index_intraday" ? saved.series : undefined;
-  }).toEqual(["kospi", "kospi200"]);
-
-  await page.reload();
-  const reloaded = page.locator("[data-index-intraday-window]").first();
-  await expect(reloaded.locator('[data-series-chip="kosdaq"]')).toHaveAttribute("aria-pressed", "false");
-  await expect(reloaded.locator('[data-series-line="kosdaq"]')).toHaveCount(0);
-  await expect(reloaded.locator("[data-series-line]")).toHaveCount(2);
-});
-
-test("설정 팝오버에서 확장 축을 고르면 장전 구간이 깔리고 첫 라벨은 09:00이며 선물은 잠김과 이유를 보인다", async ({ page, scenario }) => {
-  registerIndexBars(scenario);
-  await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
-
-  await win.getByRole("button", { name: "지수 당일 설정" }).click();
+async function openSettings(page: Page) {
+  await win(page).getByRole("button", { name: "지수 당일 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "지수 당일 설정" });
   await expect(dialog).toBeVisible();
+  return dialog;
+}
 
-  const futuresRow = dialog.locator('[data-series-setting="kospi200Futures"]');
-  await expect(futuresRow.locator('input[type="checkbox"]')).toBeDisabled();
-  await expect(futuresRow).toContainText("선물은 다른 증권사 연결이 필요합니다");
-  await expect(win.locator('[data-series-chip="kospi200Futures"]')).toBeDisabled();
-  await expect(win.locator('[data-series-chip="kospi200Futures"]')).toHaveAttribute("title", "선물은 다른 증권사 연결이 필요합니다");
+function savedIndexWindow(scenario: Scenario) {
+  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "index_intraday");
+  return saved?.kind === "index_intraday" ? saved : undefined;
+}
 
-  await dialog.getByRole("group", { name: "시간축" }).getByRole("button", { name: "확장" }).click();
-  await expect(win.locator("[data-pre-open-band]")).toHaveCount(1);
-  await expect(win.locator("[data-time-tick]").first()).toHaveAttribute("data-time-tick", "09:00");
-});
+async function hoverPlot(page: Page, ratio: number) {
+  const box = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
+  const labelLeft = await label(page, "kospi").evaluate((el) => (el as HTMLElement).offsetLeft);
+  await page.mouse.move(box.x + 40 + (labelLeft - 4 - 40) * ratio, box.y + box.height * 0.5);
+}
 
-test("그래프 위에 포인터를 두면 HUD가 그 분의 세 값을 보인다", async ({ page, scenario }) => {
+async function placeIndexWindowCanvas(
+  page: Page,
+  scenario: Scenario,
+  windowWidthPx: number,
+  saved: { readonly series?: IndexSeries[]; readonly view?: IndexIntradayView; readonly link?: LinkColor } = {},
+) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
+  const link = saved.link ?? null;
+  const windows = [...withFirstChart(layout, { link }), { id: "index_intraday", kind: "index_intraday", ...saved, link } as const];
+  const rects = Object.fromEntries(
+    windows.map((w, index) =>
+      w.id === "index_intraday"
+        ? [w.id, { x: 0.02, y: 0.02, w: windowWidthPx / 1440, h: 0.35 }]
+        : [w.id, { x: 0.02 + index * 0.1, y: 0.6, w: 0.09, h: 0.38 }],
+    ),
+  );
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: null, canvas: { rects, order: windows.map((w) => w.id) } },
+    revision: layout.revision + 1,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+}
+
+test("새 창은 세 지수의 선과 이름표를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
+  await openIndexIntradayWindow(page);
 
-  const plot = win.locator(".idx-plot-wrap");
-  const box = await plot.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.move(box!.x + box!.width * 0.35, box!.y + box!.height * 0.5);
-
-  const hud = win.getByTestId("idx-hud");
-  await expect(hud).toBeVisible();
-  await expect(hud.locator('[data-series-hud="kospi"]')).toHaveAttribute("data-value", /[+-]?\d+\.\d{2}%/);
-  await expect(hud.locator('[data-series-hud="kosdaq"]')).toHaveAttribute("data-value", /[+-]?\d+\.\d{2}%/);
-  await expect(hud.locator('[data-series-hud="kospi200"]')).toHaveAttribute("data-value", /[+-]?\d+\.\d{2}%/);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  await expect(win(page).locator("[data-series-label]")).toHaveCount(3);
+  for (const line of await win(page).locator("[data-series-line]").all()) await expect(line).toHaveAttribute("stroke-width", "2");
+  await expect(label(page, "kospi")).toContainText("코스피");
+  await expect(label(page, "kospi")).toContainText("+0.42%");
+  await expect(win(page).getByText("+0.42%")).toHaveCount(1);
+  await expect(win(page).getByRole("button")).toHaveCount(4);
+  await expect(win(page)).not.toContainText("선물");
+  await expect(win(page).locator("svg pattern")).toHaveCount(0);
 });
 
-test("실시간 IDX:001 시세가 들어오면 코스피 칩 등락률과 끝 값 태그가 바뀐다", async ({ page, scenario }) => {
+test("이름표를 누르거나 Enter를 누르면 연동된 차트가 그 지수로 바뀌고 켜 둔 지수는 그대로다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await placeIndexWindowCanvas(page, scenario, 480, { link: "a" });
+
+  await label(page, "kosdaq").click();
+  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).symbol).toBe("IDX:101");
+  await label(page, "kospi200").focus();
+  await page.keyboard.press("Enter");
+  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).symbol).toBe("IDX:201");
+
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  expect(savedIndexWindow(scenario)?.series).toBeUndefined();
+});
+
+test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로고침 뒤에도 꺼져 있다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  await expect(win.locator('[data-series-chip="kospi"]')).toHaveAttribute("data-value", "+0.42%");
+  await openIndexIntradayWindow(page);
+  const dialog = await openSettings(page);
+
+  await expect(dialog.getByRole("checkbox")).toHaveCount(3);
+  await dialog.getByRole("checkbox", { name: "코스닥" }).uncheck();
+  await expect(label(page, "kosdaq")).toHaveCount(0);
+  await pollSaved(() => savedIndexWindow(scenario)?.series).toEqual(["kospi", "kospi200"]);
+
+  await page.reload();
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveCount(0);
+});
+
+test("포인터를 올리면 이름표가 그 시각 값으로 바뀌고 나가면 마지막 값으로 돌아온다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await placeIndexWindowCanvas(page, scenario, 480);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.42%");
+
+  await hoverPlot(page, 45 / 390);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.20%");
+  await expect(label(page, "kosdaq")).toHaveAttribute("data-value", "+0.18%");
+  await expect(win(page).locator("[data-hover-time-badge]")).toHaveAttribute("data-hover-time-badge", /^09:4\d$/);
+
+  await page.mouse.move(1300, 850);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.42%");
+  await expect(win(page).locator("[data-hover-time-badge]")).toHaveCount(0);
+});
+
+test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 연결이 끊기면 창 안에 알린다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await page.goto("/");
+  await openIndexIntradayWindow(page);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.42%");
   await pollSaved(() => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes("IDX:001"))).toBe(true);
 
   const liveQuote: Quote = {
@@ -183,70 +209,65 @@ test("실시간 IDX:001 시세가 들어오면 코스피 칩 등락률과 끝 �
     venue: null,
   };
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [liveQuote] });
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.20%");
+  await expect(win(page)).not.toContainText("실시간 연결이 끊겼습니다");
 
-  await expect(win.locator('[data-series-chip="kospi"]')).toHaveAttribute("data-value", "+1.20%");
-  await expect(win.locator('[data-end-tag="kospi"]')).toHaveAttribute("data-value", "+1.20%");
+  scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
+  await expect(win(page)).toContainText("실시간 연결이 끊겼습니다");
 });
 
-test("오늘 분봉이 비고 어제 분봉만 있으면 직전 거래일 배지를 보인다", async ({ page, scenario }) => {
-  registerIndexBars(scenario, { dayIso: "2026-11-06", priorDayIso: "2026-11-05" });
-  await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
-  await expect(win).toContainText("직전 거래일 11-06");
-});
-
-test("320x220 좁은 창과 390px 폰 화면에서 가로 넘침이 없다", async ({ page, scenario }) => {
+test("한 지수만 받지 못하면 그 이름표에서 다시 받는다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
-  scenario.documents.saveLayout({
-    ...layout,
-    windows: [
-      ...layout.windows,
-      { id: "index_intraday", link: null, kind: "index_intraday" },
-    ],
-    placement: {
-      v: 1,
-      dock: null,
-      canvas: {
-        rects: {
-          "cell-0": { x: 0, y: 0, w: 0.5, h: 0.8 },
-          watchlist: { x: 0.5, y: 0, w: 0.25, h: 0.5 },
-          screener: { x: 0.5, y: 0.5, w: 0.25, h: 0.5 },
-          index_intraday: { x: 0.72, y: 0.05, w: 0.22, h: 0.3 },
-        },
-        order: ["cell-0", "watchlist", "screener", "index_intraday"],
-      },
-    },
-    revision: layout.revision + 1,
-  });
-
-  await page.setViewportSize({ width: 1440, height: 900 });
+  let broken = true;
+  await page.route(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "IDX:101",
+    (route) =>
+      broken
+        ? route.fulfill({ status: 503, json: { error: { code: "internal", message: "시험용 실패", reason: null, retryAt: null, manualActionRequired: false } } })
+        : route.fallback(),
+  );
   await page.goto("/");
-  const narrowWin = page.locator('[data-index-intraday-window="index_intraday"]');
-  await expect(narrowWin.locator("[data-series-line]")).toHaveCount(3);
-  const narrowOverflow = await narrowWin.evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(narrowOverflow).toBeLessThanOrEqual(1);
+  await openIndexIntradayWindow(page);
+  await expect(label(page, "kosdaq")).toContainText("다시 받기");
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
-  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(pageOverflow).toBeLessThanOrEqual(1);
+  broken = false;
+  await label(page, "kosdaq").click();
+  await expect(label(page, "kosdaq")).toHaveAttribute("data-value", "+0.41%");
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+});
+
+test("오늘 분봉이 비고 어제 분봉만 있으면 가장 좁은 창에서도 직전 거래일을 보인다", async ({ page, scenario }) => {
+  registerIndexBars(scenario, { dayIso: "2026-11-06", priorDayIso: "2026-11-05" });
+  await placeIndexWindowCanvas(page, scenario, 300);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  await expect(win(page).getByText("직전 거래일 11-06")).toBeVisible();
+});
+
+test("확장·타이트·2×2가 저장된 창도 정규 겹쳐 보기로 열리고 지수 선택과 선 모양을 지킨다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  await placeIndexWindowCanvas(page, scenario, 480, {
+    series: ["kospi", "kospi200", "kospi200Futures"],
+    view: { span: "extended", scale: "tight", arrangement: "grid", styles: { kospi: { color: "ind-7", width: 4 } } },
+  });
+  await expect(win(page).locator("svg.idx-svg")).toHaveCount(1);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(win(page).locator("[data-time-tick]").first()).toHaveAttribute("data-time-tick", "09:00");
+  await expect(win(page).locator("[data-time-tick]").last()).toHaveAttribute("data-time-tick", "15:30");
+  const kospi = win(page).locator('[data-series-line="kospi"]');
+  await expect(kospi).toHaveAttribute("data-series-color", "ind-7");
+  await expect(kospi).toHaveAttribute("data-series-width", "4");
 });
 
 test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
-  const win = await openIndexIntradayWindow(page);
-  const kospiLine = win.locator('[data-series-line="kospi"]');
+  await openIndexIntradayWindow(page);
+  const kospiLine = win(page).locator('[data-series-line="kospi"]');
   await expect(kospiLine).toHaveAttribute("data-series-color", "ind-1");
   await expect(kospiLine).toHaveAttribute("data-series-width", "2");
 
-  await win.getByRole("button", { name: "지수 당일 설정" }).click();
-  const dialog = page.getByRole("dialog", { name: "지수 당일 설정" });
-  await expect(dialog).toBeVisible();
+  const dialog = await openSettings(page);
 
   await dialog.getByRole("button", { name: "코스피 색·굵기" }).click();
   const stylePanel = dialog.locator('[data-series-style-panel="kospi"]');
@@ -259,17 +280,21 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await expect(kospiLine).toHaveAttribute("data-series-width", "4");
   await expect(kospiLine).toHaveAttribute("stroke-width", "4");
 
-  await pollSaved(() => {
-    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    const saved = layout.windows.find((w) => w.kind === "index_intraday");
-    return saved?.kind === "index_intraday" ? saved.view?.styles?.kospi : undefined;
-  }).toEqual({ color: "ind-7", width: 4 });
+  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kospi).toEqual({ color: "ind-7", width: 4 });
+
+  await dialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
+  const kosdaqPanel = dialog.locator('[data-series-style-panel="kosdaq"]');
+  await kosdaqPanel.getByRole("button", { name: "색 더 보기" }).click();
+  await kosdaqPanel.getByRole("group", { name: "색상표" }).getByRole("button").nth(20).click();
+  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", /^#[0-9a-f]{6}$/i);
+  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kosdaq?.color).toMatch(/^#[0-9a-f]{6}$/i);
 
   await page.reload();
   const reloadedLine = page.locator('[data-index-intraday-window]').first().locator('[data-series-line="kospi"]');
   await expect(reloadedLine).toHaveAttribute("data-series-color", "ind-7");
   await expect(reloadedLine).toHaveAttribute("data-series-width", "4");
   await expect(reloadedLine).toHaveAttribute("stroke-width", "4");
+  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", /^#[0-9a-f]{6}$/i);
 });
 
 interface Box {
@@ -292,105 +317,73 @@ function overlappingPairs(boxes: readonly Box[]): string[] {
   return pairs;
 }
 
-async function placeIndexWindowCanvas(page: Page, scenario: Scenario, windowWidthPx: number) {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
-  const windows = [...layout.windows, { id: "index_intraday", link: null, kind: "index_intraday" } as const];
-  const rects = Object.fromEntries(
-    windows.map((w, index) =>
-      w.id === "index_intraday"
-        ? [w.id, { x: 0.02, y: 0.02, w: windowWidthPx / 1440, h: 0.4 }]
-        : [w.id, { x: 0.02 + index * 0.1, y: 0.6, w: 0.09, h: 0.38 }],
-    ),
-  );
-  scenario.documents.saveLayout({
-    ...layout,
-    windows,
-    placement: { v: 1, dock: null, canvas: { rects, order: windows.map((w) => w.id) } },
-    revision: layout.revision + 1,
+const measureWindow = (page: Page) =>
+  win(page).evaluate((root) => {
+    const rect = (el: Element, name: string) => {
+      const r = el.getBoundingClientRect();
+      return { name, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    const body = root.getBoundingClientRect();
+    const labels = [...root.querySelectorAll("[data-series-label]")];
+    const texts = [...root.querySelectorAll("[data-time-tick], [data-hover-time-badge] text, [data-y-tick] text")];
+    const boxes = [
+      ...labels.map((el) => rect(el, el.getAttribute("data-series-label")!)),
+      ...texts.map((el) => rect(el, el.textContent!)),
+      rect(root.querySelector('[aria-label="지수 당일 설정"]')!, "settings"),
+    ];
+    const zero = root.querySelector('[data-y-tick="0%"] line')!.getBoundingClientRect();
+    const svg = root.querySelector("svg.idx-svg")!.getBoundingClientRect();
+    return {
+      width: Math.round(body.width),
+      boxes,
+      clipped: labels.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).length,
+      outside: boxes.filter((b) => b.left < body.left - 0.5 || b.right > body.right + 0.5 || b.top < body.top - 0.5 || b.bottom > body.bottom + 0.5).map((b) => b.name),
+      yTicks: root.querySelectorAll("[data-y-tick]").length,
+      zeroRatio: (zero.top - svg.top) / svg.height,
+    };
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  return page.locator('[data-index-intraday-window="index_intraday"]');
-}
 
-const HOVER_WIDTHS = [
-  { name: "좁은", px: 300 },
-  { name: "보통", px: 480 },
-  { name: "넓은", px: 800 },
+const WINDOW_WIDTHS = [
+  { name: "좁은", px: 300, body: 298, price: false },
+  { name: "보통", px: 480, body: 437, price: true },
+  { name: "넓은", px: 800, body: 730, price: true },
 ] as const;
-const HOVER_RATIOS = [0.02, 0.5, 0.98] as const;
 
-for (const { name, px } of HOVER_WIDTHS) {
-  test(`${name} 창(${px}px)에서 좌·중·우 호버해도 상단 읽기줄과 하단 시간축 글자가 겹치거나 넘치지 않는다`, async ({ page, scenario }) => {
-    registerIndexBars(scenario);
-    const win = await placeIndexWindowCanvas(page, scenario, px);
-    await expect(win.locator("[data-series-line]")).toHaveCount(3);
-    const plot = win.locator(".idx-plot-wrap");
-    for (const ratio of HOVER_RATIOS) {
-      const box = (await plot.boundingBox())!;
-      const plotLeft = box.width >= 420 ? 46 : 6;
-      const plotRight = box.width - 62;
-      await page.mouse.move(box.x + plotLeft + (plotRight - plotLeft) * ratio, box.y + box.height * 0.5);
-      const hud = win.getByTestId("idx-hud");
-      await expect(hud.locator("[data-series-hud]")).toHaveCount(3);
-      await expect(win.locator("[data-hover-time-badge]")).toHaveCount(1);
+const RISING: typeof DEFAULT_FIXTURES = {
+  "IDX:001": { base: 2650, pcts: [0.4, 0.9, 1.2] },
+  "IDX:101": { base: 730, pcts: [0.3, 0.7, 1.1] },
+  "IDX:201": { base: 352, pcts: [0.5, 1.0, 1.3] },
+};
 
-      const measured = await win.evaluate((root) => {
-        const rect = (el: Element, name: string) => {
-          const r = el.getBoundingClientRect();
-          return { name, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-        };
-        const visible = (el: Element) => el.getBoundingClientRect().width > 0;
-        const hudEl = root.querySelector('[data-testid="idx-hud"]')!;
-        const top = [...hudEl.querySelectorAll(".idx-hud-time, .idx-hud-name, .idx-hud-pct, .idx-hud-price, .idx-swatch")]
-          .filter(visible)
-          .map((el, i) => rect(el, `${el.className}#${i}`));
-        const tags = [...root.querySelectorAll("[data-end-tag] text")].map((el, i) => rect(el, `end-tag#${i}`));
-        const bottom = [...root.querySelectorAll("[data-time-tick], [data-hover-time-badge] text")].map((el) =>
-          rect(el, el.getAttribute("data-time-tick") ?? "hover-badge"),
-        );
-        const hudRect = hudEl.getBoundingClientRect();
-        const win = root.getBoundingClientRect();
-        return {
-          top,
-          tags,
-          bottom,
-          hudOverflow: hudEl.scrollWidth - hudEl.clientWidth,
-          winOverflow: root.scrollWidth - root.clientWidth,
-          itemsOutsideHud: top.filter((t) => t.right > hudRect.right + 0.5 || t.left < hudRect.left - 0.5).length,
-          bottomOutsideWin: bottom.filter((t) => t.right > win.right + 0.5 || t.left < win.left - 0.5).length,
-        };
-      });
+for (const { name, px, body, price } of WINDOW_WIDTHS) {
+  test(`${name} 창(본문 ${body}px)에서 이름표·축 글자가 잘리거나 겹치지 않고 모두 오른 날 0%선이 아래에 있다`, async ({ page, scenario }) => {
+    registerIndexBars(scenario, { fixtures: RISING });
+    await placeIndexWindowCanvas(page, scenario, px);
+    await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+    await expect(win(page).locator(".idx-label-price")).toHaveCount(price ? 3 : 0);
 
-      expect(measured.top.length).toBeGreaterThan(0);
-      expect(overlappingPairs(measured.top)).toEqual([]);
-      expect(overlappingPairs([...measured.top, ...measured.tags])).toEqual([]);
-      expect(overlappingPairs(measured.bottom)).toEqual([]);
-      expect(measured.hudOverflow).toBeLessThanOrEqual(0);
-      expect(measured.itemsOutsideHud).toBe(0);
-      expect(measured.bottomOutsideWin).toBe(0);
-      expect(measured.winOverflow).toBeLessThanOrEqual(1);
+    for (const ratio of [null, 0.02, 0.14]) {
+      if (ratio !== null) {
+        await hoverPlot(page, ratio);
+        await expect(win(page).locator("[data-hover-time-badge]")).toHaveCount(1);
+      }
+      const measured = await measureWindow(page);
+      expect(measured.width).toBe(body);
+      expect(overlappingPairs(measured.boxes)).toEqual([]);
+      expect(measured.clipped).toBe(0);
+      expect(measured.outside).toEqual([]);
+      expect(measured.yTicks).toBeGreaterThanOrEqual(2);
+      expect(measured.zeroRatio).toBeGreaterThan(0.8);
     }
   });
 }
 
-test("확장 시간축 좁은 창에서도 하단 시간 라벨이 겹치지 않는다", async ({ page, scenario }) => {
+test("390px 폰 화면에서 가로 넘침이 없다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
-  const win = await placeIndexWindowCanvas(page, scenario, 300);
-  await expect(win.locator("[data-series-line]")).toHaveCount(3);
-  await win.getByRole("button", { name: "지수 당일 설정" }).click();
-  const dialog = page.getByRole("dialog", { name: "지수 당일 설정" });
-  await dialog.getByRole("group", { name: "시간축" }).getByRole("button", { name: "확장" }).click();
-  await page.keyboard.press("Escape");
-  await expect(win.locator("[data-pre-open-band]")).toHaveCount(1);
-  const ticks = await win.locator("[data-time-tick]").evaluateAll((nodes) =>
-    nodes.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { name: el.getAttribute("data-time-tick") ?? "", left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-    }),
-  );
-  expect(ticks.length).toBeGreaterThan(1);
-  expect(overlappingPairs(ticks)).toEqual([]);
+  await placeIndexWindowCanvas(page, scenario, 300);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(pageOverflow).toBeLessThanOrEqual(1);
 });

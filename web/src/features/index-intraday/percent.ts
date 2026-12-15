@@ -187,12 +187,6 @@ export function formatSignedPct(pct: number): string {
   return pct > 0 ? `+${fixed}%` : `-${fixed}%`;
 }
 
-export function formatSignedChange(change: number): string {
-  const fixed = Math.abs(change).toFixed(2);
-  if (fixed === "0.00") return "0.00";
-  return change > 0 ? `+${fixed}` : `-${fixed}`;
-}
-
 export function formatIndexPrice(price: number): string {
   return price.toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
