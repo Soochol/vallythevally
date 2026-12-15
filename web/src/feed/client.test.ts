@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { HubFeed, type PageLife, type WorkerLink } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef, TabMessage, WorkerMessage } from "./protocol";
+import { streamId } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
@@ -193,5 +194,84 @@ describe("탭 쪽 시세 허브", () => {
     }
     stopFirst();
     stopSecond();
+  });
+
+  test("batch는 여러 구독·해지를 state 메시지 한 번으로 묶고 중첩 호출도 가장 바깥에서만 보낸다", () => {
+    const h = harness();
+    const QUOTE_A: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
+    const QUOTE_B: StreamRef = { channel: "quote", venue: "combined", symbol: "000660" };
+    const before = states(h.posted).length;
+    let stopA = () => {};
+    let stopB = () => {};
+    h.feed.batch(() => {
+      stopA = h.feed.subscribe(QUOTE_A, () => {}, { tier: "watch" });
+      h.feed.batch(() => {
+        stopB = h.feed.subscribe(QUOTE_B, () => {}, { tier: "heatmap" });
+      });
+      expect(states(h.posted)).toHaveLength(before);
+    });
+    expect(states(h.posted)).toHaveLength(before + 1);
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE_A, QUOTE_B],
+      tiers: {
+        [streamId(QUOTE_A)]: "watch",
+        [streamId(QUOTE_B)]: "heatmap",
+      },
+    });
+    h.feed.batch(() => {
+      stopA();
+      stopB();
+    });
+    expect(states(h.posted)).toHaveLength(before + 2);
+    expect(states(h.posted).at(-1)).toEqual({ type: "state", visible: true, wants: [] });
+  });
+
+  test("같은 스트림의 여러 핸들러는 가장 높은 우선순위 tier를 대표로 보내고 tier가 바뀌면 즉시 state를 갱신한다", () => {
+    const h = harness();
+    const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
+    const stopHeat = h.feed.subscribe(QUOTE, () => {}, { tier: "heatmap" });
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE],
+      tiers: { [streamId(QUOTE)]: "heatmap" },
+    });
+
+    const stopScreener = h.feed.subscribe(QUOTE, () => {}, { tier: "screener" });
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE],
+      tiers: { [streamId(QUOTE)]: "screener" },
+    });
+
+    const stopWatch = h.feed.subscribe(QUOTE, () => {}, { tier: "watch" });
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE],
+      tiers: { [streamId(QUOTE)]: "watch" },
+    });
+
+    stopWatch();
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE],
+      tiers: { [streamId(QUOTE)]: "screener" },
+    });
+
+    stopScreener();
+    expect(states(h.posted).at(-1)).toEqual({
+      type: "state",
+      visible: true,
+      wants: [QUOTE],
+      tiers: { [streamId(QUOTE)]: "heatmap" },
+    });
+
+    stopHeat();
+    expect(states(h.posted).at(-1)).toEqual({ type: "state", visible: true, wants: [] });
   });
 });

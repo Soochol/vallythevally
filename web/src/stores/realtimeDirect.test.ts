@@ -24,7 +24,7 @@ describe("공개 모드 시세 조립", () => {
     expect(socket.routeBars).toHaveBeenCalledWith(fallbackBars);
     const watch = socket.routeWatch.mock.calls[0]![0] as WatchRoute;
     watch.watch(["005930"], "combined", () => {});
-    expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function));
+    expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function), { tier: "watch" });
   });
 
   test("직결이 켜져 있으면 직결 라우터를 꽂고, 자리가 없는 구독은 대체로 간다", () => {
@@ -42,7 +42,7 @@ describe("공개 모드 시세 조립", () => {
     watch.watch(["005930"], "combined", () => {});
     expect(fallbackFeeds.subscribe).toHaveBeenCalledTimes(1);
     expect(fallbackBars.subscribe).toHaveBeenCalledTimes(1);
-    expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function));
+    expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function), { tier: "watch" });
   });
 });
 

@@ -4,7 +4,7 @@ import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
-import type { HubEvent, StreamRef } from "./protocol";
+import type { HubEvent, QuoteTier, StreamRef, SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -288,16 +288,31 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   };
 }
 
+export interface DirectQuoteSubscribeOptions {
+  readonly priority?: WantPriority;
+  readonly tier?: QuoteTier;
+}
+
+export interface DirectQuoteSource {
+  subscribe(ref: StreamRef, handler: (event: HubEvent) => void, options?: DirectQuoteSubscribeOptions): () => void;
+}
+
 export function directQuoteSource(
   engine: DirectEngine,
   fallback: Pick<HubFeed, "subscribe"> | null,
   deps: RouterDeps = browserRouterDeps,
-): Pick<HubFeed, "subscribe"> {
+): DirectQuoteSource {
   const direct = hubSource(engine.feed);
-  const fallbackSource = fallback === null ? unsupportedSource : hubSource(fallback);
   return {
-    subscribe: (ref, handler) =>
-      switching<StreamRef, HubEvent>({
+    subscribe: (ref, handler, options) => {
+      const subscribeOptions: SubscribeOptions | undefined = options?.tier !== undefined ? { tier: options.tier } : undefined;
+      const fallbackSource: Source<StreamRef, HubEvent> = fallback === null
+        ? unsupportedSource
+        : {
+            subscribe: (stream, _sub, onEvent) =>
+              subscribeOptions !== undefined ? fallback.subscribe(stream, onEvent, subscribeOptions) : fallback.subscribe(stream, onEvent),
+          };
+      return switching<StreamRef, HubEvent>({
         request: ref,
         sub: "",
         symbol: ref.symbol,
@@ -307,8 +322,9 @@ export function directQuoteSource(
         kinds: quoteKinds,
         engine,
         deps,
-        priority: WANT_PRIORITY.other,
+        priority: options?.priority ?? WANT_PRIORITY.watch,
         handler,
-      }),
+      });
+    },
   };
 }

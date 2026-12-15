@@ -5,6 +5,7 @@ import { retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
+import type { QuoteTier } from "../feed/protocol";
 import { isIndexCode } from "../lib/symbol";
 
 /** 관심종목 한 줄의 값. `limited`는 서버가 실시간 자리를 주지 못한 종목이다. */
@@ -22,11 +23,25 @@ export function liveQuoteOf(row: WatchQuote): Quote | undefined {
 
 export interface LeaseOptions {
   readonly front?: boolean;
+  readonly tier?: QuoteTier;
 }
 
 interface Lease {
   readonly symbols: readonly SymbolCode[];
   readonly front: boolean;
+  readonly tier: QuoteTier;
+}
+
+const LEASE_TIER_RANK: Readonly<Record<QuoteTier, number>> = {
+  watch: 0,
+  screener: 1,
+  heatmap: 2,
+};
+
+function sameTiers(a: ReadonlyMap<SymbolCode, QuoteTier>, b: ReadonlyMap<SymbolCode, QuoteTier>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [code, tier] of a) if (b.get(code) !== tier) return false;
+  return true;
 }
 
 type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
@@ -73,6 +88,7 @@ export class QuoteBook {
   private readonly leases = new Set<Lease>();
   private venue: Venue = "combined";
   private watched: readonly SymbolCode[] = [];
+  private watchTiers: ReadonlyMap<SymbolCode, QuoteTier> = new Map();
   private frontSymbols = new Set<SymbolCode>();
   private entries = new Map<SymbolCode, number>();
   private lastEntry = 0;
@@ -91,7 +107,7 @@ export class QuoteBook {
   }
 
   lease(symbols: readonly SymbolCode[], options?: LeaseOptions): () => void {
-    const lease: Lease = { symbols, front: options?.front === true };
+    const lease: Lease = { symbols, front: options?.front === true, tier: options?.tier ?? "watch" };
     this.leases.add(lease);
     this.schedule();
     return () => {
@@ -115,7 +131,7 @@ export class QuoteBook {
     this.primeAsked = new Set();
     for (const code of [...this.rows.keys()]) if (this.rows.delete(code)) this.notify(code);
     if (this.watched.length > 0) {
-      this.deps.socket.setWatch(this.watched, venue);
+      this.deps.socket.setWatch(this.watched, venue, this.watchTiers);
       for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
       this.load(this.watched, 0, false);
     }
@@ -126,6 +142,7 @@ export class QuoteBook {
     this.leases.clear();
     this.venue = "combined";
     this.watched = [];
+    this.watchTiers = new Map();
     this.frontSymbols = new Set();
     this.entries = new Map();
     this.lastEntry = 0;
@@ -161,19 +178,37 @@ export class QuoteBook {
     queueMicrotask(() => this.reconcile());
   }
 
-  private orderedLists(): { lists: readonly (readonly SymbolCode[])[]; front: Set<SymbolCode> } {
-    const frontLists: (readonly SymbolCode[])[] = [];
-    const normalLists: (readonly SymbolCode[])[] = [];
+  private orderedLists(): {
+    lists: readonly (readonly SymbolCode[])[];
+    front: Set<SymbolCode>;
+    tiers: Map<SymbolCode, QuoteTier>;
+  } {
+    const watchFront: (readonly SymbolCode[])[] = [];
+    const watchNormal: (readonly SymbolCode[])[] = [];
+    const screenerLists: (readonly SymbolCode[])[] = [];
+    const heatmapLists: (readonly SymbolCode[])[] = [];
     const front = new Set<SymbolCode>();
+    const tiers = new Map<SymbolCode, QuoteTier>();
     for (const lease of this.leases) {
       if (lease.front) {
-        frontLists.push(lease.symbols);
         for (const code of lease.symbols) front.add(code);
+      }
+      if (lease.tier === "watch") {
+        if (lease.front) watchFront.push(lease.symbols);
+        else watchNormal.push(lease.symbols);
+      } else if (lease.tier === "screener") {
+        screenerLists.push(lease.symbols);
       } else {
-        normalLists.push(lease.symbols);
+        heatmapLists.push(lease.symbols);
+      }
+      for (const code of lease.symbols) {
+        const known = tiers.get(code);
+        if (known === undefined || LEASE_TIER_RANK[lease.tier] < LEASE_TIER_RANK[known]) {
+          tiers.set(code, lease.tier);
+        }
       }
     }
-    return { lists: [...frontLists, ...normalLists], front };
+    return { lists: [...watchFront, ...watchNormal, ...screenerLists, ...heatmapLists], front, tiers };
   }
 
   private reconcile(): void {
@@ -222,19 +257,20 @@ export class QuoteBook {
   }
 
   private reconcileWatch(): void {
-    const { lists, front } = this.orderedLists();
+    const { lists, front, tiers } = this.orderedLists();
     const prevFront = this.frontSymbols;
     this.frontSymbols = front;
     const next = union(lists);
     const newlyFrontStale = this.live
       ? next.filter((c) => front.has(c) && !prevFront.has(c) && this.entries.has(c) && this.get(c).stale && !this.get(c).limited)
       : [];
-    if (sameOrder(next, this.watched)) {
+    if (sameOrder(next, this.watched) && sameTiers(tiers, this.watchTiers)) {
       if (newlyFrontStale.length > 0) this.refresh(newlyFrontStale);
       return;
     }
     const before = this.entries;
     this.watched = next;
+    this.watchTiers = tiers;
     this.entries = new Map(next.map((c) => [c, before.get(c) ?? ++this.lastEntry]));
     for (const code of before.keys()) {
       if (this.entries.has(code)) continue;
@@ -246,7 +282,7 @@ export class QuoteBook {
         this.put(code, { quote: row.quote, limited: false, stale: true });
       }
     }
-    this.deps.socket.setWatch(next, this.venue);
+    this.deps.socket.setWatch(next, this.venue, tiers);
     const added = next.filter((c) => !before.has(c));
     for (const code of added) this.setLimited(code, this.serverLimited.has(code));
     const refreshed = new Set(newlyFrontStale);

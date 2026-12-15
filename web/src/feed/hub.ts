@@ -14,7 +14,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleFrame } from "../api/generated/contract/WhaleFrame";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -42,6 +42,7 @@ export interface HubDeps {
 interface Tab {
   visible: boolean;
   wants: Map<StreamId, StreamRef>;
+  tiers: Map<StreamId, QuoteTier>;
   delivered: Map<StreamId, Cursor>;
   limitNotified: Set<StreamId>;
   seenAt: number;
@@ -70,7 +71,13 @@ type Link =
   | { readonly kind: "backoff"; readonly cancel: () => void; readonly reason?: FeedCloseReason }
   | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
 
-export const ACCOUNT_SYMBOL_QUOTA = 100;
+export const ACCOUNT_SYMBOL_QUOTA = 200;
+
+export const QUOTE_TIER_PRIORITY: Readonly<Record<QuoteTier, number>> = {
+  watch: 4,
+  screener: 5,
+  heatmap: 6,
+};
 
 export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>> = {
   book: 0,
@@ -84,6 +91,12 @@ export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>
   vi: null,
   whales: null,
 };
+
+function sameTiers(a: ReadonlyMap<StreamId, QuoteTier>, b: ReadonlyMap<StreamId, QuoteTier>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, tier] of a) if (b.get(id) !== tier) return false;
+  return true;
+}
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
 
@@ -350,7 +363,7 @@ export class FeedHub {
   receive(port: TabPort, message: TabMessage): void {
     switch (message.type) {
       case "state":
-        return this.applyState(port, message.visible, message.wants);
+        return this.applyState(port, message.visible, message.wants, message.tiers);
       case "replay":
         return this.replayToTab(port, message.stream);
       case "ticket":
@@ -384,11 +397,25 @@ export class FeedHub {
     return count;
   }
 
-  private applyState(port: TabPort, visible: boolean, wants: readonly StreamRef[]): void {
-    const tab = this.tabs.get(port) ?? { visible: false, wants: new Map<StreamId, StreamRef>(), delivered: new Map<StreamId, Cursor>(), limitNotified: new Set<StreamId>(), seenAt: 0 };
+  private applyState(port: TabPort, visible: boolean, wants: readonly StreamRef[], tiers?: Readonly<Record<StreamId, QuoteTier>>): void {
+    const tab = this.tabs.get(port) ?? {
+      visible: false,
+      wants: new Map<StreamId, StreamRef>(),
+      tiers: new Map<StreamId, QuoteTier>(),
+      delivered: new Map<StreamId, Cursor>(),
+      limitNotified: new Set<StreamId>(),
+      seenAt: 0,
+    };
     this.tabs.set(port, tab);
     tab.seenAt = this.deps.now();
     const next = new Map(wants.map((ref) => [streamId(ref), ref] as const));
+    const nextTiers = new Map<StreamId, QuoteTier>();
+    if (tiers !== undefined) {
+      for (const id of next.keys()) {
+        const tier = tiers[id];
+        if (tier !== undefined) nextTiers.set(id, tier);
+      }
+    }
     for (const id of tab.wants.keys()) {
       if (!next.has(id)) {
         tab.delivered.delete(id);
@@ -397,10 +424,69 @@ export class FeedHub {
     }
     const before = tab.visible ? tab.wants : new Map<StreamId, StreamRef>();
     const after = visible ? next : new Map<StreamId, StreamRef>();
+    const tiersChanged = visible && !sameTiers(tab.tiers, nextTiers);
     tab.visible = visible;
     tab.wants = next;
-    for (const [id, ref] of after) if (!before.has(id)) this.watch(port, tab, id, ref);
-    for (const id of before.keys()) if (!after.has(id)) this.unwatch(id, next.has(id));
+    tab.tiers = nextTiers;
+
+    const removed: StreamId[] = [];
+    for (const id of before.keys()) if (!after.has(id)) removed.push(id);
+    const added: [StreamId, StreamRef][] = [];
+    for (const [id, ref] of after) if (!before.has(id)) added.push([id, ref]);
+
+    for (const id of removed) this.detachWatcher(id, next.has(id));
+
+    for (const [id, ref] of added) {
+      const stream = this.streams.get(id) ?? {
+        ref,
+        watchers: 0,
+        sent: false,
+        held: false,
+        epoch: null,
+        rejected: null,
+        cursor: null,
+        cache: null,
+        symbolId: null,
+      };
+      this.streams.set(id, stream);
+      stream.watchers++;
+      if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
+        tab.limitNotified.add(id);
+        port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit", cause: "socket_close" } });
+      } else if (this.link.kind === "backoff" && tab.limitNotified.delete(id)) {
+        port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), cause: "socket_close" } });
+      }
+    }
+
+    const newlyHeld = added.length > 0 || removed.length > 0 || tiersChanged ? this.rebalance() : new Set<StreamId>();
+
+    for (const [id, ref] of added) {
+      const stream = this.streams.get(id);
+      if (!stream) continue;
+      if (stream.held) {
+        if (!newlyHeld.has(id)) {
+          tab.limitNotified.delete(id);
+          port.post({ type: "event", event: { type: "rejected", stream: ref, reason: "subscription_limit" } });
+        }
+        continue;
+      }
+      if (stream.epoch !== null) {
+        tab.limitNotified.delete(id);
+        port.post({ type: "event", event: { type: "subscribed", stream: ref } });
+        this.deliverCached(port, tab, id, stream);
+        continue;
+      }
+      if (stream.rejected !== null) {
+        tab.limitNotified.delete(id);
+        port.post({ type: "event", event: { type: "rejected", stream: ref, reason: stream.rejected } });
+        continue;
+      }
+      if (!stream.sent) {
+        if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
+        else this.ensureLink();
+      }
+    }
+
     port.post({ type: "socket", open: this.link.kind === "socket" && this.link.open });
   }
 
@@ -408,7 +494,10 @@ export class FeedHub {
     const tab = this.tabs.get(port);
     if (!tab) return;
     this.tabs.delete(port);
-    if (tab.visible) for (const id of tab.wants.keys()) this.unwatch(id, true);
+    if (tab.visible && tab.wants.size > 0) {
+      for (const id of tab.wants.keys()) this.detachWatcher(id, true);
+      this.rebalance();
+    }
     if (this.link.kind === "waiting_ticket" && this.link.from === port) {
       this.link.cancel();
       this.link = { kind: "idle" };
@@ -425,44 +514,13 @@ export class FeedHub {
     port.post({ type: "event", event: { type: "frame", stream: stream.ref, frame } });
   }
 
-  private watch(port: TabPort, tab: Tab, id: StreamId, ref: StreamRef): void {
-    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, held: false, epoch: null, rejected: null, cursor: null, cache: null, symbolId: null };
-    this.streams.set(id, stream);
-    stream.watchers++;
-    if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
-      tab.limitNotified.add(id);
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit", cause: "socket_close" } });
-    } else if (this.link.kind === "backoff" && tab.limitNotified.delete(id)) {
-      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), cause: "socket_close" } });
-    }
-    if (stream.watchers === 1) {
-      this.rebalance();
-      if (stream.held) return;
-      if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
-      else this.ensureLink();
-      return;
-    }
-    if (stream.epoch !== null) {
-      tab.limitNotified.delete(id);
-      port.post({ type: "event", event: { type: "subscribed", stream: ref } });
-      this.deliverCached(port, tab, id, stream);
-      return;
-    }
-    if (stream.rejected !== null) {
-      tab.limitNotified.delete(id);
-      port.post({ type: "event", event: { type: "rejected", stream: ref, reason: stream.rejected } });
-      return;
-    }
-    if (!stream.sent && this.link.kind === "socket" && this.link.open) this.subscribe(stream);
-  }
-
   private deleteWireKey(id: StreamId, stream: Upstream): void {
     if (stream.symbolId === null) return;
     const key = wireKey(stream.ref.channel, stream.ref.venue, stream.symbolId);
     if (this.bySymbolId.get(key) === id) this.bySymbolId.delete(key);
   }
 
-  private unwatch(id: StreamId, keepCursor: boolean): void {
+  private detachWatcher(id: StreamId, keepCursor: boolean): void {
     const stream = this.streams.get(id);
     if (!stream) return;
     stream.watchers = Math.max(0, stream.watchers - 1);
@@ -471,7 +529,9 @@ export class FeedHub {
       stream.cursor = null;
       stream.cache = null;
     }
-    if (stream.sent && this.link.kind === "socket" && this.link.open) this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
+    if (stream.sent && this.link.kind === "socket" && this.link.open) {
+      this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
+    }
     this.deleteWireKey(id, stream);
     stream.sent = false;
     stream.held = false;
@@ -479,16 +539,26 @@ export class FeedHub {
     stream.rejected = null;
     stream.symbolId = null;
     if (stream.cursor === null) this.streams.delete(id);
-    this.rebalance();
   }
 
-  private rebalance(): void {
+  private rebalance(): Set<StreamId> {
+    const quoteRanks = new Map<StreamId, number>();
+    for (const tab of this.tabs.values()) {
+      if (!tab.visible) continue;
+      for (const [id, ref] of tab.wants) {
+        if (ref.channel !== "quote") continue;
+        const rank = QUOTE_TIER_PRIORITY[tab.tiers.get(id) ?? "watch"];
+        const prev = quoteRanks.get(id);
+        if (prev === undefined || rank < prev) quoteRanks.set(id, rank);
+      }
+    }
     const ranked = new Map<string, { rank: number; order: number }>();
     let order = 0;
-    for (const stream of this.streams.values()) {
+    for (const [id, stream] of this.streams) {
       order++;
-      const rank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
-      if (stream.watchers === 0 || rank === null) continue;
+      const baseRank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
+      if (stream.watchers === 0 || baseRank === null) continue;
+      const rank = stream.ref.channel === "quote" ? (quoteRanks.get(id) ?? baseRank) : baseRank;
       const known = ranked.get(stream.ref.symbol);
       if (known === undefined) ranked.set(stream.ref.symbol, { rank, order });
       else known.rank = Math.min(known.rank, rank);
@@ -498,8 +568,17 @@ export class FeedHub {
       : null;
     const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null);
     const outside = (stream: Upstream) => admitted !== null && !admitted.has(stream.ref.symbol);
-    for (const [id, stream] of quotaStreams) if (outside(stream) && !stream.held) this.hold(id, stream);
-    for (const [, stream] of quotaStreams) if (!outside(stream) && stream.held) this.release(stream);
+    const newlyHeld = new Set<StreamId>();
+    for (const [id, stream] of quotaStreams) {
+      if (outside(stream) && !stream.held) {
+        this.hold(id, stream);
+        newlyHeld.add(id);
+      }
+    }
+    for (const [, stream] of quotaStreams) {
+      if (!outside(stream) && stream.held) this.release(stream);
+    }
+    return newlyHeld;
   }
 
   private hold(id: StreamId, stream: Upstream): void {

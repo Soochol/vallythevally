@@ -14,6 +14,12 @@ export interface StreamRef {
 
 export type StreamId = string;
 
+export type QuoteTier = "watch" | "screener" | "heatmap";
+
+export interface SubscribeOptions {
+  readonly tier?: QuoteTier;
+}
+
 export const streamId = (stream: StreamRef): StreamId => `${stream.channel}|${stream.venue}|${stream.symbol}`;
 
 export type HubFrameKind = FrameKind | "cache";
@@ -29,7 +35,7 @@ export type HubEvent =
   | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason; readonly cause?: FeedGapCause };
 
 export type TabMessage =
-  | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[] }
+  | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[]; readonly tiers?: Readonly<Record<StreamId, QuoteTier>> }
   | { readonly type: "replay"; readonly stream: StreamRef }
   | { readonly type: "ticket"; readonly grant: TicketReply | null }
   | { readonly type: "bye" };

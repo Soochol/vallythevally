@@ -6,7 +6,7 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
 import { ACCOUNT_SYMBOL_QUOTA, FeedHub, RingCache, type HubSocketEvents, type TabPort } from "./hub";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type QuoteTier, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage, streamId } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -61,7 +61,8 @@ function advance(ms: number) {
 }
 
 const socket = () => sockets.at(-1)!;
-const state = (tab: Tab, visible: boolean, wants: StreamRef[]) => hub.receive(tab, { type: "state", visible, wants });
+const state = (tab: Tab, visible: boolean, wants: StreamRef[], tiers?: Readonly<Record<StreamId, QuoteTier>>) =>
+  hub.receive(tab, tiers !== undefined ? { type: "state", visible, wants, tiers } : { type: "state", visible, wants });
 const grant = (tab: Tab) => hub.receive(tab, { type: "ticket", grant: { url: URL_BASE, ticket: "t/1+" } });
 const trades = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "trades", data: [{ atMs: 1_000 * sequence, price, quantity: 1, side: "buy", venue: "unknown" }] } });
 
@@ -738,77 +739,187 @@ describe("끊김과 이어 받기", () => {
   });
 });
 
-describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한다", () => {
-  const tradesOf = (n: number): StreamRef => ({ channel: "trades", venue: "combined", symbol: String(n).padStart(6, "0") });
-  const bookOf = (n: number): StreamRef => ({ channel: "book", venue: "combined", symbol: String(n).padStart(6, "0") });
-  const hundredTrades = () => Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => tradesOf(n));
+describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한다", () => {
+  const sym = (n: number) => String(n).padStart(6, "0");
+  const tradesOf = (n: number): StreamRef => ({ channel: "trades", venue: "combined", symbol: sym(n) });
+  const bookOf = (n: number): StreamRef => ({ channel: "book", venue: "combined", symbol: sym(n) });
+  const barsOf = (n: number): StreamRef => ({ channel: "bars", venue: "combined", symbol: sym(n) });
+  const quoteOf = (n: number): StreamRef => ({ channel: "quote", venue: "combined", symbol: sym(n) });
+  const quotaTrades = () => Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => tradesOf(n));
   const sentTypes = (type: "subscribe" | "unsubscribe") => socket().sent.filter((m) => m.type === type).map((m) => (m as { symbol: string }).symbol);
+  const last = ACCOUNT_SYMBOL_QUOTA - 1;
+  const extra = ACCOUNT_SYMBOL_QUOTA;
+  const extra2 = ACCOUNT_SYMBOL_QUOTA + 1;
 
-  test("100종목 체결을 구독한 뒤 호가 창이 새 종목을 열면 가장 늦게 연 체결 종목이 밀려나 거절을 받고 호가가 구독된다", () => {
+  test("200종목 체결을 구독한 뒤 호가 창이 새 종목을 열면 가장 늦게 연 체결 종목이 밀려나 거절을 받고 호가가 구독된다", () => {
     const tab = new Tab();
-    state(tab, true, hundredTrades());
+    state(tab, true, quotaTrades());
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
 
-    state(tab, true, [...hundredTrades(), bookOf(100)]);
-    expect(sentTypes("unsubscribe")).toEqual(["000099"]);
-    expect(sentTypes("subscribe").at(-1)).toBe("000100");
-    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(99), reason: "subscription_limit" });
-    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === "000100")).toBe(false);
+    state(tab, true, [...quotaTrades(), bookOf(extra)]);
+    expect(sentTypes("unsubscribe")).toEqual([sym(last)]);
+    expect(sentTypes("subscribe").at(-1)).toBe(sym(extra));
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(last), reason: "subscription_limit" });
+    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === sym(extra))).toBe(false);
   });
 
   test("같은 순위면 먼저 연 종목이 남고 나중에 연 종목이 거절을 받는다", () => {
     const tab = new Tab();
-    state(tab, true, hundredTrades());
+    state(tab, true, quotaTrades());
     openWith(tab);
-    state(tab, true, [...hundredTrades(), tradesOf(100)]);
-    expect(sentTypes("subscribe")).not.toContain("000100");
-    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(100), reason: "subscription_limit" });
+    state(tab, true, [...quotaTrades(), tradesOf(extra)]);
+    expect(sentTypes("subscribe")).not.toContain(sym(extra));
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(extra), reason: "subscription_limit" });
   });
 
   test("한 종목이 호가와 체결 둘 다 있으면 높은 순위 하나만 센다", () => {
     const tab = new Tab();
-    state(tab, true, [...hundredTrades(), bookOf(0)]);
+    state(tab, true, [...quotaTrades(), bookOf(0)]);
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 1);
   });
 
   test("자리가 비면 밀려났던 종목을 다시 구독한다", () => {
     const tab = new Tab();
-    state(tab, true, [...hundredTrades(), tradesOf(100)]);
-    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(100), reason: "subscription_limit" });
+    state(tab, true, [...quotaTrades(), tradesOf(extra)]);
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(extra), reason: "subscription_limit" });
     openWith(tab);
-    expect(sentTypes("subscribe")).not.toContain("000100");
-    state(tab, true, [...hundredTrades().slice(1), tradesOf(100)]);
+    expect(sentTypes("subscribe")).not.toContain(sym(extra));
+    state(tab, true, [...quotaTrades().slice(1), tradesOf(extra)]);
     expect(sentTypes("unsubscribe")).toEqual(["000000"]);
-    expect(sentTypes("subscribe").at(-1)).toBe("000100");
+    expect(sentTypes("subscribe").at(-1)).toBe(sym(extra));
   });
 
   test("지수·VI는 몫에 세지 않는다", () => {
     const tab = new Tab();
-    state(tab, true, [...hundredTrades(), { channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "vi", venue: "combined", symbol: "VI:ALL" }]);
+    state(tab, true, [...quotaTrades(), { channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "vi", venue: "combined", symbol: "VI:ALL" }]);
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 2);
     expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
   });
 
   test("quote 스트림도 계정 몫에 포함되며 더 높은 순위인 호가가 열리면 밀려나 거절을 받는다", () => {
-    const quoteOf = (n: number): StreamRef => ({ channel: "quote", venue: "combined", symbol: String(n).padStart(6, "0") });
-    const hundredQuotes = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => quoteOf(n));
+    const quotaQuotes = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => quoteOf(n));
     const tab = new Tab();
-    state(tab, true, hundredQuotes);
+    state(tab, true, quotaQuotes);
     openWith(tab);
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
 
-    state(tab, true, [...hundredQuotes, bookOf(100)]);
-    expect(sentTypes("unsubscribe")).toEqual(["000099"]);
-    expect(sentTypes("subscribe").at(-1)).toBe("000100");
-    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(99), reason: "subscription_limit" });
-    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === "000100")).toBe(false);
+    state(tab, true, [...quotaQuotes, bookOf(extra)]);
+    expect(sentTypes("unsubscribe")).toEqual([sym(last)]);
+    expect(sentTypes("subscribe").at(-1)).toBe(sym(extra));
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(last), reason: "subscription_limit" });
+    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === sym(extra))).toBe(false);
 
-    state(tab, true, [...hundredQuotes, bookOf(100), quoteOf(101)]);
-    expect(sentTypes("subscribe")).not.toContain("000101");
-    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(101), reason: "subscription_limit" });
+    state(tab, true, [...quotaQuotes, bookOf(extra), quoteOf(extra2)]);
+    expect(sentTypes("subscribe")).not.toContain(sym(extra2));
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(extra2), reason: "subscription_limit" });
+  });
+
+  test("창·관심·조건검색·히트맵이 200을 넘으면 히트맵→조건검색→관심 순으로 잘리고 허브 구독은 200을 넘지 않는다", () => {
+    const tab = new Tab();
+    const windowRefs: StreamRef[] = [
+      ...Array.from({ length: 4 }, (_, i) => bookOf(i)),
+      ...Array.from({ length: 3 }, (_, i) => barsOf(4 + i)),
+      ...Array.from({ length: 3 }, (_, i) => tradesOf(7 + i)),
+    ];
+    const watchRefs = Array.from({ length: 120 }, (_, i) => quoteOf(100 + i));
+    const screenerRefs = Array.from({ length: 50 }, (_, i) => quoteOf(300 + i));
+    const heatmapRefs = Array.from({ length: 60 }, (_, i) => quoteOf(500 + i));
+
+    const tiers: Record<StreamId, QuoteTier> = {};
+    for (const ref of watchRefs) tiers[streamId(ref)] = "watch";
+    for (const ref of screenerRefs) tiers[streamId(ref)] = "screener";
+    for (const ref of heatmapRefs) tiers[streamId(ref)] = "heatmap";
+
+    state(tab, true, [...heatmapRefs, ...screenerRefs, ...watchRefs, ...windowRefs], tiers);
+    openWith(tab);
+
+    const subscribed = new Set(sentTypes("subscribe"));
+    expect(subscribed.size).toBe(ACCOUNT_SYMBOL_QUOTA);
+    expect(sentTypes("unsubscribe")).toEqual([]);
+    for (const ref of windowRefs) expect(subscribed.has(ref.symbol)).toBe(true);
+    for (const ref of watchRefs) expect(subscribed.has(ref.symbol)).toBe(true);
+    for (const ref of screenerRefs) expect(subscribed.has(ref.symbol)).toBe(true);
+    const admittedHeatmap = heatmapRefs.filter((ref) => subscribed.has(ref.symbol));
+    const rejectedHeatmap = heatmapRefs.filter((ref) => !subscribed.has(ref.symbol));
+    expect(admittedHeatmap).toHaveLength(20);
+    expect(rejectedHeatmap).toHaveLength(40);
+    const rejectedSymbols = tab.events().filter((e) => e.type === "rejected").map((e) => e.stream.symbol);
+    expect(rejectedSymbols).toEqual(rejectedHeatmap.map((ref) => ref.symbol));
+
+    const extraWatch = Array.from({ length: 40 }, (_, i) => quoteOf(700 + i));
+    for (const ref of extraWatch) tiers[streamId(ref)] = "watch";
+    state(tab, true, [...heatmapRefs, ...screenerRefs, ...watchRefs, ...extraWatch, ...windowRefs], tiers);
+    const active = new Set<string>();
+    for (const msg of socket().sent) {
+      if (msg.type === "subscribe") active.add(msg.symbol);
+      if (msg.type === "unsubscribe") active.delete(msg.symbol);
+    }
+    expect(active.size).toBe(ACCOUNT_SYMBOL_QUOTA);
+    for (const ref of heatmapRefs) expect(active.has(ref.symbol)).toBe(false);
+    expect(screenerRefs.filter((ref) => active.has(ref.symbol))).toHaveLength(30);
+    for (const ref of extraWatch) expect(active.has(ref.symbol)).toBe(true);
+  });
+
+  test("같은 종목이 창·관심·조건검색·히트맵에 겹쳐도 계정 몫 200에서 1종목으로만 센다", () => {
+    const tabA = new Tab();
+    const tabB = new Tab();
+    const shared = 0;
+    const rest = Array.from({ length: ACCOUNT_SYMBOL_QUOTA - 1 }, (_, i) => quoteOf(i + 1));
+    const tiersA: Record<StreamId, QuoteTier> = { [streamId(quoteOf(shared))]: "watch" };
+    for (const ref of rest) tiersA[streamId(ref)] = "heatmap";
+    const tiersB: Record<StreamId, QuoteTier> = { [streamId(quoteOf(shared))]: "screener" };
+
+    state(tabA, true, [bookOf(shared), tradesOf(shared), quoteOf(shared), ...rest], tiersA);
+    state(tabB, true, [quoteOf(shared)], tiersB);
+    openWith(tabA);
+
+    const subscribedSymbols = new Set(sentTypes("subscribe"));
+    expect(subscribedSymbols.size).toBe(ACCOUNT_SYMBOL_QUOTA);
+    expect(tabA.events().some((e) => e.type === "rejected")).toBe(false);
+    expect(tabB.events().some((e) => e.type === "rejected")).toBe(false);
+  });
+
+  test("히트맵 250종목은 허브에 200종목만 구독하고 나머지 50종목은 subscription_limit으로 거절한다", () => {
+    const tab = new Tab();
+    const heatmapRefs = Array.from({ length: 250 }, (_, i) => quoteOf(i));
+    const tiers: Record<StreamId, QuoteTier> = {};
+    for (const ref of heatmapRefs) tiers[streamId(ref)] = "heatmap";
+
+    state(tab, true, heatmapRefs, tiers);
+    openWith(tab);
+
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+    expect(sentTypes("unsubscribe")).toEqual([]);
+    const rejected = tab.events().filter((e) => e.type === "rejected");
+    expect(rejected).toHaveLength(50);
+    expect(rejected.every((e) => e.reason === "subscription_limit")).toBe(true);
+
+    const lateTab = new Tab();
+    state(lateTab, true, [quoteOf(249)], { [streamId(quoteOf(249))]: "heatmap" });
+    expect(lateTab.events()).toEqual([{ type: "rejected", stream: quoteOf(249), reason: "subscription_limit" }]);
+  });
+
+  test("종목 tier를 heatmap에서 watch로 올리면 소켓을 재연결하지 않고 승격하고 하위 heatmap 1종목을 밀어낸다", () => {
+    const tab = new Tab();
+    const refs = Array.from({ length: ACCOUNT_SYMBOL_QUOTA + 1 }, (_, i) => quoteOf(i));
+    const tiers: Record<StreamId, QuoteTier> = {};
+    for (const ref of refs) tiers[streamId(ref)] = "heatmap";
+
+    state(tab, true, refs, tiers);
+    openWith(tab);
+    expect(sockets).toHaveLength(1);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+    expect(sentTypes("subscribe")).not.toContain(sym(extra));
+
+    const promotedTiers: Record<StreamId, QuoteTier> = { ...tiers, [streamId(quoteOf(extra))]: "watch" };
+    state(tab, true, refs, promotedTiers);
+    expect(sockets).toHaveLength(1);
+    expect(sentTypes("unsubscribe")).toEqual([sym(last)]);
+    expect(sentTypes("subscribe").at(-1)).toBe(sym(extra));
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(last), reason: "subscription_limit" });
   });
 });
 

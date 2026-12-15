@@ -1,7 +1,14 @@
 export const WANT_DEBOUNCE_MS = 50;
 export const MAX_WANTED_SYMBOLS = 1000;
 
-export const WANT_PRIORITY = { book: 0, trades: 1, bars: 2, other: 3 } as const;
+export const WANT_PRIORITY = {
+  book: 0,
+  trades: 1,
+  bars: 2,
+  other: 3,
+  watch: 4,
+  screener: 5,
+} as const;
 export type WantPriority = (typeof WANT_PRIORITY)[keyof typeof WANT_PRIORITY];
 
 const WANT_SYMBOL = /^[A-Z0-9:]{1,12}$/;

@@ -1,6 +1,6 @@
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
-import { nextFeedCache, StreamCache } from "./hub";
-import { type HubEvent, type HubFrame, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { nextFeedCache, QUOTE_TIER_PRIORITY, StreamCache } from "./hub";
+import { type HubEvent, type HubFrame, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
   post(message: TabMessage): void;
@@ -16,12 +16,27 @@ export interface PageLife {
 
 interface Want {
   readonly ref: StreamRef;
-  readonly handlers: Set<(event: HubEvent) => void>;
+  readonly handlers: Map<(event: HubEvent) => void, QuoteTier | undefined>;
+  tier: QuoteTier | undefined;
   subscribed: boolean;
   rejected: Extract<HubEvent, { type: "rejected" }> | null;
   link: Extract<HubEvent, { type: "link" }> | null;
   snapshot: HubFrame | null;
   cache: StreamCache | null;
+}
+
+function effectiveTier(handlers: ReadonlyMap<(event: HubEvent) => void, QuoteTier | undefined>): QuoteTier | undefined {
+  let best: QuoteTier | undefined;
+  let hasUndefined = false;
+  for (const tier of handlers.values()) {
+    if (tier === undefined) {
+      hasUndefined = true;
+      continue;
+    }
+    if (best === undefined || QUOTE_TIER_PRIORITY[tier] < QUOTE_TIER_PRIORITY[best]) best = tier;
+  }
+  if (best === undefined) return undefined;
+  return hasUndefined ? "watch" : best;
 }
 
 const ACCUMULATED_CHANNELS: ReadonlySet<FeedChannel> = new Set<FeedChannel>(["trades", "program", "bars", "vi", "whales"]);
@@ -32,6 +47,8 @@ export class HubFeed {
   private socketOpen = false;
   private gone = false;
   private pending: Promise<void> | null = null;
+  private batchDepth = 0;
+  private stateDirty = false;
 
   constructor(
     private readonly worker: WorkerLink,
@@ -45,6 +62,7 @@ export class HubFeed {
     });
     page.onLeave(() => {
       this.gone = true;
+      this.stateDirty = false;
       this.clearCache();
       worker.post({ type: "bye" });
     });
@@ -54,11 +72,26 @@ export class HubFeed {
     this.postState();
   }
 
-  subscribe(ref: StreamRef, handler: (event: HubEvent) => void): () => void {
+  batch(run: () => void): void {
+    this.batchDepth++;
+    try {
+      run();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0 && this.stateDirty) {
+        this.stateDirty = false;
+        this.postState();
+      }
+    }
+  }
+
+  subscribe(ref: StreamRef, handler: (event: HubEvent) => void, options?: SubscribeOptions): () => void {
     const id = streamId(ref);
-    const want = this.wants.get(id) ?? { ref, handlers: new Set(), subscribed: false, rejected: null, link: null, snapshot: null, cache: null };
+    const want = this.wants.get(id) ?? { ref, handlers: new Map(), tier: undefined, subscribed: false, rejected: null, link: null, snapshot: null, cache: null };
     const fresh = want.handlers.size === 0;
-    want.handlers.add(handler);
+    const prevTier = want.tier;
+    want.handlers.set(handler, options?.tier);
+    want.tier = effectiveTier(want.handlers);
     this.wants.set(id, want);
     if (fresh) {
       this.postState();
@@ -72,6 +105,9 @@ export class HubFeed {
         want.cache = new StreamCache();
         this.worker.post({ type: "replay", stream: want.ref });
       }
+      if (this.wants.get(id) === want && want.tier !== prevTier) {
+        this.postState();
+      }
     }
     return () => {
       if (!want.handlers.delete(handler)) return;
@@ -79,7 +115,14 @@ export class HubFeed {
         want.cache = null;
         want.snapshot = null;
       }
-      if (want.handlers.size > 0) return;
+      if (want.handlers.size > 0) {
+        const nextTier = effectiveTier(want.handlers);
+        if (nextTier !== want.tier) {
+          want.tier = nextTier;
+          this.postState();
+        }
+        return;
+      }
       this.wants.delete(id);
       this.postState();
     };
@@ -110,9 +153,26 @@ export class HubFeed {
 
   private postState(): void {
     if (this.gone) return;
+    if (this.batchDepth > 0) {
+      this.stateDirty = true;
+      return;
+    }
     const visible = this.page.visible();
     if (!visible) this.clearCache();
-    this.worker.post({ type: "state", visible, wants: [...this.wants.values()].map((want) => want.ref) });
+    const wants: StreamRef[] = [];
+    let tiers: Record<StreamId, QuoteTier> | undefined;
+    for (const [id, want] of this.wants) {
+      wants.push(want.ref);
+      if (want.tier !== undefined) {
+        tiers ??= {};
+        tiers[id] = want.tier;
+      }
+    }
+    if (tiers !== undefined) {
+      this.worker.post({ type: "state", visible, wants, tiers });
+    } else {
+      this.worker.post({ type: "state", visible, wants });
+    }
   }
 
   private onWorker(message: WorkerMessage): void {
@@ -147,7 +207,7 @@ export class HubFeed {
             want.snapshot = { ...event.frame, kind: "cache", body };
           }
         }
-        for (const handler of [...want.handlers]) handler(event);
+        for (const handler of [...want.handlers.keys()]) handler(event);
         return;
       }
       case "need_ticket":
