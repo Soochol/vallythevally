@@ -75,10 +75,16 @@ fn count(n: usize) -> u32 {
 }
 
 fn period_param(q: &HashMap<String, String>) -> Result<u8, ApiFailure> {
-    match q.get("days") {
-        None => Ok(DEFAULT_PERIOD_DAYS),
-        Some(raw) => raw.parse::<u8>().ok().filter(|d| THEME_PERIOD_DAYS.contains(d)).ok_or_else(|| ApiFailure::bad_request(format!("days는 {}~{}이어야 합니다: {raw}", THEME_PERIOD_DAYS.start(), THEME_PERIOD_DAYS.end()))),
+    let mut resolved: Option<(&str, u8)> = None;
+    for name in ["days", "periodDays"] {
+        let Some(raw) = q.get(name) else { continue };
+        let value = raw.parse::<u8>().ok().filter(|d| THEME_PERIOD_DAYS.contains(d)).ok_or_else(|| ApiFailure::bad_request(format!("{name}는 {}~{}이어야 합니다: {raw}", THEME_PERIOD_DAYS.start(), THEME_PERIOD_DAYS.end())))?;
+        if let Some((prev_raw, prev)) = resolved && prev != value {
+            return Err(ApiFailure::bad_request(format!("days와 periodDays가 서로 다릅니다: {prev_raw}, {raw}")));
+        }
+        resolved = Some((raw, value));
     }
+    Ok(resolved.map_or(DEFAULT_PERIOD_DAYS, |(_, d)| d))
 }
 
 fn limit_of(limit: Option<LimitMove>) -> Option<KiwoomLimitMove> {

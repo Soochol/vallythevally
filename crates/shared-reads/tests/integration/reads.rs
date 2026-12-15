@@ -772,7 +772,7 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
     write_symbols(h.shared());
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/kiwoom-themes").await));
-    for bad in ["bad!!", "1234567", "100?days=999"] {
+    for bad in ["bad!!", "1234567", "100?days=999", "100?periodDays=999", "100?days=5&periodDays=20"] {
         assert_eq!(h.get(&format!("/api/kiwoom-themes/{bad}")).await.1["error"]["code"], "bad_request", "{bad}");
     }
     assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
