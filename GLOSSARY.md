@@ -871,7 +871,7 @@ _Avoid_: 이탈, 최저가 조건, 52주 신저가
 _Avoid_: 유니버스, 모집단, 종목 풀
 
 **순위 조건**:
-**대상 종목**끼리 거래대금·거래량·상승률·하락률로 줄 세워 N위 안에 든 종목을 남기는 스크리너 조건(`rank`). **기준 관측일**의 KRX 시세로 매기고, 함께 건 다른 조건은 순위를 바꾸지 않는다. 통합 시세를 보는 **순위 창**과 순위가 다를 수 있다([ADR 0095](docs/adr/0095-screener-rank-conditions-rank-krx-quotes-of-the-target-stocks.md)).
+**대상 종목**끼리 거래대금·거래량·상승률·하락률로 줄 세워 N위 안에 든 종목을 남기는 스크리너 조건(`rank`). **기준 관측일**의 KRX 시세로 매기고, 함께 건 다른 조건은 순위를 바꾸지 않는다. 통합 시세를 보는 **순위 창**과 순위가 다를 수 있다([ADR 0096](docs/adr/0096-screener-rank-conditions-rank-krx-quotes-of-the-target-stocks.md)).
 _Avoid_: 랭킹 조건, 상위 N 조건
 
 **스크리너 저장소**:
