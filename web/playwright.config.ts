@@ -16,6 +16,7 @@ const BROKER_SPECS = [
   "**/journal-page.spec.ts",
   "**/journal-public.spec.ts",
   "**/ladder-follows-density.spec.ts",
+  "**/limit-rows.spec.ts",
   "**/multi-broker-order-capabilities.spec.ts",
   "**/mw-render.spec.ts",
   "**/operator-parity.spec.ts",
