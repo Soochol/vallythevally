@@ -151,10 +151,10 @@ export function Workspace() {
         return <WindowHost key={window.id} window={window} panel={panel} parking={parking} />;
       })}
       {mode === "dock" && interaction.dragging && <div className="dock-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
-      {mode === "dock" && preview && preview.kind !== "unchanged" && <DockDropPreview preview={preview} />}
+      {mode === "dock" && preview && <DockDropPreview preview={preview} />}
       {mode === "dock" && interaction.grab && <DockTabGhost grab={interaction.grab} />}
       <SymbolDragOverlay />
-      <div role="status" className="sr-only">{mode === "dock" && preview && preview.kind !== "unchanged" ? preview.label : ""}</div>
+      <div role="status" className="sr-only">{mode === "dock" ? interaction.landingLabel : ""}</div>
       {mode === "dock" && interaction.menu && space && <DockTabMenu key={interaction.menu.window} interaction={interaction} dock={drawn.dock} root={root} maximized={maximize.maximized} onToggleMaximize={maximize.toggle} />}
     </main>
   );

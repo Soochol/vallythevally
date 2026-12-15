@@ -1,4 +1,5 @@
-import { MAX_WINDOWS, type WindowId, type WindowKind } from "../../layout/kinds";
+import type { DuplicateRefusal } from "../../layout/duplicate";
+import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowKind } from "../../layout/kinds";
 import { touchWindow } from "../../stores/activeWindow";
 import { chartWindows, type DockRoom, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -7,7 +8,12 @@ import { focusAfterClose } from "./focus";
 
 export const LAST_CHART_REASON = "차트 창은 하나 이상 있어야 합니다";
 export const WINDOW_LIMIT_REASON = `창은 ${MAX_WINDOWS}개까지 둘 수 있습니다`;
-export const CHART_LIMIT_REASON = "차트 창은 8개까지 둘 수 있습니다";
+const kindLimitReason = (kind: WindowKind) => `${WINDOW_KINDS[kind].name} 창은 ${WINDOW_KINDS[kind].maxCount}개까지 둘 수 있습니다`;
+export const CHART_LIMIT_REASON = kindLimitReason("chart");
+
+export function duplicateReason(refusal: DuplicateRefusal): string {
+  return refusal.kind === "kind-full" ? kindLimitReason(refusal.windowKind) : WINDOW_LIMIT_REASON;
+}
 
 export function workspaceRoom(): DockRoom | null {
   const area = useLayoutStore.getState().workspaceArea;

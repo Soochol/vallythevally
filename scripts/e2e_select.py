@@ -90,7 +90,7 @@ FEATURE_SPEC_PREFIXES = {
     "venue": ("venue-",),
     "watch": ("watch", "watchlist", "venue-watch"),
     "whale": ("win-whale", "public-whale"),
-    "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-head-controls", "win-add-palette", "win-arrangement-undo", "window-density", "window-steps", "open-windows", "pane-merge-dnd"),
+    "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-head-controls", "win-add-palette", "win-arrangement-undo", "win-dock-tabs", "window-density", "window-steps", "open-windows", "pane-merge-dnd"),
 }
 
 CHART_SUBDIR_PREFIXES = {

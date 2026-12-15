@@ -1,0 +1,521 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { Period } from "../src/api/generated/Period";
+import { listGroups } from "../src/layout/dock/tree";
+import { parsePlacement, type DockNode, type Rect } from "../src/layout/placement";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
+import { expectNothingToUndo } from "./fixtures/layout-commands";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+const LINE_SETTINGS = { ...SETTINGS, style: "line" };
+const CAPTURE_SHOTS = process.env.VALLY_E2E_SCREENSHOTS === "1";
+
+type Point = { x: number; y: number };
+
+const chart = (id: string, link: "a" | "b" | null, symbol: string, period: Period = "D", chartSettings = SETTINGS): LayoutWindow => ({ id, link, kind: "chart", symbol, venue: "combined", period, chartSettings });
+const group = (id: string, tabs: string[]): DockNode => ({ kind: "group", id, tabs, active: tabs[0]! } as DockNode);
+const row = (first: DockNode, second: DockNode, ratio = 0.5): DockNode => ({ kind: "split", dir: "row", ratio, first, second });
+
+const CHARTS = [chart("cell-0", "a", "005930"), chart("cell-1", "b", "000660", "W", LINE_SETTINGS), chart("cell-2", null, "035420")];
+const SIDE: LayoutWindow[] = [{ id: "watchlist", link: null, kind: "watchlist" }, { id: "screener", link: null, kind: "screener" }];
+const TWO_GROUPS = row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist", "screener"]));
+const FLOAT_RECT: Rect = { x: 0.45, y: 0.12, w: 0.3, h: 0.42 };
+
+function seed(scenario: Scenario, windows: LayoutWindow[], root: DockNode, floats: { window: string; rect: Rect }[] = []) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: { root, floats }, canvas: null }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
+}
+
+async function open(page: Page) {
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+}
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("화면에 없는 요소의 자리를 찾았습니다");
+  return box;
+}
+
+const centerOf = (box: { x: number; y: number; width: number; height: number }): Point => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const tabButton = (page: Page, id: string) => page.locator(`#window-tab-${id}`);
+const tabSlot = (page: Page, id: string) => page.locator(`[data-tab-window="${id}"]`);
+const dockGroup = (page: Page, id: string) => page.locator(`[data-dock-group="${id}"]`);
+const stripOf = (page: Page, id: string) => dockGroup(page, id).locator(".dock-tabs");
+const scrollerOf = (page: Page, id: string) => dockGroup(page, id).locator("[data-tab-scroll]");
+const slotOf = (page: Page, id: string) => dockGroup(page, id).locator("[data-tab-slot]");
+const preview = (page: Page) => page.locator("[data-dock-preview]");
+const ghost = (page: Page) => page.locator("[data-dock-ghost]");
+const menu = (page: Page) => page.getByRole("menu", { name: "창 배치" });
+const tabOrder = (page: Page, id: string) => dockGroup(page, id).locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
+
+const savedLayout = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID);
+const savedDock = (scenario: Scenario) => parsePlacement(savedLayout(scenario).placement).dock;
+const savedGroups = (scenario: Scenario) => Object.fromEntries(listGroups(savedDock(scenario)?.root ?? group("none", [])).map((node) => [node.id, node.tabs.map(String)]));
+const savedFloats = (scenario: Scenario) => savedDock(scenario)?.floats.map((float) => float.window) ?? [];
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  if (CAPTURE_SHOTS) await page.screenshot({ path: info.outputPath(name) });
+}
+
+async function pickUp(page: Page, id: string): Promise<Point> {
+  const point = centerOf(await boxOf(tabButton(page, id)));
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  return point;
+}
+
+const dragTo = (page: Page, point: Point) => page.mouse.move(point.x, point.y, { steps: 12 });
+
+async function floatGrip(page: Page, id: string): Promise<Point> {
+  return centerOf(await boxOf(page.locator(`[data-window-header="${id}"] .window-title`)));
+}
+
+async function dragFloatTo(page: Page, id: string, target: Point, before?: () => Promise<void>) {
+  const from = await floatGrip(page, id);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await dragTo(page, target);
+  await before?.();
+  await page.mouse.up();
+}
+
+const settleScroll = (scroller: Locator) => scroller.evaluate((element) => new Promise<void>((resolve) => {
+  let last = element.scrollLeft;
+  let still = 0;
+  const frame = () => {
+    still = element.scrollLeft === last ? still + 1 : 0;
+    last = element.scrollLeft;
+    if (still >= 6) resolve();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}));
+
+const translateX = (locator: Locator) => locator.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+
+async function transformTransition(locator: Locator) {
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const properties = style.transitionProperty.split(", ");
+    const durations = style.transitionDuration.split(", ");
+    const index = properties.indexOf("transform");
+    return index < 0 ? null : parseFloat(durations[index % durations.length]!) * (durations[index % durations.length]!.endsWith("ms") ? 1 : 1000);
+  });
+}
+
+test.describe("메뉴", () => {
+  test("탭을 우클릭하면 크게 보기·띄우기·복제·닫기 네 항목만 나온다", async ({ page, scenario }, info) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await tabButton(page, "cell-1").click({ button: "right" });
+    await expect(menu(page).getByRole("menuitem")).toHaveCount(4);
+    await expect(menu(page).locator("[data-menu-label]")).toHaveText(["크게 보기", "띄우기", "복제", "닫기"]);
+    await shot(page, info, "menu-open.png");
+  });
+
+  test("탭에서 Shift+F10을 눌러도 같은 네 항목이 나온다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await tabButton(page, "watchlist").focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(menu(page).locator("[data-menu-label]")).toHaveText(["크게 보기", "띄우기", "복제", "닫기"]);
+  });
+
+  test("차트 복제는 같은 종목·봉 주기·차트 설정·연동 색의 차트를 바로 오른쪽 탭으로 만들어 고르고 배치 되돌리기 한 번으로 지운다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await tabButton(page, "cell-1").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: /^복제/ }).click();
+    await pollSaved(() => savedLayout(scenario).windows.length).toBe(6);
+    const windows = savedLayout(scenario).windows;
+    const source = windows.find((window) => window.id === "cell-1");
+    const copy = windows.find((window) => window.kind === "chart" && !CHARTS.some((original) => original.id === window.id));
+    expect(copy).toMatchObject({ kind: "chart", symbol: "000660", period: "W", link: "b" });
+    expect(copy?.kind === "chart" && source?.kind === "chart" ? copy.chartSettings : null).toEqual(source?.kind === "chart" ? source.chartSettings : undefined);
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", copy!.id, "cell-2"]);
+    await expect(tabButton(page, copy!.id)).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Control+z");
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", "cell-2"]);
+    await pollSaved(() => savedLayout(scenario).windows.length).toBe(5);
+    await expectNothingToUndo(page);
+  });
+});
+
+test.describe("떠 있는 창 머리", () => {
+  const floating = (scenario: Scenario) => seed(scenario, [...CHARTS, ...SIDE], row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist"])), [{ window: "screener", rect: FLOAT_RECT }]);
+  const GROUPS = { g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist"] };
+
+  async function expectMovedOnly(page: Page, scenario: Scenario, target: Point) {
+    const before = savedDock(scenario)!.floats[0]!.rect;
+    await dragFloatTo(page, "screener", target, async () => {
+      await expect(preview(page)).toHaveCount(0);
+      await expect(ghost(page)).toHaveCount(0);
+    });
+    await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(before);
+    expect(savedFloats(scenario)).toEqual(["screener"]);
+    expect(savedGroups(scenario)).toEqual(GROUPS);
+    await expect(page.locator('[data-dock-float="screener"]')).toBeVisible();
+    await expect(preview(page)).toHaveCount(0);
+  }
+
+  test("묶음 가운데에 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    await expectMovedOnly(page, scenario, centerOf(await boxOf(dockGroup(page, "g1"))));
+  });
+
+  test("묶음 가장자리에 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    const box = await boxOf(dockGroup(page, "g1"));
+    await expectMovedOnly(page, scenario, { x: box.x + 6, y: box.y + box.height / 2 });
+  });
+
+  test("탭 줄에 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    await expectMovedOnly(page, scenario, centerOf(await boxOf(stripOf(page, "g1"))));
+  });
+
+  test("Shift를 누르고 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    const target = centerOf(await boxOf(dockGroup(page, "g1")));
+    const from = await floatGrip(page, "screener");
+    const before = savedDock(scenario)!.floats[0]!.rect;
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.keyboard.down("Shift");
+    await dragTo(page, target);
+    await expect(preview(page)).toHaveCount(0);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(before);
+    expect(savedFloats(scenario)).toEqual(["screener"]);
+    expect(savedGroups(scenario)).toEqual(GROUPS);
+  });
+
+  test("붙이기 단추는 띄우기 전 묶음으로 돌려놓는다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await tabButton(page, "screener").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: /^띄우기/ }).click();
+    await pollSaved(() => savedFloats(scenario)).toEqual(["screener"]);
+    await page.getByRole("button", { name: "스크리너 붙이기" }).click();
+    await pollSaved(() => savedFloats(scenario)).toEqual([]);
+    expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist", "screener"] });
+  });
+
+  test("작업 영역 가장자리 8px 안으로 끌면 가장자리에 달라붙고 안내선을 보인다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
+    const frame = page.locator('[data-dock-float="screener"]');
+    const start = await boxOf(frame);
+    const from = await floatGrip(page, "screener");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await dragTo(page, { x: from.x + (area.x + 5 - start.x), y: from.y });
+    await expect(page.locator('[data-dock-guide="x"]')).toBeVisible();
+    await page.mouse.up();
+    await pollSaved(() => savedDock(scenario)!.floats[0]!.rect.x).toBe(0);
+    expect((await boxOf(frame)).x).toBeCloseTo(area.x, 0);
+  });
+});
+
+test.describe("탭 줄", () => {
+  test("자기 줄에서 끌면 끄는 탭이 포인터를 따라가고 넘은 탭이 비켜서며 빈자리를 보이고 놓으면 순서가 저장되어 새로고침 뒤에도 남는다", async ({ page, scenario }, info) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const first = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    const dx = second.width / 2 + 40;
+    await dragTo(page, { x: start.x + dx, y: start.y });
+    await expect(tabSlot(page, "cell-0")).toHaveAttribute("data-lifted", "");
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    await expect(ghost(page)).toHaveCount(0);
+    await expect(preview(page)).toHaveCount(0);
+    await expect.poll(async () => (await boxOf(tabSlot(page, "cell-1"))).x).toBeCloseTo(first.x, 0);
+    expect((await boxOf(tabSlot(page, "cell-0"))).x).toBeCloseTo(first.x + dx, 0);
+    await shot(page, info, "reorder-mid-drag.png");
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
+    await page.reload();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    expect(await tabOrder(page, "g1")).toEqual(["cell-1", "cell-0", "cell-2"]);
+  });
+
+  test("놓는 순간 비켜 있던 탭은 전환 없이 그 자리에 그대로 있다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const first = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    await dragTo(page, { x: start.x + second.width / 2 + 40, y: start.y });
+    await expect.poll(async () => (await boxOf(tabSlot(page, "cell-1"))).x).toBeCloseTo(first.x, 0);
+    const settled = await boxOf(tabSlot(page, "cell-1"));
+    await page.mouse.up();
+    expect((await boxOf(tabSlot(page, "cell-1"))).x).toBeCloseTo(settled.x, 0);
+    expect(await tabOrder(page, "g1")).toEqual(["cell-1", "cell-0", "cell-2"]);
+  });
+
+  test("끄는 탭은 겹친 뒤쪽 탭보다 위에 그려진다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    await dragTo(page, { x: start.x + 30, y: start.y });
+    const stacked = await page.evaluate(({ x, y }) => [...new Set(document.elementsFromPoint(x, y).flatMap((element) => element.closest<HTMLElement>("[data-tab-window]")?.dataset.tabWindow ?? []))], { x: second.x + 8, y: second.y + second.height / 2 });
+    expect(stacked).toEqual(["cell-0", "cell-1"]);
+    await page.mouse.up();
+  });
+
+  for (const { reducedMotion, durations } of [{ reducedMotion: "no-preference", durations: [120] }, { reducedMotion: "reduce", durations: [] }] as const) {
+    test(`움직임 설정이 ${reducedMotion}이면 놓은 탭이 미끄러지는 시간은 ${durations[0] ?? 0}ms다`, async ({ page, scenario }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (keyframes, options) {
+          if (this instanceof HTMLElement && this.dataset.tabWindow && typeof options === "object") document.documentElement.dataset.glides = [document.documentElement.dataset.glides, options.duration].filter(Boolean).join(",");
+          return animate.call(this, keyframes, options);
+        };
+      });
+      seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+      await open(page);
+      const second = await boxOf(tabSlot(page, "cell-1"));
+      const start = await pickUp(page, "cell-0");
+      await dragTo(page, { x: start.x + second.width / 2 + 20, y: start.y });
+      await page.mouse.up();
+      await expect(tabButton(page, "cell-0")).toBeFocused();
+      await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
+      expect(await page.evaluate(() => document.documentElement.dataset.glides ?? "")).toBe(durations.join(","));
+    });
+  }
+
+  test("맨 위 묶음의 탭 줄 안에서 세로로 더 움직여도 순서 바꾸기로만 동작한다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const strip = await boxOf(stripOf(page, "g1"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const button = await boxOf(tabButton(page, "cell-0"));
+    const start = { x: button.x + button.width / 2, y: strip.y + strip.height - 3 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await dragTo(page, { x: start.x + 10, y: strip.y + 2 });
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    await expect(preview(page)).toHaveCount(0);
+    await dragTo(page, { x: start.x + second.width / 2 + 60, y: strip.y + 2 });
+    await expect(preview(page)).toHaveCount(0);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
+    expect(Object.keys(savedGroups(scenario)).sort()).toEqual(["g1", "g2"]);
+  });
+
+  test("끄는 중 Esc를 누르면 탭 순서와 배치 기록이 그대로다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const original = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    await dragTo(page, { x: start.x + second.width / 2 + 40, y: start.y });
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(slotOf(page, "g1")).toHaveCount(0);
+    expect(await tabOrder(page, "g1")).toEqual(["cell-0", "cell-1", "cell-2"]);
+    await expect.poll(async () => (await boxOf(tabSlot(page, "cell-0"))).x).toBeCloseTo(original.x, 0);
+    expect(savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", "cell-2"]);
+    await expectNothingToUndo(page);
+  });
+
+  test("다른 묶음의 탭 줄로 끌면 그 줄의 탭이 비켜서고 두 탭 사이에 놓으면 보인 자리에 들어간다", async ({ page, scenario }, info) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const watchlist = await boxOf(tabSlot(page, "watchlist"));
+    const screener = await boxOf(tabSlot(page, "screener"));
+    const start = await pickUp(page, "cell-0");
+    const between = { x: (watchlist.x + watchlist.width + screener.x) / 2 - 10, y: watchlist.y + watchlist.height / 2 };
+    await dragTo(page, between);
+    await expect(slotOf(page, "g2")).toHaveCount(1);
+    await expect(ghost(page)).toBeVisible();
+    await expect(preview(page)).toHaveCount(0);
+    await expect.poll(() => translateX(tabSlot(page, "screener"))).toBeGreaterThan(0);
+    await expect.poll(() => translateX(tabSlot(page, "watchlist"))).toBe(0);
+    await shot(page, info, "cross-strip-mid-drag.png");
+    expect(start.x).toBeLessThan(between.x);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario)).toEqual({ g1: ["cell-1", "cell-2"], g2: ["watchlist", "cell-0", "screener"] });
+  });
+
+  test("줄이 넘칠 때 다른 묶음의 탭을 줄 끝에 대고 있으면 가려진 탭 쪽으로 스크롤되고 그 자리에 놓을 수 있다", async ({ page, scenario }) => {
+    const many = Array.from({ length: 8 }, (_, index) => chart(`cell-${index}`, index === 0 ? "a" : null, "005930"));
+    seed(scenario, [...many, ...SIDE], row(group("g1", many.map((window) => window.id)), group("g2", ["watchlist", "screener"]), 0.22));
+    await open(page);
+    const scroller = scrollerOf(page, "g1");
+    await expect.poll(() => scroller.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(100);
+    expect(await scroller.evaluate((element) => element.scrollLeft)).toBe(0);
+    await pickUp(page, "watchlist");
+    const view = await boxOf(scroller);
+    await dragTo(page, { x: view.x + view.width - 8, y: view.y + view.height / 2 });
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(60);
+    await dragTo(page, { x: view.x + view.width - 70, y: view.y + view.height / 2 });
+    await settleScroll(scroller);
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    const before = (await tabOrder(page, "g1")) as string[];
+    const slotLeft = await slotOf(page, "g1").evaluate((element) => new DOMMatrixReadOnly((element as HTMLElement).style.transform).m41);
+    const tabStarts = await scroller.evaluate((element) => Array.from(element.querySelectorAll<HTMLElement>("[data-tab-window]"), (tab) => tab.offsetLeft));
+    const left = await scroller.evaluate((element) => element.scrollLeft);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1?.length).toBe(9);
+    const after = savedGroups(scenario).g1!;
+    const index = after.indexOf("watchlist");
+    expect(index).toBeGreaterThan(1);
+    expect(after.filter((id) => id !== "watchlist")).toEqual(before);
+    expect(index).toBe(tabStarts.filter((start) => start < slotLeft).length);
+    expect(left).toBeGreaterThan(60);
+  });
+
+  test("줄이 넘칠 때 자기 탭을 줄 끝에 대고 있으면 양쪽으로 끝까지 스크롤되고 그 자리에 놓인다", async ({ page, scenario }) => {
+    const many = Array.from({ length: 8 }, (_, index) => chart(`cell-${index}`, index === 0 ? "a" : null, "005930"));
+    const ids = many.map((window) => window.id);
+    seed(scenario, [...many, ...SIDE], row(group("g1", ids), group("g2", ["watchlist", "screener"]), 0.22));
+    await open(page);
+    const scroller = scrollerOf(page, "g1");
+    const hiddenAfter = () => scroller.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft);
+    await expect.poll(hiddenAfter).toBeGreaterThan(100);
+    const view = await boxOf(scroller);
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: view.x + view.width - 4, y: view.y + view.height / 2 });
+    await expect.poll(hiddenAfter).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual([...ids.slice(1), "cell-0"]);
+    await settleScroll(scroller);
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: view.x + 4, y: view.y + view.height / 2 });
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(ids);
+  });
+
+  test("접혀 들어온 탭은 순서를 바꿀 수 없고 놓으면 이유를 알린다", async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    seed(scenario, [...CHARTS, ...SIDE], row(group("g1", ["cell-0"]), row(group("g2", ["cell-1"]), row(group("g3", ["watchlist", "screener"]), group("g4", ["cell-2"])))));
+    await open(page);
+    await expect.poll(() => tabOrder(page, "g3")).toEqual(["watchlist", "screener", "cell-2"]);
+    const before = savedGroups(scenario);
+    const scroller = scrollerOf(page, "g3");
+    await tabButton(page, "cell-2").scrollIntoViewIfNeeded();
+    await settleScroll(scroller);
+    const view = await boxOf(scroller);
+    await pickUp(page, "cell-2");
+    await dragTo(page, { x: view.x + 4, y: view.y + view.height / 2 });
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1);
+    await expect(slotOf(page, "g3")).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.getByText("자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다").first()).toBeVisible();
+    expect(await tabOrder(page, "g3")).toEqual(["watchlist", "screener", "cell-2"]);
+    expect(savedGroups(scenario)).toEqual(before);
+  });
+
+  test("띄울 수 있는 탭을 줄 밖으로 끌면 이름표에 Shift 띄우기가 보이고 Shift를 누르고 놓으면 창이 뜬다", async ({ page, scenario }, info) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await pickUp(page, "cell-0");
+    const body = centerOf(await boxOf(dockGroup(page, "g1")));
+    await dragTo(page, body);
+    await expect(ghost(page)).toContainText("Shift 띄우기");
+    await expect(preview(page)).toHaveCount(0);
+    await shot(page, info, "detach-hint.png");
+    await page.keyboard.down("Shift");
+    await expect(ghost(page)).not.toContainText("Shift 띄우기");
+    await expect(preview(page)).toHaveAttribute("data-dock-preview", "change");
+    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("띄우기");
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await pollSaved(() => savedFloats(scenario)).toEqual(["cell-0"]);
+    expect(savedGroups(scenario).g1).toEqual(["cell-1", "cell-2"]);
+  });
+
+  test("탭을 다른 묶음 몸통의 가장자리로 끌면 나뉜다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const box = await boxOf(dockGroup(page, "g2"));
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: box.x + 24, y: box.y + box.height / 2 });
+    await expect(preview(page).locator("[data-dock-preview-label]")).toContainText("왼쪽에 나눠 놓기");
+    await page.mouse.up();
+    await pollSaved(() => Object.keys(savedGroups(scenario)).length).toBe(3);
+    expect(Object.values(savedGroups(scenario)).some((tabs) => tabs.length === 1 && tabs[0] === "cell-0")).toBe(true);
+    expect(savedGroups(scenario).g2).toEqual(["watchlist", "screener"]);
+  });
+
+  test("탭을 다른 묶음 몸통 가운데로 끌면 그 묶음의 탭으로 들어간다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await pickUp(page, "cell-0");
+    await dragTo(page, centerOf(await boxOf(dockGroup(page, "g2"))));
+    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("이 묶음에 탭으로 넣기");
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario)).toEqual({ g1: ["cell-1", "cell-2"], g2: ["watchlist", "screener", "cell-0"] });
+  });
+
+  test("묶음 몸통의 위쪽 선에 가까이 가면 화면 전체 위에 나눠 놓기 단계가 나온다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const box = await boxOf(dockGroup(page, "g2"));
+    const strip = await boxOf(stripOf(page, "g2"));
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: box.x + box.width / 2, y: strip.y + strip.height + 2 });
+    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("화면 전체 위에 나눠 놓기");
+    await page.mouse.up();
+    const rootDirection = () => { const root = savedDock(scenario)?.root; return root?.kind === "split" ? root.dir : null; };
+    await pollSaved(rootDirection).toBe("column");
+    const root = savedDock(scenario)!.root;
+    expect(root.kind === "split" && root.first.kind === "group" ? root.first.tabs : null).toEqual(["cell-0"]);
+  });
+
+  test("Alt+←·Alt+→는 탭 순서를 한 칸씩 바꾼다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    await tabButton(page, "cell-1").click();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
+    await page.keyboard.press("Alt+ArrowRight");
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", "cell-2"]);
+  });
+});
+
+test.describe("움직임", () => {
+  async function shiftedTransition(page: Page, scenario: Scenario) {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    await dragTo(page, { x: start.x + second.width / 2 + 40, y: start.y });
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    const duration = await transformTransition(tabSlot(page, "cell-1"));
+    const lifted = await transformTransition(tabSlot(page, "cell-0"));
+    await page.mouse.up();
+    return { duration, lifted };
+  }
+
+  test("움직임 줄이기가 아니면 비키는 전환은 120ms 이하이고 들린 탭에는 전환이 없다", async ({ page, scenario }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const { duration, lifted } = await shiftedTransition(page, scenario);
+    expect(duration).toBeGreaterThan(0);
+    expect(duration).toBeLessThanOrEqual(120);
+    expect(lifted ?? 0).toBe(0);
+  });
+
+  test("움직임 줄이기이면 탭이 비키는 전환이 없다", async ({ page, scenario }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { duration, lifted } = await shiftedTransition(page, scenario);
+    expect(duration ?? 0).toBe(0);
+    expect(lifted ?? 0).toBe(0);
+  });
+});
