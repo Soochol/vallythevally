@@ -6,6 +6,7 @@ import { reportRelayLimits } from "./relayLimitReporting";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
+const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };
 const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
 
 function fakeFeed() {
@@ -60,6 +61,19 @@ describe("허브 거절을 종목별 실시간 제한으로 기록한다", () =>
     expect(handlers[0]!.stopped).toBe(true);
     expect(reasons()).toEqual({ "005930": "not_collected" });
     stopBook();
+    expect(reasons()).toEqual({});
+  });
+
+  test("quote 채널의 not_collected·subscription_limit 거절도 기록하고 구독 성공·해제 시 지운다", () => {
+    const { feed, handlers } = fakeFeed();
+    const stop = reportRelayLimits(feed).subscribe(QUOTE, () => {});
+    handlers[0]!.handler({ type: "rejected", stream: QUOTE, reason: "not_collected" });
+    expect(reasons()).toEqual({ "005930": "not_collected" });
+    handlers[0]!.handler({ type: "subscribed", stream: QUOTE });
+    expect(reasons()).toEqual({});
+    handlers[0]!.handler({ type: "rejected", stream: QUOTE, reason: "subscription_limit" });
+    expect(reasons()).toEqual({ "005930": "over_quota" });
+    stop();
     expect(reasons()).toEqual({});
   });
 

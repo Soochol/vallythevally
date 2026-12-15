@@ -1,22 +1,39 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { useServerModeStore } from "../../api/serverMode";
+import type { WatchQuote } from "../../stores/quoteBook";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { NotRealtimeBadge } from "./NotRealtimeBadge";
+import { QuoteCells, quoteCellIds } from "../watch/QuoteCells";
 import { RelayLimitChip } from "./RelayLimitChip";
 import { RelayLimitNotice } from "./RelayLimitNotice";
 
-const keylessState = vi.hoisted(() => ({ value: true }));
+const harnessState = vi.hoisted(() => ({
+  keyless: true,
+  directUsable: false,
+  quotes: new Map<string, WatchQuote>(),
+}));
 
-vi.mock("./useKeylessRelay", () => ({ useKeylessRelay: () => keylessState.value }));
+vi.mock("./useKeylessRelay", () => ({ useKeylessRelay: () => harnessState.keyless }));
+vi.mock("../../stores/keyPresence", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../stores/keyPresence")>();
+  return { ...actual, useDirectUsable: () => harnessState.directUsable };
+});
+vi.mock("../../stores/watchQuote", () => ({
+  useWatchQuote: (code: string): WatchQuote => harnessState.quotes.get(code) ?? { quote: undefined, limited: false, stale: false },
+}));
 
 resetDomAfterEach();
 
 beforeEach(() => {
-  keylessState.value = true;
+  harnessState.keyless = true;
+  harnessState.directUsable = false;
+  harnessState.quotes.clear();
+  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   useRelayLimitsStore.setState({ reasons: {} });
   useWizardStore.setState({ open: false });
 });
@@ -30,15 +47,16 @@ test("키 없는 사용자의 상태 줄 칩은 한도를 보이고 누르면 �
   const explanation = screen.getByTestId("relay-limit-explanation");
   expect(explanation.textContent).toContain("거래대금 상위 약 760종목");
   expect(explanation.textContent).toContain("호가는 10단계까지");
-  expect(explanation.textContent).toContain("현재가를 5초마다 조회");
+  expect(explanation.textContent).toContain("처음 받은 값만 보여 줍니다");
   expect(explanation.textContent).toContain("증권사 키를 등록하면 모든 종목을 실시간으로 볼 수 있습니다");
   fireEvent.click(screen.getByRole("button", { name: "키 등록" }));
   expect(useWizardStore.getState().open).toBe(true);
   expect(screen.queryByTestId("relay-limit-explanation")).toBeNull();
 });
 
-test("키 사용자에게는 칩·배지·창 머리 문구가 보이지 않는다", () => {
-  keylessState.value = false;
+test("키 사용자에게는 제한 없는 종목에 칩·배지·창 머리 문구가 보이지 않는다", () => {
+  harnessState.keyless = false;
+  harnessState.directUsable = true;
   useRelayLimitsStore.setState({ reasons: { "005930": "not_collected" } });
   renderWithProviders(
     <>
@@ -52,8 +70,11 @@ test("키 사용자에게는 칩·배지·창 머리 문구가 보이지 않는�
   expect(screen.queryByTestId("relay-limit-notice")).toBeNull();
 });
 
-test("종목 배지는 제한된 종목에만 실시간 아님을 보인다", () => {
-  useRelayLimitsStore.setState({ reasons: { "005930": "over_quota" } });
+test("키 사용자의 실시간 자리 없는 종목에는 실시간 자리 없음 배지가 보이고 data-reason은 비운다", () => {
+  harnessState.keyless = false;
+  harnessState.directUsable = true;
+  useRelayLimitsStore.setState({ reasons: { "000660": "not_collected" } });
+  harnessState.quotes.set("000660", { quote: undefined, limited: true, stale: true });
   renderWithProviders(
     <>
       <NotRealtimeBadge code="005930" />
@@ -62,8 +83,35 @@ test("종목 배지는 제한된 종목에만 실시간 아님을 보인다", ()
   );
   const badges = screen.getAllByTestId("not-realtime-badge");
   expect(badges).toHaveLength(1);
+  expect(badges[0]!.textContent).toBe("실시간 자리 없음");
+  expect(badges[0]!.getAttribute("title")).toBe("실시간 자리 없음 · 처음 받은 값만 보입니다");
+  expect(badges[0]!.getAttribute("data-reason")).toBeNull();
+});
+
+test("키 없는 사용자의 제한 종목 배지는 실시간 아님을 보인다", () => {
+  useRelayLimitsStore.setState({ reasons: { "005930": "over_quota" } });
+  harnessState.quotes.set("035420", { quote: undefined, limited: true, stale: true });
+  renderWithProviders(
+    <>
+      <NotRealtimeBadge code="005930" />
+      <NotRealtimeBadge code="000660" />
+      <NotRealtimeBadge code="035420" />
+    </>,
+  );
+  const badges = screen.getAllByTestId("not-realtime-badge");
+  expect(badges).toHaveLength(2);
   expect(badges[0]!.textContent).toBe("실시간 아님");
   expect(badges[0]!.getAttribute("data-reason")).toBe("over_quota");
+  expect(badges[1]!.textContent).toBe("실시간 아님");
+  expect(badges[1]!.getAttribute("title")).toBe("실시간 아님 · 처음 받은 값만 보입니다");
+});
+
+test("로컬 모드에서는 제한 상태여도 공개 배지를 보이지 않는다", () => {
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  harnessState.quotes.set("005930", { quote: undefined, limited: true, stale: true });
+  useRelayLimitsStore.setState({ reasons: { "005930": "not_collected" } });
+  renderWithProviders(<NotRealtimeBadge code="005930" />);
+  expect(screen.queryByTestId("not-realtime-badge")).toBeNull();
 });
 
 test("창 머리 문구는 제한 이유를 우선하고, 제한이 없으면 거래소별 호가에만 통합 안내를 보인다", () => {
@@ -73,5 +121,41 @@ test("창 머리 문구는 제한 이유를 우선하고, 제한이 없으면 �
   expect(screen.queryByTestId("relay-limit-notice")).toBeNull();
   useRelayLimitsStore.setState({ reasons: { "005930": "not_collected" } });
   view.rerender(<RelayLimitNotice code="005930" venue="krx" />);
-  expect(screen.getByTestId("relay-limit-notice").textContent).toBe("실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 현재가는 5초마다 조회합니다");
+  expect(screen.getByTestId("relay-limit-notice").textContent).toBe("실시간 아님 · 오늘 실시간 대상 종목이 아닙니다 · 처음 받은 값만 보입니다");
+});
+
+test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 문구가 항상 일치한다", () => {
+  useRelayLimitsStore.setState({ reasons: { "005930": "over_quota" } });
+  harnessState.quotes.set("005930", {
+    quote: { symbol: "005930", price: 70_000, change: 1_000, changeRate: 1.45, volume: 100, t: 1_795_000_000, source: "polled", venue: "combined" },
+    limited: false,
+    stale: false,
+  });
+  const ids = quoteCellIds("row-005930", ["price"]);
+  const view = renderWithProviders(
+    <div>
+      <NotRealtimeBadge code="005930" />
+      <QuoteCells code="005930" columns={["price"]} ids={ids} />
+    </div>,
+  );
+  expect(screen.getByTestId("not-realtime-badge").getAttribute("data-reason")).toBe("over_quota");
+  expect(document.getElementById(ids.limited)?.textContent).toBe("실시간 아님");
+  expect(document.querySelector('[title="실시간 아님"]')).not.toBeNull();
+
+  harnessState.keyless = false;
+  harnessState.directUsable = true;
+  harnessState.quotes.set("005930", {
+    quote: { symbol: "005930", price: 70_000, change: 1_000, changeRate: 1.45, volume: 100, t: 1_795_000_000, source: "polled", venue: "combined" },
+    limited: true,
+    stale: true,
+  });
+  view.rerender(
+    <div>
+      <NotRealtimeBadge code="005930" />
+      <QuoteCells code="005930" columns={["price"]} ids={ids} />
+    </div>,
+  );
+  expect(screen.getByTestId("not-realtime-badge").textContent).toContain("실시간 자리 없음");
+  expect(screen.getByTestId("not-realtime-badge").getAttribute("data-reason")).toBeNull();
+  expect(document.getElementById(ids.limited)?.textContent).toBe("실시간 자리 없음");
 });

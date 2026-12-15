@@ -1,9 +1,7 @@
-import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import type { HubFeed } from "./client";
+import { CHANNEL_QUOTA_PRIORITY } from "./hub";
 import type { HubEvent } from "./protocol";
 import { relayLimitReasonOf, useRelayLimitsStore } from "../stores/relayLimits";
-
-const QUOTA_CHANNELS: ReadonlySet<FeedChannel> = new Set<FeedChannel>(["trades", "book", "bars", "program", "brokers", "after_hours"]);
 
 type Subscribable = Pick<HubFeed, "subscribe">;
 
@@ -23,7 +21,7 @@ export function reportRelayLimits(feed: Subscribable): Subscribable {
   const holders = new Map<string, number>();
   const reported: Subscribable = {
     subscribe: (ref, handler) => {
-      if (!QUOTA_CHANNELS.has(ref.channel)) return feed.subscribe(ref, handler);
+      if (CHANNEL_QUOTA_PRIORITY[ref.channel] === null) return feed.subscribe(ref, handler);
       holders.set(ref.symbol, (holders.get(ref.symbol) ?? 0) + 1);
       const stop = feed.subscribe(ref, (event) => {
         observe(ref.symbol, event);

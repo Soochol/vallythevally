@@ -72,7 +72,18 @@ type Link =
 
 export const ACCOUNT_SYMBOL_QUOTA = 100;
 
-const QUOTA_PRIORITY: Readonly<Partial<Record<FeedChannel, number>>> = { book: 0, bars: 1, trades: 2, program: 3, brokers: 3, after_hours: 3 };
+export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>> = {
+  book: 0,
+  bars: 1,
+  trades: 2,
+  program: 3,
+  brokers: 3,
+  after_hours: 3,
+  quote: 4,
+  index: null,
+  vi: null,
+  whales: null,
+};
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
 
@@ -476,8 +487,8 @@ export class FeedHub {
     let order = 0;
     for (const stream of this.streams.values()) {
       order++;
-      const rank = QUOTA_PRIORITY[stream.ref.channel];
-      if (stream.watchers === 0 || rank === undefined) continue;
+      const rank = CHANNEL_QUOTA_PRIORITY[stream.ref.channel];
+      if (stream.watchers === 0 || rank === null) continue;
       const known = ranked.get(stream.ref.symbol);
       if (known === undefined) ranked.set(stream.ref.symbol, { rank, order });
       else known.rank = Math.min(known.rank, rank);
@@ -485,7 +496,7 @@ export class FeedHub {
     const admitted = ranked.size > ACCOUNT_SYMBOL_QUOTA
       ? new Set([...ranked].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order).slice(0, ACCOUNT_SYMBOL_QUOTA).map(([symbol]) => symbol))
       : null;
-    const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && QUOTA_PRIORITY[stream.ref.channel] !== undefined);
+    const quotaStreams = [...this.streams].filter(([, stream]) => stream.watchers > 0 && CHANNEL_QUOTA_PRIORITY[stream.ref.channel] !== null);
     const outside = (stream: Upstream) => admitted !== null && !admitted.has(stream.ref.symbol);
     for (const [id, stream] of quotaStreams) if (outside(stream) && !stream.held) this.hold(id, stream);
     for (const [, stream] of quotaStreams) if (!outside(stream) && stream.held) this.release(stream);

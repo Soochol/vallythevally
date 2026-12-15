@@ -1,4 +1,4 @@
-import { bookFrame, IP_REJECTED } from "./fixtures/kiwoom-direct/synthetic";
+import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
@@ -128,4 +128,142 @@ test("meta tikk-direct가 없으면 숨은 금고 창도 claim도 토큰도 없�
   expect(owners.calls).toEqual([]);
   expect(kiwoom.tokenRequests).toHaveLength(0);
   expect(kiwoom.sockets).toHaveLength(0);
+});
+
+test("키 사용자의 관심종목은 직결 0B로 갱신되고 직결이 끊기면 허브 quote로 이어받았다가 복구되면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({
+    body: [{ symbol: CODE, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: "combined" }],
+  }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const watch = page.getByRole("complementary", { name: "관심종목" });
+  const row = watch.locator(`li[data-code="${CODE}"]`);
+  const quoteKey = `quote|combined|${CODE}`;
+  await expect(row).toContainText("70,000");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_500, { "11": "+1500", "13": "1200000" }));
+  await expect(row).toContainText("71,500");
+  await expect(row.getByTestId("not-realtime-badge")).toHaveCount(0);
+
+  kiwoom.tokenBody = () => IP_REJECTED;
+  await postToEngine(page, { type: "command", id: 902, command: { type: "reconnect" } });
+  await expect.poll(() => kiwoom.liveSockets().length).toBe(0);
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(true);
+
+  hub.push(
+    { channel: "quote", venue: "combined", symbol: CODE },
+    {
+      channel: "quote",
+      data: {
+        atMs: kstMs("10:00:05"),
+        price: 72_300,
+        previousClose: 70_000,
+        open: 70_100,
+        high: 72_400,
+        low: 70_000,
+        volume: 1_400_000,
+        tradedWon: 101_000_000_000,
+      },
+    },
+  );
+  await expect(row).toContainText("72,300");
+
+  kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
+  await postToEngine(page, { type: "command", id: 903, command: { type: "reconnect" } });
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_100, { "11": "+3100", "13": "1600000" }));
+  await expect(row).toContainText("73,100");
+  expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
+});
+
+test("키 사용자의 직결 자리를 넘친 종목을 허브도 거절하면 초기 값과 실시간 자리 없음을 보인다", async ({ page, context, scenario, kiwoom, hub }) => {
+  hub.rejects.set(OTHER, "not_collected");
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE, OTHER] }] });
+  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+    const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
+    return {
+      body: requested.map((symbol) => ({
+        symbol,
+        price: symbol === OTHER ? 180_000 : 70_000,
+        change: 0,
+        changeRate: 0,
+        volume: 1_000_000,
+        t: kstMs("09:59:50") / 1000,
+        source: "polled",
+        venue: "combined",
+      })),
+    };
+  });
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const watch = page.getByRole("complementary", { name: "관심종목" });
+  const seatedRow = watch.locator(`li[data-code="${CODE}"]`);
+  const overflowRow = watch.locator(`li[data-code="${OTHER}"]`);
+  await expect(seatedRow).toContainText("70,000");
+  await expect(overflowRow).toContainText("180,000");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE) && registeredSymbols(kiwoom).has(OTHER)).toBe(true);
+
+  const fillers = Array.from({ length: 199 }, (_, index) => `${100_000 + index}`);
+  await postToEngine(page, { type: "command", id: 904, command: { type: "want_symbols", symbols: [CODE, ...fillers, OTHER] } });
+  await expect.poll(() => registeredSymbols(kiwoom).has(OTHER)).toBe(false);
+
+  await expect(overflowRow).toContainText("180,000");
+  await expect(overflowRow.getByTestId("not-realtime-badge")).toContainText("실시간 자리 없음");
+  await expect(seatedRow.getByTestId("not-realtime-badge")).toHaveCount(0);
+});
+
+test("키움 WebSocket이 직접 끊기면 8050 없이도 관심종목이 허브 quote로 넘어가고 재연결되면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({
+    body: [{ symbol: CODE, price: 70_000, change: 0, changeRate: 0, volume: 1_000_000, t: kstMs("09:59:50") / 1000, source: "polled", venue: "combined" }],
+  }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const watch = page.getByRole("complementary", { name: "관심종목" });
+  const row = watch.locator(`li[data-code="${CODE}"]`);
+  const quoteKey = `quote|combined|${CODE}`;
+  await expect(row).toContainText("70,000");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 71_500, { "11": "+1500", "13": "1200000" }));
+  await expect(row).toContainText("71,500");
+
+  for (const socket of kiwoom.liveSockets()) socket.close();
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(true);
+
+  hub.push(
+    { channel: "quote", venue: "combined", symbol: CODE },
+    {
+      channel: "quote",
+      data: {
+        atMs: kstMs("10:00:05"),
+        price: 72_400,
+        previousClose: 70_000,
+        open: 70_100,
+        high: 72_500,
+        low: 70_000,
+        volume: 1_450_000,
+        tradedWon: 104_000_000_000,
+      },
+    },
+  );
+  await expect(row).toContainText("72,400");
+
+  await expect.poll(() => kiwoom.liveSockets().length > 0 && registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_200, { "11": "+3200", "13": "1650000" }));
+  await expect(row).toContainText("73,200");
 });

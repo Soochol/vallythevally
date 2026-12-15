@@ -155,6 +155,7 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
       socket.receive(frame);
     }
     expect(actual).toEqual(expected);
+    expect(actual.some((item) => item.type === "quote")).toBe(true);
     host.dispose();
   });
 

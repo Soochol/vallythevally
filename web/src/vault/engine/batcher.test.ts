@@ -6,6 +6,7 @@ import { FakeClock } from "./testkit";
 import type { EngineMarketData } from "./types";
 
 const book = (symbol: string, atMs: number): EngineMarketData => ({ type: "book", symbol, venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
+const quote = (symbol: string, atMs: number, price: number): EngineMarketData => ({ type: "quote", symbol, venue: "combined", state: { atMs, price, previousClose: 70_000, open: 70_000, high: price, low: 70_000, volume: atMs, tradedWon: atMs * price } });
 const program = (symbol: string): EngineMarketData => ({ type: "program", symbol, rows: [] });
 const refsOf = (data: readonly EngineMarketData[]): MarketItemRef[] => skimMarketBatch(new Uint8Array(encodeMarketBatch(data)))!;
 
@@ -69,5 +70,26 @@ describe("시세 배처", () => {
     expect(r.flushed).toHaveLength(1);
     r.batcher.push(refsOf([program("000660")]));
     expect(r.flushed).toHaveLength(2);
+  });
+
+  test("같은 종목의 quote는 최신 값만 남기고 book과 충돌하지 않는다", () => {
+    const r = rig();
+    r.batcher.push(refsOf([book("005930", 1), quote("005930", 1, 70_100), quote("005930", 2, 70_200)]));
+    expect(r.flushed).toHaveLength(1);
+    expect(r.flushed[0]!.data.map((item) => (item.type === "book" ? `book@${item.state.atMs}` : item.type === "quote" ? `quote@${item.state.price}` : item.type))).toEqual([
+      "book@1",
+      "quote@70200",
+    ]);
+    r.clock.advance(1);
+    r.batcher.push(refsOf([book("005930", 3), quote("005930", 3, 70_300)]));
+    r.clock.advance(1);
+    r.batcher.push(refsOf([quote("005930", 4, 70_400), quote("000660", 4, 200_000)]));
+    r.clock.advance(MARKET_COALESCE_MS - 2);
+    expect(r.flushed).toHaveLength(2);
+    expect(
+      r.flushed[1]!.data.map((item) =>
+        item.type === "book" ? `book:${item.symbol}@${item.state.atMs}` : item.type === "quote" ? `quote:${item.symbol}@${item.state.price}` : item.type,
+      ),
+    ).toEqual(["book:005930@3", "quote:005930@70400", "quote:000660@200000"]);
   });
 });

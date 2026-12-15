@@ -9,14 +9,13 @@ import { isIndexCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { rowKey, type WatchRowRef } from "../../lib/watchlist";
 import { type PhoneShellTab } from "../../stores/selection";
 import { useWatchMicro } from "../../stores/watchMicro";
-import { useWatchQuote } from "../../stores/watchQuote";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { BellIcon, GripIcon, MoreIcon } from "../../ui/icons";
 import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
 import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
 import { ConsensusDots, type PhoneDensity, Sparkline } from "../phone-ui";
+import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
-import { useWatchLeaseLimited } from "../watch/watchLease";
 import { WatchViBadge } from "../watch/WatchViBadge";
 import { deriveWatchConsensus } from "./model";
 import { removePhoneWatchRow } from "./PhoneWatchRowMenu";
@@ -118,9 +117,7 @@ function PhoneWatchRowFrame({
   const name = info?.name ?? code;
   const sublabel = density !== "compact" && !unknown ? symbolSublabel(info) : null;
 
-  const { quote, limited: bookLimited } = useWatchQuote(code);
-  const capLimited = useWatchLeaseLimited(code);
-  const limited = bookLimited || capLimited;
+  const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
   const micro = useWatchMicro(code, !editing && !unknown);
   const spark = usePhoneSparkline(code, quote);
   const consensus = useMemo(() => deriveWatchConsensus(quote, micro), [quote, micro]);
@@ -438,7 +435,7 @@ function PhoneWatchRowFrame({
           )}
         </button>
         {limited && !editing && (
-          <span aria-hidden="true" title="실시간 아님" className="phone-watch-limited-dot" />
+          <span aria-hidden="true" title={limitedLabel} className="phone-watch-limited-dot" />
         )}
       </div>
       {editing && (

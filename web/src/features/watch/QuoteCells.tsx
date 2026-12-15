@@ -14,9 +14,8 @@ import { shouldReplay } from "../../lib/motion";
 import { isIndexCode } from "../../lib/symbol";
 import { isMicroWatchColumn, type WatchColumn } from "../../lib/watchlist";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
-import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, RateBadge } from "../list/listRow";
-import { useWatchLeaseLimited } from "./watchLease";
+import { useWatchRowLimit } from "../relay-limits/useWatchRowLimit";
 
 export const quoteCellIds = (base: string, columns: readonly WatchColumn[]) => ({
   name: `${base}-name`,
@@ -80,9 +79,7 @@ interface QuoteCellsProps {
 }
 
 export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
-  const { quote, limited: bookLimited } = useWatchQuote(code);
-  const capLimited = useWatchLeaseLimited(code);
-  const limited = bookLimited || capLimited;
+  const { quote, limited, label: limitedLabel } = useWatchRowLimit(code);
   const needsMicro = columns.some(isMicroWatchColumn);
   const micro = useWatchMicro(code, needsMicro);
   const isIndex = isIndexCode(code);
@@ -132,8 +129,8 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
         );
       })}
       <span id={ids.expected} className="sr-only">{isExpected ? "예상체결" : ""}</span>
-      <span id={ids.limited} className="sr-only">{limited ? "실시간 아님" : ""}</span>
-      {limited && columns.length > 0 && <span aria-hidden="true" title="실시간 아님" className="absolute right-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-warning" />}
+      <span id={ids.limited} className="sr-only">{limited ? limitedLabel : ""}</span>
+      {limited && columns.length > 0 && <span aria-hidden="true" title={limitedLabel} className="absolute right-1 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-warning" />}
     </>
   );
 }

@@ -12,6 +12,7 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const CODE = "005930";
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: CODE };
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: CODE };
+const QUOTE: StreamRef = { channel: "quote", venue: "combined", symbol: CODE };
 const PROGRAM: StreamRef = { channel: "program", venue: "combined", symbol: CODE };
 const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: CODE };
 const AFTER_HOURS: StreamRef = { channel: "after_hours", venue: "combined", symbol: CODE };
@@ -306,6 +307,39 @@ test.describe("확장 실시간 채널", () => {
 
     hub.push(INDEX, { channel: "index", data: { atMs: at("10:00:05"), levelCenti: 254_321, changeCenti: -1_234, cumulativeVolume: 456_789 } });
     await expect(indexRow).toContainText("2,543.21");
+    expect(scenario.live.opened).toBe(0);
+  });
+
+  test("공개 모드에서 키 없는 사용자의 주식 관심종목은 허브 quote 채널로 갱신되고 /api/quotes는 처음 한 번만 부른다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
+    scenario.on((url) => url.pathname === "/api/quotes", () => ({
+      body: [{ symbol: CODE, price: 70_000, change: 500, changeRate: 0.72, volume: 1_000_000, t: at("09:59:50") / 1000, source: "polled", venue: "combined" }],
+    }));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const watch = page.getByRole("complementary", { name: "관심종목" });
+    const stockRow = watch.locator(`li[data-code="${CODE}"]`);
+    await expect(stockRow).toContainText("70,000");
+    await expect.poll(() => subscribes(hub, QUOTE).length).toBe(1);
+
+    hub.push(QUOTE, {
+      channel: "quote",
+      data: {
+        atMs: at("10:00:05"),
+        price: 72_500,
+        previousClose: 70_000,
+        open: 70_100,
+        high: 72_600,
+        low: 70_000,
+        volume: 1_500_000,
+        tradedWon: 108_750_000_000,
+      },
+    });
+    await expect(stockRow).toContainText("72,500");
+    await expect(stockRow.getByTestId("not-realtime-badge")).toHaveCount(0);
+    expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
     expect(scenario.live.opened).toBe(0);
   });
 

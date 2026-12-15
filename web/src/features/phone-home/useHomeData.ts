@@ -13,6 +13,7 @@ import {
 } from "../../session/marketOverview";
 import { fetchWatchMicro } from "../../api/microSeries";
 import { useSymbolInfosQuery } from "../../api/queries";
+import { usePublicMode } from "../../api/serverMode";
 import { fetchQuotes } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
 import { displayOrder } from "../../lib/watchlist";
@@ -79,6 +80,7 @@ export function useHomeData({
   const connection = useRealtimeStore((state) => state.connection);
   const link = useFeedLink();
   const venue = useVenue();
+  const publicMode = usePublicMode();
   const watchlist = useActiveWatchlist();
   const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
 
@@ -122,7 +124,7 @@ export function useHomeData({
     enabled: liveGate && candidates.length > 0,
     placeholderData: keepPreviousData,
     staleTime: HOME_SNAPSHOT_STALE_MS,
-    refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
+    refetchInterval: liveGate && !publicMode ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
   });
 
@@ -131,7 +133,7 @@ export function useHomeData({
     queryFn: ({ signal }) => fetchWatchMicro(candidates, signal),
     enabled: liveGate && candidates.length > 0,
     staleTime: HOME_SNAPSHOT_STALE_MS,
-    refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
+    refetchInterval: liveGate && !publicMode ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
   });
 

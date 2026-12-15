@@ -8,6 +8,7 @@ const TAG_TRADES = 0;
 const TAG_BOOK = 1;
 const TAG_PROGRAM = 2;
 const TAG_BROKERS = 3;
+const TAG_QUOTE = 4;
 
 const MAX_U8 = 0xff;
 const MAX_U16 = 0xffff;
@@ -17,6 +18,7 @@ const TRADE_FLAG_STRENGTH = 1 << 0;
 const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
+const QUOTE_STATE_BYTES = 45;
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -87,6 +89,9 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         assertRange(item.state.asks.length, MAX_U8, "매도호가");
         assertRange(item.state.bids.length, MAX_U8, "매수호가");
         size += 28 + (item.state.asks.length + item.state.bids.length) * BOOK_LEVEL_BYTES + (item.state.expected ? BOOK_LEVEL_BYTES : 0);
+        break;
+      case "quote":
+        size += QUOTE_STATE_BYTES;
         break;
       case "program":
         assertRange(item.rows.length, MAX_U16, "프로그램");
@@ -167,6 +172,22 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
           view.setFloat64(at + 4, book.expected.quantity, true);
           at += BOOK_LEVEL_BYTES;
         }
+        break;
+      }
+      case "quote": {
+        const quote = item.state;
+        view.setUint8(at, TAG_QUOTE);
+        at = writeString(out, at + 1, item.symbol, utf8Cache);
+        view.setUint8(at, venueCode(item.venue));
+        view.setFloat64(at + 1, quote.atMs, true);
+        view.setUint32(at + 9, quote.price, true);
+        view.setUint32(at + 13, quote.previousClose, true);
+        view.setUint32(at + 17, quote.open, true);
+        view.setUint32(at + 21, quote.high, true);
+        view.setUint32(at + 25, quote.low, true);
+        view.setFloat64(at + 29, quote.volume, true);
+        view.setFloat64(at + 37, quote.tradedWon, true);
+        at += QUOTE_STATE_BYTES;
         break;
       }
       case "program": {

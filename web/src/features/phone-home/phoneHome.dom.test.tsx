@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useServerModeStore } from "../../api/serverMode";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -163,6 +164,7 @@ function renderHome(
 beforeEach(() => {
   installDomShims();
   window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   useRealtimeStore.setState({
     connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
   });
@@ -770,5 +772,71 @@ describe("PhoneHomeScreen DOM behavior", () => {
       expect(screen.getByText("삼성전자")).toBeTruthy();
       expect(screen.getByText("+1.50%")).toBeTruthy();
     });
+  });
+
+  it("공개 모드에서는 /api/quotes를 처음 한 번만 부르고 60초 뒤에 다시 폴링하지 않는다", async () => {
+    vi.useFakeTimers();
+    try {
+      useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+      useWatchlistStore.setState({
+        lists: [
+          {
+            id: FIRST_WATCHLIST_ID,
+            name: "기본",
+            symbols: ["005930"],
+            groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["005930"] }],
+          },
+        ],
+        revision: 1,
+        loadedRevision: 1,
+      });
+
+      let quoteFetches = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: unknown) => {
+          const url = String(input);
+          if (url.includes("/api/quotes")) {
+            quoteFetches += 1;
+            return Promise.resolve(
+              new Response(
+                JSON.stringify([
+                  { symbol: "005930", price: 72_000, change: 1_000, changeRate: 1.41, volume: 1_000_000, t: 1_794_186_000, source: "polled", venue: "combined" },
+                ]),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          if (url.includes("/api/symbols/005930")) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          return new Promise<Response>(() => {});
+        }),
+      );
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderHome(makeProps({ active: true, liveActive: true }), { queryClient });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      const initialFetches = quoteFetches;
+      expect(initialFetches).toBeGreaterThan(0);
+
+      await vi.advanceTimersByTimeAsync(125_000);
+      expect(quoteFetches).toBe(initialFetches);
+
+      useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(quoteFetches).toBeGreaterThan(initialFetches);
+
+      view.unmount();
+      queryClient.clear();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

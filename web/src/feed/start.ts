@@ -2,7 +2,7 @@ import { installDirectMarketRoute } from "../api/http";
 import { isBrokerDirectHere, isDesktopApp } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
-import { directKiwoomUsable, directUsable, useKeyPresenceStore } from "../stores/keyPresence";
+import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
@@ -120,13 +120,17 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     market: (data) => feed.receiveMarket(data),
   });
   let lastSeats = presence.getState().seats;
+  let lastSessions = presence.getState().sessions;
+  let lastKeys = presence.getState().keys;
   let lastLive = directUsable(presence.getState());
   presence.subscribe((state) => {
     const live = directUsable(state);
-    if (state.seats === lastSeats && live === lastLive) return;
+    if (state.seats === lastSeats && state.sessions === lastSessions && state.keys === lastKeys && live === lastLive) return;
     lastSeats = state.seats;
+    lastSessions = state.sessions;
+    lastKeys = state.keys;
     lastLive = live;
-    feed.setSeats(new Set(state.seats.keys()), live);
+    feed.setSeats(liveDirectSeats(state), live);
   });
   let stopAccumulate: (() => void) | null = null;
   let unsubEarlyAccumulate: (() => void) | null = null;
@@ -134,7 +138,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   return {
     engine: {
       feed,
-      presence: lightAwarePresence({ direct: (symbol) => directUsable(presence.getState()) && presence.getState().seats.has(symbol), subscribe: (listener) => presence.subscribe(listener) }, lightMode),
+      presence: lightAwarePresence({ direct: (symbol) => seatDirectLive(presence.getState(), symbol), subscribe: (listener) => presence.subscribe(listener) }, lightMode),
       wants,
     },
     start: () => {
