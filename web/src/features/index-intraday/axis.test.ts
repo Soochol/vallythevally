@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
-import { clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, EXTENDED_END, EXTENDED_START, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap } from "./axis";
+import { clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, formatYTicks, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap } from "./axis";
 
 test("시간축은 기본 범위와 실제 자료 범위의 합집합을 써 수능일 연장 시간도 담는다", () => {
-  expect(computeTimeDomain("regular", [540, 600, 930])).toEqual({ min: REGULAR_START, max: REGULAR_END });
-  expect(computeTimeDomain("extended", [540, 930])).toEqual({ min: EXTENDED_START, max: EXTENDED_END });
-  expect(computeTimeDomain("regular", [600, 990])).toEqual({ min: REGULAR_START, max: 990 });
+  expect(computeTimeDomain([540, 600, 930])).toEqual({ min: REGULAR_START, max: REGULAR_END });
+  expect(computeTimeDomain([600, 990])).toEqual({ min: REGULAR_START, max: 990 });
 });
 
 const PLOT_LEFT = 46;
@@ -18,7 +17,7 @@ function ticksFor(domain: { min: number; max: number }, canvasWidth: number, plo
 const WIDTHS = [280, 320, 360, 420, 520, 720, 1000] as const;
 const DOMAINS = [
   { name: "정규", domain: { min: REGULAR_START, max: REGULAR_END } },
-  { name: "확장", domain: { min: EXTENDED_START, max: EXTENDED_END } },
+  { name: "수능일", domain: { min: REGULAR_START, max: 990 } },
   { name: "수능일", domain: { min: REGULAR_START, max: 990 } },
 ] as const;
 
@@ -47,12 +46,9 @@ test("주요 기준 시각 09:00·12:00·15:30은 모든 폭에서 항상 포함
   }
 });
 
-test("확장 시간축은 09:00과 겹치는 08:45 라벨을 빼고 넓어지면 더 많은 눈금을 보인다", () => {
-  const narrow = ticksFor({ min: EXTENDED_START, max: EXTENDED_END }, 360).map((tick) => tick.minute);
-  expect(narrow).not.toContain(EXTENDED_START);
-  expect(narrow).toContain(REGULAR_START);
-  const wide = ticksFor({ min: EXTENDED_START, max: EXTENDED_END }, 1000).map((tick) => tick.minute);
-  expect(wide.length).toBeGreaterThan(narrow.length);
+test("넓어지면 더 많은 시간 눈금을 보인다", () => {
+  const domain = { min: REGULAR_START, max: REGULAR_END };
+  expect(ticksFor(domain, 1000).length).toBeGreaterThan(ticksFor(domain, 360).length);
 });
 
 test("호버 시간 배지와 겹치는 눈금은 걸러낼 수 있다", () => {
@@ -63,15 +59,24 @@ test("호버 시간 배지와 겹치는 눈금은 걸러낼 수 있다", () => {
   for (const tick of kept) expect(Math.abs(tick.labelX - badgeX)).toBeGreaterThanOrEqual(TIME_LABEL_WIDTH);
 });
 
-test("대칭 Y축은 최소 ±0.5%를 보장하고 타이트 Y축은 항상 0을 포함한다", () => {
-  expect(computeYDomain("symmetric", [0.1, -0.2])).toEqual({ min: -0.5, max: 0.5 });
-  const sym = computeYDomain("symmetric", [0.2, 2.0]);
-  expect(sym.min).toBeCloseTo(-2.2, 5);
-  expect(sym.max).toBeCloseTo(2.2, 5);
+test("Y축은 0%를 포함해 자료에 맞추고 한쪽으로 치우친 날 0%선을 반대쪽 끝 20% 안에 둔다", () => {
+  const zeroFromBottom = (values: number[]) => {
+    const { min, max } = computeYDomain(values);
+    return (0 - min) / (max - min);
+  };
+  expect(zeroFromBottom([1.0, 2.0])).toBeGreaterThan(0);
+  expect(zeroFromBottom([1.0, 2.0])).toBeLessThan(0.2);
+  expect(zeroFromBottom([-1.0, -2.0])).toBeGreaterThan(0.8);
+  expect(zeroFromBottom([-1.0, -2.0])).toBeLessThan(1);
+  const mixed = computeYDomain([-0.7, 1.0]);
+  expect(mixed.min).toBeLessThan(-0.7);
+  expect(mixed.max).toBeGreaterThan(1.0);
+});
 
-  const tight = computeYDomain("tight", [1.0, 2.0]);
-  expect(tight.min).toBeLessThan(0);
-  expect(tight.max).toBeGreaterThan(2.0);
+test("Y축 눈금 글자는 간격에 필요한 소수 자릿수를 함께 쓴다", () => {
+  expect(formatYTicks([-0.25, 0, 0.25, 0.5])).toEqual(["-0.25", "0%", "+0.25", "+0.50"]);
+  expect(formatYTicks([-0.5, 0, 0.5, 1])).toEqual(["-0.5", "0%", "+0.5", "+1.0"]);
+  expect(formatYTicks([0, 1, 2])).toEqual(["0%", "+1", "+2"]);
 });
 
 test("Y축 눈금은 0을 포함하고 6개 이하 간격을 고른다", () => {

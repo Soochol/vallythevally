@@ -394,23 +394,16 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
   await applyDensity(page, "compact");
   await activateWindowById(page, "index_intraday");
   const idxWin = page.locator("[data-index-intraday-window]").first();
-  await expect(idxWin.locator("[data-end-tag]").first()).toBeVisible();
-  const idxHeadH: number[] = [];
-  const idxChipH: number[] = [];
-  const idxGearH: number[] = [];
-  const tagH: number[] = [];
+  await expect(idxWin.locator("[data-series-label]").first()).toBeVisible();
+  const settingsH: number[] = [];
+  const labelH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
-    idxHeadH.push((await metricsOf(idxWin.locator(".idx-head"))).height);
-    idxChipH.push((await metricsOf(idxWin.locator(".idx-chip").first())).height);
-    idxGearH.push((await metricsOf(idxWin.locator(".idx-gear-btn").first())).height);
-    await expect.poll(async () => Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height"))).toBeGreaterThan(0);
-    tagH.push(Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height")));
+    settingsH.push((await metricsOf(idxWin.locator(".idx-settings-btn"))).height);
+    labelH.push((await metricsOf(idxWin.locator("[data-series-label]").first())).height);
   }
-  expect(idxHeadH).toEqual([24, 24, 24, 26, 28, 30, 32]);
-  expect(idxChipH).toEqual([24, 24, 24, 24, 24, 24, 24]);
-  expect(idxGearH).toEqual([24, 24, 24, 24, 24, 24, 24]);
-  expect(tagH).toEqual([16, 17, 18, 20, 22, 24, 26]);
+  expect(settingsH).toEqual([24, 24, 24, 24, 24, 24, 24]);
+  expect(labelH).toEqual([28, 30, 32, 36, 36, 36, 36]);
 
   await applyDensity(page, "micro");
   const subFloor = await idxWin.evaluate((root) => {
@@ -445,7 +438,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   await activateWindowById(page, "brokers");
   const brokersWin = page.getByTestId("brokers-window");
   await expect(brokersWin.getByTestId("broker-bars").first()).toBeVisible();
-  await expect(page.locator("[data-index-intraday-window] [data-end-tag]").first()).toBeAttached();
+  await expect(page.locator("[data-index-intraday-window] [data-series-label]").first()).toBeAttached();
 
   const installScopedCounter = async (selector: string) => {
     await page.evaluate((targetSel) => {

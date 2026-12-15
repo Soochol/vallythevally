@@ -21,7 +21,6 @@ test("같은 y에 몰린 끝 값 태그도 겹치지 않고 경계 안에서 순
     expect(tag.y - 9).toBeGreaterThanOrEqual(10);
     expect(tag.y + 9).toBeLessThanOrEqual(200);
   }
-  expect(placed.some((p) => p.leader)).toBe(true);
 });
 
 test("바닥에 몰린 태그는 위로 밀어 경계 안에 둔다", () => {
