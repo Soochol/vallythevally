@@ -243,7 +243,7 @@ describe("QuoteBook", () => {
     expect(calls).toEqual(["000660", "005930"]);
   });
 
-  test("서버에 닿지 못한 REST는 retry 규칙대로 두 번까지 다시 부르고, 그 뒤 주기 조회는 없다", async () => {
+  test("서버에 닿지 못한 REST는 retry 규칙대로 두 번 다시 부른 뒤에도 보이는 빈 줄이면 60초 안에 다시 묻고 원인이 풀리면 채운다", async () => {
     const { book, fetches, price } = setup();
     book.lease(["005930", "000660"]);
     await settle();
@@ -258,9 +258,17 @@ describe("QuoteBook", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(fetches).toHaveLength(3);
     fetches[2]!.reject(network);
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(fetches).toHaveLength(3);
-    expect(price("005930")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetches).toHaveLength(4);
+    expect(fetches[3]!.symbols).toEqual(["005930", "000660"]);
+
+    fetches[3]!.resolve([quote("005930", 71_000, "polled"), quote("000660", 180_000, "polled")]);
+    await settle();
+    expect(price("005930")).toBe(71_000);
+    expect(price("000660")).toBe(180_000);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(fetches).toHaveLength(4);
   });
 
   test("다시 부를 때는 아직 목록에 있고 값이 없는 종목만 묻는다", async () => {
@@ -340,6 +348,159 @@ describe("QuoteBook", () => {
     fetches[0]!.reject(new ApiRequestError("kiwoom_unavailable", "m", { reason: "unknown_failure", retryAt: null, manualActionRequired: true }));
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(fetches).toHaveLength(1);
+  });
+
+  describe("보이는 빈 줄 복구", () => {
+    test("200 응답에서 일부 종목이 빠지면 보이는 줄 가운데 빠진 종목만 30초 안에 다시 묻고 채운다", async () => {
+      const { book, fetches, price } = setup();
+      book.prime(["005930", "000660", "035420", "005380", "051910"]);
+      book.lease(["005930", "000660", "035420", "005380"]);
+      await settle();
+      expect(fetches.map((f) => f.symbols)).toEqual([
+        ["005930", "000660", "035420", "005380"],
+        ["051910"],
+      ]);
+
+      fetches[0]!.resolve([quote("005930", 71_000, "polled"), quote("005380", 240_000, "polled")]);
+      fetches[1]!.resolve([]);
+      await settle();
+      expect([price("005930"), price("000660"), price("035420"), price("005380")]).toEqual([71_000, undefined, undefined, 240_000]);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetches).toHaveLength(3);
+      expect(fetches[2]!.symbols).toEqual(["000660", "035420"]);
+
+      fetches[2]!.resolve([quote("000660", 180_000, "polled"), quote("035420", 200_000, "polled")]);
+      await settle();
+      expect([price("005930"), price("000660"), price("035420"), price("005380")]).toEqual([71_000, 180_000, 200_000, 240_000]);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetches).toHaveLength(3);
+    });
+
+    test("retryAt이 없는 일시 실패 뒤에도 원인이 풀리면 보이는 빈 줄이 60초 안에 채워진다", async () => {
+      const { book, fetches, price } = setup();
+      const first = book.lease(["005930", "005380"]);
+      await settle();
+      fetches[0]!.resolve([quote("005930", 71_000, "polled"), quote("005380", 240_000, "polled")]);
+      await settle();
+
+      first();
+      book.lease(["005930", "000660", "035420", "005380"]);
+      await settle();
+      expect(fetches[1]!.symbols).toEqual(["000660", "035420"]);
+
+      fetches[1]!.reject(new ApiRequestError("internal", "일시 오류"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetches).toHaveLength(3);
+      expect(fetches[2]!.symbols).toEqual(["000660", "035420"]);
+
+      fetches[2]!.resolve([quote("000660", 180_000, "polled"), quote("035420", 200_000, "polled")]);
+      await settle();
+      expect([price("005930"), price("000660"), price("035420"), price("005380")]).toEqual([71_000, 180_000, 200_000, 240_000]);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetches).toHaveLength(3);
+    });
+
+    test("한 묶음의 빈 줄 재조회는 처음 1분 4번 이하, 그 뒤 분당 1번 이하이고, 값이 채워지거나 빠진 줄에는 나가지 않는다", async () => {
+      const { book, fetches } = setup();
+      book.lease(["005930", "000660"]);
+      await settle();
+
+      const rejectAllPending = () => {
+        while (settled < fetches.length) {
+          fetches[settled]!.reject(new ApiRequestError("internal", "일시 오류"));
+          settled += 1;
+        }
+      };
+      let settled = 0;
+      const firstMinuteTimes: number[] = [];
+      let elapsed = 0;
+      rejectAllPending();
+      for (let sec = 1; sec <= 60; sec += 1) {
+        const before = fetches.length;
+        await vi.advanceTimersByTimeAsync(1_000);
+        elapsed += 1;
+        if (fetches.length > before) {
+          firstMinuteTimes.push(elapsed);
+          rejectAllPending();
+        }
+      }
+      expect(fetches.length).toBeLessThanOrEqual(4);
+      expect(firstMinuteTimes.length).toBeGreaterThanOrEqual(1);
+
+      const afterFirstMinuteCounts: number[] = [];
+      for (let minute = 0; minute < 3; minute += 1) {
+        const startCount = fetches.length;
+        for (let sec = 1; sec <= 60; sec += 1) {
+          const before = fetches.length;
+          await vi.advanceTimersByTimeAsync(1_000);
+          if (fetches.length > before) rejectAllPending();
+        }
+        afterFirstMinuteCounts.push(fetches.length - startCount);
+      }
+      for (const count of afterFirstMinuteCounts) {
+        expect(count).toBeLessThanOrEqual(1);
+      }
+      expect(afterFirstMinuteCounts.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);
+    });
+
+    test("이미 값이 있는 보이는 줄에는 60초 동안 추가 조회가 0번이고, 대기 중 실시간 값이 오거나 목록에서 빠진 줄은 제외한다", async () => {
+      const { book, fetches, realtime } = setup();
+      const release = book.lease(["005930", "000660", "035420"]);
+      await settle();
+      fetches[0]!.resolve([quote("005930", 71_000, "polled")]);
+      await settle();
+
+      realtime(quote("000660", 180_000));
+      release();
+      book.lease(["005930", "000660"]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetches).toHaveLength(1);
+    });
+
+    test("서버가 준 retryAt 전에는 다시 묻지 않고, retryAt 뒤에는 빈 줄을 채운다", async () => {
+      vi.setSystemTime(new Date("2026-12-15T01:00:00Z"));
+      const { book, fetches, price } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      const retryAt = Math.floor(Date.now() / 1000) + 90;
+      fetches[0]!.reject(new ApiRequestError("kiwoom_unavailable", "혼잡", { reason: "rate_limited", retryAt, manualActionRequired: false }));
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(fetches).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetches).toHaveLength(2);
+      fetches[1]!.resolve([quote("005930", 71_000, "polled")]);
+      await settle();
+      expect(price("005930")).toBe(71_000);
+    });
+
+    test("자동 재시도 2번을 다 쓴 뒤 받은 retryAt 전에도 다시 묻지 않는다", async () => {
+      vi.setSystemTime(new Date("2026-12-15T01:00:00Z"));
+      const { book, fetches, price } = setup();
+      book.lease(["005930"]);
+      await settle();
+      const network = new ApiRequestError("network", "offline");
+      fetches[0]!.reject(network);
+      await vi.advanceTimersByTimeAsync(1_000);
+      fetches[1]!.reject(network);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetches).toHaveLength(3);
+
+      const retryAt = Math.floor(Date.now() / 1000) + 45;
+      fetches[2]!.reject(new ApiRequestError("kiwoom_unavailable", "혼잡", { reason: "rate_limited", retryAt, manualActionRequired: false }));
+      await vi.advanceTimersByTimeAsync(44_999);
+      expect(fetches).toHaveLength(3);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetches).toHaveLength(4);
+      fetches[3]!.resolve([quote("005930", 71_000, "polled")]);
+      await settle();
+      expect(price("005930")).toBe(71_000);
+    });
   });
 
   describe("앱 전체 거래소", () => {

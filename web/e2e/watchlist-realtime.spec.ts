@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
-import { type Scenario, cell, chartOf, expect, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
@@ -119,4 +119,93 @@ test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(70_800, 800, 1.14), volume: 0, source: "expected" }] });
   await expect(price).toHaveText("70,800*");
   await expect(volume).toHaveText("150만");
+});
+
+test("스크롤로 새로 들어온 줄의 첫 조회가 실패해도 새로고침 없이 스스로 채워진다", async ({ page, scenario }, info) => {
+  const many = Array.from({ length: 120 }, (_, i) => String(940_000 + i));
+  const last = many[many.length - 1]!;
+  const priceOf = (code: string) => 10_000 + Number(code.slice(-3)) * 10;
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const watchWin = layout.windows.find((w) => w.kind === "watchlist")!;
+  const chartWin = layout.windows.find((w) => w.kind === "chart")!;
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [chartWin, watchWin],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          [chartWin.id]: { x: 0, y: 0, w: 0.62, h: 1 },
+          [watchWin.id]: { x: 0.64, y: 0, w: 0.36, h: 1 },
+        },
+        order: [chartWin.id, watchWin.id],
+      },
+    },
+    revision: layout.revision + 1,
+  });
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: many } : list)),
+    revision: current.revision + 1,
+  });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, placementMode: "canvas", watchColumns: ["price", "changeRate", "tradedValue"], revision: ui.revision + 1 });
+  scenario.on((url) => /^\/api\/symbols\/\d{6}$/.test(url.pathname), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `종목${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
+
+  let sawPrimeTail = false;
+  let failedTailLease = false;
+  let recoveredTailLease = false;
+  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+    const codes = new URL(request.url()).searchParams.get("symbols")!.split(",");
+    if (codes.includes(last)) {
+      if (!sawPrimeTail) {
+        sawPrimeTail = true;
+        return { body: [] };
+      }
+      if (!failedTailLease) {
+        failedTailLease = true;
+        return {
+          status: 500,
+          body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
+      recoveredTailLease = true;
+    }
+    return {
+      body: codes.map((code) => ({
+        symbol: code,
+        price: priceOf(code),
+        change: 250,
+        changeRate: 2.5,
+        volume: 100_000,
+        tradedMillionWon: 1_500,
+        t: 1794186000,
+        source: "polled" as const,
+        venue: "combined" as const,
+      })),
+    };
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(row(page, many[0]!).locator('[data-cell="price"]')).toHaveText(priceOf(many[0]!).toLocaleString("ko-KR"));
+  await expect(row(page, many[0]!).locator('[data-cell="tradedValue"]')).toHaveText("15.0억");
+  await pollSaved(() => sawPrimeTail).toBe(true);
+
+  await panel(page).locator(".overflow-y-auto").evaluate((scroller) => { scroller.scrollTop = scroller.scrollHeight; });
+  await expect(row(page, last)).toBeVisible();
+  await pollSaved(() => failedTailLease).toBe(true);
+  await expect(row(page, last).locator('[data-cell="price"]')).toHaveText("—");
+  await expect(row(page, last).locator('[data-cell="changeRate"]')).toHaveText("—");
+  await expect(row(page, last).locator('[data-cell="tradedValue"]')).toHaveText("—");
+
+  await expect(row(page, last).locator('[data-cell="price"]')).toHaveText(priceOf(last).toLocaleString("ko-KR"));
+  await expect(row(page, last).locator('[data-cell="changeRate"]')).toHaveText("+2.50%");
+  await expect(row(page, last).locator('[data-cell="tradedValue"]')).toHaveText("15.0억");
+  expect(recoveredTailLease).toBe(true);
+  await info.attach("watchlist-recovered", { body: await panel(page).screenshot(), contentType: "image/png" });
 });
