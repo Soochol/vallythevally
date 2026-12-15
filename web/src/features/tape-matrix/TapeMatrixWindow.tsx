@@ -128,7 +128,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } })}
         onClearAll={() => clearAllTapeCells(id)}
       />
-      <div ref={bodyRef} className="tm-body" style={{ "--tm-grid-pad": `${metrics.gridPad}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
+      <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad": `${metrics.gridPad}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />
         ) : (

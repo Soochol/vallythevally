@@ -373,7 +373,7 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
-    { id: "tape_matrix", link: null, kind: "tape_matrix" },
+    { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 1, cells: [{ symbol: CODE }] } },
     { id: "index_intraday", link: null, kind: "index_intraday" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
@@ -382,7 +382,7 @@ test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await activateWindowById(page, "tape_matrix");
-  const card = page.getByTestId(`tape-card-${CODE}`);
+  const card = page.getByTestId("tape-cell-0");
   await expect(card).toBeVisible();
   const cardHeadH: number[] = [];
   for (const density of ALL_DENSITIES) {

@@ -37,13 +37,13 @@ test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 �
 
 test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글자를 따른다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [...layout.windows, { id: "tape_matrix", link: null, kind: "tape_matrix" }];
+  const windows: LayoutWindow[] = [...layout.windows, { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 1, cells: [{ symbol: CODE }] } }];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindowById(page, "tape_matrix");
-  const card = page.getByTestId(`tape-card-${CODE}`);
+  const card = page.getByTestId("tape-cell-0");
   const fonts = () => card.locator(".tm-lvl").first().evaluate((row) => [row.querySelector(".tm-px"), row.querySelector(".tm-qty")].map((el) => parseFloat(getComputedStyle(el!).fontSize)));
 
   await expect.poll(fonts).toEqual([11, 11]);

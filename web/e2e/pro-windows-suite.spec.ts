@@ -55,39 +55,43 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
   await expect(page.getByTestId("tape-matrix-window")).toBeVisible();
 
   const tmWin = page.getByTestId("tape-matrix-window");
-  await tmWin.getByRole("button", { name: "3열", exact: true }).click();
+  await expect(tmWin.locator('[data-tape-cell][data-state="empty"]')).toHaveCount(4);
+  await tmWin.getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-3x2").click();
   await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
+  await expect(tmWin.locator("[data-tape-cell]")).toHaveCount(6);
 
-  await tmWin.getByTestId("tape-add-btn").click();
-  const searchInput = page.getByTestId("tape-add-popover").getByRole("textbox", { name: "종목 검색" });
-  await searchInput.fill("042700");
+  await tmWin.getByTestId("tape-cell-0").click();
+  const searchDialog = page.getByRole("dialog");
+  const searchInput = searchDialog.getByRole("combobox", { name: "종목 검색" });
+  await searchInput.fill("035420");
+  await expect(searchDialog.getByRole("option").filter({ hasText: "035420" })).toHaveAttribute("aria-disabled", "false");
   await searchInput.press("Enter");
-  const tapeCard = tmWin.getByTestId("tape-card-042700");
-  await expect(tapeCard).toBeVisible();
+  const tapeCard = tmWin.getByTestId("tape-cell-0");
+  await expect(tapeCard).toHaveAttribute("data-code", "035420");
+  await expect(searchDialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 2번");
+  const filledBeforeInvalid = await tmWin.locator('[data-tape-cell][data-state="filled"]').count();
+  await searchInput.fill("999999");
+  await expect(searchDialog.getByRole("option")).toHaveCount(0);
+  await searchInput.press("Enter");
+  expect(await tmWin.locator('[data-tape-cell][data-state="filled"]').count()).toBe(filledBeforeInvalid);
+  await page.keyboard.press("Escape");
+  await expect(searchDialog).toHaveCount(0);
+
   const cardBorderBefore = await tapeCard.evaluate((el) => getComputedStyle(el).borderColor);
   await tapeCard.hover();
   await expect(tapeCard).toHaveCSS("border-color", cardBorderBefore);
 
-  const beforeInvalidCount = await tmWin.locator('[data-testid^="tape-card-"]').count();
-  await searchInput.fill("999999");
-  await searchInput.press("Enter");
-  await expect(page.getByText("없는 종목코드입니다")).toBeVisible();
-  expect(await tmWin.locator('[data-testid^="tape-card-"]').count()).toBe(beforeInvalidCount);
-  await page.keyboard.press("Escape");
-
-  await tmWin.getByRole("button", { name: "4열", exact: true }).click();
   await tmWin.evaluate((el) => {
     const target = el as HTMLElement;
     target.style.width = "360px";
     target.style.maxWidth = "360px";
   });
-  await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-effective-cols", "2");
-  await tmWin.getByTestId("tape-settings-btn").click();
-  await expect(page.getByTestId("tape-settings-popover").getByRole("button", { name: "4열", exact: true })).toBeDisabled();
-  await page.keyboard.press("Escape");
+  await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
+  await expect(tmWin.locator("[data-tape-cell]")).toHaveCount(6);
   const headOverflow = await tmWin.locator(".tm-head").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(headOverflow).toBeLessThanOrEqual(0);
-  const cardOverflow = await tmWin.getByTestId("tape-card-042700").evaluate((el) => el.scrollWidth - el.clientWidth);
+  const cardOverflow = await tmWin.getByTestId("tape-cell-0").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(cardOverflow).toBeLessThanOrEqual(0);
 });
 

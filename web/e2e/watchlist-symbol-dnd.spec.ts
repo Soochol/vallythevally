@@ -31,7 +31,7 @@ async function seedLayout(scenario: Scenario) {
       { ...baseChart, id: "chart-2", link: "a", symbol: "005930" },
       { id: "book-1", link: "a", kind: "book" },
       { id: "book-pinned", link: "a", kind: "book", symbol: "005930" },
-      { id: "tape_matrix", link: null, kind: "tape_matrix" },
+      { id: "tape_matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }] } },
       { id: "watchlist", link: "a", kind: "watchlist" },
     ],
     placement: {
@@ -91,7 +91,7 @@ test("명시적으로 고정된 보조창에 드롭하면 종목이 바뀌지 �
   await expect(page.locator('[data-canvas-window="book-pinned"] .link-dot[data-locked]')).toBeVisible();
 });
 
-test("관심종목에서 호가 미니 그리드 창에 드롭하면 종목 카드가 추가된다", async ({ scenario, page }) => {
+test("관심종목에서 호가 미니 그리드 창에 드롭하면 첫 빈 칸에 들어가고 칸에 드롭하면 그 칸만 바뀐다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/");
   await expect(watchRow(page, "086520")).toBeVisible();
@@ -99,7 +99,12 @@ test("관심종목에서 호가 미니 그리드 창에 드롭하면 종목 카�
   const matrixBody = page.locator('[data-canvas-window="tape_matrix"] .window-panel');
   await dragSymbolTo(watchRow(page, "086520"), matrixBody);
 
-  await expect(page.getByTestId("tape-card-086520")).toBeVisible();
+  await expect(page.getByTestId("tape-cell-1")).toHaveAttribute("data-code", "086520");
+  await expect(page.getByTestId("tape-cell-0")).toHaveAttribute("data-code", "005930");
+
+  await dragSymbolTo(watchRow(page, "005935"), page.getByTestId("tape-cell-0"));
+  await expect(page.getByTestId("tape-cell-0")).toHaveAttribute("data-code", "005935");
+  await expect(page.getByTestId("tape-cell-1")).toHaveAttribute("data-code", "086520");
 });
 
 test("관심종목 내부 드래그 순서 변경이 기존대로 동작한다", async ({ scenario, page }) => {
