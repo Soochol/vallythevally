@@ -25,7 +25,7 @@ import { openResultInCell } from "../screener/resultActions";
 import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { TAPE_DEPTH } from "./tapeGridLayout";
-import { clearTapeCell, dropOnTapeCell } from "./tapeGridActions";
+import { clearTapeCell } from "./tapeGridActions";
 import { TapeDropLabel } from "./TapeDropLabel";
 import { useTapeCellDrop } from "./useTapeCellDrop";
 import { useVenueLastTrade } from "./useVenueLastTrade";
@@ -218,7 +218,7 @@ export const TapeCell = memo(function TapeCell({
     ? `이 칸의 거래소: ${VENUE_LABEL[cellVenue]} 고정${venueFallback ? " (NXT 거래 없음, 통합으로 표시)" : ""}`
     : `이 칸의 거래소: 앱 전체를 따름 (${VENUE_LABEL[shown]})`;
 
-  const dropped = useTapeCellDrop(cellRef, windowId, index, (payload) => dropOnTapeCell(queryClient, windowId, index, payload));
+  const dropped = useTapeCellDrop(cellRef, windowId, index);
   const dragProps = symbolDragProps({ code, name, sourceWindow: windowId, cell: { index, ...(cellVenue !== undefined ? { venue: cellVenue } : {}) } });
 
   const openSearch = () => useSelectionStore.getState().openTapeCellSearch({ windowId, index });

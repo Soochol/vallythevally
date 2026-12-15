@@ -10,7 +10,7 @@ import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { dropPendingOpen } from "../screener/resultActions";
-import { clearAllTapeCells, clearTapeCell, readTapeGrid, writeTapeGrid } from "./tapeGridActions";
+import { clearAllTapeCells, clearTapeCell, readTapeGrid, useTapeGrid, writeTapeGrid } from "./tapeGridActions";
 import { MIN_CELL_WIDTH, type TapeGridMetrics, tapeCellMinHeight, tapeRowHeight } from "./tapeGridLayout";
 import { TapeCell } from "./TapeCell";
 import { TapeEmptyCell } from "./TapeEmptyCell";
@@ -42,7 +42,8 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   });
   const windowLink = rawWindow?.link ?? null;
   const selectedCode = useLayoutStore((s) => (windowLink !== null ? (s.groupSymbols[windowLink] ?? null) : null));
-  const { grid, show } = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
+  const grid = useTapeGrid(id);
+  const { show } = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const venueAnchorRef = useRef<HTMLElement | null>(null);
   const [venueMenuIndex, setVenueMenuIndex] = useState<number | null>(null);

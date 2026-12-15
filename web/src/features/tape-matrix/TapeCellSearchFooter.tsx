@@ -1,8 +1,7 @@
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { useSymbolInfo } from "../../api/queries";
-import { resolveTapeMatrixConfig } from "../../layout/windows/tapeMatrixConfig";
-import { useLayoutStore } from "../../stores/layout";
 import type { TapeCellTarget } from "../../stores/selection";
+import { useTapeGrid } from "./tapeGridActions";
 import "./tapeCellSearchFooter.css";
 
 interface Props {
@@ -12,11 +11,7 @@ interface Props {
 }
 
 export function TapeCellSearchFooter({ target, hints, onRetarget }: Props) {
-  const rawWindow = useLayoutStore((s) => {
-    const win = s.layout.windows.find((w) => w.id === target.windowId);
-    return win && win.kind === "tape_matrix" ? win : undefined;
-  });
-  const { grid } = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
+  const grid = useTapeGrid(target.windowId);
   const targetCell = grid.cells[target.index] ?? null;
   const targetName = useSymbolInfo(targetCell?.symbol ?? null).data?.name ?? targetCell?.symbol;
   const count = grid.cols * grid.rows;

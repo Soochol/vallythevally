@@ -6,13 +6,21 @@ import type { WindowId } from "../../layout/kinds";
 import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, TAPE_INDEX_NOTICE, type TapeCell, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { isStockCode } from "../../lib/symbol";
 import { VENUE_LABEL } from "../../lib/venue";
-import { useLayoutStore } from "../../stores/layout";
+import { useLayoutStore, type WindowState } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import type { SymbolDragPayload } from "../../stores/symbolDrag";
 
-export function readTapeGrid(id: WindowId): TapeGrid {
-  const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+function tapeGridOf(windows: readonly WindowState[], id: WindowId | null): TapeGrid {
+  const win = windows.find((w) => w.id === id);
   return win?.kind === "tape_matrix" ? (win.grid ?? DEFAULT_TAPE_GRID) : DEFAULT_TAPE_GRID;
+}
+
+export function readTapeGrid(id: WindowId): TapeGrid {
+  return tapeGridOf(useLayoutStore.getState().layout.windows, id);
+}
+
+export function useTapeGrid(id: WindowId | null): TapeGrid {
+  return useLayoutStore((s) => tapeGridOf(s.layout.windows, id));
 }
 
 export function writeTapeGrid(id: WindowId, grid: TapeGrid): void {

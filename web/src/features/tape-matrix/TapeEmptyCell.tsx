@@ -1,15 +1,12 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { memo, useRef } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
-import { dropOnTapeCell } from "./tapeGridActions";
 import { TapeDropLabel } from "./TapeDropLabel";
 import { useTapeCellDrop } from "./useTapeCellDrop";
 
 export const TapeEmptyCell = memo(function TapeEmptyCell({ windowId, index }: { windowId: WindowId; index: number }) {
-  const queryClient = useQueryClient();
   const ref = useRef<HTMLButtonElement>(null);
-  const dropped = useTapeCellDrop(ref, windowId, index, (payload) => dropOnTapeCell(queryClient, windowId, index, payload));
+  const dropped = useTapeCellDrop(ref, windowId, index);
   const number = index + 1;
   return (
     <button

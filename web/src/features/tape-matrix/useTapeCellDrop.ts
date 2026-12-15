@@ -1,16 +1,12 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type RefObject, useEffect, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
-import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
+import { hasDraggedSymbol, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
+import { dropOnTapeCell } from "./tapeGridActions";
 
-export function useTapeCellDrop(
-  ref: RefObject<HTMLElement | null>,
-  windowId: WindowId,
-  index: number,
-  onDrop: (payload: SymbolDragPayload) => void,
-): boolean {
+export function useTapeCellDrop(ref: RefObject<HTMLElement | null>, windowId: WindowId, index: number): boolean {
+  const queryClient = useQueryClient();
   const [over, setOver] = useState(false);
-  const latest = useRef(onDrop);
-  latest.current = onDrop;
 
   useEffect(() => {
     const element = ref.current;
@@ -39,7 +35,7 @@ export function useTapeCellDrop(
       event.preventDefault();
       event.stopPropagation();
       setOver(false);
-      latest.current(payload);
+      dropOnTapeCell(queryClient, windowId, index, payload);
       useSymbolDragStore.getState().end();
     };
     element.addEventListener("dragover", onDragOver);
@@ -50,7 +46,7 @@ export function useTapeCellDrop(
       element.removeEventListener("dragleave", onDragLeave);
       element.removeEventListener("drop", onDropEvent);
     };
-  }, [ref, windowId, index]);
+  }, [ref, queryClient, windowId, index]);
 
   useEffect(() => {
     const clear = () => setOver(false);
