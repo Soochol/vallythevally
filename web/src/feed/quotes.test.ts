@@ -604,4 +604,70 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(emitted.filter((e) => e.type === "watch_limited").at(-1)).toEqual({ type: "watch_limited", symbols: [extraSymbol] });
     expect(useRelayLimitsStore.getState().reasons[extraSymbol]).toBe("over_quota");
   });
+
+  test("KRX와 NXT로 전환하면 해당 거래소 quote 채널을 구독하고 watch_limited를 내지 않는다", () => {
+    const hub = fakeFeed();
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930"], "krx", (event) => emitted.push(event));
+    expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "quote", venue: "krx", symbol: "005930" }]);
+    expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+    direct.subs[0]!.handler({
+      type: "frame",
+      stream: direct.subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "krx", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ price: 71_400, volume: 0, tradedWon: 0 }) } },
+    });
+    expect(emitted.at(-1)).toEqual({
+      type: "quotes",
+      venue: "krx",
+      quotes: [{ symbol: "005930", price: 71_400, change: 1_400, changeRate: (1_400 / 70_000) * 100, volume: 0, t: 1_795_000_001, source: "realtime", venue: "krx" }],
+    });
+
+    route.watch(["005930"], "nxt", (event) => emitted.push(event));
+    expect(direct.subs[0]!.live).toBe(false);
+    expect(direct.subs[1]!.ref).toEqual({ channel: "quote", venue: "nxt", symbol: "005930" });
+    expect(direct.subs[1]!.live).toBe(true);
+    expect(emitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+  });
+
+  test("허브가 없거나 지수 구독을 거절하면 직결 index로 폴백해 실시간 갱신하고 watch_limited를 남기지 않는다", () => {
+    const directOnly = fakeDirect(["IDX:001", "IDX:101"]);
+    const directOnlyEmitted: QuoteEvent[] = [];
+    const directOnlyRoute = publicWatchRoute({ hub: null, direct: directOnly.engine, deps: directOnly.clock.deps });
+
+    directOnlyRoute.watch(["IDX:001", "IDX:101"], "combined", (event) => directOnlyEmitted.push(event));
+    expect(directOnly.subs.map((s) => s.ref)).toEqual([
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+      { channel: "index", venue: "combined", symbol: "IDX:101" },
+    ]);
+    expect(directOnlyEmitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+    directOnly.subs[0]!.handler({
+      type: "frame",
+      stream: directOnly.subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_001_000, levelCenti: 265_012, changeCenti: 1_230, cumulativeVolume: 250_000 } } },
+    });
+    expect(directOnlyEmitted.at(-1)).toMatchObject({ type: "quotes", venue: "combined", quotes: [{ symbol: "IDX:001", price: 2650.12 }] });
+
+    const hub = fakeFeed();
+    const direct = fakeDirect(["IDX:001"]);
+    const fallbackEmitted: QuoteEvent[] = [];
+    const fallbackRoute = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
+
+    fallbackRoute.watch(["IDX:001"], "krx", (event) => fallbackEmitted.push(event));
+    expect(hub.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
+    expect(direct.subs).toHaveLength(0);
+
+    hub.subs[0]!.handler({ type: "rejected", stream: hub.subs[0]!.ref, reason: "subscription_limit" });
+    expect(hub.subs[0]!.live).toBe(false);
+    expect(direct.subs.map((s) => s.ref)).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
+    expect(fallbackEmitted.filter((e) => e.type === "watch_limited")).toEqual([]);
+    direct.subs[0]!.handler({
+      type: "frame",
+      stream: direct.subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_002_000, levelCenti: 266_000, changeCenti: 2_218, cumulativeVolume: 260_000 } } },
+    });
+    expect(fallbackEmitted.at(-1)).toMatchObject({ type: "quotes", venue: "krx", quotes: [{ symbol: "IDX:001", price: 2660 }] });
+  });
 });
