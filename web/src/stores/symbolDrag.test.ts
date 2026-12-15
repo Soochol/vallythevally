@@ -3,7 +3,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { type WindowId, windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
-import { applySymbolDrop, isSymbolDropKind, useSymbolDragStore } from "./symbolDrag";
+import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, symbolDropBadgeText, useSymbolDragStore } from "./symbolDrag";
 
 function installMemoryStorage() {
   const map = new Map<string, string>();
@@ -137,6 +137,38 @@ describe("symbolDrag", () => {
     applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "tab");
     expect(tapeCells(id)).toEqual([{ symbol: "005930" }]);
     expect(useSelectionStore.getState().toast?.text).toBe("빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요");
+  });
+
+  it("keeps the venue of a dragged cell when the drop lands in the first empty cell", () => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("chart-a1"), cell: { index: 3, venue: "nxt" } }, "panel");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450", venue: "nxt" }]);
+  });
+
+  it("does not give a watchlist row a venue", () => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "panel");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450" }]);
+  });
+
+  it("reads the cell of a dragged payload from the drag data and drops a malformed cell", () => {
+    const dataWith = (cell: unknown) => ({ getData: () => JSON.stringify({ code: "005930", name: "삼성전자", sourceWindow: "tape_matrix", cell }), types: ["application/x-vally-symbol"] }) as unknown as DataTransfer;
+    expect(readDraggedSymbol(dataWith({ index: 2, venue: "krx" }))?.cell).toEqual({ index: 2, venue: "krx" });
+    expect(readDraggedSymbol(dataWith({ index: 2 }))?.cell).toEqual({ index: 2 });
+    expect(readDraggedSymbol(dataWith({ index: 2, venue: "otc" }))?.cell).toEqual({ index: 2 });
+    expect(readDraggedSymbol(dataWith({ index: -1 }))?.cell).toBeUndefined();
+    expect(readDraggedSymbol(dataWith("x"))?.cell).toBeUndefined();
+  });
+
+  it("blocks the frame from applying a drag that started in the same window so the cell handles it", () => {
+    const id = windowId("tape_matrix");
+    useSymbolDragStore.getState().start({ code: "005930", name: "삼성전자", sourceWindow: id, cell: { index: 0 } });
+    expect(canDropDraggedSymbol(null, id)).toBe(false);
+    expect(canDropDraggedSymbol(null, windowId("chart-a1"))).toBe(true);
+  });
+
+  it("names the first empty cell in the drop badge of a tape matrix", () => {
+    expect(symbolDropBadgeText("tape_matrix", { code: "005930", name: "삼성전자", sourceWindow: null })).toBe("미니 그리드 첫 빈 칸에 삼성전자(005930) 추가");
   });
 
   it("updates a chartless link group through sendSymbol and linkedWindowSymbol", () => {
