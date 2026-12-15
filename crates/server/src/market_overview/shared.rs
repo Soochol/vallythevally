@@ -6,7 +6,7 @@ use super::samples::Sample;
 use super::session::{observation_day, phase_at};
 use super::{OverviewHost, host_is_trading_day};
 use crate::api::{ApiErrorCode, Broker, Market};
-use crate::http::{ApiFailure, AppState, SourcePolicy};
+use crate::http::{ApiFailure, AppState};
 use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part, to_api_broker};
 
 pub(crate) fn card<T: Clone>(
@@ -27,24 +27,20 @@ pub(crate) fn card<T: Clone>(
 
 pub(super) async fn answer<T: Clone>(
     st: &AppState,
-    policy: SourcePolicy,
     market: Market,
     label: &str,
     pick: impl FnOnce(&MarketCards) -> Option<&T>,
     context_of: impl FnOnce(&mut T) -> &mut MarketOverviewContext,
-) -> Option<Result<Json<T>, ApiFailure>> {
+) -> Option<Json<T>> {
     let now = st.clock.now();
     let current_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
-    match (policy, card(&st.shared_data, market, label, current_phase, pick, context_of)) {
-        (SourcePolicy::Operator, Err(_)) => None,
-        (_, answered) => Some(answered),
-    }
+    card(&st.shared_data, market, label, current_phase, pick, context_of).ok()
 }
 
-pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {
+pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {
     if host.overview_shared().market_samples_ready_for(observation_day(now)) {
         (samples(host.overview_shared(), now, market), broker(host))
-    } else if policy.allows_live_fallback() {
+    } else if host.operator_sources().is_some() {
         (host.overview_book().samples.samples(now, market), host.overview_broker())
     } else {
         (Vec::new(), broker(host))

@@ -11,7 +11,7 @@ use super::session::{board_matches_day, observation_day, phase_at, regular_open_
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{CachedIndexQuote, IndexQuoteSnapshot, OverviewHost, host_trading_days, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
-use crate::http::{ApiFailure, AppState, SourcePolicy};
+use crate::http::{ApiFailure, AppState};
 use crate::kiwoom::api::StockQuotes;
 use crate::kiwoom::rest::{Access, MergeScope};
 use crate::market_source::Priority;
@@ -972,15 +972,11 @@ pub(crate) fn minute_venue_share(
 
 async fn resolve_live_index_snapshot(
     st: &AppState,
-    policy: SourcePolicy,
     market: Market,
     now: KstTime,
     today_open: bool,
     priority: Priority,
 ) -> Option<CachedIndexQuote> {
-    if !policy.allows_live_fallback() {
-        return None;
-    }
     let requested_phase = phase_at(now, today_open);
     let picked = overview_source(st);
     if let Some(cached) = st.market_overview.cached_index_quote(now, requested_phase, picked.broker, market) {
@@ -1014,15 +1010,11 @@ fn parse_kiwoom_million_won(raw: &str) -> Option<u64> {
 
 async fn fetch_live_nxt_trade_values(
     st: &AppState,
-    policy: SourcePolicy,
     directory: Option<&Directory>,
     now: KstTime,
     today_open: bool,
     priority: Priority,
 ) -> Option<(KstTime, MarketOverviewPhase, Arc<HashMap<StockCode, u64>>)> {
-    if !policy.allows_live_fallback() {
-        return None;
-    }
     let requested_phase = phase_at(now, today_open);
     let generation = st.market_overview.ticket();
     if let Some(cached) = st.market_overview.live_nxt_trade.get_fresh(now, requested_phase, generation) {
@@ -1091,7 +1083,6 @@ struct LiveVenueShare {
 }
 
 struct LiveVenueRequest<'a> {
-    policy: SourcePolicy,
     catalog: &'a StockCatalog,
     directory: Option<&'a Directory>,
     scope: MarketOverviewScope,
@@ -1101,15 +1092,12 @@ struct LiveVenueRequest<'a> {
 }
 
 async fn live_venue_share(st: &AppState, req: LiveVenueRequest<'_>) -> Option<LiveVenueShare> {
-    let LiveVenueRequest { policy, catalog, directory, scope, now, today_open, priority } = req;
-    if !policy.allows_live_fallback() {
-        return None;
-    }
+    let LiveVenueRequest { catalog, directory, scope, now, today_open, priority } = req;
     let (krx_eok, krx_fetched_at, krx_latest_at, krx_phase) = match scope {
         MarketOverviewScope::All => {
             let (kospi, kosdaq) = tokio::join!(
-                resolve_live_index_snapshot(st, policy, Market::Kospi, now, today_open, priority),
-                resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, today_open, priority),
+                resolve_live_index_snapshot(st, Market::Kospi, now, today_open, priority),
+                resolve_live_index_snapshot(st, Market::Kosdaq, now, today_open, priority),
             );
             let (kospi, kosdaq) = (kospi?, kosdaq?);
             let phase = if kospi.phase == MarketOverviewPhase::PreMarket || kosdaq.phase == MarketOverviewPhase::PreMarket {
@@ -1125,17 +1113,17 @@ async fn live_venue_share(st: &AppState, req: LiveVenueRequest<'_>) -> Option<Li
             )
         }
         MarketOverviewScope::Kospi => {
-            let kospi = resolve_live_index_snapshot(st, policy, Market::Kospi, now, today_open, priority).await?;
+            let kospi = resolve_live_index_snapshot(st, Market::Kospi, now, today_open, priority).await?;
             let at = kospi.fetched_at.unix();
             (kospi.quote.trade_value_eok, at, at, kospi.phase)
         }
         MarketOverviewScope::Kosdaq => {
-            let kosdaq = resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, today_open, priority).await?;
+            let kosdaq = resolve_live_index_snapshot(st, Market::Kosdaq, now, today_open, priority).await?;
             let at = kosdaq.fetched_at.unix();
             (kosdaq.quote.trade_value_eok, at, at, kosdaq.phase)
         }
     };
-    let (nxt_fetched_at, nxt_phase, nxt_by_code) = fetch_live_nxt_trade_values(st, policy, directory, now, today_open, priority).await?;
+    let (nxt_fetched_at, nxt_phase, nxt_by_code) = fetch_live_nxt_trade_values(st, directory, now, today_open, priority).await?;
     let nxt_million: u128 = nxt_by_code
         .iter()
         .filter(|(code, _)| scope == MarketOverviewScope::All || catalog.matches_venue_scope(**code, scope))
@@ -1337,15 +1325,13 @@ pub(crate) async fn host_store_snapshot<H: OverviewHost + ?Sized>(host: &H) -> A
 
 pub async fn derived<H: OverviewHost>(
     State(host): State<Arc<H>>,
-    policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
-    derived_card(host.as_ref(), policy, &query).await
+    derived_card(host.as_ref(), &query).await
 }
 
 pub async fn derived_card<H: OverviewHost + ?Sized>(
     host: &H,
-    policy: SourcePolicy,
     query: &HashMap<String, String>,
 ) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
     let scope = parse_scope(query)?;
@@ -1398,7 +1384,7 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         });
     if resolve_index_quote(attribution_market, combined.as_deref(), krx.as_deref(), overview_index).is_none() {
         overview_index = match operator {
-            Some(st) => resolve_live_index_snapshot(st, policy, attribution_market, now, today_open, Priority::Screen)
+            Some(st) => resolve_live_index_snapshot(st, attribution_market, now, today_open, Priority::Screen)
                 .await
                 .map(|cached| (cached.quote.level, cached.quote.change_rate)),
             None => None,
@@ -1431,7 +1417,7 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         let live_share = match (&minute_share, operator) {
             (None, Some(st)) => live_venue_share(
                 st,
-                LiveVenueRequest { policy, catalog, directory: directory.as_deref(), scope, now, today_open, priority: Priority::Screen },
+                LiveVenueRequest { catalog, directory: directory.as_deref(), scope, now, today_open, priority: Priority::Screen },
             )
             .await,
             _ => None,

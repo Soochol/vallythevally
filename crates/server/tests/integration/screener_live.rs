@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{Extension, Router};
+use axum::Router;
 use domain::{KstDate, Market, StockCode, Symbol, SymbolInfo, SymbolKind};
 use serde_json::{Value, json};
 use server::app::{Adapters, StreamSource};
 use market_time::kst;
 use server::config::Config;
-use server::http::{AppState, PublicRoute};
+use server::http::AppState;
 use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
 use server::screener::period::MinutePeriod;
 use server::shared_data::{DataKind, Header, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, MinuteBar, MinuteInstrument, MinuteVenue, SnapshotBody, SnapshotRow, write_micro_live, write_snapshot};
@@ -81,7 +81,7 @@ struct LiveSite {
     shared: PathBuf,
     operator_host: String,
     operator_router: Router,
-    public_router: Router,
+    shared_router: Router,
     _work: tempfile::TempDir,
     _lock: server::instance::InstanceLock,
     _events: tokio::sync::mpsc::Sender<server::market_source::stream::StreamEvent>,
@@ -114,14 +114,14 @@ impl LiveSite {
         let server::app::Started { state, router, listener } = started;
         let operator_host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let operator_router = router.clone();
-        let public_router = router.layer(Extension(PublicRoute));
+        let shared_router = crate::shared_front::routes(state.clone());
         LiveSite {
             state,
             fake,
             shared,
             operator_host,
             operator_router,
-            public_router,
+            shared_router,
             _work: work,
             _lock: lock,
             _events: events,
@@ -168,7 +168,7 @@ impl LiveSite {
             .header("content-type", "application/json")
             .body(axum::body::Body::from(body.to_string()))
             .unwrap();
-        let response = self.public_router.clone().oneshot(request).await.unwrap();
+        let response = self.shared_router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         Reply { status, body: http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes().to_vec() }
     }

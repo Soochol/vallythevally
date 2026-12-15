@@ -54,15 +54,15 @@ pub use crate::market_overview::snapshot_store::{MemorySnapshots, SnapshotStore}
 pub use crate::market_overview::{MarketOverview, OverviewHost};
 
 pub async fn overview_derived<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewDerivedCard>, ApiFailure> {
-    crate::market_overview::derived::derived_card(host, crate::http::SourcePolicy::Public, query).await
+    crate::market_overview::derived::derived_card(host, query).await
 }
 
 pub async fn overview_pro<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewProCard>, ApiFailure> {
-    crate::market_overview::pro::pro_card(host, crate::http::SourcePolicy::Public, query).await
+    crate::market_overview::pro::pro_card(host, query).await
 }
 
 pub async fn overview_intraday_flow<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewIntradayFlow>, ApiFailure> {
-    crate::market_overview::intraday_flow_card(host, crate::http::SourcePolicy::Public, query).await
+    crate::market_overview::intraday_flow_card(host, query).await
 }
 
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {

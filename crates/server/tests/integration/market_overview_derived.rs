@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::{Extension, Router, body::Body, http::Request};
+use axum::{Router, body::Body, http::Request};
 use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use server::api::{ExcludeKind, Market};
 use server::app::{ApplicationInputs, application};
 use market_time::Clock;
 use server::config::Secret;
-use server::http::{AppState, PublicRoute, router};
+use server::http::{AppState, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
@@ -147,7 +147,7 @@ impl Harness {
         let shared = tmp.path().join("shared");
         state.shared_data.enable(shared.clone());
         let operator = router(state.clone());
-        let app = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
+        let app = crate::shared_front::routes(state.clone());
         Harness { fake, state, app, operator, shared, store_path, _tmp: tmp }
     }
 

@@ -17,7 +17,7 @@ use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
-use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
+use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
 use crate::market_source::{GenerationTicket, IndexFutures, IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, protocol};
 use crate::shared_data::{DataKind, SharedData};
 use crate::symbols::Directory;
@@ -243,11 +243,10 @@ pub(crate) fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard
     card.context.received_at = max_received_at(card.context.received_at, summary.as_of);
 }
 
-pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
+pub async fn index(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    let mut card = match shared::answer(&st, policy, params.market, "지수 칸", |cards| cards.index.as_ref(), |card| &mut card.context).await {
-        Some(Ok(Json(card))) => card,
-        Some(Err(err)) => return Err(err),
+    let mut card = match shared::answer(&st, params.market, "지수 칸", |cards| cards.index.as_ref(), |card| &mut card.context).await {
+        Some(Json(card)) => card,
         None => {
             let picked = overview_source(&st);
             let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
@@ -345,10 +344,10 @@ fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {
     }
 }
 
-pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
+pub async fn sectors(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await {
-        return shared.map(|Json(card)| Json(filter_sectors_card(card)));
+    if let Some(shared) = shared::answer(&st, params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await {
+        return Ok(Json(filter_sectors_card(shared.0)));
     }
     let picked = overview_source(&st);
     let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
@@ -380,11 +379,10 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(days)
 }
 
-pub async fn turnover(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
+pub async fn turnover(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    let mut card = match shared::answer(&st, policy, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
-        Some(Ok(Json(card))) => card,
-        Some(Err(err)) => return Err(err),
+    let mut card = match shared::answer(&st, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
+        Some(Json(card)) => card,
         None => {
             let picked = overview_source(&st);
             let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
@@ -402,10 +400,10 @@ pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOver
     MarketOverviewTurnoverCard { context: answers.context(env, market), period, days, basis: None }
 }
 
-pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
+pub async fn flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
-        return shared;
+    if let Some(shared) = shared::answer(&st, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
+        return Ok(shared);
     }
     let picked = overview_source(&st);
     let loaded_futures = local_futures_days(&st).await;
@@ -548,7 +546,7 @@ pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime,
     let today = observation_day(now);
     let market_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
     for market in [Market::Kospi, Market::Kosdaq] {
-        let (samples, _) = shared::samples_with_broker(st, SourcePolicy::Operator, now, market);
+        let (samples, _) = shared::samples_with_broker(st, now, market);
         if samples.is_empty() {
             continue;
         }
@@ -565,17 +563,17 @@ pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime,
     }
 }
 
-pub async fn intraday_flow<H: OverviewHost>(State(host): State<Arc<H>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
-    intraday_flow_card(host.as_ref(), policy, &query).await
+pub async fn intraday_flow<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+    intraday_flow_card(host.as_ref(), &query).await
 }
 
-pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
     let params = Params::parse(query)?;
     let clock = host.overview_clock();
     let now = clock.now();
     let today = observation_day(now);
     let market_phase = phase_at(now, host_is_trading_day(host, now.kst_date()).await);
-    let (samples, source) = shared::samples_with_broker(host, policy, now, params.market);
+    let (samples, source) = shared::samples_with_broker(host, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
     if !points.is_empty() {
@@ -604,10 +602,10 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: Sour
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
 
-pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
+pub async fn streaks(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref(), |card| &mut card.context).await {
-        return shared;
+    if let Some(shared) = shared::answer(&st, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref(), |card| &mut card.context).await {
+        return Ok(shared);
     }
     let picked = overview_source(&st);
     let directory = feature_symbol_list(&st).await.map_err(ApiFailure::into_body);
