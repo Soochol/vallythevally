@@ -4,6 +4,7 @@ import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
+import type { HubEvent, StreamRef } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -70,7 +71,11 @@ interface Switching<Request, Event> {
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const { kinds, deps } = o;
   const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority) : () => {};
-  const wantDirect = (): boolean => o.carries && o.engine.presence.direct(o.symbol);
+  let awaitingDirectDrop = false;
+  const markDirectLost = (): void => {
+    awaitingDirectDrop = o.engine.presence.direct(o.symbol);
+  };
+  const wantDirect = (): boolean => o.carries && !awaitingDirectDrop && o.engine.presence.direct(o.symbol);
   let closed = false;
   let delivered = false;
   let reportedLost = false;
@@ -97,9 +102,19 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
       return;
     }
     if (kinds.subscribed(event)) delivered = true;
-    if (kinds.subscribed(event) || kinds.link(event)) reportedLost = kinds.lost(event);
+    if (kinds.subscribed(event) || kinds.link(event) || kinds.lost(event)) reportedLost = kinds.lost(event);
     tap?.event(event);
     o.handler(event);
+  };
+
+  const cancelPending = (): void => {
+    if (pending === null) return;
+    if (handoverTimer !== null) deps.clearTimer(handoverTimer);
+    handoverTimer = null;
+    const stale = pending;
+    pending = null;
+    stale.stop();
+    if (!reportedLost && active.lost !== null) deliver(active.lost);
   };
 
   const open = (which: "direct" | "fallback"): Handle<Event> => {
@@ -116,14 +131,22 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     if (kinds.lost(event)) handle.lost = event;
     else if (kinds.subscribed(event) || kinds.link(event) || kinds.content(event)) handle.lost = null;
     if (handle === active) {
-      if (kinds.lost(event)) evaluate();
+      if (kinds.lost(event)) {
+        if (handle.which === "direct") markDirectLost();
+        evaluate();
+      }
       if (handle !== active) return;
-      if (pending !== null && (kinds.link(event) || kinds.subscribed(event))) return;
+      if (pending !== null && (kinds.link(event) || kinds.subscribed(event) || kinds.lost(event))) return;
       return deliver(event);
     }
     if (handle !== pending) return;
+    if (handle.which === "direct" && kinds.lost(event)) {
+      markDirectLost();
+      cancelPending();
+      return;
+    }
     handle.buffer.push(event);
-    if (kinds.content(event)) handover();
+    if (kinds.content(event) || (active.lost !== null && kinds.subscribed(event))) handover();
   };
 
   const handover = (): void => {
@@ -142,7 +165,9 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   };
 
   const evaluate = (): void => {
-    if (closed || pending !== null) return;
+    if (closed) return;
+    if (awaitingDirectDrop && !o.engine.presence.direct(o.symbol)) awaitingDirectDrop = false;
+    if (pending !== null) return;
     const which = wantDirect() ? "direct" : "fallback";
     if (which === active.which) return;
     if (which === "direct") {
@@ -200,6 +225,25 @@ const barKinds: EventKinds<SubEvent> = {
   again: (event) => (event.type === "subscribed" && event.current !== null ? { type: "bar", sub: event.sub, seq: event.seq, bar: event.current } : null),
 };
 
+const quoteKinds: EventKinds<HubEvent> = {
+  subscribed: (event) => event.type === "subscribed",
+  link: (event) => event.type === "link",
+  lost: (event) => (event.type === "link" && !event.live) || event.type === "rejected",
+  content: (event) => event.type === "frame" || event.type === "rejected",
+  again: (event, reportedLost) => (reportedLost && event.type === "subscribed" ? event : null),
+};
+
+const hubSource = (feed: Pick<HubFeed, "subscribe">): Source<StreamRef, HubEvent> => ({
+  subscribe: (ref, _sub, handler) => feed.subscribe(ref, handler),
+});
+
+const unsupportedSource: Source<StreamRef, HubEvent> = {
+  subscribe: (ref, _sub, handler) => {
+    handler({ type: "rejected", stream: ref, reason: "unsupported_stream" });
+    return () => {};
+  },
+};
+
 const engineCarriesFeed = (request: FeedRequest): boolean => {
   if (request.kind === "program" || request.kind === "brokers") return true;
   return (request.kind === "trades" || request.kind === "book") && (request.venue ?? "combined") === "combined";
@@ -241,5 +285,30 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
     handles: () => true,
     subscribe: (key, sub, handler) =>
       switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
+  };
+}
+
+export function directQuoteSource(
+  engine: DirectEngine,
+  fallback: Pick<HubFeed, "subscribe"> | null,
+  deps: RouterDeps = browserRouterDeps,
+): Pick<HubFeed, "subscribe"> {
+  const direct = hubSource(engine.feed);
+  const fallbackSource = fallback === null ? unsupportedSource : hubSource(fallback);
+  return {
+    subscribe: (ref, handler) =>
+      switching<StreamRef, HubEvent>({
+        request: ref,
+        sub: "",
+        symbol: ref.symbol,
+        carries: ref.channel === "quote" && ref.venue === "combined",
+        direct,
+        fallback: fallbackSource,
+        kinds: quoteKinds,
+        engine,
+        deps,
+        priority: WANT_PRIORITY.other,
+        handler,
+      }),
   };
 }

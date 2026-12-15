@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, directUsable, hasDirectAccount, presenceAccountsSettling, presenceHasAccount, useKeyPresenceStore } from "./keyPresence";
+import { accountSignatureOf, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, useKeyPresenceStore } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -278,5 +278,67 @@ describe("키 보유 스토어", () => {
     expect(presenceAccountsSettling(state())).toBe(true);
     state().receiveKeys([LIST[0]!, { ...LIST[1]!, disabled: true }]);
     expect(presenceAccountsSettling(state())).toBe(false);
+  });
+
+  test("세션이 reconnecting인 키에 앉은 종목만 seatDirectLive와 liveDirectSeats에서 빠지고 connected로 돌아오면 복구된다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(A, "owned");
+    state().setOwner(B, "owned");
+    state().receiveEvent(seats([["005930", A], ["000660", B]]));
+
+    expect(seatDirectLive(state(), "005930")).toBe(true);
+    expect(seatDirectLive(state(), "000660")).toBe(true);
+    expect(seatDirectLive(state(), "035420")).toBe(false);
+    expect([...liveDirectSeats(state())]).toEqual(["005930", "000660"]);
+
+    state().receiveEvent({ type: "session", key: A, state: "reconnecting" });
+    expect(directUsable(state())).toBe(true);
+    expect(seatDirectLive(state(), "005930")).toBe(false);
+    expect(seatDirectLive(state(), "000660")).toBe(true);
+    expect([...liveDirectSeats(state())]).toEqual(["000660"]);
+
+    state().receiveEvent({ type: "session", key: A, state: "connected" });
+    expect(seatDirectLive(state(), "005930")).toBe(true);
+    expect([...liveDirectSeats(state())]).toEqual(["005930", "000660"]);
+
+    state().receiveKeys([LIST[1]!]);
+    expect(state().sessions).toEqual({});
+    state().receiveEvent({ type: "session", key: B, state: "closed" });
+    expect(seatDirectLive(state(), "000660")).toBe(false);
+    state().receiveKeys([]);
+    expect(state().sessions).toEqual({});
+  });
+
+  test("다중 키 환경에서 한 키가 ready를 벗어나면 세션 이벤트가 없어도 그 키의 자리만 직결에서 빠지고 오래된 connected 세션을 비운다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(A, "owned");
+    state().setOwner(B, "owned");
+    state().receiveEvent({ type: "session", key: A, state: "connected" });
+    state().receiveEvent({ type: "session", key: B, state: "connected" });
+    state().receiveEvent(seats([["005930", A], ["000660", B]]));
+
+    expect(seatDirectLive(state(), "005930")).toBe(true);
+    expect(seatDirectLive(state(), "000660")).toBe(true);
+
+    state().receiveEvent({ type: "key", key: B, view: { type: "waiting" } });
+    expect(directUsable(state())).toBe(true);
+    expect(seatDirectLive(state(), "005930")).toBe(true);
+    expect(seatDirectLive(state(), "000660")).toBe(false);
+    expect([...liveDirectSeats(state())]).toEqual(["005930"]);
+    expect(state().sessions[B]).toBeUndefined();
+
+    state().receiveEvent(view(B, "issuing"));
+    expect(seatDirectLive(state(), "000660")).toBe(false);
+    expect([...liveDirectSeats(state())]).toEqual(["005930"]);
+
+    state().receiveEvent(view(B, "ready"));
+    expect(seatDirectLive(state(), "000660")).toBe(true);
+    expect([...liveDirectSeats(state())]).toEqual(["005930", "000660"]);
   });
 });

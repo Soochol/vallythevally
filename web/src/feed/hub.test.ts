@@ -791,6 +791,25 @@ describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한
     expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 2);
     expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
   });
+
+  test("quote 스트림도 계정 몫에 포함되며 더 높은 순위인 호가가 열리면 밀려나 거절을 받는다", () => {
+    const quoteOf = (n: number): StreamRef => ({ channel: "quote", venue: "combined", symbol: String(n).padStart(6, "0") });
+    const hundredQuotes = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => quoteOf(n));
+    const tab = new Tab();
+    state(tab, true, hundredQuotes);
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+
+    state(tab, true, [...hundredQuotes, bookOf(100)]);
+    expect(sentTypes("unsubscribe")).toEqual(["000099"]);
+    expect(sentTypes("subscribe").at(-1)).toBe("000100");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(99), reason: "subscription_limit" });
+    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === "000100")).toBe(false);
+
+    state(tab, true, [...hundredQuotes, bookOf(100), quoteOf(101)]);
+    expect(sentTypes("subscribe")).not.toContain("000101");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(101), reason: "subscription_limit" });
+  });
 });
 
 describe("허브 고리 버퍼 캐시", () => {
