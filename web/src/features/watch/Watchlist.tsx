@@ -27,7 +27,7 @@ import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useDensity, useUiStore } from "../../stores/ui";
 import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../stores/watchlist";
-import { watchlistCapToast, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
+import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -37,7 +37,7 @@ import { LIST_COLUMN_GAP } from "../list/listRow";
 import { columnTemplate } from "./columns";
 import { GroupHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
-import { applyWatchPackToList } from "./membershipActions";
+import { applyWatchPackToList, duplicateWatchlistWithToast } from "./membershipActions";
 import { WATCH_PACKS } from "../../lib/watchPacks";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
@@ -242,15 +242,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
     { kind: "action", label: "새 그룹", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => startGroup(list, onNaming) },
     { kind: "action", label: "새 목록", icon: <PlusIcon />, disabled: lists.length >= MAX_WATCHLISTS, onSelect: () => onName({ kind: "create" }) },
     { kind: "action", label: "이름 바꾸기", onSelect: () => onName({ kind: "rename", id: list.id }) },
-    { kind: "action", label: "복제", icon: <CopyIcon />, disabled: lists.length >= MAX_WATCHLISTS || (cap !== null && list.symbols.length > cap), onSelect: () => {
-      const id = crypto.randomUUID();
-      const { blocked, cap: currentCap } = useWatchlistStore.getState().duplicate(list.id, id);
-      if (blocked && currentCap !== null) {
-        useSelectionStore.getState().showToast(watchlistCapToast(currentCap));
-        return;
-      }
-      chooseWatchlist(window, id);
-    } },
+    { kind: "action", label: "복제", icon: <CopyIcon />, disabled: lists.length >= MAX_WATCHLISTS || (cap !== null && list.symbols.length > cap), onSelect: () => duplicateWatchlistWithToast(list.id, window) },
     ...layoutItems,
     { kind: "separator" },
     { kind: "heading", label: "열" },

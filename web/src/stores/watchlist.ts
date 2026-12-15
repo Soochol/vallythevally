@@ -2,7 +2,6 @@ import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
 import {
-  addSymbolToNewGroup,
   createGroup,
   createGroupWithSymbols,
   createWatchlist,
@@ -131,16 +130,18 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     create: (id, name) => edit((lists) => (lists.length >= MAX_WATCHLISTS ? lists : [...lists, createWatchlist(id, name)])),
     duplicate: (source, id) => {
       const cap = currentWatchlistSymbolCap();
-      const original = get().lists.find((l) => l.id === source);
-      if (!original) return { blocked: false, cap };
-      if (cap !== null && original.symbols.length > cap) return { blocked: true, cap };
+      let blocked = false;
       edit((lists) => {
         const current = lists.find((l) => l.id === source);
-        if (!current || lists.length >= MAX_WATCHLISTS) return lists;
-        if (cap !== null && current.symbols.length > cap) return lists;
+        if (!current) return lists;
+        if (cap !== null && current.symbols.length > cap) {
+          blocked = true;
+          return lists;
+        }
+        if (lists.length >= MAX_WATCHLISTS) return lists;
         return [...lists, duplicateWatchlist(current, id, listNameFrom(lists, `${current.name} 복사`), () => crypto.randomUUID())];
       });
-      return { blocked: false, cap };
+      return { blocked, cap };
     },
     rename: (id, name) => edit((lists) => (lists.some((l) => l.id === id && l.name !== name) ? lists.map((l) => (l.id === id ? { ...l, name } : l)) : lists)),
     removeList: (id) => edit((lists) => (lists.length <= 1 || !lists.some((l) => l.id === id) ? lists : lists.filter((l) => l.id !== id))),
@@ -215,31 +216,22 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
     transfer: (from, to, row, how, targetGroupId) => {
       const cap = currentWatchlistSymbolCap();
-      const lists = get().lists;
-      const source = lists.find((l) => l.id === from);
-      const target = lists.find((l) => l.id === to);
-      if (from !== to && source !== undefined && rowExists(source, row) && target !== undefined) {
-        const resolvedGroupId = targetGroupId !== undefined && targetGroupId !== null ? targetGroupId : defaultPutGroup(target);
-        const targetGroup = resolvedGroupId === null ? undefined : target.groups.find((g) => g.id === resolvedGroupId);
-        if (targetGroup !== undefined && !target.symbols.includes(row.code) && cap !== null && target.symbols.length >= cap) {
-          return { blocked: true, cap };
-        }
-      }
-      edit((current) => transferSymbol(current, from, to, row, how, targetGroupId, cap));
-      return { blocked: false, cap };
+      let blocked = false;
+      edit((lists) => {
+        const result = transferSymbol(lists, from, to, row, how, targetGroupId, cap);
+        blocked = result.blocked;
+        return result.lists;
+      });
+      return { blocked, cap };
     },
     createGroup: (list, id, name, codes) => editList(list, (l) => createGroup(l, id, name, codes)),
     addToNewGroup: (list, code, id, name) => {
       const cap = currentWatchlistSymbolCap();
       const source = get().lists.find((l) => l.id === list);
       if (!source) return { added: false, blocked: false, cap };
-      if (!source.symbols.includes(code) && cap !== null && source.symbols.length >= cap) {
-        return { added: false, blocked: true, cap };
-      }
-      const next = addSymbolToNewGroup(source, code, id, name, cap);
-      if (next === source) return { added: false, blocked: false, cap };
-      editList(list, () => next);
-      return { added: true, blocked: false, cap };
+      const result = createGroupWithSymbols(source, id, name, [code], cap);
+      if (result.created) editList(list, () => result.list);
+      return { added: result.created, blocked: result.blocked > 0, cap };
     },
     moveToNewGroup: (list, row, id, name) => editList(list, (l) => {
       if (!rowExists(l, row)) return l;

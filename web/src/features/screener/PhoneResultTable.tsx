@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -17,7 +17,6 @@ import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { PhoneTable, type PhoneTableColumn } from "../phone-ui/PhoneTable";
 import { PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "../phone-ui/types";
 import { computeVirtualWindow } from "../phone-ui/VirtualList";
-import { sameSymbols } from "../watch/watchVirtual";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import {
   type ColumnMaxes,
@@ -44,8 +43,8 @@ const LivePhonePriceCell = memo(function LivePhonePriceCell({
   readonly asOf: ScreenerResult["asOf"];
   readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
 }) {
-  const { quote } = useWatchQuote(row.symbol);
-  return renderPriceContent(withLiveScreenerQuote(row, quote, collectionCompletedAt), asOf);
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderPriceContent(withLiveScreenerQuote(row, watchQuote, collectionCompletedAt), asOf);
 });
 
 const LivePhoneRateCell = memo(function LivePhoneRateCell({
@@ -55,8 +54,8 @@ const LivePhoneRateCell = memo(function LivePhoneRateCell({
   readonly row: ScreenerRow;
   readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
 }) {
-  const { quote } = useWatchQuote(row.symbol);
-  return renderRateContent(withLiveScreenerQuote(row, quote, collectionCompletedAt));
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderRateContent(withLiveScreenerQuote(row, watchQuote, collectionCompletedAt));
 });
 
 const LivePhoneTradedCell = memo(function LivePhoneTradedCell({
@@ -74,8 +73,8 @@ const LivePhoneTradedCell = memo(function LivePhoneTradedCell({
   readonly showBars: boolean;
   readonly maxes: ColumnMaxes;
 }) {
-  const { quote } = useWatchQuote(row.symbol);
-  return renderExtraContent("tradedMillionWon", withLiveScreenerQuote(row, quote, collectionCompletedAt), screen, asOf, showBars, maxes, true);
+  const watchQuote = useWatchQuote(row.symbol);
+  return renderExtraContent("tradedMillionWon", withLiveScreenerQuote(row, watchQuote, collectionCompletedAt), screen, asOf, showBars, maxes, true);
 });
 
 export interface PhoneResultTableProps {
@@ -254,15 +253,10 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   const bottomSpacer = Math.max(0, rows.length - windowRange.end) * phoneRowHeight;
   const visibleRows = rows.slice(windowRange.start, windowRange.end);
 
-  const rawLeased = useMemo(
+  const leasedSymbols = useMemo(
     () => rows.slice(windowRange.visibleStart, windowRange.visibleEnd).map((row) => row.symbol),
     [rows, windowRange.visibleStart, windowRange.visibleEnd],
   );
-  const stableLeasedRef = useRef<readonly SymbolCode[]>(rawLeased);
-  if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
-    stableLeasedRef.current = rawLeased;
-  }
-  const leasedSymbols = stableLeasedRef.current;
   const windowVisible = useWindowVisible();
   useScreenerWindowLease(windowVisible && leasedSymbols.length > 0, leasedSymbols);
 

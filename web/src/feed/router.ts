@@ -233,8 +233,9 @@ const quoteKinds: EventKinds<HubEvent> = {
   again: (event, reportedLost) => (reportedLost && event.type === "subscribed" ? event : null),
 };
 
-const hubSource = (feed: Pick<HubFeed, "subscribe">): Source<StreamRef, HubEvent> => ({
-  subscribe: (ref, _sub, handler) => feed.subscribe(ref, handler),
+const hubSource = (feed: Pick<HubFeed, "subscribe">, options?: SubscribeOptions): Source<StreamRef, HubEvent> => ({
+  subscribe: (ref, _sub, handler) =>
+    options !== undefined ? feed.subscribe(ref, handler, options) : feed.subscribe(ref, handler),
 });
 
 const unsupportedSource: Source<StreamRef, HubEvent> = {
@@ -306,12 +307,7 @@ export function directQuoteSource(
   return {
     subscribe: (ref, handler, options) => {
       const subscribeOptions: SubscribeOptions | undefined = options?.tier !== undefined ? { tier: options.tier } : undefined;
-      const fallbackSource: Source<StreamRef, HubEvent> = fallback === null
-        ? unsupportedSource
-        : {
-            subscribe: (stream, _sub, onEvent) =>
-              subscribeOptions !== undefined ? fallback.subscribe(stream, onEvent, subscribeOptions) : fallback.subscribe(stream, onEvent),
-          };
+      const fallbackSource = fallback === null ? unsupportedSource : hubSource(fallback, subscribeOptions);
       return switching<StreamRef, HubEvent>({
         request: ref,
         sub: "",

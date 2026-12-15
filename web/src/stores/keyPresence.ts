@@ -5,7 +5,7 @@ import { isBrokerDirectHere } from "../shell";
 import { accountRefOf } from "../orders/orders";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
-import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
+import { seatTotal } from "../vault-client/directFeedCopy";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
@@ -147,29 +147,33 @@ const withoutKey = <T,>(record: Readonly<Record<string, T>>, key: string): Recor
 const keyDirectReady = (key: Pick<PresenceKey, "owner" | "view"> & Partial<Pick<PresenceKey, "disabled">>): boolean =>
   key.disabled !== true && key.owner === "owned" && key.view?.type === "ready";
 
+const keySeatReady = (key: Pick<PresenceKey, "broker" | "owner" | "view"> & Partial<Pick<PresenceKey, "disabled">>): boolean =>
+  key.broker === "kiwoom" && keyDirectReady(key);
+
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
 export const usableDirectKeyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
   state.engine === "ready" && (state.pool === null || state.pool.type === "running")
-    ? state.keys.filter(keyDirectReady).length
+    ? state.keys.filter(keySeatReady).length
     : 0;
 
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   usableDirectKeyCount(state) > 0;
 
+const capFromUsableKeys = (usable: number, publicMode: boolean): number | null =>
+  publicMode && usable > 0 ? seatTotal(usable) : null;
+
 export function watchlistSymbolCap(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys">,
   publicMode: boolean,
 ): number | null {
-  if (!publicMode) return null;
-  const usable = usableDirectKeyCount(state);
-  return usable > 0 ? usable * SEATS_PER_KEY : null;
+  return capFromUsableKeys(usableDirectKeyCount(state), publicMode);
 }
 
 export function useWatchlistSymbolCap(): number | null {
   const publicMode = usePublicMode();
   const usable = useKeyPresenceStore(usableDirectKeyCount);
-  return publicMode && usable > 0 ? usable * SEATS_PER_KEY : null;
+  return capFromUsableKeys(usable, publicMode);
 }
 
 export const directKiwoomUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>

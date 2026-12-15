@@ -10,11 +10,13 @@ import { putSymbolWithToast, startGroupWithSymbol } from "./groupActions";
 import {
   applyWatchPackToList,
   createWatchGroupWithSymbol,
+  duplicateWatchlistWithToast,
   removeSymbolFromWatchlist,
   sendSymbolsToNewWatchGroup,
   sendSymbolsToNewWatchlist,
   sendSymbolsToWatchGroup,
   toggleWatchGroup,
+  transferWatchSymbolWithToast,
 } from "./membershipActions";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 
@@ -166,4 +168,18 @@ test("키 사용자 한도에 걸리면 단건·묶음·일괄 추가가 중립 
   const created = useWatchlistStore.getState().lists.find((l) => l.name === "새 한도 목록")!;
   expect(created.symbols).toHaveLength(SEATS_PER_KEY);
   expect(useSelectionStore.getState().toast?.text).toBe(watchlistPartialAddToast("새 한도 목록", SEATS_PER_KEY, 5, SEATS_PER_KEY));
+
+  expect(transferWatchSymbolWithToast(created.id, list, { code: bulkCodes[0]!, groupId: created.groups[0]!.id }, "테스트종목", "move")).toBe(false);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  useWatchlistStore.getState().load([
+    {
+      id: FIRST_WATCHLIST_ID,
+      name: "초과목록",
+      symbols: bulkCodes,
+      groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: bulkCodes }],
+    },
+  ]);
+  expect(duplicateWatchlistWithToast(FIRST_WATCHLIST_ID, null)).toBe(false);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
 });

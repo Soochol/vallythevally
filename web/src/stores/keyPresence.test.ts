@@ -386,4 +386,22 @@ describe("키 보유 스토어", () => {
     expect(usableDirectKeyCount(state())).toBe(2);
     expect(watchlistSymbolCap(state(), true)).toBe(396);
   });
+
+  test("실시간 자리가 없는 한투 키는 usableDirectKeyCount와 watchlistSymbolCap에 포함하지 않는다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([{ id: A, broker: "kis", alias: "한투" }]);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(usableDirectKeyCount(state())).toBe(0);
+    expect(watchlistSymbolCap(state(), true)).toBeNull();
+
+    state().receiveKeys([
+      { id: A, broker: "kis", alias: "한투" },
+      { id: B, broker: "kiwoom", alias: "키움" },
+    ]);
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(B, "owned");
+    expect(usableDirectKeyCount(state())).toBe(1);
+    expect(watchlistSymbolCap(state(), true)).toBe(198);
+  });
 });

@@ -370,9 +370,7 @@ export function addSymbolToNewGroup(
   name: string,
   symbolCap: number | null = null,
 ): Watchlist {
-  if (!list.symbols.includes(code) && symbolCap !== null && list.symbols.length >= symbolCap) return list;
-  const created = createGroup(list, id, name);
-  return created === list ? list : putSymbol(created, code, id, null, symbolCap).list;
+  return createGroupWithSymbols(list, id, name, [code], symbolCap).list;
 }
 
 export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {
@@ -496,22 +494,27 @@ export function transferSymbol(
   how: Transfer,
   targetGroupId?: string | null,
   symbolCap: number | null = null,
-): readonly Watchlist[] {
+): { readonly lists: readonly Watchlist[]; readonly blocked: boolean } {
   const source = lists.find((l) => l.id === from);
   const target = lists.find((l) => l.id === to);
-  if (from === to || !source || !rowExists(source, row) || target === undefined) return lists;
+  if (from === to || !source || !rowExists(source, row) || target === undefined) return { lists, blocked: false };
   const resolvedGroupId = targetGroupId !== undefined && targetGroupId !== null ? targetGroupId : defaultPutGroup(target);
   const targetGroup = resolvedGroupId === null ? undefined : target.groups.find((g) => g.id === resolvedGroupId);
-  if (!targetGroup) return lists;
+  if (!targetGroup) return { lists, blocked: false };
   const { code } = row;
   const alreadyInTargetGroup = targetGroup.symbols.includes(code);
-  if (how === "copy" && alreadyInTargetGroup) return lists;
-  if (!target.symbols.includes(code) && symbolCap !== null && target.symbols.length >= symbolCap) return lists;
-  return lists.map((l) => {
-    if (l.id === to) return alreadyInTargetGroup ? l : putSymbol(l, code, targetGroup.id, null, symbolCap).list;
-    if (l.id === from && how === "move") return removeRow(l, row);
-    return l;
-  });
+  if (how === "copy" && alreadyInTargetGroup) return { lists, blocked: false };
+  if (!target.symbols.includes(code) && symbolCap !== null && target.symbols.length >= symbolCap) {
+    return { lists, blocked: true };
+  }
+  return {
+    lists: lists.map((l) => {
+      if (l.id === to) return alreadyInTargetGroup ? l : putSymbol(l, code, targetGroup.id, null, symbolCap).list;
+      if (l.id === from && how === "move") return removeRow(l, row);
+      return l;
+    }),
+    blocked: false,
+  };
 }
 
 const isCodes = (x: unknown): x is SymbolCode[] => Array.isArray(x) && x.every((s) => typeof s === "string");

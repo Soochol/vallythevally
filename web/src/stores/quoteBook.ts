@@ -4,6 +4,7 @@ import type { Venue } from "../api/generated/Venue";
 import { retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
+import { QUOTE_TIER_PRIORITY } from "../feed/hub";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
 import { isIndexCode } from "../lib/symbol";
@@ -31,12 +32,6 @@ interface Lease {
   readonly front: boolean;
   readonly tier: QuoteTier;
 }
-
-const LEASE_TIER_RANK: Readonly<Record<QuoteTier, number>> = {
-  watch: 0,
-  screener: 1,
-  heatmap: 2,
-};
 
 function sameTiers(a: ReadonlyMap<SymbolCode, QuoteTier>, b: ReadonlyMap<SymbolCode, QuoteTier>): boolean {
   if (a.size !== b.size) return false;
@@ -203,7 +198,7 @@ export class QuoteBook {
       }
       for (const code of lease.symbols) {
         const known = tiers.get(code);
-        if (known === undefined || LEASE_TIER_RANK[lease.tier] < LEASE_TIER_RANK[known]) {
+        if (known === undefined || QUOTE_TIER_PRIORITY[lease.tier] < QUOTE_TIER_PRIORITY[known]) {
           tiers.set(code, lease.tier);
         }
       }

@@ -1,7 +1,10 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { Watchlist } from "../../api/generated/Watchlist";
+import type { WindowId } from "../../layout/kinds";
+import type { Transfer, WatchRowRef } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { useWatchlistStore } from "../../stores/watchlist";
+import { chooseWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
 import { setCollapsed } from "./groupActions";
 import type { WatchPack } from "../../lib/watchPacks";
@@ -140,4 +143,42 @@ export function sendSymbolsToNewWatchlist(name: string, codes: readonly SymbolCo
       ? watchlistPartialAddToast(created.name, added, blocked, cap)
       : `${created.name}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다`,
   );
+}
+
+export function transferWatchSymbolWithToast(
+  fromListId: string,
+  to: Watchlist,
+  row: WatchRowRef,
+  symbolName: string,
+  how: Transfer,
+  targetGroup?: { readonly id: string; readonly name: string },
+): boolean {
+  const { showToast } = useSelectionStore.getState();
+  const destination = targetGroup ? `${to.name} · ${targetGroup.name}` : to.name;
+  const alreadyPresent = targetGroup
+    ? (to.groups.find((group) => group.id === targetGroup.id)?.symbols.includes(row.code) ?? false)
+    : to.symbols.includes(row.code);
+  if (how === "copy" && alreadyPresent) {
+    showToast(`${symbolName}은 이미 ${destination}에 있습니다`);
+    return false;
+  }
+  const { blocked, cap } = useWatchlistStore.getState().transfer(fromListId, to.id, row, how, targetGroup?.id);
+  if (blocked && cap !== null) {
+    showToast(watchlistCapToast(cap));
+    return false;
+  }
+  showToast(`${how === "move" ? "옮겼습니다" : "복사했습니다"}: ${symbolName} → ${destination}`);
+  return true;
+}
+
+export function duplicateWatchlistWithToast(listId: string, windowId: WindowId | null): boolean {
+  const id = crypto.randomUUID();
+  const { blocked, cap } = useWatchlistStore.getState().duplicate(listId, id);
+  if (blocked && cap !== null) {
+    useSelectionStore.getState().showToast(watchlistCapToast(cap));
+    return false;
+  }
+  if (!useWatchlistStore.getState().lists.some((list) => list.id === id)) return false;
+  chooseWatchlist(windowId, id);
+  return true;
 }

@@ -6,7 +6,7 @@ import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { QuoteEvent, WatchRoute } from "./marketSocket";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
-import type { HubFeed } from "./client";
+import type { SubscribableHub } from "./client";
 import { indexBaseCenti } from "./hub";
 import type { HubEvent, QuoteTier } from "./protocol";
 import { reportRelayLimits } from "./relayLimitReporting";
@@ -47,7 +47,7 @@ export function stockQuote(symbol: SymbolCode, state: QuoteState): Quote | null 
 }
 
 export interface PublicWatchRouteOptions {
-  readonly hub: (Pick<HubFeed, "subscribe"> & Partial<Pick<HubFeed, "batch">>) | null;
+  readonly hub: SubscribableHub | null;
   readonly direct: DirectEngine | null;
   readonly deps?: RouterDeps;
 }

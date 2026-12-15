@@ -1,7 +1,7 @@
-import type { Quote } from "../../api/generated/Quote";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
+import type { WatchQuote } from "../../stores/quoteBook";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import { matchedDateText, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
@@ -51,22 +51,23 @@ export function barWidthPct(value: number, maxAbs: number): number {
 
 export function withLiveScreenerQuote(
   row: ScreenerRow,
-  quote: Quote | undefined,
+  watchQuote: WatchQuote,
   collectionCompletedAt: number | undefined,
 ): ScreenerRow {
-  const liveQuote =
-    quote !== undefined &&
-    (quote.source === "realtime" ||
-      quote.source === "expected" ||
-      (collectionCompletedAt !== undefined && quote.t > collectionCompletedAt))
-      ? quote
-      : undefined;
-  if (liveQuote === undefined) return row;
+  const { quote, stale } = watchQuote;
+  if (quote === undefined) return row;
+  const isLiveSource = quote.source === "realtime" || quote.source === "expected";
+  const accepted = collectionCompletedAt !== undefined
+    ? isLiveSource
+      ? !stale && quote.t >= collectionCompletedAt
+      : quote.t > collectionCompletedAt
+    : !stale && isLiveSource;
+  if (!accepted) return row;
   return {
     ...row,
-    close: liveQuote.price,
-    changeRate: liveQuote.changeRate,
-    tradedMillionWon: liveQuote.tradedMillionWon ?? row.tradedMillionWon,
+    close: quote.price,
+    changeRate: quote.changeRate,
+    tradedMillionWon: quote.tradedMillionWon ?? row.tradedMillionWon,
   };
 }
 

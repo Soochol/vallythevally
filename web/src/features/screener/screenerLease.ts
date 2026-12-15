@@ -1,89 +1,54 @@
 import { useEffect, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { LeaseOptions } from "../../stores/quoteBook";
+import {
+  DebouncedSlotLease,
+  LeaseHandle,
+  type QuoteLeaseTarget,
+  WINDOW_LEASE_DEBOUNCE_MS,
+} from "../../stores/quoteLease";
 import { quoteBook } from "../../stores/realtime";
 import { dedupeSymbols } from "../watch/watchColumns";
 import { sameSymbols } from "../watch/watchVirtual";
 
-export const SCREENER_LEASE_DEBOUNCE_MS = 120;
+export const SCREENER_LEASE_DEBOUNCE_MS = WINDOW_LEASE_DEBOUNCE_MS;
 
-export interface ScreenerLeaseTarget {
-  lease(symbols: readonly SymbolCode[], options?: LeaseOptions): () => void;
-}
+export type ScreenerLeaseTarget = QuoteLeaseTarget;
 
 export interface ScreenerLeaseSnapshot {
   readonly leased: readonly SymbolCode[];
 }
 
 export class ScreenerLeaseCoordinator {
-  private readonly slots = new Map<symbol, readonly SymbolCode[]>();
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  private quoteRelease: (() => void) | null = null;
-  private leased: readonly SymbolCode[] = [];
+  private readonly handle: LeaseHandle;
+  private readonly slots: DebouncedSlotLease<readonly SymbolCode[]>;
 
-  constructor(
-    private readonly quotes: ScreenerLeaseTarget,
-    private readonly debounceMs = SCREENER_LEASE_DEBOUNCE_MS,
-  ) {}
+  constructor(quotes: ScreenerLeaseTarget, debounceMs = SCREENER_LEASE_DEBOUNCE_MS) {
+    this.handle = new LeaseHandle(quotes, { tier: "screener" });
+    this.slots = new DebouncedSlotLease(sameSymbols, (entries) => this.flush(entries), debounceMs);
+  }
 
   register(token: symbol, symbols: readonly SymbolCode[]): void {
-    const existing = this.slots.get(token);
-    if (existing !== undefined && sameSymbols(existing, symbols)) {
-      return;
-    }
-    const isInitial = existing === undefined;
-    this.slots.set(token, symbols);
-    if (isInitial) {
-      this.flush();
-      return;
-    }
-    this.scheduleFlush();
+    this.slots.register(token, symbols);
   }
 
   unregister(token: symbol): void {
-    if (!this.slots.delete(token)) return;
-    this.flush();
+    this.slots.unregister(token);
   }
 
   snapshot(): ScreenerLeaseSnapshot {
-    return { leased: this.leased };
+    return { leased: this.handle.current() };
   }
 
   reset(): void {
-    this.clearTimer();
-    this.slots.clear();
-    this.flush();
+    this.slots.reset();
   }
 
-  private clearTimer(): void {
-    if (this.timer !== null) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private scheduleFlush(): void {
-    this.clearTimer();
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.flush();
-    }, this.debounceMs);
-  }
-
-  private flush(): void {
-    this.clearTimer();
+  private flush(entries: Iterable<readonly SymbolCode[]>): void {
     const lists: (readonly SymbolCode[])[] = [];
-    for (const symbols of this.slots.values()) {
+    for (const symbols of entries) {
       if (symbols.length > 0) lists.push(symbols);
     }
-
-    const next = dedupeSymbols(lists);
-    if (!sameSymbols(this.leased, next)) {
-      const nextRelease = next.length > 0 ? this.quotes.lease(next, { tier: "screener" }) : null;
-      this.quoteRelease?.();
-      this.quoteRelease = nextRelease;
-      this.leased = next;
-    }
+    this.handle.update(dedupeSymbols(lists));
   }
 }
 

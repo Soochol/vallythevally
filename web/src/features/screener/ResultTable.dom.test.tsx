@@ -819,3 +819,108 @@ test("공개 모드에서 자리 제한된 조건식 행은 기존 값을 유지
   expect(within(limitedRow).getByTestId("not-realtime-badge").textContent).toBe("실시간 아님");
   expect(limitedRow.textContent).toContain("180,000");
 });
+
+test("오래된 stale 실시간 캐시는 최신 조건식 스냅샷을 덮어쓰지 않고 이후 실시간 틱만 반영한다", async () => {
+  let emitQuote: ((event: QuoteEvent) => void) | null = null;
+  const route: WatchRoute = {
+    watch(_symbols, _venue, emit) {
+      emitQuote = emit;
+    },
+    stop() {},
+  };
+  marketSocket.routeWatch(route);
+
+  const releasePrior = quoteBook.lease(["005930"]);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  act(() => {
+    emitQuote?.({
+      type: "quotes",
+      venue: "combined",
+      quotes: [
+        {
+          symbol: "005930",
+          price: 65_000,
+          change: -1_500,
+          changeRate: -2.0,
+          volume: 50_000,
+          t: 1_794_999_900,
+          source: "realtime",
+          venue: "combined",
+        },
+      ],
+    });
+  });
+  releasePrior();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(quoteBook.get("005930").stale).toBe(true);
+  expect(quoteBook.get("005930").quote?.price).toBe(65_000);
+
+  renderWithProviders(
+    <ResultTable
+      screen={SCREEN}
+      asOf="2026-11-12"
+      collectionCompletedAt={1_795_000_000}
+      rows={ROWS}
+      selected={null}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  const samsungRow = document.querySelector<HTMLTableRowElement>('tr[data-code="005930"]')!;
+  expect(samsungRow.textContent).toContain("70,000");
+  expect(samsungRow.textContent).toContain("+2.50%");
+  expect(samsungRow.textContent).not.toContain("65,000");
+
+  act(() => {
+    emitQuote?.({
+      type: "quotes",
+      venue: "combined",
+      quotes: [
+        {
+          symbol: "005930",
+          price: 68_000,
+          change: -500,
+          changeRate: -0.7,
+          volume: 80_000,
+          t: 1_794_999_990,
+          source: "realtime",
+          venue: "combined",
+        },
+      ],
+    });
+  });
+  expect(samsungRow.textContent).toContain("70,000");
+  expect(samsungRow.textContent).not.toContain("68,000");
+
+  act(() => {
+    emitQuote?.({
+      type: "quotes",
+      venue: "combined",
+      quotes: [
+        {
+          symbol: "005930",
+          price: 72_500,
+          change: 2_500,
+          changeRate: 3.57,
+          volume: 140_000,
+          t: 1_795_000_005,
+          source: "realtime",
+          venue: "combined",
+        },
+      ],
+    });
+  });
+  expect(samsungRow.textContent).toContain("72,500");
+  expect(samsungRow.textContent).toContain("+3.57%");
+});

@@ -86,7 +86,7 @@ export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>
   program: 3,
   brokers: 3,
   after_hours: 3,
-  quote: 4,
+  quote: QUOTE_TIER_PRIORITY.watch,
   index: null,
   vi: null,
   whales: null,

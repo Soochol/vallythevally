@@ -5,13 +5,12 @@ import { MAX_WATCH_GROUPS, type Transfer, type WatchRowRef } from "../../lib/wat
 import { quoteBook } from "../../stores/realtime";
 import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { ArrowIcon, BellIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type PhoneStockContext, usePhoneShellStore } from "../phone-shell";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "../watch/groupActions";
-import { removeSymbolFromWatchlist } from "../watch/membershipActions";
+import { removeSymbolFromWatchlist, transferWatchSymbolWithToast } from "../watch/membershipActions";
 import { removalUndo } from "../watch/removalUndo";
 import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 
@@ -244,19 +243,8 @@ function transferItems(
   others: readonly Watchlist[],
   pickGroup: (listId: string, how: Transfer) => void,
 ): MenuItem[] {
-  const { code } = row;
   const send = (to: Watchlist, how: Transfer) => {
-    const { showToast } = useSelectionStore.getState();
-    if (to.symbols.includes(code) && how === "copy") {
-      showToast(`${name}은 이미 ${to.name}에 있습니다`);
-      return;
-    }
-    const { blocked, cap } = useWatchlistStore.getState().transfer(list.id, to.id, row, how);
-    if (blocked && cap !== null) {
-      showToast(watchlistCapToast(cap));
-      return;
-    }
-    showToast(`${how === "move" ? "옮겼습니다" : "복사했습니다"}: ${name} → ${to.name}`);
+    transferWatchSymbolWithToast(list.id, to, row, name, how);
   };
   const itemFor = (to: Watchlist, how: Transfer): MenuItem =>
     to.groups.length > 1
@@ -280,21 +268,6 @@ function transferGroupItems(
   onBack: () => void,
 ): MenuItem[] {
   const { code } = row;
-  const verb = how === "move" ? "옮겼습니다" : "복사했습니다";
-  const sendToGroup = (groupId: string, groupName: string) => {
-    const { showToast } = useSelectionStore.getState();
-    const target = to.groups.find((group) => group.id === groupId);
-    if (target?.symbols.includes(code) && how === "copy") {
-      showToast(`${name}은 이미 ${to.name} · ${groupName}에 있습니다`);
-      return;
-    }
-    const { blocked, cap } = useWatchlistStore.getState().transfer(list.id, to.id, row, how, groupId);
-    if (blocked && cap !== null) {
-      showToast(watchlistCapToast(cap));
-      return;
-    }
-    showToast(`${verb}: ${name} → ${to.name} · ${groupName}`);
-  };
   return [
     { kind: "action", label: "뒤로", keepOpen: true, onSelect: onBack },
     { kind: "separator" },
@@ -305,7 +278,7 @@ function transferGroupItems(
         kind: "action",
         label: group.name,
         hint: present ? "이미 있음" : `${group.symbols.length}`,
-        onSelect: () => sendToGroup(group.id, group.name),
+        onSelect: () => transferWatchSymbolWithToast(list.id, to, row, name, how, { id: group.id, name: group.name }),
       };
     }),
   ];

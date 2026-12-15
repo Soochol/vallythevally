@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { LeaseOptions } from "../../stores/quoteBook";
+import { DebouncedSlotLease, LeaseHandle, type QuoteLeaseTarget } from "../../stores/quoteLease";
 import { quoteBook } from "../../stores/realtime";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { capWatchLeases, dedupeSymbols, WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
 import { sameSymbols } from "./watchVirtual";
 
-export interface WatchLeaseTarget {
-  lease(symbols: readonly SymbolCode[], options?: LeaseOptions): () => void;
-}
+export type WatchLeaseTarget = QuoteLeaseTarget;
 
 interface WatchLeaseSlot {
-  symbols: readonly SymbolCode[];
-  needsMicro: boolean;
+  readonly symbols: readonly SymbolCode[];
+  readonly needsMicro: boolean;
 }
 
 export interface WatchLeaseSnapshot {
@@ -22,40 +20,34 @@ export interface WatchLeaseSnapshot {
 }
 
 export class WatchLeaseCoordinator {
-  private readonly slots = new Map<symbol, WatchLeaseSlot>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  private quoteRelease: (() => void) | null = null;
-  private microRelease: (() => void) | null = null;
-  private leased: readonly SymbolCode[] = [];
+  private readonly quotesHandle: LeaseHandle;
+  private readonly microHandle: LeaseHandle;
+  private readonly slots: DebouncedSlotLease<WatchLeaseSlot>;
   private overflow: readonly SymbolCode[] = [];
-  private microLeased: readonly SymbolCode[] = [];
   private overflowSet = new Set<SymbolCode>();
 
   constructor(
-    private readonly quotes: WatchLeaseTarget,
-    private readonly micro: WatchLeaseTarget,
+    quotes: WatchLeaseTarget,
+    micro: WatchLeaseTarget,
     private readonly cap = Number.POSITIVE_INFINITY,
-    private readonly debounceMs = WATCH_LEASE_DEBOUNCE_MS,
-  ) {}
+    debounceMs = WATCH_LEASE_DEBOUNCE_MS,
+  ) {
+    this.quotesHandle = new LeaseHandle(quotes, { tier: "watch" });
+    this.microHandle = new LeaseHandle(micro);
+    this.slots = new DebouncedSlotLease(
+      (a, b) => a.needsMicro === b.needsMicro && sameSymbols(a.symbols, b.symbols),
+      (entries) => this.flush(entries),
+      debounceMs,
+    );
+  }
 
   register(token: symbol, symbols: readonly SymbolCode[], needsMicro: boolean): void {
-    const existing = this.slots.get(token);
-    if (existing !== undefined && existing.needsMicro === needsMicro && sameSymbols(existing.symbols, symbols)) {
-      return;
-    }
-    const isInitial = existing === undefined;
-    this.slots.set(token, { symbols, needsMicro });
-    if (isInitial) {
-      this.flush();
-      return;
-    }
-    this.scheduleFlush();
+    this.slots.register(token, { symbols, needsMicro });
   }
 
   unregister(token: symbol): void {
-    if (!this.slots.delete(token)) return;
-    this.flush();
+    this.slots.unregister(token);
   }
 
   isOverflow(code: SymbolCode): boolean {
@@ -78,35 +70,21 @@ export class WatchLeaseCoordinator {
   }
 
   snapshot(): WatchLeaseSnapshot {
-    return { leased: this.leased, overflow: this.overflow, microLeased: this.microLeased };
+    return {
+      leased: this.quotesHandle.current(),
+      overflow: this.overflow,
+      microLeased: this.microHandle.current(),
+    };
   }
 
   reset(): void {
-    this.clearTimer();
-    this.slots.clear();
-    this.flush();
+    this.slots.reset();
   }
 
-  private clearTimer(): void {
-    if (this.timer !== null) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private scheduleFlush(): void {
-    this.clearTimer();
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.flush();
-    }, this.debounceMs);
-  }
-
-  private flush(): void {
-    this.clearTimer();
+  private flush(entries: Iterable<WatchLeaseSlot>): void {
     const allLists: (readonly SymbolCode[])[] = [];
     const microWanted: (readonly SymbolCode[])[] = [];
-    for (const slot of this.slots.values()) {
+    for (const slot of entries) {
       if (slot.symbols.length === 0) continue;
       allLists.push(slot.symbols);
       if (slot.needsMicro) microWanted.push(slot.symbols);
@@ -118,19 +96,8 @@ export class WatchLeaseCoordinator {
       ? []
       : dedupeSymbols(microWanted).filter((code) => leasedSet.has(code));
 
-    if (!sameSymbols(this.leased, leased)) {
-      const nextRelease = leased.length > 0 ? this.quotes.lease(leased, { tier: "watch" }) : null;
-      this.quoteRelease?.();
-      this.quoteRelease = nextRelease;
-      this.leased = leased;
-    }
-
-    if (!sameSymbols(this.microLeased, nextMicro)) {
-      const nextRelease = nextMicro.length > 0 ? this.micro.lease(nextMicro) : null;
-      this.microRelease?.();
-      this.microRelease = nextRelease;
-      this.microLeased = nextMicro;
-    }
+    this.quotesHandle.update(leased);
+    this.microHandle.update(nextMicro);
 
     const nextOverflowSet = new Set(overflow);
     const changed = new Set<SymbolCode>();

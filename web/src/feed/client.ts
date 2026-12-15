@@ -235,6 +235,8 @@ export class HubFeed {
   }
 }
 
+export type SubscribableHub = Pick<HubFeed, "subscribe"> & Partial<Pick<HubFeed, "batch">>;
+
 export function browserPageLife(): PageLife {
   return {
     visible: () => document.visibilityState === "visible",

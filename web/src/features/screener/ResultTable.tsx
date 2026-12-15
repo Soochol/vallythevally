@@ -26,7 +26,6 @@ import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { SortHead, TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
-import { sameSymbols } from "../watch/watchVirtual";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
@@ -114,8 +113,8 @@ const ResultRow = memo(function ResultRow({
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
-  const { quote } = useWatchQuote(row.symbol);
-  const displayRow = withLiveScreenerQuote(row, quote, collectionCompletedAt);
+  const watchQuote = useWatchQuote(row.symbol);
+  const displayRow = withLiveScreenerQuote(row, watchQuote, collectionCompletedAt);
   const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
@@ -462,15 +461,10 @@ export const ResultTable = memo(function ResultTable({
   const visibleRows = rows.slice(range.start, range.end);
 
   const leaseRange = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, 0);
-  const rawLeased = useMemo(
+  const leasedSymbols = useMemo(
     () => rows.slice(leaseRange.start, leaseRange.end).map((row) => row.symbol),
     [rows, leaseRange.start, leaseRange.end],
   );
-  const stableLeasedRef = useRef<readonly SymbolCode[]>(rawLeased);
-  if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
-    stableLeasedRef.current = rawLeased;
-  }
-  const leasedSymbols = stableLeasedRef.current;
   const windowVisible = useWindowVisible();
   useScreenerWindowLease(windowVisible && leasedSymbols.length > 0, leasedSymbols);
 
