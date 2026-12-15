@@ -210,11 +210,15 @@ impl LiveSite {
     }
 
     async fn write_krx_snapshot(&self, as_of: i64, written_at: i64, samsung_close: u64) {
+        self.write_krx_snapshot_volumes(as_of, written_at, samsung_close, [2_000, 1_000, 1_000]).await;
+    }
+
+    async fn write_krx_snapshot_volumes(&self, as_of: i64, written_at: i64, samsung_close: u64, volumes: [u64; 3]) {
         let day = KstDate::new(2026, 11, 6).unwrap();
         let rows = vec![
-            SnapshotRow { code: "005930".into(), day: DAY.into(), current_won: samsung_close, base_won: 100, open_won: 100, high_won: samsung_close, low_won: 100, volume: 2_000, traded_million_won: 500, traded_at: Some(as_of) },
-            SnapshotRow { code: "000660".into(), day: DAY.into(), current_won: 100, base_won: 100, open_won: 100, high_won: 100, low_won: 100, volume: 1_000, traded_million_won: 100, traded_at: Some(as_of) },
-            SnapshotRow { code: "200010".into(), day: DAY.into(), current_won: 100, base_won: 100, open_won: 100, high_won: 100, low_won: 100, volume: 1_000, traded_million_won: 100, traded_at: Some(as_of) },
+            SnapshotRow { code: "005930".into(), day: DAY.into(), current_won: samsung_close, base_won: 100, open_won: 100, high_won: samsung_close, low_won: 100, volume: volumes[0], traded_million_won: 500, traded_at: Some(as_of) },
+            SnapshotRow { code: "000660".into(), day: DAY.into(), current_won: 100, base_won: 100, open_won: 100, high_won: 100, low_won: 100, volume: volumes[1], traded_million_won: 100, traded_at: Some(as_of) },
+            SnapshotRow { code: "200010".into(), day: DAY.into(), current_won: 100, base_won: 100, open_won: 100, high_won: 100, low_won: 100, volume: volumes[2], traded_million_won: 100, traded_at: Some(as_of) },
         ];
         let requested = rows.len() as u32;
         let header = Header::new(DataKind::SnapshotKrx, day, as_of, written_at, Vec::new());
@@ -310,6 +314,67 @@ async fn live_returns_unchanged_without_judging_then_rejudges_when_snapshot_upda
     assert_ne!(changed_body["token"], json!(token2));
     assert_eq!(changed_body["result"]["rows"][0]["close"], json!(135.0));
     assert_eq!(site.result_reuse(), (0, 3));
+}
+
+#[tokio::test]
+async fn live_re_ranks_when_the_snapshot_changes_and_returns_unchanged_when_the_ranks_stay() {
+    let site = LiveSite::start("20261106100000", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let alice = site.login("alice").await;
+    let screen = json!({"id": "R1", "name": "R1", "markets": [], "exclude": [], "conditions": [{"kind": "rank", "by": "volume", "within": 1}]});
+    let t0 = friday(10, 0, 0);
+    site.write_krx_snapshot_volumes(t0, t0 + 1, 100, [2_000, 1_000, 1_000]).await;
+
+    let first = site.post_live(&alice, &screen, None).await;
+    assert_eq!(first.status, 200, "{}", first.text());
+    let first_body = first.json();
+    let token1 = first_body["token"].as_str().unwrap().to_owned();
+    let rows = first_body["result"]["rows"].as_array().unwrap();
+    assert_eq!((rows.len(), rows[0]["symbol"].clone(), rows[0]["ranks"].clone()), (1, json!("005930"), json!({"volume": 1})));
+    assert_eq!(site.result_reuse(), (0, 1));
+
+    site.state.clock.jump(30);
+    let t1 = friday(10, 0, 30);
+    site.write_krx_snapshot_volumes(t1, t1 + 1, 100, [2_500, 1_200, 1_000]).await;
+    let same_ranks = site.post_live(&alice, &screen, Some(&token1)).await;
+    let same_body = same_ranks.json();
+    let token2 = same_body["token"].as_str().unwrap().to_owned();
+    assert_ne!(token2, token1);
+    assert!(same_body["result"].is_null(), "순위가 그대로면 본문을 생략한다: {same_body}");
+    assert_eq!(site.result_reuse(), (0, 2));
+
+    site.state.clock.jump(30);
+    let t2 = friday(10, 1, 0);
+    site.write_krx_snapshot_volumes(t2, t2 + 1, 100, [2_500, 3_000, 1_000]).await;
+    let re_ranked = site.post_live(&alice, &screen, Some(&token2)).await;
+    let re_ranked_body = re_ranked.json();
+    assert_ne!(re_ranked_body["token"], json!(token2));
+    let rows = re_ranked_body["result"]["rows"].as_array().unwrap();
+    assert_eq!((rows.len(), rows[0]["symbol"].clone(), rows[0]["ranks"].clone()), (1, json!("000660"), json!({"volume": 1})), "새 스냅샷으로 순위를 다시 매긴다: {re_ranked_body}");
+    assert_eq!(site.result_reuse(), (0, 3));
+}
+
+#[tokio::test]
+async fn a_rank_change_alone_reaches_the_client_when_the_matched_rows_stay_the_same() {
+    let site = LiveSite::start("20261106100000", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let alice = site.login("alice").await;
+    let screen = json!({"id": "R2", "name": "R2", "markets": [], "exclude": [], "conditions": [{"kind": "rank", "by": "volume", "within": 3}]});
+    let t0 = friday(10, 0, 0);
+    site.write_krx_snapshot_volumes(t0, t0 + 1, 100, [3_000, 2_000, 1_000]).await;
+    let first = site.post_live(&alice, &screen, None).await.json();
+    let token1 = first["token"].as_str().unwrap().to_owned();
+    let order = |body: &Value| body["result"]["rows"].as_array().unwrap().iter().map(|r| (r["symbol"].as_str().unwrap().to_owned(), r["ranks"]["volume"].clone())).collect::<Vec<_>>();
+    assert_eq!(order(&first), [("000660".to_owned(), json!(2)), ("005930".to_owned(), json!(1)), ("200010".to_owned(), json!(3))]);
+
+    site.state.clock.jump(30);
+    let t1 = friday(10, 0, 30);
+    site.write_krx_snapshot_volumes(t1, t1 + 1, 100, [2_000, 3_000, 1_000]).await;
+    let swapped = site.post_live(&alice, &screen, Some(&token1)).await.json();
+    assert!(!swapped["result"].is_null(), "행 값은 그대로이고 순위만 바뀌어도 본문이 온다: {swapped}");
+    assert_eq!(order(&swapped).iter().find(|(symbol, _)| symbol == "000660").unwrap().1, json!(1));
 }
 
 #[tokio::test]

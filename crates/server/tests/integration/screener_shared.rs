@@ -114,8 +114,13 @@ struct Session {
 
 impl Session {
     async fn prepare(today: KstDate, hhmm: &'static str, count: usize, stored: Vec<KrxDate>, calendar: Vec<KstDate>) -> Session {
+        let stocks = (0..count).map(|i| stock(i, &stored)).collect();
+        Session::prepare_with(today, hhmm, stocks, stored, calendar).await
+    }
+
+    async fn prepare_with(today: KstDate, hhmm: &'static str, stocks: Vec<KrxStock>, stored: Vec<KrxDate>, calendar: Vec<KstDate>) -> Session {
         let fake = ScriptedTransport::new();
-        fake.set_krx_market(KrxMarket { days: stored.clone(), stocks: (0..count).map(|i| stock(i, &stored)).collect() });
+        fake.set_krx_market(KrxMarket { days: stored.clone(), stocks });
         let dir = tempfile::tempdir().unwrap();
         let first = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&at(*stored.last().unwrap(), "2030")))]);
         let base = format!("http://{}/api/screener", first.addr().await);
@@ -461,5 +466,84 @@ async fn an_intraday_snapshot_older_than_the_limit_fails_as_stale_and_a_fresh_on
     let server = weekend.boot(true);
     let api = Api::of(&server).await;
     api.result_of_snapshot(&every(vec![]), friday_as_of).await;
+    server.stop().await;
+}
+
+fn rank(by: &str, within: u32) -> Value {
+    json!({"kind": "rank", "by": by, "within": within})
+}
+
+fn ranked_stock(index: usize, days: &[KstDate], close: u64, volume: u64, traded: u64) -> KrxStock {
+    let mut stock = stock(index, days);
+    let last = stock.bars.last_mut().unwrap();
+    (last.open, last.high, last.low, last.close, last.volume, last.traded_million_won) = (close, close, close, close, volume, traded);
+    stock
+}
+
+fn places(result: &Value, by: &str) -> Value {
+    Value::Object(result["rows"].as_array().unwrap().iter().filter_map(|r| Some((r["symbol"].as_str()?.to_owned(), r["ranks"].get(by)?.clone()))).collect())
+}
+
+#[tokio::test]
+async fn a_rank_screen_on_a_snapshot_server_ranks_the_snapshot_without_any_kiwoom_ranking_or_quote_request() {
+    let today = day(2026, 11, 9);
+    let stored = last_open_days(20, today.add_days(-1));
+    let session = Session::prepare(today, "1200", 4, stored.clone(), [stored.clone(), vec![today]].concat()).await;
+    let as_of = kst(today, 12, 0, 0).unix();
+    let quotes = vec![
+        quote(&code_of(0), today, 120, 150, 3_000, 50),
+        quote(&code_of(1), today, 100, 100, 2_000, 40),
+        quote(&code_of(2), today, 90, 100, 2_000, 40),
+    ];
+    publish(&session.shared, today, as_of, &quotes);
+    let quote_calls = session.quote_calls();
+    let server = session.boot(true);
+    let api = Api::of(&server).await;
+    api.warm_calendar().await;
+    let requests = session.fake.requests();
+    let (first, second, third) = (code_of(0), code_of(1), code_of(2));
+    let cases = [
+        ("traded_value", json!({first.clone(): 1, second.clone(): 2, third.clone(): 2})),
+        ("volume", json!({first.clone(): 1, second.clone(): 2, third.clone(): 2})),
+        ("gain", json!({first.clone(): 1})),
+        ("loss", json!({third.clone(): 1})),
+    ];
+    for (by, want) in cases {
+        let result = api.result_of_snapshot(&every(vec![rank(by, 3)]), as_of).await;
+        assert_eq!(places(&result, by), want, "{by}: {result}");
+        assert_eq!(result["missingSummary"], 1, "스냅샷에 없는 종목은 순위에 들지 않는다");
+    }
+    assert_eq!(session.quote_calls(), quote_calls, "전 종목 시세 요청이 없다");
+    assert_eq!(session.fake.requests(), requests, "키움 순위 요청과 시세 요청을 하나도 보내지 않는다");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn holiday_and_after_close_rank_runs_use_the_last_observed_days_figures() {
+    let monday = day(2026, 11, 9);
+    let friday = day(2026, 11, 6);
+    let before = last_open_days(20, monday.add_days(-1));
+    let figures = [(120, 3_000, 50), (100, 2_000, 40), (90, 1_000, 30)];
+    let stocks = |days: &[KstDate]| figures.iter().enumerate().map(|(i, &(close, volume, traded))| ranked_stock(i, days, close, volume, traded)).collect::<Vec<_>>();
+    let quotes = |on: KstDate| figures.iter().enumerate().map(|(i, &(close, volume, traded))| quote(&code_of(i), on, close, close.max(100), volume, traded)).collect::<Vec<_>>();
+    let want_volume = json!({code_of(0): 1, code_of(1): 2, code_of(2): 3});
+
+    let holiday = Session::prepare_with(monday, "2030", stocks(&before), before.clone(), before.clone()).await;
+    publish(&holiday.shared, friday, kst(monday, 20, 29, 30).unix(), &quotes(friday));
+    let server = holiday.boot(true);
+    let api = Api::of(&server).await;
+    let result = api.result_of_snapshot(&every(vec![rank("volume", 3)]), kst(monday, 20, 29, 30).unix()).await;
+    assert_eq!((result["asOf"].clone(), places(&result, "volume")), (json!(friday.to_string()), want_volume.clone()), "휴장일에는 마지막 관측일의 순위다: {result}");
+    let gain = api.result_of_snapshot(&every(vec![rank("gain", 3)]), kst(monday, 20, 29, 30).unix()).await;
+    assert_eq!(places(&gain, "gain"), json!({code_of(0): 1}), "{gain}");
+    server.stop().await;
+
+    let with_today = [before.clone(), vec![monday]].concat();
+    let after_close = Session::prepare_with(monday, "2030", stocks(&with_today), with_today.clone(), with_today).await;
+    publish(&after_close.shared, monday, kst(monday, 20, 29, 30).unix(), &quotes(monday));
+    let server = after_close.boot(true);
+    let api = Api::of(&server).await;
+    let result = api.result_of_snapshot(&every(vec![rank("volume", 3)]), kst(monday, 20, 29, 30).unix()).await;
+    assert_eq!((result["asOf"].clone(), places(&result, "volume")), (json!(monday.to_string()), want_volume), "장 마감 뒤에는 저장된 오늘 봉으로 매긴다: {result}");
     server.stop().await;
 }

@@ -1461,3 +1461,56 @@ async fn a_quote_minute_screen_over_4000_stocks_finishes_within_the_time_budget(
     assert!(wall_cold_ms < 2_000, "호가벽 4000종목 cold 판정이 너무 느리다: {wall_cold_ms}ms");
     assert!(totals_cold_ms < 2_000, "총잔량 4000종목 cold 판정이 너무 느리다: {totals_cold_ms}ms");
 }
+
+#[tokio::test]
+async fn a_minute_condition_leaves_the_rank_places_of_stocks_it_drops_as_uncovered_untouched() {
+    let days = last_open_days(10, day(2026, 12, 3));
+    let today = *days.last().unwrap();
+    let stored = days[..days.len() - 1].to_vec();
+    let flat_stock = |code: &str, market_code: &str| KrxStock {
+        code: code.into(),
+        name: format!("가상{code}"),
+        market_code: market_code.into(),
+        company_class_name: String::new(),
+        reg_day: stored[0],
+        audit_info: "정상".into(),
+        listed_shares: Some(1_000_000),
+        quoted: true,
+        daily: DailyAnswer::Bars,
+        bars: stored.iter().map(|&d| flat_bar(d, 10_000)).collect(),
+    };
+    let stocks = vec![flat_stock("300001", "0"), flat_stock("300002", "8"), flat_stock("300003", "0")];
+    let (dir, fake) = prepare_store_and_server(stocks, stored, days).await;
+    let shared = dir.path().join("shared");
+    let now = kst(today, 10, 5, 5).unix();
+    let traded = |code: &str, million_won: u64| SnapshotRow { traded_million_won: million_won, ..snapshot_row(code, today, 10_000, now) };
+    let stocks = vec![traded("300001", 300), traded("300002", 500), traded("300003", 100)];
+    write_snapshot(&shared, Header::new(DataKind::SnapshotKrx, today, now, now, Vec::new()), SnapshotBody { closing: false, requested: 3, missing: 0, stocks, indices: vec![] }).unwrap();
+    write_minute_feed(&shared, today, &[minute_bar("300001", 10 * 60, 10_000.0, 80, 800_000, 10 * 3600 + 4 * 60 + 55)]);
+    let server = Server::spawn_with(
+        &fake,
+        &dir.path().join("run/server.lock"),
+        dir.path(),
+        &[("VALLY_CLOCK_START", OsStr::new(&at(today, "100505"))), ("VALLY_SHARED_DATA_DIR", shared.as_os_str()), ("VALLY_SHARED_DATA_POLL_MILLIS", OsStr::new("20"))],
+    );
+    let rank = json!({"kind": "rank", "by": "traded_value", "within": 3});
+    let minute = json!({"kind": "value_range", "period": "5m", "recentBars": 1, "field": "traded_value", "min": 500_000.0, "max": null});
+    let screen = |conditions: Vec<Value>| json!({"id": "M3", "name": "순위와 분봉", "markets": [], "exclude": [], "minuteBars": "current", "conditions": conditions});
+    let places = |body: &Value| -> Value { Value::Object(body["rows"].as_array().unwrap().iter().map(|r| (r["symbol"].as_str().unwrap().to_owned(), r["ranks"]["traded_value"].clone())).collect()) };
+
+    let mut rank_only = Value::Null;
+    for _ in 0..200 {
+        let (status, body) = post_run(&server, &screen(vec![rank.clone()])).await;
+        if status == 200 {
+            rank_only = body;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(places(&rank_only), json!({"300001": 2, "300002": 1, "300003": 3}), "{rank_only}");
+    let (status, with_minute) = post_run(&server, &screen(vec![rank, minute])).await;
+    assert_eq!(status, 200, "{with_minute}");
+    assert_eq!(with_minute["excluded"]["minuteUncovered"], json!(1), "분봉이 없는 ETF는 결과에서 빠진다");
+    assert_eq!(places(&with_minute), json!({"300001": 2}), "빠진 ETF도 순위 자리는 차지한다: {with_minute}");
+    server.stop().await;
+}

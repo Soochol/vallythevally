@@ -696,3 +696,34 @@ async fn micro_conditions_save_reload_and_reject_invalid_values() {
     assert_eq!(ScreensApi::of(&restarted).await.get().await, (200, valid));
     restarted.stop().await;
 }
+
+#[tokio::test]
+async fn rank_conditions_save_reload_and_a_zero_place_is_rejected_while_old_screens_keep_their_json() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let lock = tmp.path().join("run/server.lock");
+    let server = spawn_screens(&fake, &lock, tmp.path());
+    let api = ScreensApi::of(&server).await;
+    let rank = |by: &str, within: u32| json!({"kind": "rank", "by": by, "within": within});
+
+    let valid = screens(
+        vec![
+            screen("S-old", "기존"),
+            screen_of("S-rank", "순위 조건", vec![rank("traded_value", 50), rank("volume", 200), rank("gain", 1), rank("loss", 10), example("ma_position")]),
+        ],
+        1,
+    );
+    assert_eq!(api.put(valid.to_string()).await, (200, valid.clone()));
+    assert_eq!(api.get().await, (200, valid.clone()));
+    assert_eq!(valid["screens"][0]["conditions"], json!([new_high("D", "high", 200, 1)]), "순위 조건이 없는 조건식의 저장 형식은 그대로다");
+
+    for bad in [rank("volume", 0), json!({"kind": "rank", "by": "turnover", "within": 5}), json!({"kind": "rank", "by": "volume", "within": -1}), json!({"kind": "rank", "by": "volume"})] {
+        let body = screens(vec![screen_of("S-bad", "잘못됨", vec![bad.clone()])], 2).to_string();
+        assert_eq!(api.put(body).await.0, 400, "{bad}");
+    }
+
+    server.stop().await;
+    let restarted = spawn_screens(&fake, &lock, tmp.path());
+    assert_eq!(ScreensApi::of(&restarted).await.get().await, (200, valid), "서버를 다시 켜도 순위 조건이 그대로다");
+    restarted.stop().await;
+}
