@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ENGINE_READY_WAIT_MS } from "../../feed/enginePort";
-import { runtimeKindOf } from "../../orders/start";
+import { directOrdersEnabled } from "../../orders/start";
 import { useOrdersStatus } from "../../session/system";
 import { presenceAccountsSettling, presenceHasAccount, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
@@ -33,7 +33,7 @@ type FallbackHold = "follow" | "ignore";
 function useOrderAccountChoice(fallbackHold: FallbackHold): OrderAccountChoice {
   const orders = useOrdersStatus();
   const saved = useOrderSettings().account;
-  const direct = runtimeKindOf() === "closed";
+  const direct = directOrdersEnabled();
   const presenceSettling = useKeyPresenceStore(presenceAccountsSettling);
   const presenceHoldsSaved = useKeyPresenceStore((state) => saved !== null && presenceHasAccount(state, saved));
   const ordersListSaved = orders.data?.accounts.some((account) => account.accountRef === saved) ?? false;

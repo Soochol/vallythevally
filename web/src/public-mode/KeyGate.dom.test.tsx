@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
@@ -7,13 +7,11 @@ import { useKiwoomKeys } from "../session/system";
 import { writeWizardProgress } from "../vault-client/keyFlow";
 import { useWizardStore } from "../stores/setupWizardOpen";
 import * as ticketModule from "../feed/ticket";
-import type { LinkView } from "../orders/client";
-import * as ordersStart from "../orders/start";
 import { useAccountStore } from "../stores/account";
-import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
+import { connectEngineAccount, disconnectEngine, installDirectMeta, setEngineKeyView } from "../test/directKeys";
 import { resetDomAfterEach } from "../test/domSetup";
-import { hasOrderableAccount, isKeyGated, KeyGate, keyGateActionState, nextGatewayUnlocked, useIsKeyGated } from "./KeyGate";
+import { isKeyGated, KeyGate, keyGateActionState, useIsKeyGated } from "./KeyGate";
 import { useServerModeStore } from "../api/serverMode";
 
 const ACCOUNT_ID = "user-gate-1";
@@ -36,26 +34,6 @@ function installVaultMeta() {
   meta.content = "https://vault.tikk.test/vault.html";
   document.head.append(meta);
   return () => meta.remove();
-}
-
-function stubGatewayLink(initial: LinkView["link"]) {
-  let current: LinkView = { link: initial, session: null };
-  const listeners = new Set<(view: LinkView) => void>();
-  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
-    client: {
-      watchLink(listener: (view: LinkView) => void) {
-        listeners.add(listener);
-        listener(current);
-        return () => listeners.delete(listener);
-      },
-    },
-  } as unknown as ReturnType<typeof ordersStart.ordersRuntime>);
-  return (next: LinkView["link"]) => {
-    current = { link: next, session: null };
-    act(() => {
-      for (const listener of listeners) listener(current);
-    });
-  };
 }
 
 beforeEach(() => {
@@ -94,49 +72,6 @@ test("keyGateActionState와 isKeyGated는 진행·원격 금고·모드에 따�
   expect(isKeyGated("chart", true)).toBe(false);
 });
 
-test("nextGatewayUnlocked는 미연결·no_keys와 일시 재연결을 구분한다", () => {
-  expect(nextGatewayUnlocked(false, "closed")).toBe(false);
-  expect(nextGatewayUnlocked(false, "connecting")).toBe(false);
-  expect(nextGatewayUnlocked(false, "backoff")).toBe(false);
-  expect(nextGatewayUnlocked(false, "no_keys")).toBe(false);
-  expect(nextGatewayUnlocked(false, "open")).toBe(true);
-
-  expect(nextGatewayUnlocked(true, "open")).toBe(true);
-  expect(nextGatewayUnlocked(true, "connecting")).toBe(true);
-  expect(nextGatewayUnlocked(true, "backoff")).toBe(true);
-  expect(nextGatewayUnlocked(true, "no_keys")).toBe(false);
-  expect(nextGatewayUnlocked(true, "closed")).toBe(false);
-});
-
-test("useIsKeyGated는 공개 모드 주문 창을 일시 재연결 중에는 유지하고 no_keys·closed에서만 잠근다", () => {
-  const emit = stubGatewayLink("closed");
-  function Probe() {
-    const gated = useIsKeyGated("order");
-    return <span data-testid="probe">{gated ? "locked" : "open"}</span>;
-  }
-  const { client } = renderWithProviders(<Probe />);
-  expect(screen.getByTestId("probe").textContent).toBe("locked");
-  emit("connecting");
-  expect(screen.getByTestId("probe").textContent).toBe("locked");
-  emit("backoff");
-  expect(screen.getByTestId("probe").textContent).toBe("locked");
-  emit("open");
-  expect(screen.getByTestId("probe").textContent).toBe("open");
-  emit("backoff");
-  expect(screen.getByTestId("probe").textContent).toBe("open");
-  emit("connecting");
-  expect(screen.getByTestId("probe").textContent).toBe("open");
-  emit("open");
-  expect(screen.getByTestId("probe").textContent).toBe("open");
-  emit("no_keys");
-  expect(screen.getByTestId("probe").textContent).toBe("locked");
-  emit("open");
-  expect(screen.getByTestId("probe").textContent).toBe("open");
-  emit("closed");
-  expect(screen.getByTestId("probe").textContent).toBe("locked");
-  client.clear();
-});
-
 test("useKiwoomKeys는 공개 모드에서 /api/system/kiwoom/keys를 호출하지 않는다", () => {
   const api = stubFetch(() => ({ body: { keys: [], limit: 5, keyFileProblem: null } }));
   function Probe() {
@@ -150,7 +85,6 @@ test("useKiwoomKeys는 공개 모드에서 /api/system/kiwoom/keys를 호출하�
 });
 
 test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 마법사 스토어가 열린다", () => {
-  stubGatewayLink("closed");
   const { client } = renderWithProviders(<KeyGate />);
   const gate = screen.getByTestId("key-gate");
   expect(gate.textContent).toContain("주문하려면 증권사 키를 연결하세요");
@@ -162,7 +96,6 @@ test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 
 });
 
 test("멈춘 단계가 저장돼 있으면 이어서 하기 단추를 보인다", () => {
-  stubGatewayLink("closed");
   writeWizardProgress(ACCOUNT_ID, { ipConfirmedAt: 1_762_650_000 });
   const { client } = renderWithProviders(<KeyGate />);
   expect(screen.getByRole("button", { name: "이어서 하기" })).toBeTruthy();
@@ -172,7 +105,6 @@ test("멈춘 단계가 저장돼 있으면 이어서 하기 단추를 보인다"
 test("원격 동기화 금고가 있으면 비밀번호로 되살리기로 바뀌고 fetchBlob은 카드 표시 시 한 번만 호출된다", async () => {
   const cleanupMeta = installVaultMeta();
   try {
-    stubGatewayLink("closed");
     const api = stubFetch(({ pathname, method }) => {
       if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW };
       return { body: {} };
@@ -200,10 +132,11 @@ test("원격 동기화 금고가 있으면 비밀번호로 되살리기로 바�
   }
 });
 
-test("게이트웨이에 연결되면 카드가 사라지고 연결 중에는 fetchBlob을 부르지 않으며 끊기면 다시 보인다", async () => {
+test("엔진 계좌가 있으면 카드가 없고 fetchBlob도 부르지 않으며 엔진이 꺼지면 다시 보인다", async () => {
   const cleanupMeta = installVaultMeta();
+  const cleanupDirect = installDirectMeta();
   try {
-    const emit = stubGatewayLink("open");
+    connectEngineAccount();
     const api = stubFetch(({ pathname, method }) => {
       if (pathname === "/v1/vault-blob" && method === "GET") return { status: 404, body: { code: "not_found" } };
       return { body: {} };
@@ -213,22 +146,24 @@ test("게이트웨이에 연결되면 카드가 사라지고 연결 중에는 fe
     expect(screen.queryByTestId("key-gate")).toBeNull();
     expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(0);
 
-    emit("closed");
+    disconnectEngine();
     expect(screen.getByTestId("key-gate")).toBeTruthy();
     await waitFor(() => expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(1));
 
-    emit("open");
+    connectEngineAccount();
     expect(screen.queryByTestId("key-gate")).toBeNull();
     client.clear();
   } finally {
+    cleanupDirect();
     cleanupMeta();
   }
 });
 
-test("게이트웨이가 일시 재연결하는 동안 KeyGate는 자식 주문 창을 언마운트하지 않고 no_keys에서만 카드로 돌아간다", async () => {
+test("키가 토큰을 다시 받는 동안 KeyGate는 자식 주문 창을 언마운트하지 않고 엔진이 꺼질 때만 카드로 돌아간다", async () => {
   const cleanupMeta = installVaultMeta();
+  const cleanupDirect = installDirectMeta();
   try {
-    const emit = stubGatewayLink("open");
+    connectEngineAccount();
     const api = stubFetch(({ pathname, method }) => {
       if (pathname === "/v1/vault-blob" && method === "GET") return { status: 404, body: { code: "not_found" } };
       return { body: {} };
@@ -255,23 +190,23 @@ test("게이트웨이가 일시 재연결하는 동안 KeyGate는 자식 주문 
     expect(mounts).toBe(1);
     expect(unmounts).toBe(0);
 
-    emit("backoff");
+    setEngineKeyView("waiting");
     expect(screen.getByTestId("child-order")).toBeTruthy();
     expect(screen.queryByTestId("key-gate")).toBeNull();
     expect(unmounts).toBe(0);
 
-    emit("connecting");
+    setEngineKeyView("issuing");
     expect(screen.getByTestId("child-order")).toBeTruthy();
     expect(screen.queryByTestId("key-gate")).toBeNull();
     expect(unmounts).toBe(0);
 
-    emit("open");
+    setEngineKeyView("ready");
     expect(screen.getByTestId("child-order")).toBeTruthy();
     expect(mounts).toBe(1);
     expect(unmounts).toBe(0);
     expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(0);
 
-    emit("no_keys");
+    disconnectEngine();
     expect(screen.queryByTestId("child-order")).toBeNull();
     expect(screen.getByTestId("key-gate")).toBeTruthy();
     expect(unmounts).toBe(1);
@@ -279,57 +214,48 @@ test("게이트웨이가 일시 재연결하는 동안 KeyGate는 자식 주문 
 
     client.clear();
   } finally {
+    cleanupDirect();
     cleanupMeta();
   }
 });
 
-test("직결 모드에서는 게이트웨이가 없어도 엔진 계좌가 있으면 useIsKeyGated와 KeyGate가 함께 열리고, 엔진 계좌가 없으면 함께 잠근다", () => {
-  expect(hasOrderableAccount(true, true, false)).toBe(true);
-  expect(hasOrderableAccount(true, false, true)).toBe(false);
-  expect(hasOrderableAccount(false, true, false)).toBe(false);
-  expect(hasOrderableAccount(false, false, true)).toBe(true);
-
-  const directMeta = document.createElement("meta");
-  directMeta.name = "tikk-direct";
-  directMeta.content = "on";
-  document.head.append(directMeta);
-  const keyId = "A".repeat(43);
-  useKeyPresenceStore.getState().setEngine("off");
-  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
-  try {
-    function Probe() {
-      const gated = useIsKeyGated("order");
-      return (
-        <>
-          <span data-testid="hook-state">{gated ? "locked" : "open"}</span>
-          <KeyGate>
-            <div data-testid="direct-order-body">주문 본체</div>
-          </KeyGate>
-        </>
-      );
-    }
-    const { client } = renderWithProviders(<Probe />);
+test("직결이 켜져 있고 엔진 계좌가 있을 때만 useIsKeyGated와 KeyGate가 함께 열린다", () => {
+  function Probe() {
+    const gated = useIsKeyGated("order");
+    return (
+      <>
+        <span data-testid="hook-state">{gated ? "locked" : "open"}</span>
+        <KeyGate>
+          <div data-testid="direct-order-body">주문 본체</div>
+        </KeyGate>
+      </>
+    );
+  }
+  const expectLocked = () => {
     expect(screen.getByTestId("hook-state").textContent).toBe("locked");
     expect(screen.getByTestId("key-gate")).toBeTruthy();
     expect(screen.queryByTestId("direct-order-body")).toBeNull();
+  };
 
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
-      useKeyPresenceStore.getState().receiveEvent({ type: "key_account", key: keyId, account: "5000000100" });
-    });
+  const cleanupDirect = installDirectMeta();
+  try {
+    const { client, unmount } = renderWithProviders(<Probe />);
+    expectLocked();
+    connectEngineAccount();
     expect(screen.getByTestId("hook-state").textContent).toBe("open");
     expect(screen.queryByTestId("key-gate")).toBeNull();
     expect(screen.getByTestId("direct-order-body")).toBeTruthy();
-
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("off");
-    });
-    expect(screen.getByTestId("hook-state").textContent).toBe("locked");
-    expect(screen.getByTestId("key-gate")).toBeTruthy();
+    disconnectEngine();
+    expectLocked();
+    unmount();
     client.clear();
   } finally {
-    useKeyPresenceStore.getState().setEngine("off");
-    directMeta.remove();
+    cleanupDirect();
   }
+
+  connectEngineAccount();
+  const { client } = renderWithProviders(<Probe />);
+  expectLocked();
+  client.clear();
+  disconnectEngine();
 });

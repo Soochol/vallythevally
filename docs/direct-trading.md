@@ -8,7 +8,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `tikk-direct` meta는 늘 더하며 `TIKK_DIRECT`는 `on`(기본)만 받고 다른 값이면 게시 전에 멈춘다. 주입 뒤 검사가 meta가 들어갔는지 확인하고 없으면 배포를 멈춘다.
 
-켜진 런타임은 닫힌 게이트웨이(`web/src/orders/closed.ts`)다. 소켓도 입장권도 만들지 않고 모든 `call`에 `not_connected`를 답하며 연결 상태는 `no_keys`로 알려서 키 없는 사용자의 허브 중계는 그대로 동작한다. 주문 어댑터(`DirectOrders`)에는 `OrdersClient` 대신 `DirectCaller`가 꽂힌다(`web/src/orders/start.ts`의 `directRuntimeOver`). 직결이 켜져 있으면 `setUserKeyBars` 대체 길은 쓰지 않는다.
+주문 런타임(`web/src/orders/start.ts`의 `ordersRuntime`)도 같은 조건에서만 생기고, 만들 때 소켓·공유 작업자·요청을 만들지 않는다. 주문 어댑터(`DirectOrders`)는 `DirectCaller`로 엔진에만 묻고, 엔진이 준비되지 않았으면 `not_connected`로 답한다. 키가 있는지는 `keyPresence` 스토어 하나로 판단한다. 공개 모드에서 허브가 켜져 있고 쓸 수 있는 직결 키가 없으면 키 없는 사용자로 보고 허브 중계를 안내한다. 직결이 켜져 있으면 `setUserKeyBars` 대체 길은 쓰지 않는다.
 
 ## 라우터 순서
 

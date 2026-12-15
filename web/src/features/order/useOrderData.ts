@@ -126,7 +126,7 @@ export function useOrderData(
   const live = useLiveGate(open);
   const pollMs = useOutagePausedInterval(POLL_MS);
   const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
-  useAccountUpdates(live ? account : null, (notice?: AccountUpdate) => {
+  useAccountUpdates(live ? account : null, (notice: AccountUpdate) => {
     const detail = detailOf(notice);
     if (detail === null || account === null) {
       refreshOrderQueries(client, accountQueryKey(account));

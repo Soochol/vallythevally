@@ -9,7 +9,7 @@ import { BROKERS } from "../lib/brokers";
 import type { EngineReply, EngineSink } from "../feed/enginePort";
 import type { DeviceSigner } from "../feed/ticket";
 import type { DeskEvent } from "../vault/engine/types";
-import { OrderUnanswered } from "./client";
+import { OrderUnanswered } from "./unanswered";
 import { DirectOrders, memoryCommands } from "./orders";
 import { DirectCaller, type EngineAccountRow, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
 

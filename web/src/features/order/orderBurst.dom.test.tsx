@@ -18,7 +18,7 @@ const WINDOW_MS = 1_000;
 const SENDS_PER_BALANCE = 2;
 
 const broker = { balanceSends: [] as number[], balanceCalls: 0, rejected: 0, refuseNext: 0, quantity: 1, balanceAt: [] as number[], openAt: [] as number[], open: [] as TradingOpenOrder[], holdings: [] as TradingHolding[], heldOpen: null as ((orders: TradingOpenOrder[]) => void) | null, holdNextOpen: false };
-const accountUpdate = { emit: (_notice?: AccountUpdate) => {} };
+const accountUpdate = { emit: (_notice: AccountUpdate) => {} };
 const heard = vi.hoisted(() => ({ sounds: [] as string[], executionCalls: 0, executions: [] as { orderNo: string; code: string; name: string; side: "buy"; quantity: number; price: number; time: string; venue: "krx" }[] }));
 
 vi.mock("../../lib/haptics", async (importOriginal) => ({
@@ -64,7 +64,7 @@ vi.mock("./orderApi", async (importOriginal) => ({
 }));
 
 vi.mock("../../orders/useAccountUpdates", () => ({
-  useAccountUpdates: (_account: string | null, onUpdate: (notice?: AccountUpdate) => void) => {
+  useAccountUpdates: (_account: string | null, onUpdate: (notice: AccountUpdate) => void) => {
     accountUpdate.emit = onUpdate;
   },
 }));
@@ -102,7 +102,7 @@ async function mount() {
 async function threeBuysWithNotices() {
   for (let order = 0; order < 3; order += 1) {
     for (let notice = 0; notice < 3; notice += 1) {
-      act(() => accountUpdate.emit());
+      act(() => accountUpdate.emit({ type: "balance_changed" }));
       await advance(40);
     }
   }
@@ -125,10 +125,10 @@ test("매수 세 번의 계좌 통보가 몰려도 잔고 요청은 호출 한�
 
 test("묶인 재조회의 마지막 것은 마지막 통보 뒤에 나가 그 뒤의 잔고를 보여 준다", async () => {
   const view = await mount();
-  act(() => accountUpdate.emit());
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
   await advance(100);
   broker.quantity = 7;
-  act(() => accountUpdate.emit());
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
   await advance(3_000);
 
   expect(view.result.current.balance.data?.totalPurchase).toBe(7);
@@ -140,7 +140,7 @@ test("한도 거절은 직전 값을 둔 채 갱신 중으로 알리고 잠시 �
   broker.refuseNext = 1;
   broker.quantity = 2;
 
-  act(() => accountUpdate.emit());
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
   await advance(100);
 
   expect(view.result.current.balance.data?.totalPurchase).toBe(1);
@@ -157,7 +157,7 @@ test("한도 거절이 이어지면 다시 받기를 멈추고 직전 값과 함
   const view = await mount();
   broker.refuseNext = Number.POSITIVE_INFINITY;
 
-  act(() => accountUpdate.emit());
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
   await advance(10_000);
 
   expect(broker.rejected).toBe(4);
@@ -313,7 +313,7 @@ test("상세 알림의 2초 타이머와 상세 없는 알림이 겹쳐도 미�
 
   act(() => accountUpdate.emit(notice("0000001", "accepted", 10)));
   await advance(1_950);
-  act(() => accountUpdate.emit());
+  act(() => accountUpdate.emit({ type: "balance_changed" }));
   await advance(3_000);
 
   const sentAt = broker.openAt.map((at) => at - start);

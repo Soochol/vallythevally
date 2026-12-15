@@ -51,21 +51,3 @@ test("prompt 이벤트는 신뢰 출처·창의 boolean open만 전달한다", (
   client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "prompt", open: false } });
   expect(prompts).toEqual([true, false]);
 });
-
-test("후속 정리가 실패하면 몇 번 다시 시도하고, 게이트웨이 분리가 답하지 않아도 끝낸다", async () => {
-  const { END_LEASE_ATTEMPTS, endActorAndLease } = await import("./failures");
-  let calls = 0;
-  const pauses: number[] = [];
-  const ended = await endActorAndLease(async () => { calls++; throw new Error("503"); }, async (ms) => void pauses.push(ms));
-  expect(ended).toBe(false);
-  expect(calls).toBe(END_LEASE_ATTEMPTS);
-  expect(pauses).toEqual([1000, 2000]);
-  let second = 0;
-  expect(await endActorAndLease(async () => { second++; if (second === 1) throw new Error("503"); }, async () => {})).toBe(true);
-
-  let finished = false;
-  const hanging = () => new Promise<never>(() => {});
-  expect(await endActorAndLease(async () => void (finished = true), async () => {}, hanging)).toBe(true);
-  expect(finished).toBe(true);
-  expect(await endActorAndLease(async () => {}, async () => {}, () => Promise.reject(new Error("끊김")))).toBe(true);
-});

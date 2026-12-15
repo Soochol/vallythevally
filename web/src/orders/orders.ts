@@ -42,7 +42,7 @@ import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import type { BrokerExecutionHistory, BrokerPast } from "../api/executionHistory";
 import { base64url, type DeviceSigner } from "../feed/ticket";
-import { OrderUnanswered } from "./client";
+import { OrderUnanswered } from "./unanswered";
 import { OrderNotSent } from "./notSent";
 import type { OrderFence } from "./order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";

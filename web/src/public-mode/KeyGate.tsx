@@ -4,8 +4,6 @@ import { readWizardProgress, type WizardStoredProgress } from "../vault-client/k
 import { openKeyWizard, useWizardStore } from "../stores/setupWizardOpen";
 import { readDirectEnabled } from "../feed/direct/config";
 import { browserDeviceSigner } from "../feed/ticket";
-import type { OrdersLink } from "../orders/protocol";
-import { ordersRuntime } from "../orders/start";
 import { useAccountStore } from "../stores/account";
 import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
 import { readVaultLocation } from "../vault-client/config";
@@ -31,62 +29,20 @@ export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVaul
   return "connect";
 }
 
-export function isKeyGated(kind: WindowKind, publicMode: boolean, gatewayOpen = false): boolean {
+export function isKeyGated(kind: WindowKind, publicMode: boolean, hasAccount = false): boolean {
   if (!publicMode) return false;
-  if (KEY_GATED_KINDS.has(kind)) return !gatewayOpen;
+  if (KEY_GATED_KINDS.has(kind)) return !hasAccount;
   return !canCreateWindow(kind);
 }
 
-export function nextGatewayUnlocked(wasUnlocked: boolean, link: OrdersLink): boolean {
-  switch (link) {
-    case "open":
-      return true;
-    case "connecting":
-    case "backoff":
-      return wasUnlocked;
-    case "no_keys":
-    case "closed":
-      return false;
-    default: {
-      const _exhaustive: never = link;
-      return _exhaustive;
-    }
-  }
-}
-
-export function useGatewayOpen(enabled = true): boolean {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!enabled) {
-      setOpen(false);
-      return;
-    }
-    const runtime = ordersRuntime();
-    if (!runtime) {
-      setOpen(false);
-      return;
-    }
-    return runtime.client.watchLink((view) => {
-      setOpen((wasOpen) => nextGatewayUnlocked(wasOpen, view.link));
-    });
-  }, [enabled]);
-  return open;
-}
-
-export function hasOrderableAccount(directMode: boolean, engineHasAccount: boolean, gatewayOpen: boolean): boolean {
-  return directMode ? engineHasAccount : gatewayOpen;
-}
-
-export function useHasOrderableAccount(enabled = true): boolean {
-  const directMode = readDirectEnabled();
-  const gatewayOpen = useGatewayOpen(enabled && !directMode);
+export function useHasOrderableAccount(): boolean {
   const engineHasAccount = useKeyPresenceStore(hasDirectAccount);
-  return hasOrderableAccount(directMode, engineHasAccount, gatewayOpen);
+  return readDirectEnabled() && engineHasAccount;
 }
 
 export function useIsKeyGated(kind: WindowKind): boolean {
   const publicMode = usePublicMode();
-  const unlocked = useHasOrderableAccount(publicMode && KEY_GATED_KINDS.has(kind));
+  const unlocked = useHasOrderableAccount();
   return isKeyGated(kind, publicMode, unlocked);
 }
 

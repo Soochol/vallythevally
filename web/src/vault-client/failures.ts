@@ -1,24 +1,4 @@
-import { ordersRuntime } from "../orders/start";
 import type { VaultFailure } from "../vault/protocol";
-
-export const END_LEASE_ATTEMPTS = 3;
-
-export async function endActorAndLease(
-  after: () => Promise<void> = async () => {},
-  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  detach: () => Promise<unknown> | undefined = () => ordersRuntime()?.client.call({ type: "detach" }),
-): Promise<boolean> {
-  void detach()?.catch(() => undefined);
-  for (let attempt = 1; attempt <= END_LEASE_ATTEMPTS; attempt++) {
-    try {
-      await after();
-      return true;
-    } catch {
-      if (attempt < END_LEASE_ATTEMPTS) await pause(attempt * 1000);
-    }
-  }
-  return false;
-}
 
 export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cancelled: "금고에서 취소했습니다.",

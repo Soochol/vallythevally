@@ -1,25 +1,10 @@
 // @vitest-environment happy-dom
 import { act, screen } from "@testing-library/react";
-import { beforeAll, expect, test, vi } from "vitest";
-import type { OrdersLink } from "../../orders/protocol";
+import { beforeAll, expect, test } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
-
-const gateway = vi.hoisted(() => ({ emit: (_link: OrdersLink) => {} }));
-
-vi.mock("../../orders/start", () => ({
-  ordersRuntime: () => ({
-    client: {
-      watchLink: (listener: (view: { link: OrdersLink }) => void) => {
-        gateway.emit = (link) => listener({ link });
-        listener({ link: "closed" });
-        return () => {};
-      },
-    },
-  }),
-}));
 
 resetDomAfterEach();
 
@@ -40,18 +25,6 @@ test("공개 모드에서 허브가 켜져 있고 연결된 키가 없을 때만
   expect(screen.getByTestId("probe").textContent).toBe("keyed");
 
   act(() => useServerModeStore.setState({ kind: "public" }));
-  expect(screen.getByTestId("probe").textContent).toBe("keyed");
-
-  act(() => gateway.emit("no_keys"));
-  expect(screen.getByTestId("probe").textContent).toBe("keyless");
-
-  act(() => gateway.emit("open"));
-  expect(screen.getByTestId("probe").textContent).toBe("keyed");
-
-  act(() => gateway.emit("backoff"));
-  expect(screen.getByTestId("probe").textContent).toBe("keyed");
-
-  act(() => gateway.emit("no_keys"));
   expect(screen.getByTestId("probe").textContent).toBe("keyless");
 
   const id = "A".repeat(43);

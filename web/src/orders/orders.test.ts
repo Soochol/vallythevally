@@ -11,7 +11,7 @@ import type { DeviceSigner } from "../feed/ticket";
 import { createOrderFence, type OrderFence, useUnresolvedStore } from "./order/unresolved";
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
-import { OrderUnanswered } from "./client";
+import { OrderUnanswered } from "./unanswered";
 import { OrderNotSent } from "./notSent";
 import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, DirectOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 

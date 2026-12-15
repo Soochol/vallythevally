@@ -15,7 +15,7 @@ export type NoticeDetail =
   | { readonly kind: "order"; readonly order: AccountUpdateOrder; readonly filledQuantity?: number }
   | { readonly kind: "holding"; readonly holding: AccountUpdateHolding };
 
-export function detailOf(notice: AccountUpdate | undefined): NoticeDetail | null {
+export function detailOf(notice: AccountUpdate): NoticeDetail | null {
   if (notice?.type === "order_changed" && notice.order !== undefined) return { kind: "order", order: notice.order, filledQuantity: notice.filledQuantity };
   if (notice?.type === "balance_changed" && notice.holding !== undefined) return { kind: "holding", holding: notice.holding };
   return null;
