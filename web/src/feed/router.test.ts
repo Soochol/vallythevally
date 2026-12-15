@@ -528,13 +528,13 @@ describe("직결 라우터(quote)", () => {
       },
     };
     const source = directQuoteSource(r.engine, fallback, r.clock.deps);
-    source.subscribe({ channel: "quote", venue: "combined", symbol: "000001" }, () => {}, { priority: WANT_PRIORITY.screener, tier: "screener" });
+    source.subscribe({ channel: "quote", venue: "combined", symbol: "000001" }, () => {}, { priority: WANT_PRIORITY.trades, tier: "heatmap" });
     source.subscribe({ channel: "quote", venue: "combined", symbol: "000002" }, () => {}, { tier: "watch" });
     r.engine.wants.add("000003", WANT_PRIORITY.other);
 
-    expect(r.engine.wants.list()).toEqual(["000003", "000002", "000001"]);
+    expect(r.engine.wants.list()).toEqual(["000001", "000003", "000002"]);
     expect(fallbackSubs.map((sub) => [sub.ref.symbol, sub.options])).toEqual([
-      ["000001", { tier: "screener" }],
+      ["000001", { tier: "heatmap" }],
       ["000002", { tier: "watch" }],
     ]);
   });

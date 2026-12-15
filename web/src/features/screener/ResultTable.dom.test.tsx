@@ -831,6 +831,7 @@ test.each(TABLE_CASES)("watch_limited를 받은 종목이 결과에 있어도 %s
 
   route.emit({ type: "watch_limited", symbols: ["000660"] });
 
+  expect(quoteBook.get("000660").limited).toBe(true);
   expect(within(rowOf(table, "000660")).queryByTestId("not-realtime-badge")).toBeNull();
   expect(document.querySelectorAll('[data-testid="not-realtime-badge"]')).toHaveLength(0);
   releaseWatchlist();

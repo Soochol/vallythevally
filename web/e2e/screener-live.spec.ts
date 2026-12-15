@@ -1,11 +1,12 @@
 import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerLive } from "../src/api/generated/ScreenerLive";
+import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import type { ScreenerLiveRequest } from "../src/api/generated/ScreenerLiveRequest";
 import { readyStatus, resultRows } from "./fixtures/screener";
 import { addCondition, expandEditor, savedEditor } from "./sentence-editor";
 import { type Scenario, expect, pollSaved, test } from "./screener-harness";
-import { openScreener, panel, results, rows, runButton, savedTo } from "./screener-page";
+import { openScreener, panel, results, rowOf, rows, runButton, savedTo } from "./screener-page";
 
 const SCREEN: Screen = {
   id: "live-screen",
@@ -42,15 +43,19 @@ test.describe("장중 자동 갱신", () => {
   test("실행 토글은 중지 단추와 상태 글자를 유지하며 nextCheckAt에 따라 자동 갱신하고 중지 시 결과를 유지한다", async ({ scenario, screener, page }) => {
     await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     const requests: ScreenerLiveRequest[] = [];
-    const firstResult = resultRows([
+    const withQuote = (result: ScreenerResult, code: string, close: number, changeRate: number): ScreenerResult => ({
+      ...result,
+      rows: result.rows.map((row) => (row.symbol === code ? { ...row, close, changeRate } : row)),
+    });
+    const firstResult = withQuote(resultRows([
       ["110030", "가상분할", "당일"],
       ["110040", "가상정지", "당일"],
-    ]);
-    const updatedResult = resultRows([
+    ]), "110030", 50_000, 0.5);
+    const updatedResult = withQuote(resultRows([
       ["110030", "가상분할", "당일"],
       ["110040", "가상정지", "당일"],
       ["110050", "가상관리", "당일"],
-    ]);
+    ]), "110030", 52_300, 4.6);
     scenario.on("/api/screener/live", (request) => {
       requests.push(parseLiveRequest(request.postData()));
       if (requests.length === 1) {
@@ -85,6 +90,8 @@ test.describe("장중 자동 갱신", () => {
 
     await runButton(page).click();
     await expect(rows(page)).toHaveCount(2);
+    await expect(rowOf(page, "110030")).toContainText("50,000");
+    await expect(rowOf(page, "110030")).toContainText("+0.50%");
     await expect(panel(page).getByRole("button", { name: "중지" })).toBeVisible();
     await expect(panel(page).getByRole("button", { name: "중지" })).toHaveAttribute("aria-pressed", "true");
     await expect(results(page).locator('[data-live-status="waiting"]')).toHaveText(/^\d+초 전$/);
@@ -100,6 +107,9 @@ test.describe("장중 자동 갱신", () => {
     await page.clock.fastForward(32_000);
     await pollSaved(() => requests.length).toBe(3);
     await expect(rows(page)).toHaveCount(3);
+    await expect(rowOf(page, "110030")).toContainText("52,300");
+    await expect(rowOf(page, "110030")).toContainText("+4.60%");
+    await expect(rowOf(page, "110030")).not.toContainText("50,000");
 
     await panel(page).getByRole("button", { name: "중지" }).click();
     await expect(panel(page).getByRole("button", { name: "실행" })).toBeVisible();

@@ -822,23 +822,21 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     expect(tab.events()).toContainEqual({ type: "rejected", stream: quoteOf(extra2), reason: "subscription_limit" });
   });
 
-  test("창·관심·조건검색·히트맵이 200을 넘으면 히트맵→조건검색→관심 순으로 잘리고 허브 구독은 200을 넘지 않는다", () => {
+  test("창·관심·히트맵이 200을 넘으면 히트맵부터 잘리고 허브 구독은 200을 넘지 않는다", () => {
     const tab = new Tab();
     const windowRefs: StreamRef[] = [
       ...Array.from({ length: 4 }, (_, i) => bookOf(i)),
       ...Array.from({ length: 3 }, (_, i) => barsOf(4 + i)),
       ...Array.from({ length: 3 }, (_, i) => tradesOf(7 + i)),
     ];
-    const watchRefs = Array.from({ length: 120 }, (_, i) => quoteOf(100 + i));
-    const screenerRefs = Array.from({ length: 50 }, (_, i) => quoteOf(300 + i));
+    const watchRefs = Array.from({ length: 150 }, (_, i) => quoteOf(100 + i));
     const heatmapRefs = Array.from({ length: 60 }, (_, i) => quoteOf(500 + i));
 
     const tiers: Record<StreamId, QuoteTier> = {};
     for (const ref of watchRefs) tiers[streamId(ref)] = "watch";
-    for (const ref of screenerRefs) tiers[streamId(ref)] = "screener";
     for (const ref of heatmapRefs) tiers[streamId(ref)] = "heatmap";
 
-    state(tab, true, [...heatmapRefs, ...screenerRefs, ...watchRefs, ...windowRefs], tiers);
+    state(tab, true, [...heatmapRefs, ...watchRefs, ...windowRefs], tiers);
     openWith(tab);
 
     const subscribed = new Set(sentTypes("subscribe"));
@@ -846,17 +844,16 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     expect(sentTypes("unsubscribe")).toEqual([]);
     for (const ref of windowRefs) expect(subscribed.has(ref.symbol)).toBe(true);
     for (const ref of watchRefs) expect(subscribed.has(ref.symbol)).toBe(true);
-    for (const ref of screenerRefs) expect(subscribed.has(ref.symbol)).toBe(true);
     const admittedHeatmap = heatmapRefs.filter((ref) => subscribed.has(ref.symbol));
     const rejectedHeatmap = heatmapRefs.filter((ref) => !subscribed.has(ref.symbol));
-    expect(admittedHeatmap).toHaveLength(20);
-    expect(rejectedHeatmap).toHaveLength(40);
+    expect(admittedHeatmap).toHaveLength(40);
+    expect(rejectedHeatmap).toHaveLength(20);
     const rejectedSymbols = tab.events().filter((e) => e.type === "rejected").map((e) => e.stream.symbol);
     expect(rejectedSymbols).toEqual(rejectedHeatmap.map((ref) => ref.symbol));
 
     const extraWatch = Array.from({ length: 40 }, (_, i) => quoteOf(700 + i));
     for (const ref of extraWatch) tiers[streamId(ref)] = "watch";
-    state(tab, true, [...heatmapRefs, ...screenerRefs, ...watchRefs, ...extraWatch, ...windowRefs], tiers);
+    state(tab, true, [...heatmapRefs, ...watchRefs, ...extraWatch, ...windowRefs], tiers);
     const active = new Set<string>();
     for (const msg of socket().sent) {
       if (msg.type === "subscribe") active.add(msg.symbol);
@@ -864,18 +861,18 @@ describe("계정 몫 200을 넘으면 높은 우선순위만 허브에 구독한
     }
     expect(active.size).toBe(ACCOUNT_SYMBOL_QUOTA);
     for (const ref of heatmapRefs) expect(active.has(ref.symbol)).toBe(false);
-    expect(screenerRefs.filter((ref) => active.has(ref.symbol))).toHaveLength(30);
+    for (const ref of watchRefs) expect(active.has(ref.symbol)).toBe(true);
     for (const ref of extraWatch) expect(active.has(ref.symbol)).toBe(true);
   });
 
-  test("같은 종목이 창·관심·조건검색·히트맵에 겹쳐도 계정 몫 200에서 1종목으로만 센다", () => {
+  test("같은 종목이 창·관심·히트맵에 겹쳐도 계정 몫 200에서 1종목으로만 센다", () => {
     const tabA = new Tab();
     const tabB = new Tab();
     const shared = 0;
     const rest = Array.from({ length: ACCOUNT_SYMBOL_QUOTA - 1 }, (_, i) => quoteOf(i + 1));
     const tiersA: Record<StreamId, QuoteTier> = { [streamId(quoteOf(shared))]: "watch" };
     for (const ref of rest) tiersA[streamId(ref)] = "heatmap";
-    const tiersB: Record<StreamId, QuoteTier> = { [streamId(quoteOf(shared))]: "screener" };
+    const tiersB: Record<StreamId, QuoteTier> = { [streamId(quoteOf(shared))]: "heatmap" };
 
     state(tabA, true, [bookOf(shared), tradesOf(shared), quoteOf(shared), ...rest], tiersA);
     state(tabB, true, [quoteOf(shared)], tiersB);

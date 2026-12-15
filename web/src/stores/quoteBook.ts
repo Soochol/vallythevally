@@ -184,7 +184,6 @@ export class QuoteBook {
   } {
     const watchFront: (readonly SymbolCode[])[] = [];
     const watchNormal: (readonly SymbolCode[])[] = [];
-    const screenerLists: (readonly SymbolCode[])[] = [];
     const heatmapLists: (readonly SymbolCode[])[] = [];
     const front = new Set<SymbolCode>();
     const tiers = new Map<SymbolCode, QuoteTier>();
@@ -195,8 +194,6 @@ export class QuoteBook {
       if (lease.tier === "watch") {
         if (lease.front) watchFront.push(lease.symbols);
         else watchNormal.push(lease.symbols);
-      } else if (lease.tier === "screener") {
-        screenerLists.push(lease.symbols);
       } else {
         heatmapLists.push(lease.symbols);
       }
@@ -207,7 +204,7 @@ export class QuoteBook {
         }
       }
     }
-    return { lists: [...watchFront, ...watchNormal, ...screenerLists, ...heatmapLists], front, tiers };
+    return { lists: [...watchFront, ...watchNormal, ...heatmapLists], front, tiers };
   }
 
   private reconcile(): void {

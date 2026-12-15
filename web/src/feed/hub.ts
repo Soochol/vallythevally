@@ -76,8 +76,7 @@ const HIDDEN_QUOTA_OFFSET = 100;
 
 export const QUOTE_TIER_PRIORITY: Readonly<Record<QuoteTier, number>> = {
   watch: 4,
-  screener: 5,
-  heatmap: 6,
+  heatmap: 5,
 };
 
 export const CHANNEL_QUOTA_PRIORITY: Readonly<Record<FeedChannel, number | null>> = {

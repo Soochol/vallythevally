@@ -10,7 +10,7 @@ import { type HeatmapTable, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { readyStatus, resultRows, screenerScenario } from "./fixtures/screener";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
-import { rows as screenerRows, runButton as screenerRunButton } from "./screener-page";
+import { panel as screenerPanel, results as screenerResults, rowOf as screenerRowOf, rows as screenerRows, runButton as screenerRunButton } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 
 const NON_QUOTA_CHANNELS = new Set(["index", "vi", "whales"]);
@@ -122,10 +122,10 @@ function seedSingleColumnWatchLayout(scenario: Scenario, watchCodes: readonly st
   });
 }
 
-test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목·스크리너를 지키고 히트맵부터 잘린다", async ({ page, context, scenario, hub }) => {
+test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목을 지키고 히트맵부터 잘린다, 스크리너 결과는 허브에 없다", async ({ page, context, scenario, hub }) => {
   const watchCodes = makeCodes(200_001, 120);
   const screenerCodes = makeCodes(300_001, 30);
-  const heatmapCodes = makeCodes(400_001, 80);
+  const heatmapCodes = makeCodes(400_001, 120);
   registerSyntheticSymbols(scenario, [...watchCodes, ...screenerCodes, ...heatmapCodes]);
 
   const heatmapTable: HeatmapTable = Object.fromEntries(
@@ -179,12 +179,13 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목·
   await screenerRunButton(page).click();
   await expect(screenerRows(page).first()).toBeVisible();
 
-  const tabOneExpected = [CODE, ...watchCodes, ...screenerCodes];
+  const tabOneExpected = [CODE, ...watchCodes];
   await expect.poll(() => {
     const active = activeHubStockSymbols(hub);
     return tabOneExpected.every((code) => active.has(code));
   }).toBe(true);
   expect(hub.connections).toHaveLength(1);
+  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
 
   const heatmapTab = await context.newPage();
   await heatmapTab.setViewportSize({ width: 1440, height: 900 });
@@ -198,9 +199,12 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목·
   for (const code of tabOneExpected) {
     expect(active.has(code)).toBe(true);
   }
+  expect(screenerCodes.filter((code) => active.has(code))).toEqual([]);
+  await expect(screenerRows(page).first().getByTestId("not-realtime-badge")).toHaveCount(0);
   const subscribedHeatmap = heatmapCodes.filter((code) => active.has(code));
   const cutHeatmap = heatmapCodes.filter((code) => !active.has(code));
   expect(subscribedHeatmap.length).toBe(200 - tabOneExpected.length);
+  expect(subscribedHeatmap.length).toBeGreaterThan(0);
   expect(cutHeatmap.length).toBe(heatmapCodes.length - subscribedHeatmap.length);
   expect(hub.connections).toHaveLength(1);
 });
@@ -343,4 +347,92 @@ test("키 사용자의 관심종목 한도는 198×쓸 수 있는 키 수이며 
 
   await expect(page.locator(".ui-toast").filter({ hasText: "관심종목은 198종목까지 넣을 수 있습니다" })).toBeVisible();
   await expect(capLabel).toHaveText("206 / 198종목");
+});
+
+const SCREENER_RESULT_COUNT = 60;
+
+function seedChartAndScreenerLayout(scenario: Scenario, screenerCodes: readonly string[]): void {
+  registerSyntheticSymbols(scenario, screenerCodes);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
+    { id: "screener", link: null, kind: "screener", screen: SEEDED_SCREEN.id },
+  ];
+  scenario.documents.saveLayout({
+    ...saved,
+    windows,
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.5, h: 0.96 },
+          screener: { x: 0.51, y: 0, w: 0.49, h: 0.96 },
+        },
+        order: ["cell-0", "screener"],
+      },
+    },
+    revision: saved.revision + 1,
+  });
+  scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+  screenerScenario(scenario, {
+    status: readyStatus(),
+    result: resultRows(screenerCodes.map((code) => [code, `종목${code}`, "당일"] as const)),
+  });
+}
+
+async function scrollScreenerResultsToEnd(page: Page): Promise<void> {
+  await screenerPanel(page).evaluate((root) => {
+    for (const element of root.querySelectorAll<HTMLElement>("*")) {
+      const overflowY = getComputedStyle(element).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && element.scrollHeight > element.clientHeight + 1) element.scrollTop = element.scrollHeight;
+    }
+  });
+}
+
+test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 허브 구독에 하나도 없고 배지도 없다", async ({ page, scenario, hub }) => {
+  const screenerCodes = makeCodes(600_001, SCREENER_RESULT_COUNT);
+  const lastCode = screenerCodes[screenerCodes.length - 1]!;
+  seedChartAndScreenerLayout(scenario, screenerCodes);
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => activeHubStockSymbols(hub).has(CODE)).toBe(true);
+
+  await screenerRunButton(page).click();
+  await expect(screenerRows(page).first()).toBeVisible();
+  expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
+
+  await scrollScreenerResultsToEnd(page);
+  await expect(screenerRowOf(page, lastCode)).toBeVisible();
+  expect(activeHubStockSymbols(hub).has(CODE)).toBe(true);
+  expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
+  expect(hubStreams(hub).filter((stream) => screenerCodes.some((code) => stream.endsWith(`|${code}`)))).toEqual([]);
+  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
+});
+
+test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 직결 등록과 허브 구독에 하나도 없고 배지도 없다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  const screenerCodes = makeCodes(610_001, SCREENER_RESULT_COUNT);
+  const lastCode = screenerCodes[screenerCodes.length - 1]!;
+  seedChartAndScreenerLayout(scenario, screenerCodes);
+
+  await seedVaultKeys(page, [KEY_ONE]);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+
+  await screenerRunButton(page).click();
+  await expect(screenerRows(page).first()).toBeVisible();
+  await scrollScreenerResultsToEnd(page);
+  await expect(screenerRowOf(page, lastCode)).toBeVisible();
+
+  expect(registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  expect(screenerCodes.filter((code) => registeredSymbols(kiwoom).has(code))).toEqual([]);
+  expect(screenerCodes.filter((code) => activeHubStockSymbols(hub).has(code))).toEqual([]);
+  expect(hubStreams(hub).filter((stream) => screenerCodes.some((code) => stream.endsWith(`|${code}`)))).toEqual([]);
+  await expect(screenerResults(page).getByTestId("not-realtime-badge")).toHaveCount(0);
 });

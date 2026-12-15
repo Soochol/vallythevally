@@ -14,7 +14,7 @@ export interface StreamRef {
 
 export type StreamId = string;
 
-export type QuoteTier = "watch" | "screener" | "heatmap";
+export type QuoteTier = "watch" | "heatmap";
 
 export interface SubscribeOptions {
   readonly tier?: QuoteTier;
