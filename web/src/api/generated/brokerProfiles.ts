@@ -34,7 +34,7 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       ],
       "amend": "price_and_quantity",
       "partialCancel": true,
-      "credit": false,
+      "credit": true,
       "fillNotice": "socket"
     },
     "mock": "separate_host",
@@ -75,7 +75,7 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       ],
       "amend": "price_and_quantity",
       "partialCancel": true,
-      "credit": false,
+      "credit": true,
       "fillNotice": "socket_encrypted"
     },
     "mock": "separate_host",

@@ -1,8 +1,11 @@
+use std::collections::{HashMap, HashSet};
+
 use broker_core::limit::RateWindows;
 use broker_core::seats::{BlockReason, KeyId};
 use contract::Broker;
+use contract::SymbolCode;
 use contract::envelope::BrokerKey;
-use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayErrorCode, OrderNo};
+use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, BuyingPower, CreditBuyingPower, GatewayErrorCode, OrderNo};
 use contract::secret::SecretText;
 use domain::KstTime;
 use kis_core::auth::{MIN_ISSUE_INTERVAL_MS, approval_request_body, parse_approval_response, parse_token_response, token_request_body};
@@ -89,11 +92,36 @@ pub(super) struct Entry {
     pub(super) market: Market,
     pub(super) windows: RateWindows,
     pub(super) origins: OriginShelf,
+    pub(super) buying_powers: HashMap<SymbolCode, BuyingPower>,
+    pub(super) credit_buying_powers: HashMap<SymbolCode, CreditBuyingPower>,
+    pub(super) kis_credit_orders: HashSet<OrderNo>,
     pub(super) kis_approval: Option<SecretText>,
     pub(super) kis_cipher: Option<NoticeCipher>,
 }
 
 impl Entry {
+    pub(super) fn invalidate_buying_power(&mut self, symbol: Option<&SymbolCode>) {
+        match symbol {
+            Some(symbol) => {
+                self.buying_powers.remove(symbol);
+                self.credit_buying_powers.remove(symbol);
+            }
+            None => {
+                self.buying_powers.clear();
+                self.credit_buying_powers.clear();
+            }
+        }
+    }
+
+    pub(super) fn reset_authed_state(&mut self) {
+        self.market.reset();
+        self.origins = OriginShelf::default();
+        self.invalidate_buying_power(None);
+        self.kis_credit_orders.clear();
+        self.kis_approval = None;
+        self.kis_cipher = None;
+    }
+
     pub(super) fn socket_is_live(&self) -> bool {
         matches!(self.phase, KeyPhase::Authed { socket: SocketPhase::Live, .. })
     }
@@ -275,12 +303,11 @@ impl Engine {
                 if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
                     out.push(Output::WsClose { key: id });
                 }
-                entry.market.reset();
-                entry.origins = OriginShelf::default();
-                entry.kis_approval = None;
-                entry.kis_cipher = None;
+                entry.reset_authed_state();
             }
         }
+        entry.invalidate_buying_power(None);
+        entry.kis_credit_orders.clear();
     }
 
     pub(super) fn drain_queues(&mut self, now_ms: i64, scope: Drain, code: GatewayErrorCode, out: &mut Vec<Output>) {
@@ -294,11 +321,11 @@ impl Engine {
         self.queued = kept_orders;
         self.queued_reads = kept_reads;
         for (_, sent) in drop_orders {
-            self.unsent(sent.idempotency, code, out);
+            self.drop_queued_order(sent, code, out);
         }
         for (_, read) in drop_reads {
             if !matches!(read.purpose, Purpose::Account) {
-                self.read_failed(now_ms, read, code, out);
+                self.read_failed(now_ms, read, code, None, out);
             }
         }
         self.drain_market_queues(now_ms, scope, out);
@@ -486,12 +513,9 @@ impl Engine {
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
-            out.push(Output::WsClose { key: id });
-            entry.market.reset();
-            entry.origins = OriginShelf::default();
-            entry.kis_approval = None;
-            entry.kis_cipher = None;
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+            out.push(Output::WsClose { key: id });
+            entry.reset_authed_state();
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
         }
     }
@@ -530,14 +554,11 @@ impl Engine {
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
-            entry.market.reset();
-            entry.origins = OriginShelf::default();
-            entry.kis_approval = None;
-            entry.kis_cipher = None;
             if usable {
                 *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
             }
+            entry.reset_authed_state();
         }
     }
 
@@ -594,6 +615,9 @@ impl Engine {
                     let order_no = OrderNo::parse(&notice.order_no).ok();
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
                     self.forget_origin(id, order_no.as_ref());
+                    if let Some(entry) = self.keys.get_mut(&id) {
+                        entry.invalidate_buying_power(None);
+                    }
                     out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity, order: None } }));
                 }
             }
@@ -620,7 +644,12 @@ impl Engine {
         let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account };
         for frame in frames.iter().filter(|frame| frame.is_for(target.broker_account.as_str())) {
             let update = match frame.kind {
-                AccountKind::Balance => AccountUpdate::BalanceChanged { holding: frame.holding.clone() },
+                AccountKind::Balance => {
+                    if let Some(entry) = self.keys.get_mut(&id) {
+                        entry.invalidate_buying_power(frame.holding.as_ref().map(|holding| &holding.symbol));
+                    }
+                    AccountUpdate::BalanceChanged { holding: frame.holding.clone() }
+                }
                 AccountKind::OrderFill => {
                     let order_no = frame.fill.as_ref().and_then(|fill| fill.order_no.as_deref()).and_then(|text| OrderNo::parse(text).ok());
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
@@ -628,6 +657,9 @@ impl Engine {
                     self.forget_origin(id, named_order_no.as_ref());
                     if let Some(original) = frame.order.as_ref().and_then(|order| order.original_order_no.as_ref()) {
                         self.forget_origin(id, Some(original));
+                    }
+                    if let Some(entry) = self.keys.get_mut(&id) {
+                        entry.invalidate_buying_power(frame.order.as_ref().map(|order| &order.symbol));
                     }
                     AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity), order: frame.order.clone() }
                 }

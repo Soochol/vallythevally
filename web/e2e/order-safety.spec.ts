@@ -90,7 +90,7 @@ test("주문이 거절되면 결과 막대가 닫을 때까지 남고 사다리 
   api.placeReply = { state: "rejected", reason: "out_of_limit", orderNo: null };
   await cellAt(page, "sell", 70_300).dblclick();
   const bar = status(page);
-  await expect(bar).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(bar).toContainText("거절 · 상·하한가 범위를 벗어난 가격입니다");
   await page.clock.fastForward(60_000);
   await expect(bar).toBeVisible();
   const ladder = page.getByTestId("order-ladder");

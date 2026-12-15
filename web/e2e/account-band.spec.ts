@@ -37,19 +37,20 @@ const sizeWindow = (page: Page, width: number): Promise<void> =>
 interface Shown {
   readonly others?: boolean;
   readonly longAlias?: boolean;
-  readonly allowMargin?: boolean;
+  readonly credit?: boolean;
   readonly rateOff?: boolean;
 }
 
-async function openBand(page: Page, scenario: Scenario, { others = false, longAlias = false, allowMargin = false, rateOff = false }: Shown = {}): Promise<void> {
+async function openBand(page: Page, scenario: Scenario, { others = false, longAlias = false, credit = false, rateOff = false }: Shown = {}): Promise<void> {
   ordersOn(scenario, others ? [otherAccount()] : [], "01", longAlias ? LONG_ALIAS : undefined);
   if (rateOff) scenario.documents.saveUiState({ ...scenario.documents.uiState(), orderSettings: { ...DEFAULT_ORDER_SETTINGS, rate: false } });
   const api = tradingApi(scenario);
-  api.policy = allowMargin ? "allow_margin" : "cash_only";
+  api.funding = credit ? "credit" : "cash";
   api.holdings = [samsung, hynix];
+  api.creditHoldings = [samsung, hynix];
   api.balanceTotals = { totalPurchase: 120_000_000, totalEvaluation: 0, totalProfit: 12_345_678 };
   await openOrderWindow(page, scenario);
-  await expect(page.getByTestId("margin-policy")).toHaveText(allowMargin ? "미수 허용" : "현금");
+  await expect(page.getByTestId("order-funding")).toHaveText(credit ? "신용" : "현금");
   await expect(tab(page, "holdings")).toContainText("2");
 }
 
@@ -92,7 +93,7 @@ async function expectCompactHeaderHeight(page: Page): Promise<void> {
 }
 
 test("420px 창의 상단 1줄은 한 줄이고 단추는 미체결·보유·체결로 줄어든다", async ({ page, scenario }) => {
-  await openBand(page, scenario, { others: true, longAlias: true, allowMargin: true });
+  await openBand(page, scenario, { others: true, longAlias: true, credit: true });
   await sizeWindow(page, 420);
   await shows(tab(page, "open"), "미체결 0");
   await shows(tab(page, "holdings"), "보유 2");
@@ -123,7 +124,7 @@ test("520px 창부터는 단추 이름을 줄이지 않는다", async ({ page, s
 });
 
 test("360px 좁은 창에서도 상단 3줄이 래핑 없이 92px 고정이고 단추는 미·보·체로 줄어든다", async ({ page, scenario }) => {
-  await openBand(page, scenario, { allowMargin: true, rateOff: true });
+  await openBand(page, scenario, { credit: true, rateOff: true });
   await sizeWindow(page, 360);
   await shows(tab(page, "open"), "미 0");
   await shows(tab(page, "holdings"), "보 2");

@@ -1,32 +1,38 @@
-import type { MarginPolicy } from "../../api/generated/MarginPolicy";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
+import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOrderable";
 import type { TradingFunds } from "../../api/generated/TradingFunds";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice, formatShares, formatWon } from "../../lib/format";
 
-export const POLICY_LABEL: Readonly<Record<MarginPolicy, string>> = { cash_only: "현금", allow_margin: "미수 허용" };
-
-export const MARGIN_CONFIRM_TEXT = "미수를 허용하면 예수금을 넘는 매수가 미수로 나갑니다. 결제일(D+2)까지 입금하지 않으면 반대매매되고, 다음 날부터 30일간 미수동결됩니다.";
-
-export const MARGIN_LOCKED_TEXT = "계좌 증거금률이 100%라 미수를 허용할 수 없습니다";
+export const FUNDING_LABEL: Readonly<Record<OrderFunding, string>> = { cash: "현금", credit: "신용" };
 
 export const marginLocked = (accountRate: number | null): boolean => accountRate !== null && accountRate >= 100;
 
-export const buyableName = (policy: MarginPolicy | null): string =>
-  policy === null ? "매수 가능" : policy === "cash_only" ? "매수 가능 · 현금" : "매수 가능 · 미수 포함";
+export const cashIncludesMargin = (orderable: Pick<TradingOrderable, "marginAmount" | "marginQuantity" | "accountRate">): boolean =>
+  orderable.marginAmount !== null && orderable.marginQuantity !== null && !marginLocked(orderable.accountRate);
+
+export const buyableName = (funding: OrderFunding | null): string =>
+  funding === null ? "매수 가능" : `매수 가능 · ${FUNDING_LABEL[funding]}`;
 
 export const fundsBasis = (orderable: TradingOrderable): string => `${formatPrice(orderable.price, false)}원 기준`;
 
 export type FundsAmountScale = "l" | "m" | "b" | "s";
 
+export type CreditFundsState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly data: TradingCreditOrderable }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 export interface FundsCard {
-  readonly key: "cash" | "margin";
-  readonly policy: MarginPolicy;
+  readonly key: "cash" | "credit";
+  readonly funding: OrderFunding;
   readonly name: string;
   readonly tag: string;
   readonly amount: string;
   readonly quantity: string | null;
   readonly zero: boolean;
+  readonly disabled: boolean;
 }
 
 export interface FundsRates {
@@ -38,6 +44,8 @@ export interface FundsView {
   readonly basis: string;
   readonly cards: readonly [FundsCard, FundsCard];
   readonly amountScale: FundsAmountScale;
+  readonly noMarginAmount: string | null;
+  readonly creditUnavailableReason: string | null;
   readonly unpaid: string | null;
   readonly rates: FundsRates | null;
 }
@@ -49,24 +57,29 @@ const appliedRateText = (rate: number | null): string => (rate === null ? "-" : 
 const amountScaleFor = (longest: number): FundsAmountScale =>
   longest >= 17 ? "s" : longest >= 15 ? "b" : longest >= 12 ? "m" : "l";
 
-function limitCard(
-  key: FundsCard["key"],
-  policy: MarginPolicy,
-  name: string,
-  tag: string,
-  amount: number | null,
-  quantity: number | null,
-): FundsCard {
-  if (amount === null) return { key, policy, name, tag, amount: "-", quantity: null, zero: false };
-  return {
-    key,
-    policy,
-    name,
-    tag,
-    amount: formatWon(amount),
-    quantity: quantity === null ? null : formatShares(quantity),
-    zero: quantity === 0,
-  };
+function creditCard(credit: CreditFundsState): FundsCard {
+  switch (credit.kind) {
+    case "loading":
+      return { key: "credit", funding: "credit", name: "신용", tag: "확인 중", amount: "-", quantity: null, zero: false, disabled: true };
+    case "unavailable":
+      return { key: "credit", funding: "credit", name: "신용", tag: "사용 불가", amount: "-", quantity: null, zero: false, disabled: true };
+    case "ready": {
+      const { data } = credit;
+      if (!data.eligible) {
+        return { key: "credit", funding: "credit", name: "신용", tag: "불가 종목", amount: formatWon(0), quantity: formatShares(0), zero: true, disabled: false };
+      }
+      return {
+        key: "credit",
+        funding: "credit",
+        name: "신용",
+        tag: data.depositRate !== null ? `보증금 ${data.depositRate}%` : "융자",
+        amount: formatWon(data.amount),
+        quantity: formatShares(data.quantity),
+        zero: data.quantity === 0,
+        disabled: false,
+      };
+    }
+  }
 }
 
 function fundsRates(orderable: TradingOrderable): FundsRates | null {
@@ -77,14 +90,26 @@ function fundsRates(orderable: TradingOrderable): FundsRates | null {
   };
 }
 
-export function fundsView(orderable: TradingOrderable): FundsView {
-  const cash = limitCard("cash", "cash_only", "미수 막기", "현금만", orderable.cashAmount, orderable.cashQuantity);
-  const margin = limitCard("margin", "allow_margin", "미수 허용", "미수 포함", orderable.marginAmount, orderable.marginQuantity);
-  const longest = Math.max(cash.amount.length, margin.amount.length);
+export function fundsView(orderable: TradingOrderable, credit: CreditFundsState): FundsView {
+  const includesMargin = cashIncludesMargin(orderable);
+  const cash: FundsCard = {
+    key: "cash",
+    funding: "cash",
+    name: "현금",
+    tag: includesMargin ? "미수 포함" : "미수 없음",
+    amount: formatWon(orderable.amount),
+    quantity: formatShares(orderable.quantity),
+    zero: orderable.quantity === 0,
+    disabled: false,
+  };
+  const creditView = creditCard(credit);
+  const longest = Math.max(cash.amount.length, creditView.amount.length);
   return {
     basis: fundsBasis(orderable),
-    cards: [cash, margin],
+    cards: [cash, creditView],
     amountScale: amountScaleFor(longest),
+    noMarginAmount: includesMargin ? formatWon(orderable.cashAmount) : null,
+    creditUnavailableReason: credit.kind === "unavailable" ? credit.reason : null,
     unpaid: orderable.unpaid > 0 ? formatWon(orderable.unpaid) : null,
     rates: fundsRates(orderable),
   };

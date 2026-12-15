@@ -1,4 +1,4 @@
-use broker_core::account::{order_no, small, stock_code, unsigned, won};
+use broker_core::account::{order_no, parse_loan_date, small, stock_code, unsigned, won};
 use contract::gateway::{AccountUpdateHolding, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 use serde_json::Value;
 
@@ -54,6 +54,7 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
     let limit = won(text(values, "901")?).ok()?;
     let market = limit == 0 || text(values, "906").is_some_and(|label| label.contains("시장가"));
     let state = order_state(text(values, "913")?, text(values, "905").unwrap_or_default())?;
+    let credit = text(values, "905").is_some_and(|s| s.contains("신용")) || !matches!(text(values, "922"), None | Some("0" | "00"));
     Some(AccountUpdateOrder {
         order_no: order_no(text(values, "9203")?).ok()?,
         original_order_no: original_order_no(values)?,
@@ -65,17 +66,17 @@ pub(crate) fn account_order(values: &Value) -> Option<AccountUpdateOrder> {
         state,
         fill_price: fill_price(values).filter(|_| state == AccountUpdateOrderState::Filled),
         fill_no: fill_no(values).filter(|_| state == AccountUpdateOrderState::Filled),
+        credit,
     })
 }
 
 pub(crate) fn account_holding(values: &Value) -> Option<AccountUpdateHolding> {
-    if !matches!(text(values, "917"), None | Some("0" | "00")) {
-        return None;
-    }
+    let credit = !matches!(text(values, "917"), None | Some("0" | "00"));
+    let loan_date = if credit { text(values, "916").and_then(parse_loan_date) } else { None };
     let quantity = count(values, "930")?;
     let sellable_quantity = count(values, "933")?;
     if sellable_quantity > quantity {
         return None;
     }
-    Some(AccountUpdateHolding { symbol: stock_code(text(values, "9001")?).ok()?, quantity, sellable_quantity, average_price: won(text(values, "931")?).ok()? })
+    Some(AccountUpdateHolding { symbol: stock_code(text(values, "9001")?).ok()?, quantity, sellable_quantity, average_price: won(text(values, "931")?).ok()?, credit, loan_date })
 }

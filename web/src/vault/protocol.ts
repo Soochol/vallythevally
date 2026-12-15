@@ -141,8 +141,18 @@ export function parseOrderCommand(value: unknown): OrderCommand | null {
     const price = parseOrderPrice(value.price);
     const sided = value.side === "buy" || value.side === "sell";
     const venued = value.venue === "krx" || value.venue === "nxt" || value.venue === "sor";
-    if (!price || !sided || !venued || !isUnsigned(value.quantity, U32_MAX)) return null;
-    return { type: "place", target, symbol, side: value.side as "buy" | "sell", venue: value.venue as "krx" | "nxt" | "sor", price, quantity: value.quantity };
+    const fundingOk = value.funding === undefined || value.funding === "cash" || value.funding === "credit";
+    if (!price || !sided || !venued || !fundingOk || !isUnsigned(value.quantity, U32_MAX)) return null;
+    return {
+      type: "place",
+      target,
+      symbol,
+      side: value.side as "buy" | "sell",
+      venue: value.venue as "krx" | "nxt" | "sor",
+      price,
+      quantity: value.quantity,
+      ...(value.funding === "credit" ? { funding: "credit" as const } : {}),
+    };
   }
   if (typeof value.originalOrderNo !== "string" || !ORDER_NO.test(value.originalOrderNo)) return null;
   const originalOrderNo = value.originalOrderNo;
@@ -175,7 +185,8 @@ export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
     case "fills_range":
       return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;
     case "buying_power":
-      return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: "buying_power", symbol: value.symbol, price: value.price } : null;
+    case "credit_buying_power":
+      return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: value.type, symbol: value.symbol, price: value.price } : null;
     default:
       return null;
   }

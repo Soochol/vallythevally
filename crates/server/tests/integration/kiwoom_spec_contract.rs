@@ -411,17 +411,23 @@ fn samples() -> &'static [Sample] {
 
 const MARKET_TRS_WITHOUT_REQUEST_TYPE: [ApiId; 1] = [ApiId::Ka10100];
 
-const TRADING_TRS: [TradingApiId; 10] = [
+const TRADING_TRS: [TradingApiId; 16] = [
     TradingApiId::Ka00001,
     TradingApiId::Kt00001,
     TradingApiId::Kt00018,
     TradingApiId::Ka10075,
     TradingApiId::Kt00011,
+    TradingApiId::Kt00012,
+    TradingApiId::Kt20017,
     TradingApiId::Kt00007,
     TradingApiId::Kt10000,
     TradingApiId::Kt10001,
     TradingApiId::Kt10002,
     TradingApiId::Kt10003,
+    TradingApiId::Kt10006,
+    TradingApiId::Kt10007,
+    TradingApiId::Kt10008,
+    TradingApiId::Kt10009,
 ];
 
 fn our_trs() -> BTreeMap<&'static str, &'static str> {

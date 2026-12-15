@@ -76,11 +76,31 @@ impl Category {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct BusinessMessage(String);
+
+impl fmt::Debug for BusinessMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<business>")
+    }
+}
+
+fn clean_message(text: Option<&str>) -> Option<String> {
+    let trimmed = text?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let capped: String = trimmed.chars().take(160).collect();
+    let capped = capped.trim();
+    (!capped.is_empty()).then(|| capped.to_owned())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     category: Category,
     status: Option<u16>,
     code: Option<String>,
+    message: Option<BusinessMessage>,
 }
 
 impl Failure {
@@ -100,8 +120,12 @@ impl Failure {
         self.status
     }
 
-    fn new(category: Category, status: Option<u16>, code: Option<String>) -> Self {
-        Failure { category, status, code }
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_ref().map(|message| message.0.as_str())
+    }
+
+    fn new(category: Category, status: Option<u16>, code: Option<String>, message: Option<String>) -> Self {
+        Failure { category, status, code, message: message.map(BusinessMessage) }
     }
 }
 
@@ -125,6 +149,8 @@ struct Envelope {
     rt_cd: Option<String>,
     #[serde(default)]
     msg_cd: Option<String>,
+    #[serde(default)]
+    msg1: Option<String>,
     #[serde(default)]
     error_code: Option<String>,
 }
@@ -156,7 +182,8 @@ pub fn judge_market(status: u16, body: &str) -> Option<Failure> {
         None if status >= 500 => Category::Transient,
         None => Category::Unknown,
     };
-    Some(Failure::new(category, Some(status), code))
+    let message = (category == Category::BusinessRejected).then(|| clean_message(envelope.msg1.as_deref())).flatten();
+    Some(Failure::new(category, Some(status), code, message))
 }
 
 pub fn judge_issue(status: u16, body: &str) -> Option<Failure> {
@@ -172,7 +199,7 @@ pub fn judge_issue(status: u16, body: &str) -> Option<Failure> {
         None if status >= 500 => Category::Transient,
         None => Category::Unknown,
     };
-    Some(Failure::new(category, Some(status), code))
+    Some(Failure::new(category, Some(status), code, None))
 }
 
 pub fn judge_control(rt_cd: &str, msg_cd: &str) -> Option<Failure> {
@@ -181,7 +208,7 @@ pub fn judge_control(rt_cd: &str, msg_cd: &str) -> Option<Failure> {
     }
     let code = Some(msg_cd).filter(|code| is_code(code)).map(str::to_owned);
     let category = code.as_deref().and_then(Category::of_code).unwrap_or(Category::Unknown);
-    Some(Failure::new(category, None, code))
+    Some(Failure::new(category, None, code, None))
 }
 
 #[cfg(test)]
@@ -266,5 +293,25 @@ mod tests {
         assert_eq!(judge_control("9", "OPSP8996").unwrap().category(), Category::InUseElsewhere);
         assert_eq!(judge_control("9", "OPSP0008").unwrap().category(), Category::SeatsExceeded);
         assert_eq!(judge_control("9", "OPSQ2000").unwrap().category(), Category::Unknown);
+    }
+
+    #[test]
+    fn business_rejection_keeps_trimmed_capped_msg1_only_for_business_rejected() {
+        let rejected = judge_market(200, r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"  신용매수 불가 종목입니다  "}"#).unwrap();
+        assert_eq!(rejected.message(), Some("신용매수 불가 종목입니다"));
+        assert!(!rejected.to_string().contains("신용매수 불가 종목입니다"));
+
+        let long_msg = "가".repeat(200);
+        let long = judge_market(200, &format!(r#"{{"rt_cd":"1","msg_cd":"APBK0919","msg1":"{long_msg}"}}"#)).unwrap();
+        assert_eq!(long.message().map(|s| s.chars().count()), Some(160));
+
+        let blank = judge_market(200, r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"   "}"#).unwrap();
+        assert_eq!(blank.message(), None);
+
+        let token = judge_market(200, r#"{"rt_cd":"1","msg_cd":"EGW00123","msg1":"FAKE-SECRET"}"#).unwrap();
+        assert_eq!(token.message(), None);
+
+        let auth = judge_issue(403, r#"{"error_code":"EGW00999","msg1":"FAKE-SECRET"}"#).unwrap();
+        assert_eq!(auth.message(), None);
     }
 }

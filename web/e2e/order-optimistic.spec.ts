@@ -88,7 +88,7 @@ test("접수 응답이 오면 미체결 재조회 전에 칩이 접수로 바뀌
 test("거절·결과 불명이면 보내는 중 칩이 사라진다", async ({ page, scenario }) => {
   await ready(page, scenario);
   const cases = [
-    { price: BASE, reply: { body: commandOf("buy", { state: "rejected", reason: "invalid_order", orderNo: null }) }, text: "거절 · 주문이 받아들여지지 않았습니다" },
+    { price: BASE, reply: { body: commandOf("buy", { state: "rejected", reason: "invalid_order", orderNo: null }) }, text: "거절 · 주문 내용이 올바르지 않습니다" },
     { price: BASE - 100, reply: { body: commandOf("buy", { state: "unknown", orderNo: null }) }, text: "결과를 확인하는 주문이 있어" },
   ];
   for (const { price, reply, text } of cases) {
@@ -159,7 +159,7 @@ test("취소가 거절되면 칩이 원래대로 돌아온다", async ({ page, s
   await cancel.received;
   await expect(chipAt(page, "buy", BASE)).toHaveAttribute("data-pending", "canceling");
   cancel.reply({ body: commandOf("cancel", { targetOrderNo: "0000001", state: "rejected", reason: "order_not_found", orderNo: null }) });
-  await expect(status(page)).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("거절 · 정정·취소할 주문을 찾지 못했습니다");
   await expect(chipAt(page, "buy", BASE)).toHaveText("5");
   await notPending(chipAt(page, "buy", BASE));
 });

@@ -1,7 +1,7 @@
 import { useOutageStore } from "../api/outage/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
-import type { MarginPolicy } from "../api/generated/MarginPolicy";
-import type { OrdersMargin } from "../api/generated/OrdersMargin";
+import type { OrderFunding } from "../api/generated/contract/OrderFunding";
+import type { TradingCreditOrderable } from "../api/generated/TradingCreditOrderable";
 import { marginLocked } from "./order/funds";
 import type { NotedCommand } from "./order/notedCommand";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "./order/orderCapabilities";
@@ -144,47 +144,66 @@ export function browserCommands(): CommandStore {
   };
 }
 
-export interface MarginStore {
-  load(accountRef: string): MarginPolicy;
-  save(accountRef: string, policy: MarginPolicy): void;
+export interface FundingStore {
+  load(accountRef: string): OrderFunding;
+  save(accountRef: string, funding: OrderFunding): void;
+  subscribe(listener: () => void): () => void;
 }
 
-export function memoryMargins(): MarginStore {
-  const policies = new Map<string, MarginPolicy>();
-  return { load: (ref) => policies.get(ref) ?? "cash_only", save: (ref, policy) => void policies.set(ref, policy) };
-}
+const FUNDING_KEY = "tikk-gw-funding:";
 
-const MARGIN_KEY = "tikk-gw-margin:";
-
-export function browserMargins(): MarginStore {
-  const fallback = memoryMargins();
+function createFundingStore(
+  storage?: { load(ref: string): OrderFunding | null; save(ref: string, funding: OrderFunding): void },
+): FundingStore {
+  const fallback = new Map<string, OrderFunding>();
+  const listeners = new Set<() => void>();
+  const load = (ref: string): OrderFunding => storage?.load(ref) ?? fallback.get(ref) ?? "cash";
   return {
-    load: (ref) => {
-      try {
-        return localStorage.getItem(MARGIN_KEY + ref) === "allow_margin" ? "allow_margin" : fallback.load(ref);
-      } catch {
-        return fallback.load(ref);
-      }
+    load,
+    save: (ref, funding) => {
+      const prev = load(ref);
+      fallback.set(ref, funding);
+      storage?.save(ref, funding);
+      if (prev === funding) return;
+      for (const listener of [...listeners]) listener();
     },
-    save: (ref, policy) => {
-      fallback.save(ref, policy);
-      try {
-        localStorage.setItem(MARGIN_KEY + ref, policy);
-      } catch {
-        return;
-      }
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
 
+export const memoryFunding = (): FundingStore => createFundingStore();
+
+export const browserFunding = (): FundingStore =>
+  createFundingStore({
+    load: (ref) => {
+      try {
+        const stored = localStorage.getItem(FUNDING_KEY + ref);
+        return stored === null ? null : stored === "credit" ? "credit" : "cash";
+      } catch {
+        return null;
+      }
+    },
+    save: (ref, funding) => {
+      try {
+        localStorage.setItem(FUNDING_KEY + ref, funding);
+      } catch {
+        return;
+      }
+    },
+  });
+
 export interface OrdersDeps {
   readonly gateway: OrderCaller;
   readonly commands: CommandStore;
-  readonly margins?: MarginStore;
+  readonly funding?: FundingStore;
   readonly signer: DeviceSigner;
   readonly now: () => number;
   readonly nameOf: (code: string) => Promise<string>;
   readonly noteOf?: (idempotencyKey: string) => string | undefined;
+  readonly queryNoteOf?: (key: string) => string | undefined;
   readonly fence?: OrderFence;
   readonly audit?: Pick<OrderAudit, "result">;
   readonly bind?: () => Promise<void>;
@@ -207,12 +226,16 @@ export function targetOf(ref: string): BrokerAccountRef | null {
 }
 
 export class OrderRefused extends ApiRequestError {
-  constructor(readonly error: GatewayError) {
-    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : REFUSED_TEXT, {
-      reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
-      retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
-      manualActionRequired: error.manualActionRequired,
-    });
+  constructor(readonly error: GatewayError, message?: string) {
+    super(
+      error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable",
+      message ?? (error.code === "not_connected" ? NOT_CONNECTED_TEXT : REFUSED_TEXT),
+      {
+        reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
+        retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
+        manualActionRequired: error.manualActionRequired,
+      },
+    );
     this.name = "OrderRefused";
   }
 }
@@ -269,7 +292,10 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
   return `batch-${base64url(digest)}`;
 }
 
-const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "funds", "fills", "fills_range"]);
+const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "credit_buying_power", "funds", "fills", "fills_range"]);
+
+const queryNoteKey = (call: GatewayCall): string | null =>
+  "target" in call ? `${accountRefOf(call.target)}|${call.type}` : null;
 
 const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand => command;
 
@@ -278,13 +304,15 @@ export class DirectOrders {
   private readonly mayHaveLeft = new Set<string>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
-  private readonly fallbackMargins = memoryMargins();
+  private readonly fallbackFunding = memoryFunding();
 
   constructor(private readonly deps: OrdersDeps) {}
 
   private async ask(call: GatewayCall): Promise<GatewayReply> {
     const outcome = await this.deps.gateway.call(call);
-    if (outcome.status === "err") throw new OrderRefused(outcome.error);
+    const noteKey = queryNoteKey(call);
+    const note = noteKey === null ? undefined : this.deps.queryNoteOf?.(noteKey);
+    if (outcome.status === "err") throw new OrderRefused(outcome.error, note);
     if (SERVED_CALLS.has(call.type)) useOutageStore.getState().noteServed();
     return outcome.reply;
   }
@@ -362,16 +390,49 @@ export class DirectOrders {
     };
   }
 
+  private async foldCreditHoldings(items: readonly Holding[]): Promise<TradingHolding[]> {
+    const grouped = new Map<string, Holding[]>();
+    for (const item of items) {
+      const existing = grouped.get(item.symbol);
+      if (existing) existing.push(item);
+      else grouped.set(item.symbol, [item]);
+    }
+    return Promise.all([...grouped.values()].map(async (lots): Promise<TradingHolding> => {
+      if (lots.length === 1) return this.holding(lots[0]!);
+      const first = lots[0]!;
+      const quantity = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+      const sellableQuantity = lots.reduce((sum, lot) => sum + lot.sellableQuantity, 0);
+      const evaluationProfit = lots.reduce((sum, lot) => sum + lot.profitWon, 0);
+      const totalCost = lots.reduce((sum, lot) => sum + lot.averagePrice * lot.quantity, 0);
+      const averagePrice = quantity > 0 ? Math.round(totalCost / quantity) : first.averagePrice;
+      return {
+        code: first.symbol,
+        name: await this.deps.nameOf(first.symbol),
+        quantity,
+        sellableQuantity,
+        averagePrice,
+        currentPrice: first.currentPrice,
+        evaluationProfit,
+        profitRateCenti: totalCost > 0 ? Math.round((evaluationProfit * 10_000) / totalCost) : null,
+      };
+    }));
+  }
+
   async balance(account: string | null): Promise<TradingBalance> {
     const target = await this.target(account);
     const holdings = await this.askOrNetwork({ type: "holdings", target });
     const balance = await this.askOrNetwork({ type: "balance", target });
     if (holdings.type !== "holdings" || balance.type !== "balance") throw new ApiRequestError("internal", "주문 서버 답이 잔고가 아니다");
-    const rows = await Promise.all(holdings.items.map(async (item) => ({ credit: item.credit, row: await this.holding(item) })));
+    const cashItems = holdings.items.filter((item) => !item.credit);
+    const creditItems = holdings.items.filter((item) => item.credit);
+    const [cashHoldings, creditHoldings] = await Promise.all([
+      Promise.all(cashItems.map((item) => this.holding(item))),
+      this.foldCreditHoldings(creditItems),
+    ]);
     return {
       accountRef: accountRefOf(target),
-      holdings: rows.filter((item) => !item.credit).map((item) => item.row),
-      creditHoldings: rows.filter((item) => item.credit).map((item) => item.row),
+      holdings: cashHoldings,
+      creditHoldings,
       totalPurchase: balance.balance.purchaseWon,
       totalEvaluation: balance.balance.evaluationWon,
       totalProfit: balance.balance.profitWon,
@@ -399,6 +460,7 @@ export class DirectOrders {
       orderedAt: kstClock(order.placedAtMs),
       originalOrderNo: null,
       venue: "krx",
+      credit: order.credit,
     };
   }
 
@@ -457,16 +519,15 @@ export class DirectOrders {
     if (reply.type !== "buying_power") throw new ApiRequestError("internal", "주문 서버 답이 주문 가능 금액이 아니다");
     const power = reply.power;
     const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
-    const policy = this.margins().load(accountRefOf(target));
-    const margin = policy === "allow_margin" && power.marginWon !== undefined && power.marginQuantity !== undefined && !marginLocked(rate(power.accountRateCenti));
+    const accountRate = rate(power.accountRateCenti);
+    const includesMargin = power.marginWon !== undefined && power.marginQuantity !== undefined && !marginLocked(accountRate);
     return {
       accountRef: accountRefOf(target),
       code,
       side,
       price,
-      amount: margin ? power.marginWon! : power.cashWon,
-      quantity: margin ? power.marginQuantity! : power.cashQuantity,
-      policy,
+      amount: includesMargin ? power.marginWon! : power.cashWon,
+      quantity: includesMargin ? power.marginQuantity! : power.cashQuantity,
       cashAmount: power.cashWon,
       cashQuantity: power.cashQuantity,
       marginAmount: power.marginWon ?? null,
@@ -474,8 +535,26 @@ export class DirectOrders {
       deposit: power.depositWon ?? null,
       unpaid: power.unpaidWon,
       stockRate: rate(power.stockRateCenti),
-      accountRate: rate(power.accountRateCenti),
+      accountRate,
       appliedRate: rate(power.appliedRateCenti),
+    };
+  }
+
+  async creditOrderable(account: string | null, code: string, price: number): Promise<TradingCreditOrderable> {
+    if (!Number.isInteger(price) || price <= 0) throw new ApiRequestError("bad_request", "가격은 0보다 커야 합니다");
+    const target = await this.target(account);
+    const reply = await this.askOrNetwork({ type: "credit_buying_power", target, symbol: code, price });
+    if (reply.type !== "credit_buying_power") throw new ApiRequestError("internal", "주문 서버 답이 신용 주문 가능 금액이 아니다");
+    const power = reply.power;
+    return {
+      accountRef: accountRefOf(target),
+      code,
+      price,
+      eligible: power.eligible,
+      amount: power.amountWon,
+      quantity: power.quantity,
+      depositRate: power.depositRateCenti === undefined ? null : power.depositRateCenti / 100,
+      reason: power.reason ?? null,
     };
   }
 
@@ -495,14 +574,21 @@ export class DirectOrders {
     };
   }
 
-  async setMarginPolicy(policy: MarginPolicy, account: string | null): Promise<OrdersMargin> {
-    const target = await this.target(account);
-    this.margins().save(accountRefOf(target), policy);
-    return { policy };
+  funding(accountRef: string): OrderFunding {
+    return this.fundingStore().load(accountRef);
   }
 
-  private margins(): MarginStore {
-    return this.deps.margins ?? this.fallbackMargins;
+  setFunding(funding: OrderFunding, accountRef: string): OrderFunding {
+    this.fundingStore().save(accountRef, funding);
+    return funding;
+  }
+
+  subscribeFunding(listener: () => void): () => void {
+    return this.fundingStore().subscribe(listener);
+  }
+
+  private fundingStore(): FundingStore {
+    return this.deps.funding ?? this.fallbackFunding;
   }
 
   async commands(account: string | null): Promise<OrderCommands> {
@@ -573,16 +659,16 @@ export class DirectOrders {
     return this.resolveUnresolved(key, null);
   }
 
-  private remember(command: NotedCommand): OrderCommand {
+  private remember(command: NotedCommand): NotedCommand {
     const list = this.deps.commands.load(command.accountRef);
     const next = [command, ...list.filter((item) => item.commandId !== command.commandId)].slice(0, MAX_COMMANDS);
     this.deps.commands.save(command.accountRef, next);
     return command;
   }
 
-  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<OrderCommand> {
+  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<NotedCommand> {
     const at = Math.floor(this.deps.now() / 1000);
-    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand => {
+    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): NotedCommand => {
       if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.ask(commandId);
       return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     };
@@ -592,13 +678,12 @@ export class DirectOrders {
     this.signed.set(commandId, first);
     let outcome;
     try {
-      const cashOnly = this.margins().load(accountRefOf(target)) === "cash_only";
       const order = await signOrder(this.deps.signer, first, commandId, this.deps.now());
       if (!resend && handOver?.withdrawn()) {
         this.signed.delete(commandId);
         return this.rejectNow(commandId, target, base, "not_sent");
       }
-      const answering = this.deps.gateway.call({ type: "order", order, cashOnly });
+      const answering = this.deps.gateway.call({ type: "order", order });
       handOver?.handedOver(() => this.deps.gateway.withdraw?.(commandId));
       outcome = await answering;
     } catch (error) {
@@ -613,27 +698,29 @@ export class DirectOrders {
     const note = this.deps.noteOf?.(commandId);
     if (outcome.status === "ok") {
       useOutageStore.getState().noteServed();
-      return record("accepted", null, outcome.reply.type === "order_accepted" ? outcome.reply.orderNo : null);
+      return record("accepted", null, outcome.reply.type === "order_accepted" ? outcome.reply.orderNo : null, note);
     }
     if (outcome.error.code === "unknown" || outcome.error.code === "idempotency_conflict") return record("unknown", null, null);
     return record("rejected", rejectReasonOf(outcome.error), null, note);
   }
 
-  private rejectNow(commandId: string, target: BrokerAccountRef, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, reason: OrderRejectReason): OrderCommand {
+  private rejectNow(commandId: string, target: BrokerAccountRef, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, reason: OrderRejectReason): NotedCommand {
     const at = Math.floor(this.deps.now() / 1000);
     return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state: "rejected", reason, orderNo: null, reconciled: false, createdAt: at, updatedAt: at });
   }
 
-  async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<OrderCommand> {
+  async place(input: OrderPlaceInput, handOver?: PlaceHandOver): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     const kind = input.orderType ?? "limit";
     const capabilities = this.capabilitiesOfTarget(target);
     if (!priceKindSupported(capabilities, kind) || !routeSupported(capabilities, input.venue ?? "krx")) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (input.funding === "credit" && !capabilities.credit) return this.rejectNow(input.commandId, target, base, "invalid_order");
     if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price: OrderPrice = kind === "limit" ? { kind: "limit", price: input.price! } : { kind };
-    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base, handOver);
+    const funding = input.funding === "credit" ? { funding: "credit" as const } : {};
+    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity, ...funding }, base, handOver);
   }
 
   private async openOrder(target: BrokerAccountRef, orderNo: string): Promise<OpenOrder | null> {
@@ -642,7 +729,7 @@ export class DirectOrders {
     return (await this.fetchOpen(target)).find((order) => order.orderNo === orderNo) ?? null;
   }
 
-  async modify(input: OrderModifyInput): Promise<OrderCommand> {
+  async modify(input: OrderModifyInput): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
@@ -651,7 +738,7 @@ export class DirectOrders {
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 
-  async cancel(input: OrderCancelInput): Promise<OrderCommand> {
+  async cancel(input: OrderCancelInput): Promise<NotedCommand> {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     if (!order) return this.rejectNow(input.commandId, target, { kind: "cancel", code: null, venue: null, quantity: null, price: null, targetOrderNo: input.orderNo }, "order_not_found");
@@ -665,7 +752,7 @@ export class DirectOrders {
     return { accountRef: ref, blocked: this.blocked(ref, null), commands: [command], alreadyDone: await this.goneAmongRejected(target, [command]) };
   }
 
-  private cancelListed(commandId: string, target: BrokerAccountRef, order: Pick<OpenOrder, "symbol" | "orderNo" | "remainingQuantity">): Promise<OrderCommand> {
+  private cancelListed(commandId: string, target: BrokerAccountRef, order: Pick<OpenOrder, "symbol" | "orderNo" | "remainingQuantity">): Promise<NotedCommand> {
     const base = { kind: "cancel", code: order.symbol, venue: null, quantity: order.remainingQuantity, price: null, targetOrderNo: order.orderNo } as const;
     return this.send(commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
   }

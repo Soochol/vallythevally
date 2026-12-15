@@ -162,6 +162,7 @@ mod tests {
             state,
             fill_price: None,
             fill_no: None,
+            credit: false,
         }
     }
 
@@ -238,14 +239,14 @@ mod tests {
     }
 
     #[test]
-    fn a_cash_balance_notice_carries_the_holding_and_a_credit_one_does_not() {
-        let values = json!({"9201": "1111111111", "9001": "005930", "917": "00", "930": "102", "931": "154116", "933": "100"});
+    fn cash_and_credit_balance_notices_carry_holdings_with_credit_flag_and_loan_date() {
+        let values = json!({"9201": "1111111111", "9001": "005930", "917": "00", "916": "20261210", "930": "102", "931": "154116", "933": "100"});
         let frame = account_frame_of("04", values.clone());
-        assert_eq!(frame.holding, Some(AccountUpdateHolding { symbol: SymbolCode::parse("005930").unwrap(), quantity: 102, sellable_quantity: 100, average_price: 154_116 }));
+        assert_eq!(frame.holding, Some(AccountUpdateHolding { symbol: SymbolCode::parse("005930").unwrap(), quantity: 102, sellable_quantity: 100, average_price: 154_116, credit: false, loan_date: None }));
         assert_eq!(frame.order, None);
         let mut credit = values.clone();
         credit["917"] = json!("03");
-        assert_eq!(account_frame_of("04", credit).holding, None);
+        assert_eq!(account_frame_of("04", credit).holding, Some(AccountUpdateHolding { symbol: SymbolCode::parse("005930").unwrap(), quantity: 102, sellable_quantity: 100, average_price: 154_116, credit: true, loan_date: Some("20261210".into()) }));
         let mut sold_out = values.clone();
         sold_out["930"] = json!("0");
         sold_out["933"] = json!("0");
@@ -253,6 +254,18 @@ mod tests {
         let mut unreadable = values;
         unreadable["933"] = json!("103");
         assert_eq!(account_frame_of("04", unreadable).holding, None);
+    }
+
+    #[test]
+    fn credit_order_notices_set_credit_from_kind_or_credit_code() {
+        let by_kind = account_frame_of("00", order_values("접수", "+신용매수", "0000000")).order.unwrap();
+        assert!(by_kind.credit);
+        let mut by_code = order_values("접수", "+매수", "0000000");
+        by_code["922"] = json!("03");
+        assert!(account_frame_of("00", by_code).order.unwrap().credit);
+        let mut cash_code = order_values("접수", "+매수", "0000000");
+        cash_code["922"] = json!("00");
+        assert!(!account_frame_of("00", cash_code).order.unwrap().credit);
     }
 
     #[test]

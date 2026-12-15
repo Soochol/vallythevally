@@ -2,7 +2,7 @@ import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome
 import type { EngineAccountQuery, EngineAccountTarget, EngineOrderEvent, EngineOrderWire } from "./types";
 
 export interface QueryTarget {
-  queryResult(id: number, outcome: GatewayOutcome): void;
+  queryResult(id: number, outcome: GatewayOutcome, text?: string): void;
 }
 
 export interface QueryDeskDeps {
@@ -31,7 +31,7 @@ export class QueryDesk<TPort extends QueryTarget = QueryTarget> {
     const waiter = this.pending.get(event.request);
     if (waiter === undefined) return true;
     this.pending.delete(event.request);
-    waiter.port.queryResult(waiter.id, event.outcome);
+    waiter.port.queryResult(waiter.id, event.outcome, event.text);
     return true;
   }
 

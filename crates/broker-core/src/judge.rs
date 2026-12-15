@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide, OrderVenue};
 
 pub const PROBE_WINDOW_MS: i64 = 5_000;
 pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
@@ -36,11 +36,14 @@ fn venue_agrees(sent: OrderVenue, seen: OrderVenue) -> bool {
 }
 
 pub fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, open: &[OpenOrder], fills: &[Fill]) -> Verdict {
-    let OrderCommand::Place { symbol, side, venue, price, quantity, .. } = command else { return Verdict::Ambiguous };
+    let OrderCommand::Place { symbol, side, venue, price, quantity, funding, .. } = command else { return Verdict::Ambiguous };
     let since = sent_at_ms.saturating_sub(PROBE_WINDOW_MS);
     let until = sent_at_ms.saturating_add(PLACED_AFTER_SEND_MS);
     let mut candidates: HashSet<OrderNo> = HashSet::new();
     for order in open {
+        if order.credit && *funding == OrderFunding::Cash {
+            continue;
+        }
         if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && order.placed_at_ms <= until && !known.contains(&order.order_no) {
             candidates.insert(order.order_no.clone());
         }
@@ -78,11 +81,11 @@ mod tests {
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
 
     fn place(venue: OrderVenue, price: OrderPrice, quantity: u32) -> OrderCommand {
-        OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue, price, quantity }
+        OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue, price, quantity, funding: OrderFunding::Cash }
     }
 
     fn open(order_no: &str, price: OrderPrice, quantity: u32, placed_at_ms: i64) -> OpenOrder {
-        OpenOrder { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, price, quantity, remaining_quantity: quantity, placed_at_ms }
+        OpenOrder { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, price, quantity, remaining_quantity: quantity, placed_at_ms, credit: false }
     }
 
     fn fill(order_no: &str, quantity: u64, price: u32, venue: OrderVenue, filled_at_ms: i64) -> Fill {
@@ -139,5 +142,16 @@ mod tests {
         assert_eq!(same, Verdict::Found(OrderNo::parse("5").unwrap()));
         let two = judge(&command, SENT, &none, &[open("5", OrderPrice::Market, 2, SENT), open("6", OrderPrice::Limit { price: 1 }, 2, SENT)], &[]);
         assert_eq!(two, Verdict::Ambiguous);
+    }
+
+    #[test]
+    fn a_credit_open_order_does_not_match_a_cash_place_but_unknown_credit_flag_still_matches_credit() {
+        let none = HashSet::new();
+        let cash = place(OrderVenue::Krx, LIMIT, 3);
+        let credit_open = OpenOrder { credit: true, ..open("10", LIMIT, 3, SENT) };
+        assert_eq!(judge(&cash, SENT, &none, std::slice::from_ref(&credit_open), &[]), Verdict::Absent);
+        let credit_cmd = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kis, broker_account: BrokerAccountNo::parse("1234567801").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: LIMIT, quantity: 3, funding: OrderFunding::Credit };
+        assert_eq!(judge(&credit_cmd, SENT, &none, &[credit_open], &[]), Verdict::Found(OrderNo::parse("10").unwrap()));
+        assert_eq!(judge(&credit_cmd, SENT, &none, &[open("11", LIMIT, 3, SENT)], &[]), Verdict::Found(OrderNo::parse("11").unwrap()));
     }
 }

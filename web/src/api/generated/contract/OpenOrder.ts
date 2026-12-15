@@ -4,4 +4,4 @@ import type { OrderPrice } from "./OrderPrice";
 import type { OrderSide } from "./OrderSide";
 import type { SymbolCode } from "./SymbolCode";
 
-export type OpenOrder = { orderNo: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, placedAtMs: number, };
+export type OpenOrder = { orderNo: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, placedAtMs: number, credit: boolean, };

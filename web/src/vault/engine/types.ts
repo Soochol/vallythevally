@@ -76,7 +76,8 @@ export type EngineAccountQuery =
   | { readonly type: "fills" }
   | { readonly type: "funds" }
   | { readonly type: "fills_range"; readonly from: string; readonly to: string }
-  | { readonly type: "buying_power"; readonly symbol: string; readonly price: number };
+  | { readonly type: "buying_power"; readonly symbol: string; readonly price: number }
+  | { readonly type: "credit_buying_power"; readonly symbol: string; readonly price: number };
 
 export interface EngineAccountTarget {
   readonly broker: string;
@@ -97,7 +98,7 @@ export type EngineOrderEvent =
   | { readonly type: "order_diagnostic"; readonly key: string; readonly diagnostic: OrderDiagnostic }
   | { readonly type: "order_outside_engine"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
-  | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome; readonly text?: string }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
 export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_manual", "order_diagnostic", "order_outside_engine", "order_resolved", "account_query_result", "account"];

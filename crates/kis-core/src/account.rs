@@ -1,4 +1,4 @@
-use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde::Deserialize;
 
 use broker_core::account::*;
@@ -41,6 +41,8 @@ struct KisBalanceRow {
     evlu_pfls_amt: String,
     #[serde(default)]
     loan_amt: String,
+    #[serde(default)]
+    loan_dt: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -87,9 +89,19 @@ pub fn kis_funds(pages: &[KisBalancePage]) -> Result<AccountFunds, Unreadable> {
 pub fn kis_holdings(pages: &[KisBalancePage]) -> Result<Vec<Holding>, Unreadable> {
     let mut out = Vec::new();
     for row in pages.iter().flat_map(|page| &page.output1) {
-        let credit = !row.loan_amt.trim().is_empty() && integer(&row.loan_amt)? != 0;
-        let found = holding(&row.pdno, &row.hldg_qty, &row.ord_psbl_qty, &row.pchs_avg_pric, &row.prpr, &row.evlu_pfls_amt, credit);
-        if let Some(found) = if credit { found.ok().flatten() } else { found? } {
+        let parsed_loan_date = parse_loan_date(&row.loan_dt);
+        let credit = (!row.loan_amt.trim().is_empty() && integer(&row.loan_amt)? != 0) || parsed_loan_date.is_some();
+        let loan_date = if credit { parsed_loan_date } else { None };
+        if let Some(found) = holding(HoldingFields {
+            symbol: &row.pdno,
+            quantity: &row.hldg_qty,
+            sellable: &row.ord_psbl_qty,
+            average: &row.pchs_avg_pric,
+            current: &row.prpr,
+            profit: &row.evlu_pfls_amt,
+            credit,
+            loan_date,
+        })? {
             out.push(found);
         }
     }
@@ -139,7 +151,7 @@ pub fn kis_open_orders(pages: &[KisOpenOrdersPage], now_ms: i64) -> Result<Vec<O
         }
         let limit = won(&row.ord_unpr)?;
         let price = if row.ord_dvsn_cd.trim() == KIS_MARKET_ORDER || limit == 0 { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
-        out.push(OpenOrder { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, side: kis_side(&row.sll_buy_dvsn_cd)?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.ord_tmd, now_ms)? });
+        out.push(OpenOrder { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, side: kis_side(&row.sll_buy_dvsn_cd)?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.ord_tmd, now_ms)?, credit: false });
     }
     Ok(out)
 }
@@ -176,6 +188,7 @@ pub fn kis_order_origins(pages: &[KisOpenOrdersPage]) -> Result<Vec<OrderOrigin>
             remaining: small(unsigned(&row.psbl_qty)?)?,
             route,
             branch: Some(branch.to_owned()),
+            credit: false,
         });
     }
     Ok(origins)
@@ -232,6 +245,33 @@ pub fn kis_buying_power(page: &KisBuyingPage) -> Result<BuyingPower, Unreadable>
         stock_rate_centi: None,
         account_rate_centi: None,
         applied_rate_centi: None,
+    })
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisCreditBuyingPage {
+    #[serde(default)]
+    output: KisCreditBuyingOutput,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisCreditBuyingOutput {
+    #[serde(default)]
+    max_buy_amt: String,
+    #[serde(default)]
+    max_buy_qty: String,
+    #[serde(default, rename = "ord_psbl_cash")]
+    _ord_psbl_cash: String,
+}
+
+pub fn kis_credit_buying_power(page: &KisCreditBuyingPage) -> Result<CreditBuyingPower, Unreadable> {
+    let output = &page.output;
+    Ok(CreditBuyingPower {
+        eligible: true,
+        amount_won: non_negative(&output.max_buy_amt)?,
+        quantity: non_negative(&output.max_buy_qty)?,
+        deposit_rate_centi: None,
+        reason: None,
     })
 }
 
@@ -347,5 +387,41 @@ mod tests {
         let got: Vec<(&str, &str, Option<&str>)> = origins.iter().map(|origin| (origin.order_no.as_str(), origin.route, origin.branch.as_deref())).collect();
         let want: Vec<(&str, &str, Option<&str>)> = cases.iter().filter_map(|(odno, _, _, expected)| expected.map(|(route, branch)| (*odno, route, Some(branch)))).collect();
         assert_eq!(got, want);
+        assert!(origins.iter().all(|origin| !origin.credit));
+    }
+
+    #[test]
+    fn holdings_detect_credit_by_loan_amt_or_loan_dt_and_propagate_credit_parse_errors() {
+        let page: KisBalancePage = serde_json::from_value(json!({
+            "output1": [
+                {"pdno": "005930", "hldg_qty": "10", "ord_psbl_qty": "10", "pchs_avg_pric": "70000", "prpr": "71000", "evlu_pfls_amt": "10000", "loan_amt": "0", "loan_dt": "00000000"},
+                {"pdno": "000660", "hldg_qty": "4", "ord_psbl_qty": "4", "pchs_avg_pric": "180000", "prpr": "185000", "evlu_pfls_amt": "20000", "loan_amt": "500000", "loan_dt": "20261210"},
+                {"pdno": "035420", "hldg_qty": "2", "ord_psbl_qty": "2", "pchs_avg_pric": "200000", "prpr": "205000", "evlu_pfls_amt": "10000", "loan_amt": "0", "loan_dt": "20261212"}
+            ]
+        })).unwrap();
+        let rows = kis_holdings(&[page]).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!((rows[0].credit, rows[0].loan_date.as_deref()), (false, None));
+        assert_eq!((rows[1].credit, rows[1].loan_date.as_deref()), (true, Some("20261210")));
+        assert_eq!((rows[2].credit, rows[2].loan_date.as_deref()), (true, Some("20261212")));
+
+        let broken: KisBalancePage = serde_json::from_value(json!({
+            "output1": [
+                {"pdno": "000660", "hldg_qty": "bad", "ord_psbl_qty": "4", "pchs_avg_pric": "180000", "prpr": "185000", "evlu_pfls_amt": "20000", "loan_amt": "500000", "loan_dt": "20261210"}
+            ]
+        })).unwrap();
+        assert!(kis_holdings(&[broken]).is_err());
+    }
+
+    #[test]
+    fn credit_buying_power_reads_max_buy_amt_and_qty() {
+        let page: KisCreditBuyingPage = serde_json::from_value(json!({
+            "output": {"max_buy_amt": "2800000", "max_buy_qty": "40", "ord_psbl_cash": "1000000"}
+        })).unwrap();
+        assert_eq!(
+            kis_credit_buying_power(&page).unwrap(),
+            CreditBuyingPower { eligible: true, amount_won: 2_800_000, quantity: 40, deposit_rate_centi: None, reason: None }
+        );
+        assert!(kis_credit_buying_power(&KisCreditBuyingPage::default()).is_err());
     }
 }

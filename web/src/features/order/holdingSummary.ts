@@ -1,3 +1,5 @@
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
+import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -11,6 +13,11 @@ import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 
 export type ProfitUnit = "won" | "percent";
+
+const NO_HOLDINGS: readonly TradingHolding[] = [];
+
+export const holdingsForFunding = (balance: TradingBalance | null, funding: OrderFunding): readonly TradingHolding[] =>
+  funding === "credit" ? (balance?.creditHoldings ?? NO_HOLDINGS) : (balance?.holdings ?? NO_HOLDINGS);
 
 export const holdingOf = (holdings: readonly TradingHolding[], code: string): TradingHolding | null => holdings.find((h) => h.code === code && h.quantity > 0) ?? null;
 
@@ -83,10 +90,18 @@ const notYetListed = (groups: ReadonlyMap<string, PriceGroup>, write: { readonly
 export const sellQuantityAtPrice = (groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, price: number, listedAt: number): number =>
   (groups.get(groupKey("sell", price))?.quantity ?? 0) + sendingSells(writes, code).reduce((sum, write) => sum + (write.price === price && notYetListed(groups, write, listedAt) ? write.quantity : 0), 0);
 
-export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, listedAt: number): number {
+export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, listedAt: number, credit?: boolean): number {
   let quantity = 0;
-  for (const group of groups.values()) if (group.side === "sell") quantity += group.quantity;
-  for (const write of sendingSells(writes, code)) if (notYetListed(groups, write, listedAt)) quantity += write.quantity;
+  for (const group of groups.values()) {
+    if (group.side !== "sell") continue;
+    if (credit === undefined) quantity += group.quantity;
+    else quantity += group.orders.reduce((sum, order) => sum + (order.credit === credit ? order.openQuantity : 0), 0);
+  }
+  for (const write of sendingSells(writes, code)) {
+    if (credit !== undefined && (write.credit ?? false) !== credit) continue;
+    const listed = listedSellQuantity(groups, write.price);
+    if (listed === 0 ? credit !== undefined : notYetListed(groups, write, listedAt)) quantity += write.quantity;
+  }
   return quantity;
 }
 

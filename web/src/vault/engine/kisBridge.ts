@@ -7,6 +7,7 @@ export const KIS_BRIDGE_PROBE_PATH = "/oauth2/tokenP";
 const TICKET_PATTERN = /^[A-Za-z0-9._-]{1,256}$/;
 const KIS_ORDER_PATHS: ReadonlySet<string> = new Set([
   "/uapi/domestic-stock/v1/trading/order-cash",
+  "/uapi/domestic-stock/v1/trading/order-credit",
   "/uapi/domestic-stock/v1/trading/order-rvsecncl",
 ]);
 

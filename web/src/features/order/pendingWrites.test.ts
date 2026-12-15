@@ -3,7 +3,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { createPendingWrites, PENDING_MEMORY_MS } from "./pendingWrites";
 
 const order = (orderNo: string, price = 70_000, openQuantity = 10): TradingOpenOrder => ({
-  orderNo, code: "005930", name: "삼성전자", side: "buy", quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx",
+  orderNo, code: "005930", name: "삼성전자", side: "buy", quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit: false,
 });
 
 function clocked() {

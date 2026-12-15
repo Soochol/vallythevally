@@ -1,5 +1,7 @@
 const ACCOUNT_PATH: &str = "/api/dostk/acnt";
 const ORDER_PATH: &str = "/api/dostk/ordr";
+const CREDIT_ORDER_PATH: &str = "/api/dostk/crdordr";
+const STOCK_INFO_PATH: &str = "/api/dostk/stkinfo";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TradingApiId {
@@ -8,15 +10,30 @@ pub enum TradingApiId {
     Kt00018,
     Ka10075,
     Kt00011,
+    Kt00012,
+    Kt20017,
     Kt00007,
     Kt10000,
     Kt10001,
     Kt10002,
     Kt10003,
+    Kt10006,
+    Kt10007,
+    Kt10008,
+    Kt10009,
 }
 
 impl TradingApiId {
-    pub const ORDER_WRITES: [TradingApiId; 4] = [TradingApiId::Kt10000, TradingApiId::Kt10001, TradingApiId::Kt10002, TradingApiId::Kt10003];
+    pub const ORDER_WRITES: [TradingApiId; 8] = [
+        TradingApiId::Kt10000,
+        TradingApiId::Kt10001,
+        TradingApiId::Kt10002,
+        TradingApiId::Kt10003,
+        TradingApiId::Kt10006,
+        TradingApiId::Kt10007,
+        TradingApiId::Kt10008,
+        TradingApiId::Kt10009,
+    ];
 
     pub fn is_order_write(self) -> bool {
         Self::ORDER_WRITES.contains(&self)
@@ -24,8 +41,10 @@ impl TradingApiId {
 
     pub const fn path(self) -> &'static str {
         match self {
-            TradingApiId::Ka00001 | TradingApiId::Kt00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00007 => ACCOUNT_PATH,
+            TradingApiId::Ka00001 | TradingApiId::Kt00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00012 | TradingApiId::Kt00007 => ACCOUNT_PATH,
+            TradingApiId::Kt20017 => STOCK_INFO_PATH,
             TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003 => ORDER_PATH,
+            TradingApiId::Kt10006 | TradingApiId::Kt10007 | TradingApiId::Kt10008 | TradingApiId::Kt10009 => CREDIT_ORDER_PATH,
         }
     }
 
@@ -36,11 +55,17 @@ impl TradingApiId {
             TradingApiId::Kt00018 => "kt00018",
             TradingApiId::Ka10075 => "ka10075",
             TradingApiId::Kt00011 => "kt00011",
+            TradingApiId::Kt00012 => "kt00012",
+            TradingApiId::Kt20017 => "kt20017",
             TradingApiId::Kt00007 => "kt00007",
             TradingApiId::Kt10000 => "kt10000",
             TradingApiId::Kt10001 => "kt10001",
             TradingApiId::Kt10002 => "kt10002",
             TradingApiId::Kt10003 => "kt10003",
+            TradingApiId::Kt10006 => "kt10006",
+            TradingApiId::Kt10007 => "kt10007",
+            TradingApiId::Kt10008 => "kt10008",
+            TradingApiId::Kt10009 => "kt10009",
         }
     }
 }

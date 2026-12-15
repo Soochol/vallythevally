@@ -48,7 +48,12 @@ pub enum EngineEvent {
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     OrderOutsideEngine { key: IdempotencyKey },
-    AccountQueryResult { request: u64, outcome: GatewayOutcome },
+    AccountQueryResult {
+        request: u64,
+        outcome: GatewayOutcome,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     MarketQueryResult { request: u64, outcome: MarketQueryOutcome },
     RestResult { request: u64, outcome: RestOutcome },
     InvalidSymbols { symbols: Vec<SymbolCode> },

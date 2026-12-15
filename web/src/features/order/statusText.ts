@@ -68,8 +68,11 @@ const describe = (command: OrderCommand): string => {
 
 export function statusOfCommand(command: NotedCommand): OrderStatus {
   switch (command.state) {
-    case "accepted":
-      return { tone: "ok", text: `접수 · ${describe(command)}`, undoOrderNo: command.kind === "buy" || command.kind === "sell" ? command.orderNo ?? undefined : undefined };
+    case "accepted": {
+      const undoOrderNo = command.kind === "buy" || command.kind === "sell" ? command.orderNo ?? undefined : undefined;
+      if (command.note !== undefined) return { tone: "warn", text: command.note, undoOrderNo };
+      return { tone: "ok", text: `접수 · ${describe(command)}`, undoOrderNo };
+    }
     case "rejected":
       return { tone: "error", text: `거절 · ${command.note ?? (command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다")}` };
     case "unknown":

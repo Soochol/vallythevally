@@ -213,7 +213,7 @@ test("상세 알림이 오는 계좌의 쓰기 완료는 바로 묻지 않고 �
   vi.useFakeTimers({ shouldAdvanceTime: true });
   setupOrderEnv();
   const view = mount("order-quiet");
-  noticesOf(view.client).hear(ACCOUNT, { kind: "holding", holding: { symbol: CODE, quantity: 1, sellableQuantity: 1, averagePrice: BASE } }, { open: ["open"], balance: ["balance"] });
+  noticesOf(view.client).hear(ACCOUNT, { kind: "holding", holding: { symbol: CODE, quantity: 1, sellableQuantity: 1, averagePrice: BASE, credit: false } }, { open: ["open"], balance: ["balance"] });
   const account = () => view.spy.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify([...ORDER_QUERY_KEY, ACCOUNT])).length;
 
   act(() => view.writes().place(sell));
@@ -236,7 +236,7 @@ test("접수 답보다 체결 알림이 먼저 오면 상태 줄은 접수로 �
 
   act(() => view.writes().place(sell));
   await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
-  act(() => noticesOf(view.client).hear(ACCOUNT, { kind: "order", order: { orderNo: "0000501", symbol: CODE, side: "sell", price: { kind: "market" }, quantity: 2, remainingQuantity: 0, state: "filled", fillPrice: BASE - 100 } }, { open: ["open"], balance: ["balance"] }));
+  act(() => noticesOf(view.client).hear(ACCOUNT, { kind: "order", order: { orderNo: "0000501", symbol: CODE, side: "sell", price: { kind: "market" }, quantity: 2, remainingQuantity: 0, state: "filled", fillPrice: BASE - 100, credit: false } }, { open: ["open"], balance: ["balance"] }));
   gates[0]!.resolve(acceptedSell(idOf(env, 0), "0000501"));
 
   await waitFor(() => expect(view.writes().queued).toBe(0));

@@ -75,7 +75,7 @@ export type WorkerToApp =
   | { readonly type: "event"; readonly event: EngineAppEvent }
   | { readonly type: "order_event"; readonly event: DeskEvent }
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }
-  | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome; readonly text?: string }
   | { readonly type: "market_query_result"; readonly id: number; readonly outcome: EngineMarketQueryOutcome }
   | { readonly type: "accumulate_result"; readonly id: number; readonly payload: unknown }
   | { readonly type: "accumulate_event"; readonly event: unknown }

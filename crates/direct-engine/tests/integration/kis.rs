@@ -88,7 +88,7 @@ fn query_result(outputs: &[Output], request: u64) -> Vec<GatewayOutcome> {
     events(outputs)
         .into_iter()
         .filter_map(|event| match event {
-            EngineEvent::AccountQueryResult { request: got, outcome } if *got == request => Some(outcome.clone()),
+            EngineEvent::AccountQueryResult { request: got, outcome, .. } if *got == request => Some(outcome.clone()),
             _ => None,
         })
         .collect()
@@ -231,7 +231,7 @@ fn kis_issue_rate_limit_waits_ten_minutes_and_kiwoom_ip_halt_does_not_stop_kis()
     let kw_added = mixed.command(Command::AddKey { id: key_id(2), key: kiwoom });
     let ip_halt = mixed.reply(calls(&kw_added)[0].id, answer(r#"{"return_code":3,"return_msg":"[8050:지정단말기 인증실패]"}"#));
     assert!(!ip_halt.contains(&Output::WsClose { key: key_id(1) }));
-    let kis_place = OrderCommand::Place { target: target(account_dashed()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2 };
+    let kis_place = OrderCommand::Place { target: target(account_dashed()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2, funding: contract::gateway::OrderFunding::Cash };
     let sent = mixed.command(Command::PlaceOrder { key: idem("p"), command: kis_place });
     assert_eq!(calls(&sent).len(), 1);
     assert_eq!(calls(&sent)[0].broker, Broker::Kis);
@@ -240,7 +240,7 @@ fn kis_issue_rate_limit_waits_ten_minutes_and_kiwoom_ip_halt_does_not_stop_kis()
 #[test]
 fn kis_place_amend_and_cancel_send_expected_headers_and_bodies_and_redact_debug() {
     let mut rig = Rig::live();
-    let buy = OrderCommand::Place { target: target(account_plain()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Sor, price: OrderPrice::Limit { price: 70_000 }, quantity: 4 };
+    let buy = OrderCommand::Place { target: target(account_plain()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Sor, price: OrderPrice::Limit { price: 70_000 }, quantity: 4, funding: contract::gateway::OrderFunding::Cash };
     let placed = rig.command(Command::PlaceOrder { key: idem("b1"), command: buy });
     let call = calls(&placed)[0].clone();
     assert_eq!((call.broker, call.method, call.path.as_str(), call.api_id.as_str()), (Broker::Kis, HttpMethod::Post, "/uapi/domestic-stock/v1/trading/order-cash", "TTTC0012U"));
@@ -354,7 +354,7 @@ const KIS_NO_FILLS: &str = r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[]}"#;
 const KIS_RATE_LIMITED: &str = r#"{"rt_cd":"1","msg_cd":"EGW00201","msg1":"초당 거래건수를 초과하였습니다."}"#;
 
 fn kis_place(account: BrokerAccountNo, quantity: u32) -> OrderCommand {
-    OrderCommand::Place { target: target(account), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity }
+    OrderCommand::Place { target: target(account), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity, funding: contract::gateway::OrderFunding::Cash }
 }
 
 fn kis_open_row(number: &str, quantity: u32, remaining: u32) -> String {

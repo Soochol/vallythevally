@@ -8,7 +8,7 @@ pub const KIS_WINDOW: &str = "kis";
 pub const SCREEN_RESERVED_SLOTS: u32 = 2;
 pub const HISTORY_SPARE_SLOTS: u32 = 2;
 pub const SCREEN_ACTIVITY_SPAN_MS: i64 = 10_000;
-pub const ORDER_WRITE_TRS: [&str; 4] = ["kt10000", "kt10001", "kt10002", "kt10003"];
+pub const ORDER_WRITE_TRS: [&str; 8] = ["kt10000", "kt10001", "kt10002", "kt10003", "kt10006", "kt10007", "kt10008", "kt10009"];
 
 const SPAN_MS: i64 = SEND_WINDOW_MS + WINDOW_MARGIN_MS;
 

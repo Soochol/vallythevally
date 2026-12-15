@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { ApiRequestError } from "../../api/http";
-import { accountQueryKey, commandsQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
+import { accountQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 
 export const ORDER_REFRESH_SPACING_MS = 1_100;
 export const ORDER_QUIET_MS = 2_000;
@@ -72,5 +72,5 @@ export function refreshOrderQueries(client: QueryClient, queryKey: QueryKey): vo
 
 export function refreshAfterQuiet(client: QueryClient, account: string): void {
   void client.invalidateQueries({ queryKey: commandsQueryKey(account) });
-  refreshWhenQuiet(client, account, [accountQueryKey(account), orderableAccountQueryKey(account)]);
+  refreshWhenQuiet(client, account, [accountQueryKey(account), orderableAccountQueryKey(account), creditOrderableAccountQueryKey(account)]);
 }

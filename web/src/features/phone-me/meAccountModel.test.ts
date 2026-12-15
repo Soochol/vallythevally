@@ -55,6 +55,7 @@ const SAMPLE_OPEN_ORDERS: readonly TradingOpenOrder[] = [
     orderedAt: "091000",
     originalOrderNo: null,
     venue: "krx",
+    credit: false,
   },
   {
     orderNo: "102",
@@ -68,6 +69,7 @@ const SAMPLE_OPEN_ORDERS: readonly TradingOpenOrder[] = [
     orderedAt: "101530",
     originalOrderNo: null,
     venue: "krx",
+    credit: false,
   },
 ];
 

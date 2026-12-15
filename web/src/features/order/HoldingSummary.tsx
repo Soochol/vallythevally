@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
 import { formatQuantity, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
-import { buyableName, POLICY_LABEL } from "../../orders/order/funds";
+import { buyableName, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
 import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, sellableFill } from "./holdingSummary";
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
   readonly balance: TradingBalance | null;
   readonly holding: TradingHolding | null;
   readonly orderable: TradingOrderable | null;
+  readonly funding: OrderFunding;
+  readonly credit: CreditFundsState;
   readonly buyableProblem: string | null;
   readonly sellOrdered: number;
   readonly unit: ProfitUnit;
@@ -22,7 +25,7 @@ interface Props {
   readonly onFill: (input: string) => void;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
+export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, funding, credit, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
@@ -37,7 +40,12 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, accoun
     observer.observe(summary);
     return () => observer.disconnect();
   }, [funds]);
-  const policy = orderable?.policy ?? null;
+  const activeAmount = funding === "cash"
+    ? (orderable?.amount ?? null)
+    : credit.kind === "ready"
+      ? (credit.data.eligible ? credit.data.amount : 0)
+      : null;
+  const shownFunding = orderable === null ? null : funding;
   const tone = holding === null ? undefined : holding.evaluationProfit > 0 ? "up" : holding.evaluationProfit < 0 ? "down" : undefined;
   const profit = profitDisplay(holding, unit);
   return (
@@ -55,14 +63,14 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, accoun
           <b className="od-profit-value" data-alt={profit.alternate} title={profit.current}><span>{profit.current}</span></b>
         </button>
       </div>
-      <button type="button" ref={opener} className="ui-chip od-buyable-chip" data-size="xs" data-tone={policy === "cash_only" ? "success" : policy === "allow_margin" ? "warning" : undefined} data-testid="summary-buyable" data-policy={policy ?? undefined} data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined} aria-label={buyableName(policy)} aria-expanded={funds} disabled={orderable === null} title={buyableProblem ?? buyableName(policy)} onClick={() => setFunds((open) => !open)}>
-        {policy !== null
-          ? <span className="od-policy-tag" data-testid="margin-policy" data-policy={policy}>{POLICY_LABEL[policy]}</span>
+      <button type="button" ref={opener} className="ui-chip od-buyable-chip" data-size="xs" data-testid="summary-buyable" data-funding={shownFunding ?? undefined} data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined} aria-label={buyableName(shownFunding)} aria-expanded={funds} disabled={orderable === null} title={buyableProblem ?? buyableName(shownFunding)} onClick={() => setFunds((open) => !open)}>
+        {shownFunding !== null
+          ? <span className="od-funding-tag" data-testid="order-funding" data-funding={shownFunding}>{FUNDING_LABEL[shownFunding]}</span>
           : <span className="od-kv-label">매수 가능</span>}
         {orderable !== null && orderable.unpaid > 0 && <i className="od-unpaid-dot" aria-label="미수금 있음" />}
-        <b title={orderable === null ? undefined : formatWon(orderable.amount)}>{orderable === null ? "-" : formatWon(orderable.amount)}</b>
+        <b title={activeAmount === null ? undefined : formatWon(activeAmount)}>{activeAmount === null ? "-" : formatWon(activeAmount)}</b>
       </button>
-      {funds && orderable !== null && <FundsPopover account={account} accountText={accountText} balance={balance} orderable={orderable} opener={opener} onClose={() => setFunds(false)} />}
+      {funds && orderable !== null && <FundsPopover account={account} accountText={accountText} balance={balance} orderable={orderable} funding={funding} credit={credit} opener={opener} onClose={() => setFunds(false)} />}
     </div>
   );
 });

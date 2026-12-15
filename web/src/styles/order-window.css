@@ -223,7 +223,7 @@
 .od-account-bar:has([data-inline-symbol-editing]) [data-inline-symbol-editing] { width:var(--size-180); min-width:0; max-width:100%; }
 .od-head-inline { display:inline-flex; align-items:center; gap:var(--size-4); flex:0 1 auto; min-width:0; }
 .od-account-label { margin-right:auto; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); font-size:var(--ctrl-fs-sub); font-variant-numeric:tabular-nums; }
-.od-env, .od-route, .od-policy { flex:none; white-space:nowrap; }
+.od-env, .od-route { flex:none; white-space:nowrap; }
 .od-route { color:var(--text-2); font-size:var(--ctrl-fs-sub); font-weight:600; }
 .od-route-note { color:var(--warning); font-size:var(--ctrl-fs-sub); }
 .od-account-tabs { display:flex; flex:none; align-items:center; gap:var(--size-2); }
@@ -256,7 +256,7 @@
 .od-rows-head, .od-rows li { display:grid; align-items:center; column-gap:var(--win-pad-xs); font-variant-numeric:tabular-nums; }
 .od-rows-head { height:var(--win-colhead-h); border-bottom:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-row-sub); }
 .od-rows li { height:var(--row-h); font-size:var(--fs-row); }
-.od-rows-head[data-kind=open], .od-rows[data-kind=open] li { grid-template-columns:var(--size-54) var(--size-28) minmax(0, 1fr) var(--size-64) var(--size-72) var(--size-48); }
+.od-rows-head[data-kind=open], .od-rows[data-kind=open] li { grid-template-columns:52px 50px minmax(0, 1fr) 40px 60px var(--size-48); }
 .od-rows-head[data-kind=fills], .od-rows[data-kind=fills] li { grid-template-columns:var(--size-54) var(--size-28) minmax(0, 1fr) var(--size-64) var(--size-72); }
 .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--size-64) var(--size-72) var(--size-84); }
 .od-rows-head[data-kind=open] span:nth-child(n+4):nth-child(-n+5), .od-rows-head[data-kind=fills] span:nth-child(n+4), .od-rows-head[data-kind=holdings] span:nth-child(n+2) { text-align:right; }
@@ -264,6 +264,7 @@
 .od-row-cancel { justify-self:end; height:var(--ctl-s); min-width:var(--size-48); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-size:var(--ctrl-fs-sub); font-weight:600; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .od-row-cancel:hover:not(:disabled) { background:color-mix(in srgb, var(--danger) 24%, transparent); border-color:var(--danger); }
 .od-row-cancel:disabled { border-color:var(--line); background:transparent; color:var(--text-3); cursor:not-allowed; }
+.od-rows .od-side { white-space:nowrap; }
 .od-rows li[data-side=sell] .od-side { color:var(--down); } .od-rows li[data-side=buy] .od-side { color:var(--up); }
 .od-rows .od-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .od-rows .od-symbol { margin:0; padding:0; text-align:left; color:inherit; font:inherit; }
@@ -284,8 +285,7 @@ button.od-kv:not(:disabled) .od-kv-label { text-decoration:underline dotted; tex
 .od-kv[data-tone=up] b { color:var(--up); } .od-kv[data-tone=down] b { color:var(--down); }
 .od-buyable-chip { flex:none; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; }
 .od-buyable-chip:disabled, .od-buyable-chip:disabled * { color: var(--text-off); cursor:default; }
-.od-buyable-chip[data-policy=cash_only] .od-policy-tag { color:var(--success); font-weight:700; }
-.od-buyable-chip[data-policy=allow_margin] .od-policy-tag, .od-buyable-chip[data-policy=allow_margin] b { color:var(--warning); font-weight:700; }
+.od-funding-tag { color:var(--text-2); font-weight:600; }
 .od-buyable-chip b { font-size:var(--ctrl-fs-s); font-weight:600; white-space:nowrap; }
 @container od-summary (width < 410px) {
   .od-summary { gap:var(--size-4); padding:0 var(--size-6); }
@@ -339,7 +339,6 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 
 .od-ladder-wrap[data-exploring] { box-shadow:inset 0 0 0 var(--size-1) var(--accent); }
 
-.od-cellbtn[data-policy=allow_margin] b { color:var(--warning); }
 .od-cellbtn small { display:flex; align-items:center; gap:var(--s1); }
 .od-unpaid-dot { flex:none; width:var(--size-5); height:var(--size-5); border-radius:50%; background:var(--danger); }
 .od-cell .od-preview[data-over] { color:var(--danger); text-decoration:line-through; }
@@ -390,9 +389,6 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-funds-failure { display:flex; justify-content:space-between; align-items:center; gap:var(--ctrl-gap); margin-top:var(--s2); color:var(--text-2); font-size:var(--ctrl-fs-sub); }
 .od-funds-note { margin:var(--ctrl-gap) 0 0; color:var(--text-3); font-size:var(--ctrl-fs-sub); }
 .od-funds-note[data-tone=error] { color:var(--danger); }
-.od-funds-confirm { margin-top:var(--ctrl-gap); padding:var(--ctrl-pad-x); border-radius:var(--r-m); background:var(--warning-soft); color:var(--text); font-size:var(--ctrl-fs-sub); }
-.od-funds-confirm p { margin:0 0 var(--s2); }
-.od-funds-confirm-actions { display:flex; justify-content:flex-end; gap:var(--s3); }
 .od-account-pick { display:inline-flex; align-items:center; gap:var(--size-3); height:var(--ctl-s); min-width:0; padding:0 var(--size-6); border:var(--size-1) solid var(--line); border-radius:var(--r-m); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .od-account-pick svg { flex:none; }
 .od-account-pick:hover { background:var(--hover); border-color:var(--line-strong); color:var(--text); }

@@ -481,7 +481,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
       const orders = groups.get(groupKey(group.side, group.price))?.orders ?? [];
       return [
         { kind: "heading", label: `${formatPrice(group.price, false)}원 ${SIDE_LABEL[group.side]} 주문` },
-        ...orders.map((order): OrderListItem => ({ kind: "order", label: order.openQuantity.toLocaleString("ko-KR"), order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
+        ...orders.map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
         { kind: "separator" },
         { kind: "action", label: "이 가격 모두 취소", danger: true, disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
       ];

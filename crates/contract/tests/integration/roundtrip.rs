@@ -463,6 +463,7 @@ fn place_order() -> SignedOrder {
             venue: OrderVenue::Krx,
             price: OrderPrice::Limit { price: 71_500 },
             quantity: 10,
+            funding: OrderFunding::Cash,
         },
         idempotency_key: IdempotencyKey::parse("01JD2X6Y8Z9A0B1C2D3E4F5G6H").unwrap(),
         signed_at_ms: NOW * 1000,
@@ -517,8 +518,9 @@ fn ticket_requests_and_switches_have_fixed_signing_text() {
 #[test]
 fn gateway_messages_round_trip_as_json() {
     let calls = [
-        GatewayCall::Order { order: place_order(), cash_only: false },
+        GatewayCall::Order { order: place_order() },
         GatewayCall::Balance { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1").unwrap() } },
+        GatewayCall::CreditBuyingPower { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1").unwrap() }, symbol: symbol("005930"), price: 71_500 },
         GatewayCall::Lease { until: LeaseUntil::MarketClose },
         GatewayCall::Detach,
     ];
@@ -772,11 +774,58 @@ fn amend_and_market_signing_inputs_are_fixed_text_shared_with_the_web() {
     let key = IdempotencyKey::parse("cmd-0000000000000001").unwrap();
     let amend = OrderCommand::Amend { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), price: OrderPrice::Limit { price: 70000 }, quantity: 3 };
     assert_eq!(amend.signing_input(&key, 7), "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nlimit:70000\n3");
-    let market = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Sell, venue: OrderVenue::Sor, price: OrderPrice::Market, quantity: 2 };
+    let market = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Sell, venue: OrderVenue::Sor, price: OrderPrice::Market, quantity: 2, funding: OrderFunding::Cash };
     assert_eq!(market.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nsell\nsor\nmarket\n2");
+    assert!(!serde_json::to_string(&market).unwrap().contains("funding"));
+    let credit = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2, funding: OrderFunding::Credit };
+    assert_eq!(credit.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nbuy\nkrx\nlimit:70000\n2\ncredit");
+    let credit_json = serde_json::to_string(&credit).unwrap();
+    assert!(credit_json.contains(r#""funding":"credit""#));
+    assert_eq!(serde_json::from_str::<OrderCommand>(&credit_json).unwrap(), credit);
     let partial = OrderCommand::Cancel { target, symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), quantity: Some(4) };
     assert_eq!(partial.signing_input(&key, 9), "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\ncancel\n005930\n0000123\n4");
     assert_eq!(SignedOrderSwitch::signing_input(false, 10), "tikk-order-switch-v1\noff\n10");
+}
+
+#[test]
+fn buying_power_cash_limit_reflects_margin_and_credit_power_round_trips() {
+    let base = BuyingPower {
+        cash_won: 1_000_000,
+        cash_quantity: 10,
+        margin_won: Some(2_500_000),
+        margin_quantity: Some(25),
+        deposit_won: Some(1_000_000),
+        unpaid_won: 0,
+        stock_rate_centi: Some(4_000),
+        account_rate_centi: Some(4_000),
+        applied_rate_centi: Some(4_000),
+    };
+    assert!(base.includes_margin());
+    assert_eq!((base.cash_limit_won(), base.cash_limit_quantity()), (2_500_000, 25));
+
+    let full_cash = BuyingPower { account_rate_centi: Some(10_000), ..base };
+    assert!(!full_cash.includes_margin());
+    assert_eq!((full_cash.cash_limit_won(), full_cash.cash_limit_quantity()), (1_000_000, 10));
+
+    let no_margin = BuyingPower { margin_won: None, margin_quantity: None, account_rate_centi: None, ..base };
+    assert!(!no_margin.includes_margin());
+    assert_eq!((no_margin.cash_limit_won(), no_margin.cash_limit_quantity()), (1_000_000, 10));
+
+    let no_margin_qty = BuyingPower { margin_quantity: None, ..base };
+    assert!(!no_margin_qty.includes_margin());
+    assert_eq!((no_margin_qty.cash_limit_won(), no_margin_qty.cash_limit_quantity()), (1_000_000, 10));
+
+    let kis_margin = BuyingPower { account_rate_centi: None, ..base };
+    assert!(kis_margin.includes_margin());
+    assert_eq!((kis_margin.cash_limit_won(), kis_margin.cash_limit_quantity()), (2_500_000, 25));
+
+    let credit = CreditBuyingPower { eligible: true, amount_won: 3_000_000, quantity: 40, deposit_rate_centi: Some(4_500), reason: None };
+    let reply = GatewayReply::CreditBuyingPower { power: credit.clone() };
+    let text = serde_json::to_string(&reply).unwrap();
+    assert_eq!(serde_json::from_str::<GatewayReply>(&text).unwrap(), reply);
+    assert!(!text.contains("reason"));
+    let ineligible = CreditBuyingPower { eligible: false, amount_won: 0, quantity: 0, deposit_rate_centi: None, reason: Some("신용불가".into()) };
+    assert_eq!(serde_json::from_str::<CreditBuyingPower>(&serde_json::to_string(&ineligible).unwrap()).unwrap(), ineligible);
 }
 
 #[test]

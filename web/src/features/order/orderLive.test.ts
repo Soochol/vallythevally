@@ -12,8 +12,8 @@ import { statusOfFill } from "./statusText";
 
 afterEach(() => vi.useRealTimers());
 
-const noticed = (orderNo: string, state: AccountUpdateOrderState, remainingQuantity: number, originalOrderNo?: string): AccountUpdateOrder =>
-  ({ orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_100 }, quantity: 10, remainingQuantity, state, ...(originalOrderNo === undefined ? {} : { originalOrderNo }) });
+const noticed = (orderNo: string, state: AccountUpdateOrderState, remainingQuantity: number, originalOrderNo?: string, credit = false): AccountUpdateOrder =>
+  ({ orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_100 }, quantity: 10, remainingQuantity, state, credit, ...(originalOrderNo === undefined ? {} : { originalOrderNo }) });
 
 const rows = (orders: readonly TradingOpenOrder[]) => orders.map((order) => [order.orderNo, order.price, order.openQuantity]);
 
@@ -25,13 +25,35 @@ test("정정 확인은 원주문을 빼고 새 주문을 넣으며, 거부는 �
   expect(rows(openAfterNotice(resting, noticed("0000001", "cancelled", 0)))).toEqual([]);
 });
 
-test("잔고 알림은 그 종목의 수량·가능 수량·단가만 덮고, 0주면 빼며, 처음 보는 종목은 넣는다", () => {
-  const balance: TradingBalance = { accountRef: "a", holdings: [{ code: "005930", name: "삼성전자", quantity: 3, sellableQuantity: 3, averagePrice: 69_000, currentPrice: 70_000, evaluationProfit: 3_000, profitRateCenti: 145 }], creditHoldings: [], totalPurchase: 207_000, totalEvaluation: 210_000, totalProfit: 3_000, estimatedAsset: null };
-  const bought = balanceAfterNotice(balance, { symbol: "005930", quantity: 5, sellableQuantity: 4, averagePrice: 69_400 });
+test("잔고 알림은 현금과 신용을 분리해 패치하고 대출일이 실린 기존 신용 종목은 덮지 않는다", () => {
+  const balance: TradingBalance = {
+    accountRef: "a",
+    holdings: [{ code: "005930", name: "삼성전자", quantity: 3, sellableQuantity: 3, averagePrice: 69_000, currentPrice: 70_000, evaluationProfit: 3_000, profitRateCenti: 145 }],
+    creditHoldings: [{ code: "005930", name: "삼성전자", quantity: 20, sellableQuantity: 20, averagePrice: 68_000, currentPrice: 70_000, evaluationProfit: 40_000, profitRateCenti: 294 }],
+    totalPurchase: 207_000,
+    totalEvaluation: 210_000,
+    totalProfit: 3_000,
+    estimatedAsset: null,
+  };
+  const bought = balanceAfterNotice(balance, { symbol: "005930", quantity: 5, sellableQuantity: 4, averagePrice: 69_400, credit: false });
   expect(bought.holdings[0]).toMatchObject({ name: "삼성전자", quantity: 5, sellableQuantity: 4, averagePrice: 69_400, evaluationProfit: 3_000 });
+  expect(bought.creditHoldings[0]?.quantity).toBe(20);
   expect(bought.totalPurchase).toBe(207_000);
-  expect(balanceAfterNotice(balance, { symbol: "005930", quantity: 0, sellableQuantity: 0, averagePrice: 0 }).holdings).toEqual([]);
-  expect(balanceAfterNotice(balance, { symbol: "000660", quantity: 2, sellableQuantity: 2, averagePrice: 100 }).holdings.map((holding) => holding.code)).toEqual(["005930", "000660"]);
+  expect(balanceAfterNotice(balance, { symbol: "005930", quantity: 0, sellableQuantity: 0, averagePrice: 0, credit: false }).holdings).toEqual([]);
+  expect(balanceAfterNotice(balance, { symbol: "000660", quantity: 2, sellableQuantity: 2, averagePrice: 100, credit: false }).holdings.map((holding) => holding.code)).toEqual(["005930", "000660"]);
+
+  const creditWhole = balanceAfterNotice(balance, { symbol: "005930", quantity: 15, sellableQuantity: 15, averagePrice: 68_500, credit: true });
+  expect(creditWhole.holdings[0]?.quantity).toBe(3);
+  expect(creditWhole.creditHoldings[0]).toMatchObject({ quantity: 15, sellableQuantity: 15, averagePrice: 68_500 });
+
+  const creditLotExisting = balanceAfterNotice(balance, { symbol: "005930", quantity: 8, sellableQuantity: 8, averagePrice: 68_000, credit: true, loanDate: "20261201" });
+  expect(creditLotExisting).toBe(balance);
+
+  const creditLotNew = balanceAfterNotice(balance, { symbol: "000660", quantity: 4, sellableQuantity: 4, averagePrice: 200_000, credit: true, loanDate: "20261205" });
+  expect(creditLotNew.holdings).toEqual(balance.holdings);
+  expect(creditLotNew.creditHoldings.map((holding) => [holding.code, holding.quantity])).toEqual([["005930", 20], ["000660", 4]]);
+
+  expect(openAfterNotice([], noticed("0000010", "accepted", 10, undefined, true))[0]?.credit).toBe(true);
 });
 
 test("체결가가 없는 알림은 주문가를 체결가처럼 보이지 않는다", () => {

@@ -108,13 +108,18 @@ describe("엔진 실행기", () => {
       () => undefined,
       () => undefined,
     );
-    rig.engine.reply([call({ id: 1, path: "/api/dostk/ordr", apiId: "kt10000" }), call({ id: 2, path: "/api/dostk/acnt", apiId: "ka10075" })]);
+    rig.engine.reply([
+      call({ id: 1, path: "/api/dostk/ordr", apiId: "kt10000" }),
+      call({ id: 2, path: "/api/dostk/crdordr", apiId: "kt10006" }),
+      call({ id: 3, path: "/api/dostk/acnt", apiId: "ka10075" }),
+    ]);
     host.dispatch({ type: "tick" });
     await settle();
     const results = rig.engine.inputs.flatMap((item) => (item.input.type === "http" ? [item.input.value] : []));
     expect(results).toEqual([
       { id: 1, result: { type: "failed", stage: "await_response", timedOut: false } },
-      { id: 2, result: { type: "failed", stage: "connect", timedOut: false } },
+      { id: 2, result: { type: "failed", stage: "await_response", timedOut: false } },
+      { id: 3, result: { type: "failed", stage: "connect", timedOut: false } },
     ]);
   });
 

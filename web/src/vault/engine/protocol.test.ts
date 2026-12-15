@@ -96,13 +96,15 @@ const signed = (command: unknown) => ({ deviceKey: DEVICE, command, idempotencyK
 describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
   test("계좌 조회는 증권사·계좌·종류를 검사한다", () => {
     const target = { broker: "kiwoom", brokerAccount: "5000000100" };
-    for (const query of [{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "funds" }, { type: "buying_power", symbol: "005930", price: 70_000 }]) {
+    for (const query of [{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "funds" }, { type: "buying_power", symbol: "005930", price: 70_000 }, { type: "credit_buying_power", symbol: "005930", price: 70_000 }]) {
       expect(parseAppPortMessage({ type: "query", id: 1, target, query })).toEqual({ type: "query", id: 1, target, query });
     }
     for (const bad of [
       { target, query: { type: "orders" } },
       { target, query: { type: "buying_power", symbol: "x", price: 1 } },
       { target, query: { type: "buying_power", symbol: "005930", price: -1 } },
+      { target, query: { type: "credit_buying_power", symbol: "x", price: 1 } },
+      { target, query: { type: "credit_buying_power", symbol: "005930", price: -1 } },
       { target: { broker: "x", brokerAccount: "5000000100" }, query: { type: "balance" } },
       { target: { broker: "kiwoom", brokerAccount: "no good" }, query: { type: "balance" } },
       { target, query: undefined },
@@ -114,12 +116,16 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
   test("서명된 주문은 모양을 검사해 알려진 칸만 남기고 tClick은 유한 수일 때만 받는다", () => {
     const parsed = parseAppPortMessage({ type: "order", id: 1, order: { ...signed(PLACE), extra: "x" } });
     expect(parsed).toEqual({ type: "order", id: 1, order: signed(PLACE) });
+    expect(parseAppPortMessage({ type: "order", id: 1, order: signed({ ...PLACE, funding: "credit" }) })).toEqual({ type: "order", id: 1, order: signed({ ...PLACE, funding: "credit" }) });
+    expect(parseAppPortMessage({ type: "order", id: 1, order: signed({ ...PLACE, funding: "cash" }) })).toEqual({ type: "order", id: 1, order: signed(PLACE) });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed(PLACE), tClick: 1234.5 })).toEqual({ type: "order", id: 1, order: signed(PLACE), tClick: 1234.5 });
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed(PLACE), tClick: Number.NaN })).toEqual({ type: "unknown", id: 1 });
     for (const command of [
       { ...PLACE, symbol: "lower" },
       { ...PLACE, side: "hold" },
       { ...PLACE, venue: "x" },
+      { ...PLACE, funding: "margin" },
+      { ...PLACE, funding: 1 },
       { ...PLACE, price: { kind: "limit", price: -1 } },
       { ...PLACE, price: { kind: "stop" } },
       { ...PLACE, quantity: 1.5 },

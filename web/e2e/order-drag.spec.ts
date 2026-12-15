@@ -247,7 +247,7 @@ test("일부가 거절되면 원래 가격에 남았다고 알리고 다시 보�
       : { orderNo: `9${orderNo.slice(1)}`, price, targetOrderNo: orderNo };
   };
   await dragTotal(page, 69_800);
-  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건 실패(69,900에 그대로) · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건 실패(69,900에 그대로) · 매수 가능 금액을 넘습니다");
   await expect(chipAt(page, "buy", 69_900)).toHaveAttribute("data-failed", "");
   await status(page).getByRole("button", { name: "1건 다시 보내기" }).click();
   await expect.poll(() => modifies(api).slice(3)).toEqual([["0000003", 69_800]]);

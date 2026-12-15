@@ -62,18 +62,35 @@ pub fn clock_ms_on_day_of(hhmmss: &str, now_ms: i64) -> Result<i64, Unreadable> 
     Ok(day_start + ((hour * 60 + minute) * 60 + second) * 1000)
 }
 
-pub fn holding(symbol: &str, quantity: &str, sellable: &str, average: &str, current: &str, profit: &str, credit: bool) -> Result<Option<Holding>, Unreadable> {
-    let quantity = unsigned(quantity)?;
+pub fn parse_loan_date(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let valid = trimmed.len() == 8 && trimmed.bytes().all(|b| b.is_ascii_digit()) && trimmed != "00000000";
+    valid.then(|| trimmed.to_owned())
+}
+
+pub struct HoldingFields<'a> {
+    pub symbol: &'a str,
+    pub quantity: &'a str,
+    pub sellable: &'a str,
+    pub average: &'a str,
+    pub current: &'a str,
+    pub profit: &'a str,
+    pub credit: bool,
+    pub loan_date: Option<String>,
+}
+
+pub fn holding(fields: HoldingFields<'_>) -> Result<Option<Holding>, Unreadable> {
+    let quantity = unsigned(fields.quantity)?;
     if quantity == 0 {
         return Ok(None);
     }
-    let sellable_quantity = unsigned(sellable)?;
+    let sellable_quantity = unsigned(fields.sellable)?;
     if sellable_quantity > quantity {
         return Err(Unreadable("매매가능수량이 보유수량보다 큼"));
     }
-    let current_price = won(current)?;
+    let current_price = won(fields.current)?;
     let evaluation_won = i64::from(current_price).checked_mul(i64::try_from(quantity).map_err(|_| Unreadable("수량이 너무 큼"))?).ok_or(Unreadable("평가금액이 너무 큼"))?;
-    Ok(Some(Holding { symbol: stock_code(symbol)?, quantity, sellable_quantity, average_price: won(average)?, current_price, evaluation_won, profit_won: integer(profit)?, credit }))
+    Ok(Some(Holding { symbol: stock_code(fields.symbol)?, quantity, sellable_quantity, average_price: won(fields.average)?, current_price, evaluation_won, profit_won: integer(fields.profit)?, credit: fields.credit, loan_date: fields.loan_date }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +100,7 @@ pub struct OrderOrigin {
     pub remaining: u32,
     pub route: &'static str,
     pub branch: Option<String>,
+    pub credit: bool,
 }
 
 pub fn non_negative(text: &str) -> Result<u64, Unreadable> {
@@ -126,5 +144,22 @@ pub fn venue_code(venue: contract::gateway::OrderVenue) -> &'static str {
         contract::gateway::OrderVenue::Krx => "KRX",
         contract::gateway::OrderVenue::Nxt => "NXT",
         contract::gateway::OrderVenue::Sor => "SOR",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_loan_date_accepts_eight_digits_except_all_zeros() {
+        assert_eq!(parse_loan_date("20261215"), Some("20261215".into()));
+        assert_eq!(parse_loan_date(" 20261215 "), Some("20261215".into()));
+        assert_eq!(parse_loan_date("00000000"), None);
+        assert_eq!(parse_loan_date(""), None);
+        assert_eq!(parse_loan_date("2026-12-15"), None);
+        assert_eq!(parse_loan_date("2026121"), None);
+        assert_eq!(parse_loan_date("202612150"), None);
+        assert_eq!(parse_loan_date("2026121a"), None);
     }
 }

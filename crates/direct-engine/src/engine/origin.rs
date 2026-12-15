@@ -199,11 +199,11 @@ impl Engine {
         let (api, body) = match command.target().broker {
             Broker::Kiwoom => match &command {
                 OrderCommand::Amend { original_order_no, symbol, price: OrderPrice::Limit { price }, quantity, .. } => {
-                    let (api, body) = amend_request(origin.route, original_order_no, symbol, *quantity, *price);
+                    let (api, body) = amend_request(origin.route, original_order_no, symbol, *quantity, *price, origin.credit);
                     (OutboundApi::Kiwoom(api), body.to_string())
                 }
                 OrderCommand::Cancel { original_order_no, symbol, quantity, .. } => {
-                    let (api, body) = cancel_request(origin.route, original_order_no, symbol, quantity.unwrap_or(origin.remaining));
+                    let (api, body) = cancel_request(origin.route, original_order_no, symbol, quantity.unwrap_or(origin.remaining), origin.credit);
                     (OutboundApi::Kiwoom(api), body.to_string())
                 }
                 _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
@@ -223,6 +223,6 @@ impl Engine {
                 }
             }
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original, credit_sell: None }, out);
     }
 }

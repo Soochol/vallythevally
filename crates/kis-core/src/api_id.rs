@@ -2,28 +2,45 @@
 pub enum KisTradingApiId {
     CashSell,
     CashBuy,
+    CreditSell,
+    CreditBuy,
     ReviseCancel,
     Balance,
     Revisable,
     Buyable,
+    CreditBuyable,
     DailyFills,
 }
 
 impl KisTradingApiId {
-    pub const ALL: [KisTradingApiId; 7] = [KisTradingApiId::CashSell, KisTradingApiId::CashBuy, KisTradingApiId::ReviseCancel, KisTradingApiId::Balance, KisTradingApiId::Revisable, KisTradingApiId::Buyable, KisTradingApiId::DailyFills];
+    pub const ALL: [KisTradingApiId; 10] = [
+        KisTradingApiId::CashSell,
+        KisTradingApiId::CashBuy,
+        KisTradingApiId::CreditSell,
+        KisTradingApiId::CreditBuy,
+        KisTradingApiId::ReviseCancel,
+        KisTradingApiId::Balance,
+        KisTradingApiId::Revisable,
+        KisTradingApiId::Buyable,
+        KisTradingApiId::CreditBuyable,
+        KisTradingApiId::DailyFills,
+    ];
 
     pub fn is_order_write(self) -> bool {
-        matches!(self, KisTradingApiId::CashSell | KisTradingApiId::CashBuy | KisTradingApiId::ReviseCancel)
+        matches!(self, KisTradingApiId::CashSell | KisTradingApiId::CashBuy | KisTradingApiId::CreditSell | KisTradingApiId::CreditBuy | KisTradingApiId::ReviseCancel)
     }
 
     pub const fn tr_id(self) -> &'static str {
         match self {
             KisTradingApiId::CashSell => "TTTC0011U",
             KisTradingApiId::CashBuy => "TTTC0012U",
+            KisTradingApiId::CreditSell => "TTTC0051U",
+            KisTradingApiId::CreditBuy => "TTTC0052U",
             KisTradingApiId::ReviseCancel => "TTTC0013U",
             KisTradingApiId::Balance => "TTTC8434R",
             KisTradingApiId::Revisable => "TTTC0084R",
             KisTradingApiId::Buyable => "TTTC8908R",
+            KisTradingApiId::CreditBuyable => "TTTC8909R",
             KisTradingApiId::DailyFills => "TTTC0081R",
         }
     }
@@ -31,10 +48,12 @@ impl KisTradingApiId {
     pub const fn path(self) -> &'static str {
         match self {
             KisTradingApiId::CashSell | KisTradingApiId::CashBuy => "/uapi/domestic-stock/v1/trading/order-cash",
+            KisTradingApiId::CreditSell | KisTradingApiId::CreditBuy => "/uapi/domestic-stock/v1/trading/order-credit",
             KisTradingApiId::ReviseCancel => "/uapi/domestic-stock/v1/trading/order-rvsecncl",
             KisTradingApiId::Balance => "/uapi/domestic-stock/v1/trading/inquire-balance",
             KisTradingApiId::Revisable => "/uapi/domestic-stock/v1/trading/inquire-psbl-rvsecncl",
             KisTradingApiId::Buyable => "/uapi/domestic-stock/v1/trading/inquire-psbl-order",
+            KisTradingApiId::CreditBuyable => "/uapi/domestic-stock/v1/trading/inquire-credit-psamount",
             KisTradingApiId::DailyFills => "/uapi/domestic-stock/v1/trading/inquire-daily-ccld",
         }
     }
@@ -53,6 +72,6 @@ mod tests {
         for id in KisTradingApiId::ALL {
             assert!(id.path().starts_with(KIS_TRADING_PATH) && id.tr_id().starts_with("TTTC"), "{id:?}");
         }
-        assert_eq!(KisTradingApiId::ALL.iter().filter(|id| id.is_order_write()).count(), 3);
+        assert_eq!(KisTradingApiId::ALL.iter().filter(|id| id.is_order_write()).count(), 5);
     }
 }

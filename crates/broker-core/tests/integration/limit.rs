@@ -21,12 +21,14 @@ fn each_tr_sends_five_in_its_last_second_and_waits_for_the_oldest_to_leave() {
 }
 
 #[test]
-fn the_four_order_writes_share_one_window() {
+fn all_order_writes_share_one_window() {
     let mut windows = RateWindows::default();
-    for (n, tr) in ORDER_WRITE_TRS.iter().enumerate() {
+    for (n, tr) in ORDER_WRITE_TRS.iter().take(REAL_SENDS_PER_WINDOW as usize).enumerate() {
         windows.try_send(tr, Priority::Order, T0 + n as i64).unwrap();
     }
-    windows.try_send("kt10000", Priority::Order, T0 + 4).unwrap();
+    for tr in &ORDER_WRITE_TRS[REAL_SENDS_PER_WINDOW as usize..] {
+        assert_eq!(windows.try_send(tr, Priority::Order, T0 + 5), Err(T0 + SPAN));
+    }
     assert_eq!(windows.try_send("kt10003", Priority::Order, T0 + 5), Err(T0 + SPAN));
     assert_eq!(windows.try_send("kt00018", Priority::Screen, T0 + 5), Ok(()));
 }

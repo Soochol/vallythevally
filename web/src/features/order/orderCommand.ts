@@ -1,3 +1,4 @@
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -13,7 +14,7 @@ import { withDirectionJosa } from "./josa";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend } from "../../orders/order/orderCapabilities";
 import {
-  amendAllBuyProblem,
+  amendBuyProblem,
   buyBlock,
   buyRatioLabel,
   type BuyRatioPercent,
@@ -22,7 +23,6 @@ import {
   type DragOutcome,
   type DragSource,
   marginOf,
-  modifyBuyProblem,
   needsHighValueConfirm,
   orderAmount,
   orderQuantityForPrice,
@@ -42,6 +42,7 @@ export interface OrderCommandContext {
   readonly currentAccount: CurrentAccount | null;
   readonly orderVenue: Venue;
   readonly capabilities: TradingCapabilities;
+  readonly funding?: OrderFunding;
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
   readonly replayLocked: boolean;
@@ -124,13 +125,14 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const submit = (ctx: OrderCommandContext, side: OrderSide, price: number, quantity: number, usedBuyRatio: boolean) => {
+    const funding = ctx.funding ?? "cash";
     const margin = side === "buy" ? marginOf(orderAmount(price, quantity), ctx.capacity.buying) : 0;
     const send = (confirmHighValue: boolean) => {
       guardReplayLock(() => {
         const latest = readContext();
         const listedWhenIn =
           side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
-        sink.place({ side, price, quantity, confirmHighValue, margin, listedWhenIn });
+        sink.place({ side, price, quantity, confirmHighValue, margin, listedWhenIn, funding });
         if (usedBuyRatio) sink.clearBuyRatio();
         else if (latest.keepLastEntry) sink.rememberEntry(quantity, sink.nowMs());
       });
@@ -140,6 +142,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       ask(ctx, {
         route: routeLabel(ctx.orderVenue),
         side,
+        credit: funding === "credit",
         verb: "주문",
         detail: `${formatQuantity(quantity)} · ${formatPrice(price, false)}원`,
         amount: price * quantity,
@@ -201,7 +204,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? modifyBuyProblem(price, to, totalOpen, ctx.capacity.buying) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -216,6 +219,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         ask(ctx, {
           route: routesOf(orders),
           side,
+          credit: orders.length > 0 && orders.every((order) => order.credit),
           verb: "정정",
           detail: `${formatPrice(price, false)}원 → ${formatPrice(to, false)}원`,
           amount: to * totalOpen,
@@ -242,7 +246,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const { orders } = plan;
-      const problem = side === "buy" ? amendAllBuyProblem(orders, to, ctx.capacity.buying) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, ctx.capacity) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -256,6 +260,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         ask(ctx, {
           route: routesOf(orders),
           side,
+          credit: orders.length > 0 && orders.every((order) => order.credit),
           verb: "정정",
           detail: `${orders.length}건 · ${formatShares(quantity)} → ${formatPrice(to, false)}원`,
           amount: to * quantity,
@@ -318,6 +323,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         ...(order && order.code !== ctx.code ? { name: order.name || order.code, code: order.code } : {}),
         route: null,
         side: order?.side ?? null,
+        credit: order?.credit,
         verb: "취소",
         detail: order ? `${formatShares(order.openQuantity)} · ${formatPrice(order.price, false)}원` : `주문번호 ${orderNo}`,
         amount: null,

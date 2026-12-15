@@ -71,7 +71,7 @@ function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrde
   const known = kept[index];
   const price = notice.price.kind === "limit" ? notice.price.price : 0;
   const row: TradingOpenOrder = known
-    ? { ...known, price, quantity: notice.quantity, openQuantity: notice.remainingQuantity }
+    ? { ...known, price, quantity: notice.quantity, openQuantity: notice.remainingQuantity, credit: notice.credit }
     : {
         orderNo: notice.orderNo,
         code: notice.symbol,
@@ -84,6 +84,7 @@ function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrde
         orderedAt: origin?.orderedAt ?? "",
         originalOrderNo: notice.originalOrderNo ?? null,
         venue: origin?.venue ?? "krx",
+        credit: notice.credit,
       };
   return known ? kept.with(index, row) : [...kept, row];
 }
@@ -98,15 +99,26 @@ export function openAfterNotice(orders: readonly TradingOpenOrder[], notice: Acc
   return listedFrom(kept, notice, origin, orders.find((order) => order.code === notice.symbol));
 }
 
-export function balanceAfterNotice(balance: TradingBalance, notice: AccountUpdateHolding): TradingBalance {
-  const index = balance.holdings.findIndex((holding) => holding.code === notice.symbol);
-  const known = balance.holdings[index];
-  if (notice.quantity === 0) return known ? { ...balance, holdings: balance.holdings.filter((holding) => holding !== known) } : balance;
+function patchHoldingList(list: readonly TradingHolding[], notice: AccountUpdateHolding): TradingHolding[] | null {
+  const index = list.findIndex((holding) => holding.code === notice.symbol);
+  const known = list[index];
+  if (notice.quantity === 0) return known ? list.filter((holding) => holding !== known) : null;
   const figures = { quantity: notice.quantity, sellableQuantity: notice.sellableQuantity, averagePrice: notice.averagePrice };
   const row: TradingHolding = known
     ? { ...known, ...figures }
     : { code: notice.symbol, name: notice.symbol, ...figures, currentPrice: notice.averagePrice, evaluationProfit: 0, profitRateCenti: null };
-  return { ...balance, holdings: known ? balance.holdings.with(index, row) : [...balance.holdings, row] };
+  return known ? list.with(index, row) : [...list, row];
+}
+
+export function balanceAfterNotice(balance: TradingBalance, notice: AccountUpdateHolding): TradingBalance {
+  if (!notice.credit) {
+    const next = patchHoldingList(balance.holdings, notice);
+    return next === null ? balance : { ...balance, holdings: next };
+  }
+  const existing = balance.creditHoldings.find((holding) => holding.code === notice.symbol);
+  if (notice.loanDate !== undefined && existing !== undefined) return balance;
+  const next = patchHoldingList(balance.creditHoldings, notice);
+  return next === null ? balance : { ...balance, creditHoldings: next };
 }
 
 interface Patch<T> {

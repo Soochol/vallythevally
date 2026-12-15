@@ -54,8 +54,8 @@ fn has_kt_api_id(text: &str) -> bool {
     lower.match_indices("kt1").any(|(i, _)| lower[i + 3..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
-fn banned_paths() -> [String; 2] {
-    [["/api/dostk/", "ordr"].concat(), ["/api/dostk/", "acnt"].concat()]
+fn banned_paths() -> [String; 3] {
+    [["/api/dostk/", "ordr"].concat(), ["/api/dostk/", "acnt"].concat(), ["/api/dostk/", "crdordr"].concat()]
 }
 
 fn violations_outside_trading(sources: &[Source]) -> Vec<String> {
@@ -100,7 +100,10 @@ fn the_check_catches_order_and_account_ids_outside_trading() {
     }
 }
 
-const TRADING_API_IDS: [&str; 10] = ["ka00001", "kt00001", "kt00018", "ka10075", "kt00011", "kt00007", "kt10000", "kt10001", "kt10002", "kt10003"];
+const TRADING_API_IDS: [&str; 16] = [
+    "ka00001", "kt00001", "kt00018", "ka10075", "kt00011", "kt00012", "kt20017", "kt00007",
+    "kt10000", "kt10001", "kt10002", "kt10003", "kt10006", "kt10007", "kt10008", "kt10009",
+];
 
 #[test]
 fn trading_api_ids_are_exactly_the_account_reads_and_the_four_order_writes() {
@@ -247,7 +250,7 @@ fn kis_trading_tr_ids(text: &str) -> Vec<String> {
         .collect()
 }
 
-const KIS_TRADING_TR_IDS: [&str; 7] = ["TTTC0011U", "TTTC0012U", "TTTC0013U", "TTTC8434R", "TTTC0084R", "TTTC8908R", "TTTC0081R"];
+const KIS_TRADING_TR_IDS: [&str; 10] = ["TTTC0011U", "TTTC0012U", "TTTC0051U", "TTTC0052U", "TTTC0013U", "TTTC8434R", "TTTC0084R", "TTTC8908R", "TTTC8909R", "TTTC0081R"];
 
 fn kis_trading_path() -> String {
     ["/uapi/domestic-stock/v1/", "trading/"].concat()

@@ -1,3 +1,4 @@
+mod credit_sell;
 mod diagnose;
 mod history;
 mod key;

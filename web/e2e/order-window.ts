@@ -4,7 +4,6 @@ import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderCommand } from "../src/api/generated/OrderCommand";
-import type { MarginPolicy } from "../src/api/generated/MarginPolicy";
 import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
 import type { OrderSide } from "../src/api/generated/OrderSide";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
@@ -14,6 +13,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { Venue } from "../src/api/generated/Venue";
 import type { ViState } from "../src/api/generated/ViState";
 import type { BookState } from "../src/api/generated/contract/BookState";
+import type { OrderFunding } from "../src/api/generated/contract/OrderFunding";
 import type { TradePrint } from "../src/api/generated/contract/TradePrint";
 import type { ViRow } from "../src/api/generated/contract/ViRow";
 import { VI_STREAM_SYMBOL } from "../src/feed/frame";
@@ -47,11 +47,31 @@ export const infoTab = (page: Page, name: "시세" | "종목"): Locator => infoC
 
 export type Write = { path: string; body: Record<string, unknown>; header: string | undefined; account: string | null };
 
+export type CreditHoldingFixture = TradingHolding & { readonly loanDate?: string };
+
+export interface CreditOrderableFixture {
+  readonly depositRate?: number;
+  readonly amount?: number;
+  readonly quantity?: number;
+  readonly eligible?: boolean;
+  readonly eligibleText?: string;
+  readonly failure?: { readonly status?: number; readonly returnCode?: number; readonly returnMsg: string };
+}
+
+export interface KiwoomOrderCall {
+  readonly apiId: string;
+  readonly path: string;
+  readonly account: string;
+  readonly body: Record<string, string>;
+}
+
 export interface AccountData {
   open: TradingOpenOrder[];
   holdings: TradingHolding[];
+  creditHoldings?: CreditHoldingFixture[];
   executions: TradingExecution[];
   orderable: Partial<TradingOrderable>;
+  creditOrderable?: CreditOrderableFixture;
 }
 
 export type Seen = { path: string; account: string | null };
@@ -61,19 +81,22 @@ export interface Api {
   openOrdersFail?: boolean;
   blocked: boolean;
   writes: Write[];
+  kiwoomOrders: KiwoomOrderCall[];
   placeReply: Partial<OrderCommand>;
+  cancelFailure?: { readonly status?: number; readonly returnCode?: number; readonly returnMsg: string };
   batchFailures: number;
   onModify?: (request: { orderNo: string; price: number; quantity: number }) => Partial<OrderCommand> | void;
   holdings: TradingHolding[];
+  creditHoldings: CreditHoldingFixture[];
   balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number; asset?: number };
   funds: { d1: number; d2: number; withdrawable: number; loan: number; collateralRate: string };
   fundsFail?: boolean;
   orderableQueries: string[];
   buyableFailure: { status: number; body: unknown } | null;
-  policy: MarginPolicy;
+  funding?: OrderFunding;
+  quotePrice?: number;
   orderable: Partial<TradingOrderable>;
-  policyWrites: Record<string, unknown>[];
-  policyFailure: { status: number; body: unknown } | null;
+  creditOrderable: CreditOrderableFixture;
   executions: TradingExecution[];
   accounts: Record<string, AccountData>;
   seen: Seen[];
@@ -95,8 +118,8 @@ export const cellAt = (page: Page, side: OrderSide, price: number): Locator => p
 export const chipAt = (page: Page, side: OrderSide, price: number): Locator => cellAt(page, side, price).getByTestId("order-chip");
 export const writesTo = (api: Api, name: string): Write[] => api.writes.filter((w) => w.path === `/api/trading/commands/${name}`);
 
-export const openOrder = (orderNo: string, side: OrderSide, price: number, openQuantity: number): TradingOpenOrder => ({
-  orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx",
+export const openOrder = (orderNo: string, side: OrderSide, price: number, openQuantity: number, credit = false): TradingOpenOrder => ({
+  orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit,
 });
 
 export const commandOf = (kind: OrderCommand["kind"], patch: Partial<OrderCommand> = {}): OrderCommand => ({
@@ -424,16 +447,18 @@ function scopeDataFor(rig: DirectRig, api: Api, appKey: string): { ref: string; 
   const ref = accountRefFor(rig, appKey);
   const directMatch = api.accounts[ref];
   if (directMatch !== undefined) return { ref, data: directMatch };
-  if (appKey === KEY_ONE.appKey) {
-    return {
-      ref,
-      data: api.accounts[ACCOUNT] ?? { open: api.open, holdings: api.holdings, executions: api.executions, orderable: api.orderable },
-    };
-  }
-  return {
-    ref,
-    data: api.accounts[SECOND_ACCOUNT] ?? { open: api.open, holdings: api.holdings, executions: api.executions, orderable: api.orderable },
+  const fallback: AccountData = {
+    open: api.open,
+    holdings: api.holdings,
+    creditHoldings: api.creditHoldings,
+    executions: api.executions,
+    orderable: api.orderable,
+    creditOrderable: api.creditOrderable,
   };
+  if (appKey === KEY_ONE.appKey) {
+    return { ref, data: api.accounts[ACCOUNT] ?? fallback };
+  }
+  return { ref, data: api.accounts[SECOND_ACCOUNT] ?? fallback };
 }
 
 function kiwoomVenueCode(venue: Venue): string {
@@ -455,14 +480,14 @@ function toKiwoomOpenRow(order: TradingOpenOrder) {
     ord_qty: String(order.quantity),
     ord_pric: String(order.price),
     oso_qty: String(order.openQuantity),
-    io_tp_nm: order.side === "buy" ? "+매수" : "-매도",
+    io_tp_nm: order.credit ? (order.side === "buy" ? "+매수신용" : "-매도신용") : (order.side === "buy" ? "+매수" : "-매도"),
     trde_tp: "보통",
     tm: order.orderedAt.replaceAll(":", "") || "100000",
     stex_tp: kiwoomVenueCode(order.venue),
   };
 }
 
-function toKiwoomBalanceRow(holding: TradingHolding) {
+function toKiwoomBalanceRow(holding: CreditHoldingFixture, credit = false) {
   return {
     stk_cd: `A${holding.code}`,
     stk_nm: holding.name,
@@ -472,7 +497,8 @@ function toKiwoomBalanceRow(holding: TradingHolding) {
     rmnd_qty: String(holding.quantity),
     trde_able_qty: String(holding.sellableQuantity),
     cur_prc: String(holding.currentPrice),
-    crd_tp: "00",
+    crd_tp: credit ? "10" : "00",
+    ...(credit ? { crd_loan_dt: holding.loanDate ?? "20261201" } : {}),
   };
 }
 
@@ -685,13 +711,17 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
     }
     if (request.apiId === "kt00018") {
       api.seen.push({ path: "/api/trading/balance", account: ref });
+      const creditHoldings = data.creditHoldings ?? [];
       return {
         body: JSON.stringify({
           tot_pur_amt: String(api.balanceTotals?.totalPurchase ?? 0),
           tot_evlt_amt: String(api.balanceTotals?.totalEvaluation ?? 0),
           tot_evlt_pl: String(api.balanceTotals?.totalProfit ?? 0),
           prsm_dpst_aset_amt: String(api.balanceTotals?.asset ?? 0),
-          acnt_evlt_remn_indv_tot: data.holdings.map(toKiwoomBalanceRow),
+          acnt_evlt_remn_indv_tot: [
+            ...data.holdings.map((holding) => toKiwoomBalanceRow(holding, false)),
+            ...creditHoldings.map((holding) => toKiwoomBalanceRow(holding, true)),
+          ],
           return_code: 0,
           return_msg: "정상",
         }),
@@ -723,16 +753,23 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       if (api.buyableFailure) {
         return { status: api.buyableFailure.status, body: JSON.stringify(api.buyableFailure.body) };
       }
-      const figures = { cashAmount: 500_000_000, cashQuantity: 100_000, marginAmount: 1_500_000_000, marginQuantity: 300_000, deposit: 520_000_000, unpaid: 0, stockRate: 100, accountRate: 40, appliedRate: 100, ...data.orderable };
+      const figures = { cashAmount: 500_000_000, cashQuantity: 100_000, marginAmount: 1_500_000_000, marginQuantity: 300_000, deposit: 520_000_000, unpaid: 0, stockRate: 100, accountRate: 100, appliedRate: 100, ...data.orderable };
+      const applied = Math.round(figures.appliedRate ?? 100);
+      const marginAmount = String(figures.marginAmount ?? figures.cashAmount ?? 500_000_000);
+      const marginQuantity = String(figures.marginQuantity ?? figures.cashQuantity ?? 100_000);
+      const rateFields = [20, 30, 40, 50, 60, 100].includes(applied)
+        ? { [`profa_${applied}ord_alow_amt`]: marginAmount, [`profa_${applied}ord_alowq`]: marginQuantity }
+        : {};
       return {
         body: JSON.stringify({
           stk_profa_rt: `${(figures.stockRate ?? 100).toFixed(2)}`,
-          profa_rt: `${(figures.accountRate ?? 40).toFixed(2)}`,
+          profa_rt: `${(figures.accountRate ?? 100).toFixed(2)}`,
           aplc_rt: `${(figures.appliedRate ?? 100).toFixed(2)}`,
           min_ord_alow_amt: String(figures.cashAmount ?? 500_000_000),
           min_ord_alowq: String(figures.cashQuantity ?? 100_000),
-          profa_100ord_alow_amt: String(figures.marginAmount ?? 1_500_000_000),
-          profa_100ord_alowq: String(figures.marginQuantity ?? 300_000),
+          profa_100ord_alow_amt: marginAmount,
+          profa_100ord_alowq: marginQuantity,
+          ...rateFields,
           entr: String(figures.deposit ?? 520_000_000),
           uncla: String(figures.unpaid ?? 0),
           return_code: 0,
@@ -740,11 +777,52 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
         }),
       };
     }
-    if (request.apiId === "kt10000" || request.apiId === "kt10001") {
+    if (request.apiId === "kt00012") {
+      api.seen.push({ path: "/api/trading/credit-orderable", account: ref });
+      const credit = data.creditOrderable ?? api.creditOrderable;
+      if (credit.failure) {
+        return {
+          status: credit.failure.status ?? 200,
+          body: JSON.stringify({ return_code: credit.failure.returnCode ?? 2, return_msg: credit.failure.returnMsg }),
+        };
+      }
+      const depositRate = credit.depositRate ?? 45;
+      const amount = credit.amount ?? 42_500_000;
+      const quantity = credit.quantity ?? 590;
+      return {
+        body: JSON.stringify({
+          stk_assr_rt: "B",
+          stk_assr_rt_nm: `${depositRate}%`,
+          min_amt: String(amount),
+          min_qty: String(quantity),
+          out_alowa: String(amount),
+          out_pos_qty: String(quantity),
+          return_code: 0,
+          return_msg: "정상",
+        }),
+      };
+    }
+    if (request.apiId === "kt20017") {
+      const credit = data.creditOrderable ?? api.creditOrderable;
+      const eligible = credit.eligible !== false;
+      const text = credit.eligibleText ?? (eligible ? "< A군 신용융자 가능 >" : "< 신용융자 불가 >");
+      return {
+        body: JSON.stringify({
+          crd_alow_yn: text,
+          return_code: 0,
+          return_msg: "정상",
+        }),
+      };
+    }
+    if (request.apiId === "kt10000" || request.apiId === "kt10001" || request.apiId === "kt10006" || request.apiId === "kt10007") {
+      api.kiwoomOrders.push({ apiId: request.apiId, path: request.path, account: ref, body: { ...request.body } });
+      const credit = request.apiId === "kt10006" || request.apiId === "kt10007";
       const writeBody = {
         commandId: latestCommandId(),
         account: ref,
-        side: request.apiId === "kt10000" ? "buy" : "sell",
+        apiId: request.apiId,
+        funding: credit ? "credit" : "cash",
+        side: request.apiId === "kt10000" || request.apiId === "kt10006" ? "buy" : "sell",
         code: request.body.stk_cd ?? CODE,
         price: Number(request.body.ord_uv ?? 0),
         quantity: Number(request.body.ord_qty ?? 0),
@@ -760,10 +838,12 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       if (api.placeReply.state === "unknown") return { status: 200, body: JSON.stringify({ return_code: 0 }) };
       return { body: ACK_OK(api.placeReply.orderNo ?? "0000099") };
     }
-    if (request.apiId === "kt10002") {
+    if (request.apiId === "kt10002" || request.apiId === "kt10008") {
+      api.kiwoomOrders.push({ apiId: request.apiId, path: request.path, account: ref, body: { ...request.body } });
       const writeBody = {
         commandId: latestCommandId(),
         account: ref,
+        apiId: request.apiId,
         orderNo: request.body.orig_ord_no ?? "",
         code: request.body.stk_cd ?? CODE,
         price: Number(request.body.mdfy_uv ?? 0),
@@ -781,12 +861,14 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
       }
       return { body: ACK_OK("0000099") };
     }
-    if (request.apiId === "kt10003") {
+    if (request.apiId === "kt10003" || request.apiId === "kt10009") {
+      api.kiwoomOrders.push({ apiId: request.apiId, path: request.path, account: ref, body: { ...request.body } });
       const targetOrderNo = request.body.orig_ord_no ?? "";
       const matchedOrder = data.open.find((order) => order.orderNo === targetOrderNo) ?? rig.lastOrderByNo.get(targetOrderNo);
       const writeBody = {
         commandId: latestCommandId(),
         account: ref,
+        apiId: request.apiId,
         orderNo: targetOrderNo,
         code: request.body.stk_cd ?? CODE,
         quantity: Number(request.body.cncl_qty ?? 0),
@@ -799,6 +881,12 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
         held.resolveReceived();
         return held.replyPromise;
       }
+      if (api.cancelFailure) {
+        return {
+          status: api.cancelFailure.status ?? 200,
+          body: JSON.stringify({ return_code: api.cancelFailure.returnCode ?? 20, return_msg: api.cancelFailure.returnMsg }),
+        };
+      }
       if (api.batchFailures > 0) {
         api.batchFailures -= 1;
         return { status: 200, body: JSON.stringify({ return_code: 99, return_msg: "처리를 확인하지 못했습니다" }) };
@@ -810,7 +898,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
 }
 
 export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): Api {
-  const api: Api = { open, blocked: false, writes: [], placeReply: {}, batchFailures: 0, holdings: [HELD], orderableQueries: [], buyableFailure: null, policy: "cash_only", orderable: {}, policyWrites: [], policyFailure: null, executions: [], accounts: {}, seen: [], funds: { d1: 520_000_000, d2: 500_000_000, withdrawable: 480_000_000, loan: 0, collateralRate: "0.00" } };
+  const api: Api = { open, blocked: false, writes: [], kiwoomOrders: [], placeReply: {}, batchFailures: 0, holdings: [HELD], creditHoldings: [], orderableQueries: [], buyableFailure: null, orderable: {}, creditOrderable: {}, executions: [], accounts: {}, seen: [], funds: { d1: 520_000_000, d2: 500_000_000, withdrawable: 480_000_000, loan: 0, collateralRate: "0.00" } };
   const rig = directRigs.get(scenario);
   if (!rig) throw new Error("directOrderRig가 필요합니다");
   installDirectTradingApi(rig, api);
@@ -859,11 +947,11 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
       updates.push({ key: { ...KEY_TWO, appKey, label: info.label }, accountNo: info.accountNo });
     }
     await seedVaultKeys(rig, updates, rig.firstKeyLabel !== undefined, page);
-    if (rig.api && rig.api.policy === "allow_margin") {
+    if (rig.api && rig.api.funding === "credit") {
       const ref = accountRefFor(rig, KEY_ONE.appKey);
       await page.addInitScript((targetRef: string) => {
-        const key = `tikk-gw-margin:${targetRef}`;
-        if (localStorage.getItem(key) === null) localStorage.setItem(key, "allow_margin");
+        const key = `tikk-gw-funding:${targetRef}`;
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, "credit");
       }, ref);
     }
   }
@@ -876,7 +964,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   ];
   const arranged = arrange(windows);
   scenario.documents.saveLayout({ ...layout, windows: arranged, placement: { v: 1, dock: { root: ordersBelowCharts(arranged), floats: [] }, canvas: null }, revision: layout.revision + 1 });
-  pinQuote(scenario, CODE, BASE);
+  pinQuote(scenario, CODE, rig?.api?.quotePrice ?? BASE);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: limits.upper, lowerLimit: limits.lower, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, bookFails ? { status: 503, body: { error: { code: "internal", message: "호가 조회 실패", reason: null, retryAt: null, manualActionRequired: false } } } : { body: book });
   scenario.reply((url) => url.pathname === "/api/symbols/000660/order-book", { body: { ...snapshot(BASE), symbol: "000660" } });

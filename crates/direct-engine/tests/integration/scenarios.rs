@@ -35,7 +35,7 @@ fn idem(tag: &str) -> IdempotencyKey {
 }
 
 fn place(n: u8, quantity: u32) -> OrderCommand {
-    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(n) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity }
+    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(n) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity, funding: contract::gateway::OrderFunding::Cash }
 }
 
 fn http_calls(outputs: &[Output]) -> Vec<&HttpCall> {
@@ -247,7 +247,7 @@ fn a_login_rejection_blocks_the_key() {
 fn an_order_is_refused_when_the_command_is_outside_the_engine() {
     let mut rig = Rig::new();
     rig.live(1);
-    let kis = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kis, broker_account: account(1) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Market, quantity: 1 };
+    let kis = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kis, broker_account: account(1) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Market, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("b"), command: kis }), &idem("b")), vec![&refused(GatewayErrorCode::Unsupported)]);
     let market_amend = OrderCommand::Amend { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, symbol: symbol(5930), original_order_no: contract::gateway::OrderNo::parse("1").unwrap(), price: OrderPrice::Market, quantity: 1 };
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("c"), command: market_amend }), &idem("c")), vec![&refused(GatewayErrorCode::Unsupported)]);

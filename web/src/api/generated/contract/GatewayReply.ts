@@ -2,6 +2,7 @@
 import type { AccountBalance } from "./AccountBalance";
 import type { AccountFunds } from "./AccountFunds";
 import type { BuyingPower } from "./BuyingPower";
+import type { CreditBuyingPower } from "./CreditBuyingPower";
 import type { Fill } from "./Fill";
 import type { FillDay } from "./FillDay";
 import type { GatewayAccount } from "./GatewayAccount";
@@ -12,4 +13,4 @@ import type { OpenOrder } from "./OpenOrder";
 import type { OrderNo } from "./OrderNo";
 import type { UnservedPast } from "./UnservedPast";
 
-export type GatewayReply = { "type": "balance", balance: AccountBalance, } | { "type": "holdings", items: Array<Holding>, } | { "type": "open_orders", items: Array<OpenOrder>, } | { "type": "order_accepted", orderNo: OrderNo, duplicate: boolean, } | { "type": "order_switch", enabled: boolean, } | { "type": "lease", until: LeaseUntil, } | { "type": "accounts", items: Array<GatewayAccount>, orderSwitch: boolean, } | { "type": "buying_power", power: BuyingPower, } | { "type": "funds", funds: AccountFunds, } | { "type": "fills", items: Array<Fill>, } | { "type": "fills_range", days: Array<FillDay>, unserved?: UnservedPast, } | { "type": "bars", bars: Array<GatewayBar>, current: GatewayBar | null, next: string | null, unknownSymbol: boolean, } | { "type": "done" };
+export type GatewayReply = { "type": "balance", balance: AccountBalance, } | { "type": "holdings", items: Array<Holding>, } | { "type": "open_orders", items: Array<OpenOrder>, } | { "type": "order_accepted", orderNo: OrderNo, duplicate: boolean, } | { "type": "order_switch", enabled: boolean, } | { "type": "lease", until: LeaseUntil, } | { "type": "accounts", items: Array<GatewayAccount>, orderSwitch: boolean, } | { "type": "buying_power", power: BuyingPower, } | { "type": "credit_buying_power", power: CreditBuyingPower, } | { "type": "funds", funds: AccountFunds, } | { "type": "fills", items: Array<Fill>, } | { "type": "fills_range", days: Array<FillDay>, unserved?: UnservedPast, } | { "type": "bars", bars: Array<GatewayBar>, current: GatewayBar | null, next: string | null, unknownSymbol: boolean, } | { "type": "done" };

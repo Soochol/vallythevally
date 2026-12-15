@@ -103,9 +103,11 @@ export class EngineTransport {
 
   private receive(reply: EngineReply): void {
     switch (reply.type) {
-      case "query_result":
-        this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
+      case "query_result": {
+        const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
+        this.settle(reply.id, ["query"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
         return;
+      }
       case "order_result": {
         const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
         this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
@@ -144,6 +146,7 @@ const done: GatewayOutcome = { status: "ok", reply: { type: "done" } };
 const accountKey = (target: EngineAccountTarget): string => `${target.broker}:${target.brokerAccount}`;
 export class EngineCaller implements OrderCaller {
   private readonly notes = new Map<string, string>();
+  private readonly queryNotes = new Map<string, string>();
 
   constructor(
     readonly transport: EngineTransport,
@@ -164,6 +167,12 @@ export class EngineCaller implements OrderCaller {
     return note;
   }
 
+  takeQueryNote(key: string): string | undefined {
+    const note = this.queryNotes.get(key);
+    this.queryNotes.delete(key);
+    return note;
+  }
+
   watch(target: BrokerAccountRef, onUpdate: (update: AccountUpdate) => void): () => void {
     return this.transport.onEvent((event) => {
       if (event.type === "account" && accountKey(event.target) === accountKey(target)) onUpdate(event.update);
@@ -174,6 +183,14 @@ export class EngineCaller implements OrderCaller {
     this.transport.withdraw(idempotencyKey);
   }
 
+  private async runQuery(target: BrokerAccountRef, query: EngineAccountQuery): Promise<GatewayOutcome> {
+    const key = `${accountKey(target)}|${query.type}`;
+    this.queryNotes.delete(key);
+    const answer = await this.transport.query(target, query);
+    if (answer.text !== undefined) this.queryNotes.set(key, answer.text);
+    return answer.outcome;
+  }
+
   async call(call: GatewayCall): Promise<GatewayOutcome> {
     switch (call.type) {
       case "balance":
@@ -181,9 +198,11 @@ export class EngineCaller implements OrderCaller {
       case "open_orders":
       case "fills":
       case "funds":
-        return (await this.transport.query(call.target, { type: call.type })).outcome;
+        return this.runQuery(call.target, { type: call.type });
       case "buying_power":
-        return (await this.transport.query(call.target, { type: "buying_power", symbol: call.symbol, price: call.price })).outcome;
+        return this.runQuery(call.target, { type: "buying_power", symbol: call.symbol, price: call.price });
+      case "credit_buying_power":
+        return this.runQuery(call.target, { type: "credit_buying_power", symbol: call.symbol, price: call.price });
       case "order": {
         const answer = await this.transport.order(call.order);
         if (answer.text !== undefined) this.notes.set(call.order.idempotencyKey, answer.text);
@@ -193,7 +212,7 @@ export class EngineCaller implements OrderCaller {
       case "resolve_order":
         return unsupported();
       case "fills_range":
-        return (await this.transport.query(call.target, { type: "fills_range", from: call.from, to: call.to })).outcome;
+        return this.runQuery(call.target, { type: "fills_range", from: call.from, to: call.to });
       case "accounts":
         return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: true } };
       case "watch_account":
@@ -221,6 +240,7 @@ function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
     case "watch_account":
     case "unwatch_account":
     case "buying_power":
+    case "credit_buying_power":
     case "funds":
     case "fills":
     case "fills_range":

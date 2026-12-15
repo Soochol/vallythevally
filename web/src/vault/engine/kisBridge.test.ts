@@ -97,6 +97,7 @@ describe("한투 다리 운반 규칙", () => {
     expect(kisNextPageKey(new Headers({ tr_cont: "M" }))).toBe("M");
     expect(kisNextPageKey(new Headers({ tr_cont: "   " }))).toBeNull();
     expect(isKisOrderPath("/uapi/domestic-stock/v1/trading/order-cash")).toBe(true);
+    expect(isKisOrderPath("/uapi/domestic-stock/v1/trading/order-credit")).toBe(true);
     expect(isKisOrderPath("/uapi/domestic-stock/v1/trading/order-rvsecncl?x=1")).toBe(true);
     expect(isKisOrderPath("/uapi/domestic-stock/v1/trading/inquire-balance")).toBe(false);
   });
@@ -116,6 +117,7 @@ describe("EngineHost 한투 다리 실행", () => {
     const rig = makeRig();
     const responses: Array<Promise<{ status: number; headers?: Headers; text(): Promise<string> }>> = [
       Promise.resolve({ status: 200, headers: new Headers({ tr_cont: "M" }), text: () => Promise.resolve('{"rt_cd":"0"}') }),
+      Promise.reject(new TypeError("network reset")),
       Promise.reject(new TypeError("network reset")),
       Promise.reject(new TypeError("network reset")),
     ];
@@ -146,6 +148,20 @@ describe("EngineHost 한투 다리 실행", () => {
           headers: [{ name: "tr_id", value: "TTTC0012U" }],
           body: '{"PDNO":"005930"}',
           orderKey: "ord-1",
+        },
+      },
+      {
+        type: "http",
+        value: {
+          id: 13,
+          broker: "kis",
+          method: "POST",
+          path: "/uapi/domestic-stock/v1/trading/order-credit",
+          apiId: "TTTC0052U",
+          token: "TOK",
+          headers: [{ name: "tr_id", value: "TTTC0052U" }],
+          body: '{"PDNO":"005930"}',
+          orderKey: "ord-2",
         },
       },
       {
@@ -183,6 +199,7 @@ describe("EngineHost 한투 다리 실행", () => {
       { id: 10, result: { type: "answered", status: 200, body: '{"rt_cd":"0"}', nextKey: "M" } },
       { id: 11, result: { type: "failed", stage: "await_response", timedOut: false } },
       { id: 12, result: { type: "failed", stage: "connect", timedOut: false } },
+      { id: 13, result: { type: "failed", stage: "await_response", timedOut: false } },
     ]);
   });
 

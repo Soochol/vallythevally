@@ -161,6 +161,23 @@ function upstreamReply(pathname: string): { status: number; body: string; header
         }),
         headers: {},
       };
+    case "/uapi/domestic-stock/v1/trading/inquire-credit-psamount":
+      return {
+        status: 200,
+        body: JSON.stringify({
+          rt_cd: "0",
+          msg_cd: "KIOK0510",
+          msg1: "정상",
+          output: { ord_psbl_cash: "10000000", max_buy_amt: "22000000", max_buy_qty: "300" },
+        }),
+        headers: {},
+      };
+    case "/uapi/domestic-stock/v1/trading/order-credit":
+      return {
+        status: 200,
+        body: JSON.stringify({ rt_cd: "0", msg_cd: "APBK0013", msg1: "정상", output: { ODNO: "0000902" } }),
+        headers: {},
+      };
     case "/uapi/domestic-stock/v1/trading/inquire-daily-ccld":
       return { status: 200, body: JSON.stringify({ rt_cd: "0", msg_cd: "KIOK0510", msg1: "정상", output1: [], ctx_area_fk100: "", ctx_area_nk100: "" }), headers: {} };
     default:

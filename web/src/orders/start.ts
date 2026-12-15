@@ -6,7 +6,7 @@ import { OrdersClient } from "./client";
 import { closedWorkerLink, closedPageLife } from "./closed";
 import { createOrderFence } from "./order/unresolved";
 import { useKeyPresenceStore } from "../stores/keyPresence";
-import { browserCommands, browserMargins, DirectOrders } from "./orders";
+import { browserCommands, browserFunding, DirectOrders } from "./orders";
 import { DirectCaller, installedEngineCaller } from "./transport";
 import { applyThroughWatch, browserLedgerAudit, installedLedgerWatch } from "./unresolvedWatch";
 
@@ -47,11 +47,12 @@ function directRuntimeOver(client: OrdersClient, signer: ReturnType<typeof brows
     orders: new DirectOrders({
       gateway: caller,
       commands: browserCommands(),
-      margins: browserMargins(),
+      funding: browserFunding(),
       signer,
       now: () => Date.now(),
       nameOf: cachedNames(),
       noteOf: (key) => installedEngineCaller()?.takeNote(key),
+      queryNoteOf: (key) => installedEngineCaller()?.takeQueryNote(key),
       fence: createOrderFence({
         engineRoute: (target) => installedEngineCaller()?.knows(target) ?? false,
         ask: (key) => void installedLedgerWatch()?.refresh([key]),

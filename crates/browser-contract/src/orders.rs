@@ -1,3 +1,4 @@
+use contract::gateway::OrderFunding;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -54,22 +55,6 @@ pub struct OrdersAccount {
     pub state: OrdersState,
     pub account_ref: Option<String>,
     pub account_tail: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum MarginPolicy {
-    #[default]
-    CashOnly,
-    AllowMargin,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct OrdersMargin {
-    pub policy: MarginPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -142,6 +127,8 @@ pub struct TradingOpenOrder {
     pub ordered_at: String,
     pub original_order_no: Option<String>,
     pub venue: Venue,
+    #[serde(default)]
+    pub credit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -165,7 +152,6 @@ pub struct TradingOrderable {
     pub amount: u64,
     #[ts(type = "number")]
     pub quantity: u64,
-    pub policy: MarginPolicy,
     #[ts(type = "number")]
     pub cash_amount: u64,
     #[ts(type = "number")]
@@ -181,6 +167,23 @@ pub struct TradingOrderable {
     pub stock_rate: Option<f64>,
     pub account_rate: Option<f64>,
     pub applied_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TradingCreditOrderable {
+    pub account_ref: String,
+    pub code: String,
+    #[ts(type = "number")]
+    pub price: u64,
+    pub eligible: bool,
+    #[ts(type = "number")]
+    pub amount: u64,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    pub deposit_rate: Option<f64>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -347,6 +350,9 @@ pub struct OrderPlaceInput {
     pub venue: Option<Venue>,
     #[serde(default)]
     pub confirm_high_value: bool,
+    #[serde(default)]
+    #[ts(as = "Option<OrderFunding>", optional)]
+    pub funding: OrderFunding,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
