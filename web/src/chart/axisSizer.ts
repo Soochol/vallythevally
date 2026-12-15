@@ -47,6 +47,7 @@ export class AxisSizer {
   private rightAxisFloor = 0;
   private leftAxisFloor = 0;
   private axisFloorsDirty = false;
+  private refitsOnNextBars = false;
   private leftAxisVisible = false;
   private lastAxisCeil: number | null = null;
   private lastAxisFontSize: number | null = null;
@@ -104,6 +105,8 @@ export class AxisSizer {
     };
   }
 
+  private readonly snapWidth = (width: number): number => snapAxisWidth(width, this.baseAxisWidth());
+
   private baseAxisWidth(): number {
     return this.narrow ? 52 : AXIS_WIDTH;
   }
@@ -120,8 +123,23 @@ export class AxisSizer {
     this.rightAxisFloor = 0;
     this.leftAxisFloor = 0;
     this.axisFloorsDirty = true;
+    this.refitsOnNextBars = false;
     this.lastAxisCeil = null;
     this.lastAxisFontSize = null;
+  }
+
+  get awaitsBars(): boolean {
+    return this.refitsOnNextBars;
+  }
+
+  refitOnNextBars(): void {
+    this.refitsOnNextBars = true;
+  }
+
+  barsDrawn(indicatorsSettled: boolean): void {
+    if (!this.refitsOnNextBars) return;
+    this.refitsOnNextBars = false;
+    if (indicatorsSettled) this.resetAxisFloors();
   }
 
   leftAxisWidth(): number {
@@ -198,8 +216,8 @@ export class AxisSizer {
         horzLines: { visible: view?.settings.showHorzGrid ?? true, color: t.gridH },
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
-      leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.leftAxisMinWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
-      rightPriceScale: { minimumWidth: this.rightAxisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
+      leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.leftAxisMinWidth(), snapWidth: this.snapWidth, alignLabels: true, entireTextOnly: true, borderColor: t.line },
+      rightPriceScale: { minimumWidth: this.rightAxisWidth(), snapWidth: this.snapWidth, alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
@@ -224,7 +242,7 @@ export class AxisSizer {
     const chart = this.host.chart();
     if (!resetting) {
       const actualRight = chart.priceScale("right").width();
-      if (actualRight > nextRight) nextRight = snapAxisWidth(actualRight, base);
+      if (actualRight > nextRight) nextRight = this.snapWidth(actualRight);
     }
 
     const view = this.host.view();
@@ -251,7 +269,7 @@ export class AxisSizer {
       let nextLeft = Math.max(base, this.leftAxisFloor);
       if (!resetting) {
         const actualLeft = this.leftAxisWidth();
-        if (actualLeft > nextLeft) nextLeft = snapAxisWidth(actualLeft, base);
+        if (actualLeft > nextLeft) nextLeft = this.snapWidth(actualLeft);
       }
       if (nextLeft > this.leftAxisFloor) this.leftAxisFloor = nextLeft;
     }

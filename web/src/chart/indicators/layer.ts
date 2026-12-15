@@ -486,6 +486,17 @@ export class IndicatorLayer {
     }
   }
 
+  calculating(): boolean {
+    if (this.broken) return false;
+    for (const shown of this.shown.values()) if (shown.status.kind === "pending" && shown.gen > 0 && usesWorker(shown.config)) return true;
+    return false;
+  }
+
+  settled(): boolean {
+    for (const shown of this.shown.values()) if (shown.status.kind === "pending") return false;
+    return true;
+  }
+
   usesLeftAxis(): boolean {
     for (const panel of this.panels) {
       if (panel.collapsed) continue;

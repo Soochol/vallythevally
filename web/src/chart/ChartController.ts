@@ -82,6 +82,7 @@ export type { CellStatus, CellView, ChartTickReplayConfig, ChartViewportSnapshot
 const USER_MOVE_STARTS = ["mousedown", "touchstart"] as const;
 const USER_MOVE_ENDS = ["mouseup", "touchend", "touchcancel"] as const;
 const STATUS_INTERVAL_MS = 250;
+const MAX_PAINT_HOLD_MS = 100;
 
 const SUB_ERROR_TEXT: Record<SubErrorCode, string> = {
   realtime_limit: "실시간 한도 초과: 조회 값만 보입니다",
@@ -158,6 +159,7 @@ export class ChartController {
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
   private readonly axisSizer: AxisSizer;
+  private paintHeldUntil: number | null = null;
   private readonly legendScheduler: LegendScheduler;
   private readonly onCorner: ControllerDeps["onCorner"];
   private readonly savedMode: SavedMode;
@@ -307,14 +309,14 @@ export class ChartController {
     this.initialRange = new InitialRange(
       () => this.chart.timeScale(),
       () => ({ width: el.clientWidth, height: el.clientHeight }),
-      (callback) => requestAnimationFrame(callback),
+      (callback) => this.afterNextPaint(callback),
     );
     this.hostResize = new ResizeObserver(() => {
       this.initialRange.hostResized();
       if (this.timeTravel.hasPendingEnd()) requestAnimationFrame(() => this.timeTravel.flushPendingEnd());
     });
     this.hostResize.observe(el);
-    this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true });
+    this.chart = createChart(el, { ...this.axisSizer.chartOptions(), autoSize: true, holdPaint: () => this.paintHeldUntil !== null });
     this.axisLabels = new AxisLabelCache(this.chart, () => this.legendScheduler.scheduleFrame(), (series) => series === this.main.api);
     this.chart.chartElement().addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().addEventListener(type, this.startUserMove, { capture: true, passive: true });
@@ -553,7 +555,7 @@ export class ChartController {
       }
       if (!preserveTickReplay) {
         const directJumpDate = this.timeTravel.prepareTargetChange(prev, next, wasArchiveTickReplay);
-        if (prev && prev.symbol !== next.symbol) this.axisSizer.resetAxisFloors();
+        if (prev) this.axisSizer.refitOnNextBars();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.axisSizer.priceAxisGeometry()) });
           this.indicators.refreshPriceFormat();
@@ -587,7 +589,7 @@ export class ChartController {
     }
     if (configsChanged) {
       this.legendScheduler.markPaneLayoutDirty();
-      this.axisSizer.resetAxisFloors();
+      if (!prev || !targetChanged) this.axisSizer.resetAxisFloors();
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
       this.withDataGuard(() => {
@@ -983,6 +985,7 @@ export class ChartController {
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
     this.pendingViewportNotify = false;
+    this.paintHeldUntil = bars.length > 0 && this.axisSizer.awaitsBars && this.legendScheduler.isActive() ? performance.now() + MAX_PAINT_HOLD_MS : null;
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
@@ -1188,12 +1191,29 @@ export class ChartController {
     this.flushPendingDraw();
     this.compare.flush(this.bars);
     this.indicators.flush();
-    this.axisSizer.fitAxisWidth();
+    this.releasePaintWhenReady();
+    if (this.paintHeldUntil === null) this.axisSizer.fitAxisWidth();
     if (this.axisLabels.refresh(++this.axisFrame, time)) this.legendScheduler.scheduleFrame();
     this.legendScheduler.renderLegend();
     this.legend.flushPresentation();
     this.renderExtremes();
     this.crosshairMarker.refresh();
+  }
+
+  private releasePaintWhenReady(): void {
+    if (this.paintHeldUntil !== null && this.indicators.calculating() && performance.now() < this.paintHeldUntil) {
+      this.legendScheduler.scheduleFrame();
+      return;
+    }
+    this.paintHeldUntil = null;
+    if (this.bars.length > 0) this.axisSizer.barsDrawn(this.indicators.settled());
+  }
+
+  private afterNextPaint(callback: () => void): void {
+    requestAnimationFrame(() => {
+      if (this.paintHeldUntil !== null && !this.disposed) this.afterNextPaint(callback);
+      else callback();
+    });
   }
 
   private renderExtremes(): void {
