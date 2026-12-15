@@ -13,9 +13,8 @@ import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
-import type { TapeMatrixCols } from "../api/generated/TapeMatrixCols";
-import type { TapeMatrixDepth } from "../api/generated/TapeMatrixDepth";
 import type { TapeMatrixShow } from "../api/generated/TapeMatrixShow";
+import type { TapeGrid } from "../layout/windows/tapeMatrixConfig";
 import type { Venue } from "../api/generated/Venue";
 import type { WatchArrange } from "../api/generated/WatchArrange";
 import type { WatchColumnCount } from "../api/generated/WatchColumnCount";
@@ -125,7 +124,7 @@ export function normalizeInvestorView(view: InvestorView | null | undefined): In
   return { unit: view.unit, preset: view.preset, period: view.period };
 }
 
-export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; symbols?: SymbolCode[]; cols?: TapeMatrixCols; depth?: TapeMatrixDepth; show?: TapeMatrixShow };
+export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; grid?: TapeGrid; show?: TapeMatrixShow };
 export type OtherWindowState =
   | { id: WindowId; link: LinkColor | null; kind: "themes" | "whale" }
   | WatchlistWindowState

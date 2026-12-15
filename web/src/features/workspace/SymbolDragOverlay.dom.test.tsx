@@ -94,6 +94,28 @@ test("SymbolDragOverlay는 원본 도크 창 탭 바 영역 위에서는 드래�
   expect(view.container.querySelector("[data-symbol-drag-chip]")).not.toBeNull();
 });
 
+test("SymbolDragOverlay는 미니 그리드 칸을 끌 때 같은 창 위에서도 드래그 칩을 보인다", () => {
+  const dragged: SymbolDragPayload = { code: "005930", name: "삼성전자", sourceWindow: windowId("tape-1"), cell: { index: 0 } };
+  const view = render(
+    <>
+      <SymbolDragOverlay />
+      <div data-dock-window="tape-1">
+        <div data-testid="own-cell" />
+      </div>
+    </>,
+  );
+  act(() => {
+    useSymbolDragStore.getState().start(dragged);
+  });
+  const overOwnCell = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(overOwnCell, "clientX", { value: 80 });
+  Object.defineProperty(overOwnCell, "clientY", { value: 60 });
+  act(() => {
+    view.getByTestId("own-cell").dispatchEvent(overOwnCell);
+  });
+  expect(view.container.querySelector("[data-symbol-drag-chip]")).not.toBeNull();
+});
+
 test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그에 드롭 오버레이와 셀프 드롭을 차단한다", () => {
   const cell0 = windowId("cell-0");
   useLayoutStore.setState({

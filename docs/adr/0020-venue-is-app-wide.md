@@ -4,6 +4,8 @@
 
 시세 공급원도 거래소처럼 앱 전체에 하나다. 공급원을 바꿔도 앱 전체 거래소는 그대로이고, 모든 칸이 새 공급원에서 같은 거래소의 시세를 다시 받는다. [ADR 0043](0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md).
 
+호가 미니 그리드만 예외로 칸마다 거래소를 고른다. [ADR 0095](0095-mini-order-book-grid-picks-venue-per-cell.md).
+
 VI 상태는 앱 전체 거래소와 별개로 KRX와 NXT를 나눠 갖는다. 상세정보란 기준가는 KRX 전용이다. [ADR 0049](0049-vi-state-and-static-vi-price.md), [ADR 0050](0050-vi-state-splits-krx-and-nxt.md).
 
 - **NXT 불가 종목**: 앱 전체가 NXT일 때 NXT에서 거래되지 않는 종목의 칸은 통합 시세로 보인다. 앱 전체 설정은 NXT로 남는다. 그 칸의 범례에는 읽기 전용 "통합" 표시가 붙는다. 범례를 끈 칸에서는 봉 값 줄 앞에 둔다. 종목 정보를 아직 받지 못한 동안은 NXT만 통합으로 본다.
@@ -11,7 +13,7 @@ VI 상태는 앱 전체 거래소와 별개로 KRX와 NXT를 나눠 갖는다. �
 - **지수**: 거래소가 없고 표시도 없다.
 - **스크리너**: 따르지 않는다. KRX 일봉 저장소를 그대로 쓰고 결과의 "KRX" 표기도 그대로 둔다.
 - **주소**: `/?symbol=…&venue=…`의 `venue`는 앱 전체 거래소를 바꾼다. 없거나 모르는 값이면 건드리지 않는다.
-- **레이아웃 저장**: 칸의 거래소는 저장하지 않고 읽지도 않는다. 레이아웃 계약의 `venue` 필드와 DB 열은 지우지 않고 남긴다. 웹은 저장할 때 주식 창에 `"combined"`, 지수 창에 `null`을 적는다. 이 변환은 저장·복원 경계(`web/src/persist/`) 한 곳에 둔다. 옛 레이아웃의 칸마다 거래소는 무시하고 앱 전체 거래소로 연다.
+- **레이아웃 저장**: 칸의 거래소는 저장하지 않고 읽지도 않는다. 레이아웃 계약의 `venue` 필드와 DB 열은 지우지 않고 남긴다. 웹은 저장할 때 주식 창에 `"combined"`, 지수 창에 `null`을 적는다. 이 변환은 저장·복원 경계(`web/src/persist/`) 한 곳에 둔다. 옛 레이아웃의 칸마다 거래소는 무시하고 앱 전체 거래소로 연다. 호가 미니 그리드의 칸은 예외로, 칸마다 고른 거래소를 `grid.cells[].venue`에 저장하고 읽는다. [ADR 0095](0095-mini-order-book-grid-picks-venue-per-cell.md).
 
 ## Considered Options
 

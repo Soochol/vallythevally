@@ -4,6 +4,10 @@ import { isIndexCode } from "../lib/symbol";
 import type { WindowState } from "../stores/layout";
 
 export function toWireWindow(w: WindowState): LayoutWindow {
+  if (w.kind === "tape_matrix") {
+    const { grid, ...rest } = w;
+    return grid === undefined ? rest : { ...rest, grid: { cols: grid.cols, rows: grid.rows, cells: grid.cells.map((cell) => (cell === null ? null : { ...cell })) } };
+  }
   if (w.kind !== "chart") return w;
   const { settingsByPeriod, ...chart } = w;
   return {

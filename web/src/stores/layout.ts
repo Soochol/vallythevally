@@ -8,6 +8,7 @@ import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Venue } from "../api/generated/Venue";
 import type { WatchView } from "../api/generated/WatchView";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
@@ -170,7 +171,7 @@ interface LayoutState {
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setInvestorsView(window: WindowId, view: InvestorView | null): void;
   setWindowTapeMatrix(window: WindowId, patch: TapeMatrixWindowPatch): void;
-  addTapeMatrixSymbol(window: WindowId, code: SymbolCode): TapeMatrixAddResult;
+  addTapeMatrixSymbol(window: WindowId, code: SymbolCode, venue?: Venue): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -671,12 +672,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const { changed: _changed, ...fields } = next;
         return { id: w.id, link: w.link, kind: "tape_matrix", ...fields };
       }),
-    addTapeMatrixSymbol: (id, code) => {
+    addTapeMatrixSymbol: (id, code, venue) => {
       const target = get().layout.windows.find((w) => w.id === id);
       if (!target || target.kind !== "tape_matrix") return "invalid";
-      const outcome = addSymbolToTapeMatrixFields(target, code);
-      if (outcome.result !== "added" || outcome.symbols === undefined) return outcome.result;
-      get().setWindowTapeMatrix(id, { symbols: outcome.symbols });
+      const outcome = addSymbolToTapeMatrixFields(target, code, venue);
+      if (outcome.result !== "added" || outcome.grid === undefined) return outcome.result;
+      get().setWindowTapeMatrix(id, { grid: outcome.grid });
       return "added";
     },
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),

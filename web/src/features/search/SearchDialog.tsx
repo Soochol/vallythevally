@@ -5,7 +5,7 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
-import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
@@ -14,7 +14,7 @@ import {
   useLayoutStore,
   windowName,
 } from "../../stores/layout";
-import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
+import { type SearchDialogState, useSelectionStore } from "../../stores/selection";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
@@ -32,13 +32,16 @@ import { CommandFrame } from "../commands/CommandFrame";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { defaultSearchCommands } from "./commands";
 import { keyParts } from "../hotkey-sheet/sheetRows";
-import { highlight } from "./highlight";
+import { highlight, normalizeQuery } from "./highlight";
 import { GROUP_LABEL, searchList, type SearchGroup } from "./searchList";
 import { MARKET_FILTERS, SEARCH_FILTERS, matchesMarket, matchingCommands, type MarketFilter, searchMode } from "./searchMode";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectButton } from "../status/BeforeConnectCard";
 import { SearchPreview } from "./SearchPreview";
 import { useSearchQuotes } from "./useSearchQuotes";
+import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
+import { TapeHeldCells } from "../tape-matrix/TapeHeldCells";
+import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
@@ -59,16 +62,17 @@ const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
   const dialog = useSelectionStore((s) => s.dialog);
-  return dialog?.kind === "search" ? <SearchDialogBody purpose={dialog.purpose} /> : null;
+  return dialog?.kind === "search" ? <SearchDialogBody variant={dialog} /> : null;
 }
 
-function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
+function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
+  const tapeTarget = variant.purpose === "tape-cell" ? variant.target : null;
   const close = useSelectionStore((s) => s.closeDialog);
   const cellId = useSelectionStore((s) => s.activeCell);
   const activeList = useActiveWatchlist();
   const lists = useWatchlistStore((s) => s.lists);
   const putTarget = useSelectionStore((s) => s.putTarget);
-  const watchlist = (purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
+  const watchlist = (variant.purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
   const watchCap = useWatchlistSymbolCap();
   const watch = useSymbolInfos(watchlist.symbols);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
@@ -87,16 +91,20 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
   const [unlockOnApply, setUnlockOnApply] = useState(false);
   const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
+  const dismiss = () => {
+    close();
+    if (tapeTarget !== null) focusTapeCell(tapeTarget);
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
   const pillRef = useRef<HTMLButtonElement>(null);
-  const rememberedGroupId = purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
+  const rememberedGroupId = variant.purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
   const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
   const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
   const putName = watchlist.groups.length > 1 ? putGroup.name : watchlist.name;
-  const mode = searchMode(input);
+  const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
   const beforeConnect = useBeforeConnect();
@@ -107,10 +115,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const rows: ResultRow[] = [
     ...(mode.kind === "symbols"
       ? symbolList.rows
+        .filter((row) => tapeTarget === null || isStockCode(row.info.code))
         .filter((row) => query !== "" || matchesMarket(row.info, market))
         .map((row): ResultRow => ({ kind: "symbol", ...row }))
       : []),
-    ...(query === "" || mode.kind === "commands" ? commandRowsOf(commands, query, mode.kind === "commands") : []),
+    ...(tapeTarget === null && (query === "" || mode.kind === "commands") ? commandRowsOf(commands, query, mode.kind === "commands") : []),
   ];
   const selectable = mode.kind === "commands" || (!offline && symbolList.selectable);
   const activeIndex = selectable ? Math.min(active, rows.length - 1) : -1;
@@ -133,9 +142,20 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       useSelectionStore.getState().showToast(`${watchlist.name}에서 뺐습니다: ${info.name}`);
     } else put(info);
   };
-  const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page") => {
+  const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page" | "tape-cell") => {
     queryClient.setQueryData(["symbol", info.code], info);
     const selection = useSelectionStore.getState();
+    if (action === "tape-cell" && tapeTarget !== null) {
+      const next = putFromTapeCellSearch(queryClient, tapeTarget, info);
+      if (next === null) {
+        close();
+        focusTapeCell(tapeTarget);
+        return;
+      }
+      selection.setTapeCellSearchTarget(next);
+      resetInput();
+      return;
+    }
     if (action === "compare") {
       if (!getWorkspaceSurface().supportsCompare) {
         close();
@@ -152,7 +172,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       selection.showToast(`비교에 추가했습니다: ${info.name}`);
     } else if (action === "watch" || action === "toggleWatch") {
       toggleOrAdd(info, action === "toggleWatch");
-      if (purpose === "watch") {
+      if (variant.purpose === "watch") {
         inputRef.current?.focus();
         return;
       }
@@ -161,7 +181,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         close();
         return;
       }
-      if (purpose === "page") {
+      if (variant.purpose === "page") {
         sendToLinkedChart(info);
       } else {
         const { notice } = useLayoutStore.getState().openSymbolFromSearch(
@@ -178,11 +198,10 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const choose = (row: ResultRow, modifiers = { ctrlKey: false, metaKey: false, shiftKey: false }) => {
     if (!selectable) return;
     if (row.kind === "symbol") {
-      const action = (modifiers.ctrlKey || modifiers.metaKey)
-        ? "toggleWatch"
-        : modifiers.shiftKey && surface.supportsCompare
-          ? "compare"
-          : purpose;
+      const action = variant.purpose === "tape-cell" ? "tape-cell"
+        : (modifiers.ctrlKey || modifiers.metaKey) ? "toggleWatch"
+        : modifiers.shiftKey && surface.supportsCompare ? "compare"
+        : variant.purpose;
       return chooseSymbol(row.info, action);
     }
     close();
@@ -200,7 +219,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (selected) choose(selected, e);
-    } else if (e.key === "Tab" && !e.shiftKey && purpose === "watch") {
+    } else if (e.key === "Tab" && !e.shiftKey && variant.purpose === "watch") {
       e.preventDefault();
       e.stopPropagation();
       pillRef.current?.focus();
@@ -217,14 +236,14 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const filteredEmpty = bodyStatus === "empty" && mode.kind === "symbols" && market !== "all";
   const hints = commandMode
     ? <><Hint keys={["↵"]}>실행</Hint><Hint keys={["Esc"]}>닫기</Hint></>
-    : purpose === "watch"
+    : variant.purpose === "watch"
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
-      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
+      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
-  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
+  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
-      <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
-      {purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
+      <h2 id={`${ids}-title`} className="sr-only">{variant.purpose === "watch" ? "관심종목에 넣을 종목 검색" : tapeTarget !== null ? "미니 그리드에 넣을 종목 검색" : "종목 검색"}</h2>
+      {variant.purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
         <div role="status" className="flex flex-none items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning" data-testid="search-lock-warning">
           <span className="inline-flex items-center gap-1"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
           <button
@@ -239,7 +258,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
           </button>
         </div>
       )}
-      {purpose === "watch" && watchCap !== null && watchlist.symbols.length >= watchCap && (
+      {variant.purpose === "watch" && watchCap !== null && watchlist.symbols.length >= watchCap && (
         <div role="status" data-testid="search-watch-cap-notice" className="flex-none bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning">
           {watchlist.symbols.length > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
         </div>
@@ -253,7 +272,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:h-11 phone:text-l" />
         </label>
-        <button type="button" aria-label="검색 닫기" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="검색 닫기" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={dismiss}><CloseIcon /></button>
         {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" data-search-secondary="" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}
@@ -262,7 +281,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         <p className="text-m text-text">시세에 연결하면 검색할 수 있습니다</p>
         {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
       </div> : <div className="flex min-h-0 flex-1">
-        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={purpose === "watch" ? "관심종목에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
+        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={variant.purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
           aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
           {rows.map((row, i) => <Fragment key={row.kind === "symbol" ? `${row.group}-${row.info.code}` : row.command.id}>
             {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs text-text-3 phone-land:pt-1">{row.kind === "command" ? COMMAND_ROW_LABEL[row.group] : GROUP_LABEL[row.group]}</li>}
@@ -275,7 +294,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
-                  {purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
+                  {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
+                  {variant.purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
                 </span>
                 <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />
@@ -289,15 +309,16 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
           {bodyStatus === "error" && search.isError ? <li role="presentation"><ErrorState message={search.error.message} retry={() => void search.refetch()} /></li>
             : bodyStatus === "loading" ? <li role="presentation"><Skeleton label="종목 찾는 중" shape="row" /></li>
             : filteredEmpty ? <li role="presentation"><EmptyState title="조건에 맞는 종목이 없습니다" action="전체에서 찾기" onAction={() => setMarket("all")}><span className="flex flex-col items-center gap-2">{MARKET_FILTERS.find((filter) => filter.value === market)?.label} 안에서는 찾지 못했습니다.<button type="button" className="btn" onClick={resetInput}>입력 지우기</button></span></EmptyState></li>
-            : bodyStatus === "empty" ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>종목 이름·코드·초성이나 &gt; 명령을 입력하세요.</EmptyState></li>
+            : bodyStatus === "empty" ? <li role="presentation"><EmptyState title="맞는 항목이 없습니다" action="입력 지우기" onAction={resetInput}>{tapeTarget !== null ? "종목 이름·코드·초성을 입력하세요." : "종목 이름·코드·초성이나 > 명령을 입력하세요."}</EmptyState></li>
             : null}
           {quotes.isError && <li role="presentation"><ErrorState message="시세를 받지 못했습니다. 종목은 계속 열 수 있습니다." retry={() => void quotes.refetch()} /></li>}
         </ul>
         {selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} />
           : commandMode ? null
-          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-semibold text-text">종목·명령 찾기</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p><p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p></aside>}
+          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-semibold text-text">{tapeTarget !== null ? "종목 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>}
       </div>}
-      {purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
+      {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
+      : variant.purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
         <PutTargetPill list={watchlist} group={putGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>

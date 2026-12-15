@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
-import { windowId } from "../layout/kinds";
+import { type WindowId, windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
-import { applySymbolDrop, isSymbolDropKind, useSymbolDragStore } from "./symbolDrag";
+import { useSelectionStore } from "./selection";
+import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, symbolDropBadgeText, useSymbolDragStore } from "./symbolDrag";
 
 function installMemoryStorage() {
   const map = new Map<string, string>();
@@ -18,6 +19,7 @@ describe("symbolDrag", () => {
   beforeEach(() => {
     installMemoryStorage();
     useSymbolDragStore.getState().end();
+    useSelectionStore.getState().clearToasts();
     useLayoutStore.getState().load({
       ...DEFAULT_LAYOUT,
       windows: [
@@ -90,19 +92,94 @@ describe("symbolDrag", () => {
     expect(brokersNone && brokersNone.kind === "brokers" ? { symbol: brokersNone.symbol, link: brokersNone.link } : null).toEqual({ symbol: "035420", link: null });
   });
 
-  it("adds symbols to tape_matrix and reports duplicates", () => {
+  const tapeCells = (id: WindowId) => {
+    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    return win && win.kind === "tape_matrix" ? (win.grid?.cells ?? []) : null;
+  };
+
+  it("puts a symbol into the first empty cell of tape_matrix and allows the same symbol twice", () => {
     const id = windowId("tape_matrix");
     expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("added");
-    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("005380");
-    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("duplicate");
+    expect(tapeCells(id)).toEqual([{ symbol: "005380" }]);
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("added");
+    expect(tapeCells(id)).toEqual([{ symbol: "005380" }, { symbol: "005380" }]);
   });
 
-  it("applies tape_matrix drop through applySymbolDrop", () => {
+  it("fills a hole left by a cleared cell before the cells after it", () => {
+    const id = windowId("tape_matrix");
+    useLayoutStore.getState().setWindowTapeMatrix(id, { grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] } });
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "035420")).toBe("added");
+    expect(tapeCells(id)).toEqual([{ symbol: "005930" }, { symbol: "035420" }, { symbol: "000660" }]);
+  });
+
+  it("reports full when every visible cell is taken and invalid for a non-stock code", () => {
+    const id = windowId("tape_matrix");
+    for (const code of ["005930", "000660", "035420", "005380"] as const) {
+      expect(useLayoutStore.getState().addTapeMatrixSymbol(id, code)).toBe("added");
+    }
+    const before = tapeCells(id);
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "012450")).toBe("full");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "IDX:001")).toBe("invalid");
+    expect(tapeCells(id)).toEqual(before);
+    expect(before).toHaveLength(4);
+  });
+
+  it("applies tape_matrix drop through applySymbolDrop into the first empty cell", () => {
     const id = windowId("tape_matrix");
     applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "panel");
-    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
-    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("012450");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450" }]);
+    expect(useSelectionStore.getState().toast).toBeNull();
+  });
+
+  it("tells the user there is no empty cell and to drop on a cell to replace it", () => {
+    const id = windowId("tape_matrix");
+    useLayoutStore.getState().setWindowTapeMatrix(id, { grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] } });
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "tab");
+    expect(tapeCells(id)).toEqual([{ symbol: "005930" }]);
+    expect(useSelectionStore.getState().toast?.text).toBe("빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요");
+  });
+
+  it.each(["panel", "tab"] as const)("tells the user an index cannot go into the tape matrix when dropped on its %s", (surface) => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "IDX:001", name: "코스피", sourceWindow: windowId("watchlist") }, surface);
+    expect(tapeCells(id)).toEqual([]);
+    expect(useSelectionStore.getState().toast?.text).toBe("지수는 호가 미니 그리드에 넣을 수 없습니다");
+  });
+
+  it("keeps the venue of a dragged cell when the drop lands in the first empty cell", () => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("chart-a1"), cell: { index: 3, venue: "nxt" } }, "panel");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450", venue: "nxt" }]);
+  });
+
+  it("does not give a watchlist row a venue", () => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "panel");
+    expect(tapeCells(id)).toEqual([{ symbol: "012450" }]);
+  });
+
+  it("reads the cell of a dragged payload from the drag data and drops a malformed cell", () => {
+    const dataWith = (cell: unknown) => ({ getData: () => JSON.stringify({ code: "005930", name: "삼성전자", sourceWindow: "tape_matrix", cell }), types: ["application/x-vally-symbol"] }) as unknown as DataTransfer;
+    expect(readDraggedSymbol(dataWith({ index: 2, venue: "krx" }))?.cell).toEqual({ index: 2, venue: "krx" });
+    expect(readDraggedSymbol(dataWith({ index: 2 }))?.cell).toEqual({ index: 2 });
+    expect(readDraggedSymbol(dataWith({ index: 2, venue: "otc" }))?.cell).toEqual({ index: 2 });
+    expect(readDraggedSymbol(dataWith({ index: -1 }))?.cell).toBeUndefined();
+    expect(readDraggedSymbol(dataWith("x"))?.cell).toBeUndefined();
+  });
+
+  it("blocks the frame from applying a drag that started in the same window so the cell handles it", () => {
+    const id = windowId("tape_matrix");
+    useSymbolDragStore.getState().start({ code: "005930", name: "삼성전자", sourceWindow: id, cell: { index: 0 } });
+    expect(canDropDraggedSymbol(null, id)).toBe(false);
+    expect(canDropDraggedSymbol(null, windowId("chart-a1"))).toBe(true);
+  });
+
+  it("names the first empty cell in the drop badge of a tape matrix", () => {
+    expect(symbolDropBadgeText("tape_matrix", { code: "005930", name: "삼성전자", sourceWindow: null })).toBe("미니 그리드 첫 빈 칸에 삼성전자(005930) 추가");
+  });
+
+  it("tells the user in the drop badge that a tape matrix does not take an index", () => {
+    expect(symbolDropBadgeText("tape_matrix", { code: "IDX:001", name: "코스피", sourceWindow: null })).toBe("지수는 호가 미니 그리드에 넣을 수 없습니다");
   });
 
   it("updates a chartless link group through sendSymbol and linkedWindowSymbol", () => {

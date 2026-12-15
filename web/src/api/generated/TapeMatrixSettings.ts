@@ -2,6 +2,7 @@
 import type { SymbolCode } from "./SymbolCode";
 import type { TapeMatrixCols } from "./TapeMatrixCols";
 import type { TapeMatrixDepth } from "./TapeMatrixDepth";
+import type { TapeMatrixGrid } from "./TapeMatrixGrid";
 import type { TapeMatrixShow } from "./TapeMatrixShow";
 
-export type TapeMatrixSettings = { symbols?: Array<SymbolCode>, cols?: TapeMatrixCols, depth?: TapeMatrixDepth, show?: TapeMatrixShow, };
+export type TapeMatrixSettings = { grid?: TapeMatrixGrid, symbols?: Array<SymbolCode>, cols?: TapeMatrixCols, depth?: TapeMatrixDepth, show?: TapeMatrixShow, };

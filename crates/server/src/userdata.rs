@@ -1937,6 +1937,7 @@ mod tests {
     fn tape_matrix_settings_normalize_defaults_and_read_legacy_json() {
         use crate::api::{TapeMatrixCols, TapeMatrixDepth, TapeMatrixShow};
         let defaults = TapeMatrixSettings {
+            grid: None,
             symbols: None,
             cols: Some(TapeMatrixCols::Auto),
             depth: Some(TapeMatrixDepth::Fit),
@@ -1994,6 +1995,7 @@ mod tests {
                 id: window_id("tm-custom"),
                 link: Some(LinkColor::A),
                 content: WindowContent::TapeMatrix(TapeMatrixSettings {
+                    grid: None,
                     symbols: Some(vec![SymbolCode("005930".into()), SymbolCode("000660".into())]),
                     cols: Some(crate::api::TapeMatrixCols::Three),
                     depth: Some(crate::api::TapeMatrixDepth::Ten),
@@ -2018,6 +2020,128 @@ mod tests {
             assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-tm', 'bad1', 90, 'trades', '{}')").execute(&mut *tx).await.is_err());
             assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-tm', 'bad2', 91, 'tape_matrix', 'not-json')").execute(&mut *tx).await.is_err());
         }
+    }
+
+    fn tape_cell(symbol: &str, venue: Option<Venue>) -> Option<crate::api::TapeMatrixCell> {
+        Some(crate::api::TapeMatrixCell { symbol: SymbolCode(symbol.into()), venue })
+    }
+
+    fn tape_grid_window(id: &str, cols: u8, rows: u8, cells: Vec<Option<crate::api::TapeMatrixCell>>) -> LayoutWindow {
+        LayoutWindow {
+            id: window_id(id),
+            link: None,
+            content: WindowContent::TapeMatrix(TapeMatrixSettings { grid: Some(crate::api::TapeMatrixGrid { cols, rows, cells }), ..Default::default() }),
+        }
+    }
+
+    #[tokio::test]
+    async fn tape_matrix_grid_roundtrips_empty_cells_duplicates_venues_and_hidden_cells() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let hidden_beyond_two_by_two = vec![tape_cell("005930", None), None, tape_cell("005930", Some(Venue::Nxt)), tape_cell("000660", Some(Venue::Krx)), None, tape_cell("035720", Some(Venue::Combined))];
+        let windows = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            tape_grid_window("tm-sparse", 3, 2, vec![None, tape_cell("005930", Some(Venue::Nxt)), None, tape_cell("005930", None)]),
+            tape_grid_window("tm-hidden", 2, 2, hidden_beyond_two_by_two.clone()),
+            tape_grid_window("tm-all-empty", 10, 5, vec![]),
+            LayoutWindow {
+                id: window_id("tm-grid-and-show"),
+                link: Some(LinkColor::A),
+                content: WindowContent::TapeMatrix(TapeMatrixSettings {
+                    grid: Some(crate::api::TapeMatrixGrid { cols: 1, rows: 1, cells: vec![tape_cell("005930", None)] }),
+                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true }),
+                    ..Default::default()
+                }),
+            },
+        ];
+        let layout = layout_at("L-grid", "격자", windows.clone(), 2);
+        assert!(crate::setup_documents::check_layout("L-grid", &layout).is_ok());
+        put_layout(&db, &layout, UnixSeconds(100)).await.unwrap();
+        assert_eq!(get_layout(&db, "L-grid").await.unwrap().windows, windows);
+
+        let shrunk = layout_at("L-grid", "격자", vec![chart("c", "005930", Some(Venue::Krx)), tape_grid_window("tm-hidden", 1, 1, hidden_beyond_two_by_two.clone())], 3);
+        put_layout(&db, &shrunk, UnixSeconds(101)).await.unwrap();
+        let reloaded = get_layout(&db, "L-grid").await.unwrap().windows;
+        assert_eq!(reloaded[1], tape_grid_window("tm-hidden", 1, 1, hidden_beyond_two_by_two));
+    }
+
+    #[tokio::test]
+    async fn tape_matrix_grid_drops_trailing_empty_cells_and_keeps_inner_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let padded = tape_grid_window("tm-padded", 2, 2, vec![None, tape_cell("005930", None), None, None]);
+        put_layout(&db, &layout_at("L-pad", "여백", vec![chart("c", "005930", Some(Venue::Krx)), padded], 2), UnixSeconds(100)).await.unwrap();
+        assert_eq!(
+            get_layout(&db, "L-pad").await.unwrap().windows[1],
+            tape_grid_window("tm-padded", 2, 2, vec![None, tape_cell("005930", None)])
+        );
+        let stored: Option<String> = sqlx::query_scalar("SELECT tape_matrix FROM layout_windows WHERE layout_id = 'L-pad' AND id = 'tm-padded'").fetch_one(db.read()).await.unwrap();
+        assert_eq!(stored.as_deref(), Some(r#"{"grid":{"cols":2,"rows":2,"cells":[null,{"symbol":"005930"}]}}"#));
+    }
+
+    #[tokio::test]
+    async fn tape_matrix_legacy_documents_with_every_cols_and_depth_still_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(43, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L-old', '옛 호가', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            let rows = [
+                ("auto-fit", r#"{"symbols":["005930","000660"]}"#),
+                ("c2", r#"{"symbols":["005930"],"cols":"2"}"#),
+                ("c3-d5", r#"{"symbols":["005930","000660","035720"],"cols":"3","depth":"5"}"#),
+                ("c4-d10", r#"{"cols":"4","depth":"10"}"#),
+                ("shown", r#"{"symbols":[],"show":{"rate":false,"bars":true,"totals":true,"vi":true,"skip":true}}"#),
+            ];
+            for (position, (id, json)) in rows.iter().enumerate() {
+                sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-old', ?, ?, 'tape_matrix', ?)").bind(id).bind(position as i64).bind(json).execute(&pool).await.unwrap();
+            }
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let symbols = |codes: &[&str]| Some(codes.iter().map(|c| SymbolCode((*c).into())).collect::<Vec<_>>());
+        let legacy = |id: &str, settings: TapeMatrixSettings| LayoutWindow { id: window_id(id), link: None, content: WindowContent::TapeMatrix(settings) };
+        let expected = vec![
+            legacy("auto-fit", TapeMatrixSettings { symbols: symbols(&["005930", "000660"]), ..Default::default() }),
+            legacy("c2", TapeMatrixSettings { symbols: symbols(&["005930"]), cols: Some(crate::api::TapeMatrixCols::Two), ..Default::default() }),
+            legacy(
+                "c3-d5",
+                TapeMatrixSettings {
+                    symbols: symbols(&["005930", "000660", "035720"]),
+                    cols: Some(crate::api::TapeMatrixCols::Three),
+                    depth: Some(crate::api::TapeMatrixDepth::Five),
+                    ..Default::default()
+                },
+            ),
+            legacy("c4-d10", TapeMatrixSettings { cols: Some(crate::api::TapeMatrixCols::Four), depth: Some(crate::api::TapeMatrixDepth::Ten), ..Default::default() }),
+            legacy(
+                "shown",
+                TapeMatrixSettings {
+                    symbols: symbols(&[]),
+                    show: Some(crate::api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: true }),
+                    ..Default::default()
+                },
+            ),
+        ];
+        let loaded = get_layout(&db, "L-old").await.unwrap().windows;
+        assert_eq!(loaded, expected);
+        assert!(loaded.iter().all(|w| matches!(&w.content, WindowContent::TapeMatrix(s) if s.grid.is_none())));
+    }
+
+    #[tokio::test]
+    async fn tape_matrix_corrupt_grid_json_is_refused_on_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(43, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L-bad', '깨짐', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query(r#"INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-bad', 'tm', 0, 'tape_matrix', '{"grid":{"cols":"x","rows":2,"cells":[]}}')"#).execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        assert!(matches!(get_layout(&db, "L-bad").await, Err(StoreError::Db(_))));
     }
 
     async fn query_plan_details(pool: &sqlx::SqlitePool, sql: &'static str) -> Vec<String> {

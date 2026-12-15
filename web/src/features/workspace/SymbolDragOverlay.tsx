@@ -14,7 +14,7 @@ export function SymbolDragOverlay() {
     if (payload === null) return;
     const onDragOver = (event: DragEvent) => {
       const source = payload.sourceWindow;
-      const insideSource = source !== null && windowIdFromTarget(event.target) === source;
+      const insideSource = payload.cell === undefined && source !== null && windowIdFromTarget(event.target) === source;
       useSymbolDragStore.getState().move({ x: event.clientX, y: event.clientY }, !insideSource);
     };
     const onFinish = () => useSymbolDragStore.getState().end();

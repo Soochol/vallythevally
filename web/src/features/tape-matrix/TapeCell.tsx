@@ -1,36 +1,44 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
+import { VENUE_LABEL, shownVenue } from "../../lib/venue";
 import { viForExpected } from "../../stores/expectedHistory";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { quoteBook } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useSelectionStore } from "../../stores/selection";
+import { symbolDragProps } from "../../stores/symbolDrag";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
-import { CloseIcon, GripIcon, RetryIcon } from "../../ui/icons";
+import { CloseIcon, RetryIcon } from "../../ui/icons";
 import { feedDownText, resolveFeedStatus } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
 import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
+import { TAPE_DEPTH } from "./tapeGridLayout";
+import { focusTapeCell } from "./tapeCellSearch";
+import { clearTapeCell } from "./tapeGridActions";
+import { TapeDropLabel } from "./TapeDropLabel";
+import { useTapeCellDrop } from "./useTapeCellDrop";
+import { useVenueLastTrade } from "./useVenueLastTrade";
 
-export const TAPE_CARD_DRAG_MIME = "application/x-vally-tape-card";
-
-export function priceToneClass(price: number, prevClose: number | null): string {
+function priceToneClass(price: number, prevClose: number | null): string {
   if (prevClose === null || prevClose <= 0) return "";
   if (price > prevClose) return "tm-up";
   if (price < prevClose) return "tm-down";
   return "";
 }
 
-export function tapeRejectedMessage(code: SubErrorCode): string {
+function tapeRejectedMessage(code: SubErrorCode): string {
   switch (code) {
     case "realtime_limit":
       return "실시간 슬롯 한도 초과로 갱신이 제한됩니다";
@@ -48,26 +56,16 @@ function rateOf(price: number, prevClose: number | null): number | null {
   return ((price - prevClose) / prevClose) * 100;
 }
 
-export interface TapeCardProps {
-  readonly code: SymbolCode;
-  readonly index: number;
-  readonly total: number;
+interface TapeCellProps {
   readonly windowId: WindowId;
+  readonly index: number;
+  readonly symbol: SymbolCode;
+  readonly venue: Venue | undefined;
   readonly scrollRoot: RefObject<HTMLDivElement | null>;
-  readonly depth: number;
   readonly rowHeight: number;
   readonly show: TapeMatrixShow;
   readonly selected: boolean;
-  readonly editMode: boolean;
-  readonly dragging: boolean;
-  readonly dragOver: boolean;
-  readonly onMove: (from: number, to: number) => void;
-  readonly onReplaceRequest: (code: SymbolCode, name: string, anchor: HTMLElement) => void;
-  readonly onRemove: (code: SymbolCode, name: string) => void;
-  readonly onCardDragStart: (code: SymbolCode) => void;
-  readonly onCardDragOver: (code: SymbolCode) => void;
-  readonly onCardDrop: (targetCode: SymbolCode) => void;
-  readonly onCardDragEnd: () => void;
+  readonly onVenueMenu: (index: number, anchor: HTMLElement) => void;
 }
 
 interface LadderRowProps {
@@ -133,74 +131,69 @@ function LadderRow({
   );
 }
 
-export const TapeCard = memo(function TapeCard({
-  code,
-  index,
-  total,
+export const TapeCell = memo(function TapeCell({
   windowId,
+  index,
+  symbol: code,
+  venue: cellVenue,
   scrollRoot,
-  depth,
   rowHeight,
   show,
   selected,
-  editMode,
-  dragging,
-  dragOver,
-  onMove,
-  onReplaceRequest,
-  onRemove,
-  onCardDragStart,
-  onCardDragOver,
-  onCardDrop,
-  onCardDragEnd,
-}: TapeCardProps) {
+  onVenueMenu,
+}: TapeCellProps) {
   const queryClient = useQueryClient();
-  const venue = useVenue();
-  const cardRef = useRef<HTMLElement>(null);
-  const [inView, setInView] = useState(true);
+  const appVenue = useVenue();
+  const cellRef = useRef<HTMLElement>(null);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver !== "function");
 
   useEffect(() => {
-    const element = cardRef.current;
+    const element = cellRef.current;
     if (!element || typeof IntersectionObserver !== "function") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
+        const entry = entries[entries.length - 1];
         if (entry) setInView(entry.isIntersecting);
       },
-      { root: scrollRoot.current, rootMargin: "100px" },
+      { root: scrollRoot.current, rootMargin: "0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
   }, [scrollRoot]);
 
   const active = useLiveGate(inView);
-  useEffect(() => (active ? quoteBook.lease([code]) : undefined), [code, active]);
-
   const info = useSymbolInfo(code).data;
+  const servedVenue: Venue = shownVenue(code, appVenue, info) ?? "combined";
+  const shown: Venue = shownVenue(code, cellVenue ?? appVenue, info) ?? "combined";
+  const followsQuote = shown === servedVenue;
+  useEffect(() => (active && followsQuote ? quoteBook.lease([code]) : undefined), [code, active, followsQuote]);
+
   const feedClosed = useSymbolRegularClosed(code);
   const watchQuote = useWatchQuote(code);
-  const feed = useBookFeed(code, venue, null, active, { summary: false });
+  const lastTrade = useVenueLastTrade(code, shown, active && !followsQuote);
+  const feed = useBookFeed(code, shown, followsQuote ? null : lastTrade, active, { summary: !followsQuote });
   const feedStatus = resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: null, downReason: feed.downReason }, feedClosed);
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
-  const nowSeconds = useMarketSessionSeconds(active, venue === "combined" && nxtVi?.active === true);
+  const nowSeconds = useMarketSessionSeconds(active, shown === "combined" && nxtVi?.active === true);
 
   const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const activeVi = viForExpected(venue, krxVi, nxtVi, nowSeconds, view?.t ?? null);
+  const activeVi = viForExpected(shown, krxVi, nxtVi, nowSeconds, view?.t ?? null);
   const viActive = activeVi?.active === true;
   const rawAsks = view?.asks ?? [];
   const rawBids = view?.bids ?? [];
   const hasLevels = rawAsks.length > 0 || rawBids.length > 0;
   const filteredAsks = show.skip ? rawAsks.filter((level) => level.quantity > 0) : rawAsks;
   const filteredBids = show.skip ? rawBids.filter((level) => level.quantity > 0) : rawBids;
-  const visibleAsks = filteredAsks.slice(0, depth);
-  const visibleBids = filteredBids.slice(0, depth);
+  const visibleAsks = filteredAsks.slice(0, TAPE_DEPTH);
+  const visibleBids = filteredBids.slice(0, TAPE_DEPTH);
 
   let maxQty = 1;
   for (const level of visibleAsks) if (level.quantity > maxQty) maxQty = level.quantity;
   for (const level of visibleBids) if (level.quantity > maxQty) maxQty = level.quantity;
 
-  const quote = watchQuote.quote;
+  const served = watchQuote.quote;
+  const quote = followsQuote && served !== undefined && (served.venue === null || served.venue === shown) ? served : undefined;
   const lastPrice = quote?.price ?? feed.lastPrice;
   const quotePrevClose = quote !== undefined && quote.price - quote.change > 0 ? quote.price - quote.change : null;
   const prevClose = quotePrevClose ?? feed.previousClose;
@@ -219,148 +212,104 @@ export const TapeCard = memo(function TapeCard({
 
   const disconnectedText = feed.downReason === "connection_limit" ? feedDownText(null, feed.downReason) : "실시간 끊김";
   const name = info?.name ?? code;
+  const number = index + 1;
+  const venueChosen = cellVenue !== undefined;
+  const venueFallback = cellVenue === "nxt" && shown !== "nxt";
+  const venueTitle = venueChosen
+    ? `이 칸의 거래소: ${VENUE_LABEL[cellVenue]} 고정${venueFallback ? " (NXT 거래 없음, 통합으로 표시)" : ""}`
+    : `이 칸의 거래소: 앱 전체를 따름 (${VENUE_LABEL[shown]})`;
 
-  const handleCardClick = (event: MouseEvent<HTMLElement>) => {
-    if (editMode) return;
+  const dropped = useTapeCellDrop(cellRef, windowId, index);
+  const dragProps = symbolDragProps({ code, name, sourceWindow: windowId, cell: { index, ...(cellVenue !== undefined ? { venue: cellVenue } : {}) } });
+
+  const openSearch = () => useSelectionStore.getState().openTapeCellSearch({ windowId, index });
+
+  const handleClick = (event: MouseEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).closest("button")) return;
     void openResultInCell(queryClient, code, windowId);
   };
 
-  const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (editMode) return;
-    if (event.key === "Enter" && event.target === event.currentTarget) {
-      void openResultInCell(queryClient, code, windowId);
-    }
-  };
-
-  const handleDragStart = (event: DragEvent<HTMLElement>) => {
-    if (!editMode) return;
-    event.stopPropagation();
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData(TAPE_CARD_DRAG_MIME, code);
-    }
-    onCardDragStart(code);
-  };
-
-  const handleDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!editMode) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "move";
-    onCardDragOver(code);
-  };
-
-  const handleDrop = (event: DragEvent<HTMLElement>) => {
-    if (!editMode) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onCardDrop(code);
-  };
-
-  const handleDragEnd = (event: DragEvent<HTMLElement>) => {
-    if (!editMode) return;
-    event.stopPropagation();
-    onCardDragEnd();
-  };
-
   const askSlots: (BookLevel | null)[] = [];
-  for (let i = depth - 1; i >= 0; i--) askSlots.push(visibleAsks[i] ?? null);
+  for (let i = TAPE_DEPTH - 1; i >= 0; i--) askSlots.push(visibleAsks[i] ?? null);
   const bidSlots: (BookLevel | null)[] = [];
-  for (let i = 0; i < depth; i++) bidSlots.push(visibleBids[i] ?? null);
+  for (let i = 0; i < TAPE_DEPTH; i++) bidSlots.push(visibleBids[i] ?? null);
 
   const badgeLabel = show.vi ? (viActive ? "VI" : expected !== null ? "예상" : null) : null;
   const showExpectedBar = show.vi && (viActive || expected !== null);
-  const cardStyle = {
-    "--tm-rh": `${rowHeight}px`,
-    "--tm-depth": String(depth),
-  } as CSSProperties;
+  const cellStyle = { "--tm-rh": `${rowHeight}px` } as CSSProperties;
 
   return (
     <article
-      ref={cardRef}
+      ref={cellRef}
       className="tm-card"
-      data-testid={`tape-card-${code}`}
+      data-testid={`tape-cell-${index}`}
+      data-tape-cell={index}
+      data-tape-window={windowId}
+      data-state="filled"
       data-code={code}
-      data-selected={selected && !editMode ? "" : undefined}
+      data-venue={shown}
+      data-venue-chosen={venueChosen ? cellVenue : undefined}
+      data-selected={selected ? "" : undefined}
       data-rate={show.rate ? "" : undefined}
       data-nobars={show.bars ? undefined : ""}
       data-stale={!feedStatus.connected && hasLevels ? "" : undefined}
-      data-dragging={dragging ? "" : undefined}
-      data-drag-over={dragOver ? "" : undefined}
-      draggable={editMode}
-      style={cardStyle}
+      data-drop-over={dropped ? "" : undefined}
+      aria-label={`${number}번 칸 ${name}`}
+      style={cellStyle}
       tabIndex={0}
-      onClick={handleCardClick}
-      onKeyDown={handleCardKeyDown}
-      onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-      onDragEnd={handleDragEnd}
+      onClick={handleClick}
+      {...dragProps}
     >
       <header className="tm-card-head">
-        {editMode && (
-          <span className="tm-card-act tm-card-grip">
-            <GripIcon size={12} />
-          </span>
-        )}
         <span className="tm-card-title" title={name}>{name}</span>
-        {!editMode && badgeLabel !== null && <span className="tm-card-badge" data-testid={`tape-badge-${code}`}>{badgeLabel}</span>}
+        <button
+          type="button"
+          className="tm-venue"
+          data-testid={`tape-venue-${index}`}
+          data-chosen={venueChosen || venueFallback ? "" : undefined}
+          aria-haspopup="menu"
+          aria-label={`${number}번 칸 거래소 ${VENUE_LABEL[shown]}`}
+          title={venueTitle}
+          onClick={(event) => onVenueMenu(index, event.currentTarget)}
+        >
+          {VENUE_LABEL[shown]}
+        </button>
+        {badgeLabel !== null && <span className="tm-card-badge" data-testid={`tape-badge-${index}`}>{badgeLabel}</span>}
         <span className="tm-card-spacer" />
-        {editMode ? (
-          <>
-            <button
-              type="button"
-              className="tm-card-act"
-              data-testid={`tape-move-prev-${code}`}
-              aria-label="앞으로 이동"
-              disabled={index === 0}
-              onClick={() => onMove(index, index - 1)}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              className="tm-card-act"
-              data-testid={`tape-move-next-${code}`}
-              aria-label="뒤로 이동"
-              disabled={index === total - 1}
-              onClick={() => onMove(index, index + 1)}
-            >
-              ›
-            </button>
-            <button
-              type="button"
-              className="tm-card-act"
-              data-testid={`tape-replace-${code}`}
-              title="종목 교체"
-              aria-label={`${name} 교체`}
-              onClick={(event) => onReplaceRequest(code, name, event.currentTarget)}
-            >
-              <RetryIcon size={12} />
-            </button>
-            <button
-              type="button"
-              className="tm-card-act"
-              data-testid={`tape-remove-${code}`}
-              title="삭제"
-              aria-label={`${name} 삭제`}
-              onClick={() => onRemove(code, name)}
-            >
-              <CloseIcon size={12} />
-            </button>
-          </>
-        ) : (
-          <>
-            <span className={`tm-card-price ${headTone}`}>
-              {lastPrice !== null ? formatQuantity(lastPrice) : "—"}
-            </span>
-            {rate !== null && <span className={`tm-card-rate ${headTone}`}>{formatPercent(rate)}</span>}
-          </>
-        )}
+        <span className="tm-quote">
+          <span className={`tm-card-price ${headTone}`} data-testid={`tape-price-${index}`}>
+            {lastPrice !== null ? formatQuantity(lastPrice) : "—"}
+          </span>
+          {rate !== null && <span className={`tm-card-rate ${headTone}`} data-testid={`tape-rate-${index}`}>{formatPercent(rate)}</span>}
+        </span>
+        <span className="tm-actions">
+          <button
+            type="button"
+            className="tm-card-act"
+            data-testid={`tape-change-${index}`}
+            title="종목 바꾸기"
+            aria-label={`${name} 바꾸기`}
+            onClick={openSearch}
+          >
+            <RetryIcon size={12} />
+          </button>
+          <button
+            type="button"
+            className="tm-card-act"
+            data-testid={`tape-clear-${index}`}
+            title="칸 비우기"
+            aria-label={`${name} 빼기`}
+            onClick={() => {
+              clearTapeCell(queryClient, windowId, index);
+              focusTapeCell({ windowId, index });
+            }}
+          >
+            <CloseIcon size={12} />
+          </button>
+        </span>
       </header>
       {showExpectedBar && (
-        <div className="tm-card-exp" data-testid={`tape-expected-${code}`}>
+        <div className="tm-card-exp" data-testid={`tape-expected-${index}`}>
           <span>
             {viActive && expected !== null ? (
               <>
@@ -381,7 +330,7 @@ export const TapeCard = memo(function TapeCard({
       <div className="tm-book">
         {!hasLevels ? (
           feed.snapshotFailed ? (
-            <div className="tm-book-empty tm-book-error" data-testid={`tape-error-${code}`}>
+            <div className="tm-book-empty tm-book-error" data-testid={`tape-error-${index}`}>
               <span>받지 못했습니다</span>
               <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
             </div>
@@ -394,9 +343,9 @@ export const TapeCard = memo(function TapeCard({
           )
         ) : (
           <>
-            {askSlots.map((level, index) => (
+            {askSlots.map((level, slot) => (
               <LadderRow
-                key={`a-${index}`}
+                key={`a-${slot}`}
                 level={level}
                 side="ask"
                 firstBid={false}
@@ -407,12 +356,12 @@ export const TapeCard = memo(function TapeCard({
                 showRate={show.rate}
               />
             ))}
-            {bidSlots.map((level, index) => (
+            {bidSlots.map((level, slot) => (
               <LadderRow
-                key={`b-${index}`}
+                key={`b-${slot}`}
                 level={level}
                 side="bid"
-                firstBid={index === 0}
+                firstBid={slot === 0}
                 maxQty={maxQty}
                 prevClose={prevClose}
                 lastPrice={lastPrice}
@@ -426,16 +375,16 @@ export const TapeCard = memo(function TapeCard({
       {feedStatus.rejected !== null ? (
         <div
           className="tm-card-status"
-          data-testid={feedStatus.rejected === "realtime_limit" ? `tape-limit-${code}` : `tape-rejected-${code}`}
+          data-testid={feedStatus.rejected === "realtime_limit" ? `tape-limit-${index}` : `tape-rejected-${index}`}
         >
           <span>{tapeRejectedMessage(feedStatus.rejected)}</span>
         </div>
       ) : !feedStatus.connected ? (
-        <div className="tm-card-status" data-testid={`tape-disconnected-${code}`}>
+        <div className="tm-card-status" data-testid={`tape-disconnected-${index}`}>
           <span>{disconnectedText}</span>
         </div>
       ) : show.totals ? (
-        <div className="tm-card-foot" data-testid={`tape-totals-${code}`}>
+        <div className="tm-card-foot" data-testid={`tape-totals-${index}`}>
           <div className="tm-ratio-bar" aria-hidden="true">
             <i className="tm-ratio-ask" style={{ width: `${askPct}%` }} />
             <i className="tm-ratio-bid" style={{ width: `${bidPct}%` }} />
@@ -453,6 +402,7 @@ export const TapeCard = memo(function TapeCard({
           </span>
         </div>
       ) : null}
+      {dropped && <TapeDropLabel currentName={name} />}
     </article>
   );
 });

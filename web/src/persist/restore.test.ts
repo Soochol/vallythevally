@@ -3,6 +3,8 @@ import type { Layout } from "../api/generated/Layout";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
 import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { windowId } from "../layout/kinds";
+import { clearGrid, patchTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
@@ -518,7 +520,7 @@ test("서버 관심종목이 그룹 100개 한도이고 미분류 종목이 있�
   r.watchlists.forEach(assertGrouped);
 });
 
-test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에서 유지되고 기본값은 생략되며 잘못된 초안은 거부한다", async () => {
+test("호가 미니 그리드 창의 옛 설정은 restore에서 grid로 한 번 바뀌고 toWireWindow는 옛 필드를 내보내지 않는다", async () => {
   const stored: Layout = {
     ...layout("L1", cell({})),
     windows: [
@@ -542,6 +544,8 @@ test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에�
       },
       { id: "tm-empty", link: null, kind: "tape_matrix", symbols: [] },
       { id: "tm-legacy", link: null, kind: "tape_matrix" },
+      { id: "tm-auto", link: null, kind: "tape_matrix", symbols: ["005930", "000660", "035420", "005380", "012450"] },
+      { id: "tm-two-cols-twelve", link: null, kind: "tape_matrix", cols: "2", symbols: Array.from({ length: 12 }, (_, index) => String(100000 + index)) },
     ],
   };
   const r = await restore(sources({ layouts: [stored] }));
@@ -551,22 +555,84 @@ test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에�
       id: "tm-custom",
       link: "a",
       kind: "tape_matrix",
-      symbols: ["005930", "000660"],
-      cols: "3",
-      depth: "10",
+      grid: { cols: 3, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] },
       show: { rate: false, bars: true, totals: false, vi: true, skip: true },
     },
-    { id: "tm-default", link: null, kind: "tape_matrix" },
-    { id: "tm-empty", link: null, kind: "tape_matrix", symbols: [] },
+    { id: "tm-default", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
+    { id: "tm-empty", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
     { id: "tm-legacy", link: null, kind: "tape_matrix" },
+    {
+      id: "tm-auto",
+      link: null,
+      kind: "tape_matrix",
+      grid: { cols: 3, rows: 2, cells: ["005930", "000660", "035420", "005380", "012450"].map((symbol) => ({ symbol })) },
+    },
+    {
+      id: "tm-two-cols-twelve",
+      link: null,
+      kind: "tape_matrix",
+      grid: { cols: 3, rows: 4, cells: Array.from({ length: 12 }, (_, index) => ({ symbol: String(100000 + index) })) },
+    },
   ]);
+});
 
-  expect(readDraftWindows([cell({}), { id: "tm-ok", link: null, kind: "tape_matrix", symbols: ["005930"], cols: "2", depth: "5" }])).not.toBeNull();
+test("호가 미니 그리드 창의 grid는 빈 칸·중복·칸별 거래소·가려진 칸까지 restore·toWireWindow 왕복에서 유지되고 명시한 기본 배열도 생략되지 않는다", async () => {
+  const grid = {
+    cols: 1,
+    rows: 2,
+    cells: [{ symbol: "005930", venue: "nxt" as const }, null, { symbol: "005930" }, { symbol: "000660", venue: "krx" as const }],
+  };
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [
+      cell({}),
+      { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false } },
+      { id: "tm-default-grid", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
+      { id: "tm-padded", link: null, kind: "tape_matrix", grid: { cols: 3, rows: 2, cells: [{ symbol: "005930" }, null, null] } },
+    ],
+  };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
+    { id: "tm-grid", link: "b", kind: "tape_matrix", grid, show: { rate: true, bars: false, totals: true, vi: true, skip: false } },
+    { id: "tm-default-grid", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } },
+    { id: "tm-padded", link: null, kind: "tape_matrix", grid: { cols: 3, rows: 2, cells: [{ symbol: "005930" }] } },
+  ]);
+});
+
+test("호가 미니 그리드 창의 grid와 옛 필드가 함께 있으면 grid를 따른다", async () => {
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [cell({}), { id: "tm-both", link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] }, symbols: ["005930"], cols: "4" }],
+  };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([
+    { id: "tm-both", link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] } },
+  ]);
+});
+
+test("호가 미니 그리드 초안은 옛 형식과 grid 형식을 받아들이고 잘못된 값은 거부한다", () => {
+  const tm = (fields: Record<string, unknown>) => readDraftWindows([cell({}), { id: "tm1", link: null, kind: "tape_matrix", ...fields }]);
+  expect(tm({ symbols: ["005930"], cols: "2", depth: "5" })).not.toBeNull();
+  expect(tm({})).not.toBeNull();
   const thirteen = Array.from({ length: 13 }, (_, index) => String(100000 + index));
-  expect(readDraftWindows([cell({}), { id: "tm-many", link: null, kind: "tape_matrix", symbols: thirteen }])).toBeNull();
-  expect(readDraftWindows([cell({}), { id: "tm-bad", link: null, kind: "tape_matrix", symbols: ["IDX:001"] }])).toBeNull();
-  expect(readDraftWindows([cell({}), { id: "tm-dup", link: null, kind: "tape_matrix", symbols: ["005930", "005930"] }])).toBeNull();
-  expect(readDraftWindows([cell({}), { id: "tm-cols", link: null, kind: "tape_matrix", cols: "9" }])).toBeNull();
+  expect(tm({ symbols: thirteen })).toBeNull();
+  expect(tm({ symbols: ["IDX:001"] })).toBeNull();
+  expect(tm({ symbols: ["005930", "005930"] })).toBeNull();
+  expect(tm({ cols: "9" })).toBeNull();
+  expect(tm({ depth: "7" })).toBeNull();
+
+  expect(tm({ grid: { cols: 1, rows: 1, cells: [] } })).not.toBeNull();
+  expect(tm({ grid: { cols: 10, rows: 5, cells: Array.from({ length: 50 }, (_, index) => ({ symbol: String(100000 + index % 3) })) } })).not.toBeNull();
+  expect(tm({ grid: { cols: 3, rows: 2, cells: [{ symbol: "005930", venue: "nxt" }, null, { symbol: "005930" }] } })).not.toBeNull();
+  expect(tm({ grid: { cols: 0, rows: 2, cells: [] } })).toBeNull();
+  expect(tm({ grid: { cols: 11, rows: 2, cells: [] } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 6, cells: [] } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 1.5, cells: [] } })).toBeNull();
+  expect(tm({ grid: { cols: 10, rows: 5, cells: Array.from({ length: 51 }, () => null) } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 2, cells: "none" } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 2, cells: [{ symbol: "IDX:001" }] } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 2, cells: [{ symbol: "005930", venue: "bogus" }] } })).toBeNull();
+  expect(tm({ grid: { cols: 2, rows: 2, cells: [undefined] } })).toBeNull();
 });
 
 function stubLocalStorage(initial: Record<string, string>): Map<string, string> {
@@ -580,11 +646,29 @@ function stubLocalStorage(initial: Record<string, string>): Map<string, string> 
 }
 
 test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 레이아웃을 저장 대상으로 접되 옛 키는 남긴다", async () => {
-  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
+  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660", "005930", "000660"] }) });
   const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix" } as LayoutWindow, ...SIDE_WINDOWS] };
   const r = await restore(sources({ layouts: [stored] }));
-  expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ cols: "3", symbols: ["000660"] });
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toEqual({
+    id: "tm1",
+    link: null,
+    kind: "tape_matrix",
+    grid: { cols: 3, rows: 1, cells: [{ symbol: "000660" }, { symbol: "005930" }, { symbol: "000660" }] },
+  });
   expect(r.layoutDirty).toBe(true);
+  expect(store.has("vally:tape-matrix:tm1")).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+test("F1: 모두 비워 2×2 빈 칸이 된 창은 grid를 저장하므로 남은 옛 키의 종목이 되살아나지 않는다", async () => {
+  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660", "005930"] }) });
+  const filled = { grid: { cols: 2, rows: 2, cells: [{ symbol: "035420" }] } };
+  const cleared = patchTapeMatrixFields(filled, { grid: clearGrid(filled.grid) });
+  const wire = toWireWindow({ id: windowId("tm1"), link: null, kind: "tape_matrix", ...(cleared.grid ? { grid: cleared.grid } : {}) });
+  expect(wire).toEqual({ id: "tm1", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } });
+  const r = await restore(sources({ layouts: [{ ...layout("L1", cell({})), windows: [cell({}), wire, ...SIDE_WINDOWS] }] }));
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toEqual({ id: "tm1", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 2, cells: [] } });
+  expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
 });
@@ -593,7 +677,18 @@ test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는
   const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
   const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix", symbols: ["005930"] } as LayoutWindow, ...SIDE_WINDOWS] };
   const r = await restore(sources({ layouts: [stored] }));
-  expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ symbols: ["005930"] });
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toEqual({ id: "tm1", link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] } });
+  expect(r.layoutDirty).toBe(false);
+  expect(store.has("vally:tape-matrix:tm1")).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+test("F1: grid가 저장된 tape_matrix 창도 옛 키를 읽지 않는다", async () => {
+  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
+  const grid = { cols: 2, rows: 1, cells: [null, { symbol: "005930" }] };
+  const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix", grid } as LayoutWindow, ...SIDE_WINDOWS] };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toEqual({ id: "tm1", link: null, kind: "tape_matrix", grid });
   expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
