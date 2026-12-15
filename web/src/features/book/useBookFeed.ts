@@ -14,6 +14,7 @@ import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../../feed/tradeTape";
 import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, keepClosingDepth, resumeAfterHours, resumeBook, type AfterHoursState, type BookState, type BookView } from "./bookModel";
+import { flushClosingDepth, readClosingDepth, recordClosingDepth } from "./closingDepthCache";
 
 export interface BookFeed {
   readonly book: BookState;
@@ -43,7 +44,7 @@ interface Live {
   readonly rejected: SubErrorCode | null;
 }
 
-const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, closingDepth: null, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
+const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, closingDepth: readClosingDepth(code, venue, serverSecondsNow()), afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
 
 const heard = (state: Live): Live => (state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null });
 
@@ -154,6 +155,10 @@ export function useBookFeed(
   const matched = sameTarget(live, code, venue);
   const book = matched ? live.book : EMPTY_BOOK;
   const closingDepth = matched ? live.closingDepth : null;
+  useEffect(() => {
+    if (closingDepth !== null) recordClosingDepth(code, venue, closingDepth);
+  }, [code, venue, closingDepth]);
+  useEffect(() => () => flushClosingDepth(code, venue), [code, venue]);
   const afterHours = matched ? live.afterHours : null;
   const linkLive = !matched || live.linkLive;
   const connected = live.socketOpen && linkLive;
