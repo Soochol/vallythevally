@@ -248,12 +248,17 @@ export class EngineHost {
         async (response): Promise<EngineHttpResult> => {
           try {
             const responseBody = await response.text();
-            const nextKey = isKis
-              ? kisNextPageKey(response.headers)
-              : response.headers?.get("cont-yn") === "Y"
-                ? response.headers.get("next-key")
-                : null;
-            return nextKey ? { type: "answered", status: response.status, body: responseBody, nextKey } : { type: "answered", status: response.status, body: responseBody };
+            const contYn = !isKis ? response.headers?.get("cont-yn") : null;
+            const rawKiwoomNext = contYn === "Y" ? response.headers?.get("next-key")?.trim() : "";
+            const nextKey = isKis ? kisNextPageKey(response.headers) : rawKiwoomNext ? rawKiwoomNext : undefined;
+            const continuesWithoutKey = !isKis && contYn === "Y" && nextKey === undefined;
+            return {
+              type: "answered",
+              status: response.status,
+              body: responseBody,
+              ...(nextKey ? { nextKey } : {}),
+              ...(continuesWithoutKey ? { continuesWithoutKey: true } : {}),
+            };
           } catch {
             return failed(timedOut ? "await_response" : "read_body", timedOut);
           }

@@ -1,0 +1,234 @@
+use domain::{Bucket, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, TimeOfDay, Venue, Volume};
+use serde::{Deserialize, Serialize};
+
+use crate::api_id::ApiId;
+use crate::market::MarketRequest;
+use crate::realtime::kiwoom_stock_code;
+use crate::wire::{WireError, parse_kst_datetime, stock_price, unsigned};
+
+const ADJUSTED_PRICE: &str = "1";
+
+macro_rules! stock_chart {
+    ($name:ident, $api:ident, $resp:ty) => {
+        #[derive(Serialize)]
+        pub struct $name {
+            stk_cd: String,
+            base_dt: String,
+            upd_stkpc_tp: &'static str,
+        }
+        impl $name {
+            pub fn new(code: StockCode, venue: Venue, today: KstDate) -> Self {
+                $name { stk_cd: kiwoom_stock_code(code, venue), base_dt: today.yyyymmdd(), upd_stkpc_tp: ADJUSTED_PRICE }
+            }
+        }
+        impl MarketRequest for $name {
+            const API_ID: ApiId = ApiId::$api;
+            type Response = $resp;
+        }
+    };
+}
+
+macro_rules! index_chart {
+    ($name:ident, $api:ident, $resp:ty) => {
+        #[derive(Serialize)]
+        pub struct $name {
+            inds_cd: String,
+            base_dt: String,
+        }
+        impl $name {
+            pub fn new(code: IndexCode, today: KstDate) -> Self {
+                $name { inds_cd: code.as_str().to_owned(), base_dt: today.yyyymmdd() }
+            }
+        }
+        impl MarketRequest for $name {
+            const API_ID: ApiId = ApiId::$api;
+            type Response = $resp;
+        }
+    };
+}
+
+stock_chart!(DailyChart, Ka10081, DailyChartResponse);
+stock_chart!(WeeklyChart, Ka10082, WeeklyChartResponse);
+stock_chart!(MonthlyChart, Ka10083, MonthlyChartResponse);
+stock_chart!(YearlyChart, Ka10094, YearlyChartResponse);
+index_chart!(IndexDailyChart, Ka20006, IndexDailyChartResponse);
+index_chart!(IndexWeeklyChart, Ka20007, IndexWeeklyChartResponse);
+index_chart!(IndexMonthlyChart, Ka20008, IndexMonthlyChartResponse);
+index_chart!(IndexYearlyChart, Ka20019, IndexYearlyChartResponse);
+
+#[derive(Serialize)]
+pub struct MinuteChart {
+    stk_cd: String,
+    tic_scope: String,
+    upd_stkpc_tp: &'static str,
+    base_dt: String,
+}
+
+impl MinuteChart {
+    pub fn new(code: StockCode, venue: Venue, period: Period, today: KstDate) -> Option<Self> {
+        Some(MinuteChart {
+            stk_cd: kiwoom_stock_code(code, venue),
+            tic_scope: tic_scope(period)?,
+            upd_stkpc_tp: ADJUSTED_PRICE,
+            base_dt: today.yyyymmdd(),
+        })
+    }
+}
+
+impl MarketRequest for MinuteChart {
+    const API_ID: ApiId = ApiId::Ka10080;
+    type Response = MinuteChartResponse;
+}
+
+#[derive(Serialize)]
+pub struct IndexMinuteChart {
+    inds_cd: String,
+    tic_scope: String,
+    base_dt: String,
+}
+
+impl IndexMinuteChart {
+    pub fn new(code: IndexCode, period: Period, base_dt: KstDate) -> Option<Self> {
+        Some(IndexMinuteChart { inds_cd: code.as_str().to_owned(), tic_scope: tic_scope(period)?, base_dt: base_dt.yyyymmdd() })
+    }
+}
+
+impl MarketRequest for IndexMinuteChart {
+    const API_ID: ApiId = ApiId::Ka20005;
+    type Response = IndexMinuteChartResponse;
+}
+
+fn tic_scope(period: Period) -> Option<String> {
+    period.minutes().map(|n| n.to_string())
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ChartRow {
+    pub dt: String,
+    pub cntr_tm: String,
+    pub open_pric: String,
+    pub high_pric: String,
+    pub low_pric: String,
+    pub cur_prc: String,
+    pub trde_qty: String,
+    pub trde_prica: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PriceScale {
+    StockWon,
+    IndexCenti,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowTime {
+    Date,
+    DateTime,
+}
+
+pub trait ChartBody {
+    const SCALE: PriceScale;
+    const TIME: RowTime;
+    fn into_rows(self) -> Vec<ChartRow>;
+}
+
+macro_rules! chart_body {
+    ($name:ident, $field:ident, $scale:ident, $time:ident) => {
+        #[derive(Debug, Deserialize)]
+        pub struct $name {
+            $field: Vec<ChartRow>,
+        }
+        impl ChartBody for $name {
+            const SCALE: PriceScale = PriceScale::$scale;
+            const TIME: RowTime = RowTime::$time;
+            fn into_rows(self) -> Vec<ChartRow> {
+                self.$field
+            }
+        }
+    };
+}
+
+chart_body!(MinuteChartResponse, stk_min_pole_chart_qry, StockWon, DateTime);
+chart_body!(DailyChartResponse, stk_dt_pole_chart_qry, StockWon, Date);
+chart_body!(WeeklyChartResponse, stk_stk_pole_chart_qry, StockWon, Date);
+chart_body!(MonthlyChartResponse, stk_mth_pole_chart_qry, StockWon, Date);
+chart_body!(YearlyChartResponse, stk_yr_pole_chart_qry, StockWon, Date);
+chart_body!(IndexMinuteChartResponse, inds_min_pole_qry, IndexCenti, DateTime);
+chart_body!(IndexDailyChartResponse, inds_dt_pole_qry, IndexCenti, Date);
+chart_body!(IndexWeeklyChartResponse, inds_stk_pole_qry, IndexCenti, Date);
+chart_body!(IndexMonthlyChartResponse, inds_mth_pole_qry, IndexCenti, Date);
+chart_body!(IndexYearlyChartResponse, inds_yr_pole_qry, IndexCenti, Date);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeriodBar {
+    pub bucket: Bucket,
+    pub ohlcv: Ohlcv,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClampedBar {
+    pub dt: String,
+    pub cntr_tm: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartRows {
+    UnknownSymbol,
+    Rows(Vec<PeriodBar>),
+}
+
+pub fn parse_chart<B: ChartBody>(body: B, period: Period) -> Result<ChartRows, WireError> {
+    parse_chart_observing(body, period, |_| {})
+}
+
+pub fn parse_chart_observing<B: ChartBody>(body: B, period: Period, mut on_clamped: impl FnMut(&ClampedBar)) -> Result<ChartRows, WireError> {
+    let rows = body.into_rows();
+    if rows.first().is_some_and(|r| r.dt.is_empty() && r.cntr_tm.is_empty()) {
+        return Ok(ChartRows::UnknownSymbol);
+    }
+    let price = match B::SCALE {
+        PriceScale::StockWon => stock_price,
+        PriceScale::IndexCenti => index_price,
+    };
+    let mut bars = rows.iter().rev().map(|r| parse_chart_row(r, B::TIME, period, price, &mut on_clamped)).collect::<Result<Vec<_>, _>>()?;
+    bars.dedup_by_key(|b| b.bucket);
+    Ok(ChartRows::Rows(bars))
+}
+
+pub fn parse_chart_row(
+    r: &ChartRow,
+    time: RowTime,
+    period: Period,
+    price: fn(&str) -> Result<Price, WireError>,
+    on_clamped: &mut impl FnMut(&ClampedBar),
+) -> Result<PeriodBar, WireError> {
+    let t = match time {
+        RowTime::Date => KstDate::parse_yyyymmdd(&r.dt)
+            .map(|d| KstTime::from_kst_civil(d, TimeOfDay::MIDNIGHT))
+            .ok_or_else(|| WireError(format!("dt가 날짜가 아닙니다: {:?}", r.dt)))?,
+        RowTime::DateTime => parse_kst_datetime(&r.cntr_tm).ok_or_else(|| WireError(format!("cntr_tm이 시각이 아닙니다: {:?}", r.cntr_tm)))?,
+    };
+    let bucket = period.bucket(t);
+    let (o, h, l, c) = (price(&r.open_pric)?, price(&r.high_pric)?, price(&r.low_pric)?, price(&r.cur_prc)?);
+    let v = Volume(unsigned(&r.trde_qty)?);
+    let ohlcv = match Ohlcv::try_new(o, h, l, c, v) {
+        Ok(x) => x,
+        Err(e) => {
+            on_clamped(&ClampedBar { dt: r.dt.clone(), cntr_tm: r.cntr_tm.clone(), reason: e.to_string() });
+            spanning(o, h, l, c, v)
+        }
+    };
+    Ok(PeriodBar { bucket, ohlcv })
+}
+
+pub fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {
+    let high = o.max(h).max(l).max(c);
+    let low = o.min(h).min(l).min(c);
+    Ohlcv::try_new(o, high, low, c, v).expect("넓힌 고가·저가는 언제나 시가·종가를 감싼다")
+}
+
+pub fn index_price(s: &str) -> Result<Price, WireError> {
+    Price::from_centi(unsigned(s)?).ok_or_else(|| WireError(format!("가격이 0입니다: {s:?}")))
+}

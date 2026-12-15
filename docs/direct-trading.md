@@ -54,9 +54,20 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 - 같은 분에 늦게 온 체결은 고가·저가·거래량에는 반영하고 종가는 더 새 체결일 때만 바꾼다.
 - 120분까지 들고 있는다.
 
+## 시세 조회(REST)
+
+키 주인이고 보기 상태가 `ready`인 키움 키가 하나 이상 있으면(`directKiwoomUsable`), 키움이 직접 주는 시세 REST 11종은 정문(`tikk-api`) 대신 직결 엔진으로 나간다([ADR 0090](adr/0090-key-users-query-kiwoom-market-rest-directly-with-front-door-fallback.md)).
+
+- **경로표(`web/src/api/directMarketRoute.ts`)**: `classifyMarketRequest`가 `GET` 경로를 `direct`와 `front_door`로 가른다.
+  - 직결 대상(오늘 자료): 분봉(`GET /api/bars`, `1m`~`60m`), 체결(`/trades`), 호가 스냅샷(`/order-book`), 현재가(`/day-summary`), 펀더멘털(`/fundamentals`), 프로그램 체결(`/program-trades`).
+  - 직결 대상(과거 봉·수급·키움 테마): 365일 이내 `before`의 지난 분봉, 일·주·월·분기·연봉(`GET /api/bars`, 주식·지수), 외국인 보유(`/foreign-holdings`), 투자자 일별·순매수(`/investor-days`, `/investor-net-shares`), 키움 테마 목록·구성 종목(`/kiwoom-themes`, `/kiwoom-themes/:code`).
+  - 정문 고정: 1년 넘은 분봉, `/api/bars/jump`, 지난 날 체결(`/trades/older`), 호가 복기, 거래원 이력, 미시 지표, 고래·VI·예상체결·장전 이력, 스크리너·백테스트, 재무, ETF, 순위, 시장 개요(장중 테마 포함), 전 종목 시세(`/api/quotes`), 종목 사전, 히트맵 바탕.
+- **이음매와 폴백(`web/src/api/http.ts`, `web/src/feed/direct/marketClient.ts`)**: `startEnginePort`가 `DirectMarketClient`를 `installDirectMarketRoute`로 꽂는다. `http.ts`는 정문 `RetryHold`와 `fetch`보다 먼저 직결 조회를 시도한다. 직결이 성공하면 정문 호출은 0건이다. 직결 키가 없거나 잠김·IP 거절·연결 실패·시간 초과(25초)·`beyond_direct_range`·`unknown_symbol`(NXT 미지원 종목의 빈 `Venue::Nxt` 봉·호가·현재가·체결 응답 포함)이면 같은 요청을 정문 `fetch`로 넘겨 화면을 빈칸 없이 채운다. `AbortSignal` 중단은 `market_query_cancel`로 엔진 작업을 멈추고 폴백하지 않는다.
+- **엔진 한도와 캐시(`crates/direct-engine/src/engine/market_rest/`)**: 워커의 `MarketQueryDesk`(`web/src/vault/engine/marketQueries.ts`)가 `market_query`·`market_query_cancel`을 엔진의 `QueryMarket`·`CancelMarketQuery`로 넘긴다. 엔진은 키별 `RateWindows`로 TR별 초당 5건(1,000ms + 50ms 창, ADR 0035)과 5단계 우선순위(`Order` > `Screen` > `ScreenBulk` > `Recovery` > `Background`, 화면 활성 10초 동안 2칸 예약)를 지킨다. 한 TR 창이 차도 다른 TR은 곧바로 보내고, 여러 키움 키에 라운드로빈 분산하며 연속조회(`cont-yn`·`next-key`)는 첫 쪽 키에 고정한다. `429`는 `유량=N`을 반영해 최대 2회 재시도한다. 봉 연속조회 커서는 최대 64시리즈까지 워커 메모리에 두고 KST 07:45에 비우며, 같은 시리즈의 동시 봉 조회는 시리즈별로 직렬화한다.
+
 ## 과거 자료 이음매
 
-`web/src/feed/direct/pastBars.ts`의 `PastBars`가 과거 분봉을 받는 유일한 길이다. 지금은 `serverPastBars`(서버 `/api/bars`)다. 원천을 바꾸려면 이 함수 하나를 바꾼다. 엔진 피드와 라우터는 `PastBars` 밖의 사정을 모른다.
+`web/src/feed/direct/pastBars.ts`의 `PastBars`가 진행 중 1분봉 씨앗과 과거 분봉을 받는 유일한 길이다. `serverPastBars`는 `fetchBarsPage`를 감싸 `MINUTE_SEED_DEFER_MS = 1000` 동안 본 차트 조회와 씨앗을 합친다. 직결 키움 키가 준비돼 있으면 `fetchBarsPage`가 `http.ts`의 `DirectMarketClient`를 거쳐 직결 엔진으로 나가고, 안 되면 정문 `/api/bars`로 폴백한다. 엔진 피드와 라우터는 `PastBars` 밖의 사정을 모른다.
 
 ## 주문 길
 
@@ -137,6 +148,8 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 `web/e2e/direct-orders.spec.ts`는 엔진 조회로 채운 계좌 목록·주문 가능 수량, 의도 감사가 증권사 주문보다 먼저 나가는 순서, 의도 409 시 주문 없음, 주문 불가 거절의 중립 문구, 응답 끊김(결과 모름)과 미체결 조회로의 확인, 계좌 소켓 통지에 따른 재조회를 본다. `web/e2e/order-lock.spec.ts`는 한투 계좌의 잠금 띠와 meta가 없을 때의 불변을 본다. `web/e2e/portfolio.spec.ts`는 직결 계좌 둘과 앱 전용 계좌의 줄·합계, 사건 온 계좌만 다시 조회, 같은 종목의 계좌 고르기와 호가주문창 열기, 앱 전용 안내 줄, 토큰 거절 시 다시 연결 필요와 흐린 마지막 값, 문구 낱말 규칙을 본다. `web/e2e/direct-unknown.spec.ts`는 응답 끊김의 확인 중 줄과 띠, 대조로 주문됨·주문되지 않음 자동 확정과 재전송 0, 후보 둘의 수동 확정과 서명 감사, 울타리 중 취소 통과와 새 주문 차단, 진행 중 주문 뒤의 새 주문 통과, 서버 목록에만 있는 주문의 줄, 문구 낱말 규칙을 본다.
 
 `web/e2e/direct-feed.spec.ts`가 합성 키움과 합성 허브로 다음을 확인한다. 키 주인 성공 시 직결, 409면 허브, 자리 부족 종목의 허브 이동, 토큰 발급 거절 시 허브 이동과 마지막 값 유지, 직결 체결로 만든 1분봉, meta가 없을 때의 불변. 상위 100종목 칩이 직결에서 사라지는 것도 첫 시나리오에서 본다.
+
+`web/e2e/direct-market-rest.spec.ts`는 합성 직결 키움 세션에서 오늘 6종 조회(분봉·체결·호가·현재가·펀더멘털·프로그램)와 과거 봉·투자자·외국인·키움 테마 조회가 정문 요청 0건으로 채워지는지, 직결 실패(502·연결 끊김·8050) 시 같은 요청이 정문으로 폴백해 화면이 빈칸 없이 채워지는지를 확인한다. 경로표 분류는 `web/src/api/directMarketRoute.test.ts`, 폴백과 `RetryHold` 격리는 `web/src/api/directMarketFallback.test.ts`, TR별 초당 5건 한도와 가짜 시계 검증은 `crates/direct-engine/tests/market_rest.rs`와 `web/src/vault/engine/marketRestCross.node.test.ts`가 맡는다.
 
 `web/e2e/direct-full.spec.ts`는 `tikk-gw`가 있을 때와 없을 때 두 회차로 같은 여덟 장면을 돈다. 키 주인과 직결 호가, 직결 체결로 자라는 1분봉, 주문 왕복(의도 감사 → 주문 → 결과 감사, 정정, 취소)과 게이트웨이 주문 0건, 결과 모름의 자동 확정, 계좌 모아보기의 한투 줄, IP 거절 카드와 다시 연결, 두 번째 탭의 토큰 1건, 화면 전체의 금지 낱말을 본다. 문구 낱말은 `web/src/features/direct-feed/directCopy.test.ts`가 한곳에서 검사한다. 일지는 `web/e2e/journal-public.spec.ts`와 `web/e2e/operator-parity.spec.ts`가 직결 경로의 지난 날 체결과 확정일 캐시를, `web/e2e/direct-journal.spec.ts`가 증권사가 주지 않는 날의 안내를 확인한다. 오늘 것도 못 주는 계좌의 안내는 `JournalPage.dom.test.tsx`가 맡는다.
 

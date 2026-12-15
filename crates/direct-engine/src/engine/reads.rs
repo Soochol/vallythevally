@@ -229,7 +229,7 @@ impl Engine {
     pub(super) fn read_reply(&mut self, now_ms: i64, mut read: Read, result: HttpResult, out: &mut Vec<Output>) {
         let (status, body, next_key) = match result {
             HttpResult::Failed { .. } => return self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, out),
-            HttpResult::Answered { status, body, next_key } => (status, body, next_key),
+            HttpResult::Answered { status, body, next_key, .. } => (status, body, next_key),
         };
         let page_cap = read.page_cap();
         match &mut read.spec {

@@ -64,7 +64,7 @@ fn amend(n: u8, ord: &str) -> OrderCommand {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None, continues_without_key: false }
 }
 
 fn http_calls(outputs: &[Output]) -> Vec<&HttpCall> {
@@ -491,7 +491,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                         ("kt10000" | "kt10002" | "kt10003", 0..=1) => answer(ACK_BODY),
                         ("kt10000" | "kt10002" | "kt10003", 2) => HttpResult::Failed { stage: FailStage::Connect, timed_out: false },
                         ("kt10000" | "kt10002" | "kt10003", 3) => HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true },
-                        ("kt10000" | "kt10002" | "kt10003", 4) => HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None },
+                        ("kt10000" | "kt10002" | "kt10003", 4) => HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None, continues_without_key: false },
                         ("kt10000" | "kt10002" | "kt10003", 5) => answer(BAD_TOKEN_BODY),
                         ("kt10000" | "kt10002" | "kt10003", 6) => answer(IP_BODY),
                         ("kt10000" | "kt10002" | "kt10003", _) => answer("not json"),
@@ -500,7 +500,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                         ("kt00007", 0..=2) => answer(NO_FILLS),
                         (_, 3) => answer(BAD_TOKEN_BODY),
                         (_, 4) => answer(IP_BODY),
-                        (_, 5) => HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None },
+                        (_, 5) => HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None, continues_without_key: false },
                         (_, 6) => HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true },
                         _ => answer("{}"),
                     };

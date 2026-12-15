@@ -8,8 +8,6 @@ use axum::response::Json;
 use axum::routing::get;
 use axum::{Extension, Router};
 use domain::{KstTime, Symbol, Venue};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::api::{SymbolCode, UnixSeconds};
 use crate::bars::BarError;
@@ -27,57 +25,7 @@ pub const FRESH_SECS: i64 = 45;
 pub const MAX_PAGES: usize = 20;
 const DEFAULT_PERIOD_DAYS: u8 = 1;
 
-pub use crate::api::KiwoomTheme;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct KiwoomThemeList {
-    pub period_days: u8,
-    pub fetched_at: UnixSeconds,
-    pub themes: Vec<KiwoomTheme>,
-    pub pages: u32,
-    pub complete: bool,
-    pub skipped: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum KiwoomLimitMove {
-    Upper,
-    Lower,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct KiwoomThemeMember {
-    pub symbol: SymbolCode,
-    pub name: String,
-    #[ts(type = "number")]
-    pub price: u64,
-    pub change_rate: f64,
-    #[ts(type = "number")]
-    pub volume: u64,
-    pub period_return: Option<f64>,
-    pub limit: Option<KiwoomLimitMove>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct KiwoomThemeMembers {
-    pub code: String,
-    pub period_days: u8,
-    pub fetched_at: UnixSeconds,
-    pub change_rate: Option<f64>,
-    pub period_return: Option<f64>,
-    pub members: Vec<KiwoomThemeMember>,
-    pub pages: u32,
-    pub complete: bool,
-    pub skipped: u32,
-}
+pub use crate::api::{KiwoomLimitMove, KiwoomTheme, KiwoomThemeList, KiwoomThemeMember, KiwoomThemeMembers};
 
 pub(crate) struct Walked<T> {
     bodies: Vec<T>,

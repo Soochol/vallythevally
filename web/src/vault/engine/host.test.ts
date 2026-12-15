@@ -55,6 +55,24 @@ describe("엔진 실행기", () => {
     ]);
   });
 
+  test("cont-yn이 Y인데 next-key가 비어 있으면 continuesWithoutKey를 true로 엔진에 전달한다", async () => {
+    const rig = makeRig();
+    const answers = [
+      { status: 200, headers: new Headers({ "cont-yn": "Y" }), text: () => Promise.resolve("{}") },
+      { status: 200, headers: new Headers({ "cont-yn": "Y", "next-key": "   " }), text: () => Promise.resolve("{}") },
+    ];
+    const host = new EngineHost(rig.deps(() => Promise.resolve(answers.shift()!)), () => undefined, () => undefined);
+    rig.engine.reply([call({ id: 1, apiId: "ka90001", token: TOKEN })]).reply([call({ id: 2, apiId: "ka90001", token: TOKEN })]);
+    host.dispatch({ type: "tick" });
+    host.dispatch({ type: "tick" });
+    await settle();
+    const results = rig.engine.inputs.filter((item) => item.input.type === "http").map((item) => item.input.value);
+    expect(results).toEqual([
+      { id: 1, result: { type: "answered", status: 200, body: "{}", continuesWithoutKey: true } },
+      { id: 2, result: { type: "answered", status: 200, body: "{}", continuesWithoutKey: true } },
+    ]);
+  });
+
   test("실패는 연결·응답 대기(시간 초과 포함)·본문 읽기 단계로 가려 엔진에 돌려준다", async () => {
     const rig = makeRig();
     const results: unknown[] = [];

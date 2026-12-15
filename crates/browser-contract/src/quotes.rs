@@ -522,3 +522,53 @@ pub struct KiwoomTheme {
     pub falling: u64,
     pub leaders: Vec<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KiwoomThemeList {
+    pub period_days: u8,
+    pub fetched_at: UnixSeconds,
+    pub themes: Vec<KiwoomTheme>,
+    pub pages: u32,
+    pub complete: bool,
+    pub skipped: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KiwoomLimitMove {
+    Upper,
+    Lower,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KiwoomThemeMember {
+    pub symbol: SymbolCode,
+    pub name: String,
+    #[ts(type = "number")]
+    pub price: u64,
+    pub change_rate: f64,
+    #[ts(type = "number")]
+    pub volume: u64,
+    pub period_return: Option<f64>,
+    pub limit: Option<KiwoomLimitMove>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KiwoomThemeMembers {
+    pub code: String,
+    pub period_days: u8,
+    pub fetched_at: UnixSeconds,
+    pub change_rate: Option<f64>,
+    pub period_return: Option<f64>,
+    pub members: Vec<KiwoomThemeMember>,
+    pub pages: u32,
+    pub complete: bool,
+    pub skipped: u32,
+}

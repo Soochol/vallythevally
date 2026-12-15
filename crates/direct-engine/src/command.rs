@@ -29,6 +29,24 @@ pub enum Command {
         announce: bool,
     },
     QueryAccount { request: u64, target: BrokerAccountRef, query: AccountQuery },
+    QueryMarket { request: u64, query: MarketQuery },
+    CancelMarketQuery { request: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum MarketQuery {
+    Bars { symbol: String, venue: Option<browser_contract::Venue>, period: browser_contract::Period, before: Option<i64>, limit: u32 },
+    Trades { symbol: String, venue: browser_contract::Venue, limit: u32, pages: u32, min_amount: u64 },
+    OrderBook { symbol: String, venue: browser_contract::Venue },
+    DaySummary { symbol: String, venue: browser_contract::Venue },
+    Fundamentals { symbol: String },
+    ProgramTrades { symbol: String, pages: Option<u32> },
+    ForeignHoldings { symbol: String, from: String, to: String },
+    InvestorNetShares { symbol: String, from: String, to: String },
+    InvestorDays { symbol: String, from: String, to: String, unit: browser_contract::InvestorUnit },
+    KiwoomThemes { period_days: u8, venue: browser_contract::Venue },
+    KiwoomThemeMembers { code: String, period_days: u8, venue: browser_contract::Venue },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

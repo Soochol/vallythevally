@@ -6,12 +6,13 @@ import type { AccumulateHookFactory } from "./accumulateHook";
 import type { EngineEndpoints } from "./endpoints";
 import type { EngineKeySource } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
+import type { MarketQueryTarget } from "./marketQueries";
 import type { ModuleRelay } from "./moduleRelay";
 import type { OrderAudit } from "./orderAudit";
 import type { OrderTarget, RetiredOrderStorage } from "./orderDesk";
 import type { OrderTiming, WorkerToApp, WorkerToControl } from "./portProtocol";
 import type { QueryTarget } from "./queries";
-import type { EngineEvent } from "./types";
+import type { EngineEvent, EngineMarketQueryOutcome } from "./types";
 
 export interface ControlPort {
   postMessage(message: WorkerToControl): void;
@@ -63,6 +64,7 @@ export interface ServiceDeps extends BatcherDeps {
 }
 
 export type PortTarget = OrderTarget & QueryTarget;
+export type AppPortTarget = PortTarget & MarketQueryTarget;
 
 export interface AppPortState {
   wants: readonly string[];
@@ -70,7 +72,7 @@ export interface AppPortState {
   tabLock: string | null;
   measure: boolean;
   cancelWatch: (() => void) | null;
-  readonly target: PortTarget;
+  readonly target: AppPortTarget;
 }
 
 export type Stage =
@@ -80,8 +82,9 @@ export type Stage =
   | { readonly name: "running"; readonly engine: RunningEngine };
 
 export const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
+export const MARKET_NOT_CONNECTED: EngineMarketQueryOutcome = { status: "err", reason: "not_connected" };
 
-export function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
+export function makeTarget(port: AppPort, measure: () => boolean): AppPortTarget {
   return {
     orderResult: (id, key, outcome, text, timing?: OrderTiming) =>
       port.postMessage({
@@ -93,6 +96,7 @@ export function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
         ...(measure() && timing !== undefined ? { timing } : {}),
       }),
     queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
+    marketQueryResult: (id, outcome) => port.postMessage({ type: "market_query_result", id, outcome }),
     failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
   };
 }

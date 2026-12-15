@@ -156,6 +156,47 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
     expect(parseAppPortMessage({ type: "order_ledger_heard", version: "7" })).toBeNull();
   });
 
+  test("시세 조회와 취소는 필드·범위를 검사하고 허용된 모양만 통과시킨다", () => {
+    const valid = [
+      { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
+      { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: 1_700_000_000, limit: 100 },
+      { type: "trades", symbol: "005930", venue: "krx", limit: 200, pages: 30, minAmount: 0 },
+      { type: "order_book", symbol: "005930", venue: "nxt" },
+      { type: "day_summary", symbol: "005930", venue: "combined" },
+      { type: "fundamentals", symbol: "005930" },
+      { type: "program_trades", symbol: "005930", pages: null },
+      { type: "program_trades", symbol: "005930", pages: 3 },
+      { type: "foreign_holdings", symbol: "005930", from: "2026-11-01", to: "2026-11-09" },
+      { type: "investor_net_shares", symbol: "005930", from: "2026-11-01", to: "2026-11-09" },
+      { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "amount" },
+      { type: "kiwoom_themes", periodDays: 5, venue: "combined" },
+      { type: "kiwoom_theme_members", code: "101", periodDays: 5, venue: "combined" },
+    ];
+    for (const query of valid) {
+      expect(parseAppPortMessage({ type: "market_query", id: 1, query: { ...query, extra: "drop" } })).toEqual({ type: "market_query", id: 1, query });
+    }
+    expect(parseAppPortMessage({ type: "market_query_cancel", id: 9 })).toEqual({ type: "market_query_cancel", id: 9 });
+    expect(parseAppPortMessage({ type: "market_query_cancel" })).toBeNull();
+    const invalid = [
+      { type: "bars", symbol: "005930", venue: null, period: "1m", before: null, limit: 500 },
+      { type: "bars", symbol: "IDX:001", venue: "combined", period: "1m", before: null, limit: 500 },
+      { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 1001 },
+      { type: "trades", symbol: "IDX:001", venue: "combined", limit: 200, pages: 1, minAmount: 0 },
+      { type: "trades", symbol: "005930", venue: "combined", limit: 501, pages: 1, minAmount: 0 },
+      { type: "trades", symbol: "005930", venue: "combined", limit: 10, pages: 31, minAmount: 0 },
+      { type: "trades", symbol: "005930", venue: "combined", limit: 10, pages: 1, minAmount: -1 },
+      { type: "program_trades", symbol: "005930", pages: 0 },
+      { type: "foreign_holdings", symbol: "005930", from: "2026-11-10", to: "2026-11-09" },
+      { type: "foreign_holdings", symbol: "005930", from: "2026-02-30", to: "2026-03-01" },
+      { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "won" },
+      { type: "kiwoom_themes", periodDays: 0, venue: "combined" },
+      { type: "kiwoom_theme_members", code: "BAD-CODE", periodDays: 1, venue: "combined" },
+    ];
+    for (const query of invalid) {
+      expect(parseAppPortMessage({ type: "market_query", id: 2, query }), JSON.stringify(query)).toEqual({ type: "unknown", id: 2 });
+    }
+  });
+
   test("포트 프로토콜 메시지에는 앱키·시크릿·토큰 칸이 없다", () => {
     type SecretField = "appKey" | "appSecret" | "accessToken" | "approvalKey" | "tokens";
     type DeepKeys<T> = T extends readonly (infer U)[] ? DeepKeys<U> : T extends object ? keyof T | DeepKeys<T[keyof T]> : never;

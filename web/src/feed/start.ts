@@ -1,13 +1,15 @@
+import { installDirectMarketRoute } from "../api/http";
 import { isBrokerDirectHere, isDesktopApp } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
-import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
+import { directKiwoomUsable, directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
 import { lightAwarePresence, lightMode } from "./direct/lightMode";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
+import { DirectMarketClient } from "./direct/marketClient";
 import { serverPastBars } from "./direct/pastBars";
 import { browserEnginePortDeps, EnginePort } from "./enginePort";
 import type { DirectEngine } from "./router";
@@ -84,12 +86,20 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());
   const controls = createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
+  let marketClient: DirectMarketClient | null = null;
   let active = false;
   const activate = () => {
     if (active) return;
     active = true;
     installEngineCaller(caller);
     installDirectControls(controls);
+    marketClient ??= new DirectMarketClient(port, {
+      usable: () => directKiwoomUsable(presence.getState()),
+      nowSec: () => Math.floor(now() / 1000),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (handle) => clearTimeout(handle as number),
+    });
+    installDirectMarketRoute(marketClient);
     ledger ??= openLedger();
     installLedgerWatch(ledger);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
@@ -165,6 +175,9 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       stopAccumulate = null;
       installEngineCaller(null);
       installDirectControls(null);
+      installDirectMarketRoute(null);
+      marketClient?.dispose();
+      marketClient = null;
       port.stop();
       owner.stop();
       ledger?.stop();
