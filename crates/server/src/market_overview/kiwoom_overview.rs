@@ -221,7 +221,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
             }
             let anchor = range.to().min(today);
             match self.walk(&StockInvestorDays::new(code, anchor, unit), code, range, priority).await {
-                Err(SourceError::UnknownSymbol) if anchor < today => self.walk(&StockInvestorDays::new(code, today, unit), code, range, priority).await,
+                Err(SourceError::UnknownSymbol) if anchor < today => self.walk(&StockInvestorDays::new(code, today, unit), code, range, priority.continuation()).await,
                 result => result,
             }
         })
@@ -265,7 +265,8 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
         let mut reached: Option<KstDate> = None;
         let mut cont: Option<Cursor> = None;
         loop {
-            let page = self.pages.page(req, cont.clone(), priority, MergeScope::default()).await.map_err(Into::into)?;
+            let page_priority = if cont.is_none() { priority } else { priority.continuation() };
+            let page = self.pages.page(req, cont.clone(), page_priority, MergeScope::default()).await.map_err(Into::into)?;
             if undated_pages.contains(&page.body) {
                 tracing::warn!(api_id = R::API_ID.as_str(), code = code.as_str(), "키움 연속조회가 날짜 없는 페이지를 반복해 여기서 멈춥니다");
                 break;
@@ -337,5 +338,210 @@ impl<P: KiwoomPages> KiwoomOverview<P> {
             undated_rows: undated,
             estimated_days: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use domain::TimeOfDay;
+    use serde_json::{Value, json};
+
+    use crate::kiwoom::api::ApiId;
+    use crate::kiwoom::market_source::Paged;
+
+    use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct RecordedPageCall {
+        api_id: ApiId,
+        dt: Option<String>,
+        cursor: Option<Cursor>,
+        priority: Priority,
+    }
+
+    struct RecordingPages {
+        responses: Mutex<VecDeque<(Value, Option<Cursor>)>>,
+        calls: Mutex<Vec<RecordedPageCall>>,
+    }
+
+    impl RecordingPages {
+        fn new(responses: Vec<(Value, Option<Cursor>)>) -> Self {
+            RecordingPages { responses: Mutex::new(responses.into()), calls: Mutex::new(Vec::new()) }
+        }
+
+        fn calls(&self) -> Vec<RecordedPageCall> {
+            self.calls.lock().unwrap().drain(..).collect()
+        }
+    }
+
+    impl KiwoomPages for RecordingPages {
+        type Error = SourceError;
+
+        async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, _scope: MergeScope) -> Result<Paged<R::Response>, SourceError>
+        where
+            R: MarketRequest,
+            R::Response: Send,
+        {
+            let serialized = serde_json::to_value(req).unwrap();
+            let dt = serialized.get("dt").or_else(|| serialized.get("date")).and_then(Value::as_str).map(str::to_owned);
+            self.calls.lock().unwrap().push(RecordedPageCall { api_id: R::API_ID, dt, cursor, priority });
+            let (raw, next) = self.responses.lock().unwrap().pop_front().expect("scripted page");
+            let body = serde_json::from_value(raw).unwrap();
+            Ok(Paged { body, next, continues_without_cursor: false })
+        }
+
+        fn accepts_requests(&self) -> bool {
+            true
+        }
+    }
+
+    fn day(y: i32, m: u8, d: u8) -> KstDate {
+        KstDate::new(y, m, d).unwrap()
+    }
+
+    fn now_at(date: KstDate) -> KstTime {
+        KstTime::from_kst_civil(date, TimeOfDay::hms(10, 0, 0).unwrap())
+    }
+
+    fn investor_page(dates: &[&str]) -> Value {
+        let rows: Vec<Value> = dates
+            .iter()
+            .map(|dt| {
+                json!({
+                    "dt": dt,
+                    "cur_prc": "70000",
+                    "flu_rt": "100",
+                    "acc_trde_qty": "1000",
+                    "acc_trde_prica": "70",
+                    "ind_invsr": "1",
+                    "frgnr_invsr": "2",
+                    "orgn": "3",
+                    "fnnc_invt": "0",
+                    "insrnc": "0",
+                    "invtrt": "0",
+                    "etc_fnnc": "0",
+                    "bank": "0",
+                    "penfnd_etc": "0",
+                    "samo_fund": "0",
+                    "natn": "0",
+                    "etc_corp": "0",
+                    "natfor": "0"
+                })
+            })
+            .collect();
+        json!({ "stk_invsr_orgn": rows })
+    }
+
+    fn program_page(dates: &[&str]) -> Value {
+        let rows: Vec<Value> = dates
+            .iter()
+            .map(|dt| {
+                json!({
+                    "dt": dt,
+                    "cur_prc": "70000",
+                    "trde_qty": "1000",
+                    "prm_sell_amt": "10",
+                    "prm_buy_amt": "20",
+                    "prm_netprps_amt": "10",
+                    "prm_sell_qty": "100",
+                    "prm_buy_qty": "200",
+                    "prm_netprps_qty": "100"
+                })
+            })
+            .collect();
+        json!({ "stk_daly_prm_trde_trnsn": rows })
+    }
+
+    fn foreign_page(dates: &[&str]) -> Value {
+        let rows: Vec<Value> = dates
+            .iter()
+            .map(|dt| json!({ "dt": dt, "poss_stkcnt": "1000", "wght": "50.25" }))
+            .collect();
+        json!({ "stk_frgnr": rows })
+    }
+
+    #[tokio::test]
+    async fn stock_investor_days_sends_first_page_at_screen_and_continuation_pages_at_screen_bulk() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (investor_page(&["20261109"]), Some(Cursor::new("k1"))),
+            (investor_page(&["20261106"]), Some(Cursor::new("k2"))),
+            (investor_page(&["20261105"]), None),
+        ]));
+        let code = StockCode::parse("005930").unwrap();
+        let range = DayRange::new(day(2026, 11, 5), day(2026, 11, 9)).unwrap();
+        let history = overview.stock_investor_days(code, InvestorUnit::Amount, range, now_at(day(2026, 11, 9)), Priority::Screen).await.unwrap();
+        assert_eq!(history.days.len(), 3);
+        assert_eq!(
+            overview.pages.calls(),
+            vec![
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261109".to_owned()), cursor: None, priority: Priority::Screen },
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("k1")), priority: Priority::ScreenBulk },
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("k2")), priority: Priority::ScreenBulk },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn stock_investor_days_fallback_walk_on_unknown_symbol_uses_screen_bulk() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (investor_page(&[]), None),
+            (investor_page(&["20261106"]), Some(Cursor::new("fb1"))),
+            (investor_page(&["20261105"]), None),
+        ]));
+        let code = StockCode::parse("005930").unwrap();
+        let range = DayRange::new(day(2026, 11, 5), day(2026, 11, 6)).unwrap();
+        let history = overview.stock_investor_days(code, InvestorUnit::Shares, range, now_at(day(2026, 11, 9)), Priority::Screen).await.unwrap();
+        assert_eq!(history.days.len(), 2);
+        assert_eq!(
+            overview.pages.calls(),
+            vec![
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261106".to_owned()), cursor: None, priority: Priority::Screen },
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261109".to_owned()), cursor: None, priority: Priority::ScreenBulk },
+                RecordedPageCall { api_id: ApiId::Ka10059, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("fb1")), priority: Priority::ScreenBulk },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn stock_program_daily_sends_first_page_at_screen_and_continuation_pages_at_screen_bulk() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (program_page(&["20261109"]), Some(Cursor::new("p1"))),
+            (program_page(&["20261106"]), Some(Cursor::new("p2"))),
+            (program_page(&["20261105"]), None),
+        ]));
+        let code = StockCode::parse("005930").unwrap();
+        let range = DayRange::new(day(2026, 11, 5), day(2026, 11, 9)).unwrap();
+        let history = overview.stock_program_daily(code, range, now_at(day(2026, 11, 9)), Priority::Screen).await.unwrap();
+        assert_eq!(history.days.len(), 3);
+        assert_eq!(
+            overview.pages.calls(),
+            vec![
+                RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: None, priority: Priority::Screen },
+                RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("p1")), priority: Priority::ScreenBulk },
+                RecordedPageCall { api_id: ApiId::Ka90013, dt: Some("20261109".to_owned()), cursor: Some(Cursor::new("p2")), priority: Priority::ScreenBulk },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn foreign_holdings_keeps_background_across_all_pages() {
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![
+            (foreign_page(&["20261109"]), Some(Cursor::new("f1"))),
+            (foreign_page(&["20261105"]), None),
+        ]));
+        let code = StockCode::parse("005930").unwrap();
+        let range = DayRange::new(day(2026, 11, 5), day(2026, 11, 9)).unwrap();
+        let history = overview.foreign_holdings(code, range, now_at(day(2026, 11, 9)), Priority::Background).await.unwrap();
+        assert_eq!(history.days.len(), 2);
+        assert_eq!(
+            overview.pages.calls(),
+            vec![
+                RecordedPageCall { api_id: ApiId::Ka10008, dt: None, cursor: None, priority: Priority::Background },
+                RecordedPageCall { api_id: ApiId::Ka10008, dt: None, cursor: Some(Cursor::new("f1")), priority: Priority::Background },
+            ]
+        );
     }
 }
