@@ -7,7 +7,7 @@ use crate::api::{self, ApiErrorCode, HeatmapThemes, LayoutInput, Screen, Screens
 use crate::drawing_api::{DrawingInput, PANEL_INDICATOR_ID_BYTES};
 use crate::http::{ApiFailure, AppState, symbol_list};
 use crate::screener::{RunnableScreen, parse_screen};
-use crate::userdata::{self, wire_name};
+use crate::userdata::wire_name;
 
 pub const MAX_WINDOWS: usize = 50;
 

@@ -1524,7 +1524,6 @@ mod tests {
             f(&mut v);
             v
         };
-        let windows = |v: &mut Value| v["windows"].as_array_mut().unwrap().clone();
         for (uri, body, status, want) in [
             ("/api/layouts/OTHER", two_charts("005930"), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"] = json!([])), StatusCode::BAD_REQUEST, "bad_request"),
