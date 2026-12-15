@@ -197,6 +197,27 @@ for (const confirm of [false, true]) {
     await sendOrConfirm(page, confirm);
     await expect.poll(() => writesTo(api, "cancel").map((write) => write.body.orderNo).sort()).toEqual(["0000001", "0000002"]);
   });
+
+  test(`${mode} 가격 없는 상한가·하한가 줄에서는 더블클릭도 끌어 놓기도 주문을 보내지 않고 확인창도 열지 않는다`, async ({ page, scenario }) => {
+    confirmOrders(scenario, confirm);
+    ordersOn(scenario);
+    const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "sell", 70_100, 3)]);
+    await openOrderWindow(page, scenario, false, "krx", NOT_RECEIVED);
+    const order = win(page);
+    for (const kind of ["upper", "lower"] as const) {
+      const [sell, buy] = [limitRow(order, kind).locator(".od-cell").first(), limitRow(order, kind).locator(".od-cell").last()];
+      await sell.dblclick({ force: true });
+      await buy.dblclick({ force: true });
+      await dragChip(page, chipAt(page, "buy", 70_000), await center(buy));
+      await dragChip(page, chipAt(page, "sell", 70_100), await center(sell));
+      await expect(page.getByTestId("order-confirm")).toHaveCount(0);
+    }
+    await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800)));
+    await sendOrConfirm(page, confirm);
+    await pollSavedModifies(api, 69_800);
+    expect(writesTo(api, "place")).toHaveLength(0);
+    expect(writesTo(api, "cancel")).toHaveLength(0);
+  });
 }
 
 test("상한가·하한가를 받지 못하면 두 줄은 비어 있고 그 자리를 더블클릭해도 주문이 나가지 않는다", async ({ page, scenario }) => {
