@@ -1,31 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchBarsPage } from "../../api/bars";
+import { askUntilSettled, receivedAfterGiveUp, receivedFrom } from "../../api/received";
 import type { Bar } from "../../api/generated/Bar";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay as kstDayOf } from "../../lib/kst";
 import { CLOSE_MINUTE_END_SECOND } from "../../lib/marketSession";
-import { type Received, receiveNow, receivedAfterGiveUp, receivedFrom } from "../book/received";
 import { krxRegularClose, summaryBehindTradingDay } from "./krxClose";
-
-export const KRX_CLOSE_RETRY_MS = 30_000;
 
 const KRX_CLOSE_BARS = 1000;
 
-function isSettled(received: Received<readonly Bar[]> | undefined, kstDay: number): boolean {
-  return received !== undefined && (receivedAfterGiveUp(received, kstDay) || krxRegularClose(received.data, kstDay, received.receivedAt).kind === "final");
+async function fetchKrxMinuteBars(code: SymbolCode, signal: AbortSignal): Promise<readonly Bar[]> {
+  const page = await fetchBarsPage({ symbol: code, venue: "krx", period: "1m", limit: KRX_CLOSE_BARS }, signal);
+  return page.current === null ? page.bars : [...page.bars, page.current];
 }
 
 export const krxCloseBarsQuery = (code: SymbolCode, kstDay: number) => ({
   queryKey: ["krx-close-bars", code, kstDay] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }): Promise<Received<readonly Bar[]>> =>
-    receiveNow(async () => {
-      const page = await fetchBarsPage({ symbol: code, venue: "krx", period: "1m", limit: KRX_CLOSE_BARS }, signal);
-      return page.current === null ? page.bars : [...page.bars, page.current];
-    }),
-  refetchInterval: (query: { state: { data?: Received<readonly Bar[]> } }) => (isSettled(query.state.data, kstDay) ? (false as const) : KRX_CLOSE_RETRY_MS),
-  staleTime: (query: { state: { data?: Received<readonly Bar[]> } }) => (isSettled(query.state.data, kstDay) ? Infinity : 0),
-  retry: false,
+  ...askUntilSettled(
+    (signal) => fetchKrxMinuteBars(code, signal),
+    (received) => receivedAfterGiveUp(received, kstDay) || krxRegularClose(received.data, kstDay, received.receivedAt).kind === "final",
+  ),
 });
 
 export function useKrxClose(code: SymbolCode, summaryAt: UnixSeconds | null, now: UnixSeconds, enabled: boolean): number | null {

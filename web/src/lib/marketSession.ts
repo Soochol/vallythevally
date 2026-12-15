@@ -20,6 +20,7 @@ export const REGULAR_OPEN_SECOND = clockSec(9, 0);
 export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
 export const CLOSE_MINUTE_END_SECOND = clockSec(15, 31);
 export const CLOSE_BAR_WAIT_END_SECOND = clockSec(15, 35);
+export const CLOSE_RETRY_END_SECOND = clockSec(16, 0);
 
 const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
   [FIRST_SESSION_SECOND, "preMarket"],

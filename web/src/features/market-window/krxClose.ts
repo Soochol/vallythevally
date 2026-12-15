@@ -1,8 +1,8 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { receivedFrom } from "../../api/received";
 import { kstDayStartOf } from "../../lib/kst";
 import { CLOSE_BAR_WAIT_END_SECOND, CLOSE_MINUTE_END_SECOND, FIRST_SESSION_SECOND, REGULAR_CLOSE_SECOND, REGULAR_OPEN_SECOND } from "../../lib/marketSession";
-import { receivedFrom } from "../book/received";
 
 export type KrxClose = { readonly kind: "pending" } | { readonly kind: "substitute" | "final"; readonly price: number };
 
