@@ -443,3 +443,46 @@ test("서버의 마감 호가 점은 받아 둔 잔량보다 뒤 분일 때만 �
   expect(needsClosingDepth(morning, null, now)).toBe(true);
   expect(shownOf(krxOnlyBook(morning, null, served, now)).depthAt).toBe(at("15:30:00"));
 });
+
+test("전날 호가를 받은 상태에서 다음 날 빈 단이 낀 첫 프레임을 받아도 전날 잔량과 증감이 섞이지 않는다", () => {
+  const day1 = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: at("15:29:58", "2026-11-09") });
+  const resumed = resumeBook(day1);
+  const day2EmptyTime = at("08:50:00", "2026-11-10");
+  const afterEmptySnapshot = acceptSnapshot(
+    resumed,
+    { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, bookTime: "08:50:00", expected: { price: 71_000, qty: 100 } },
+    day2EmptyTime,
+    day2EmptyTime,
+  );
+  const afterEmptyLive = acceptLive(resumed, { t: day2EmptyTime, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_000, qty: 100 } });
+
+  const day2Base = fullFrame();
+  const day2Holed: FeedBook = {
+    ...withHole(withHole(day2Base, "asks", 3), "bids", 5),
+    t: at("09:00:01", "2026-11-10"),
+    asks: withHole(day2Base, "asks", 3).asks.map((level, i) => (i === 0 && level ? { ...level, qty: level.qty + 50 } : level)),
+  };
+
+  for (const prior of [resumed, day1, afterEmptySnapshot, afterEmptyLive]) {
+    const next = acceptLive(prior, day2Holed);
+    if (next.phase !== "live") throw new Error("live");
+    expect(next.view.asks).toHaveLength(9);
+    expect(next.view.asks.map((l) => l.price)).not.toContain(71_400);
+    expect(next.view.bids).toHaveLength(9);
+    expect(next.view.bids.map((l) => l.price)).not.toContain(70_500);
+    expect(next.view.asks.every((l) => l.change === 0)).toBe(true);
+    expect(next.view.bids.every((l) => l.change === 0)).toBe(true);
+  }
+});
+
+test("같은 날 숨겼다가 복귀한 뒤 빈 단이 낀 프레임은 앞 실시간 호가로 채운다", () => {
+  const first = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: at("10:00:00", "2026-11-09") });
+  const resumed = resumeBook(first);
+  const holed = { ...withHole(withHole(fullFrame(), "asks", 3), "bids", 5), t: at("10:05:00", "2026-11-09") };
+  const next = acceptLive(resumed, holed);
+  if (next.phase !== "live") throw new Error("live");
+  expect(next.view.asks).toHaveLength(10);
+  expect(next.view.asks[3]).toEqual({ price: 71_400, quantity: 400, change: 0 });
+  expect(next.view.bids).toHaveLength(10);
+  expect(next.view.bids[5]).toEqual({ price: 70_500, quantity: 60, change: 0 });
+});

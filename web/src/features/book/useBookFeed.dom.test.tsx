@@ -80,10 +80,13 @@ afterEach(() => {
 resetDomAfterEach();
 
 test("초기 스냅샷 뒤 양쪽 빈 실시간 프레임이 와도 기준 10호가가 유지되어 이어진 구멍·수량 변경 프레임을 정상 보정한다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const baseTime = Math.floor(Date.parse("2026-11-09T09:00:00+09:00") / 1000);
+  vi.setSystemTime(baseTime * 1000);
   const socket = installMockWebSocket(marketSocket);
   stubFetch((call) => {
     if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
-    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: baseTime });
     return undefined;
   });
 
@@ -99,7 +102,7 @@ test("초기 스냅샷 뒤 양쪽 빈 실시간 프레임이 와도 기준 10호
   const sub = socket.subsOf("book", CODE).at(-1)!;
 
   await act(async () => {
-    socket.emit({ type: "feed_book", sub, book: emptyLive(100, { price: 70_000, qty: 300 }) });
+    socket.emit({ type: "feed_book", sub, book: emptyLive(baseTime + 100, { price: 70_000, qty: 300 }) });
     await flushFrame();
   });
   expect(latest.book.phase).not.toBe("empty");
@@ -107,7 +110,7 @@ test("초기 스냅샷 뒤 양쪽 빈 실시간 프레임이 와도 기준 10호
   expect(latest.book.view.asks).toHaveLength(10);
   expect(latest.book.view.expected).toEqual({ price: 70_000, qty: 300 });
 
-  const holed = makeLive(70_000, 150, 245, 101);
+  const holed = makeLive(70_000, 150, 245, baseTime + 101);
   holed.asks[0] = { price: 70_100, qty: 15 };
   holed.asks[3] = null;
   await act(async () => {
@@ -452,6 +455,65 @@ test.each([
   });
   expect(latest.connected).toBe(true);
 
+  unmount();
+  client.clear();
+});
+
+test("숨긴 창을 다음 날 다시 열었을 때 첫 호가 프레임의 빈 단은 전날 잔량으로 채우지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const day1 = Math.floor(Date.parse("2026-11-09T15:29:58+09:00") / 1000);
+  const day2 = Math.floor(Date.parse("2026-11-10T09:00:01+09:00") / 1000);
+  vi.setSystemTime(day1 * 1000);
+
+  const socket = installMockWebSocket(marketSocket);
+  const pendingResume = deferred<Response>();
+  let orderBookCalls = 0;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) {
+      orderBookCalls += 1;
+      return orderBookCalls === 1 ? jsonResponse(makeSnapshot(70_000, 145, 245)) : pendingResume.promise;
+    }
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: day1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe({ enabled }: { enabled: boolean }) {
+    latest = useBookFeed(CODE, "combined", null, enabled);
+    return null;
+  }
+
+  const { client, rerender, unmount } = mountWithQuery(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const sub1 = socket.subsOf("book", CODE).at(-1)!;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub1, book: makeLive(70_000, 145, 245, day1) });
+    await flushFrame();
+  });
+  expect(latest.book.phase).toBe("live");
+
+  rerender(<Probe enabled={false} />);
+  vi.setSystemTime(day2 * 1000);
+  rerender(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(1));
+  const sub2 = socket.subsOf("book", CODE).at(-1)!;
+
+  const day2Holed = makeLive(70_000, 150, 245, day2);
+  day2Holed.asks[0] = { price: 70_100, qty: 15 };
+  day2Holed.asks[3] = null;
+  day2Holed.bids[5] = null;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub2, book: day2Holed });
+    await flushFrame();
+  });
+  if (latest.book.phase !== "live") throw new Error("live");
+  expect(latest.book.view.asks).toHaveLength(9);
+  expect(latest.book.view.asks.map((l) => l.price)).not.toContain(70_400);
+  expect(latest.book.view.asks[0]!.change).toBe(0);
+  expect(latest.book.view.bids).toHaveLength(9);
+  expect(latest.book.view.bids.map((l) => l.price)).not.toContain(69_500);
+
+  pendingResume.resolve(jsonResponse(makeSnapshot(70_000, 0, 0, true)));
   unmount();
   client.clear();
 });

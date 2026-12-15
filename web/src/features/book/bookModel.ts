@@ -72,10 +72,17 @@ function sameExpected(a: BookView["expected"], b: BookView["expected"]): boolean
   return a.price === b.price && a.qty === b.qty;
 }
 
-function retainPreviousLevels(previous: BookView, next: BookView): BookView {
+const levelsTime = (view: BookView): UnixSeconds | null => view.depthAt ?? view.t;
+
+function isDifferentKstDay(previous: UnixSeconds | null, next: UnixSeconds | null): boolean {
+  return previous !== null && next !== null && kstDay(previous) !== kstDay(next);
+}
+
+function retainPreviousLevels(previous: BookView, next: BookView, nextAt: UnixSeconds | null): BookView {
   if (hasLevels(next)) return next;
-  if (!hasLevels(previous)) {
-    return previous.t === next.t
+  if (!hasLevels(previous) || isDifferentKstDay(levelsTime(previous), nextAt)) {
+    return !hasLevels(previous)
+      && previous.t === next.t
       && previous.totalAsk === next.totalAsk
       && previous.totalBid === next.totalBid
       && sameExpected(previous.expected, next.expected)
@@ -119,6 +126,7 @@ export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: Uni
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
   const asks = withChange(null, book.asks);
   const bids = withChange(null, book.bids);
+  const snapshotAt = snapshotTime(book.bookTime, serverReceivedAt);
   const next: BookView = {
     asks,
     bids,
@@ -126,12 +134,12 @@ export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: Uni
     totalBid: book.totalBidQuantity,
     expected,
     t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
-    depthAt: depthStamp({ asks, bids }, snapshotTime(book.bookTime, serverReceivedAt)),
+    depthAt: depthStamp({ asks, bids }, snapshotAt),
   };
   if (state.phase === "snapshot") {
-    const view = retainPreviousLevels(state.view, next);
+    const view = retainPreviousLevels(state.view, next, snapshotAt);
     if (view === state.view) return state;
-    const liveBaseline = hasLevels(next) ? false : state.liveBaseline === true;
+    const liveBaseline = !hasLevels(next) && hasLevels(view) && state.liveBaseline === true;
     return { phase: "snapshot", view, liveBaseline };
   }
   return { phase: "snapshot", view: next, liveBaseline: false };
@@ -151,7 +159,8 @@ function keepingBlankedDepths(previous: readonly RawLevel[] | null, frame: FeedB
 }
 
 export function acceptLive(state: BookState, book: FeedBook): BookState {
-  const previousLive = state.phase === "live" || (state.phase === "snapshot" && state.liveBaseline === true) ? state.view : null;
+  const baseline = state.phase === "live" || (state.phase === "snapshot" && state.liveBaseline === true) ? state.view : null;
+  const previousLive = baseline !== null && !isDifferentKstDay(levelsTime(baseline), book.t) ? baseline : null;
   const asks = withChange(previousLive?.asks ?? null, keepingBlankedDepths(previousLive?.asks ?? null, book.asks, 1));
   const bids = withChange(previousLive?.bids ?? null, keepingBlankedDepths(previousLive?.bids ?? null, book.bids, -1));
   const next: BookView = {
@@ -165,10 +174,12 @@ export function acceptLive(state: BookState, book: FeedBook): BookState {
   };
   if (!hasLevels(next)) {
     if (state.phase === "empty") return { phase: "snapshot", view: next, liveBaseline: false };
-    const view = retainPreviousLevels(state.view, next);
-    if (state.phase === "live") return view === state.view ? state : { phase: "live", view };
-    const liveBaseline = hasLevels(view);
-    return view === state.view && Boolean(state.liveBaseline) === liveBaseline ? state : { phase: "snapshot", view, liveBaseline };
+    const view = retainPreviousLevels(state.view, next, book.t);
+    if (state.phase === "live" && hasLevels(view)) return view === state.view ? state : { phase: "live", view };
+    const liveBaseline = hasDepth(view);
+    return view === state.view && state.phase === "snapshot" && Boolean(state.liveBaseline) === liveBaseline
+      ? state
+      : { phase: "snapshot", view, liveBaseline };
   }
   return { phase: "live", view: next };
 }
