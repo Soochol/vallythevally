@@ -25,8 +25,9 @@ export function useWatchRowLimit(code: SymbolCode): WatchRowLimit {
   const reason = useRelayLimit(code);
   const { quote, limited: bookLimited } = useWatchQuote(code);
   const capLimited = useWatchLeaseLimited(code);
-  const regularClosed = useSymbolRegularClosed(code);
-  const limited = !regularClosed && (bookLimited || capLimited || (keyless && reason !== null));
+  const seatLimited = bookLimited || capLimited || (keyless && reason !== null);
+  const regularClosed = useSymbolRegularClosed(seatLimited ? code : null);
+  const limited = seatLimited && !regularClosed;
   const directLimited = publicMode && directUsable;
   const label = directLimited ? NO_REALTIME_SEAT_TEXT : NOT_REALTIME_TEXT;
   const line = directLimited ? NO_REALTIME_SEAT_LINE : notRealtimeLine(reason);

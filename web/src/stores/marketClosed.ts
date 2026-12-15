@@ -32,7 +32,7 @@ export function useMarketDayState(nowSec: UnixSeconds): MarketDayState {
   return describeMarketDay(nowSec, useServerMarketClosed());
 }
 
-export function useSymbolRegularClosed(code: SymbolCode): boolean {
+export function useSymbolRegularClosed(code: SymbolCode | null): boolean {
   const info = useSymbolInfo(code).data;
   const candidate = isAfterMarketUnsupported(info);
   const nowSec = useMarketSessionSeconds(candidate, false);
