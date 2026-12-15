@@ -1,4 +1,7 @@
-use browser_contract::{BarsPage, Fundamentals, OrderBook, Period, ProgramTradeTimeline, SymbolDaySummary, TradeTape, Venue};
+use browser_contract::{
+    BarsPage, Broker as ContractBroker, DayHistory, ForeignHoldingDay, Fundamentals, InvestorDayHistory, InvestorNetSharesDay, InvestorUnit, KiwoomThemeList, KiwoomThemeMembers, OrderBook, Period,
+    ProgramTradeTimeline, RangeCoverage, SymbolDaySummary, TradeTape, Venue,
+};
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::BrokerAccountNo;
@@ -478,4 +481,401 @@ fn disconnected_ip_rejected_and_cancelled_queries_terminate_cleanly() {
     assert_eq!(results.get(&15), Some(&MarketQueryOutcome::Err { reason: MarketQueryError::NotConnected }));
     assert!(!results.contains_key(&11));
     assert!(!results.contains_key(&16));
+}
+
+#[test]
+fn past_minute_bars_use_cursor_cache_and_return_beyond_direct_range_past_origin() {
+    let base_ms = kst_ms(2026, 11, 9, 10, 1, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let call1 = http_calls(&out1).pop().unwrap();
+    assert_eq!(call1.api_id, "ka10080");
+    assert_eq!(call1.continue_key, None);
+    let p1 = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "stk_min_pole_chart_qry": [
+            { "cntr_tm": "20261109095900", "open_pric": "71000", "high_pric": "71100", "low_pric": "70900", "cur_prc": "71050", "trde_qty": "100" },
+            { "cntr_tm": "20261109095800", "open_pric": "70900", "high_pric": "71000", "low_pric": "70800", "cur_prc": "71000", "trde_qty": "200" }
+        ]
+    })
+    .to_string();
+    let res1 = rig.reply(call1.id, answer_next(&p1, "MIN-C2"));
+    let page1: BarsPage = ok_dto(&res1, 1);
+    assert_eq!(page1.bars.len(), 2);
+    let next_before = page1.next_before.unwrap().0;
+    assert_eq!(next_before, page1.bars[0].t.0);
+
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(next_before), limit: 2 });
+    let call2 = http_calls(&out2).pop().unwrap();
+    assert_eq!(call2.api_id, "ka10080");
+    assert_eq!(call2.continue_key.as_deref(), Some("MIN-C2"));
+    let p2 = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "stk_min_pole_chart_qry": [
+            { "cntr_tm": "20261109095700", "open_pric": "70800", "high_pric": "70900", "low_pric": "70700", "cur_prc": "70900", "trde_qty": "150" },
+            { "cntr_tm": "20261109095600", "open_pric": "70700", "high_pric": "70800", "low_pric": "70600", "cur_prc": "70800", "trde_qty": "120" }
+        ]
+    })
+    .to_string();
+    let res2 = rig.reply(call2.id, answer(&p2));
+    let page2: BarsPage = ok_dto(&res2, 2);
+    assert_eq!(page2.bars.len(), 2);
+    assert_eq!(page2.next_before, None);
+    let earliest = page2.bars[0].t.0;
+
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2 });
+    assert!(http_calls(&out3).is_empty());
+    assert_eq!(market_results(&out3), vec![(3, MarketQueryOutcome::Err { reason: MarketQueryError::BeyondDirectRange })]);
+
+    let next_day_after_reset = kst_ms(2026, 11, 10, 7, 46, 0);
+    rig.now_ms = next_day_after_reset;
+    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(earliest), limit: 2 });
+    let call4 = http_calls(&out4).pop().unwrap();
+    assert_eq!(call4.continue_key, None);
+}
+
+#[test]
+fn daily_weekly_monthly_quarterly_yearly_and_index_bars_match_dtos() {
+    let base_ms = kst_ms(2026, 11, 9, 16, 0, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let out_d = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10 });
+    let call_d = http_calls(&out_d).pop().unwrap();
+    assert_eq!(call_d.api_id, "ka10081");
+    let body_d = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_dt_pole_chart_qry": [{ "dt": "20261106", "open_pric": "70000", "high_pric": "71000", "low_pric": "69500", "cur_prc": "70500", "trde_qty": "1000" }]
+    })
+    .to_string();
+    let page_d: BarsPage = ok_dto(&rig.reply(call_d.id, answer(&body_d)), 1);
+    assert_eq!(page_d.period, Period::Day);
+    assert_eq!(page_d.bars.len(), 1);
+
+    let out_w = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Week, before: None, limit: 10 });
+    let call_w = http_calls(&out_w).pop().unwrap();
+    assert_eq!(call_w.api_id, "ka10082");
+    let body_w = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_stk_pole_chart_qry": [{ "dt": "20261102", "open_pric": "70000", "high_pric": "72000", "low_pric": "69000", "cur_prc": "71500", "trde_qty": "5000" }]
+    })
+    .to_string();
+    let page_w: BarsPage = ok_dto(&rig.reply(call_w.id, answer(&body_w)), 2);
+    assert_eq!(page_w.period, Period::Week);
+    assert_eq!(page_w.bars.len(), 1);
+
+    let out_m = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Month, before: None, limit: 10 });
+    let call_m = http_calls(&out_m).pop().unwrap();
+    assert_eq!(call_m.api_id, "ka10083");
+    let body_m = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_mth_pole_chart_qry": [{ "dt": "20261001", "open_pric": "68000", "high_pric": "72000", "low_pric": "67000", "cur_prc": "71000", "trde_qty": "20000" }]
+    })
+    .to_string();
+    let page_m: BarsPage = ok_dto(&rig.reply(call_m.id, answer(&body_m)), 3);
+    assert_eq!(page_m.period, Period::Month);
+    assert_eq!(page_m.bars.len(), 1);
+
+    let out_q = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Quarter, before: None, limit: 2 });
+    let call_q1 = http_calls(&out_q).pop().unwrap();
+    assert_eq!(call_q1.api_id, "ka10083");
+    let q_p1 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_mth_pole_chart_qry": [
+            { "dt": "20260901", "open_pric": "72000", "high_pric": "75000", "low_pric": "71000", "cur_prc": "74000", "trde_qty": "300" },
+            { "dt": "20260803", "open_pric": "70000", "high_pric": "73000", "low_pric": "69000", "cur_prc": "72000", "trde_qty": "200" }
+        ]
+    })
+    .to_string();
+    let out_q2 = rig.reply(call_q1.id, answer_next(&q_p1, "MQ-2"));
+    let call_q2 = http_calls(&out_q2).pop().unwrap();
+    assert_eq!(call_q2.api_id, "ka10083");
+    assert_eq!(call_q2.continue_key.as_deref(), Some("MQ-2"));
+    let q_p2 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_mth_pole_chart_qry": [
+            { "dt": "20260701", "open_pric": "68000", "high_pric": "71000", "low_pric": "66000", "cur_prc": "70000", "trde_qty": "100" }
+        ]
+    })
+    .to_string();
+    let page_q: BarsPage = ok_dto(&rig.reply(call_q2.id, answer(&q_p2)), 4);
+    assert_eq!(page_q.period, Period::Quarter);
+    assert_eq!(page_q.bars.len(), 1);
+    assert_eq!(page_q.bars[0].o, 68000.0);
+    assert_eq!(page_q.bars[0].h, 75000.0);
+    assert_eq!(page_q.bars[0].l, 66000.0);
+    assert_eq!(page_q.bars[0].c, 74000.0);
+    assert_eq!(page_q.bars[0].v, 600);
+
+    let out_y = rig.query(5, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::Year, before: None, limit: 10 });
+    let call_y = http_calls(&out_y).pop().unwrap();
+    assert_eq!(call_y.api_id, "ka10094");
+    let body_y = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_yr_pole_chart_qry": [{ "dt": "20250102", "open_pric": "55000", "high_pric": "85000", "low_pric": "50000", "cur_prc": "70000", "trde_qty": "100000" }]
+    })
+    .to_string();
+    let page_y: BarsPage = ok_dto(&rig.reply(call_y.id, answer(&body_y)), 5);
+    assert_eq!(page_y.period, Period::Year);
+    assert_eq!(page_y.bars.len(), 1);
+
+    let bad_idx = rig.query(6, MarketQuery::Bars { symbol: "IDX:001".into(), venue: Some(Venue::Krx), period: Period::Day, before: None, limit: 10 });
+    assert_eq!(market_results(&bad_idx), vec![(6, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })]);
+
+    let out_idx = rig.query(7, MarketQuery::Bars { symbol: "IDX:001".into(), venue: None, period: Period::Day, before: None, limit: 10 });
+    let call_idx = http_calls(&out_idx).pop().unwrap();
+    assert_eq!(call_idx.api_id, "ka20006");
+    let body_idx = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "inds_dt_pole_qry": [{ "dt": "20261106", "open_pric": "260050", "high_pric": "262000", "low_pric": "259000", "cur_prc": "261525", "trde_qty": "400000" }]
+    })
+    .to_string();
+    let page_idx: BarsPage = ok_dto(&rig.reply(call_idx.id, answer(&body_idx)), 7);
+    assert_eq!(page_idx.symbol.0, "IDX:001");
+    assert_eq!(page_idx.venue, None);
+    assert_eq!(page_idx.bars.len(), 1);
+    assert_eq!(page_idx.bars[0].c, 2615.25);
+}
+
+#[test]
+fn foreign_holdings_investor_days_and_net_shares_walk_and_mark_intraday_estimated() {
+    let intraday_ms = kst_ms(2026, 11, 9, 11, 0, 0);
+    let mut rig = Rig::at(intraday_ms);
+    rig.add_authed_key(1);
+
+    let out_fh = rig.query(1, MarketQuery::ForeignHoldings { symbol: "005930".into(), from: "2026-11-05".into(), to: "2026-11-09".into() });
+    let fh_call1 = http_calls(&out_fh).pop().unwrap();
+    assert_eq!(fh_call1.api_id, "ka10008");
+    let fh_p1 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_frgnr": [{ "dt": "20261109", "poss_stkcnt": "3100000", "wght": "52.10" }]
+    })
+    .to_string();
+    let out_fh2 = rig.reply(fh_call1.id, answer_next(&fh_p1, "FH-2"));
+    let fh_call2 = http_calls(&out_fh2).pop().unwrap();
+    assert_eq!(fh_call2.continue_key.as_deref(), Some("FH-2"));
+    let fh_p2 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "stk_frgnr": [{ "dt": "20261106", "poss_stkcnt": "3090000", "wght": "51.90" }]
+    })
+    .to_string();
+    let fh: DayHistory<ForeignHoldingDay> = ok_dto(&rig.reply(fh_call2.id, answer(&fh_p2)), 1);
+    assert_eq!(fh.symbol.0, "005930");
+    assert_eq!(fh.source, ContractBroker::Kiwoom);
+    assert_eq!(fh.days.len(), 2);
+    assert_eq!(fh.days[0].day.0, KstDate::new(2026, 11, 6).unwrap());
+    assert_eq!(fh.coverage, RangeCoverage::KiwoomStartsLater { first_day: browser_contract::KstDate(KstDate::new(2026, 11, 6).unwrap()) });
+
+    let inv_row = |dt: &str| {
+        serde_json::json!({
+            "dt": dt,
+            "cur_prc": "71000",
+            "flu_rt": "120",
+            "acc_trde_qty": "10000",
+            "acc_trde_prica": "710",
+            "ind_invsr": "-500",
+            "frgnr_invsr": "+300",
+            "orgn": "+200",
+            "fnnc_invt": "+100",
+            "insrnc": "0",
+            "invtrt": "+50",
+            "etc_fnnc": "0",
+            "bank": "0",
+            "penfnd_etc": "+50",
+            "samo_fund": "0",
+            "natn": "0",
+            "etc_corp": "0",
+            "natfor": "0"
+        })
+    };
+    let inv_body = serde_json::json!({ "return_code": 0, "return_msg": "", "stk_invsr_orgn": [inv_row("20261109"), inv_row("20261106")] }).to_string();
+
+    let out_id = rig.query(2, MarketQuery::InvestorDays { symbol: "005930".into(), from: "2026-11-06".into(), to: "2026-11-09".into(), unit: InvestorUnit::Amount });
+    let id_call = http_calls(&out_id).pop().unwrap();
+    assert_eq!(id_call.api_id, "ka10059");
+    assert!(id_call.body.expose().contains("\"amt_qty_tp\":\"1\""));
+    let inv_days: InvestorDayHistory = ok_dto(&rig.reply(id_call.id, answer(&inv_body)), 2);
+    assert_eq!(inv_days.unit, InvestorUnit::Amount);
+    assert_eq!(inv_days.history.days.len(), 2);
+    assert_eq!(inv_days.history.coverage, RangeCoverage::WholeRange);
+    assert_eq!(inv_days.history.estimated_days, Some(vec![browser_contract::KstDate(KstDate::new(2026, 11, 9).unwrap())]));
+
+    let out_ns = rig.query(3, MarketQuery::InvestorNetShares { symbol: "005930".into(), from: "2026-11-06".into(), to: "2026-11-09".into() });
+    let ns_call = http_calls(&out_ns).pop().unwrap();
+    assert_eq!(ns_call.api_id, "ka10059");
+    assert!(ns_call.body.expose().contains("\"amt_qty_tp\":\"2\""));
+    let net_shares: DayHistory<InvestorNetSharesDay> = ok_dto(&rig.reply(ns_call.id, answer(&inv_body)), 3);
+    assert_eq!(net_shares.days.len(), 2);
+    assert_eq!(net_shares.days[1].foreign, 300);
+    assert_eq!(net_shares.estimated_days, None);
+
+    rig.now_ms = kst_ms(2026, 11, 9, 16, 0, 0);
+    let out_after = rig.query(4, MarketQuery::InvestorDays { symbol: "005930".into(), from: "2026-11-06".into(), to: "2026-11-09".into(), unit: InvestorUnit::Shares });
+    let after_call = http_calls(&out_after).pop().unwrap();
+    let after_days: InvestorDayHistory = ok_dto(&rig.reply(after_call.id, answer(&inv_body)), 4);
+    assert_eq!(after_days.unit, InvestorUnit::Shares);
+    assert_eq!(after_days.history.estimated_days, None);
+}
+
+#[test]
+fn kiwoom_themes_and_members_dedupe_pages_and_reject_continues_without_key() {
+    let base_ms = kst_ms(2026, 11, 9, 10, 30, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let out1 = rig.query(1, MarketQuery::KiwoomThemes { period_days: 5, venue: Venue::Combined });
+    let c1 = http_calls(&out1).pop().unwrap();
+    assert_eq!(c1.api_id, "ka90001");
+    let tp1 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "thema_grp": [
+            { "thema_grp_cd": "101", "thema_nm": "반도체", "stk_num": "20", "flu_rt": "+3.50", "rising_stk_num": "15", "fall_stk_num": "5", "dt_prft_rt": "+6.10", "main_stk": "삼성전자, SK하이닉스" }
+        ]
+    })
+    .to_string();
+    let out2 = rig.reply(c1.id, answer_next(&tp1, "TH-P2"));
+    let c2 = http_calls(&out2).pop().unwrap();
+    assert_eq!(c2.continue_key.as_deref(), Some("TH-P2"));
+    let tp2 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "thema_grp": [
+            { "thema_grp_cd": "101", "thema_nm": "반도체", "stk_num": "20", "flu_rt": "+3.50", "rising_stk_num": "15", "fall_stk_num": "5", "dt_prft_rt": "+6.10", "main_stk": "삼성전자" },
+            { "thema_grp_cd": "102", "thema_nm": "2차전지", "stk_num": "12", "flu_rt": "-1.20", "rising_stk_num": "4", "fall_stk_num": "8", "dt_prft_rt": "-2.00", "main_stk": "LG에너지솔루션" }
+        ]
+    })
+    .to_string();
+    let list: KiwoomThemeList = ok_dto(&rig.reply(c2.id, answer(&tp2)), 1);
+    assert_eq!(list.period_days, 5);
+    assert_eq!(list.pages, 2);
+    assert!(list.complete);
+    assert_eq!(list.themes.len(), 2);
+    assert_eq!(list.themes[0].code, "101");
+    assert_eq!(list.themes[1].code, "102");
+
+    let out_m1 = rig.query(2, MarketQuery::KiwoomThemeMembers { code: "101".into(), period_days: 5, venue: Venue::Combined });
+    let cm1 = http_calls(&out_m1).pop().unwrap();
+    assert_eq!(cm1.api_id, "ka90002");
+    let mp1 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "flu_rt": "+3.50", "dt_prft_rt": "+6.10",
+        "thema_comp_stk": [
+            { "stk_cd": "005930_AL", "stk_nm": "삼성전자", "cur_prc": "71,000", "flu_sig": "1", "flu_rt": "+29.90", "acc_trde_qty": "10,000", "dt_prft_rt_n": "+5.00" }
+        ]
+    })
+    .to_string();
+    let out_m2 = rig.reply(cm1.id, answer_next(&mp1, "TM-P2"));
+    let cm2 = http_calls(&out_m2).pop().unwrap();
+    let mp2 = serde_json::json!({
+        "return_code": 0, "return_msg": "",
+        "thema_comp_stk": [
+            { "stk_cd": "005930_AL", "stk_nm": "삼성전자", "cur_prc": "71,000", "flu_sig": "1", "flu_rt": "+29.90", "acc_trde_qty": "10,000", "dt_prft_rt_n": "+5.00" },
+            { "stk_cd": "000660_AL", "stk_nm": "SK하이닉스", "cur_prc": "200,000", "flu_sig": "2", "flu_rt": "+4.10", "acc_trde_qty": "5,000", "dt_prft_rt_n": "+8.20" }
+        ]
+    })
+    .to_string();
+    let members: KiwoomThemeMembers = ok_dto(&rig.reply(cm2.id, answer(&mp2)), 2);
+    assert_eq!(members.code, "101");
+    assert_eq!(members.pages, 2);
+    assert!(members.complete);
+    assert_eq!(members.change_rate, Some(3.5));
+    assert_eq!(members.members.len(), 2);
+    assert_eq!(members.members[0].symbol.0, "005930");
+    assert_eq!(members.members[1].symbol.0, "000660");
+
+    let out_bad = rig.query(3, MarketQuery::KiwoomThemes { period_days: 1, venue: Venue::Combined });
+    let c_bad = http_calls(&out_bad).pop().unwrap();
+    let res_bad = rig.reply(
+        c_bad.id,
+        HttpResult::Answered { status: 200, body: tp1, next_key: None, continues_without_key: true },
+    );
+    assert_eq!(market_results(&res_bad), vec![(3, MarketQueryOutcome::Err { reason: MarketQueryError::BrokerUnavailable })]);
+}
+
+#[test]
+fn cancel_stops_paginating_query_immediately() {
+    let base_ms = kst_ms(2026, 11, 9, 10, 0, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let out1 = rig.query(1, MarketQuery::Trades { symbol: "005930".into(), venue: Venue::Combined, limit: 100, pages: 10, min_amount: 0 });
+    let call1 = http_calls(&out1).pop().unwrap();
+    let page1 = r#"{"return_code":0,"return_msg":"","cntr_infr":[{"tm":"100000","cur_prc":"71000","cntr_trde_qty":"+1","cntr_str":"100.00","stex_tp":"KRX"}]}"#;
+    let out2 = rig.reply(call1.id, answer_next(page1, "P2"));
+    let call2 = http_calls(&out2).pop().unwrap();
+
+    let cancelled = rig.cancel(1);
+    assert_eq!(market_results(&cancelled), vec![(1, MarketQueryOutcome::Err { reason: MarketQueryError::Cancelled })]);
+
+    let after_cancel = rig.reply(call2.id, answer_next(page1, "P3"));
+    assert!(http_calls(&after_cancel).is_empty());
+    assert!(market_results(&after_cancel).is_empty());
+}
+
+#[test]
+fn wire_json_schema_matches_contract_and_preserves_http_result_default() {
+    let cmd = Input::Command(Command::QueryMarket {
+        request: 42,
+        query: MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(1_700_000_000), limit: 500 },
+    });
+    let cmd_json = serde_json::to_value(&cmd).unwrap();
+    assert_eq!(
+        cmd_json,
+        serde_json::json!({
+            "type": "command",
+            "value": {
+                "type": "query_market",
+                "request": 42,
+                "query": {
+                    "type": "bars",
+                    "symbol": "005930",
+                    "venue": "combined",
+                    "period": "1m",
+                    "before": 1_700_000_000,
+                    "limit": 500
+                }
+            }
+        })
+    );
+
+    let cancel = Input::Command(Command::CancelMarketQuery { request: 42 });
+    assert_eq!(
+        serde_json::to_value(&cancel).unwrap(),
+        serde_json::json!({ "type": "command", "value": { "type": "cancel_market_query", "request": 42 } })
+    );
+
+    let ok_ev = Output::Event(EngineEvent::MarketQueryResult { request: 42, outcome: MarketQueryOutcome::Ok { json: "{}".into() } });
+    assert_eq!(
+        serde_json::to_value(&ok_ev).unwrap(),
+        serde_json::json!({
+            "type": "event",
+            "value": {
+                "type": "market_query_result",
+                "request": 42,
+                "outcome": { "status": "ok", "json": "{}" }
+            }
+        })
+    );
+
+    let err_ev = Output::Event(EngineEvent::MarketQueryResult { request: 42, outcome: MarketQueryOutcome::Err { reason: MarketQueryError::BeyondDirectRange } });
+    assert_eq!(
+        serde_json::to_value(&err_ev).unwrap(),
+        serde_json::json!({
+            "type": "event",
+            "value": {
+                "type": "market_query_result",
+                "request": 42,
+                "outcome": { "status": "err", "reason": "beyond_direct_range" }
+            }
+        })
+    );
+
+    let legacy_http: HttpResult = serde_json::from_str(r#"{"type":"answered","status":200,"body":"{}"}"#).unwrap();
+    assert_eq!(legacy_http, HttpResult::Answered { status: 200, body: "{}".into(), next_key: None, continues_without_key: false });
+
+    let cont_missing: HttpResult = serde_json::from_str(r#"{"type":"answered","status":200,"body":"{}","continuesWithoutKey":true}"#).unwrap();
+    assert_eq!(cont_missing, HttpResult::Answered { status: 200, body: "{}".into(), next_key: None, continues_without_key: true });
 }

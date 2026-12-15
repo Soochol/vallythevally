@@ -1,8 +1,10 @@
 mod bars;
+mod history;
 mod intraday;
 
 use broker_core::limit::Priority;
 use broker_core::seats::KeyId;
+use browser_contract::InvestorUnit;
 use contract::Broker;
 use contract::secret::SecretText;
 use kiwoom_core::api_id::ApiId;
@@ -17,7 +19,8 @@ use super::key::{Drain, KeyPhase};
 use super::lifecycle::Rejection;
 use super::{Engine, ORDER_RATE_LIMIT_RESENDS, Pending};
 
-use self::bars::{BarsCache, BarsJob};
+use self::bars::{BarsCache, BarsJob, BarsRequest};
+use self::history::{ForeignHoldingsJob, InvestorHistoryJob, InvestorKind, KiwoomThemeMembersJob, KiwoomThemesJob};
 use self::intraday::{DaySummaryJob, FundamentalsJob, OrderBookJob, ProgramTradesJob, TradesJob};
 
 #[derive(Clone)]
@@ -33,6 +36,7 @@ pub(super) struct MarketAnswer {
     pub(super) key: KeyId,
     pub(super) body: String,
     pub(super) next_key: Option<String>,
+    pub(super) continues_without_key: bool,
 }
 
 pub(super) enum JobStep {
@@ -47,17 +51,33 @@ enum JobState {
     DaySummary(DaySummaryJob),
     Fundamentals(FundamentalsJob),
     ProgramTrades(Box<ProgramTradesJob>),
+    ForeignHoldings(Box<ForeignHoldingsJob>),
+    InvestorHistory(Box<InvestorHistoryJob>),
+    KiwoomThemes(Box<KiwoomThemesJob>),
+    KiwoomThemeMembers(Box<KiwoomThemeMembersJob>),
 }
 
 impl JobState {
-    fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer, cache: &mut BarsCache) -> JobStep {
+    fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
         match self {
-            JobState::Bars(job) => job.on_answer(now_ms, answer, cache),
+            JobState::Bars(job) => job.on_answer(now_ms, answer, usable_keys, cache),
             JobState::Trades(job) => job.on_answer(answer),
             JobState::OrderBook(job) => job.on_answer(answer),
             JobState::DaySummary(job) => job.on_answer(answer),
             JobState::Fundamentals(job) => job.on_answer(answer),
             JobState::ProgramTrades(job) => job.on_answer(answer),
+            JobState::ForeignHoldings(job) => job.on_answer(answer),
+            JobState::InvestorHistory(job) => job.on_answer(now_ms, answer),
+            JobState::KiwoomThemes(job) => job.on_answer(now_ms, answer),
+            JobState::KiwoomThemeMembers(job) => job.on_answer(now_ms, answer),
+        }
+    }
+
+    fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
+        match self {
+            JobState::Bars(job) => job.on_kiwoom_error(now_ms, category, usable_keys, cache),
+            JobState::ProgramTrades(job) => job.on_day_error(map_category_error(category)),
+            _ => JobStep::Done(Err(map_category_error(category))),
         }
     }
 }
@@ -136,24 +156,40 @@ impl Engine {
     }
 
     pub(super) fn query_market(&mut self, now_ms: i64, request: u64, query: MarketQuery, out: &mut Vec<Output>) {
+        let usable = self.usable_kiwoom_keys();
         let built = match query {
-            MarketQuery::Bars { symbol, venue, period, before, limit } => BarsJob::start(now_ms, &symbol, venue, period, before, limit, &mut self.market_rest.bars_cache).map(|(job, step)| (JobState::Bars(Box::new(job)), step)),
-            MarketQuery::Trades { symbol, venue, limit, pages, min_amount } => TradesJob::start(&symbol, venue, limit, pages, min_amount).map(|(job, spec)| (JobState::Trades(Box::new(job)), JobStep::Call(spec))),
+            MarketQuery::Bars { symbol, venue, period, before, limit } => BarsJob::start(
+                now_ms,
+                BarsRequest { symbol: &symbol, venue, period, before, limit },
+                &usable,
+                &mut self.market_rest.bars_cache,
+            )
+            .map(|(job, step)| (JobState::Bars(Box::new(job)), step)),
+            MarketQuery::Trades { symbol, venue, limit, pages, min_amount } => {
+                TradesJob::start(&symbol, venue, limit, pages, min_amount).map(|(job, spec)| (JobState::Trades(Box::new(job)), JobStep::Call(spec)))
+            }
             MarketQuery::OrderBook { symbol, venue } => OrderBookJob::start(&symbol, venue).map(|(job, spec)| (JobState::OrderBook(job), JobStep::Call(spec))),
             MarketQuery::DaySummary { symbol, venue } => DaySummaryJob::start(&symbol, venue).map(|(job, spec)| (JobState::DaySummary(job), JobStep::Call(spec))),
             MarketQuery::Fundamentals { symbol } => FundamentalsJob::start(&symbol).map(|(job, spec)| (JobState::Fundamentals(job), JobStep::Call(spec))),
             MarketQuery::ProgramTrades { symbol, pages } => ProgramTradesJob::start(now_ms, &symbol, pages).map(|(job, spec)| (JobState::ProgramTrades(Box::new(job)), JobStep::Call(spec))),
-            MarketQuery::ForeignHoldings { .. }
-            | MarketQuery::InvestorNetShares { .. }
-            | MarketQuery::InvestorDays { .. }
-            | MarketQuery::KiwoomThemes { .. }
-            | MarketQuery::KiwoomThemeMembers { .. } => Err(MarketQueryError::InvalidRequest),
+            MarketQuery::ForeignHoldings { symbol, from, to } => {
+                ForeignHoldingsJob::start(&symbol, &from, &to).map(|(job, spec)| (JobState::ForeignHoldings(Box::new(job)), JobStep::Call(spec)))
+            }
+            MarketQuery::InvestorNetShares { symbol, from, to } => InvestorHistoryJob::start(now_ms, &symbol, &from, &to, InvestorUnit::Shares, InvestorKind::NetShares)
+                .map(|(job, step)| (JobState::InvestorHistory(Box::new(job)), step)),
+            MarketQuery::InvestorDays { symbol, from, to, unit } => {
+                InvestorHistoryJob::start(now_ms, &symbol, &from, &to, unit, InvestorKind::Days).map(|(job, step)| (JobState::InvestorHistory(Box::new(job)), step))
+            }
+            MarketQuery::KiwoomThemes { period_days, venue } => KiwoomThemesJob::start(period_days, venue).map(|(job, spec)| (JobState::KiwoomThemes(Box::new(job)), JobStep::Call(spec))),
+            MarketQuery::KiwoomThemeMembers { code, period_days, venue } => {
+                KiwoomThemeMembersJob::start(&code, period_days, venue).map(|(job, spec)| (JobState::KiwoomThemeMembers(Box::new(job)), JobStep::Call(spec)))
+            }
         };
         let (state, step) = match built {
             Ok(pair) => pair,
             Err(reason) => return emit_market_result(request, Err(reason), out),
         };
-        if self.usable_kiwoom_keys().is_empty() {
+        if usable.is_empty() {
             return emit_market_result(request, Err(MarketQueryError::NotConnected), out);
         }
         match step {
@@ -326,7 +362,7 @@ impl Engine {
             }
             return;
         };
-        let (status, body, next_key) = match result {
+        let (status, body, next_key, continues_without_key) = match result {
             HttpResult::Failed { .. } => {
                 if job.cancelled {
                     return;
@@ -340,7 +376,7 @@ impl Engine {
                 }
                 return;
             }
-            HttpResult::Answered { status, body, next_key, .. } => (status, body, next_key),
+            HttpResult::Answered { status, body, next_key, continues_without_key } => (status, body, next_key, continues_without_key),
         };
         match judge(spec.api, status, &body) {
             Err(failure) => match failure.category() {
@@ -375,13 +411,13 @@ impl Engine {
                         if job.cancelled {
                             return;
                         }
-                        let error = map_category_error(category);
-                        let step = match &mut job.state {
-                            JobState::ProgramTrades(prog) => prog.on_day_error(error),
-                            _ => JobStep::Done(Err(error)),
-                        };
-                        if let JobStep::Done(res) = step {
-                            emit_market_result(job.request, res, out);
+                        let usable = self.usable_kiwoom_keys();
+                        match job.state.on_kiwoom_error(now_ms, category, &usable, &mut self.market_rest.bars_cache) {
+                            JobStep::Done(res) => emit_market_result(job.request, res, out),
+                            JobStep::Call(next_spec) => {
+                                job.resends = 0;
+                                self.dispatch_market_job(now_ms, job, next_spec, out);
+                            }
                         }
                     }
                 },
@@ -391,8 +427,9 @@ impl Engine {
                     return;
                 }
                 job.resends = 0;
-                let answer = MarketAnswer { key: key_id, body, next_key };
-                match job.state.on_answer(now_ms, answer, &mut self.market_rest.bars_cache) {
+                let usable = self.usable_kiwoom_keys();
+                let answer = MarketAnswer { key: key_id, body, next_key, continues_without_key };
+                match job.state.on_answer(now_ms, answer, &usable, &mut self.market_rest.bars_cache) {
                     JobStep::Done(result) => emit_market_result(job.request, result, out),
                     JobStep::Call(next_spec) => self.dispatch_market_job(now_ms, job, next_spec, out),
                 }

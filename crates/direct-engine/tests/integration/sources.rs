@@ -1,4 +1,4 @@
-const SOURCES: [&str; 18] = [
+const SOURCES: [&str; 19] = [
     include_str!("../../src/lib.rs"),
     include_str!("../../src/call.rs"),
     include_str!("../../src/command.rs"),
@@ -8,6 +8,7 @@ const SOURCES: [&str; 18] = [
     include_str!("../../src/engine/lifecycle.rs"),
     include_str!("../../src/engine/market_rest/mod.rs"),
     include_str!("../../src/engine/market_rest/bars.rs"),
+    include_str!("../../src/engine/market_rest/history.rs"),
     include_str!("../../src/engine/market_rest/intraday.rs"),
     include_str!("../../src/engine/orders.rs"),
     include_str!("../../src/engine/origin.rs"),
