@@ -301,9 +301,6 @@ button.od-kv:not(:disabled) .od-kv-label { text-decoration:underline dotted; tex
   .od-summary-holding { gap:var(--size-3); }
   .od-buyable-chip { gap:var(--size-2); padding:0 var(--size-3); }
 }
-@container od-summary (width < 330px) {
-  .od-remaining { display:none; }
-}
 .od-cellbtn { display:flex; flex-direction:column; align-items:flex-start; gap:var(--size-2); min-width:0; padding:var(--s1) var(--s2); border-radius:var(--r-m); text-align:left; font-variant-numeric:tabular-nums; }
 button.od-cellbtn:hover:not(:disabled) { background:var(--hover); }
 button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; text-underline-offset:var(--size-2); }
@@ -344,7 +341,6 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 
 .od-cellbtn[data-policy=allow_margin] b { color:var(--warning); }
 .od-cellbtn small { display:flex; align-items:center; gap:var(--s1); }
-.od-remaining { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); font-style:normal; }
 .od-unpaid-dot { flex:none; width:var(--size-5); height:var(--size-5); border-radius:50%; background:var(--danger); }
 .od-cell .od-preview[data-over] { color:var(--danger); text-decoration:line-through; }
 .od-cell .od-preview[data-margin] { color:var(--warning); }

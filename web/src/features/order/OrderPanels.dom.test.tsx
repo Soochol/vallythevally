@@ -134,9 +134,11 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
 
   const buyQty = await screen.findByTestId("summary-quantity");
-  await waitFor(() => expect(buyQty.textContent).toContain("남은 70"));
-  fireEvent.click(buyQty);
-  expect((screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("70");
+  await waitFor(() => {
+    fireEvent.click(buyQty);
+    expect((screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("70");
+  });
+  expect(buyQty.textContent).toBe("보유120");
 
   fireEvent.click(screen.getByTestId("account-tab-open"));
   const openRow = await screen.findByTestId("account-open-order");

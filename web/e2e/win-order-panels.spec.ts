@@ -1602,6 +1602,14 @@ test("정정·취소는 유지 값을 바꾸지 않고 막힌 주문 뒤 줄여 
 
 const SELL_HOLDING: TradingHolding = { ...HOLDING, quantity: 120, sellableQuantity: 120 };
 
+async function expectHeldFill(page: Page, quantity: string): Promise<void> {
+  await expect(async () => {
+    await quantityField(page).fill("1");
+    await page.getByTestId("summary-quantity").click({ timeout: 1_000 });
+    await expect(quantityField(page)).toHaveValue(quantity, { timeout: 500 });
+  }).toPass();
+}
+
 test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 50)]);
@@ -1611,9 +1619,8 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   await quantityField(page).fill("10");
   await cellAt(page, "sell", 70_900).dblclick();
   await held.received;
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 60");
-  await page.getByTestId("summary-quantity").click();
-  await expect(quantityField(page)).toHaveValue("60");
+  await expectHeldFill(page, "60");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("보유120");
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
@@ -1622,7 +1629,6 @@ test("모두 매도 주문 중이면 칸이 꺼지고 툴팁을 보인다", asyn
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 120)]);
   api.holdings = [SELL_HOLDING];
   await openOrderWindow(page, scenario);
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 0");
   await expect(page.getByTestId("summary-quantity")).toBeDisabled();
   await expect(page.getByTestId("summary-quantity")).toHaveAttribute("title", "모두 매도 주문 중입니다");
 });
@@ -1640,23 +1646,21 @@ test("설정 단추의 아이콘이 톱니바퀴이고 단추 이름은 호가�
   await expect(button.locator("svg")).toHaveAttribute("width", "14");
 });
 
-test("접수된 매도와 같은 가격에 보내는 중인 매도도 남은 수량에서 뺀다", async ({ page, scenario }) => {
+test("접수된 매도와 같은 가격에 보내는 중인 매도도 보유를 눌러 채우는 수량에서 뺀다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 50)]);
   api.holdings = [SELL_HOLDING];
   await openOrderWindow(page, scenario);
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 70");
+  await expectHeldFill(page, "70");
   const held = holdOrderWrite(scenario, "place");
   await quantityField(page).fill("30");
   await cellAt(page, "sell", 70_800).dblclick();
   await held.received;
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
-  await page.getByTestId("summary-quantity").click();
-  await expect(quantityField(page)).toHaveValue("40");
+  await expectHeldFill(page, "40");
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
 });
 
-test("응답 전에 미체결 목록에 오른 보내는 중 매도는 남은 수량에서 두 번 빼지 않는다", async ({ page, scenario }) => {
+test("응답 전에 미체결 목록에 오른 보내는 중 매도는 보유를 눌러 채우는 수량에서 두 번 빼지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 50)]);
   api.holdings = [SELL_HOLDING];
@@ -1665,11 +1669,11 @@ test("응답 전에 미체결 목록에 오른 보내는 중 매도는 남은 �
   await quantityField(page).fill("30");
   await cellAt(page, "sell", 70_800).dblclick();
   await held.received;
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
+  await expectHeldFill(page, "40");
   api.open = [openOrder("0000001", "sell", 70_800, 50), openOrder("0000002", "sell", 70_800, 30)];
   emitAccountUpdate(scenario);
   await expect(chipAt(page, "sell", 70_800)).toHaveText("80");
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
+  await expectHeldFill(page, "40");
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
 });
 
@@ -1785,7 +1789,7 @@ test("계좌를 바꾸면 보내는 중 칩이 사라진다", async ({ page, sce
   place.reply({ body: commandOf("buy") });
 });
 
-test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중 매도가 남은 수량에서 빠진다", async ({ page, scenario }) => {
+test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중 매도가 보유를 눌러 채우는 수량에서 빠진다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 50)]);
   api.holdings = [SELL_HOLDING];
@@ -1794,11 +1798,11 @@ test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중
   await quantityField(page).fill("30");
   await cellAt(page, "sell", 70_800).dblclick();
   await held.received;
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
+  await expectHeldFill(page, "40");
   api.open = [openOrder("0000001", "sell", 70_800, 50), openOrder("0000003", "buy", 69_800, 7)];
   emitAccountUpdate(scenario);
   await expect(chipAt(page, "buy", 69_800)).toHaveText("7");
-  await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
+  await expectHeldFill(page, "40");
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
 });
 
