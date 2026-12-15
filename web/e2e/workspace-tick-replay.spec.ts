@@ -1312,10 +1312,10 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
     body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, gaps: [], rows: [] },
   });
   const windows = [bookWin(page), orderWin(page), tradesWin(page), programWin(page), brokersWin(page)];
-  const bookSubs = () => {
+  const openSubs = (kind: "book" | "trades") => {
     const open = new Set<string>();
     for (const message of scenario.live.messages) {
-      if (message.type === "subscribe_feed" && message.kind === "book") open.add(message.sub);
+      if (message.type === "subscribe_feed" && message.kind === kind) open.add(message.sub);
       if (message.type === "unsubscribe") open.delete(message.sub);
     }
     return [...open];
@@ -1328,14 +1328,16 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
   for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
   await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
   await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
-  await pollSaved(bookSubs).toHaveLength(0);
+  await pollSaved(() => openSubs("book")).toHaveLength(0);
+  await pollSaved(() => openSubs("trades")).toHaveLength(0);
 
   await hoverAfterLastBar(page);
   for (const win of windows) await expect(win).not.toHaveAttribute("data-replay");
   await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
-  await pollSaved(() => bookSubs().length).toBeGreaterThan(0);
+  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
+  await pollSaved(() => openSubs("trades").length).toBeGreaterThan(0);
   for (const totalAskQty of [7_700, 8_800]) {
-    for (const sub of bookSubs()) {
+    for (const sub of openSubs("book")) {
       scenario.live.emit({
         type: "feed_book",
         sub,
@@ -1351,6 +1353,19 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
     }
     await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
     await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
+  }
+  for (const [seq, qty] of [[2, 4_321], [3, 5_432]] as const) {
+    for (const sub of openSubs("trades")) {
+      scenario.live.emit({
+        type: "feed_trades",
+        sub,
+        seq,
+        trades: [{ t: at(MIDNIGHT, 38, 0, 10 + seq), price: 80_000, qty, venue: "krx", strength: 120 }],
+      });
+    }
+    const shown = qty.toLocaleString("en-US");
+    await expect(bookWin(page).getByTestId("ladder-trade").filter({ hasText: shown })).toHaveCount(1);
+    await expect(orderWin(page).getByTestId("ladder-trade").filter({ hasText: shown })).toHaveCount(1);
   }
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));
