@@ -480,9 +480,7 @@ test("매매복기 차트가 1·3·5·10분·일봉을 모두 지원하고 왼�
     await tfButtons.getByRole("button", { name: label, exact: true }).click();
     await expect(chart).toHaveAttribute("data-tf", tf);
     await expect(chart).toHaveAttribute("data-period", period);
-  }
-  for (const period of ["1m", "3m", "5m", "10m", "D"]) {
-    expect(periodsRequested).toContain(period);
+    await expect.poll(() => periodsRequested).toContain(period);
   }
 
   await tfButtons.getByRole("button", { name: "1분", exact: true }).click();
