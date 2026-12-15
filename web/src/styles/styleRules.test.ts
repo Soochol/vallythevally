@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
 import DESIGN_SYSTEM from "../../../docs/design-system.md?raw";
 
@@ -444,6 +444,17 @@ describe("목록 행 TSX 글자 유틸리티", () => {
   it("관심종목·스크리너 행 TSX 네 파일이 모두 존재하고 text-row*만 쓴다", () => {
     for (const path of LIST_ROW_TSX_PATHS) expect(rawSources[path], path).toBeDefined();
     expect(findListRowTsxFontViolations(sources)).toEqual([]);
+  });
+});
+
+describe("글자 크기 토큰 유틸리티", () => {
+  it("length: 없이 글자 크기 토큰을 쓰면 Tailwind가 색으로 만들므로 잡는다", () => {
+    const text = `<span className="text-[var(--ctrl-fs-s)] phone:text-[var(--fs-b)] text-(--fs-row-sub) text-[length:var(--ctrl-fs-m)] text-(length:--fs-s) text-[var(--on-data)]" />`;
+    expect(findUnhintedTextSizes([{ path: "/src/features/a/A.tsx", text }]).map((violation) => violation.detail)).toEqual(["text-[var(--ctrl-fs-s)]", "text-[var(--fs-b)]", "text-(--fs-row-sub)"]);
+  });
+
+  it("앱 소스에는 length: 없는 글자 크기 토큰이 없다", () => {
+    expect(findUnhintedTextSizes(sources)).toEqual([]);
   });
 });
 

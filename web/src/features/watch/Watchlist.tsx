@@ -169,13 +169,13 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
         <>
           <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
           {cap === null ? (
-            <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
+            <span className="flex-none text-[length:var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
           ) : (
-            <span data-testid="watchlist-cap" className={`flex-none text-[var(--ctrl-fs-s)] ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
+            <span data-testid="watchlist-cap" className={`flex-none text-[length:var(--ctrl-fs-s)] ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
               {list.symbols.length} / {cap}종목
             </span>
           )}
-          {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
+          {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[length:var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
           <WatchColumnPicker hidden={hidden} />
           <button
@@ -262,7 +262,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="truncate text-[var(--ctrl-fs-m)] font-[600]">{list.name}</span>
+        <span className="truncate text-[length:var(--ctrl-fs-m)] font-[600]">{list.name}</span>
         <ChevronIcon />
       </button>
       {open && <Menu label="관심종목 목록" items={items} onClose={close} root={root} className="absolute left-0 top-[calc(100%+4px)] max-h-[70vh] overflow-auto" />}

@@ -515,7 +515,7 @@ function ResultList({
 
   return (
     <section ref={sectionRef} aria-label="결과" aria-busy={running || livePhase.kind === "polling"} className={`flex min-h-0 flex-1 flex-col ${dimOnManualRun ? "opacity-50" : ""}`}>
-      <div className="flex h-[var(--win-colhead-h)] flex-none items-center gap-[var(--win-gap)] pl-[var(--win-pad-x)] pr-[var(--win-pad-xs)] text-[var(--ctrl-fs-s)] phone:h-auto phone:min-h-11">
+      <div className="flex h-[var(--win-colhead-h)] flex-none items-center gap-[var(--win-gap)] pl-[var(--win-pad-x)] pr-[var(--win-pad-xs)] text-[length:var(--ctrl-fs-s)] phone:h-auto phone:min-h-11">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(activeCount)}종목</span>
           {(diff.enteredCount > 0 || diff.exitedCount > 0) && (
@@ -593,7 +593,7 @@ function ResultList({
               placeholder="종목명·코드"
               value={filter.query}
               onChange={(e) => filter.onQuery(e.target.value)}
-              className="h-[var(--ctl-s)] w-full min-w-0 rounded-s border border-line bg-bg pl-6 pr-6 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-[var(--touch-min)] phone:text-l"
+              className="h-[var(--ctl-s)] w-full min-w-0 rounded-s border border-line bg-bg pl-6 pr-6 text-[length:var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-[var(--touch-min)] phone:text-l"
             />
             {filter.query && (
               <button
@@ -610,7 +610,7 @@ function ResultList({
             type="button"
             aria-pressed={filter.onlyRising}
             onClick={filter.onToggleRising}
-            className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+            className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[length:var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
               filter.onlyRising
                 ? "bg-up-soft text-up"
                 : "bg-raised text-text-2 hover:bg-overlay hover:text-text"
@@ -623,7 +623,7 @@ function ResultList({
               type="button"
               aria-pressed={filter.onlyBothBuy}
               onClick={filter.onToggleBothBuy}
-              className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+              className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[length:var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
                 filter.onlyBothBuy
                   ? "bg-accent-soft text-accent shadow-[var(--ring-strong)]"
                   : "bg-raised text-text-2 hover:bg-overlay hover:text-text"

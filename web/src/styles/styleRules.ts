@@ -431,7 +431,11 @@ export const LIST_ROW_TSX_PATHS: readonly string[] = [
 
 const FORBIDDEN_ROW_TEXT_UTILITY = /(?:^|[\s"'`:])(text-(?:xs|s|b|m|l|h|xl|display|title|lead))(?![\w-])/g;
 const FORBIDDEN_ROW_ARBITRARY_TEXT_SIZE = /(?:^|[\s"'`:])(text-\[(?:[\d.]+(?:px|r?em)|length:[^\]]+|var\(\s*--(?:fs|list-fs|size)[\w-]*\s*\))\])/g;
+const UNHINTED_TEXT_SIZE = /(?<![\w-])text-(?:\[\s*var\(\s*--[\w-]*\bfs-[\w-]+\s*\)\s*\]|\(\s*--[\w-]*\bfs-[\w-]+\s*\))/g;
 const ALLOWED_INLINE_ROW_FONT_SIZE = /^var\(\s*--fs-row(?:-sub|-note)?\s*\)$/;
+
+export const findUnhintedTextSizes = (files: readonly SourceFile[]): RuleViolation[] =>
+  files.flatMap((file) => [...file.text.matchAll(UNHINTED_TEXT_SIZE)].map((match) => ({ path: file.path, rule: "length: 없는 글자 크기 유틸리티", detail: match[0] })));
 
 export function findListRowTsxFontViolations(files: readonly SourceFile[], targetPaths: readonly string[] = LIST_ROW_TSX_PATHS): RuleViolation[] {
   const targets = new Set(targetPaths);
