@@ -53,7 +53,6 @@ test("붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", a
     ...layout.windows,
     { id: "book", link: null, kind: "book" },
     { id: "trades", link: null, kind: "trades" },
-    { id: "scanner", link: null, kind: "scanner" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
@@ -75,25 +74,6 @@ test("붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", a
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
     body: { symbol: "005930", venue: "combined", trades: [{ time: "10:00:01", price: 70_000, quantity: 10, exchange: "krx" }], skippedRows: 0 },
   });
-  scenario.on("/api/rankings", () => ({
-    status: 200,
-    body: {
-      source: "kiwoom",
-      fetchedAt: 1_764_200_000,
-      rows: Array.from({ length: 20 }, (_, i) => ({
-        rank: i + 1,
-        code: String(100_000 + i),
-        name: `종목${i + 1}`,
-        listed: true,
-        price: 50_000 + i * 100,
-        changeRate: 3.2,
-        figures: { kind: "volumeSurge", surgeRate: 240, surgeVolume: 500_000, volume: 1_200_000 },
-      })),
-      hidden: 0,
-      end: true,
-      limited: false,
-    },
-  }));
   await page.goto("/?symbol=005930");
 
   await activateWindowById(page, "book");
@@ -109,12 +89,6 @@ test("붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", a
   const trHead = page.getByTestId("trades-window").locator(".tr-head");
   await expect(trHead).toBeVisible();
   expect(alphaOf(await trHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
-
-  await activateWindowById(page, "scanner");
-  const scnHead = page.getByTestId("scanner-window").locator(".scn-colhead");
-  await expect(scnHead).toBeVisible();
-  await page.getByTestId("scanner-window").locator(".scn-body").evaluate((el) => { el.scrollTop = 120; });
-  expect(alphaOf(await scnHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 });
 
 for (const retired of ["carbon", "glass", "forest", "bento"]) {

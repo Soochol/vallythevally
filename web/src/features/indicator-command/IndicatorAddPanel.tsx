@@ -37,16 +37,14 @@ const SECTIONS = [
 type SymbolRow = { kind: "symbol"; key: string; info: SymbolInfo; on: boolean; reason: string | null };
 type Row = AddRow | SymbolRow;
 
-export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, dismissable = true, hidden = false, regionLabel, onConfigure }: {
+export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, hidden = false, onConfigure }: {
   cellId: WindowId;
   section: AddSection;
   onSection(section: AddSection): void;
   autoFocus?: boolean;
   focusNonce?: number;
   embedded?: boolean;
-  dismissable?: boolean;
   hidden?: boolean;
-  regionLabel?: string;
   onConfigure?(kind: IndicatorKind): void;
 }) {
   const cell = useCell(cellId);
@@ -158,7 +156,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const full = settings.compare.length >= MAX_COMPARE;
   const typedError = activeRow?.kind === "candidate" ? activeRow.candidate.errors[0]?.message ?? null : null;
 
-  return <div className="ia-panel" hidden={hidden} data-chart-control="" role={regionLabel ? "region" : undefined} aria-label={regionLabel}>
+  return <div className="ia-panel" hidden={hidden} data-chart-control="">
     <header className="ia-head">
       {embedded ? <span className="ia-sub-cell">{name} · {PERIOD_LABEL[cell.period]}</span> : <h3 className="ia-title"><span>더하기</span><small>{name} · {PERIOD_LABEL[cell.period]}</small></h3>}
       <Segmented label="더할 것" mode="pressed" size="sm" options={SECTIONS} value={section} onChange={(next) => { onSection(next); setInput(""); refocus(); }} />
@@ -187,9 +185,6 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           } else if (event.key === "Enter" && activeRow) {
             event.preventDefault();
             run(activeRow);
-          } else if (event.key === "Escape" && !dismissable && input !== "") {
-            event.preventDefault();
-            setInput("");
           }
         }} />
       {input !== "" && <button type="button" className="ia-clear" aria-label="입력 지우기" onClick={() => { setInput(""); refocus(); }}><CloseIcon size={12} /></button>}
@@ -276,7 +271,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           </button>
         </div>
       )}
-      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span>{onConfigure && !comparing && <span><Kbd>→</Kbd> 설정</span>}<span><Kbd>Esc</Kbd> {dismissable ? "닫기" : "입력 지우기"}</span></span>}
+      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span>{onConfigure && !comparing && <span><Kbd>→</Kbd> 설정</span>}<span><Kbd>Esc</Kbd> 닫기</span></span>}
     </footer>
   </div>;
 }

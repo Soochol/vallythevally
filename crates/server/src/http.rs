@@ -1047,7 +1047,7 @@ mod tests {
             {"id": "watchlist", "link": "b", "kind": "watchlist"},
             {"id": "left", "link": null, "kind": "chart", "symbol": "IDX:101", "venue": null, "period": "D", "chartSettings": {}},
             {"id": "screener", "link": null, "kind": "screener"},
-            {"id": "indicators", "link": null, "kind": "indicators"}
+            {"id": "themes", "link": null, "kind": "themes"}
         ]})
     }
 
@@ -1524,7 +1524,6 @@ mod tests {
             f(&mut v);
             v
         };
-        let windows = |v: &mut Value| v["windows"].as_array_mut().unwrap().clone();
         for (uri, body, status, want) in [
             ("/api/layouts/OTHER", two_charts("005930"), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"] = json!([])), StatusCode::BAD_REQUEST, "bad_request"),
@@ -1536,7 +1535,6 @@ mod tests {
             ("/api/layouts/L2", with(&|v| v["windows"][2]["id"] = json!("x".repeat(65))), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"] = json!([{"id": "watchlist", "link": null, "kind": "watchlist"}])), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"] = json!((0..9).map(|i| chart_window(&format!("c{i}"))).collect::<Vec<_>>())), StatusCode::BAD_REQUEST, "bad_request"),
-            ("/api/layouts/L2", with(&|v| { let mut w = windows(v); w.push(json!({"id": "indicators2", "link": null, "kind": "indicators"})); v["windows"] = json!(w); }), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| { let mut w = vec![chart_window("c0")]; w.extend((0..50).map(|i| json!({"id": format!("trades{i}"), "link": null, "kind": "trades"}))); v["windows"] = json!(w); }), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"][1]["kind"] = json!("orders")), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/layouts/L2", with(&|v| v["windows"][1]["link"] = json!("k")), StatusCode::BAD_REQUEST, "bad_request"),
@@ -1569,7 +1567,7 @@ mod tests {
             w["chartSettings"] = json!({"pad": "x".repeat(65_000)});
             biggest["windows"].as_array_mut().unwrap().push(w);
         }
-        for kind in ["watchlist", "screener", "trades", "indicators"] {
+        for kind in ["watchlist", "screener", "trades", "themes"] {
             biggest["windows"].as_array_mut().unwrap().push(json!({"id": kind, "link": "c", "kind": kind}));
         }
         assert_eq!(put(&f.app, "/api/layouts/L4", &biggest).await.0, StatusCode::OK, "창 12개, 차트 창 8개와 배치가 저마다 64KB 아래면 받는다");

@@ -101,8 +101,7 @@ for (const theme of THEME_KEYS.filter((key) => key !== "editorial-dark")) {
 const WINDOW_BATCHES: Record<string, LayoutWindow["kind"][]> = {
   b: ["themes", "tape_matrix", "whale"],
   c: ["similar", "index_intraday", "investors"],
-  d: ["portfolio", "premarket", "screener"],
-  e: ["indicators"],
+  d: ["premarket", "screener"],
 };
 
 for (const [batch, kinds] of Object.entries(WINDOW_BATCHES)) {
@@ -125,17 +124,17 @@ for (const [batch, kinds] of Object.entries(WINDOW_BATCHES)) {
 
 const RANKING_WINDOW: LayoutWindow = { id: "w-ranking", link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } };
 
-test("d04 창 묶음 a와 거래원·순위·스캐너 창 @measure", async ({ page, scenario }) => {
+test("d04 창 묶음 a와 거래원·순위 창 @measure", async ({ page, scenario }) => {
   await useLook(page);
   seedWatchlist(scenario);
   serveMarketData(scenario);
   serveRankings(scenario);
-  addWindows(scenario, [...marketWindows("brokers", "scanner"), RANKING_WINDOW]);
+  addWindows(scenario, [...marketWindows("brokers"), RANKING_WINDOW]);
   await page.goto("/?symbol=005930");
   await chartReady(page);
   await expect(canvasWindow(page, "w-ranking")).toBeAttached();
   await shot(page, "d04-windows-a");
-  for (const kind of ["brokers", "ranking", "scanner"] as const) {
+  for (const kind of ["brokers", "ranking"] as const) {
     await activateWindowById(page, `w-${kind}`);
     await shot(page, `e04-${kind}`);
     await shotOf(canvasWindow(page, `w-${kind}`), `e04-win-${kind}`);

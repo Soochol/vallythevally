@@ -1,8 +1,7 @@
-import { findGroup } from "../../layout/dock/tree";
 import type { DuplicateRefusal } from "../../layout/duplicate";
-import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowKind } from "../../layout/kinds";
+import { MAX_WINDOWS, WINDOW_KINDS, type WindowId, type WindowKind } from "../../layout/kinds";
 import { touchWindow } from "../../stores/activeWindow";
-import { chartWindows, fittedDock, type DockRoom, useLayoutStore } from "../../stores/layout";
+import { chartWindows, type DockRoom, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { currentDockGap } from "./size";
 import { focusAfterClose } from "./focus";
@@ -13,7 +12,6 @@ const kindLimitReason = (kind: WindowKind) => `${WINDOW_KINDS[kind].name} 창은
 export const CHART_LIMIT_REASON = kindLimitReason("chart");
 
 export function duplicateReason(refusal: DuplicateRefusal): string {
-  if (refusal.kind === "single") return `${WINDOW_KINDS[refusal.windowKind].name} 창은 하나만 둘 수 있습니다`;
   return refusal.kind === "kind-full" ? kindLimitReason(refusal.windowKind) : WINDOW_LIMIT_REASON;
 }
 
@@ -25,15 +23,7 @@ export function workspaceRoom(): DockRoom | null {
 export function addWindow(kind: WindowKind, room: DockRoom | null, targetGroup?: string): WindowId | null {
   const activeWindow = useSelectionStore.getState().activeCell;
   if (kind !== "chart") {
-    const state = useLayoutStore.getState();
-    if (!isSingleton(kind)) {
-      const id = state.openWindow(kind, targetGroup, { activeWindow });
-      if (id) touchWindow(id);
-      return id;
-    }
-    if (targetGroup && useLayoutStore.getState().canvasArea === null && !findGroup(fittedDock(state.layout).root, targetGroup)) return null;
-    state.showWindow(kind, targetGroup, { activeWindow });
-    const id = useLayoutStore.getState().layout.windows.find((window) => window.kind === kind)?.id ?? null;
+    const id = useLayoutStore.getState().openWindow(kind, targetGroup, { activeWindow });
     if (id) touchWindow(id);
     return id;
   }

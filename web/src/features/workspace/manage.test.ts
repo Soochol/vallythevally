@@ -36,16 +36,6 @@ test("차트 창을 더하면 활성 칸의 내용과 상속한 연동 색을 �
   expect(third.link).toBe("b");
 });
 
-test("하나만 두는 종류를 다시 더하면 창 수가 그대로이고 그 탭을 고른다", () => {
-  addWindow("indicators", room);
-  const count = layout().windows.length;
-  useLayoutStore.getState().selectTab(windowId("watchlist"));
-  addWindow("indicators", room);
-  expect(layout().windows).toHaveLength(count);
-  const dock = layout().placement.dock!;
-  expect(JSON.stringify(dock)).toContain('"active":"indicators"');
-});
-
 test("활성 칸의 차트 창을 닫으면 남은 차트 창 가운데 창 목록의 첫 창이 활성 칸이 된다", () => {
   addWindow("chart", room);
   addWindow("chart", room);

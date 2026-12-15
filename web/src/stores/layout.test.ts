@@ -47,22 +47,22 @@ test("창 보이기는 있는 창의 탭을 고르고, 없는 창은 더해 기�
   state().showWindow("screener");
   expect(shownTab("screener")).toBe(true);
   const windows = state().layout.windows.length;
-  state().showWindow("indicators");
+  state().showWindow("themes");
   expect(state().layout.windows).toHaveLength(windows + 1);
-  expect(state().layout.windows.at(-1)).toEqual({ id: "indicators", link: null, kind: "indicators" });
-  expect(shownTab("indicators")).toBe(true);
+  expect(state().layout.windows.at(-1)).toEqual({ id: "themes", link: "a", kind: "themes" });
+  expect(shownTab("themes")).toBe(true);
   const side = groupOfWindow(state().layout.placement.dock!.root, windowId("watchlist"))!;
-  expect(side.tabs).toContain("indicators");
-  state().showWindow("indicators");
+  expect(side.tabs).toContain("themes");
+  state().showWindow("themes");
   expect(state().layout.windows).toHaveLength(windows + 1);
 });
 
 test("새 창 id는 이미 쓰는 id를 피한다", () => {
   const layout = structuredClone(DEFAULT_LAYOUT);
-  layout.windows = layout.windows.map((w) => (w.kind === "screener" ? { ...w, id: windowId("indicators") } : w));
+  layout.windows = layout.windows.map((w) => (w.kind === "screener" ? { ...w, id: windowId("themes") } : w));
   useLayoutStore.setState({ layout });
-  state().showWindow("indicators");
-  expect(state().layout.windows.filter((w) => w.kind === "indicators")).toEqual([{ id: "indicators-2", link: null, kind: "indicators" }]);
+  state().showWindow("themes");
+  expect(state().layout.windows.filter((w) => w.kind === "themes")).toEqual([{ id: "themes-2", link: "a", kind: "themes" }]);
 });
 
 test("배치 반영은 같은 배치면 저장하지 않는다", () => {
@@ -138,14 +138,13 @@ test("차트의 색을 이미 쓰는 색으로 바꾸면 그 색의 종목을 �
   expect(state().revision).toBe(3);
 });
 
-test("같은 연동 색을 쓰는 다른 창만 센다. 연동 색은 지표 창에는 붙지 않는다", () => {
+test("같은 연동 색을 쓰는 다른 창만 센다", () => {
   const windows = [{ id: windowId("x"), link: "a" }, { id: windowId("y"), link: "a" }, { id: windowId("z"), link: "b" }, { id: windowId("w"), link: null }, { id: windowId("v"), link: "j" }] as WindowState[];
   expect([linkedWindowCount(windows, "a", windowId("x")), linkedWindowCount(windows, "b", windowId("x")), linkedWindowCount(windows, "c", windowId("x")), linkedWindowCount(windows, "j", windowId("x"))]).toEqual([1, 1, 0, 1]);
-  linked({ id: windowId("indicators"), link: null, kind: "indicators" });
-  state().setLink(windowId("indicators"), "a", firstChart().id);
+  linked();
   state().setLink(windowId("watchlist"), "b", firstChart().id);
   expect(state().layout.windows.filter((w) => w.kind !== "chart").map((w) => [w.id, w.link])).toEqual([
-    ["watchlist", "b"], ["screener", null], ["indicators", null],
+    ["watchlist", "b"], ["screener", null],
   ]);
   expect(state().revision).toBe(1);
 });
@@ -279,15 +278,15 @@ test("더하기 → 닫기 → 되돌리기 → 되돌리기 뒤 처음 창 목�
 test(`배치 기록은 최근 ${ARRANGEMENT_STEPS}단계만 남기고, 레이아웃을 통째로 열면 비운다`, () => {
   const start = arrangement();
   for (let n = 0; n < ARRANGEMENT_STEPS + 1; n += 1) {
-    if (n % 2 === 0) state().showWindow("indicators");
-    else state().closeWindow(windowId("indicators"));
+    if (n % 2 === 0) state().showWindow("themes");
+    else state().closeWindow(windowId("themes"));
   }
   expect(state().steps).toHaveLength(ARRANGEMENT_STEPS);
   for (let n = 0; n < ARRANGEMENT_STEPS; n += 1) state().undoArrangement();
-  expect(state().layout.windows.some((w) => w.kind === "indicators")).toBe(true);
+  expect(state().layout.windows.some((w) => w.kind === "themes")).toBe(true);
   expect(arrangement()).not.toEqual(start);
 
-  state().showWindow("indicators");
+  state().showWindow("themes");
   state().closeWindow(windowId("screener"));
   state().load(structuredClone(DEFAULT_LAYOUT));
   expect(state().steps).toHaveLength(0);
@@ -356,7 +355,7 @@ test("묶음 더하기는 기존 창 옮기기와 새 차트 더하기를 각각
 
 test("사라진 묶음에는 창이나 기록을 더하지 않는다", () => {
   const before = arrangement();
-  state().showWindow("indicators", "missing");
+  state().showWindow("themes", "missing");
   expect(state().addChart(firstChart().id, room, "missing")).toBeNull();
   expect(arrangement()).toEqual(before);
   expect(state().steps).toHaveLength(0);
@@ -441,7 +440,7 @@ const fillWithTrades = () => {
 };
 
 test("창이 상한 50개이면 새 창과 복제는 아무것도 바꾸지 않고 열려 있는 종류는 첫 창을 고른다", () => {
-  state().showWindow("indicators");
+  state().showWindow("themes");
   fillWithTrades();
   const before = arrangement();
   expect(state().addChart(firstChart().id, room)).toBeNull();
@@ -461,13 +460,6 @@ test("같은 종류 창 더하기는 kind-2 id로 둘째 창을 만들고 그 �
   expect(groupOfWindow(state().layout.placement.dock!.root, windowId("trades-2"))?.active).toBe("trades-2");
   expect(state().openWindow("watchlist")).toBe("watchlist-2");
   expect(state().layout.windows.filter((w) => w.kind === "watchlist")).toHaveLength(2);
-});
-
-test("지표 창은 하나만 더해지고 더하기를 다시 해도 그대로다", () => {
-  expect(state().openWindow("indicators")).toBe("indicators");
-  const before = arrangement();
-  expect(state().openWindow("indicators")).toBeNull();
-  expect(arrangement()).toEqual(before);
 });
 
 test("창 보이기는 같은 종류가 여럿이면 창 목록 순서의 첫 창을 고른다", () => {
@@ -545,7 +537,7 @@ test("창별 상태 setter 셋은 그 종류의 창에만 값을 쓰고 null이�
 
 test("창별 상태 setter는 다른 종류의 창 id와 없는 id에는 아무것도 바꾸지 않고, 고정 종목은 지수를 받지 않는다", () => {
   state().openWindow("trades");
-  state().showWindow("indicators");
+  state().showWindow("themes");
   const before = arrangement();
   const revision = state().revision;
   state().setWindowList(windowId("screener"), "L1");
@@ -553,7 +545,7 @@ test("창별 상태 setter는 다른 종류의 창 id와 없는 id에는 아무�
   state().setWindowScreen(windowId("watchlist"), "S1");
   state().pinSymbol(windowId("watchlist"), "005930");
   state().pinSymbol(windowId("screener"), "005930");
-  state().pinSymbol(windowId("indicators"), "005930");
+  state().pinSymbol(windowId("themes"), "005930");
   state().pinSymbol(firstChart().id, "005930");
   state().pinSymbol(windowId("trades"), "IDX:001");
   expect(arrangement()).toEqual(before);
@@ -629,20 +621,6 @@ test("창이 50개이면 차트 복제는 거절하고 아무것도 바꾸지 �
   fillWithTrades();
   const before = arrangement();
   expect(state().duplicateWindow(firstChart().id)).toBeNull();
-  expect(arrangement()).toEqual(before);
-});
-
-test("지표는 하나만 둘 수 있어 복제를 거절한다", () => {
-  state().showWindow("indicators");
-  const before = arrangement();
-  expect(state().duplicateWindow(windowId("indicators"))).toBeNull();
-  expect(arrangement()).toEqual(before);
-});
-
-test("계좌 모아보기는 하나만 둘 수 있어 복제를 거절한다", () => {
-  state().showWindow("portfolio");
-  const before = arrangement();
-  expect(state().duplicateWindow(windowId("portfolio"))).toBeNull();
   expect(arrangement()).toEqual(before);
 });
 
@@ -741,15 +719,12 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   expect(state().layout.windows.find((w) => w.id === senderFallbackId)?.link).toBe(DEFAULT_LINK_COLOR);
 });
 
-test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 종목을 따르고, 지표와 명시적 null은 무그룹을 유지한다", () => {
+test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 종목을 따르고, 명시적 null은 무그룹을 유지한다", () => {
   linked();
   state().openWindow("trades", undefined, { link: "b" });
   touchWindow(windowId("trades"));
   const chartId = state().addChart(windowId("a1"), room)!;
   expect(chartWindow(state().layout, chartId)).toMatchObject({ id: chartId, link: "b", symbol: "035420", period: "D" });
-
-  expect(state().openWindow("indicators")).toBe("indicators");
-  expect(state().layout.windows.find((w) => w.id === "indicators")?.link).toBeNull();
 
   const explicitTrades = state().openWindow("trades", undefined, { link: null })!;
   expect(state().layout.windows.find((w) => w.id === explicitTrades)?.link).toBeNull();
@@ -760,7 +735,7 @@ test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 �
 });
 
 test("배치를 두 번 바꾸고 되돌리기 두 번, 다시 하기 두 번이면 그때마다 창 목록·배치·dockOrigins가 같다", () => {
-  state().showWindow("indicators");
+  state().showWindow("themes");
   const first = { ...arrangement(), origins: state().dockOrigins };
   expect(state().closeWindow(windowId("screener"))).toBe(true);
   const second = { ...arrangement(), origins: state().dockOrigins };
@@ -779,7 +754,7 @@ test("배치를 두 번 바꾸고 되돌리기 두 번, 다시 하기 두 번이
 });
 
 test("되돌린 뒤 새 배치 변경이나 load는 다시 하기를 비우고, 탭 고르기와 settleDock은 비우지 않는다", () => {
-  state().showWindow("indicators");
+  state().showWindow("themes");
   state().undoArrangement();
   expect(state().redos).toHaveLength(1);
   state().selectTab(windowId("screener"));
@@ -1050,7 +1025,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [chart("cell-0", "a", "000660", "D")],
   });
-  state().openWindow("indicators");
+  state().openWindow("themes");
   state().setLink(windowId("cell-0"), null, windowId("cell-0"));
   state().setSymbol(windowId("cell-0"), SAMSUNG);
   state().setLink(windowId("cell-0"), "a", windowId("cell-0"));
@@ -1069,7 +1044,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
   });
   const chartlessTrades = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
-  state().openWindow("indicators");
+  state().openWindow("themes");
   state().setLink(chartlessTrades, null, windowId("cell-0"));
   state().setLink(windowId("book"), "c", windowId("cell-0"));
   state().undoArrangement();
@@ -1721,7 +1696,7 @@ test("F9: openSymbolFromSearch는 활성 창·연동 그룹·잠금 해제·폴�
 test("F10: layoutModel에서 순수 헬퍼 freeWindowId·freeChartId·withOptional을 독립 사용한다", () => {
   const windows = DEFAULT_LAYOUT.windows;
   expect(freeWindowId(windows, "watchlist")).toBe(windowId("watchlist-2"));
-  expect(freeWindowId(windows, "indicators")).toBe(windowId("indicators"));
+  expect(freeWindowId(windows, "themes")).toBe(windowId("themes"));
   const chartId = freeChartId(windows);
   expect(chartId.startsWith("chart-")).toBe(true);
   const base: { id: string; screen?: string } = { id: "s1" };

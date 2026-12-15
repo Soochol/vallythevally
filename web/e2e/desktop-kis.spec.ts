@@ -1,12 +1,11 @@
 import type { BrowserContext } from "@playwright/test";
-import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { SUNSET_TITLE } from "../src/features/sunset/copy";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, seedVaultKeys, showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base, type Scenario } from "./harness";
-import { BASE, cellAt, openOrderWindow, pinQuote, SETTINGS, status, win } from "./order-window";
+import { activateWindow, expect, test as base } from "./harness";
+import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
 
 const KIS_ACCOUNT = "50112233-01";
 const KIS_KEY = {
@@ -73,16 +72,6 @@ async function installDesktopShell(context: BrowserContext, bridge: SyntheticKis
   );
 }
 
-function portfolioLayout(scenario: Scenario): void {
-  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
-    { id: "pf", link: null, kind: "portfolio" },
-  ];
-  scenario.documents.saveLayout({ ...saved, windows, placement: {}, revision: saved.revision + 1 });
-  pinQuote(scenario, "005930", 71_000);
-}
-
 test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없이 주문창이 열리고 합성 한투 다리로 조회·주문이 origin=app으로 나간다", async ({
   page,
   context,
@@ -144,29 +133,3 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   expect(vaultGateway.gatewayRequests).toEqual([]);
 });
 
-test("앱 안 계좌 모아보기에서는 한투 계좌의 잔고·예수금·보유 종목을 합성 다리로 읽고 앱 전용 안내를 띄우지 않는다", async ({
-  page,
-  context,
-  scenario,
-  kisBridge,
-  vaultGateway,
-}) => {
-  scenario.publicMode.enable(PUBLIC_SESSION);
-  await installDesktopShell(context, kisBridge);
-  await showDirectMeta(context, vaultGateway);
-  portfolioLayout(scenario);
-
-  await seedVaultKeys(page, [{ broker: "kis", ...KIS_KEY }]);
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  await expect(page.getByRole("alertdialog", { name: SUNSET_TITLE })).toHaveCount(0);
-  await activateWindow(page, "계좌 모아보기");
-  const accountRow = page.getByTestId("portfolio-account").filter({ hasText: KIS_KEY.label });
-  await expect(accountRow).toHaveCount(1);
-  await expect(accountRow.getByTestId("portfolio-app-only")).toHaveCount(0);
-  await expect(accountRow.getByTestId("portfolio-evaluation")).toHaveText("710,000원");
-  await expect(page.getByTestId("portfolio-total-deposit")).toHaveText("12,000,000원");
-  await expect(page.locator('[data-testid="portfolio-holding"][data-code="005930"]')).toContainText("10");
-});

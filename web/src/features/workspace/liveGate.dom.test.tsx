@@ -15,7 +15,6 @@ import { chooseAccount } from "../order/orderAccount";
 import { BALANCE_POLL_MS, useAccountBalance } from "../order/useAccountBalance";
 import { useOrderAccess, useOrderData } from "../order/useOrderData";
 import { RankingWindow } from "../ranking/RankingWindow";
-import { ScannerWindow } from "../scanner/ScannerWindow";
 import { WhaleWindow } from "../whale/WhaleWindow";
 import { WindowVisibleProvider, useLiveGate } from "./windowVisibility";
 
@@ -63,7 +62,7 @@ test("useLiveGate는 창 가시성·문서 가시성·enabled를 하나로 묶�
   expect(result.current).toBe(false);
 });
 
-test("숨긴 RankingWindow와 ScannerWindow는 30초 동안 순위 요청을 0건만 보내고 보이면 다시 받는다", async () => {
+test("숨긴 RankingWindow는 30초 동안 순위 요청을 0건만 보내고 보이면 다시 받는다", async () => {
   vi.useFakeTimers();
   const t0 = Date.parse("2026-11-09T10:00:00+09:00");
   vi.setSystemTime(t0);
@@ -98,7 +97,6 @@ test("숨긴 RankingWindow와 ScannerWindow는 30초 동안 순위 요청을 0�
       windows: [
         { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("rk-1"), link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } },
-        { id: windowId("scn-1"), link: null, kind: "scanner" },
       ],
     },
   }));
@@ -108,7 +106,6 @@ test("숨긴 RankingWindow와 ScannerWindow는 30초 동안 순위 요청을 0�
   const Scene = ({ visible }: { visible: boolean }) => (
     <WindowVisibleProvider value={visible}>
       <RankingWindow id={windowId("rk-1")} />
-      <ScannerWindow id={windowId("scn-1")} />
     </WindowVisibleProvider>
   );
   const view = renderWithProviders(<Scene visible={false} />, { client: qc });
@@ -130,7 +127,7 @@ test("숨긴 RankingWindow와 ScannerWindow는 30초 동안 순위 요청을 0�
   setVisible(true);
   await act(() => vi.advanceTimersByTimeAsync(0));
   const afterShow = rankingRequests;
-  expect(afterShow).toBeGreaterThanOrEqual(2);
+  expect(afterShow).toBeGreaterThanOrEqual(1);
 
   setVisible(false);
   for (let i = 0; i < 3; i++) {

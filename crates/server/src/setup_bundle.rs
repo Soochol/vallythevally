@@ -115,14 +115,14 @@ fn typed<T: DeserializeOwned>(document: &Document) -> Result<T, ApiFailure> {
     serde_json::from_value(Value::Object(fields)).map_err(|e| refused(document, format!("본문의 JSON이 틀렸습니다: {e}")))
 }
 
-const RETIRED_WINDOW_KIND: &str = "objects";
+const RETIRED_WINDOW_KINDS: [&str; 4] = ["objects", "indicators", "portfolio", "scanner"];
 
 fn without_retired_windows(document: &Document) -> Document {
     let mut document = document.clone();
     if let Some(Value::Object(fields)) = &mut document.body
         && let Some(Value::Array(windows)) = fields.get_mut("windows")
     {
-        windows.retain(|window| window.get("kind").and_then(Value::as_str) != Some(RETIRED_WINDOW_KIND));
+        windows.retain(|window| !window.get("kind").and_then(Value::as_str).is_some_and(|kind| RETIRED_WINDOW_KINDS.contains(&kind)));
     }
     document
 }

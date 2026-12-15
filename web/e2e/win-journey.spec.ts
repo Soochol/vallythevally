@@ -222,31 +222,6 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
   expect(charts(scenario)).toHaveLength(8);
 });
 
-test("지표 창은 활성 칸의 더하기 목록을 보이고 칸을 바꾸면 따라간다", async ({ page, scenario }) => {
-  seed(scenario, 2);
-  await page.goto("/");
-  await ready(page, 2);
-  await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^지표/ }).click();
-  const panel = page.getByRole("region", { name: "지표", exact: true });
-  await expect(panel).toBeVisible();
-  const rsiOption = panel.getByRole("option", { name: "RSI", exact: true });
-  await head(page, "cell-0").click({ position: { x: 60, y: 17 } });
-  await expect(rsiOption).toHaveAttribute("aria-selected", "false");
-  await panel.getByRole("combobox", { name: "지표·비교 찾기" }).fill("rsi 14");
-  await panel.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
-  await expect(panel.getByRole("combobox", { name: "지표·비교 찾기" })).toHaveValue("");
-  const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
-  if (await fold.count()) await fold.first().click();
-  await cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" }).hover();
-  await expect(cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true })).toBeVisible();
-  await expect(rsiOption).toHaveAttribute("aria-selected", "true");
-  await head(page, "cell-1").click({ position: { x: 60, y: 17 } });
-  await expect(rsiOption).toHaveAttribute("aria-selected", "false");
-  await head(page, "cell-0").click({ position: { x: 60, y: 17 } });
-  await expect(rsiOption).toHaveAttribute("aria-selected", "true");
-});
-
 test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지막 배치를 저장한다", async ({ page, scenario }) => {
   seed(scenario, 1);
   await page.goto("/");
@@ -269,9 +244,9 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지
   expect(moved).not.toEqual(original);
   await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
   await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^지표/ }).click();
-  await page.getByRole("button", { name: "지표 닫기", exact: true }).click();
-  await expect.poll(() => page.getByRole("button", { name: "지표 닫기", exact: true }).count()).toBe(0);
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^고래 체결/ }).click();
+  await page.getByRole("button", { name: "고래 체결 닫기", exact: true }).click();
+  await expect.poll(() => page.getByRole("button", { name: "고래 체결 닫기", exact: true }).count()).toBe(0);
   await expect(page.getByTestId("shell-banner")).toContainText("저장하지 못했습니다");
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
   await page.getByTestId("shell-banner").getByRole("button", { name: "다시 시도" }).click();
@@ -526,7 +501,7 @@ for (const closing of ["screener", "cell-1"] as const) {
   test(`가려진 차트가 있는 창 닫기는 보이는 초점과 한 번의 되돌리기를 보존한다 (${closing})`, async ({ page, scenario }) => {
     const base = scenario.documents.layout();
     const rect = { x: 0.15, y: 0.12, w: 0.6, h: 0.7 };
-    const original: LayoutWindow[] = [chartWindow("cell-0"), { id: "indicators", kind: "indicators", link: null }, { id: "screener", kind: "screener", link: null }, ...(closing === "cell-1" ? [chartWindow("cell-1")] : []), { id: "watchlist", kind: "watchlist", link: null }];
+    const original: LayoutWindow[] = [chartWindow("cell-0"), { id: "whale", kind: "whale", link: null }, { id: "screener", kind: "screener", link: null }, ...(closing === "cell-1" ? [chartWindow("cell-1")] : []), { id: "watchlist", kind: "watchlist", link: null }];
     scenario.documents.saveLayout({ ...base, windows: original, placement: {
       v: 1,
       canvas: { rects: Object.fromEntries(original.map((window) => [window.id, rect])), order: original.map((window) => window.id) },
@@ -536,9 +511,9 @@ for (const closing of ["screener", "cell-1"] as const) {
     await ready(page, closing === "cell-1" ? 2 : 1);
     await focusInView(head(page, closing));
     await exposed(head(page, closing));
-    await focusInView(head(page, "indicators").getByRole("button", { name: "지표 닫기", exact: true }));
+    await focusInView(head(page, "whale").getByRole("button", { name: "고래 체결 닫기", exact: true }));
     await exposed(page.locator(":focus"));
-    await pollSaved(() => placement(scenario).canvas?.order.at(-1)).toBe("indicators");
+    await pollSaved(() => placement(scenario).canvas?.order.at(-1)).toBe("whale");
     await focusInView(head(page, closing));
     await exposed(head(page, closing));
     await focusInView(head(page, closing).getByRole("button").first());
@@ -563,17 +538,17 @@ for (const closing of ["screener", "cell-1"] as const) {
 test("키보드에서 뒤 창의 크기 조작으로 넘어가 취소해도 순서와 기록은 같다", async ({ page, scenario }) => {
   const base = scenario.documents.layout();
   const rear = { x: 0.05, y: 0.1, w: 0.4, h: 0.6 }, front = { x: 0.55, y: 0.2, w: 0.4, h: 0.6 };
-  scenario.documents.saveLayout({ ...base, windows: [chartWindow("cell-0"), { id: "indicators", kind: "indicators", link: null }, { id: "screener", kind: "screener", link: null }], placement: {
-    v: 1, canvas: { rects: { "cell-0": rear, indicators: rear, screener: front }, order: ["cell-0", "indicators", "screener"] },
+  scenario.documents.saveLayout({ ...base, windows: [chartWindow("cell-0"), { id: "whale", kind: "whale", link: null }, { id: "screener", kind: "screener", link: null }], placement: {
+    v: 1, canvas: { rects: { "cell-0": rear, whale: rear, screener: front }, order: ["cell-0", "whale", "screener"] },
     dock: null,
   } });
   await page.goto("/");
   await ready(page);
   await focusInView(layoutButton(page));
-  const beforeStyle = await frame(page, "indicators").getAttribute("style");
+  const beforeStyle = await frame(page, "whale").getAttribute("style");
   if (!beforeStyle) throw new Error("창의 배치가 없습니다");
   const before = placement(scenario);
-  const handle = await boxOf(frame(page, "indicators").locator('[data-resize-handle="se"]'));
+  const handle = await boxOf(frame(page, "whale").locator('[data-resize-handle="se"]'));
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle.x + 40, handle.y + 40, { steps: 5 });
@@ -582,7 +557,7 @@ test("키보드에서 뒤 창의 크기 조작으로 넘어가 취소해도 순�
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(stage).not.toHaveAttribute("data-canvas-dragging");
-  await expect(frame(page, "indicators")).toHaveAttribute("style", beforeStyle);
+  await expect(frame(page, "whale")).toHaveAttribute("style", beforeStyle);
   expect(placement(scenario)).toEqual(before);
   await expectNothingToUndo(page);
   expect(placement(scenario)).toEqual(before);

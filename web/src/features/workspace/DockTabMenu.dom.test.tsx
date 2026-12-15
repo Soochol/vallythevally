@@ -64,17 +64,6 @@ test("창이 50개면 복제가 꺼지고 창 한도 이유가 보인다", () =>
   expect(reasonOf(duplicateItem(menu))).toBe(WINDOW_LIMIT_REASON);
 });
 
-test("하나만 둘 수 있는 지표와 계좌 모아보기는 복제가 꺼지고 그 이유가 보인다", () => {
-  state().showWindow("indicators");
-  state().showWindow("portfolio");
-  for (const [id, reason] of [["indicators", "지표 창은 하나만 둘 수 있습니다"], ["portfolio", "계좌 모아보기 창은 하나만 둘 수 있습니다"]] as const) {
-    const { menu } = renderMenu(windowId(id));
-    expect(duplicateItem(menu).disabled).toBe(true);
-    expect(reasonOf(duplicateItem(menu))).toBe(reason);
-    cleanup();
-  }
-});
-
 function firstChartId(): WindowId {
   return state().layout.windows.find((window) => window.kind === "chart")!.id;
 }

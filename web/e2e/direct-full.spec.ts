@@ -1,20 +1,15 @@
 import type { Page } from "@playwright/test";
-import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
+import { activateWindow, cell, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const FORBIDDEN = /8005|8050|1904|점검|장애/;
-const BROKER_NAMES = /키움|한투|한국투자/;
-const APP_ONLY = "이 계좌는 데스크톱 앱에서 볼 수 있습니다";
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 const LOST = { status: 502, body: "{}" };
-const KIS_ACCOUNT = "12345678-01";
-const KIS_KEY = { broker: "kis" as const, label: "한투 보조", appKey: "SYNTH-KIS-APPKEY-01", appSecret: "SYNTH-KIS-SECRET-01", accountNo: KIS_ACCOUNT };
 
 type Answer = SyntheticKiwoom["apiAnswer"];
 
@@ -44,15 +39,6 @@ async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoo
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
-}
-
-function withPortfolioWindow(scenario: Scenario): void {
-  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: CHART_SETTINGS },
-    { id: "pf", link: null, kind: "portfolio" },
-  ];
-  scenario.documents.saveLayout({ ...saved, windows, placement: {}, revision: saved.revision + 1 });
 }
 
 const placedAt = (price: number, orderNo = "0000999") => ({ ...OPEN_ROW(orderNo, 10, 10), ord_pric: String(price) });
@@ -176,21 +162,6 @@ function suite(withGateway: boolean): void {
       expect(count(kiwoom, "kt10000")).toBe(1);
     });
 
-    test("한투 계좌는 금고 키 목록으로 모아보기에 안내 줄로 나오고 게이트웨이로 값을 읽지 않는다", async ({ page, context, scenario, kiwoom }) => {
-      await showDirectMeta(context);
-      await context.addInitScript((ref) => localStorage.setItem("tikk.sunset.appOnlyOrders", JSON.stringify([ref])), `kis:${KIS_ACCOUNT}`);
-      kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
-      withPortfolioWindow(scenario);
-      await openMarket(page, false);
-      await storeVaultKey(page, KIS_KEY);
-      await activateWindow(page, "계좌 모아보기");
-      const rows = page.getByTestId("portfolio-account");
-      await expect(rows.filter({ hasText: "주계좌" }).getByTestId("portfolio-connection")).toHaveText("연결됨");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.filter({ hasText: "한투 보조" }).getByTestId("portfolio-app-only")).toHaveText(APP_ONLY);
-      await expect(page.getByTestId("portfolio-window").getByRole("alert")).toHaveCount(0);
-    });
-
     test("발급이 막히면 IP 카드가 뜨고 확인한 뒤 다시 연결하면 직결로 돌아온다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
       await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
@@ -225,21 +196,10 @@ function suite(withGateway: boolean): void {
       expect(kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0)).toHaveLength(1);
     });
 
-    test("직결 화면 전체의 글에는 증권사 코드나 점검·장애 표현이 없고 모아보기는 이름표 말고 증권사 이름도 없다", async ({ page, context, scenario, kiwoom }) => {
+    test("직결 화면 전체의 글에는 증권사 코드나 점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
-      kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
-      withPortfolioWindow(scenario);
-      await openMarket(page, false);
-      await activateWindow(page, "계좌 모아보기");
-      await expect(page.getByTestId("portfolio-account").first()).toBeVisible();
+      await openOrders(page, scenario, kiwoom);
       expect(await page.locator("body").innerText()).not.toMatch(FORBIDDEN);
-      const names = await page.getByTestId("portfolio-window").evaluate((root) => {
-        const copy = root.cloneNode(true) as HTMLElement;
-        copy.querySelectorAll(".pf-name").forEach((node) => node.remove());
-        return copy.textContent ?? "";
-      });
-      expect(names).not.toMatch(BROKER_NAMES);
-      expect(names).not.toMatch(FORBIDDEN);
     });
 
     test("직결 마법사는 게이트웨이 요청 0건으로 키를 엔진에서 확인하고, G4 꼴에서도 주문 창이 바로 열린다", async ({ page, context, scenario, kiwoom }) => {

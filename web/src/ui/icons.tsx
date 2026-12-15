@@ -274,19 +274,6 @@ export const WhaleIcon = ({ size }: P) => (
     <circle cx="9.5" cy="12.5" r="0.8" fill="currentColor" stroke="none" />
   </Icon>
 );
-export const PortfolioIcon = ({ size }: P) => (
-  <Icon size={size}>
-    <rect x="3" y="7" width="18" height="12" rx="2" />
-    <path d="M9 7V5h6v2M3 12h18" />
-  </Icon>
-);
-export const ScannerIcon = ({ size }: P) => (
-  <Icon size={size}>
-    <circle cx="12" cy="12" r="8" />
-    <circle cx="12" cy="12" r="3.5" />
-    <path d="M12 12l5.6-5.6" />
-  </Icon>
-);
 export const ThemesIcon = ({ size }: P) => (
   <Icon size={size}>
     <path d="M4 10.5V5a1 1 0 0 1 1-1h5.5l8.5 8.5-6.5 6.5L4 10.5z" />

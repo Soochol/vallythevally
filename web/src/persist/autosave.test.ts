@@ -83,7 +83,7 @@ test("칸을 바꾸면 1초 뒤 레이아웃을 통째로 보내고 저장됨이
 });
 
 test("차트 창을 더하면 기다리지 않고 레이아웃을 보내고, 다른 창을 더하거나 닫으면 1초 뒤에 보낸다", async () => {
-  useLayoutStore.getState().showWindow("indicators");
+  useLayoutStore.getState().showWindow("themes");
   useLayoutStore.getState().closeWindow(windowId("screener"));
   await vi.advanceTimersByTimeAsync(999);
   expect(puts).toEqual([]);

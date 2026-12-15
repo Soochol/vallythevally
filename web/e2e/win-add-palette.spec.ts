@@ -24,22 +24,22 @@ test("창 더하기 팔레트는 4개 묶음 두 열 목록·연동 표시·꼬�
   const menu = palette(page);
   await expect(menu).toBeVisible();
   await expect(filterInput(page)).toBeFocused();
-  await expect(menu.getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.filter((kind) => kind !== "portfolio").length);
+  await expect(menu.getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
 
   for (const label of ["차트·분석", "호가·체결", "수급", "종목 찾기"]) {
     await expect(menu.getByRole("group", { name: label })).toBeVisible();
   }
 
   const chartBox = await kindItem(page, "차트").boundingBox();
-  const indicatorBox = await kindItem(page, "지표").boundingBox();
   const similarBox = await kindItem(page, "유사 패턴").boundingBox();
+  const indexBox = await kindItem(page, "지수 당일").boundingBox();
   expect(chartBox).not.toBeNull();
-  expect(indicatorBox).not.toBeNull();
   expect(similarBox).not.toBeNull();
-  expect(indicatorBox!.x).toBeGreaterThan(chartBox!.x + chartBox!.width / 2);
-  expect(Math.abs(indicatorBox!.y - chartBox!.y)).toBeLessThan(4);
-  expect(Math.abs(similarBox!.x - chartBox!.x)).toBeLessThan(4);
-  expect(similarBox!.y).toBeGreaterThan(chartBox!.y + chartBox!.height / 2);
+  expect(indexBox).not.toBeNull();
+  expect(similarBox!.x).toBeGreaterThan(chartBox!.x + chartBox!.width / 2);
+  expect(Math.abs(similarBox!.y - chartBox!.y)).toBeLessThan(4);
+  expect(Math.abs(indexBox!.x - chartBox!.x)).toBeLessThan(4);
+  expect(indexBox!.y).toBeGreaterThan(chartBox!.y + chartBox!.height / 2);
   await expect(menu.locator("[data-menu-hint]")).toHaveCount(0);
   expect((await menu.boundingBox())!.height).toBeLessThan(560);
   const clipped = await menu.locator("[data-menu-label]").evaluateAll((labels) => labels.filter((label) => label.scrollWidth > label.clientWidth).map((label) => label.textContent));
@@ -93,25 +93,25 @@ test("팔레트에서 아래·좌우·위 화살표로 두 열 목록을 오가�
   await expect(kindItem(page, "차트")).toBeFocused();
 
   await page.keyboard.press("ArrowRight");
-  await expect(kindItem(page, "지표")).toBeFocused();
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(kindItem(page, "차트")).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "지수 당일")).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
+  await expect(kindItem(page, "10호가")).toBeFocused();
+
+  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "호가주문")).toBeFocused();
 
   await page.keyboard.press("ArrowLeft");
   await expect(kindItem(page, "10호가")).toBeFocused();
 
   await page.keyboard.press("ArrowUp");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
-
-  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "지수 당일")).toBeFocused();
-
-  await page.keyboard.press("ArrowLeft");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
 
   await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "차트")).toBeFocused();

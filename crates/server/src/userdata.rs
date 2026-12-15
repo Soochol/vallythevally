@@ -463,11 +463,7 @@ impl WindowRowColumns {
                 symbol: symbol.as_ref().map(|s| s.0.clone()),
                 ..Self::default()
             },
-            WindowContent::Indicators
-            | WindowContent::Scanner
-            | WindowContent::Themes
-            | WindowContent::Whale
-            | WindowContent::Portfolio => Self::default(),
+            WindowContent::Themes | WindowContent::Whale => Self::default(),
         }
     }
 }
@@ -865,13 +861,37 @@ mod tests {
         assert_eq!(drawings[0].scope, crate::drawing_api::DrawingScope::Cell { layout_id: "L3".into(), window_id: window_id("c") });
     }
 
+    #[tokio::test]
+    async fn removed_windows_migration_drops_only_those_windows_and_keeps_the_layout_revision() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(48, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L3', '셋', '{}', 1, 50, 7)").execute(&pool).await.unwrap();
+            for (position, id, kind) in [(0, "i", "indicators"), (1, "c", "chart"), (2, "p", "portfolio"), (3, "w", "watchlist"), (4, "s1", "scanner"), (5, "s2", "scanner"), (6, "t", "themes")] {
+                let (symbol, period, settings) = if kind == "chart" { (Some("005930"), Some("D"), Some("{}")) } else { (None, None, None) };
+                let venue = if kind == "chart" { Some("combined") } else { None };
+                sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?)")
+                    .bind(id).bind(position).bind(kind).bind(symbol).bind(venue).bind(period).bind(settings).execute(&pool).await.unwrap();
+            }
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let migrated = get_layout(&db, "L3").await.unwrap();
+        assert_eq!(kinds(&migrated), [("c", "chart".into(), None), ("w", "watchlist".into(), None), ("t", "themes".into(), None)], "지표·계좌 모아보기·스캐너 창만 없어진다");
+        assert_eq!(migrated.revision, Revision(7));
+    }
+
     #[test]
-    fn a_layout_body_with_an_objects_window_is_rejected_as_an_unknown_kind() {
-        let body = json!({"id": "L2", "name": "둘", "sync": {}, "revision": 1, "placement": {}, "windows": [
-            {"id": "c", "link": null, "kind": "chart", "symbol": "005930", "venue": "krx", "period": "D", "chartSettings": {}},
-            {"id": "o", "link": null, "kind": "objects"}
-        ]});
-        assert!(serde_json::from_value::<LayoutInput>(body).is_err());
+    fn a_layout_body_with_a_removed_window_kind_is_rejected_as_an_unknown_kind() {
+        for kind in ["objects", "indicators", "portfolio", "scanner"] {
+            let body = json!({"id": "L2", "name": "둘", "sync": {}, "revision": 1, "placement": {}, "windows": [
+                {"id": "c", "link": null, "kind": "chart", "symbol": "005930", "venue": "krx", "period": "D", "chartSettings": {}},
+                {"id": "o", "link": null, "kind": kind}
+            ]});
+            assert!(serde_json::from_value::<LayoutInput>(body).is_err(), "{kind}");
+        }
     }
 
     fn stateful_windows() -> Vec<LayoutWindow> {
@@ -1111,7 +1131,7 @@ mod tests {
         screener.link = Some(LinkColor::C);
         let mut last = chart("last", "000660", Some(Venue::Krx));
         last.link = Some(LinkColor::J);
-        let windows = vec![screener, linked, side(WindowContent::Indicators), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None }), last];
+        let windows = vec![screener, linked, side(WindowContent::Themes), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None }), last];
         let saved = put_layout(&db, &layout("L2", "둘", windows.clone()), UnixSeconds(100)).await.unwrap();
         let read = get_layout(&db, "L2").await.unwrap();
         assert_eq!(saved, read);
@@ -1253,7 +1273,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Portfolio | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
+                    WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)
@@ -1315,16 +1335,9 @@ mod tests {
     }
 
     #[test]
-    fn two_windows_of_a_kind_are_accepted_except_for_indicators_which_stay_single() {
+    fn two_windows_of_a_kind_are_accepted() {
         let twice = windows_of(&same_kind_contents(), "2");
-        assert!(crate::setup_documents::check_layout("L2", &layout("L2", "둘", twice)).is_ok());
-
-        let mut one_indicator = windows_of(&[], "2");
-        one_indicator.push(side(WindowContent::Indicators));
-        assert!(crate::setup_documents::check_layout("L2", &layout("L2", "하나", one_indicator.clone())).is_ok());
-        one_indicator.push(LayoutWindow { id: window_id("indicators-2"), link: None, content: WindowContent::Indicators });
-        assert!(crate::setup_documents::check_layout("L2", &layout("L2", "둘", one_indicator)).is_err());
-    }
+        assert!(crate::setup_documents::check_layout("L2", &layout("L2", "둘", twice)).is_ok());    }
 
     #[test]
     fn a_layout_holds_up_to_fifty_windows() {

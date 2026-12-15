@@ -127,7 +127,7 @@ export function normalizeInvestorView(view: InvestorView | null | undefined): In
 
 export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; symbols?: SymbolCode[]; cols?: TapeMatrixCols; depth?: TapeMatrixDepth; show?: TapeMatrixShow };
 export type OtherWindowState =
-  | { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "whale" | "portfolio" }
+  | { id: WindowId; link: LinkColor | null; kind: "themes" | "whale" }
   | WatchlistWindowState
   | ScreenerWindowState
   | PinnableWindowState
@@ -147,10 +147,9 @@ export interface NewWindowOptions {
 }
 
 export function blankWindow(id: WindowId, kind: OtherWindowKind, venue: Venue, link: LinkColor | null = null): OtherWindowState {
-  const effectiveLink = WINDOW_KINDS[kind].link === "none" ? null : link;
-  if (kind === "order") return { id, link: effectiveLink, kind, venue: DEFAULT_ORDER_VENUE };
-  if (kind === "ranking") return { id, link: effectiveLink, kind, ranking: defaultRanking(venue) };
-  return { id, link: effectiveLink, kind };
+  if (kind === "order") return { id, link, kind, venue: DEFAULT_ORDER_VENUE };
+  if (kind === "ranking") return { id, link, kind, ranking: defaultRanking(venue) };
+  return { id, link, kind };
 }
 
 export type WindowState = ChartWindowState | OtherWindowState;

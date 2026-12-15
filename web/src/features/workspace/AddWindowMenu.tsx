@@ -1,9 +1,8 @@
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { listGroups } from "../../layout/dock/tree";
-import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
+import { MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { PlusIcon } from "../../ui/icons";
-import { creatableWindowKinds, refreshAccountSources, useHasAccountSource } from "../portfolio/accountSource";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { belowTopbar } from "../../ui/position";
 import { Kbd } from "../ui/Kbd";
@@ -24,23 +23,19 @@ function kindItem(
   const { name, maxCount, link } = WINDOW_KINDS[kind];
   const Icon = KIND_ICONS[kind];
   const linkDisplay = LINK_ROLE_DISPLAY[link];
-  const singleton = isSingleton(kind);
   const chartFull = kind === "chart" && count >= maxCount;
-  const totalBlocked = windowCount >= MAX_WINDOWS && (!singleton || count === 0);
+  const totalBlocked = windowCount >= MAX_WINDOWS;
   const blockedReason = chartFull ? CHART_LIMIT_REASON : totalBlocked ? WINDOW_LIMIT_REASON : undefined;
-  const defaultTitle = singleton && count > 0
-    ? "이미 열려 있습니다. 고르면 앞으로 올립니다"
-    : (linkDisplay.description || undefined);
   return {
     kind: "action",
     icon: <Icon size={16} />,
-    meta: linkDisplay.glyph ? (
+    meta: (
       <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
         {linkDisplay.glyph}
       </span>
-    ) : undefined,
+    ),
     label: name,
-    title: blockedReason ?? defaultTitle,
+    title: blockedReason ?? linkDisplay.description,
     disabled: blockedReason !== undefined,
     disabledReason: chartFull ? CHART_LIMIT_REASON : undefined,
     describedBy: !chartFull && totalBlocked ? limitNoticeId : undefined,
@@ -64,11 +59,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
     counts.set(window.kind, (counts.get(window.kind) ?? 0) + 1);
   }
 
-  const accountSource = useHasAccountSource();
-  useEffect(() => {
-    void refreshAccountSources();
-  }, []);
-  const groups = filterWindowKindGroups(query, creatableWindowKinds(accountSource));
+  const groups = filterWindowKindGroups(query);
   const items: MenuItem[] = groups.map((group) => ({
     kind: "group",
     label: group.label,

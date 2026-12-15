@@ -294,18 +294,18 @@ async fn a_bundle_with_one_bad_document_is_refused_whole_and_names_the_document(
 }
 
 #[tokio::test]
-async fn an_old_layout_with_an_objects_window_is_imported_without_that_window_and_other_unknown_kinds_are_still_refused() {
+async fn an_old_layout_with_removed_windows_is_imported_without_them_and_other_unknown_kinds_are_still_refused() {
     let (from, into) = (machine().await, machine().await);
     fill(&from).await;
     let bundle = from.export().await;
-    let objects = json!({"id": "objects", "link": null, "kind": "objects"});
-    let old = with_document(&bundle, "layout", LAYOUT_TWO, |d| d["body"]["windows"].as_array_mut().unwrap().push(objects.clone()));
+    let removed = ["objects", "indicators", "portfolio", "scanner"].map(|kind| json!({"id": kind, "link": null, "kind": kind}));
+    let old = with_document(&bundle, "layout", LAYOUT_TWO, |d| d["body"]["windows"].as_array_mut().unwrap().extend(removed.clone()));
 
     let (status, answer) = into.import(&old).await;
     assert_eq!(status, 200, "{answer}");
     let (_, saved) = into.get(&format!("/api/layouts/{LAYOUT_TWO}")).await;
     let kinds: Vec<_> = saved["windows"].as_array().unwrap().iter().map(|w| w["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["chart", "chart", "watchlist"], "개체 목록 창만 빠진 채 저장된다");
+    assert_eq!(kinds, ["chart", "chart", "watchlist"], "없앤 종류의 창만 빠진 채 저장된다");
     assert_eq!(into.snapshot().await, from.snapshot().await);
 
     let unknown = with_document(&bundle, "layout", LAYOUT_TWO, |d| d["body"]["windows"].as_array_mut().unwrap().push(json!({"id": "x", "link": null, "kind": "nope"})));

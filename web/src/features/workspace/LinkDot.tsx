@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { useSymbolInfo } from "../../api/queries";
-import { WINDOW_KINDS } from "../../layout/kinds";
 import { isWindowLocked, linkedWindowSymbol, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { LinkSwatchMenu } from "./LinkSwatchMenu";
@@ -12,7 +11,6 @@ export function LinkDot({ window, selected }: { window: WindowState; selected: b
   const activeCell = useSelectionStore((s) => s.activeCell);
   const code = useLayoutStore((s) => linkedWindowSymbol(s.layout, window.id, activeCell, s.groupSymbols));
   const name = useSymbolInfo(code ?? "005930").data?.name ?? code ?? "";
-  if (WINDOW_KINDS[window.kind].link === "none") return null;
   const value = window.link === null ? "끔" : linkLabel(window.link);
   const locked = isWindowLocked(window, lockedWindows);
   const title = locked ? `연동 색: ${value} · 종목 고정됨 (${name}) · 눌러서 고르기` : `연동 색: ${value} · 눌러서 고르기`;

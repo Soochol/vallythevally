@@ -62,13 +62,11 @@ FEATURE_SPEC_PREFIXES = {
     "pages": ("page-frame",),
     "phone": ("phone-",),
     "phone-ui": ("phone-",),
-    "portfolio": ("portfolio",),
     "premarket": ("premarket",),
     "program": ("win-program",),
     "ranking": ("win-ranking",),
     "relay-limits": ("relay-limits",),
     "replay-core": ("book-replay", "tick-replay", "workspace-tick-replay", "topbar-replay"),
-    "scanner": ("scanner", "pro-windows"),
     "screen-dialog": ("screener", "sentence-conditions"),
     "screener": ("screener", "feedback-screener", "sentence-conditions"),
     "search": ("search", "inline-symbol-input"),
@@ -101,7 +99,7 @@ CHART_SUBDIR_PREFIXES = {
     "quotes": ("quote-", "win-book"),
 }
 
-DIRECT_ENGINE_SPEC_PREFIXES = ("direct-", "vault-engine", "order-lock", "portfolio")
+DIRECT_ENGINE_SPEC_PREFIXES = ("direct-", "vault-engine", "order-lock")
 
 CRATE_SPEC_PREFIXES = {
     "direct-engine": DIRECT_ENGINE_SPEC_PREFIXES,
@@ -235,7 +233,7 @@ def domain_prefixes_for(path):
                 return ("financial", "quarter-year")
             return ("chart-", "legend-", "axis-", "compare", "day-separators", "regular-hours")
         if area == "orders":
-            return ("direct-", "order-lock", "portfolio", "sunset", "vault")
+            return ("direct-", "order-lock", "sunset", "vault")
         if area in ("vault", "vault-client"):
             return ("vault", "direct-")
         if area == "public-mode":
@@ -249,7 +247,7 @@ def domain_prefixes_for(path):
     if len(parts) >= 2 and parts[0] == "crates":
         return CRATE_SPEC_PREFIXES.get(parts[1], ())
     if parts == ("web", "e2e", "fixtures", "broker-args.ts"):
-        return ("desktop-kis", "direct-", "order-lock", "portfolio", "sunset", "vault-engine", "vault-restore-broker")
+        return ("desktop-kis", "direct-", "order-lock", "sunset", "vault-engine", "vault-restore-broker")
     return ()
 
 

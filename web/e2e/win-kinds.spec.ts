@@ -140,10 +140,6 @@ test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창�
   await addWindow(page, "체결");
   await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 색: B");
   await expect(body(page, "trades")).toHaveAttribute("data-symbol", "000660");
-
-  await addWindow(page, "지표");
-  await expect(dotOf(page, "indicators")).toHaveCount(0);
-  await pollSaved(() => savedWindows(scenario).find((w) => w.id === "indicators")?.link).toBeNull();
 });
 
 test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 있다", async ({ page, scenario }) => {

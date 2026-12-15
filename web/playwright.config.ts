@@ -30,7 +30,6 @@ const BROKER_SPECS = [
   "**/order-safety.spec.ts",
   "**/phone-me.spec.ts",
   "**/phone-me-journal.spec.ts",
-  "**/portfolio.spec.ts",
   "**/public-mode.spec.ts",
   "**/rate-move.spec.ts",
   "**/rate-width.spec.ts",

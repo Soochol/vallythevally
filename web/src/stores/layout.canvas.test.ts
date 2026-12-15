@@ -75,7 +75,7 @@ test("작업 영역 등록을 해제하면 캔버스 설정이어도 휴대폰 �
   activate();
   const canvas = state().layout.placement.canvas;
   state().setCanvasArea(null);
-  state().showWindow("indicators");
+  state().showWindow("themes");
   expect(state().layout.placement.canvas).toBe(canvas);
   expect(state().layout.placement.dock).not.toBeNull();
 });

@@ -625,7 +625,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setLink: (id, link, activeCell) => {
       set((s) => {
         const target = s.layout.windows.find((w) => w.id === id);
-        if (!target || WINDOW_KINDS[target.kind].link === "none") return s;
+        if (!target) return s;
         if (target.link === link) {
           const nextLastUsedLink = resolveLastUsedLink(s.layout.windows, link, s.lastUsedLink);
           return nextLastUsedLink === s.lastUsedLink ? s : { lastUsedLink: nextLastUsedLink };
