@@ -17,6 +17,7 @@ import {
 } from "./investorBrokerModel";
 
 export interface BrokersSectionProps {
+  readonly active: boolean;
   readonly live: boolean;
   readonly symbol: SymbolCode;
   readonly onOpenStock: (symbol: SymbolCode) => void;
@@ -28,15 +29,16 @@ function formatSharesCompact(qty: number, signed = false): string {
   return signed ? withSign(qty, formatted) : formatted;
 }
 
-export function BrokersSection({ live, symbol, onOpenStock }: BrokersSectionProps) {
+export function BrokersSection({ active, live, symbol, onOpenStock }: BrokersSectionProps) {
   const validSymbol = !isIndexCode(symbol);
-  const enabled = live && validSymbol;
+  const sessionEnabled = active && validSymbol;
+  const pollActive = live && validSymbol;
   const serverTimeOrigin = useServerClock((state) => state.serverTimeOrigin);
   const today = useMemo(() => kstDateOf(serverNow(serverTimeOrigin)), [serverTimeOrigin]);
 
-  const brokerDay = useBrokerDay(symbol, today, true, enabled, true, true, enabled);
-  const bars = useBrokerMinuteBars(symbol, today, true, enabled, enabled);
-  const investorDays = useInvestorDays(symbol, "eok", enabled, enabled);
+  const brokerDay = useBrokerDay(symbol, today, true, pollActive, true, true, sessionEnabled);
+  const bars = useBrokerMinuteBars(symbol, today, true, pollActive, sessionEnabled);
+  const investorDays = useInvestorDays(symbol, "eok", pollActive, pollActive);
 
   const symbolInfos = useSymbolInfos(validSymbol ? [symbol] : []);
   const symbolName = symbolInfos[0]?.name ?? symbol;

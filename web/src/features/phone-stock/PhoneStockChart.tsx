@@ -3,6 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { MarketSocketLike } from "../../feed/marketSocket";
+import { keptWhileHidden } from "../../feed/protocol";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import type { ChartSettings } from "../../chart/settings";
@@ -30,22 +31,36 @@ const PHONE_CHART_OVERLAY_CLASSES: ChartOverlayClassNames = {
   errorWrap: "phone-stock-chart-error",
 };
 
+export type SubscriptionGate = "active" | "live";
+
+export type GateResumeKind = "none" | "live" | "active";
+
+export interface ChartGateState {
+  readonly active: boolean;
+  readonly live: boolean;
+}
+
 interface GatedSubscription {
+  readonly gate: SubscriptionGate;
   readonly open: () => () => void;
   close: (() => void) | null;
 }
 
-interface GatedChartSocket {
+export interface GatedChartSocket {
   readonly socket: MarketSocketLike;
-  setLive(next: boolean): boolean;
+  setGate(next: ChartGateState): GateResumeKind;
 }
 
-function createGatedChartSocket(base: MarketSocketLike, initialLive: boolean): GatedChartSocket {
-  let live = initialLive;
+const isGateOpen = (gate: SubscriptionGate, state: ChartGateState): boolean =>
+  gate === "active" ? state.active : state.active && state.live;
+
+export function createGatedChartSocket(base: MarketSocketLike, initial: ChartGateState): GatedChartSocket {
+  let state: ChartGateState = initial;
+  let microDroppedSinceLive = !isGateOpen("active", initial);
   const entries = new Set<GatedSubscription>();
 
-  const track = (open: () => () => void): (() => void) => {
-    const entry: GatedSubscription = { open, close: live ? open() : null };
+  const track = (gate: SubscriptionGate, open: () => () => void): (() => void) => {
+    const entry: GatedSubscription = { gate, open, close: isGateOpen(gate, state) ? open() : null };
     entries.add(entry);
     return () => {
       entries.delete(entry);
@@ -55,30 +70,39 @@ function createGatedChartSocket(base: MarketSocketLike, initialLive: boolean): G
   };
 
   const socket: MarketSocketLike = {
-    subscribe: (key, handler) => track(() => base.subscribe(key, handler)),
-    subscribeFeed: (request, handler) => track(() => base.subscribeFeed(request, handler)),
+    subscribe: (key, handler) => track("live", () => base.subscribe(key, handler)),
+    subscribeFeed: (request, handler) =>
+      track(keptWhileHidden(request.kind) ? "active" : "live", () => base.subscribeFeed(request, handler)),
     watch: (listener) => base.watch(listener),
     setWatch: (symbols, venue) => base.setWatch(symbols, venue),
     onQuotes: (handler) => base.onQuotes(handler),
   };
 
-  const setLive = (next: boolean): boolean => {
-    if (next === live) return false;
-    live = next;
-    if (!next) {
-      for (const entry of entries) {
-        entry.close?.();
-        entry.close = null;
-      }
-      return false;
-    }
+  const setGate = (next: ChartGateState): GateResumeKind => {
+    const prev = state;
+    if (prev.active === next.active && prev.live === next.live) return "none";
+    const prevLiveOpen = isGateOpen("live", prev);
+    const nextLiveOpen = isGateOpen("live", next);
+    state = next;
+    if (!next.active) microDroppedSinceLive = true;
     for (const entry of entries) {
-      if (entry.close === null) entry.close = entry.open();
+      const shouldOpen = isGateOpen(entry.gate, next);
+      if (!shouldOpen && entry.close !== null) {
+        entry.close();
+        entry.close = null;
+      } else if (shouldOpen && entry.close === null) {
+        entry.close = entry.open();
+      }
     }
-    return true;
+    if (!prevLiveOpen && nextLiveOpen) {
+      const kind: GateResumeKind = microDroppedSinceLive ? "active" : "live";
+      microDroppedSinceLive = false;
+      return kind;
+    }
+    return "none";
   };
 
-  return { socket, setLive };
+  return { socket, setGate };
 }
 
 export interface PhoneStockChartProps {
@@ -88,6 +112,7 @@ export interface PhoneStockChartProps {
   readonly priceAlerts: readonly number[];
   readonly info: SymbolInfo | undefined;
   readonly previewName?: string;
+  readonly active: boolean;
   readonly liveActive: boolean;
   readonly drawingEditable: boolean;
   readonly status: CellStatus;
@@ -104,6 +129,7 @@ export function PhoneStockChart({
   priceAlerts,
   info,
   previewName,
+  active,
   liveActive,
   drawingEditable,
   status,
@@ -120,8 +146,8 @@ export function PhoneStockChart({
   const chartEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<ChartController | null>(null);
   const gatedSocketRef = useRef<GatedChartSocket | null>(null);
-  const liveActiveRef = useRef(liveActive);
-  liveActiveRef.current = liveActive;
+  const gateRef = useRef<ChartGateState>({ active, live: liveActive });
+  gateRef.current = { active, live: liveActive };
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
@@ -132,7 +158,7 @@ export function PhoneStockChart({
   onOpenIndicatorsRef.current = onOpenIndicators;
 
   useEffect(() => {
-    const gated = createGatedChartSocket(marketSocket, liveActiveRef.current);
+    const gated = createGatedChartSocket(marketSocket, gateRef.current);
     gatedSocketRef.current = gated;
     const controller = new ChartController(chartEl.current!, {
       cellId: PHONE_STOCK_CELL_ID,
@@ -165,10 +191,12 @@ export function PhoneStockChart({
   useDrawingSurface(ctl, PHONE_STOCK_CELL_ID, { symbol, period, editable: drawingEditable });
 
   useEffect(() => {
-    const resumed = gatedSocketRef.current?.setLive(liveActive) ?? false;
-    ctl.current?.setActive(liveActive);
-    if (resumed && !ctl.current?.isTickReplayActive()) ctl.current?.reload();
-  }, [liveActive]);
+    const resume = gatedSocketRef.current?.setGate({ active, live: liveActive }) ?? "none";
+    ctl.current?.setActive(liveActive, active);
+    if (resume !== "none" && !ctl.current?.isTickReplayActive()) {
+      ctl.current?.reload(resume === "live" ? { preserveMicro: true } : undefined);
+    }
+  }, [active, liveActive]);
 
   useEffect(() => {
     ctl.current?.apply({

@@ -29,7 +29,7 @@ export default function PhoneFlowScreen({
       case "investors":
         return <InvestorsSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       case "brokers":
-        return <BrokersSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
+        return <BrokersSection active={active} live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       default: {
         const exhaustive: never = current;
         return exhaustive;

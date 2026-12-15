@@ -97,7 +97,7 @@ test("F37/F42: 복기 모드에서 체결 하이라이트 기준을 minWon으로
     return undefined;
   });
 
-  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />);
+  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />);
 
   await waitFor(() => {
     expect(screen.getByTestId("phone-book-trades")).toBeTruthy();
@@ -134,7 +134,7 @@ test("F37/F42: 필터 결과가 0건이어도 토글 버튼이 남아 필터를 
     return undefined;
   });
 
-  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />);
+  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />);
 
   await waitFor(() => {
     expect(screen.getByText("70,100")).toBeTruthy();
@@ -188,7 +188,7 @@ test("F38/F39: 날짜 이동 중 tradesLoading 구간에서 이전 행을 유지
     return undefined;
   });
 
-  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />);
+  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />);
 
   await waitFor(() => {
     expect(screen.getByText("71,200")).toBeTruthy();
@@ -256,7 +256,7 @@ test("F44: 실시간 최근 500건에 기준 이상 체결이 없으면 필터 �
     return undefined;
   });
 
-  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />);
+  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />);
 
   await waitFor(() => {
     expect(screen.getByTestId("phone-book-trades")).toBeTruthy();
@@ -277,7 +277,7 @@ test("F48: 체결 조회 실패 시 하단 필터 버튼이 비활성화된다",
     return undefined;
   });
 
-  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />);
+  renderWithProviders(<StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />);
 
   await waitFor(() => {
     expect(screen.getByText("체결을 불러오지 못했습니다")).toBeTruthy();
@@ -404,7 +404,7 @@ test("F40: StockBookSection과 StockTradesSection이 tick-replay 활성 상태�
   renderWithProviders(
     <>
       <StockBookSection cellId={CELL} code={CODE} info={undefined} liveActive depth={5} onToggleDepth={() => {}} />
-      <StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />
+      <StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />
     </>,
   );
 
@@ -513,13 +513,13 @@ test("F2: highlightOnly ON 상태에서 floorWon 적재 뒤 필터를 OFF하면 
   });
 
   function LiveToggleHarness() {
-    const [liveActive, setLiveActive] = useState(true);
+    const [active, setActive] = useState(true);
     return (
       <>
-        <button type="button" onClick={() => setLiveActive((prev) => !prev)}>
+        <button type="button" onClick={() => setActive((prev) => !prev)}>
           활성 전환
         </button>
-        <StockTradesSection cellId={CELL} code={CODE} liveActive={liveActive} previousClose={70_000} />
+        <StockTradesSection cellId={CELL} code={CODE} active={active} liveActive={active} previousClose={70_000} />
       </>
     );
   }
@@ -591,7 +591,7 @@ test("F4: highlightOnly ON(0건) 상태에서 복기 tradesLoading 진입 시 �
   });
 
   renderWithProviders(
-    <StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />,
+    <StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />,
   );
 
   await waitFor(() => {
@@ -660,7 +660,7 @@ test("F5: highlightOnly ON에서 /trades/older 백필 실패 시 오류·다시 
   });
 
   renderWithProviders(
-    <StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />,
+    <StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />,
   );
 
   await waitFor(() => {
@@ -746,13 +746,13 @@ test("F19: highlightOnly 해제(minWon=0) 첫 /trades/older가 빈 배열과 non
   });
 
   function LiveToggleHarness() {
-    const [liveActive, setLiveActive] = useState(true);
+    const [active, setActive] = useState(true);
     return (
       <>
-        <button type="button" onClick={() => setLiveActive((prev) => !prev)}>
+        <button type="button" onClick={() => setActive((prev) => !prev)}>
           활성 전환
         </button>
-        <StockTradesSection cellId={CELL} code={CODE} liveActive={liveActive} previousClose={70_000} />
+        <StockTradesSection cellId={CELL} code={CODE} active={active} liveActive={active} previousClose={70_000} />
       </>
     );
   }

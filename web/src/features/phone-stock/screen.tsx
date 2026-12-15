@@ -51,6 +51,7 @@ const HEIGHT_LABELS: Readonly<Record<ChartHeightTier, string>> = {
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
 
 export default function PhoneStockScreen({
+  active,
   liveActive,
   symbol,
   section,
@@ -342,6 +343,7 @@ export default function PhoneStockScreen({
           priceAlerts={symbolPriceAlerts}
           info={info}
           previewName={stockContext?.previewName}
+          active={active}
           liveActive={liveActive}
           drawingEditable={drawingEditable}
           status={status}
@@ -405,6 +407,7 @@ export default function PhoneStockScreen({
                 key={`trades-${symbol}`}
                 cellId={PHONE_STOCK_CELL_ID}
                 code={symbol}
+                active={active}
                 liveActive={liveActive}
                 previousClose={previousClose}
               />
