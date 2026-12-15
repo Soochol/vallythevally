@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
+import type { ViMarket } from "../../api/generated/ViMarket";
+import type { ViState } from "../../api/generated/ViState";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { resetActiveWindow } from "../../stores/activeWindow";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { marketSocket, quoteBook } from "../../stores/realtime";
+import { marketSocket, quoteBook, viBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
@@ -520,6 +522,11 @@ describe("끌어 놓기", () => {
   });
 });
 
+const VI_STATES: Record<ViMarket, ViState> = {
+  krx: { symbol: "005930", market: "krx", active: true, direction: null, triggerPrice: null, base: null, triggeredAt: 1_794_186_000, releasedAt: null },
+  nxt: { symbol: "005930", market: "nxt", active: true, direction: null, triggerPrice: null, base: null, triggeredAt: 1_794_186_000, releasedAt: null },
+};
+
 function quoteOf(code: string, price: number, change: number, changeRate: number, venue: Venue): Quote {
   return { symbol: code, price, change, changeRate, volume: 1000, t: 1_794_186_000, source: "realtime", venue };
 }
@@ -577,16 +584,35 @@ describe("칸별 거래소", () => {
     expect([...asked.keys()].filter((key) => key.startsWith("005930")).sort()).toEqual(["005930:combined", "005930:krx", "005930:nxt"]);
   });
 
-  it("호가·VI·머리 가격이 모두 칸에 보이는 거래소를 쓰고 앱 시세는 따르는 칸에만 쓴다", () => {
+  it("호가 구독은 칸이 보이는 거래소로 열고 앱 거래소를 따르는 칸만 앱 시세를 구독한다", () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "000660", venue: "krx" }, { symbol: "005930" }] });
     renderWindow();
-    const byCell = (index: number) => feedCalls.filter((call) => call.code === cells[index]!.symbol).at(-1);
-    expect(feedCalls.filter((call) => call.venue === "krx").every((call) => call.code === "005930" || call.code === "000660")).toBe(true);
-    const followed = feedCalls.find((call) => call.code === "005930" && call.venue === "combined");
-    expect(followed?.summary).toBe(false);
-    const krx = feedCalls.find((call) => call.venue === "krx" && call.code === "005930");
-    expect(krx?.summary).toBe(true);
-    expect(byCell(0)).toBeDefined();
-    expect(vi.mocked(quoteBook.lease).mock.calls.flat().flat()).toEqual(expect.arrayContaining(["005930", "000660"]));
+    const callsOf = (code: string) => feedCalls.filter((call) => call.code === code);
+    expect(new Set(callsOf("000660").map((call) => call.venue))).toEqual(new Set(["krx"]));
+    expect(callsOf("000660").every((call) => call.summary === true)).toBe(true);
+    expect(new Set(callsOf("005930").map((call) => call.venue))).toEqual(new Set(["combined"]));
+    expect(callsOf("005930").every((call) => call.summary === false)).toBe(true);
+    const leased = vi.mocked(quoteBook.lease).mock.calls.flatMap(([codes]) => [...codes]);
+    expect(leased).toContain("005930");
+    expect(leased).not.toContain("000660");
+  });
+
+  describe("VI는 칸이 보이는 거래소의 상태를 쓴다", () => {
+    const viOf = (active: ViMarket[]) =>
+      vi.spyOn(viBook, "get").mockImplementation((code, market) => (code === "005930" && active.includes(market) ? VI_STATES[market] : null));
+    const hasVi = (index: number) => screen.queryByTestId(`tape-badge-${index}`)?.textContent === "VI" && screen.queryByTestId(`tape-expected-${index}`)?.textContent === "VI 발동";
+
+    it("KRX만 VI이면 KRX 칸과 앱 전체 따름 칸에 보이고 NXT 칸에는 보이지 않는다", () => {
+      viOf(["krx"]);
+      renderWindow();
+      expect([0, 1, 2, 3].map(hasVi)).toEqual([true, true, false, true]);
+    });
+
+    it("NXT만 VI이면 NXT 칸에만 보이고 KRX 칸에는 보이지 않는다", () => {
+      viOf(["nxt"]);
+      renderWindow();
+      expect([1, 2].map(hasVi)).toEqual([false, true]);
+    });
   });
 
   it("앱 거래소를 바꾸면 앱 전체 따름 칸만 바뀐다", () => {
