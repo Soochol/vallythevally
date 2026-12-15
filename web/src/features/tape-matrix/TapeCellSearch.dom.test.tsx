@@ -210,6 +210,21 @@ describe("칸 종목검색", () => {
     expect(within(option).getByTestId("tape-search-held").textContent).toBe("1·2·3번 외 2 칸에 있음");
   });
 
+  it.each([
+    ["Esc", () => fireEvent.keyDown(screen.getByRole("combobox", { name: "종목 검색" }), { key: "Escape" })],
+    ["닫기 단추", () => fireEvent.click(screen.getByRole("button", { name: "검색 닫기" }))],
+  ])("칸을 채운 뒤 %s로 닫으면 넣을 칸이던 칸에 초점이 간다", async (_name, close) => {
+    seed({ cols: 3, rows: 1, cells: [] });
+    renderWithProviders(<Harness />);
+    fireEvent.click(screen.getByTestId("tape-cell-0"));
+    await searchFor("005930");
+    await chooseResult("005930");
+    expect(tapeTarget()).toEqual({ windowId: winId, index: 1 });
+    close();
+    await waitFor(() => expect(dialog()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tape-cell-1")));
+  });
+
   it("바닥에 칸 지도가 있어 칸 번호를 누르면 넣을 칸이 바뀐다", async () => {
     seed({ cols: 3, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] });
     renderWithProviders(<Harness />);
@@ -273,7 +288,8 @@ describe("/ 단축키", () => {
     touchWindow(windowId("cell-0"));
     pressSlash();
     expect(dialog()).toMatchObject({ kind: "search" });
-    expect(tapeTarget()).toBeNull();  });
+    expect(tapeTarget()).toBeNull();
+  });
 
   it("칸 검색을 끝낸 뒤 / 로 다시 열면 새 빈 칸이 대상이 된다", async () => {
     seed({ cols: 2, rows: 1, cells: [] });

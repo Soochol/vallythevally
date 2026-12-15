@@ -91,6 +91,10 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
   const [unlockOnApply, setUnlockOnApply] = useState(false);
   const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
+  const dismiss = () => {
+    close();
+    if (tapeTarget !== null) focusTapeCell(tapeTarget);
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -236,7 +240,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
       : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
-  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
+  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 id={`${ids}-title`} className="sr-only">{variant.purpose === "watch" ? "관심종목에 넣을 종목 검색" : tapeTarget !== null ? "미니 그리드에 넣을 종목 검색" : "종목 검색"}</h2>
       {variant.purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
@@ -268,7 +272,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:h-11 phone:text-l" />
         </label>
-        <button type="button" aria-label="검색 닫기" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="검색 닫기" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={dismiss}><CloseIcon /></button>
         {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" data-search-secondary="" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}

@@ -364,6 +364,25 @@ describe("칸", () => {
     expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
   });
 
+  it("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다", async () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] });
+    renderWindow();
+    screen.getByTestId("tape-clear-1").focus();
+    fireEvent.click(screen.getByTestId("tape-clear-1"));
+    expect(cellEl(1).dataset.state).toBe("empty");
+    await waitFor(() => expect(document.activeElement).toBe(cellEl(1)));
+  });
+
+  it("Backspace도 Delete처럼 초점이 있는 칸을 비우고 초점을 그 칸에 둔다", async () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] });
+    renderWindow();
+    cellEl(0).focus();
+    fireEvent.keyDown(cellEl(0), { key: "Backspace" });
+    expect(cellsOf()).toEqual([null, { symbol: "000660" }]);
+    await waitFor(() => expect(document.activeElement).toBe(cellEl(0)));
+    expect(cellEl(0).dataset.state).toBe("empty");
+  });
+
   it("모두 비우기는 칸만 비우고 배열 크기를 두며 되돌리기로 복구한다", () => {
     const cells = [{ symbol: "005930", venue: "nxt" as const }, null, { symbol: "000660" }];
     seedWindow({ cols: 3, rows: 2, cells });

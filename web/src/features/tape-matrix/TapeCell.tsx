@@ -25,6 +25,7 @@ import { openResultInCell } from "../screener/resultActions";
 import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { TAPE_DEPTH } from "./tapeGridLayout";
+import { focusTapeCell } from "./tapeCellSearch";
 import { clearTapeCell } from "./tapeGridActions";
 import { TapeDropLabel } from "./TapeDropLabel";
 import { useTapeCellDrop } from "./useTapeCellDrop";
@@ -298,7 +299,10 @@ export const TapeCell = memo(function TapeCell({
             data-testid={`tape-clear-${index}`}
             title="칸 비우기"
             aria-label={`${name} 빼기`}
-            onClick={() => clearTapeCell(queryClient, windowId, index)}
+            onClick={() => {
+              clearTapeCell(queryClient, windowId, index);
+              focusTapeCell({ windowId, index });
+            }}
           >
             <CloseIcon size={12} />
           </button>
