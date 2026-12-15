@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { symbolInfoQuery } from "../../api/queries";
 import { useServerClock } from "../../api/serverClock";
@@ -169,6 +169,24 @@ test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 
 });
 
 const ETF_INFO = { code: "069500", name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } as const;
+
+test("실시간 자리 제한이 없는 행은 종목 정보를 요청하지 않고, 제한된 행만 요청한다", async () => {
+  const requested: string[] = [];
+  stubFetch(({ pathname }) => {
+    requested.push(pathname);
+    return { body: ETF_INFO };
+  });
+  harnessState.keyless = false;
+  harnessState.quotes.set("069500", { quote: undefined, limited: true, stale: false });
+  renderWithProviders(
+    <>
+      <NotRealtimeBadge code="005930" />
+      <NotRealtimeBadge code="069500" />
+    </>,
+  );
+  await waitFor(() => expect(requested).toContain("/api/symbols/069500"));
+  expect(requested).not.toContain("/api/symbols/005930");
+});
 
 function renderEtfWatchRow(isoKst: string) {
   vi.useFakeTimers();

@@ -168,8 +168,9 @@ test("고래 창: 허브 스냅샷 수신 시 행과 감시 종목 수를 표시
     hub.push(WHALE_STREAM, SAMPLE_WHALE_SNAPSHOT);
 
     const rows = whaleWin.locator("tbody tr[data-symbol]");
+    await expect(rows).toHaveCount(2);
+    await whaleWin.getByRole("radio", { name: "체결", exact: true }).click();
     await expect(rows).toHaveCount(3);
-    await expect(whaleWin.getByTestId("whale-watched-count")).toContainText("2,650종목");
     expect(scenario.live.opened).toBe(0);
     await assertNoForbiddenCopy(page);
   } finally {

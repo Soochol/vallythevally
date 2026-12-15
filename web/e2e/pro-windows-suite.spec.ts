@@ -1,6 +1,7 @@
 import type { Locator } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
+import { whaleSummaryOf } from "../src/test/whaleSummary";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
@@ -164,16 +165,16 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   scenario.live.emit({
     type: "whale_snapshot",
     events: [{ id: 1, at: 1_764_200_000, symbol: "005930", side: "buy", price: 70_000, quantity: 3_000, amountWon: 210_000_000 }],
-    summaries: [{ symbol: "005930", buyCount: 3, sellCount: 1, buyWon: 630_000_000, sellWon: 120_000_000, netWon: 510_000_000, maxBuyWon: 210_000_000, maxSellWon: 120_000_000, lastPrice: 70_000, lastAt: 1_764_200_000 }],
+    summaries: [whaleSummaryOf("005930", [210_000_000, 210_000_000, 210_000_000, -120_000_000].map((signedWon) => ({ at: 1_764_200_000, signedWon })))],
     watchedCount: 1,
   });
   const whaleWin = page.getByTestId("whale-window");
-  const whaleRow = page.getByTestId("whale-stream-table").locator("tbody tr").first();
+  const whaleRow = page.getByTestId("whale-table").locator("tbody tr").first();
   expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(28);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(26);
-  expect(await measure(whaleRow)).toEqual({ height: 24, fontSize: 13 });
+  expect(await measure(whaleRow)).toEqual({ height: 32, fontSize: 13 });
   await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
-  await expect(whaleRow.getByTestId("whale-cum-cell")).toContainText("+5.1억");
+  await expect(whaleRow.getByTestId("whale-net")).toContainText("+5.1억");
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(28);
@@ -196,7 +197,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   await activateWindowById(page, "whale");
   expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(28);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(22);
-  expect(await measure(whaleRow)).toEqual({ height: 21, fontSize: 13 });
+  expect(await measure(whaleRow)).toEqual({ height: 26, fontSize: 13 });
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(28);

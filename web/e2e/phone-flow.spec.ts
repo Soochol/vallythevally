@@ -253,10 +253,10 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
 
     const summaries: WhaleStockSummary[] = [
-      { symbol: "000660", buyCount: 14, sellCount: 2, buyWon: 4_200_000_000, sellWon: 1_100_000_000, netWon: 3_100_000_000, maxBuyWon: 400_000_000, maxSellWon: 200_000_000, lastPrice: 196_000, lastAt: kstSeconds("10:29:00") },
-      { symbol: "005930", buyCount: 6, sellCount: 2, buyWon: 1_400_000_000, sellWon: 200_000_000, netWon: 1_200_000_000, maxBuyWon: 200_000_000, maxSellWon: 100_000_000, lastPrice: 78_000, lastAt: kstSeconds("10:28:00") },
-      { symbol: "035420", buyCount: 2, sellCount: 9, buyWon: 300_000_000, sellWon: 1_700_000_000, netWon: -1_400_000_000, maxBuyWon: 120_000_000, maxSellWon: 260_000_000, lastPrice: 210_000, lastAt: kstSeconds("10:27:00") },
-      { symbol: "068270", buyCount: 7, sellCount: 1, buyWon: 2_000_000_000, sellWon: 200_000_000, netWon: 1_800_000_000, maxBuyWon: 320_000_000, maxSellWon: 110_000_000, lastPrice: 185_000, lastAt: kstSeconds("10:26:00") },
+      { symbol: "000660", buyCount: 14, sellCount: 2, buyWon: 4_200_000_000, sellWon: 1_100_000_000, netWon: 3_100_000_000, maxBuyWon: 400_000_000, maxSellWon: 200_000_000, lastPrice: 196_000, lastAt: kstSeconds("10:29:00"), tiers: [] },
+      { symbol: "005930", buyCount: 6, sellCount: 2, buyWon: 1_400_000_000, sellWon: 200_000_000, netWon: 1_200_000_000, maxBuyWon: 200_000_000, maxSellWon: 100_000_000, lastPrice: 78_000, lastAt: kstSeconds("10:28:00"), tiers: [] },
+      { symbol: "035420", buyCount: 2, sellCount: 9, buyWon: 300_000_000, sellWon: 1_700_000_000, netWon: -1_400_000_000, maxBuyWon: 120_000_000, maxSellWon: 260_000_000, lastPrice: 210_000, lastAt: kstSeconds("10:27:00"), tiers: [] },
+      { symbol: "068270", buyCount: 7, sellCount: 1, buyWon: 2_000_000_000, sellWon: 200_000_000, netWon: 1_800_000_000, maxBuyWon: 320_000_000, maxSellWon: 110_000_000, lastPrice: 185_000, lastAt: kstSeconds("10:26:00"), tiers: [] },
     ];
     const snapshot: ServerMessage = {
       type: "whale_snapshot",
@@ -377,6 +377,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
         maxSellWon: 0,
         lastPrice: 197_000,
         lastAt: tick501.at,
+        tiers: [],
       },
     });
 
@@ -417,6 +418,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
         maxSellWon: 233_700_000,
         lastPrice: 77_900,
         lastAt: tick502.at,
+        tiers: [],
       },
     });
 

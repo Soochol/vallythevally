@@ -2,6 +2,7 @@ import type { FeedClientMessage } from "../src/api/generated/contract/FeedClient
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { WHALE_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
+import { whaleSummaryRowOf } from "../src/test/whaleSummary";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { DEFAULT_LAYOUT_ID, expect, test as base, type Scenario } from "./harness";
@@ -70,16 +71,17 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
         { id: 1, at: sec("10:00:01"), code: "035420", side: "buy", price: 210_000, quantity: 700, amountWon: 147_000_000 },
       ],
       summaries: [
-        { code: "005930", buyCount: 1, sellCount: 0, buyWon: 225_000_000, sellWon: 0, maxBuyWon: 225_000_000, maxSellWon: 0, lastPrice: 75_000, lastAt: sec("10:00:03") },
-        { code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: sec("10:00:02") },
-        { code: "035420", buyCount: 1, sellCount: 0, buyWon: 147_000_000, sellWon: 0, maxBuyWon: 147_000_000, maxSellWon: 0, lastPrice: 210_000, lastAt: sec("10:00:01") },
+        whaleSummaryRowOf("005930", [{ at: sec("10:00:03"), signedWon: 225_000_000 }]),
+        whaleSummaryRowOf("000660", [{ at: sec("10:00:02"), signedWon: -180_000_000 }]),
+        whaleSummaryRowOf("035420", [{ at: sec("10:00:01"), signedWon: 147_000_000 }]),
       ],
     },
   });
 
   const rows = win.locator("tbody tr[data-symbol]");
+  await expect(rows).toHaveCount(2);
+  await win.getByRole("radio", { name: "체결", exact: true }).click();
   await expect(rows).toHaveCount(3);
-  await expect(win.getByTestId("whale-watched-count")).toContainText("2,650종목");
   await expect(rows.nth(0)).toHaveAttribute("data-symbol", "005930");
   await expect(win.getByTestId("whale-status-badge")).toHaveCount(0);
 
@@ -90,7 +92,7 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
       watchedCount: 2_650,
       events: [{ id: 4, at: sec("10:00:05"), code: "000660", side: "buy", price: 181_000, quantity: 1_500, amountWon: 271_500_000 }],
       summaries: [
-        { code: "000660", buyCount: 1, sellCount: 1, buyWon: 271_500_000, sellWon: 180_000_000, maxBuyWon: 271_500_000, maxSellWon: 180_000_000, lastPrice: 181_000, lastAt: sec("10:00:05") },
+        whaleSummaryRowOf("000660", [{ at: sec("10:00:02"), signedWon: -180_000_000 }, { at: sec("10:00:05"), signedWon: 271_500_000 }]),
       ],
     },
   });
@@ -110,6 +112,11 @@ test("공개 모드 로그인 뒤 고래 창은 허브 스냅샷·델타·재연
   const whaleSymbolId = hub.symbolId(WHALE_STREAM_SYMBOL);
   hub.open()[0]!.sendText({ type: "source", channel: "whales", venue: "combined", symbolId: whaleSymbolId, state: "interrupted" });
   await expect(win.getByTestId("whale-status-badge")).toContainText("수집 끊김");
+  await win.evaluate((element) => {
+    element.style.width = "340px";
+  });
+  expect(await win.locator(".wh-head").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expect(win.getByRole("combobox", { name: "고래 기준 금액" })).toBeInViewport({ ratio: 1 });
   await expect(rows).toHaveCount(4);
 
   hub.open()[0]!.sendText({ type: "source", channel: "whales", venue: "combined", symbolId: whaleSymbolId, state: "restored" });

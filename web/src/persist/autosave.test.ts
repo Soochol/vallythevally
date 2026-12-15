@@ -269,6 +269,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         chartPeriodTemplates: {},
         tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
         tradesMinWon: 0,
+        whaleMinWon: 50_000_000,
         keepDateOnPeriodChange: false,
         crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
         profile: DEFAULT_UI_PREFS.profile,

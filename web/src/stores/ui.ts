@@ -12,6 +12,7 @@ import { type BrokerPrefs, mergeBrokerPrefs } from "../layout/windows/brokerPref
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../layout/windows/orderEntries";
 import { resolveLadderDensity, type OrderSettings } from "../layout/windows/orderSettings";
 import { activeThresholdWon, isValidThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
+import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { normalizeDisplayName } from "../persist/profile";
@@ -46,6 +47,7 @@ interface UiStore {
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
   setTradeHighlight(highlight: TradeHighlight): void;
   setTradesMinWon(won: number): void;
+  setWhaleMinWon(minWon: WhaleMinWon): void;
   setKeepDateOnPeriodChange(enabled: boolean): void;
   setCrosshairSync(sync: CrosshairSyncPref): void;
   setDisplayName(raw: string): void;
@@ -148,6 +150,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
           lastCustomMinWon,
         };
       }),
+    setWhaleMinWon: (whaleMinWon) => edit((p) => (p.whaleMinWon === whaleMinWon ? p : { ...p, whaleMinWon })),
     setKeepDateOnPeriodChange: (keepDateOnPeriodChange) =>
       edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
     setCrosshairSync: (crosshairSync) =>
@@ -227,6 +230,8 @@ export const useTradeHighlightThreshold = (): number | null => useUiStore(select
 export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => s.lastCustomHighlightWon);
 
 export const useTradesMinWon = (): number => useUiStore((s) => s.prefs.tradesMinWon);
+
+export const useWhaleMinWon = (): WhaleMinWon => useUiStore((s) => s.prefs.whaleMinWon);
 
 export const useLastCustomMinWon = (): number | null => useUiStore((s) => s.lastCustomMinWon);
 

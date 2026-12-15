@@ -861,6 +861,7 @@ fn whale_summary(symbol: &str, buy_count: u32, buy_won: i64, last_at: i64) -> Wh
         max_sell_won: 0,
         last_price: 70_000,
         last_at,
+        tiers: vec![WhaleTierRow { min_won: 50_000_000, buy_count, sell_count: 0, buy_won, sell_won: 0, last_at }],
     }
 }
 
