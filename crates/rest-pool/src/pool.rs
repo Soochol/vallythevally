@@ -119,15 +119,6 @@ enum Share {
     Shared,
 }
 
-impl Share {
-    fn sent_at(self, asked: Priority) -> Priority {
-        match self {
-            Share::Shared => Priority::ScreenBulk,
-            Share::Screen => asked,
-        }
-    }
-}
-
 enum Refusal {
     Pool(PoolError),
     SharedFull,
@@ -376,7 +367,7 @@ impl RestPool {
 
     async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority, scope: MergeScope) -> Sent<Page<R::Response>> {
         let lane = &self.lanes[reservation.index];
-        let result = lane.rest.call(req, cont, reservation.share.sent_at(priority), scope).await;
+        let result = lane.rest.call(req, cont, priority, scope).await;
         let outcome = Outcome::of(result.as_ref().map(|_| ()));
         let now = self.clock.now();
         let after = self.update_breaker(reservation.index, now, |breaker| breaker.record(outcome, now));
@@ -429,12 +420,6 @@ mod tests {
         assert_eq!(settings.shared_guarantee(10), 12, "10차선 × 8칸의 15%");
         assert_eq!(settings.shared_guarantee(1), 2);
         assert_eq!(PoolSettings { shared_percent: 0, ..settings }.shared_guarantee(10), 1, "공용 요청이 끝없이 기다리지 않게 적어도 한 칸");
-    }
-
-    #[test]
-    fn shared_work_rides_at_screen_bulk_priority() {
-        assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::ScreenBulk);
-        assert_eq!(Share::Screen.sent_at(Priority::Screen), Priority::Screen);
     }
 
     struct UnusedTransport;

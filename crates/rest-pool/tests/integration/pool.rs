@@ -690,3 +690,34 @@ async fn two_rejected_tokens_in_a_row_close_the_lane_until_a_good_token_and_do_n
     }
     assert!(harness.kiwoom.sent()[before..].iter().any(|sent| sent.token == "FAKE-TOKEN-lane-0-good"), "새 토큰으로 그 차선이 다시 답한다");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_continuation_request_leaves_ahead_of_waiting_shared_work_when_the_total_window_is_full() {
+    let harness = Harness::opened(1, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::Continues);
+    let first = harness.pool.call(&request_for(1100), Priority::Background, MergeScope::default()).await.unwrap();
+    let next = first.value.next.expect("연속조회 키");
+    for index in 1..5 {
+        harness.pool.call(&request_for(1100 + index), Priority::Background, MergeScope::default()).await.unwrap();
+    }
+    let waiting_shared = spawn_shared(&harness.pool, 1105);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 5, "초당 5건 창이 차서 추가 공용 요청은 다음 창을 기다린다");
+    assert!(!waiting_shared.is_finished());
+
+    let continuation = {
+        let pool = harness.pool.clone();
+        tokio::spawn(async move { pool.call_on(first.lane, &request_for(1106), &next, Priority::ScreenBulk, MergeScope::default()).await.map(|page| page.lane) })
+    };
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 5, "창이 열리기 전에는 연속조회도 함께 기다린다");
+
+    assert_eq!(continuation.await.unwrap().unwrap(), first.lane);
+    assert_eq!(waiting_shared.await.unwrap().unwrap(), first.lane);
+
+    let sent = harness.kiwoom.sent();
+    assert_eq!(sent.len(), 7);
+    let tail_conts: Vec<Option<&str>> = sent[5..].iter().map(|entry| entry.cont.as_deref()).collect();
+    assert_eq!(tail_conts, [Some("next-1"), None], "사용자 연속조회가 대기하던 공용 요청보다 먼저 나간다");
+    assert!(sent[5].at < sent[6].at, "먼저 열린 창 슬롯으로 연속조회가 나가고 공용 요청은 다음 슬롯으로 나간다");
+}
