@@ -37,7 +37,7 @@ const MISSING = <span aria-hidden="true">—</span>;
 
 const TableSymbolCell = memo(function TableSymbolCell({ code }: { readonly code: SymbolCode }) {
   const info = useSymbolInfo(code).data;
-  return <SymbolName name={info?.name ?? code} code={code} />;
+  return <SymbolName name={info?.name ?? code} />;
 });
 
 const TableMetricCell = memo(function TableMetricCell({

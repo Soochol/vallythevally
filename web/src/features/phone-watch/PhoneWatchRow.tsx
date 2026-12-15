@@ -392,7 +392,7 @@ function PhoneWatchRowFrame({
         >
           <span className={`phone-watch-identity ${unknown ? "opacity-50" : ""}`}>
             <span className="phone-watch-title-line">
-              <SymbolName id={nameId} name={name} code={code} />
+              <SymbolName id={nameId} name={name} />
               <WatchViBadge id={kviId} code={code} market="krx" />
               <WatchViBadge id={nviId} code={code} market="nxt" />
             </span>

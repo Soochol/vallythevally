@@ -600,7 +600,6 @@ export class IndicatorLegend {
         b.type = "button";
         b.dataset.chartControl = "";
         b.dataset.indicatorToken = token.key;
-        b.title = "눌러서 바꾸기";
         b.setAttribute("aria-label", `${row.name} ${token.text} 바꾸기`);
         return i === 0 ? [b] : [" ", b];
       });

@@ -69,7 +69,7 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
     </div>
     {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <ol aria-label="조건" className="sentence-lines space-y-1">
       {draft.conditions.map((line, index) => <li key={line.key} className="flex gap-1 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
-        <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} title="끌어서 순서 바꾸기. 행 메뉴에서도 옮길 수 있습니다." className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
+        <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
         <SentenceCondition ids={ids} line={line} index={index} onChange={(next) => onChange((d) => editCondition(d, next))} onKind={(kind) => onChange((d) => changeKind(d, line.key, kind))} />
         <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
           { kind: "action", label: "위로 옮기기", disabled: index === 0, onSelect: () => onChange((d) => moveCondition(d, line.key, -1)) },
@@ -109,7 +109,7 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       {index > 0 && <span className="text-text-3">그리고</span>}
-      <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} title="눌러서 종류 바꾸기" className="sentence-kind" onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
+      <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
       {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} onQuery={setKindQuery} onPick={(kind) => { setKindQuery(null); onKind(kind); }} onClose={() => setKindQuery(null)} />}
       {isBar && <>
         <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-2" />

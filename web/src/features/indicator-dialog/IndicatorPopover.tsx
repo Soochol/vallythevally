@@ -111,7 +111,7 @@ function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: {
       <div className="ip-head" data-sheet-header="">
         <h3 className="flex-1 truncate text-m font-semibold">{KINDS[initial.spec.kind].label}</h3>
         <IndicatorEditorActions cellId={cellId} live={editor.live} onRemoved={onClose} />
-        <button type="button" className="icon-btn phone:h-11 phone:w-11" aria-label="설정 닫기" title="닫기 (Esc)" onClick={onClose}>
+        <button type="button" className="icon-btn phone:h-11 phone:w-11" aria-label="설정 닫기" onClick={onClose}>
           <CloseIcon size={14} />
         </button>
       </div>

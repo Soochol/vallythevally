@@ -204,7 +204,6 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
           className="sim-nav-icon-btn"
           data-testid="similar-nav-dismiss"
           aria-label="돌아가기 막대 닫기"
-          title="막대 닫기 (검색은 창에 그대로 남아요)"
           onClick={() => dismissFreeBar(winId)}
         >
           ×

@@ -40,7 +40,7 @@ export function LiveStatus({
       <span className="ui-live-dot" data-testid={dotTestId} data-state={state} title={title} aria-hidden="true" />
       {fetchedAt !== null && (
         <>
-          <span title="받은 시각">
+          <span>
             <span className="sr-only">받은 시각 </span>
             {formatClock(fetchedAt)}
           </span>

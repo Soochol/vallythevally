@@ -220,7 +220,7 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
         ))}
       </div>
       {outcome && (
-        <div className="bt-speech-result">
+        <div className="bt-speech-result select-text">
           {outcome.understood.length > 0 && (
             <ul className="bt-understood" aria-label="읽은 것">
               {outcome.understood.map((item) => (

@@ -283,7 +283,6 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               if (!libraryOpen) void refreshLibrary();
               setLibraryOpen((prev) => !prev);
             }}
-            title="저장된 패턴 목록 열기 (L)"
           >
             저장된 패턴 {libraryCount} ▾
           </button>

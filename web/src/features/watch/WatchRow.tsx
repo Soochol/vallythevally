@@ -198,7 +198,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
         className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-[calc(var(--s4)+var(--s1))]" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none`}
       >
         <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
-          <SymbolName id={ids.name} name={name} code={code} />
+          <SymbolName id={ids.name} name={name} />
           <WatchViBadge id={ids.kvi} code={code} market="krx" />
           <WatchViBadge id={ids.nvi} code={code} market="nxt" />
         <NotRealtimeBadge code={code} />

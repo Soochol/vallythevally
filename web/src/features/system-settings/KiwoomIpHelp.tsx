@@ -73,7 +73,7 @@ function IpCheck({ status, checked, command, onCheck, checkButton }: { status: K
           <p className="text-s text-text-2">마지막 확인 <time>{formatKstMinute(checked.checkedAt)}</time></p>
         </div>
       )}
-      {status?.registeredIp && <p className="text-s text-text-2">마지막으로 포털에 등록한 IP <span className="break-all font-mono">{status.registeredIp.ip}</span></p>}
+      {status?.registeredIp && <p className="text-s text-text-2">마지막으로 포털에 등록한 IP <span className="select-text break-all font-mono">{status.registeredIp.ip}</span></p>}
       {ipDiffers(checked?.ip ?? null, status) && <p role="alert" className="text-s text-warning">지금 공인 IP와 다릅니다. 공유기·통신사에서 IP가 바뀌었을 수 있습니다</p>}
     </div>
   );

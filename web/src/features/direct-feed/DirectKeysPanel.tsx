@@ -52,7 +52,7 @@ function AccountRow({ row, open }: { row: BrokerRow; open(request: VaultDialogRe
         <span className="text-s text-text-3">{BROKER_GUIDE[row.broker].shortName}</span>
         <span className="min-w-0 truncate text-m font-semibold">{row.alias}</span>
         {row.account !== null && (
-          <span className="font-mono text-s text-text-2" data-testid="direct-key-account">
+          <span className="select-text font-mono text-s text-text-2" data-testid="direct-key-account">
             {shown ? fullAccount(row.broker, row.account) : maskedAccount(row.account)}
           </span>
         )}

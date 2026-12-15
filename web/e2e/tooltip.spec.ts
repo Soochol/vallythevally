@@ -58,7 +58,8 @@ test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근
   expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 });
 
-test("글자와 같은 title은 마우스를 올린 동안에도 접근 가능한 설명으로 덧붙지 않는다", async ({ page }) => {
+test("글자와 같은 title은 툴팁도 접근 가능한 설명도 만들지 않는다", async ({ page }) => {
+  await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
   const quarter = page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "분기", exact: true });
@@ -66,11 +67,11 @@ test("글자와 같은 title은 마우스를 올린 동안에도 접근 가능�
   await expect(quarter).toHaveAttribute("title", "분기");
   expect(await description("button", "분기")).toBe("");
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await quarter.hover();
   await expect(quarter).not.toHaveAttribute("title");
   expect(await description("button", "분기")).toBe("");
-  await expect(tip).toHaveText("분기");
-  await page.keyboard.press("Shift");
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
   expect(await description("button", "분기")).toBe("");
 });

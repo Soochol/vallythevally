@@ -11,7 +11,7 @@ async function open(page: Page) {
 }
 
 const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
-const quarterButton = (page: Page) => page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "분기", exact: true });
+const dayButton = (page: Page) => page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true });
 
 test("툴팁이 닫힌 직후 옆 단추로 옮기면 80ms 만에 뜨고 쉬었다 오르면 다시 400ms를 기다린다", async ({ page }) => {
   await page.clock.install();
@@ -23,11 +23,11 @@ test("툴팁이 닫힌 직후 옆 단추로 옮기면 80ms 만에 뜨고 쉬었�
   await page.clock.runFor(400);
   await expect(tip).toHaveText("종목 검색/");
 
-  await quarterButton(page).hover();
+  await dayButton(page).hover();
   await page.clock.runFor(79);
   await expect(tip).toHaveCount(0);
   await page.clock.runFor(1);
-  await expect(tip).toHaveText("분기");
+  await expect(tip).toHaveText("일D");
 
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(tip).toHaveCount(0);

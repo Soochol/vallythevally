@@ -193,7 +193,6 @@ function PhoneListMenu({
         ref={button}
         type="button"
         className="tb-btn phone-watch-list-trigger"
-        title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
         aria-expanded={open}

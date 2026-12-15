@@ -215,7 +215,7 @@ export function ExpectedHistoryPanel(props: ExpectedHistoryPanelProps) {
           className="xh-icon-btn"
           data-testid={mode === "mini" ? "expected-mini-close" : "expected-panel-collapse"}
           aria-label={mode === "mini" ? "예상체결 미니 카드 닫기" : "예상체결 패널 접기"}
-          title={mode === "mini" ? "닫기" : "이 세션 동안 접기"}
+          title={mode === "mini" ? undefined : "이 세션 동안 접기"}
           onClick={onClose}
         >
           {mode === "mini" ? <CloseIcon size={12} /> : <ChevronIcon size={12} />}

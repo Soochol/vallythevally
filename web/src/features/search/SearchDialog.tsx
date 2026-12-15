@@ -253,7 +253,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:h-11 phone:text-l" />
         </label>
-        <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="검색 닫기" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
         {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" data-search-secondary="" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}
