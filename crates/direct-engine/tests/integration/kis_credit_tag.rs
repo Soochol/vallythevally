@@ -1,8 +1,10 @@
 use contract::Broker;
 use contract::SymbolCode;
+use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderFunding, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
+use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, Output, Policy};
 use serde_json::{Value, json};
 
@@ -12,6 +14,9 @@ const KIS_REFRESHED_TOKEN: &str = r#"{"access_token":"FAKE-KIS-TOKEN-2","expires
 const KIS_APPROVAL: &str = r#"{"approval_key":"FAKE-KIS-APPROVAL"}"#;
 const KIS_REG_OK: &str = r#"{"header":{"tr_id":"H0STCNI0","tr_key":"fakeuser"},"body":{"rt_cd":"0","msg_cd":"OPSP0000","output":{"key":"FAKE-NOTICE-KEY-0123456789abcdef","iv":"FAKE-NOTICE-IV-0"}}}"#;
 const KIS_WS_REJECTED: &str = r#"{"header":{"tr_id":"H0STCNI0","tr_key":"fakeuser"},"body":{"rt_cd":"9","msg_cd":"OPSQ2000"}}"#;
+
+const KIS_NO_FILLS: &str = r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[]}"#;
+const KIS_SEALED_NOTICE: &str = "1|H0STCNI0|001|iuyYWdVPwKIM/kqgR3a7NKBqgtadbyv7WJhccWnakXWIuOIfRgsNdD7+32QgCTDN3xaByc7BVkY7SCDcn09dsUScm0U/hT8MSERDhb+XWMOhQHN6HfkpaVHBs9DyUteqs4//5UH1DIpcuJocSeHQeQ==";
 
 const DAY_MS: i64 = 1_765_764_000_000;
 
@@ -29,6 +34,10 @@ fn kis_target() -> BrokerAccountRef {
 
 fn samsung() -> SymbolCode {
     SymbolCode::parse("005930").unwrap()
+}
+
+fn order_no(number: &str) -> OrderNo {
+    OrderNo::parse(number).unwrap()
 }
 
 fn idem(tag: &str) -> IdempotencyKey {
@@ -86,6 +95,10 @@ fn kis_credit_holdings_body(loan_date: &str) -> String {
 }
 
 fn kis_open_orders_body(rows: &[(&str, &str)]) -> String {
+    kis_open_orders_body_at("0930", rows)
+}
+
+fn kis_open_orders_body_at(hhmm: &str, rows: &[(&str, &str)]) -> String {
     let items: Vec<Value> = rows
         .iter()
         .enumerate()
@@ -98,7 +111,7 @@ fn kis_open_orders_body(rows: &[(&str, &str)]) -> String {
                 "ord_qty": "3",
                 "psbl_qty": "3",
                 "ord_unpr": "70000",
-                "ord_tmd": format!("0930{:02}", index),
+                "ord_tmd": format!("{hhmm}{index:02}"),
                 "ord_gno_brno": "91252",
                 "excg_id_dvsn_cd": "KRX"
             })
@@ -160,6 +173,26 @@ impl KisRig {
     fn accept_credit_buy(&mut self, tag: &str, number: &str) {
         let placed = self.order(tag, place_kis(OrderSide::Buy, 70_000, 1, OrderFunding::Credit));
         self.reply(calls(&placed)[0].id, kis_ack(number));
+    }
+
+    fn amend(&mut self, tag: &str, original: &str, number: &str) {
+        let command = OrderCommand::Amend { target: kis_target(), symbol: samsung(), original_order_no: order_no(original), price: OrderPrice::Limit { price: 69_000 }, quantity: 3 };
+        let asked = self.order(tag, command);
+        let sent = self.reply(calls(&asked)[0].id, answer(&kis_open_orders_body(&[(original, "02")])));
+        assert_eq!(calls(&sent)[0].api_id, "TTTC0013U");
+        self.reply(calls(&sent)[0].id, kis_ack(number));
+    }
+
+    fn lose_buy(&mut self, tag: &str, funding: OrderFunding) {
+        let placed = self.order(tag, place_kis(OrderSide::Buy, 70_000, 3, funding));
+        let lost = self.reply(calls(&placed)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+        assert!(events(&lost).contains(&&EngineEvent::OrderUnresolved { key: idem(tag) }));
+    }
+
+    fn probe(&mut self, rows: &[(&str, &str)]) -> Vec<Output> {
+        let asked = self.send(Input::Tick);
+        let fills = self.reply(calls(&asked)[0].id, answer(&kis_open_orders_body_at("1101", rows)));
+        self.reply(calls(&fills)[0].id, answer(KIS_NO_FILLS))
     }
 
     fn start_open_orders(&mut self) -> (u64, u64) {
@@ -311,4 +344,56 @@ fn kis_credit_tag_ignores_late_revoked_order_ack_after_reauth() {
     rig.reply(pending_call_id, kis_ack("0002304"));
 
     assert_eq!(rig.query_open_credit_flags(&[("0002304", "02")]), vec![("0002304".to_owned(), false)]);
+}
+
+#[test]
+fn kis_credit_tag_follows_an_amended_credit_order_and_stays_off_an_amended_cash_order() {
+    let mut rig = KisRig::connected();
+    rig.accept_credit_buy("amend-credit", "0002401");
+    let cash = rig.order("amend-cash", place_kis(OrderSide::Buy, 70_000, 3, OrderFunding::Cash));
+    rig.reply(calls(&cash)[0].id, kis_ack("0002402"));
+
+    rig.amend("amend-credit-1", "0002401", "0002403");
+    rig.amend("amend-cash-1", "0002402", "0002404");
+    rig.amend("amend-credit-2", "0002403", "0002405");
+
+    assert_eq!(
+        rig.query_open_credit_flags(&[("0002404", "02"), ("0002405", "02")]),
+        vec![("0002404".to_owned(), false), ("0002405".to_owned(), true)],
+    );
+}
+
+#[test]
+fn kis_credit_tag_is_set_when_a_lost_credit_order_is_resolved_by_probe_notice_or_user() {
+    for (funding, credit) in [(OrderFunding::Credit, true), (OrderFunding::Cash, false)] {
+        let mut probed = KisRig::connected();
+        probed.lose_buy("lost-probe", funding);
+        let found = probed.probe(&[("0002501", "02")]);
+        assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("lost-probe"), order_no: Some(order_no("0002501")), by: OrderResolvedBy::Probe }]);
+        assert_eq!(probed.query_open_credit_flags(&[("0002501", "02")]), vec![("0002501".to_owned(), credit)]);
+
+        let mut noticed = KisRig::connected();
+        noticed.lose_buy("lost-notice", funding);
+        assert!(events(&noticed.probe(&[])).is_empty());
+        noticed.send(Input::WsFrame { key: kis_key_id(), text: KIS_SEALED_NOTICE.to_owned() });
+        let found = noticed.probe(&[("0000117057", "02")]);
+        assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("lost-notice"), order_no: Some(order_no("0000117057")), by: OrderResolvedBy::FillNotice }]);
+        assert_eq!(noticed.query_open_credit_flags(&[("0000117057", "02")]), vec![("0000117057".to_owned(), credit)]);
+
+        let mut told = KisRig::connected();
+        told.lose_buy("lost-user", funding);
+        told.command(Command::ResolveOrder { key: idem("lost-user"), order_no: Some(order_no("0002502")) });
+        assert_eq!(told.query_open_credit_flags(&[("0002502", "02")]), vec![("0002502".to_owned(), credit)]);
+    }
+}
+
+#[test]
+fn kis_credit_tag_survives_open_orders_in_flight_while_a_lost_credit_order_is_resolved() {
+    let mut rig = KisRig::connected();
+    rig.lose_buy("lost-listing", OrderFunding::Credit);
+    let (_, stale_call) = rig.start_open_orders();
+    rig.command(Command::ResolveOrder { key: idem("lost-listing"), order_no: Some(order_no("0002601")) });
+    rig.reply(stale_call, answer(&kis_open_orders_body(&[])));
+
+    assert_eq!(rig.query_open_credit_flags(&[("0002601", "02")]), vec![("0002601".to_owned(), true)]);
 }
