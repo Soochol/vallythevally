@@ -8,7 +8,7 @@ use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, Order
 use contract::session::SessionView;
 
 fn command() -> OrderCommand {
-    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash }
 }
 
 async fn get(harness: &Harness, token: &str, account: &str) -> reqwest::Response {

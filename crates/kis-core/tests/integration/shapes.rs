@@ -6,8 +6,8 @@ use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::{approval_request_body, parse_approval_response, parse_token_response, rest_headers, token_request_body};
 use kis_core::classify::{kis_code, kis_refusal};
 use kis_core::error::{Category, judge_issue};
-use kis_core::order::{amend_request, cancel_request, place_request};
-use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
+use kis_core::order::{amend_request, cancel_request, credit_buy_request, credit_sell_request, place_request};
+use kis_core::query::{KisCursor, balance_query, buying_power_query, credit_buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
 use kis_core::wire::{KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH, kis_account_matches};
 use kis_core::ws::{KisWsFrame, NoticeCipher, fill_notice_subscribe_message, parse_ws_frame};
 
@@ -54,6 +54,10 @@ fn auth_order_query_and_notice_helpers_compose_into_wire_shapes() {
     let symbol = SymbolCode::parse("005930").unwrap();
     let (api, body) = place_request(&parts, &symbol, OrderSide::Buy, OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, 2);
     assert_eq!((api, body["PDNO"].as_str(), body["ORD_QTY"].as_str()), (KisTradingApiId::CashBuy, Some("005930"), Some("2")));
+    let (cb_api, cb_body) = credit_buy_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261215");
+    assert_eq!((cb_api, cb_body["CRDT_TYPE"].as_str()), (KisTradingApiId::CreditBuy, Some("21")));
+    let (cs_api, cs_body) = credit_sell_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261210");
+    assert_eq!((cs_api, cs_body["CRDT_TYPE"].as_str()), (KisTradingApiId::CreditSell, Some("25")));
 
     let open_page: KisOpenOrdersPage = serde_json::from_str(r#"{"output":[{"odno":"0000101","pdno":"005930","psbl_qty":"4","ord_gno_brno":"91252","excg_id_dvsn_cd":"KRX"}],"ctx_area_fk100":"FK","ctx_area_nk100":"NK"}"#).unwrap();
     let origin = kis_order_origins(&[open_page]).unwrap().pop().unwrap();
@@ -69,6 +73,7 @@ fn auth_order_query_and_notice_helpers_compose_into_wire_shapes() {
     assert!(path_with_query(KisTradingApiId::Revisable.path(), &open_orders_query(&parts, &cursor)).contains("INQR_DVSN_1=0"));
     assert!(path_with_query(KisTradingApiId::DailyFills.path(), &fills_query(&parts, "20261207", "20261207", &cursor)).contains("INQR_STRT_DT=20261207"));
     assert!(path_with_query(KisTradingApiId::Buyable.path(), &buying_power_query(&parts, &symbol, 70_000)).contains("ORD_UNPR=70000"));
+    assert!(path_with_query(KisTradingApiId::CreditBuyable.path(), &credit_buying_power_query(&parts, &symbol, 70_000)).contains("CRDT_TYPE=21"));
 
     let sub = fill_notice_subscribe_message(approval.expose(), "user1");
     assert!(sub.expose().contains("H0STCNI0"));

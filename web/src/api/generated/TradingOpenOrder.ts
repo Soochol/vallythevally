@@ -2,4 +2,4 @@
 import type { OrderSide } from "./OrderSide";
 import type { Venue } from "./Venue";
 
-export type TradingOpenOrder = { orderNo: string, code: string, name: string, side: OrderSide, quantity: number, price: number, openQuantity: number, status: string, orderedAt: string, originalOrderNo: string | null, venue: Venue, };
+export type TradingOpenOrder = { orderNo: string, code: string, name: string, side: OrderSide, quantity: number, price: number, openQuantity: number, status: string, orderedAt: string, originalOrderNo: string | null, venue: Venue, credit: boolean, };

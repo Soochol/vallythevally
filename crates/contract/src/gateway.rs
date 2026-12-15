@@ -99,6 +99,21 @@ pub enum OrderPrice {
     BestLimit,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderFunding {
+    #[default]
+    Cash,
+    Credit,
+}
+
+impl OrderFunding {
+    pub fn is_cash(&self) -> bool {
+        matches!(self, OrderFunding::Cash)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "contract/")]
@@ -110,6 +125,9 @@ pub enum OrderCommand {
         venue: OrderVenue,
         price: OrderPrice,
         quantity: u32,
+        #[serde(default, skip_serializing_if = "OrderFunding::is_cash")]
+        #[ts(as = "Option<OrderFunding>", optional)]
+        funding: OrderFunding,
     },
     Amend {
         target: BrokerAccountRef,
@@ -148,7 +166,7 @@ impl OrderCommand {
         let target = self.target();
         let _ = write!(out, "{}\n{}\n", target.broker.label(), target.broker_account.as_str());
         let _ = match self {
-            OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
+            OrderCommand::Place { symbol, side, venue, price, quantity, funding, .. } => {
                 let side = match side {
                     OrderSide::Buy => "buy",
                     OrderSide::Sell => "sell",
@@ -158,7 +176,11 @@ impl OrderCommand {
                     OrderVenue::Nxt => "nxt",
                     OrderVenue::Sor => "sor",
                 };
-                write!(out, "place\n{symbol}\n{side}\n{venue}\n{}\n{quantity}", price_text(*price))
+                let suffix = match funding {
+                    OrderFunding::Cash => "",
+                    OrderFunding::Credit => "\ncredit",
+                };
+                write!(out, "place\n{symbol}\n{side}\n{venue}\n{}\n{quantity}{suffix}", price_text(*price))
             }
             OrderCommand::Amend { symbol, original_order_no, price, quantity, .. } => {
                 write!(out, "amend\n{symbol}\n{}\n{}\n{quantity}", original_order_no.as_str(), price_text(*price))
@@ -254,15 +276,12 @@ pub enum GatewayCall {
     OpenOrders { target: BrokerAccountRef },
     WatchAccount { target: BrokerAccountRef },
     UnwatchAccount { target: BrokerAccountRef },
-    Order {
-        order: SignedOrder,
-        #[serde(default)]
-        cash_only: bool,
-    },
+    Order { order: SignedOrder },
     OrderSwitch { switch: SignedOrderSwitch },
     Lease { until: LeaseUntil },
     Accounts,
     BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
+    CreditBuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
     Funds { target: BrokerAccountRef },
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
@@ -299,6 +318,37 @@ pub struct BuyingPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub applied_rate_centi: Option<u32>,
+}
+
+impl BuyingPower {
+    pub fn includes_margin(&self) -> bool {
+        self.margin_won.is_some() && self.account_rate_centi.is_none_or(|rate| rate < 10_000)
+    }
+
+    pub fn cash_limit_won(&self) -> u64 {
+        if self.includes_margin() { self.margin_won.unwrap_or(self.cash_won) } else { self.cash_won }
+    }
+
+    pub fn cash_limit_quantity(&self) -> u64 {
+        if self.includes_margin() { self.margin_quantity.unwrap_or(self.cash_quantity) } else { self.cash_quantity }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct CreditBuyingPower {
+    pub eligible: bool,
+    #[ts(type = "number")]
+    pub amount_won: u64,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub deposit_rate_centi: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -414,6 +464,9 @@ pub struct Holding {
     #[ts(type = "number")]
     pub profit_won: i64,
     pub credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub loan_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -428,6 +481,8 @@ pub struct OpenOrder {
     pub remaining_quantity: u32,
     #[ts(type = "number")]
     pub placed_at_ms: i64,
+    #[serde(default)]
+    pub credit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -450,6 +505,7 @@ pub enum GatewayReply {
     Lease { until: LeaseUntil },
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
+    CreditBuyingPower { power: CreditBuyingPower },
     Funds { funds: AccountFunds },
     Fills { items: Vec<Fill> },
     FillsRange {
@@ -570,6 +626,8 @@ pub struct AccountUpdateOrder {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub fill_no: Option<String>,
+    #[serde(default)]
+    pub credit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -582,6 +640,11 @@ pub struct AccountUpdateHolding {
     #[ts(type = "number")]
     pub sellable_quantity: u64,
     pub average_price: u32,
+    #[serde(default)]
+    pub credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub loan_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

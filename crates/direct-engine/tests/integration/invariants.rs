@@ -52,7 +52,7 @@ fn idem(tag: &str) -> IdempotencyKey {
 }
 
 fn place(n: u8, qty: u32) -> OrderCommand {
-    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(n) }, symbol: sym("005930"), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: qty }
+    OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(n) }, symbol: sym("005930"), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: qty, funding: contract::gateway::OrderFunding::Cash }
 }
 
 fn cancel(n: u8, ord: &str) -> OrderCommand {
@@ -638,7 +638,7 @@ fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_r
     for n in 0..18 {
         let k = idem(&format!("kis-inv-{n}"));
         *expected.entry(k.clone()).or_default() += 1;
-        let cmd = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+        let cmd = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
         let out = engine.step(now, Input::Command(Command::PlaceOrder { key: k, command: cmd }));
         for call in http_calls(&out) {
             pending_orders.push(call.id);

@@ -41,7 +41,7 @@ fn target() -> BrokerAccountRef {
 }
 
 fn place(quantity: u32) -> OrderCommand {
-    OrderCommand::Place { target: target(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity }
+    OrderCommand::Place { target: target(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity, funding: contract::gateway::OrderFunding::Cash }
 }
 
 fn cancel(original: &str) -> OrderCommand {

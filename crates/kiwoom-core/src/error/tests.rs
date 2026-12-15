@@ -424,3 +424,24 @@ fn ws_control_8050_is_official_auth_blocked() {
         assert_eq!(rejection, WsRejection { category: AuthBlocked, return_code: Some(3), detail: Some(8050) }, "{msg}");
     }
 }
+
+#[test]
+fn business_message_prefers_known_text_and_strips_wrapper_only_on_business_rejections() {
+    let known = business_rejection("[2000](571455:내부 원문)");
+    assert_eq!(known.business_message(), Some("매도할 잔고가 부족합니다(보유하지 않은 종목)"));
+
+    let custom = business_rejection("[2000](599999:신용매수 불가 종목입니다)");
+    assert_eq!(custom.business_message(), Some("신용매수 불가 종목입니다"));
+
+    let bracketed = business_rejection("[2000:신용한도 초과]");
+    assert_eq!(bracketed.business_message(), Some("신용한도 초과"));
+
+    let long = business_rejection(&format!("[2000](599999:{})", "가".repeat(200)));
+    assert_eq!(long.business_message().map(|s| s.chars().count()), Some(160));
+
+    let empty = business_rejection("[2000]");
+    assert_eq!(empty.business_message(), None);
+
+    let auth = judge(ApiId::Au10001, 200, r#"{"return_code": 3, "return_msg": "실패[8002:FAKE-APPKEY]"}"#).unwrap_err();
+    assert_eq!(auth.business_message(), None);
+}

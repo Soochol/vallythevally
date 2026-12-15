@@ -176,7 +176,7 @@ impl Rig {
 }
 
 fn place() -> OrderCommand {
-    OrderCommand::Place { target: target(Broker::Kiwoom), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+    OrderCommand::Place { target: target(Broker::Kiwoom), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash }
 }
 
 fn withdraw(rig: &mut Rig, tag: &str) -> Vec<Output> {
@@ -312,8 +312,8 @@ fn an_order_notice_and_a_balance_notice_reach_the_host_with_their_detail() {
         Output::Event(EngineEvent::Account { update, .. }) => Some(serde_json::to_value(update).unwrap()),
         _ => None,
     }).collect::<Vec<_>>();
-    assert_eq!(updates(rig.frame(order)), vec![serde_json::json!({"type": "order_changed", "order": {"orderNo": "0000101", "symbol": "005930", "side": "buy", "price": {"kind": "limit", "price": 70_000}, "quantity": 3, "remainingQuantity": 3, "state": "accepted"}})]);
-    assert_eq!(updates(rig.frame(balance)), vec![serde_json::json!({"type": "balance_changed", "holding": {"symbol": "005930", "quantity": 5, "sellableQuantity": 4, "averagePrice": 70_100}})]);
+    assert_eq!(updates(rig.frame(order)), vec![serde_json::json!({"type": "order_changed", "order": {"orderNo": "0000101", "symbol": "005930", "side": "buy", "price": {"kind": "limit", "price": 70_000}, "quantity": 3, "remainingQuantity": 3, "state": "accepted", "credit": false}})]);
+    assert_eq!(updates(rig.frame(balance)), vec![serde_json::json!({"type": "balance_changed", "holding": {"symbol": "005930", "quantity": 5, "sellableQuantity": 4, "averagePrice": 70_100, "credit": false}})]);
 }
 
 #[test]

@@ -65,6 +65,19 @@ pub fn buying_power_query(account: &KisAccountParts, symbol: &SymbolCode, price:
     ]
 }
 
+pub fn credit_buying_power_query(account: &KisAccountParts, symbol: &SymbolCode, price: u32) -> Vec<(&'static str, String)> {
+    vec![
+        ("CANO", account.cano.clone()),
+        ("ACNT_PRDT_CD", account.product.clone()),
+        ("PDNO", symbol.as_str().to_owned()),
+        ("ORD_UNPR", price.to_string()),
+        ("ORD_DVSN", crate::account::KIS_BUYABLE_ORDER_KIND.to_owned()),
+        ("CRDT_TYPE", crate::order::KIS_CREDIT_BUY_TYPE.to_owned()),
+        ("CMA_EVLU_AMT_ICLD_YN", "N".to_owned()),
+        ("OVRS_ICLD_YN", "N".to_owned()),
+    ]
+}
+
 pub fn has_more_pages(tr_cont: Option<&str>) -> bool {
     tr_cont.map(str::trim).is_some_and(|flag| KIS_MORE_PAGES.contains(&flag))
 }
@@ -126,6 +139,9 @@ mod tests {
 
         let buyable = buying_power_query(&account(), &SymbolCode::parse("005930").unwrap(), 70_000);
         assert!(buyable.contains(&("PDNO", "005930".into())) && buyable.contains(&("ORD_UNPR", "70000".into())) && buyable.contains(&("ORD_DVSN", "01".into())));
+
+        let credit_buyable = credit_buying_power_query(&account(), &SymbolCode::parse("005930").unwrap(), 70_000);
+        assert!(credit_buyable.contains(&("PDNO", "005930".into())) && credit_buyable.contains(&("ORD_UNPR", "70000".into())) && credit_buyable.contains(&("ORD_DVSN", "01".into())) && credit_buyable.contains(&("CRDT_TYPE", "21".into())));
     }
 
     #[test]

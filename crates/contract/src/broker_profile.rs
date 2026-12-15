@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
-use crate::gateway::{OrderCommand, OrderPrice, OrderVenue};
+use crate::gateway::{OrderCommand, OrderFunding, OrderPrice, OrderVenue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -192,7 +192,7 @@ pub struct TradingCapabilities {
 impl TradingCapabilities {
     pub fn allows(&self, command: &OrderCommand) -> bool {
         match command {
-            OrderCommand::Place { price, venue, .. } => self.prices.allows(*price) && self.venues.allows(*venue),
+            OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (*funding == OrderFunding::Cash || self.credit),
             OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. }) && self.prices.allows(*price),
             OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
         }
@@ -260,7 +260,7 @@ const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
         venues: VenueSet::of(&[OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor]),
         amend: AmendRule::PriceAndQuantity,
         partial_cancel: true,
-        credit: false,
+        credit: true,
         fill_notice: FillNotice::Socket,
     },
     mock: MockRule::SeparateHost,
@@ -280,7 +280,7 @@ const KIS_PROFILE: BrokerProfile = BrokerProfile {
         venues: VenueSet::of(&[OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor]),
         amend: AmendRule::PriceAndQuantity,
         partial_cancel: true,
-        credit: false,
+        credit: true,
         fill_notice: FillNotice::SocketEncrypted,
     },
     mock: MockRule::SeparateHost,
@@ -414,7 +414,11 @@ mod tests {
     }
 
     fn place(venue: OrderVenue, price: OrderPrice) -> OrderCommand {
-        OrderCommand::Place { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), side: crate::gateway::OrderSide::Buy, venue, price, quantity: 1 }
+        place_with(venue, price, OrderFunding::Cash)
+    }
+
+    fn place_with(venue: OrderVenue, price: OrderPrice, funding: OrderFunding) -> OrderCommand {
+        OrderCommand::Place { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), side: crate::gateway::OrderSide::Buy, venue, price, quantity: 1, funding }
     }
 
     #[test]
@@ -424,6 +428,9 @@ mod tests {
         assert!(!capabilities.allows(&place(OrderVenue::Krx, OrderPrice::Limit { price: 70_000 })));
         assert!(!capabilities.allows(&place(OrderVenue::Sor, OrderPrice::Market)));
         assert!(!capabilities.allows(&place(OrderVenue::Sor, OrderPrice::BestLimit)));
+        assert!(!capabilities.allows(&place_with(OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, OrderFunding::Credit)));
+        let with_credit = TradingCapabilities { credit: true, ..capabilities };
+        assert!(with_credit.allows(&place_with(OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, OrderFunding::Credit)));
     }
 
     #[test]

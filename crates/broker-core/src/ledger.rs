@@ -224,7 +224,7 @@ mod tests {
     }
 
     fn place(account: &str) -> OrderCommand {
-        OrderCommand::Place { target: target(account), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+        OrderCommand::Place { target: target(account), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash }
     }
 
     fn key(text: &str) -> IdempotencyKey {
@@ -322,7 +322,7 @@ mod tests {
         let kis_dashed = BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("50012356-01").unwrap() };
         let kis_plain = BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("5001235601").unwrap() };
         let kiwoom_same = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("5001235601").unwrap() };
-        let cmd = OrderCommand::Place { target: kis_plain.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+        let cmd = OrderCommand::Place { target: kis_plain.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
         let mut book = Book::new(0);
         book.hold(Unresolved::new(1, key("order-kis-0001"), cmd, 100, 9_000));
         assert_eq!(book.fence(&kis_dashed), Some(false));

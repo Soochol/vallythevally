@@ -1,6 +1,6 @@
 use broker_core::account::*;
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, CreditBuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
@@ -54,6 +54,8 @@ struct KiwoomBalanceRow {
     cur_prc: String,
     #[serde(default)]
     crd_tp: String,
+    #[serde(default)]
+    crd_loan_dt: String,
 }
 
 pub fn kiwoom_balance(pages: &[KiwoomBalancePage]) -> Result<AccountBalance, Unreadable> {
@@ -65,8 +67,8 @@ pub fn kiwoom_holdings(pages: &[KiwoomBalancePage]) -> Result<Vec<Holding>, Unre
     let mut out = Vec::new();
     for row in pages.iter().flat_map(|page| &page.acnt_evlt_remn_indv_tot) {
         let credit = !matches!(row.crd_tp.trim(), "" | "0" | "00");
-        let found = holding(&row.stk_cd, &row.rmnd_qty, &row.trde_able_qty, &row.pur_pric, &row.cur_prc, &row.evltv_prft, credit);
-        if let Some(found) = if credit { found.ok().flatten() } else { found? } {
+        let loan_date = if credit { parse_loan_date(&row.crd_loan_dt) } else { None };
+        if let Some(found) = holding(&row.stk_cd, &row.rmnd_qty, &row.trde_able_qty, &row.pur_pric, &row.cur_prc, &row.evltv_prft, credit, loan_date)? {
             out.push(found);
         }
     }
@@ -122,7 +124,8 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
         let limit = won(&row.ord_pric)?;
         let market = row.trde_tp.contains("시장가") || limit == 0;
         let price = if market { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
-        out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)? });
+        let credit = row.io_tp_nm.contains("신용");
+        out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
     }
     Ok(out)
 }
@@ -143,7 +146,7 @@ fn kiwoom_route(row: &KiwoomOpenOrderRow) -> Result<&'static str, Unreadable> {
 }
 
 pub fn kiwoom_order_origins(pages: &[KiwoomOpenOrdersPage]) -> Result<Vec<OrderOrigin>, Unreadable> {
-    pages.iter().flat_map(|page| &page.oso).map(|row| Ok(OrderOrigin { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, remaining: small(unsigned(&row.oso_qty)?)?, route: kiwoom_route(row)?, branch: None })).collect()
+    pages.iter().flat_map(|page| &page.oso).map(|row| Ok(OrderOrigin { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, remaining: small(unsigned(&row.oso_qty)?)?, route: kiwoom_route(row)?, branch: None, credit: row.io_tp_nm.contains("신용") })).collect()
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -234,6 +237,89 @@ pub fn kiwoom_buying_power(page: &KiwoomBuyingPage) -> Result<BuyingPower, Unrea
     })
 }
 
+pub fn kiwoom_credit_buying_power_body(symbol: &SymbolCode, price: u32) -> String {
+    serde_json::json!({"stk_cd": symbol.as_str(), "uv": price.to_string()}).to_string()
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomCreditBuyingPage {
+    #[serde(default)]
+    stk_assr_rt: String,
+    #[serde(default)]
+    stk_assr_rt_nm: String,
+    #[serde(default)]
+    min_amt: String,
+    #[serde(default)]
+    min_qty: String,
+    #[serde(default)]
+    out_alowa: String,
+    #[serde(default)]
+    out_pos_qty: String,
+    #[serde(default)]
+    assr_30ord_alow_amt: String,
+    #[serde(default)]
+    assr_30ord_alowq: String,
+    #[serde(default)]
+    assr_40ord_alow_amt: String,
+    #[serde(default)]
+    assr_40ord_alowq: String,
+    #[serde(default)]
+    assr_50ord_alow_amt: String,
+    #[serde(default)]
+    assr_50ord_alowq: String,
+    #[serde(default)]
+    assr_60ord_alow_amt: String,
+    #[serde(default)]
+    assr_60ord_alowq: String,
+}
+
+impl KiwoomCreditBuyingPage {
+    fn rate_columns(&self, deposit_centi: u32) -> Option<(&str, &str)> {
+        Some(match deposit_centi {
+            3000 => (&self.assr_30ord_alow_amt, &self.assr_30ord_alowq),
+            4000 => (&self.assr_40ord_alow_amt, &self.assr_40ord_alowq),
+            5000 => (&self.assr_50ord_alow_amt, &self.assr_50ord_alowq),
+            6000 => (&self.assr_60ord_alow_amt, &self.assr_60ord_alowq),
+            _ => return None,
+        })
+    }
+}
+
+pub fn kiwoom_credit_buying_power(page: &KiwoomCreditBuyingPage) -> Result<CreditBuyingPower, Unreadable> {
+    let deposit_rate_centi = percent_centi(&page.stk_assr_rt_nm).or_else(|| percent_centi(&page.stk_assr_rt));
+    let (amount_won, quantity) = if !page.min_amt.trim().is_empty() {
+        (non_negative(&page.min_amt)?, non_negative(&page.min_qty)?)
+    } else if !page.out_alowa.trim().is_empty() {
+        (non_negative(&page.out_alowa)?, non_negative(&page.out_pos_qty)?)
+    } else if let Some((amount, qty)) = deposit_rate_centi.and_then(|rate| page.rate_columns(rate)) {
+        (non_negative(amount)?, non_negative(qty)?)
+    } else {
+        return Err(Unreadable("신용 주문가능금액"));
+    };
+    Ok(CreditBuyingPower { eligible: true, amount_won, quantity, deposit_rate_centi, reason: None })
+}
+
+pub fn kiwoom_credit_eligible_body(symbol: &SymbolCode) -> String {
+    serde_json::json!({"stk_cd": symbol.as_str()}).to_string()
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomCreditEligiblePage {
+    #[serde(default)]
+    crd_alow_yn: String,
+}
+
+pub fn kiwoom_credit_eligible(page: &KiwoomCreditEligiblePage) -> (bool, Option<String>) {
+    let trimmed = page.crd_alow_yn.trim();
+    if trimmed.contains("불가") || matches!(trimmed, "N" | "n" | "0") {
+        (false, (!trimmed.is_empty()).then(|| trimmed.to_owned()))
+    } else if trimmed.contains("가능") || matches!(trimmed, "Y" | "y" | "1") {
+        (true, None)
+    } else {
+        (false, (!trimmed.is_empty()).then(|| trimmed.to_owned()))
+    }
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct KiwoomFundsPage {
     #[serde(default)]
@@ -312,4 +398,107 @@ pub fn kiwoom_fills(pages: &[KiwoomFillsPage], now_ms: i64) -> Result<Vec<Fill>,
         });
     }
     Ok(fills)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn holdings_keep_credit_loan_date_and_propagate_unreadable_credit_rows() {
+        let page: KiwoomBalancePage = serde_json::from_value(json!({
+            "acnt_evlt_remn_indv_tot": [
+                {"stk_cd": "A005930", "rmnd_qty": "10", "trde_able_qty": "10", "pur_pric": "70000", "cur_prc": "71000", "evltv_prft": "10000", "crd_tp": "00", "crd_loan_dt": "20261201"},
+                {"stk_cd": "A000660", "rmnd_qty": "5", "trde_able_qty": "5", "pur_pric": "180000", "cur_prc": "185000", "evltv_prft": "25000", "crd_tp": "03", "crd_loan_dt": "20261210"}
+            ]
+        })).unwrap();
+        let rows = kiwoom_holdings(&[page]).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].credit, rows[0].loan_date.as_deref()), (false, None));
+        assert_eq!((rows[1].credit, rows[1].loan_date.as_deref()), (true, Some("20261210")));
+
+        let broken: KiwoomBalancePage = serde_json::from_value(json!({
+            "acnt_evlt_remn_indv_tot": [
+                {"stk_cd": "A000660", "rmnd_qty": "not-a-number", "trde_able_qty": "5", "pur_pric": "180000", "cur_prc": "185000", "evltv_prft": "25000", "crd_tp": "03", "crd_loan_dt": "20261210"}
+            ]
+        })).unwrap();
+        assert!(kiwoom_holdings(&[broken]).is_err());
+    }
+
+    #[test]
+    fn open_orders_and_origins_mark_credit_rows() {
+        let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({
+            "oso": [
+                {"ord_no": "0001", "stk_cd": "005930", "ord_qty": "5", "ord_pric": "70000", "oso_qty": "5", "io_tp_nm": "+현금매수", "trde_tp": "보통", "tm": "093000", "stex_tp": "1"},
+                {"ord_no": "0002", "stk_cd": "000660", "ord_qty": "2", "ord_pric": "180000", "oso_qty": "2", "io_tp_nm": "+신용매수", "trde_tp": "보통", "tm": "093100", "stex_tp": "1"}
+            ]
+        })).unwrap();
+        let account = BrokerAccountNo::parse("12345678").unwrap();
+        let open = kiwoom_open_orders(&[page], &account, 1_764_460_800_000).unwrap();
+        assert_eq!((open[0].credit, open[1].credit), (false, true));
+
+        let page2: KiwoomOpenOrdersPage = serde_json::from_value(json!({
+            "oso": [
+                {"ord_no": "0001", "stk_cd": "005930", "oso_qty": "5", "io_tp_nm": "+현금매수", "stex_tp": "1"},
+                {"ord_no": "0002", "stk_cd": "000660", "oso_qty": "2", "io_tp_nm": "-신용매도", "stex_tp": "2"}
+            ]
+        })).unwrap();
+        let origins = kiwoom_order_origins(&[page2]).unwrap();
+        assert_eq!((origins[0].credit, origins[1].credit), (false, true));
+    }
+
+    #[test]
+    fn credit_buying_power_prefers_min_then_out_then_deposit_rate_columns() {
+        let code = SymbolCode::parse("005930").unwrap();
+        assert_eq!(kiwoom_credit_buying_power_body(&code, 70_000), r#"{"stk_cd":"005930","uv":"70000"}"#);
+        let with_min: KiwoomCreditBuyingPage = serde_json::from_value(json!({
+            "stk_assr_rt_nm": "45%",
+            "min_amt": "1400000",
+            "min_qty": "20",
+            "out_alowa": "2000000",
+            "out_pos_qty": "28"
+        })).unwrap();
+        assert_eq!(
+            kiwoom_credit_buying_power(&with_min).unwrap(),
+            CreditBuyingPower { eligible: true, amount_won: 1_400_000, quantity: 20, deposit_rate_centi: Some(4_500), reason: None }
+        );
+
+        let with_out: KiwoomCreditBuyingPage = serde_json::from_value(json!({
+            "stk_assr_rt": "40",
+            "out_alowa": "2100000",
+            "out_pos_qty": "30"
+        })).unwrap();
+        assert_eq!(
+            kiwoom_credit_buying_power(&with_out).unwrap(),
+            CreditBuyingPower { eligible: true, amount_won: 2_100_000, quantity: 30, deposit_rate_centi: Some(4_000), reason: None }
+        );
+
+        let with_rate: KiwoomCreditBuyingPage = serde_json::from_value(json!({
+            "stk_assr_rt_nm": "50%",
+            "assr_50ord_alow_amt": "3500000",
+            "assr_50ord_alowq": "50"
+        })).unwrap();
+        assert_eq!(
+            kiwoom_credit_buying_power(&with_rate).unwrap(),
+            CreditBuyingPower { eligible: true, amount_won: 3_500_000, quantity: 50, deposit_rate_centi: Some(5_000), reason: None }
+        );
+
+        assert!(kiwoom_credit_buying_power(&KiwoomCreditBuyingPage::default()).is_err());
+    }
+
+    #[test]
+    fn credit_eligibility_reads_korean_and_flag_values() {
+        let code = SymbolCode::parse("005930").unwrap();
+        assert_eq!(kiwoom_credit_eligible_body(&code), r#"{"stk_cd":"005930"}"#);
+        for ok in ["가능", "신용가능", "Y", "y", "1"] {
+            let page: KiwoomCreditEligiblePage = serde_json::from_value(json!({"crd_alow_yn": ok})).unwrap();
+            assert_eq!(kiwoom_credit_eligible(&page), (true, None), "{ok}");
+        }
+        for (raw, reason) in [("불가", Some("불가")), ("신용불가(증거금100%)", Some("신용불가(증거금100%)")), ("N", Some("N")), ("0", Some("0")), ("", None), ("미확인", Some("미확인"))] {
+            let page: KiwoomCreditEligiblePage = serde_json::from_value(json!({"crd_alow_yn": raw})).unwrap();
+            assert_eq!(kiwoom_credit_eligible(&page), (false, reason.map(str::to_owned)), "{raw}");
+        }
+    }
 }

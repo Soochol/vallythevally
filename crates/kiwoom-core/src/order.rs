@@ -7,23 +7,63 @@ use crate::api_id::TradingApiId;
 pub const TRADE_LIMIT: &str = "0";
 pub const TRADE_MARKET: &str = "3";
 pub const TRADE_BEST_LIMIT: &str = "6";
+pub const CREDIT_DEAL_LOAN: &str = "33";
+pub const CREDIT_DEAL_COMBINED: &str = "99";
+pub const CREDIT_COMBINED_LOAN_DATE: &str = "99991231";
 
-pub fn place_request(symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (TradingApiId, Value) {
-    let (trade_type, unit_price) = match price {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditSellDeal<'a> {
+    Single { loan_date: &'a str },
+    Combined,
+}
+
+fn trade_fields(price: OrderPrice) -> (&'static str, String) {
+    match price {
         OrderPrice::Limit { price } => (TRADE_LIMIT, price.to_string()),
         OrderPrice::Market => (TRADE_MARKET, String::new()),
         OrderPrice::BestLimit => (TRADE_BEST_LIMIT, String::new()),
-    };
+    }
+}
+
+pub fn place_request(symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (TradingApiId, Value) {
+    let (trade_type, unit_price) = trade_fields(price);
     let api = if side == OrderSide::Buy { TradingApiId::Kt10000 } else { TradingApiId::Kt10001 };
     (api, json!({ "dmst_stex_tp": broker_core::account::venue_code(venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
 }
 
-pub fn amend_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32, price: u32) -> (TradingApiId, Value) {
-    (TradingApiId::Kt10002, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "mdfy_qty": quantity.to_string(), "mdfy_uv": price.to_string() }))
+pub fn credit_buy_request(symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (TradingApiId, Value) {
+    let (trade_type, unit_price) = trade_fields(price);
+    (TradingApiId::Kt10006, json!({ "dmst_stex_tp": broker_core::account::venue_code(venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
 }
 
-pub fn cancel_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32) -> (TradingApiId, Value) {
-    (TradingApiId::Kt10003, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "cncl_qty": quantity.to_string() }))
+pub fn credit_sell_request(symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, deal: CreditSellDeal<'_>) -> (TradingApiId, Value) {
+    let (trade_type, unit_price) = trade_fields(price);
+    let (deal_type, loan_date) = match deal {
+        CreditSellDeal::Single { loan_date } => (CREDIT_DEAL_LOAN, loan_date),
+        CreditSellDeal::Combined => (CREDIT_DEAL_COMBINED, CREDIT_COMBINED_LOAN_DATE),
+    };
+    (
+        TradingApiId::Kt10007,
+        json!({
+            "dmst_stex_tp": broker_core::account::venue_code(venue),
+            "stk_cd": symbol.as_str(),
+            "ord_qty": quantity.to_string(),
+            "ord_uv": unit_price,
+            "trde_tp": trade_type,
+            "crd_deal_tp": deal_type,
+            "crd_loan_dt": loan_date,
+        }),
+    )
+}
+
+pub fn amend_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32, price: u32, credit: bool) -> (TradingApiId, Value) {
+    let api = if credit { TradingApiId::Kt10008 } else { TradingApiId::Kt10002 };
+    (api, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "mdfy_qty": quantity.to_string(), "mdfy_uv": price.to_string() }))
+}
+
+pub fn cancel_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32, credit: bool) -> (TradingApiId, Value) {
+    let api = if credit { TradingApiId::Kt10009 } else { TradingApiId::Kt10003 };
+    (api, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "cncl_qty": quantity.to_string() }))
 }
 
 #[cfg(test)]
@@ -46,11 +86,31 @@ mod tests {
     fn an_amend_names_the_route_the_original_order_sits_on_and_a_cancel_carries_the_quantity_to_cancel() {
         let code = SymbolCode::parse("005930").unwrap();
         let original = OrderNo::parse("0000123").unwrap();
-        let (api, body) = amend_request("KRX", &original, &code, 4, 70_500);
+        let (api, body) = amend_request("KRX", &original, &code, 4, 70_500, false);
         assert_eq!(api, TradingApiId::Kt10002);
         assert_eq!(body, json!({"dmst_stex_tp": "KRX", "orig_ord_no": "0000123", "stk_cd": "005930", "mdfy_qty": "4", "mdfy_uv": "70500"}));
-        let (api, body) = cancel_request("SOR", &original, &code, 2);
+        let (api, body) = cancel_request("SOR", &original, &code, 2, false);
         assert_eq!(api, TradingApiId::Kt10003);
         assert_eq!(body, json!({"dmst_stex_tp": "SOR", "orig_ord_no": "0000123", "stk_cd": "005930", "cncl_qty": "2"}));
+        let (api, _) = amend_request("KRX", &original, &code, 4, 70_500, true);
+        assert_eq!(api, TradingApiId::Kt10008);
+        let (api, _) = cancel_request("SOR", &original, &code, 2, true);
+        assert_eq!(api, TradingApiId::Kt10009);
+    }
+
+    #[test]
+    fn credit_buy_and_sell_requests_pick_credit_trs_and_loan_deal_fields() {
+        let code = SymbolCode::parse("005930").unwrap();
+        let (api, body) = credit_buy_request(&code, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 3);
+        assert_eq!(api, TradingApiId::Kt10006);
+        assert_eq!(body, json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "70000", "trde_tp": "0"}));
+
+        let (api, single) = credit_sell_request(&code, OrderVenue::Nxt, OrderPrice::Limit { price: 71_000 }, 2, CreditSellDeal::Single { loan_date: "20261210" });
+        assert_eq!(api, TradingApiId::Kt10007);
+        assert_eq!(single, json!({"dmst_stex_tp": "NXT", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "71000", "trde_tp": "0", "crd_deal_tp": "33", "crd_loan_dt": "20261210"}));
+
+        let (api, combined) = credit_sell_request(&code, OrderVenue::Sor, OrderPrice::Market, 5, CreditSellDeal::Combined);
+        assert_eq!(api, TradingApiId::Kt10007);
+        assert_eq!(combined, json!({"dmst_stex_tp": "SOR", "stk_cd": "005930", "ord_qty": "5", "ord_uv": "", "trde_tp": "3", "crd_deal_tp": "99", "crd_loan_dt": "99991231"}));
     }
 }

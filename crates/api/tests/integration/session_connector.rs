@@ -115,7 +115,7 @@ async fn the_exchanged_session_binds_a_device_key_and_records_an_app_order_inten
     let device = Device::new();
     let bound = rig.http.post(format!("{}/v1/device-key", origin)).header("origin", &origin).header("content-type", "application/json").header("cookie", &cookie).body(device.binding(rig.harness.now_ms())).send().await.unwrap();
     assert_eq!(bound.status(), 200);
-    let command = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 3 };
+    let command = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 3, funding: contract::gateway::OrderFunding::Cash };
     let key = IdempotencyKey::parse("order-app-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
     let signed_at_ms = rig.harness.now_ms();
     let order = SignedOrder { device_key: device.public_key(), signature: device.sign(&command.signing_input(&key, signed_at_ms)), command, idempotency_key: key, signed_at_ms };

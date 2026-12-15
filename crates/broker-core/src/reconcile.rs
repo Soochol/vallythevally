@@ -66,7 +66,7 @@ mod tests {
     }
 
     fn place() -> OrderCommand {
-        OrderCommand::Place { target: target(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+        OrderCommand::Place { target: target(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash }
     }
 
     fn cancel() -> OrderCommand {

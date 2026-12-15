@@ -21,7 +21,7 @@ async fn outside(path: &Path) -> SqlitePool {
 
 fn order() -> NewOrderIntent {
     let target = BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() };
-    let command = OrderCommand::Place { target, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    let command = OrderCommand::Place { target, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
     NewOrderIntent { key: IdempotencyKey::parse("restore-open-order-0001").unwrap(), command, origin: OrderAuditOrigin::Web }
 }
 

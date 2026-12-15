@@ -6,7 +6,7 @@ use ts_rs::TS;
 use crate::device::{DeviceKeyFingerprint, DeviceSignature};
 #[cfg(feature = "sign")]
 use crate::device::DevicePublicKey;
-use crate::gateway::{BrokerAccountRef, GatewayError, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use crate::gateway::{BrokerAccountRef, GatewayError, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use crate::{DecodeError, SymbolCode};
 
 pub const ACCUMULATE_RULE_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=40;
@@ -251,7 +251,7 @@ impl AccumulateRule {
         if plan.quantity == 0 || plan.reference_price_won == 0 || !capped || !within {
             return Err(AccumulateSkip::OutOfRange);
         }
-        Ok(OrderCommand::Place { target: self.target.clone(), symbol: self.symbol.clone(), side: OrderSide::Buy, venue: plan.venue, price: plan.price, quantity: plan.quantity })
+        Ok(OrderCommand::Place { target: self.target.clone(), symbol: self.symbol.clone(), side: OrderSide::Buy, venue: plan.venue, price: plan.price, quantity: plan.quantity, funding: OrderFunding::Cash })
     }
 
     pub fn run_key(&self, run_date: &str) -> Option<IdempotencyKey> {

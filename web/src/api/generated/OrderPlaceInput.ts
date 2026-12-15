@@ -2,5 +2,6 @@
 import type { OrderSide } from "./OrderSide";
 import type { OrderType } from "./OrderType";
 import type { Venue } from "./Venue";
+import type { OrderFunding } from "./contract/OrderFunding";
 
-export type OrderPlaceInput = { account?: string, commandId: string, code: string, side: OrderSide, quantity: number, price?: number, orderType?: OrderType, venue: Venue | null, confirmHighValue: boolean, };
+export type OrderPlaceInput = { account?: string, commandId: string, code: string, side: OrderSide, quantity: number, price?: number, orderType?: OrderType, venue: Venue | null, confirmHighValue: boolean, funding?: OrderFunding, };

@@ -6,14 +6,21 @@ use kiwoom_core::wire::{AccountKind, WsControl, account_reg_message, issue_reque
 
 #[test]
 fn every_trading_tr_has_a_lowercase_id_and_an_order_or_account_path() {
-    for id in [TradingApiId::Ka00001, TradingApiId::Kt00001, TradingApiId::Kt00018, TradingApiId::Ka10075, TradingApiId::Kt00011, TradingApiId::Kt00007] {
+    for id in [TradingApiId::Ka00001, TradingApiId::Kt00001, TradingApiId::Kt00018, TradingApiId::Ka10075, TradingApiId::Kt00011, TradingApiId::Kt00012, TradingApiId::Kt00007] {
         assert_eq!(id.path(), "/api/dostk/acnt");
         assert!(!id.is_order_write());
     }
-    for id in TradingApiId::ORDER_WRITES {
+    assert_eq!(TradingApiId::Kt20017.path(), "/api/dostk/stkinfo");
+    assert!(!TradingApiId::Kt20017.is_order_write());
+    for id in [TradingApiId::Kt10000, TradingApiId::Kt10001, TradingApiId::Kt10002, TradingApiId::Kt10003] {
         assert_eq!(id.path(), "/api/dostk/ordr");
         assert!(id.is_order_write());
     }
+    for id in [TradingApiId::Kt10006, TradingApiId::Kt10007, TradingApiId::Kt10008, TradingApiId::Kt10009] {
+        assert_eq!(id.path(), "/api/dostk/crdordr");
+        assert!(id.is_order_write());
+    }
+    assert_eq!(TradingApiId::ORDER_WRITES.len(), 8);
     assert_eq!(Endpoint::from(TradingApiId::Kt10000).as_str(), "kt10000");
     assert_eq!(Endpoint::ISSUE, ApiId::Au10001);
     assert_eq!(Endpoint::from(TradingApiId::Kt10000).market(), None);

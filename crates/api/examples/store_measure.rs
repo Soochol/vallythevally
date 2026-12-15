@@ -137,7 +137,7 @@ struct Latencies {
 async fn order_pair(store: &Store, account: AccountId, broker_account: &str, index: usize, since: Instant, latencies: &mut Latencies) -> Result<(), Failure> {
     let key = IdempotencyKey::parse(&format!("measure-{index:014}"))?;
     let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse(broker_account)? };
-    let command = OrderCommand::Place { target, symbol: SymbolCode::parse("005930")?, side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    let command = OrderCommand::Place { target, symbol: SymbolCode::parse("005930")?, side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
     let outcome = store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: OrderAuditOrigin::Web }, now_ms()).await?;
     latencies.intent.push(since.elapsed());
     if outcome != OrderIntentOutcome::Recorded {

@@ -98,6 +98,52 @@ impl fmt::Display for VendorReason {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct BusinessText(String);
+
+impl fmt::Debug for BusinessText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<business>")
+    }
+}
+
+fn strip_bracket_code(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    if bytes.len() >= 6 && bytes[0] == b'[' && bytes[1..5].iter().all(u8::is_ascii_digit) && bytes[5] == b']' {
+        return Some(&text[6..]);
+    }
+    None
+}
+
+fn clean_business_message(msg: &str) -> Option<String> {
+    let trimmed = msg.trim();
+    let extracted = if let Some(after_code) = strip_bracket_code(trimmed) {
+        let bytes = after_code.as_bytes();
+        if bytes.len() >= 8 && bytes[0] == b'(' && bytes[1..7].iter().all(u8::is_ascii_digit) && bytes[7] == b':' {
+            after_code[8..].strip_suffix(')').unwrap_or(&after_code[8..])
+        } else if bytes.len() >= 8 && bytes[0] == b'(' && bytes[1..7].iter().all(u8::is_ascii_digit) && bytes[7] == b')' {
+            &after_code[8..]
+        } else {
+            after_code
+        }
+    } else if trimmed.len() >= 7 && trimmed.as_bytes()[0] == b'[' && trimmed.as_bytes()[1..5].iter().all(u8::is_ascii_digit) && trimmed.as_bytes()[5] == b':' {
+        trimmed[6..].strip_suffix(']').unwrap_or(&trimmed[6..])
+    } else if let Some((head, _)) = trimmed.split_once('[')
+        && !head.trim().is_empty()
+    {
+        head
+    } else {
+        trimmed
+    };
+    let text = extracted.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let capped: String = text.chars().take(160).collect();
+    let capped = capped.trim();
+    (!capped.is_empty()).then(|| capped.to_owned())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     category: Category,
@@ -106,21 +152,22 @@ pub struct Failure {
     return_code: Option<i64>,
     detail: Option<CodeKey>,
     vendor_reason: Option<VendorReason>,
+    business_msg: Option<BusinessText>,
     rate_allowance: Option<u32>,
     note: Note,
 }
 
 impl Failure {
     pub fn transport(api_id: impl Into<Endpoint>, e: TransportError) -> Failure {
-        Failure { category: Transient, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, rate_allowance: None, note: Note::Transport(e) }
+        Failure { category: Transient, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, business_msg: None, rate_allowance: None, note: Note::Transport(e) }
     }
 
     pub fn queue_gone(api_id: impl Into<Endpoint>) -> Failure {
-        Failure { category: Transient, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, rate_allowance: None, note: Note::QueueGone }
+        Failure { category: Transient, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, business_msg: None, rate_allowance: None, note: Note::QueueGone }
     }
 
     pub fn protocol(api_id: impl Into<Endpoint>, note: Note) -> Failure {
-        Failure { category: Protocol, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, rate_allowance: None, note }
+        Failure { category: Protocol, api_id: api_id.into(), http_status: None, return_code: None, detail: None, vendor_reason: None, business_msg: None, rate_allowance: None, note }
     }
 
     pub fn schema(api_id: impl Into<Endpoint>, envelope: Envelope, note: Note) -> Failure {
@@ -131,13 +178,14 @@ impl Failure {
             return_code: Some(envelope.return_code),
             detail: None,
             vendor_reason: None,
+            business_msg: None,
             rate_allowance: None,
             note,
         }
     }
 
     pub fn restored_auth_block(detail: CodeKey) -> Failure {
-        Failure { category: AuthBlocked, api_id: Endpoint::ISSUE, http_status: None, return_code: None, detail: Some(detail), vendor_reason: None, rate_allowance: None, note: Note::None }
+        Failure { category: AuthBlocked, api_id: Endpoint::ISSUE, http_status: None, return_code: None, detail: Some(detail), vendor_reason: None, business_msg: None, rate_allowance: None, note: Note::None }
     }
 
     pub fn note(&self) -> &Note {
@@ -166,6 +214,12 @@ impl Failure {
 
     pub fn neutral_text(&self) -> Option<&'static str> {
         (self.category() == BusinessRejected && self.detail == Some(Rest(1904))).then_some(UNORDERABLE_SYMBOL_TEXT)
+    }
+
+    pub fn business_message(&self) -> Option<&str> {
+        self.neutral_text()
+            .or_else(|| self.vendor_reason.and_then(VendorReason::known_text))
+            .or_else(|| self.business_msg.as_ref().map(|text| text.0.as_str()))
     }
 
     pub fn detail(&self) -> Option<CodeKey> {
@@ -410,7 +464,7 @@ fn judge_unreadable(api_id: Endpoint, status: u16, body: Body, bytes: usize) -> 
         (200, _) => Protocol,
         _ => Unknown,
     };
-    Failure { category, api_id, http_status: Some(status), return_code: None, detail: None, vendor_reason: None, rate_allowance: None, note }
+    Failure { category, api_id, http_status: Some(status), return_code: None, detail: None, vendor_reason: None, business_msg: None, rate_allowance: None, note }
 }
 
 pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Envelope, Failure> {
@@ -434,6 +488,7 @@ pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Env
                 },
                 detail: None,
                 vendor_reason: None,
+                business_msg: None,
                 rate_allowance: None,
                 note: Note::MalformedReturnMessage,
             });
@@ -471,6 +526,7 @@ pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Env
         },
         detail: detail.map(Rest),
         vendor_reason: detail.and_then(|d| vendor_reason(msg, d)),
+        business_msg: if category == BusinessRejected { clean_business_message(msg).map(BusinessText) } else { None },
         rate_allowance: if category == RateLimit { read_rate_allowance(msg) } else { None },
         note,
     })
