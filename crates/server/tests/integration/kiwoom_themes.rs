@@ -170,6 +170,26 @@ async fn bad_periods_and_theme_codes_are_refused_before_kiwoom_is_called() {
     assert!(h.kiwoom.sent.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn period_days_query_selects_date_tp_for_list_and_members_and_shares_cache_with_days() {
+    let kiwoom = two_pages().page("ka90002", None, None, members_body(&["042660"]));
+    let h = Harness::start(kiwoom).await;
+    let (status, list) = h.get("/api/kiwoom-themes?periodDays=20&venue=krx").await;
+    assert_eq!(status, 200, "{list}");
+    assert_eq!(list["periodDays"], json!(20));
+    assert_eq!(h.kiwoom.sent("ka90001")[0].body["date_tp"], json!("20"));
+    assert_eq!(h.get("/api/kiwoom-themes?days=20&venue=krx").await.1, list);
+    assert_eq!(h.kiwoom.sent("ka90001").len(), 2);
+    let (status, same_both) = h.get("/api/kiwoom-themes?days=5&periodDays=5").await;
+    assert_eq!(status, 200, "{same_both}");
+    assert_eq!(same_both["periodDays"], json!(5));
+    assert_eq!(h.kiwoom.sent("ka90001")[2].body["date_tp"], json!("5"));
+    let (status, members) = h.get("/api/kiwoom-themes/319?periodDays=5").await;
+    assert_eq!(status, 200, "{members}");
+    assert_eq!(members["periodDays"], json!(5));
+    assert_eq!(h.kiwoom.sent("ka90002")[0].body["date_tp"], json!("5"));
+}
+
 fn members_body(codes: &[&str]) -> Value {
     json!({"return_code": 0, "flu_rt": "+1.00", "dt_prft_rt": "+1.00", "thema_comp_stk": codes.iter().map(|c| json!({"stk_cd": format!("{c}_AL"), "stk_nm": c, "cur_prc": "1000", "flu_sig": "2", "flu_rt": "+1.00", "acc_trde_qty": "10", "dt_prft_rt_n": "+1.00"})).collect::<Vec<_>>()})
 }
