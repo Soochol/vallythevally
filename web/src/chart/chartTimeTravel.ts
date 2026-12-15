@@ -272,7 +272,8 @@ export class ChartTimeTravel {
     const carryIntradayToDay = periodOnly && isIntraday(prev.period) && next.period === "D" && minuteModeDate !== null && minuteModeDate < today;
     const pendingDirectEnter = !wasReturningToLive && intradayPair && prevEnteringJump !== null && prevEnteringJump.forceMode ? prevEnteringJump : null;
     const keepsJump = wasInJumpMode && intradayPair && !wasReturningToLive;
-    const keepEnabled = periodOnly && !wasReturningToLive && !carryIntradayToDay && (Boolean(next.keepDateOnPeriodChange) || intradayPair || carryDayToIntraday);
+    const keepsPastView = keepsJump || pendingDirectEnter !== null;
+    const keepEnabled = periodOnly && !wasReturningToLive && !carryIntradayToDay && (Boolean(next.keepDateOnPeriodChange) || keepsPastView || carryDayToIntraday);
     const liveAtEnd = (!wasInJumpMode && activeCutoffOf(prevDayState) === null && !wasArchiveTickReplay) || keepsJump;
     const prevDayFallback = prevDayDate !== null ? { date: prevDayDate, interval: dayInterval(prevDayDate) } : null;
     const awaitingDayTarget = prevDayState.kind === "pendingLoad" || prevDayState.kind === "entering";
