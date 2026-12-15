@@ -6,10 +6,10 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-/// 프로세스 수명 동안 쥐고 있는다. drop하거나 프로세스가 죽으면 OS가 잠금을 푼다.
+/// 프로세스 수명 동안 쥐고 있는다. drop하면 잠금을 풀고, 프로세스가 죽으면 OS가 푼다.
 #[derive(Debug)]
 pub struct InstanceLock {
-    _file: File,
+    file: File,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +39,12 @@ impl fmt::Display for LockError {
 
 impl std::error::Error for LockError {}
 
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
 impl InstanceLock {
     pub fn held(&self) -> Held {
         Held(())
@@ -64,7 +70,7 @@ impl InstanceLock {
         file.set_len(0).map_err(io)?;
         file.seek(SeekFrom::Start(0)).map_err(io)?;
         writeln!(file, "{}", std::process::id()).map_err(io)?;
-        Ok(InstanceLock { _file: file })
+        Ok(InstanceLock { file })
     }
 }
 
@@ -84,6 +90,17 @@ mod tests {
         let msg = InstanceLock::acquire(&path).unwrap_err().to_string();
         assert!(msg.contains("다른 서버가 이미 실행 중이다") && msg.contains("server.lock"), "{msg}");
         drop(first);
+        InstanceLock::acquire(&path).unwrap();
+    }
+
+    #[test]
+    fn release_frees_the_lock_while_a_forked_child_still_holds_the_inherited_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.lock");
+        let lock = InstanceLock::acquire(&path).unwrap();
+        let _inherited = lock.file.try_clone().unwrap();
+        assert!(matches!(InstanceLock::acquire(&path), Err(LockError::Held { .. })));
+        drop(lock);
         InstanceLock::acquire(&path).unwrap();
     }
 
