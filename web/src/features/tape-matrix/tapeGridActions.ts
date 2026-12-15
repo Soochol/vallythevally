@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
-import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
+import { clearCell, clearGrid, DEFAULT_TAPE_GRID, putSymbol, setCellVenue, TAPE_INDEX_NOTICE, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { isStockCode } from "../../lib/symbol";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -90,7 +90,7 @@ export function chooseTapeCellVenue(id: WindowId, index: number, venue: Venue | 
 
 export function dropOnTapeCell(queryClient: QueryClient, id: WindowId, index: number, payload: SymbolDragPayload): void {
   if (!isStockCode(payload.code)) {
-    useSelectionStore.getState().showToast("지수는 호가 미니 그리드에 넣을 수 없습니다");
+    useSelectionStore.getState().showToast(TAPE_INDEX_NOTICE);
     return;
   }
   const venue = payload.cell === undefined ? undefined : (payload.cell.venue ?? null);

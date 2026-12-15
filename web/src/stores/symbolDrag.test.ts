@@ -139,6 +139,13 @@ describe("symbolDrag", () => {
     expect(useSelectionStore.getState().toast?.text).toBe("빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요");
   });
 
+  it.each(["panel", "tab"] as const)("tells the user an index cannot go into the tape matrix when dropped on its %s", (surface) => {
+    const id = windowId("tape_matrix");
+    applySymbolDrop(id, "tape_matrix", { code: "IDX:001", name: "코스피", sourceWindow: windowId("watchlist") }, surface);
+    expect(tapeCells(id)).toEqual([]);
+    expect(useSelectionStore.getState().toast?.text).toBe("지수는 호가 미니 그리드에 넣을 수 없습니다");
+  });
+
   it("keeps the venue of a dragged cell when the drop lands in the first empty cell", () => {
     const id = windowId("tape_matrix");
     applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("chart-a1"), cell: { index: 3, venue: "nxt" } }, "panel");

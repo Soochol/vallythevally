@@ -282,7 +282,7 @@ describe("addSymbolToTapeMatrixFields · tapeMatrixAddNotice", () => {
     expect(outcome).toEqual({ result: "full" });
     expect(tapeMatrixAddNotice("full")).toBe("빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요");
     expect(tapeMatrixAddNotice("added")).toBeNull();
-    expect(tapeMatrixAddNotice("invalid")).toBeNull();
+    expect(tapeMatrixAddNotice("invalid")).toBe("지수는 호가 미니 그리드에 넣을 수 없습니다");
   });
 
   it("주식 코드가 아니면 invalid이고 소문자는 대문자로 받는다", () => {

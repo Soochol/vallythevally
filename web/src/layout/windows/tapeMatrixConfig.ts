@@ -298,8 +298,11 @@ export function addSymbolToTapeMatrixFields(
   return { result: "added", grid: putSymbol(grid, index, normalized, venue) };
 }
 
+export const TAPE_INDEX_NOTICE = "지수는 호가 미니 그리드에 넣을 수 없습니다";
+
 export function tapeMatrixAddNotice(result: TapeMatrixAddResult): string | null {
   if (result === "full") return "빈 칸이 없습니다. 바꿀 칸에 직접 놓으세요";
+  if (result === "invalid") return TAPE_INDEX_NOTICE;
   return null;
 }
 

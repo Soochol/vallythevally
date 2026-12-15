@@ -410,6 +410,15 @@ describe("끌어 놓기", () => {
     expect(cellsOf()).toEqual(cells);
   });
 
+  it("지수를 칸에 놓으면 창 틀·탭에 놓았을 때와 같은 알림이 뜨고 칸은 바뀌지 않는다", () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, null] });
+    renderWindow();
+    startDrag({ code: "IDX:001", name: "코스피" });
+    dropOn(cellEl(1));
+    expect(cellsOf()).toEqual([{ symbol: "005930" }, null]);
+    expect(screen.getByText("지수는 호가 미니 그리드에 넣을 수 없습니다")).toBeTruthy();
+  });
+
   it("같은 종목을 이미 있는 칸 옆 칸에 또 놓을 수 있다", () => {
     seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }] });
     renderWindow();
