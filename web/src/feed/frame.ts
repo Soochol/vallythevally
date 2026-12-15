@@ -15,9 +15,11 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import type { WhaleRow } from "../api/generated/contract/WhaleRow";
 import type { WhaleSide } from "../api/generated/contract/WhaleSide";
 import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
+import type { WhaleTierRow } from "../api/generated/contract/WhaleTierRow";
 
 export const FEED_FRAME_VERSION = 3;
 const LEGACY_FEED_FRAME_VERSION = 2;
+export const WHALE_FRAME_VERSION = 4;
 export const FEED_HEADER_BYTES = 16;
 export const MAX_BOOK_LEVELS = 10;
 export const MAX_TRADES_PER_FRAME = 4096;
@@ -34,7 +36,10 @@ export const MAX_WHALE_EVENTS_PER_FRAME = 4096;
 export const MAX_WHALE_SUMMARIES_PER_FRAME = 4096;
 export const WHALE_CODE_BYTES = 6;
 export const WHALE_ROW_BYTES = 43;
-export const WHALE_SUMMARY_ROW_BYTES = 58;
+const LEGACY_WHALE_SUMMARY_ROW_BYTES = 58;
+export const WHALE_SUMMARY_ROW_BYTES = LEGACY_WHALE_SUMMARY_ROW_BYTES + 1;
+export const MAX_WHALE_TIERS = 8;
+export const WHALE_TIER_BYTES = 36;
 export const WHALE_STREAM_SYMBOL = "WHALE:ALL";
 
 const TRADE_PRINT_BYTES = 27;
@@ -174,6 +179,23 @@ function readBrokerRows(r: Reader, count: number): BrokerRow[] {
     rows.push({ code, name, cumulativeQty: r.u64(), changeQty: r.i64() });
   }
   return rows;
+}
+
+function readWhaleTiers(r: Reader): WhaleTierRow[] {
+  const count = r.u8();
+  if (count > MAX_WHALE_TIERS) throw new FrameDecodeError(`고래 금액 단계 ${count}개는 상한을 넘는다`);
+  if (r.remaining() < count * WHALE_TIER_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+  const tiers: WhaleTierRow[] = [];
+  for (let i = 0; i < count; i++) {
+    const minWon = r.u32();
+    const buyCount = r.u32();
+    const sellCount = r.u32();
+    const buyWon = r.i64();
+    const sellWon = r.i64();
+    const lastAt = r.i64();
+    tiers.push({ minWon, buyCount, sellCount, buyWon, sellWon, lastAt });
+  }
+  return tiers;
 }
 
 function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
@@ -338,7 +360,9 @@ function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
       }
       const summaryCount = r.u16();
       if (summaryCount > MAX_WHALE_SUMMARIES_PER_FRAME) throw new FrameDecodeError(`고래 요약 ${summaryCount}건은 상한을 넘는다`);
-      if (r.remaining() < summaryCount * WHALE_SUMMARY_ROW_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+      const tiered = version === WHALE_FRAME_VERSION;
+      const summaryBytes = tiered ? WHALE_SUMMARY_ROW_BYTES : LEGACY_WHALE_SUMMARY_ROW_BYTES;
+      if (r.remaining() < summaryCount * summaryBytes) throw new FrameDecodeError("프레임이 잘렸다");
       const summaries: WhaleSummaryRow[] = [];
       for (let i = 0; i < summaryCount; i++) {
         const code = decodeAscii(r.bytes(WHALE_CODE_BYTES), "whaleCode");
@@ -350,7 +374,8 @@ function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
         const maxSellWon = r.i64();
         const lastPrice = r.u32();
         const lastAt = r.i64();
-        summaries.push({ code, buyCount, sellCount, buyWon, sellWon, maxBuyWon, maxSellWon, lastPrice, lastAt });
+        const tiers = tiered ? readWhaleTiers(r) : [];
+        summaries.push({ code, buyCount, sellCount, buyWon, sellWon, maxBuyWon, maxSellWon, lastPrice, lastAt, tiers });
       }
       return { channel, data: { reset, watchedCount, events, summaries } };
     }
@@ -365,9 +390,10 @@ export function decodeFeedFrame(bytes: ArrayBuffer | ArrayBufferView): FeedFrame
   const view = bytes instanceof ArrayBuffer ? new DataView(bytes) : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const r = new Reader(view);
   const version = r.u8();
-  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
+  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION && version !== WHALE_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
   const kind = tag(KINDS, r.u8(), 1, "kind");
   const channel = tag(CHANNELS, r.u8(), 1, "channel");
+  if (version === WHALE_FRAME_VERSION && channel !== "whales") throw new FrameDecodeError(`${channel} 채널은 프레임 형식 ${version}을 쓰지 않는다`);
   const venue = tag(VENUES, r.u8(), 0, "venue");
   const symbol = r.u32();
   const sequence = r.u64();
@@ -476,6 +502,7 @@ function encodeWhaleRows(rows: readonly WhaleRow[]): EncodedWhaleRow[] {
 
 function encodeWhaleSummaries(rows: readonly WhaleSummaryRow[]): EncodedWhaleSummaryRow[] {
   if (rows.length > MAX_WHALE_SUMMARIES_PER_FRAME) throw new FrameEncodeError(`whaleSummaries가 상한 ${MAX_WHALE_SUMMARIES_PER_FRAME}개를 넘는다`);
+  if (rows.some((row) => row.tiers.length > MAX_WHALE_TIERS)) throw new FrameEncodeError(`whaleTiers가 상한 ${MAX_WHALE_TIERS}개를 넘는다`);
   return rows.map((row) => ({ code: encodeWhaleCode(row.code), row }));
 }
 
@@ -663,7 +690,7 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
       const events = encodeWhaleRows(whales.events);
       const summaries = encodeWhaleSummaries(whales.summaries);
       return {
-        size: 9 + events.length * WHALE_ROW_BYTES + summaries.length * WHALE_SUMMARY_ROW_BYTES,
+        size: 9 + events.length * WHALE_ROW_BYTES + summaries.reduce((bytes, { row }) => bytes + WHALE_SUMMARY_ROW_BYTES + row.tiers.length * WHALE_TIER_BYTES, 0),
         write: (w) => {
           w.u8(whales.reset ? 1 : 0);
           w.u32(whales.watchedCount);
@@ -688,6 +715,15 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
             w.i64(row.maxSellWon);
             w.u32(row.lastPrice);
             w.i64(row.lastAt);
+            w.u8(row.tiers.length);
+            for (const tier of row.tiers) {
+              w.u32(tier.minWon);
+              w.u32(tier.buyCount);
+              w.u32(tier.sellCount);
+              w.i64(tier.buyWon);
+              w.i64(tier.sellWon);
+              w.i64(tier.lastAt);
+            }
           }
         },
       };
@@ -703,7 +739,7 @@ export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
   const prepared = prepareBody(frame.body);
   const out = new Uint8Array(FEED_HEADER_BYTES + prepared.size);
   const w = new Writer(out);
-  w.u8(FEED_FRAME_VERSION);
+  w.u8(frame.body.channel === "whales" ? WHALE_FRAME_VERSION : FEED_FRAME_VERSION);
   w.u8(tagIndex(KINDS, frame.kind, 1, "kind"));
   w.u8(tagIndex(CHANNELS, frame.body.channel, 1, "channel"));
   w.u8(tagIndex(VENUES, frame.venue, 0, "venue"));

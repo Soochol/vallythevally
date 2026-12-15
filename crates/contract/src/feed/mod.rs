@@ -7,6 +7,7 @@ use crate::SymbolCode;
 use crate::wire::DecodeError;
 
 pub const FEED_FRAME_VERSION: u8 = 3;
+pub const WHALE_FRAME_VERSION: u8 = 4;
 pub const FEED_HEADER_BYTES: usize = 16;
 pub const MAX_BOOK_LEVELS: usize = 10;
 pub const MAX_TRADES_PER_FRAME: usize = 4096;
@@ -33,7 +34,9 @@ pub const MAX_WHALE_EVENTS_PER_FRAME: usize = 4096;
 pub const MAX_WHALE_SUMMARIES_PER_FRAME: usize = 4096;
 pub const WHALE_CODE_BYTES: usize = 6;
 pub const WHALE_ROW_BYTES: usize = 43;
-pub const WHALE_SUMMARY_ROW_BYTES: usize = 58;
+pub const WHALE_SUMMARY_ROW_BYTES: usize = 59;
+pub const MAX_WHALE_TIERS: usize = 8;
+pub const WHALE_TIER_BYTES: usize = 36;
 pub const WHALE_STREAM_SYMBOL: &str = "WHALE:ALL";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -537,6 +540,21 @@ pub struct WhaleRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
+pub struct WhaleTierRow {
+    pub min_won: u32,
+    pub buy_count: u32,
+    pub sell_count: u32,
+    #[ts(type = "number")]
+    pub buy_won: i64,
+    #[ts(type = "number")]
+    pub sell_won: i64,
+    #[ts(type = "number")]
+    pub last_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
 pub struct WhaleSummaryRow {
     pub code: String,
     pub buy_count: u32,
@@ -552,6 +570,8 @@ pub struct WhaleSummaryRow {
     pub last_price: u32,
     #[ts(type = "number")]
     pub last_at: i64,
+    #[serde(default)]
+    pub tiers: Vec<WhaleTierRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -55,6 +55,7 @@ const summaryRow = (overrides: Partial<WhaleSummaryRow> = {}): WhaleSummaryRow =
   maxSellWon: 0,
   lastPrice: 75_000,
   lastAt: 1_795_000_100,
+  tiers: [],
   ...overrides,
 });
 
@@ -80,6 +81,7 @@ describe("허브 고래 경로", () => {
       maxSellWon: 120_000_000,
       lastPrice: 75_000,
       lastAt: 1_795_000_100,
+      tiers: [],
     });
   });
 
@@ -116,7 +118,7 @@ describe("허브 고래 경로", () => {
     const first = whaleRow();
     const firstSummary = summaryRow();
     const second = whaleRow({ id: 2, at: 1_795_000_120, code: "000660", side: "sell", price: 180_000, quantity: 1_000, amountWon: 180_000_000 });
-    const secondSummary = summaryRow({ code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: 1_795_000_120 });
+    const secondSummary = summaryRow({ code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: 1_795_000_120, tiers: [] });
 
     sub!.handler({ type: "frame", stream: sub!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 10, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 2_650, events: [first], summaries: [firstSummary] } } } });
     sub!.handler({ type: "frame", stream: sub!.ref, frame: { kind: "delta", venue: "combined", symbol: 10, sequence: 2, body: { channel: "whales", data: { reset: false, watchedCount: 2_650, events: [second], summaries: [secondSummary] } } } });

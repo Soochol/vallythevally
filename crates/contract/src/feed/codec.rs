@@ -3,13 +3,14 @@ use crate::wire::{DecodeError, EncodeError, Reader, Writer};
 use super::{
     AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BROKER_TRAILER_BYTES, BookLevel, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, ExpectedFill, FEED_FRAME_VERSION,
     FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedHeader, FeedVenue, FrameKind, INDEX_BODY_BYTES, IndexState, MAX_BOOK_LEVELS, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES,
-    MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, MINUTE_BAR_BYTES,
+    MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, MAX_WHALE_TIERS, MINUTE_BAR_BYTES,
     MinuteBar, MinuteBars, PROGRAM_ROW_BYTES, PrintVenue, ProgramRow, QUOTE_BODY_BYTES, QuoteState, Sequence, StreamKey, SymbolId, TRADE_PRINT_BYTES, TradePrint, TradeSide, VI_CODE_BYTES,
-    VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow, WHALE_CODE_BYTES, WHALE_ROW_BYTES, WHALE_SUMMARY_ROW_BYTES, WhaleFrame, WhaleRow, WhaleSide, WhaleSummaryRow,
+    VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow, WHALE_CODE_BYTES, WHALE_FRAME_VERSION, WHALE_ROW_BYTES, WHALE_SUMMARY_ROW_BYTES, WHALE_TIER_BYTES, WhaleFrame, WhaleRow, WhaleSide, WhaleSummaryRow, WhaleTierRow,
 };
 
 const LEGACY_FEED_FRAME_VERSION: u8 = 2;
 const LEGACY_TRADE_PRINT_BYTES: usize = 18;
+const LEGACY_WHALE_SUMMARY_ROW_BYTES: usize = 58;
 const TRADE_FLAG_STRENGTH: u8 = 1 << 0;
 const TRADE_FLAG_SAME_TIME_RATIO: u8 = 1 << 1;
 const TRADE_FLAGS_MASK: u8 = 0x03;
@@ -37,11 +38,14 @@ impl FeedHeader {
 
     fn read(reader: &mut Reader<'_>) -> Result<(FeedHeader, u8), DecodeError> {
         let version = reader.u8()?;
-        if version != FEED_FRAME_VERSION && version != LEGACY_FEED_FRAME_VERSION {
+        if version != FEED_FRAME_VERSION && version != LEGACY_FEED_FRAME_VERSION && version != WHALE_FRAME_VERSION {
             return Err(DecodeError::UnknownVersion(version));
         }
         let kind = FrameKind::from_wire(reader.u8()?)?;
         let channel = FeedChannel::from_wire(reader.u8()?)?;
+        if version == WHALE_FRAME_VERSION && channel != FeedChannel::Whales {
+            return Err(DecodeError::UnknownVersion(version));
+        }
         let venue = FeedVenue::from_wire(reader.u8()?)?;
         let symbol = SymbolId(reader.u32()?);
         let sequence = Sequence(reader.u64()?);
@@ -66,7 +70,7 @@ impl FeedFrame {
                 }
                 FeedBody::AfterHours(_) => AFTER_HOURS_BODY_BYTES,
                 FeedBody::Vi(vi) => 1 + 2 + vi.rows.len() * VI_ROW_BYTES,
-                FeedBody::Whales(whales) => 1 + 4 + 2 + whales.events.len() * WHALE_ROW_BYTES + 2 + whales.summaries.len() * WHALE_SUMMARY_ROW_BYTES,
+                FeedBody::Whales(whales) => 1 + 4 + 2 + whales.events.len() * WHALE_ROW_BYTES + 2 + whales.summaries.iter().map(|summary| WHALE_SUMMARY_ROW_BYTES + summary.tiers.len() * WHALE_TIER_BYTES).sum::<usize>(),
             }
     }
 
@@ -74,7 +78,7 @@ impl FeedFrame {
         self.check_limits()?;
         out.reserve(self.encoded_len());
         let mut w = Writer(out);
-        w.u8(FEED_FRAME_VERSION);
+        w.u8(if matches!(self.body, FeedBody::Whales(_)) { WHALE_FRAME_VERSION } else { FEED_FRAME_VERSION });
         w.u8(self.kind.wire());
         w.u8(self.body.channel().wire());
         w.u8(self.venue.wire());
@@ -220,6 +224,15 @@ impl FeedFrame {
                     w.i64(summary.max_sell_won);
                     w.u32(summary.last_price);
                     w.i64(summary.last_at);
+                    w.u8(summary.tiers.len() as u8);
+                    for tier in &summary.tiers {
+                        w.u32(tier.min_won);
+                        w.u32(tier.buy_count);
+                        w.u32(tier.sell_count);
+                        w.i64(tier.buy_won);
+                        w.i64(tier.sell_won);
+                        w.i64(tier.last_at);
+                    }
                 }
             }
         }
@@ -460,7 +473,9 @@ impl FeedFrame {
                 if summary_count > MAX_WHALE_SUMMARIES_PER_FRAME {
                     return Err(DecodeError::TooMany { field: "whaleSummaries", count: summary_count, max: MAX_WHALE_SUMMARIES_PER_FRAME });
                 }
-                if r.remaining() < summary_count * WHALE_SUMMARY_ROW_BYTES {
+                let has_tiers = version == WHALE_FRAME_VERSION;
+                let summary_bytes = if has_tiers { WHALE_SUMMARY_ROW_BYTES } else { LEGACY_WHALE_SUMMARY_ROW_BYTES };
+                if r.remaining() < summary_count * summary_bytes {
                     return Err(DecodeError::Truncated);
                 }
                 let mut summaries = Vec::with_capacity(summary_count);
@@ -478,7 +493,15 @@ impl FeedFrame {
                     let max_sell_won = r.i64()?;
                     let last_price = r.u32()?;
                     let last_at = r.i64()?;
-                    summaries.push(WhaleSummaryRow { code, buy_count, sell_count, buy_won, sell_won, max_buy_won, max_sell_won, last_price, last_at });
+                    let tier_count = if has_tiers { usize::from(r.u8()?) } else { 0 };
+                    if tier_count > MAX_WHALE_TIERS {
+                        return Err(DecodeError::TooMany { field: "whaleTiers", count: tier_count, max: MAX_WHALE_TIERS });
+                    }
+                    let mut tiers = Vec::with_capacity(tier_count);
+                    for _ in 0..tier_count {
+                        tiers.push(WhaleTierRow { min_won: r.u32()?, buy_count: r.u32()?, sell_count: r.u32()?, buy_won: r.i64()?, sell_won: r.i64()?, last_at: r.i64()? });
+                    }
+                    summaries.push(WhaleSummaryRow { code, buy_count, sell_count, buy_won, sell_won, max_buy_won, max_sell_won, last_price, last_at, tiers });
                 }
                 FeedBody::Whales(WhaleFrame { reset, watched_count, events, summaries })
             }
@@ -530,6 +553,7 @@ impl FeedFrame {
                     }
                 }
                 for summary in &whales.summaries {
+                    check("whaleTiers", summary.tiers.len(), MAX_WHALE_TIERS)?;
                     if summary.code.len() != WHALE_CODE_BYTES || !summary.code.is_ascii() {
                         return Err(EncodeError::BadText { field: "whaleCode" });
                     }

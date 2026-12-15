@@ -355,6 +355,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<WhaleEvent>(),
         generated::<WhaleSide>(),
         generated::<WhaleStockSummary>(),
+        generated::<WhaleTier>(),
         generated::<ServerMode>(),
         generated::<ServerModeKind>(),
         generated::<Side>(),

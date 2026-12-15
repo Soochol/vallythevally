@@ -36,6 +36,7 @@ export function legacyWhaleSummary(row: WhaleSummaryRow): WhaleStockSummary {
     maxSellWon: row.maxSellWon,
     lastPrice: row.lastPrice,
     lastAt: row.lastAt,
+    tiers: row.tiers,
   };
 }
 

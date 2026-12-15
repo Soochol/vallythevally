@@ -12,7 +12,10 @@ import {
   MAX_VI_ROWS_PER_FRAME,
   MAX_WHALE_EVENTS_PER_FRAME,
   MAX_WHALE_SUMMARIES_PER_FRAME,
+  MAX_WHALE_TIERS,
+  WHALE_FRAME_VERSION,
   WHALE_ROW_BYTES,
+  WHALE_SUMMARY_ROW_BYTES,
   decodeFeedFrame,
   encodeFeedFrame,
 } from "./frame";
@@ -223,7 +226,7 @@ describe("허브 이진 프레임", () => {
     expect(() => decodeFeedFrame(badWhaleSummariesCount)).toThrow(FrameDecodeError);
 
     const whaleRow = { id: 1, at: 1795000010, code: "005930", side: "buy" as const, price: 71500, quantity: 3000, amountWon: 214500000 };
-    const whaleSummary = { code: "005930", buyCount: 1, sellCount: 0, buyWon: 214500000, sellWon: 0, maxBuyWon: 214500000, maxSellWon: 0, lastPrice: 71500, lastAt: 1795000010 };
+    const whaleSummary = { code: "005930", buyCount: 1, sellCount: 0, buyWon: 214500000, sellWon: 0, maxBuyWon: 214500000, maxSellWon: 0, lastPrice: 71500, lastAt: 1795000010, tiers: [] };
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: Array.from({ length: MAX_WHALE_EVENTS_PER_FRAME + 1 }, () => whaleRow), summaries: [] } } })).toThrow(FrameEncodeError);
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [], summaries: Array.from({ length: MAX_WHALE_SUMMARIES_PER_FRAME + 1 }, () => whaleSummary) } } })).toThrow(FrameEncodeError);
     for (const code of ["00593", "0059301", "한글"]) {
@@ -231,5 +234,30 @@ describe("허브 이진 프레임", () => {
       expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [], summaries: [{ ...whaleSummary, code }] } } })).toThrow(FrameEncodeError);
     }
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [{ ...whaleRow, side: "bogus" as never }], summaries: [] } } })).toThrow(FrameEncodeError);
+  });
+
+  test("고래 프레임만 새 형식을 쓰고 직전 형식은 금액 단계 없이 읽는다", () => {
+    const legacy = decodeFeedFrame(unhex("03020a00e80300005b00000000000000005a0a000001000300000000000000d486fd6a0000000030303539333002e8160100d00700000000000080f482080000000001003030353933300100000001000000a002c90c0000000080f4820800000000a002c90c0000000080f4820800000000e8160100d486fd6a00000000"));
+    const current = byName("whales-delta-combined").frame;
+    if (legacy.body.channel !== "whales" || current.body.channel !== "whales") throw new Error("고래 프레임이 아니다");
+    expect(legacy.body.data).toEqual({ ...current.body.data, summaries: current.body.data.summaries.map((row) => ({ ...row, tiers: [] })) });
+    expect(encodeFeedFrame(legacy)[0]).toBe(WHALE_FRAME_VERSION);
+
+    const trades = unhex(byName("trades-delta-combined").hex);
+    expect(trades[0]).toBe(3);
+    trades[0] = WHALE_FRAME_VERSION;
+    expect(() => decodeFeedFrame(trades)).toThrow(FrameDecodeError);
+  });
+
+  test("고래 금액 단계 수가 상한을 넘으면 읽지도 쓰지도 않는다", () => {
+    const c = byName("whales-delta-combined");
+    const bytes = unhex(c.hex);
+    bytes[FEED_HEADER_BYTES + 7 + WHALE_ROW_BYTES + 2 + WHALE_SUMMARY_ROW_BYTES - 1] = MAX_WHALE_TIERS + 1;
+    expect(() => decodeFeedFrame(bytes)).toThrow(FrameDecodeError);
+    const { body } = c.frame;
+    if (body.channel !== "whales") throw new Error("고래 프레임이 아니다");
+    const [row] = body.data.summaries;
+    const tiers = Array.from({ length: MAX_WHALE_TIERS + 1 }, () => row!.tiers[0]!);
+    expect(() => encodeFeedFrame({ ...c.frame, body: { channel: "whales", data: { ...body.data, summaries: [{ ...row!, tiers }] } } })).toThrow(FrameEncodeError);
   });
 });

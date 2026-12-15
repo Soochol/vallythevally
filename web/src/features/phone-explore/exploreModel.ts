@@ -12,8 +12,6 @@ import { startRanking } from "../ranking/rankingChoices";
 import type { RankingKind } from "../../layout/windows/rankingKinds";
 import {
   buildWhaleDaySummaries,
-  selectWhaleRows,
-  toWhaleDaySummary,
   type WhaleDaySummary,
 } from "../whale/whaleModel";
 
@@ -119,19 +117,15 @@ export function buildWhaleRankingRows(
   nameOf: (code: SymbolCode) => string,
 ): readonly ExploreWhaleRow[] {
   const daySummaries = buildWhaleDaySummaries(summaries, events);
-  const ordered = selectWhaleRows(events, "net", null, summaries, {
-    minWon: 0,
-    side: "all",
-    summaryBySymbol: daySummaries,
-  });
-  return ordered.map((ev, index) => {
-    const summary = daySummaries.get(ev.symbol) ?? toWhaleDaySummary(summaries.get(ev.symbol), ev);
-    const lastPrice = summary.lastPrice > 0 ? summary.lastPrice : ev.price > 0 ? ev.price : null;
+  const ordered = [...daySummaries]
+    .filter(([, summary]) => summary.totalCount > 0)
+    .sort(([, a], [, b]) => b.netWon - a.netWon || b.totalWon - a.totalWon || b.lastAt - a.lastAt);
+  return ordered.map(([code, summary], index) => {
     return {
       rank: index + 1,
-      code: ev.symbol,
-      name: nameOf(ev.symbol),
-      price: lastPrice,
+      code,
+      name: nameOf(code),
+      price: summary.lastPrice > 0 ? summary.lastPrice : null,
       netWon: summary.netWon,
       totalWon: summary.totalWon,
       buyPct: summary.buyPct,

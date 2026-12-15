@@ -70,6 +70,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<ViFrame>(),
         generated::<WhaleSide>(),
         generated::<WhaleRow>(),
+        generated::<WhaleTierRow>(),
         generated::<WhaleSummaryRow>(),
         generated::<WhaleFrame>(),
         generated::<FrameKind>(),

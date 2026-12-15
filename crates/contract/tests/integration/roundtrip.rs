@@ -130,8 +130,11 @@ fn frames() -> Vec<FeedFrame> {
                     WhaleRow { id: 2, at: 1_795_000_011, code: "000660".to_owned(), side: WhaleSide::Sell, price: 180_000, quantity: 1_000, amount_won: 180_000_000 },
                 ],
                 summaries: vec![
-                    WhaleSummaryRow { code: "005930".to_owned(), buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, max_buy_won: 214_500_000, max_sell_won: 0, last_price: 71_500, last_at: 1_795_000_010 },
-                    WhaleSummaryRow { code: "000660".to_owned(), buy_count: 0, sell_count: 1, buy_won: 0, sell_won: 180_000_000, max_buy_won: 0, max_sell_won: 180_000_000, last_price: 180_000, last_at: 1_795_000_011 },
+                    WhaleSummaryRow { code: "005930".to_owned(), buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, max_buy_won: 214_500_000, max_sell_won: 0, last_price: 71_500, last_at: 1_795_000_010, tiers: vec![
+                        WhaleTierRow { min_won: 30_000_000, buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, last_at: 1_795_000_010 },
+                        WhaleTierRow { min_won: 50_000_000, buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, last_at: 1_795_000_010 },
+                    ] },
+                    WhaleSummaryRow { code: "000660".to_owned(), buy_count: 0, sell_count: 1, buy_won: 0, sell_won: 180_000_000, max_buy_won: 0, max_sell_won: 180_000_000, last_price: 180_000, last_at: 1_795_000_011, tiers: vec![] },
                 ],
             }),
         },
@@ -196,6 +199,23 @@ fn legacy_v2_trade_frames_decode_without_strength() {
     let zero_decoded = FeedFrame::decode(&zero_flags).unwrap();
     let FeedBody::Trades(prints) = zero_decoded.body else { panic!("trades expected") };
     assert_eq!((prints[0].strength_centi, prints[0].same_time_ratio_centi), (None, None));
+}
+
+#[test]
+fn whale_frames_use_their_own_version_and_the_previous_layout_decodes_without_tiers() {
+    let legacy = "03020a00e80300005b00000000000000005a0a000001000300000000000000d486fd6a0000000030303539333002e8160100d00700000000000080f482080000000001003030353933300100000001000000a002c90c0000000080f4820800000000a002c90c0000000080f4820800000000e8160100d486fd6a00000000";
+    let bytes: Vec<u8> = (0..legacy.len()).step_by(2).map(|at| u8::from_str_radix(&legacy[at..at + 2], 16).unwrap()).collect();
+    assert_eq!(bytes[0], FEED_FRAME_VERSION);
+    let decoded = FeedFrame::decode(&bytes).unwrap();
+    let FeedBody::Whales(whales) = &decoded.body else { panic!("whales expected") };
+    assert_eq!((whales.summaries[0].buy_won, whales.summaries[0].sell_won), (214_500_000, 142_800_000));
+    assert!(whales.summaries[0].tiers.is_empty());
+    assert_eq!(decoded.to_bytes().unwrap()[0], WHALE_FRAME_VERSION);
+
+    let mut trades = frames()[0].to_bytes().unwrap();
+    assert_eq!(trades[0], FEED_FRAME_VERSION);
+    trades[0] = WHALE_FRAME_VERSION;
+    assert_eq!(FeedFrame::decode(&trades), Err(DecodeError::UnknownVersion(WHALE_FRAME_VERSION)));
 }
 
 #[test]

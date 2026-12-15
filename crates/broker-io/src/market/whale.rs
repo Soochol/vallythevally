@@ -2,11 +2,12 @@ use std::collections::{HashMap, VecDeque};
 
 use domain::{KstTime, StockCode, Symbol};
 
-use browser_contract::{ServerMessage, SymbolCode, UnixSeconds, WhaleEvent, WhaleSide, WhaleStockSummary};
+use browser_contract::{ServerMessage, SymbolCode, UnixSeconds, WhaleEvent, WhaleSide, WhaleStockSummary, WhaleTier};
 use crate::market_source::stream::{Exchange, RealTick, TradeSide};
 use shared_data::{KeyedWhaleRecord, WHALE_MIN_AMOUNT_WON, WhaleLogRecord, WhaleLogSide, WhaleLogVenue};
 
 pub const WHALE_RECORD_MIN_WON: i64 = WHALE_MIN_AMOUNT_WON;
+pub const WHALE_TIER_MIN_WON: [u32; 5] = [30_000_000, 50_000_000, 100_000_000, 300_000_000, 500_000_000];
 pub const WHALE_MAX_EVENTS: usize = 2_000;
 pub const WHALE_BOARD_MAX_EVENTS: usize = 250_000;
 pub const WHALE_SNAPSHOT_RECENT_CAP: usize = 1_000;
@@ -102,6 +103,31 @@ impl WhaleDeduper {
         });
         self.queue.push_back((id, fingerprint));
         false
+    }
+}
+
+fn add_to_tiers(tiers: &mut Vec<WhaleTier>, side: WhaleSide, amount_won: i64, at: UnixSeconds) {
+    for (index, min_won) in WHALE_TIER_MIN_WON.into_iter().enumerate() {
+        if amount_won < i64::from(min_won) {
+            break;
+        }
+        if tiers.len() == index {
+            tiers.push(WhaleTier { min_won, buy_count: 0, sell_count: 0, buy_won: 0, sell_won: 0, last_at: at });
+        }
+        let tier = &mut tiers[index];
+        match side {
+            WhaleSide::Buy => {
+                tier.buy_count += 1;
+                tier.buy_won = tier.buy_won.saturating_add(amount_won);
+            }
+            WhaleSide::Sell => {
+                tier.sell_count += 1;
+                tier.sell_won = tier.sell_won.saturating_add(amount_won);
+            }
+        }
+        if at > tier.last_at {
+            tier.last_at = at;
+        }
     }
 }
 
@@ -373,7 +399,9 @@ impl WhaleBoard {
             max_sell_won: 0,
             last_price: price,
             last_at: at,
+            tiers: Vec::new(),
         });
+        add_to_tiers(&mut summary.tiers, side, amount_won, at);
         match side {
             WhaleSide::Buy => {
                 summary.buy_count += 1;
@@ -725,6 +753,61 @@ mod tests {
         assert_eq!(summaries.len(), 3);
         let hynix = summaries.iter().find(|s| s.symbol.0 == "000660").unwrap();
         assert_eq!(hynix.sell_count, 1);
+    }
+
+    fn tier_totals(tiers: &[WhaleTier]) -> Vec<(u32, u32, u32, i64, i64, i64)> {
+        tiers.iter().map(|tier| (tier.min_won, tier.buy_count, tier.sell_count, tier.buy_won, tier.sell_won, tier.last_at.0)).collect()
+    }
+
+    #[test]
+    fn each_tier_counts_only_trades_at_or_above_its_own_amount() {
+        let mut board = WhaleBoard::default();
+        let mut second = 0;
+        for min_won in WHALE_TIER_MIN_WON {
+            board.on_trade(&sample_tick("005930", 1, u64::from(min_won) - 1, Some(TradeSide::Sell)), kst(second)).unwrap();
+            board.on_trade(&sample_tick("005930", 1, u64::from(min_won), Some(TradeSide::Buy)), kst(second + 1)).unwrap();
+            second += 2;
+        }
+        let at = |second| kst(second).unix();
+        let (_, summaries) = board.snapshot_parts();
+        assert_eq!((summaries[0].buy_count, summaries[0].sell_count), (5, 5));
+        assert_eq!(
+            tier_totals(&summaries[0].tiers),
+            vec![
+                (30_000_000, 5, 4, 980_000_000, 949_999_996, at(9)),
+                (50_000_000, 4, 3, 950_000_000, 899_999_997, at(9)),
+                (100_000_000, 3, 2, 900_000_000, 799_999_998, at(9)),
+                (300_000_000, 2, 1, 800_000_000, 499_999_999, at(9)),
+                (500_000_000, 1, 0, 500_000_000, 0, at(9)),
+            ],
+        );
+    }
+
+    #[test]
+    fn tiers_keep_the_latest_time_of_their_own_trades_and_omit_amounts_never_reached() {
+        let mut board = WhaleBoard::default();
+        board.on_trade(&sample_tick("005930", 1, 60_000_000, Some(TradeSide::Buy)), kst(10)).unwrap();
+        board.on_trade(&sample_tick("005930", 1, 40_000_000, Some(TradeSide::Buy)), kst(20)).unwrap();
+        board.on_trade(&sample_tick("005930", 1, 10_000_000, Some(TradeSide::Buy)), kst(30)).unwrap();
+        let (_, summaries) = board.snapshot_parts();
+        assert_eq!(summaries[0].last_at, UnixSeconds(kst(30).unix()));
+        assert_eq!(
+            tier_totals(&summaries[0].tiers),
+            vec![(30_000_000, 2, 0, 100_000_000, 0, kst(20).unix()), (50_000_000, 1, 0, 60_000_000, 0, kst(10).unix())],
+        );
+    }
+
+    #[test]
+    fn tiers_include_trades_dropped_from_the_snapshot_event_list() {
+        let mut board = WhaleBoard::default();
+        let traded = WHALE_MAX_EVENTS as i64 + 500;
+        for second in 0..traded {
+            board.on_trade(&sample_tick("005930", 1, 50_000_000, Some(TradeSide::Buy)), kst(second)).unwrap();
+        }
+        let (events, summaries) = board.snapshot_parts();
+        assert_eq!(events.len(), WHALE_MAX_EVENTS);
+        let tier = summaries[0].tiers.iter().find(|tier| tier.min_won == 50_000_000).unwrap();
+        assert_eq!((i64::from(tier.buy_count), tier.buy_won), (traded, traded * 50_000_000));
     }
 
     #[test]
