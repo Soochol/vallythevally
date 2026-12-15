@@ -304,7 +304,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 ```
 
 1. **대상**: `origin/main`의 끝 커밋.
-2. **조건**: 그 커밋의 PR CI(`ci-ok`)가 초록이고, 개발 PC의 깨끗한 checkout을 그 커밋에 두고 돌린 **전체 e2e**(`python3 scripts/web.py e2e`, 옵션은 `--workers` 정도만)가 통과했어야 한다. 기록은 `target/web-runs/e2e-*/manifest.json`의 커밋·깨끗함·상태·명령으로 판정하고, `--quick`·spec 지정·`--grep`·`--shard` 실행은 세지 않는다. 다른 위치의 기록은 `--e2e-runs <폴더>`로 준다.
+2. **조건**: 그 커밋의 PR CI(`ci-ok`)가 초록이고, 개발 PC의 깨끗한 checkout을 그 커밋에 두고 돌린 **전체 e2e**(`python3 scripts/web.py e2e`, 옵션은 `--workers` 정도만)가 통과했어야 한다. 기록은 `target/web-runs/e2e-*/manifest.json`의 커밋·깨끗함·상태·명령으로 판정하고, `--quick`·`--changed`·spec 지정·`--grep`·`--shard` 실행은 세지 않는다. 다른 위치의 기록은 `--e2e-runs <폴더>`로 준다.
 3. **서버 확인**: ssh로 닿는지, 서버 checkout에 커밋하지 않은 변경이 없는지, 지금 HEAD에서 대상으로 앞으로만 갈 수 있는지 본다. 되돌리기는 이전 커밋을 다시 배포하지 않고 revert PR을 머지해 배포한다([여러 사용자 서비스 배포](multiuser-deploy.md#배포-되돌리기)).
 4. **단계**: 서버 checkout을 대상으로 맞춘 뒤(`main`에서 앞으로만) 아래 순서로 돈다. 한 단계가 실패하면 그 자리에서 멈춘다. 끝나면 `check_url`이 200인지 본다.
 

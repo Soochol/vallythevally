@@ -62,6 +62,16 @@ python3 scripts/web.py e2e --workers=6 --shard=1/2
 python3 scripts/web.py e2e --workers=6 --shard=2/2
 ```
 
+도는 범위는 시점에 따라 고른다.
+
+| 시점 | 명령 | 도는 것 |
+|---|---|---|
+| 개발 중 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드의 영향 spec |
+| PR 직전 한 번 | `python3 scripts/web.py e2e --quick` | 위 범위 + 핵심 묶음 8개 |
+| 배포 전 한 번 | `python3 scripts/web.py e2e` | 전체 |
+
+`--changed`는 `--quick`과 같은 기준으로 변경분과 영향 spec(최대 10개)을 찾고, 핵심 묶음은 변경과 관련될 때만 돌린다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 20개가 넘는 spec이 함께 가져오는 파일이 바뀌어도 전체로 확대하지 않고, PR 전에 `--quick`으로 확인하라고 알린다. 비교 기준은 `--quick`처럼 `--base`로 바꾼다.
+
 PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
 
 ```sh

@@ -775,6 +775,35 @@ class E2ESelectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             web.resolve_e2e_options(self.root, ["--quick", "--base", "--workers=4"])
 
+    def test_select_changed_picks_only_direct_and_affected_specs(self):
+        picked = e2e_select.select_changed_e2e_specs(
+            self.root, changed=["web/e2e/vault.spec.ts", "web/src/features/drawings/Tool.tsx", "web/src/features/search/Search.tsx"]
+        )
+        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/search.spec.ts"])
+
+    def test_select_changed_reports_a_broad_helper_without_running_everything(self):
+        for index in range(e2e_select.BROAD_IMPORT_THRESHOLD):
+            (self.root / "web/e2e" / f"extra-{index:02d}.spec.ts").write_text("import { test } from './fixtures/scenario';\n", encoding="utf-8")
+        picked = e2e_select.select_changed_e2e_specs(self.root, changed=["web/e2e/fixtures/scenario.ts", "web/e2e/vault.spec.ts"])
+        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts"])
+        self.assertEqual(picked["broad"], ["web/e2e/fixtures/scenario.ts"])
+
+    def test_changed_without_related_specs_runs_nothing(self):
+        with patch.object(e2e_select, "changed_files_in_repo", return_value=["docs/web-checks.md"]):
+            self.assertIsNone(web.resolve_e2e_options(self.root, ["--changed", "--workers", "4"]))
+            self.assertEqual(web.resolve_e2e_options(self.root, ["--changed", "e2e/vault.spec.ts"]), ["e2e/vault.spec.ts"])
+            with patch.object(web, "prepare_e2e") as prepare:
+                web.run_e2e(self.root, ["--changed"])
+            prepare.assert_not_called()
+
+    def test_changed_passes_base_and_options_and_rejects_quick(self):
+        with patch.object(e2e_select, "changed_files_in_repo", return_value=["web/e2e/vault.spec.ts"]) as changed_files:
+            resolved = web.resolve_e2e_options(self.root, ["--changed", "--base=main", "--workers=4", "e2e/vault.spec.ts"])
+        changed_files.assert_called_once_with(self.root, "main")
+        self.assertEqual(resolved, ["e2e/vault.spec.ts", "--workers=4"])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--changed"])
+
     def test_select_quick_errors_on_missing_base_ref(self):
         repo = self.root / "repo"
         repo.mkdir()

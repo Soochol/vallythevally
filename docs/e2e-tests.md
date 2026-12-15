@@ -24,7 +24,7 @@
 ## `launchOptions`와 선택기 규칙
 
 - 키움 직결·금고 시험은 [`web/playwright.config.ts`](../web/playwright.config.ts)의 `broker` 프로젝트와 [`web/e2e/fixtures/broker-args.ts`](../web/e2e/fixtures/broker-args.ts)가 공용 `launchOptions`를 준다. 개별 spec 파일에 `test.use({ launchOptions })`를 추가해 워커 풀을 쪼개지 않는다.
-- PR·사전 관문용 빠른 선택(`python3 scripts/web.py e2e --quick`)은 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `FEATURE_SPEC_PREFIXES`와 `CORE_E2E_SPECS`를 쓴다. 새 `web/src/features/<이름>` 디렉터리나 도메인 spec 접두사가 기존 이름과 다르면 `FEATURE_SPEC_PREFIXES`를 함께 맞춘다.
+- 개발 중 선택(`python3 scripts/web.py e2e --changed`)과 PR·사전 관문용 빠른 선택(`--quick`)은 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `FEATURE_SPEC_PREFIXES`를 쓰고, `--quick`은 `CORE_E2E_SPECS`를 더한다. 새 `web/src/features/<이름>` 디렉터리나 도메인 spec 접두사가 기존 이름과 다르면 `FEATURE_SPEC_PREFIXES`를 함께 맞춘다.
 
 예산 초과는 실패가 아니라 경고다. 실행이 끝나면 `budget-reporter.ts`가 30초를 넘은 시험을 오래 걸린 순서로 출력하고 실행의 `results/budget.json`에 남긴다. 예산은 `VALLY_E2E_BUDGET_MS`로 바꿀 수 있다.
 
