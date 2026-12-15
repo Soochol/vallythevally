@@ -83,6 +83,18 @@ async function dragFloatTo(page: Page, id: string, target: Point, before?: () =>
   await page.mouse.up();
 }
 
+const settleScroll = (scroller: Locator) => scroller.evaluate((element) => new Promise<void>((resolve) => {
+  let last = element.scrollLeft;
+  let still = 0;
+  const frame = () => {
+    still = element.scrollLeft === last ? still + 1 : 0;
+    last = element.scrollLeft;
+    if (still >= 6) resolve();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}));
+
 const translateX = (locator: Locator) => locator.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
 
 async function transformTransition(locator: Locator) {
@@ -300,7 +312,7 @@ test.describe("탭 줄", () => {
     await expect(ghost(page)).toBeVisible();
     await expect(preview(page)).toHaveCount(0);
     await expect.poll(() => translateX(tabSlot(page, "screener"))).toBeGreaterThan(0);
-    expect(await translateX(tabSlot(page, "watchlist"))).toBe(0);
+    await expect.poll(() => translateX(tabSlot(page, "watchlist"))).toBe(0);
     await shot(page, info, "cross-strip-mid-drag.png");
     expect(start.x).toBeLessThan(between.x);
     await page.mouse.up();
@@ -318,10 +330,12 @@ test.describe("탭 줄", () => {
     const view = await boxOf(scroller);
     await dragTo(page, { x: view.x + view.width - 8, y: view.y + view.height / 2 });
     await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(60);
+    await dragTo(page, { x: view.x + view.width - 70, y: view.y + view.height / 2 });
+    await settleScroll(scroller);
     await expect(slotOf(page, "g1")).toHaveCount(1);
-    const slot = await boxOf(slotOf(page, "g1"));
     const before = (await tabOrder(page, "g1")) as string[];
-    const tabStarts = await Promise.all(before.map(async (id) => (await boxOf(tabSlot(page, id))).x));
+    const slotLeft = await slotOf(page, "g1").evaluate((element) => new DOMMatrixReadOnly((element as HTMLElement).style.transform).m41);
+    const tabStarts = await scroller.evaluate((element) => Array.from(element.querySelectorAll<HTMLElement>("[data-tab-window]"), (tab) => tab.offsetLeft));
     const left = await scroller.evaluate((element) => element.scrollLeft);
     await page.mouse.up();
     await pollSaved(() => savedGroups(scenario).g1?.length).toBe(9);
@@ -329,7 +343,7 @@ test.describe("탭 줄", () => {
     const index = after.indexOf("watchlist");
     expect(index).toBeGreaterThan(1);
     expect(after.filter((id) => id !== "watchlist")).toEqual(before);
-    expect(index).toBe(before.filter((_, position) => tabStarts[position]! < slot.x).length);
+    expect(index).toBe(tabStarts.filter((start) => start < slotLeft).length);
     expect(left).toBeGreaterThan(60);
   });
 
