@@ -123,6 +123,41 @@ test("15:30 체결이 없는 종목은 15:35에 그 전 마지막 정규장 봉�
   view.unmount();
 });
 
+test("15:30 봉 대신 쓴 값은 보이는 채로 다시 묻고 15:30 봉이 늦게 오면 그 종가로 바꾼다", async () => {
+  const env = await openAt("15:36:00", REGULAR);
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,500"));
+  expect(env.barsCalls()).toBe(1);
+
+  env.krxBars = [...REGULAR, CLOSE_BAR];
+  await act(async () => {
+    vi.advanceTimersByTime(31_000);
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,700"));
+  expect(env.barsCalls()).toBe(2);
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.barsCalls()).toBe(2);
+  view.client.clear();
+  view.unmount();
+});
+
+test("15:30 봉이 끝내 없으면 16:00 뒤에 받은 자료에서 묻기를 멈추고 대신 쓴 값을 남긴다", async () => {
+  const env = await openAt("16:05:00", [...REGULAR, ...AFTER_MARKET]);
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,500"));
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.barsCalls()).toBe(1);
+  expect(infoSlotEl("KRX종가")?.textContent).toContain("188,500");
+  view.client.clear();
+  view.unmount();
+});
+
 test("10호가창과 호가주문창을 함께 열어도 KRX 1분봉은 한 번만 묻는다", async () => {
   const env = await openAt("16:05:00", [...REGULAR, CLOSE_BAR]);
   const view = renderWithProviders(

@@ -4,7 +4,7 @@ import { kstDayStartOf } from "../../lib/kst";
 import { clockSec } from "../../stores/expectedHistory";
 import { receivedFrom } from "../book/received";
 
-export type KrxClose = { readonly kind: "pending" } | { readonly kind: "final"; readonly price: number };
+export type KrxClose = { readonly kind: "pending" } | { readonly kind: "substitute" | "final"; readonly price: number };
 
 const PENDING: KrxClose = { kind: "pending" };
 
@@ -25,7 +25,7 @@ export function krxRegularClose(bars: readonly Bar[], kstDay: number, receivedAt
   for (const bar of bars) {
     if (bar.t >= dayStart + REGULAR_OPEN && bar.t <= dayStart + LAST_CONTINUOUS_BAR && (last === null || bar.t > last.t)) last = bar;
   }
-  return last === null ? PENDING : { kind: "final", price: last.c };
+  return last === null ? PENDING : { kind: "substitute", price: last.c };
 }
 
 const isWeekday = (kstDay: number): boolean => {

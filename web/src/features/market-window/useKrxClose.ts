@@ -36,5 +36,5 @@ export function useKrxClose(code: SymbolCode, summaryAt: UnixSeconds | null, now
   const received = useQuery({ ...krxCloseBarsQuery(code, kstDay ?? 0), enabled: enabled && askable }).data;
   if (kstDay === null || behind || received === undefined) return null;
   const close = krxRegularClose(received.data, kstDay, received.receivedAt);
-  return close.kind === "final" ? close.price : null;
+  return close.kind === "pending" ? null : close.price;
 }

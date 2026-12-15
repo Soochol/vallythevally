@@ -26,7 +26,7 @@ test("15:30 봉의 종가를 쓰고 애프터마켓 체결이 와도 바뀌지 �
 test("15:30 봉이 없으면 15:35 전에는 기다리고 그 뒤에는 정규장의 마지막 봉 종가를 쓴다", () => {
   const bars = [...REGULAR, ...AFTER_MARKET];
   expect(krxRegularClose(bars, DAY, at("15:34:59"))).toEqual({ kind: "pending" });
-  expect(krxRegularClose(bars, DAY, at("15:35:00"))).toEqual({ kind: "final", price: 188_500 });
+  expect(krxRegularClose(bars, DAY, at("15:35:00"))).toEqual({ kind: "substitute", price: 188_500 });
 });
 
 test("그날 정규장 봉이 하나도 없으면 15:35 뒤에도 정하지 않는다", () => {
@@ -34,9 +34,9 @@ test("그날 정규장 봉이 하나도 없으면 15:35 뒤에도 정하지 않�
   expect(krxRegularClose([bar("15:30:00", 190_000)], kstDay(at("00:00:00", "2026-11-05")), at("16:00:00"))).toEqual({ kind: "pending" });
 });
 
-test("15:31~15:34에 받은 자료는 그 뒤 시각에 읽어도 15:35 규칙으로 확정하지 않는다", () => {
+test("15:31~15:34에 받은 자료는 그 뒤 시각에 읽어도 15:35 규칙으로 대체 값을 쓰지 않는다", () => {
   expect(krxRegularClose(REGULAR, DAY, at("15:34:59"))).toEqual({ kind: "pending" });
-  expect(krxRegularClose(REGULAR, DAY, at("15:35:00"))).toEqual({ kind: "final", price: 188_500 });
+  expect(krxRegularClose(REGULAR, DAY, at("15:35:00"))).toEqual({ kind: "substitute", price: 188_500 });
 });
 
 test("요약 날짜가 오늘보다 앞이고 오늘이 평일이며 08:00을 지났을 때만 요약이 낡았다고 본다", () => {
