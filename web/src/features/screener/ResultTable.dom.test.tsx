@@ -7,7 +7,6 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useServerModeStore } from "../../api/serverMode";
 import type { QuoteEvent, WatchRoute } from "../../feed/marketSocket";
-import type { QuoteTier } from "../../feed/protocol";
 import * as format from "../../lib/format";
 import { DEFAULT_SORT, type ResultSort } from "../../lib/screener";
 import { windowId } from "../../layout/kinds";
@@ -25,7 +24,7 @@ import { PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui/types";
 import { PhoneResultTable } from "./PhoneResultTable";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 import { useResultDiff } from "./resultDiff";
-import { screenerLeaseCoordinator } from "./screenerLease";
+import { useScreenerStore } from "../../stores/screener";
 
 const SCREEN: Screen = { id: "s", name: "신고가", markets: [], exclude: [], conditions: [] };
 const ROWS: ScreenerRow[] = [
@@ -47,7 +46,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  screenerLeaseCoordinator.reset();
   marketSocket.routeWatch(null);
   quoteBook.clear();
 });
@@ -708,219 +706,133 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 60→2�
   }
 });
 
-test("보이는 조건식 행을 screener tier로 lease하고 실시간 시세 수신 시 가격과 등락률을 즉시 갱신한다", async () => {
-  const watched: { symbols: readonly SymbolCode[]; tiers: ReadonlyMap<SymbolCode, QuoteTier> | undefined }[] = [];
-  let emitQuote: ((event: QuoteEvent) => void) | null = null;
-  const route: WatchRoute = {
-    watch(symbols, _venue, emit, tiers) {
-      watched.push({ symbols, tiers });
-      emitQuote = emit;
-    },
-    stop() {},
-  };
-  marketSocket.routeWatch(route);
+type TableKind = "pc" | "phone";
+type KeyState = "key" | "no-key";
+const TABLE_KINDS: readonly TableKind[] = ["pc", "phone"];
+const KEY_STATES: readonly KeyState[] = ["key", "no-key"];
+const TABLE_CASES = TABLE_KINDS.flatMap((table) => KEY_STATES.map((key) => [table, key] as const));
 
-  renderWithProviders(
-    <ResultTable
-      screen={SCREEN}
-      asOf="2026-11-12"
-      collectionCompletedAt={1_795_000_000}
-      rows={ROWS}
-      selected={null}
-      sort={DEFAULT_SORT}
-      onSort={vi.fn()}
-      onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
-    />,
-  );
+const ORIGINAL_TRADED = format.formatMillionWonCompact(1_000);
+const TRADED_ROWS: ScreenerRow[] = ROWS.map((row, index) => ({ ...row, tradedMillionWon: 1_000 * (index + 1) }));
 
-  await act(async () => {
-    await Promise.resolve();
-  });
-
-  expect(watched.length).toBeGreaterThanOrEqual(1);
-  const latest = watched.at(-1)!;
-  expect(latest.symbols).toEqual(["005930", "000660", "035420"]);
-  expect(latest.tiers?.get("005930")).toBe("screener");
-  expect(latest.tiers?.get("000660")).toBe("screener");
-  expect(latest.tiers?.get("035420")).toBe("screener");
-
-  const samsungRow = document.querySelector<HTMLTableRowElement>('tr[data-code="005930"]')!;
-  expect(samsungRow.textContent).toContain("70,000");
-
-  act(() => {
-    emitQuote?.({
-      type: "quotes",
-      venue: "combined",
-      quotes: [
-        {
-          symbol: "005930",
-          price: 73_500,
-          change: 3_500,
-          changeRate: 5.0,
-          volume: 120_000,
-          t: 1_795_000_010,
-          source: "realtime",
-          venue: "combined",
-        },
-      ],
-    });
-  });
-
-  expect(samsungRow.textContent).toContain("73,500");
-  expect(samsungRow.textContent).toContain("+5.00%");
-});
-
-test("공개 모드에서 자리 제한된 조건식 행은 기존 값을 유지하고 키 사용자는 실시간 자리 없음, 키 없는 사용자는 실시간 아님 배지를 보인다", async () => {
-  let emitQuote: ((event: QuoteEvent) => void) | null = null;
-  const route: WatchRoute = {
-    watch(_symbols, _venue, emit) {
-      emitQuote = emit;
-    },
-    stop() {},
-  };
-  marketSocket.routeWatch(route);
-  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+function applyKeyState(key: KeyState) {
+  if (key === "no-key") return;
   useKeyPresenceStore.getState().setEngine("ready");
   useKeyPresenceStore.getState().receiveKeys([{ id: "k1", broker: "kiwoom", alias: "키움" }]);
   useKeyPresenceStore.getState().receiveEvent({ type: "key", key: "k1", view: { type: "ready" } });
+}
 
-  renderWithProviders(
-    <ResultTable
-      screen={SCREEN}
-      asOf="2026-11-12"
-      rows={ROWS}
-      selected={null}
-      sort={DEFAULT_SORT}
-      onSort={vi.fn()}
-      onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
-    />,
+function renderResultTable(table: TableKind, rows: readonly ScreenerRow[]) {
+  useScreenerStore.setState({ extraColumns: ["tradedMillionWon"] });
+  if (table === "phone") {
+    return renderWithProviders(
+      <PhoneResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSort={vi.fn()} onSelect={vi.fn()} />,
+    );
+  }
+  return renderWithProviders(
+    <ResultTable screen={SCREEN} asOf="2026-11-12" rows={rows} selected={null} sort={DEFAULT_SORT} onSort={vi.fn()} onSelect={vi.fn()} onOpenInCell={vi.fn()} />,
   );
+}
 
-  await act(async () => {
-    await Promise.resolve();
-  });
+function rowOf(table: TableKind, code: SymbolCode): HTMLElement {
+  const selector = table === "phone" ? `tr[data-row="${code}"]` : `tr[data-code="${code}"]`;
+  return document.querySelector<HTMLElement>(selector)!;
+}
 
-  act(() => {
-    emitQuote?.({ type: "watch_limited", symbols: ["000660"] });
-  });
+function scrollerOf(table: TableKind): HTMLElement {
+  return table === "phone" ? document.querySelector<HTMLElement>(".phone-table-wrap")! : document.querySelector<HTMLElement>("table")!.parentElement!;
+}
 
-  const limitedRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
-  const okRow = document.querySelector<HTMLTableRowElement>('tr[data-code="005930"]')!;
-  expect(limitedRow.textContent).toContain("180,000");
-  expect(within(limitedRow).getByTestId("not-realtime-badge").textContent).toBe("실시간 자리 없음");
-  expect(within(okRow).queryByTestId("not-realtime-badge")).toBeNull();
-
-  act(() => {
-    useKeyPresenceStore.getState().setEngine("off");
-  });
-
-  expect(within(limitedRow).getByTestId("not-realtime-badge").textContent).toBe("실시간 아님");
-  expect(limitedRow.textContent).toContain("180,000");
-});
-
-test("오래된 stale 실시간 캐시는 최신 조건식 스냅샷을 덮어쓰지 않고 이후 실시간 틱만 반영한다", async () => {
+function captureWatchRoute() {
+  const watched: SymbolCode[] = [];
   let emitQuote: ((event: QuoteEvent) => void) | null = null;
   const route: WatchRoute = {
-    watch(_symbols, _venue, emit) {
+    watch(symbols, _venue, emit) {
+      watched.length = 0;
+      watched.push(...symbols);
       emitQuote = emit;
     },
     stop() {},
   };
   marketSocket.routeWatch(route);
+  return { watched, emit: (event: QuoteEvent) => act(() => { emitQuote?.(event); }) };
+}
 
-  const releasePrior = quoteBook.lease(["005930"]);
-  await act(async () => {
-    await Promise.resolve();
-  });
-  act(() => {
-    emitQuote?.({
-      type: "quotes",
-      venue: "combined",
-      quotes: [
-        {
-          symbol: "005930",
-          price: 65_000,
-          change: -1_500,
-          changeRate: -2.0,
-          volume: 50_000,
-          t: 1_794_999_900,
-          source: "realtime",
-          venue: "combined",
-        },
-      ],
-    });
-  });
-  releasePrior();
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(quoteBook.get("005930").stale).toBe(true);
-  expect(quoteBook.get("005930").quote?.price).toBe(65_000);
+test.each(TABLE_CASES)("스크롤해도 %s 표(%s)의 결과 종목은 시세 구독에 들어가지 않고 관심종목만 들어간다", async (table, key) => {
+  applyKeyState(key);
+  const manyRows: ScreenerRow[] = Array.from({ length: 60 }, (_, index) => ({
+    symbol: String(200_000 + index),
+    name: `종목 ${index + 1}`,
+    close: 50_000 + index * 100,
+    changeRate: 1,
+    matchedDate: "2026-11-12",
+    latestBarDate: "2026-11-12",
+    provisional: false,
+  }));
+  const route = captureWatchRoute();
+  const releaseWatchlist = quoteBook.lease(["005930"]);
 
-  renderWithProviders(
-    <ResultTable
-      screen={SCREEN}
-      asOf="2026-11-12"
-      collectionCompletedAt={1_795_000_000}
-      rows={ROWS}
-      selected={null}
-      sort={DEFAULT_SORT}
-      onSort={vi.fn()}
-      onSelect={vi.fn()}
-      onOpenInCell={vi.fn()}
-    />,
-  );
-
+  renderResultTable(table, manyRows);
+  const scroller = scrollerOf(table);
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 400 });
+  scroller.scrollTop = 1200;
+  fireEvent.scroll(scroller);
   await act(async () => {
     await Promise.resolve();
   });
 
-  const samsungRow = document.querySelector<HTMLTableRowElement>('tr[data-code="005930"]')!;
-  expect(samsungRow.textContent).toContain("70,000");
-  expect(samsungRow.textContent).toContain("+2.50%");
-  expect(samsungRow.textContent).not.toContain("65,000");
+  expect(rowOf(table, "200000") === null && rowOf(table, "200030") === null).toBe(false);
+  expect(route.watched).toContain("005930");
+  expect(route.watched.filter((symbol) => symbol.startsWith("2000"))).toEqual([]);
+  releaseWatchlist();
+});
 
-  act(() => {
-    emitQuote?.({
-      type: "quotes",
-      venue: "combined",
-      quotes: [
-        {
-          symbol: "005930",
-          price: 68_000,
-          change: -500,
-          changeRate: -0.7,
-          volume: 80_000,
-          t: 1_794_999_990,
-          source: "realtime",
-          venue: "combined",
-        },
-      ],
-    });
+test.each(TABLE_CASES)("관심종목 실시간 시세가 와도 %s 표(%s)의 현재가·등락률·거래대금은 결과 값 그대로다", async (table, key) => {
+  applyKeyState(key);
+  const route = captureWatchRoute();
+  const releaseWatchlist = quoteBook.lease(["005930"]);
+  renderResultTable(table, TRADED_ROWS);
+  await act(async () => {
+    await Promise.resolve();
   });
-  expect(samsungRow.textContent).toContain("70,000");
-  expect(samsungRow.textContent).not.toContain("68,000");
+  const samsung = rowOf(table, "005930");
+  expect(samsung.textContent).toContain("70,000");
+  expect(samsung.textContent).toContain("+2.50%");
+  expect(samsung.textContent).toContain(ORIGINAL_TRADED);
 
-  act(() => {
-    emitQuote?.({
-      type: "quotes",
-      venue: "combined",
-      quotes: [
-        {
-          symbol: "005930",
-          price: 72_500,
-          change: 2_500,
-          changeRate: 3.57,
-          volume: 140_000,
-          t: 1_795_000_005,
-          source: "realtime",
-          venue: "combined",
-        },
-      ],
-    });
+  route.emit({
+    type: "quotes",
+    venue: "combined",
+    quotes: [{ symbol: "005930", price: 73_500, change: 3_500, changeRate: 5, volume: 120_000, tradedMillionWon: 9_999, t: 4_102_444_800, source: "realtime", venue: "combined" }],
   });
-  expect(samsungRow.textContent).toContain("72,500");
-  expect(samsungRow.textContent).toContain("+3.57%");
+
+  const book = quoteBook.get("005930").quote;
+  expect(book?.price).toBe(73_500);
+  expect(book?.changeRate).toBe(5);
+  expect(book?.tradedMillionWon).toBe(9_999);
+  expect(samsung.textContent).toContain("70,000");
+  expect(samsung.textContent).toContain("+2.50%");
+  expect(samsung.textContent).toContain(ORIGINAL_TRADED);
+  expect(samsung.textContent).not.toContain("73,500");
+  expect(samsung.textContent).not.toContain("+5.00%");
+  expect(samsung.textContent).not.toContain(format.formatMillionWonCompact(9_999));
+  releaseWatchlist();
+});
+
+test.each(TABLE_CASES)("watch_limited를 받은 종목이 결과에 있어도 %s 표(%s)에는 not-realtime-badge가 없다", async (table, key) => {
+  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+  applyKeyState(key);
+  const route = captureWatchRoute();
+  const releaseWatchlist = quoteBook.lease(["000660"]);
+  renderResultTable(table, ROWS);
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  route.emit({ type: "watch_limited", symbols: ["000660"] });
+
+  expect(quoteBook.get("000660").limited).toBe(true);
+  expect(within(rowOf(table, "000660")).queryByTestId("not-realtime-badge")).toBeNull();
+  expect(document.querySelectorAll('[data-testid="not-realtime-badge"]')).toHaveLength(0);
+  releaseWatchlist();
 });

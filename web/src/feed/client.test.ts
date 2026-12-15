@@ -284,14 +284,6 @@ describe("탭 쪽 시세 허브", () => {
       tiers: { [streamId(QUOTE)]: "heatmap" },
     });
 
-    const stopScreener = h.feed.subscribe(QUOTE, () => {}, { tier: "screener" });
-    expect(states(h.posted).at(-1)).toEqual({
-      type: "state",
-      visible: true,
-      wants: [QUOTE],
-      tiers: { [streamId(QUOTE)]: "screener" },
-    });
-
     const stopWatch = h.feed.subscribe(QUOTE, () => {}, { tier: "watch" });
     expect(states(h.posted).at(-1)).toEqual({
       type: "state",
@@ -301,14 +293,6 @@ describe("탭 쪽 시세 허브", () => {
     });
 
     stopWatch();
-    expect(states(h.posted).at(-1)).toEqual({
-      type: "state",
-      visible: true,
-      wants: [QUOTE],
-      tiers: { [streamId(QUOTE)]: "screener" },
-    });
-
-    stopScreener();
     expect(states(h.posted).at(-1)).toEqual({
       type: "state",
       visible: true,

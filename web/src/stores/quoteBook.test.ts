@@ -907,23 +907,21 @@ describe("QuoteBook", () => {
   });
 
   describe("tier 우선순위와 중복 제거", () => {
-    test("watch(front)→watch→screener→heatmap 순으로 정렬하고 같은 종목은 가장 높은 tier 1개로 합친다", async () => {
+    test("watch(front)→watch→heatmap 순으로 정렬하고 같은 종목은 가장 높은 tier 1개로 합친다", async () => {
       const { book, watches, watchTiers, fetches } = setup();
-      book.lease(["005930", "000660"], { tier: "heatmap" });
-      book.lease(["000660", "035420"], { tier: "screener" });
+      book.lease(["005930", "035420"], { tier: "heatmap" });
       book.lease(["035420", "005380"], { tier: "watch" });
       book.lease(["051910"], { front: true });
       await settle();
 
-      expect(watches).toEqual([["051910", "035420", "005380", "000660", "005930"]]);
+      expect(watches).toEqual([["051910", "035420", "005380", "005930"]]);
       expect(Object.fromEntries(watchTiers[0]!)).toEqual({
         "051910": "watch",
         "035420": "watch",
         "005380": "watch",
-        "000660": "screener",
         "005930": "heatmap",
       });
-      expect(fetches[0]!.symbols).toEqual(["051910", "035420", "005380", "000660", "005930"]);
+      expect(fetches[0]!.symbols).toEqual(["051910", "035420", "005380", "005930"]);
     });
 
     test("종목 순서는 같고 tier만 바뀌어도 setWatch를 다시 호출하고 거래소 변경 시에도 tiers를 유지한다", async () => {

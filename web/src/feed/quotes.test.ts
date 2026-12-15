@@ -506,26 +506,22 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(emitted).toEqual([]);
   });
 
-  test("키 사용자가 창 10개·관심 150개·조건검색 50개를 열면 SeatWants는 창→관심→조건검색 순이고, 좌석 198개 밖 조건검색 12개만 watch_limited가 된다", () => {
+  test("키 사용자가 창 10개·관심 200개를 열면 SeatWants는 창→관심 순이고, 좌석 198개 밖 관심 12개만 watch_limited가 된다", () => {
     const sym = (n: number) => String(n).padStart(6, "0");
     const windowSymbols = Array.from({ length: 10 }, (_, i) => sym(i));
-    const watchSymbols = Array.from({ length: 150 }, (_, i) => sym(100 + i));
-    const screenerSymbols = Array.from({ length: 50 }, (_, i) => sym(300 + i));
-    const seated = [...windowSymbols, ...watchSymbols, ...screenerSymbols.slice(0, SEATS_PER_KEY - 160)];
+    const watchSymbols = Array.from({ length: 200 }, (_, i) => sym(100 + i));
+    const seated = [...windowSymbols, ...watchSymbols.slice(0, SEATS_PER_KEY - 10)];
     const direct = fakeDirect(seated);
     for (const symbol of windowSymbols) direct.engine.wants.add(symbol, WANT_PRIORITY.book);
 
     const emitted: QuoteEvent[] = [];
     const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
-    const tiers = new Map<SymbolCode, QuoteTier>([
-      ...watchSymbols.map((code) => [code, "watch"] as const),
-      ...screenerSymbols.map((code) => [code, "screener"] as const),
-    ]);
-    route.watch([...watchSymbols, ...screenerSymbols], "combined", (event) => emitted.push(event), tiers);
+    const tiers = new Map<SymbolCode, QuoteTier>(watchSymbols.map((code) => [code, "watch"] as const));
+    route.watch(watchSymbols, "combined", (event) => emitted.push(event), tiers);
     direct.flushWants();
 
-    expect(direct.sentWants).toEqual([[...windowSymbols, ...watchSymbols, ...screenerSymbols]]);
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: screenerSymbols.slice(38).sort() }]);
+    expect(direct.sentWants).toEqual([[...windowSymbols, ...watchSymbols]]);
+    expect(emitted).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
   });
 
   test("키 사용자의 히트맵 250종목은 직결 wants·직결 feed에 절대 들어가지 않고 허브에만 tier heatmap으로 최대 200종목 구독된다", async () => {
@@ -550,11 +546,10 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(limited).toEqual({ type: "watch_limited", symbols: heatmapSymbols.slice(ACCOUNT_SYMBOL_QUOTA).sort() });
   });
 
-  test("키 없는 사용자가 창·관심·조건검색·히트맵 200초과를 열면 실제 FeedHub가 히트맵부터 잘라 200종목 이하만 구독한다", async () => {
+  test("키 없는 사용자가 창·관심·히트맵 200초과를 열면 실제 FeedHub가 히트맵부터 잘라 200종목 이하만 구독한다", async () => {
     const sym = (n: number) => String(n).padStart(6, "0");
     const windowSymbols = Array.from({ length: 10 }, (_, i) => sym(i));
-    const watchSymbols = Array.from({ length: 120 }, (_, i) => sym(100 + i));
-    const screenerSymbols = Array.from({ length: 50 }, (_, i) => sym(300 + i));
+    const watchSymbols = Array.from({ length: 150 }, (_, i) => sym(100 + i));
     const heatmapSymbols = Array.from({ length: 60 }, (_, i) => sym(500 + i));
 
     const h = createConnectedFeedHarness();
@@ -563,42 +558,41 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     const route = publicWatchRoute({ hub: h.feed, direct: null });
     const tiers = new Map<SymbolCode, QuoteTier>([
       ...watchSymbols.map((code) => [code, "watch"] as const),
-      ...screenerSymbols.map((code) => [code, "screener"] as const),
       ...heatmapSymbols.map((code) => [code, "heatmap"] as const),
     ]);
-    route.watch([...watchSymbols, ...screenerSymbols, ...heatmapSymbols], "combined", (event) => emitted.push(event), tiers);
+    route.watch([...watchSymbols, ...heatmapSymbols], "combined", (event) => emitted.push(event), tiers);
     await h.flush();
     h.open();
 
     const subscribedSymbols = new Set(h.sent().filter((m) => m.type === "subscribe").map((m) => m.symbol));
     expect(subscribedSymbols.size).toBe(ACCOUNT_SYMBOL_QUOTA);
-    for (const symbol of [...windowSymbols, ...watchSymbols, ...screenerSymbols]) expect(subscribedSymbols.has(symbol)).toBe(true);
+    for (const symbol of [...windowSymbols, ...watchSymbols]) expect(subscribedSymbols.has(symbol)).toBe(true);
     const limited = emitted.filter((e) => e.type === "watch_limited").at(-1);
-    expect(limited?.type === "watch_limited" ? limited.symbols : []).toHaveLength(40);
+    expect(limited?.type === "watch_limited" ? limited.symbols : []).toHaveLength(20);
     expect(limited?.type === "watch_limited" ? limited.symbols.every((s) => heatmapSymbols.includes(s)) : false).toBe(true);
   });
 
-  test("종목 tier가 screener에서 watch로 올라가면 직결 SeatWants 우선순위와 허브 tier가 함께 승격된다", () => {
+  test("종목 tier가 heatmap에서 watch로 올라가면 직결 SeatWants에 들어가고 허브 tier가 함께 승격된다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect([]);
     const route = publicWatchRoute({ hub: hub.feed, direct: direct.engine, deps: direct.clock.deps });
 
-    route.watch(["000001", "000002"], "combined", () => {}, new Map<SymbolCode, QuoteTier>([["000001", "screener"], ["000002", "watch"]]));
-    expect(direct.engine.wants.list()).toEqual(["000002", "000001"]);
+    route.watch(["000001", "000002"], "combined", () => {}, new Map<SymbolCode, QuoteTier>([["000001", "heatmap"], ["000002", "watch"]]));
+    expect(direct.engine.wants.list()).toEqual(["000002"]);
     expect(hub.subs.map((s) => [s.ref.symbol, s.options?.tier, s.live])).toEqual([
-      ["000001", "screener", true],
+      ["000001", "heatmap", true],
       ["000002", "watch", true],
     ]);
 
-    route.watch(["000001", "000002"], "combined", () => {}, new Map<SymbolCode, QuoteTier>([["000001", "watch"], ["000002", "screener"]]));
-    expect(direct.engine.wants.list()).toEqual(["000001", "000002"]);
+    route.watch(["000001", "000002"], "combined", () => {}, new Map<SymbolCode, QuoteTier>([["000001", "watch"], ["000002", "heatmap"]]));
+    expect(direct.engine.wants.list()).toEqual(["000001"]);
     expect(hub.subs.filter((s) => s.live).map((s) => [s.ref.symbol, s.options?.tier])).toEqual([
       ["000001", "watch"],
-      ["000002", "screener"],
+      ["000002", "heatmap"],
     ]);
   });
 
-  test("허브에 hold된 종목이 heatmap에서 screener로 바뀌어도 여전히 hold 상태면 watch_limited를 유지한다", async () => {
+  test("허브에 hold된 종목이 heatmap에서 watch로 바뀌어도 여전히 hold 상태면 watch_limited를 유지한다", async () => {
     const sym = (n: number) => String(n).padStart(6, "0");
     const watchSymbols = Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, i) => sym(i));
     const extraSymbol = sym(ACCOUNT_SYMBOL_QUOTA);
@@ -617,7 +611,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
 
     const nextTiers = new Map<SymbolCode, QuoteTier>([
       ...watchSymbols.map((code) => [code, "watch"] as const),
-      [extraSymbol, "screener"],
+      [extraSymbol, "watch"],
     ]);
     route.watch([...watchSymbols, extraSymbol], "combined", (event) => emitted.push(event), nextTiers);
     expect(emitted.filter((e) => e.type === "watch_limited").at(-1)).toEqual({ type: "watch_limited", symbols: [extraSymbol] });

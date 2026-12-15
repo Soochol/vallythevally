@@ -210,8 +210,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: "heatmap" });
     }
     if (directSource !== null) {
-      const priority = slot.tier === "screener" ? WANT_PRIORITY.screener : WANT_PRIORITY.watch;
-      return directSource.subscribe(ref, handler, { priority, tier: slot.tier });
+      return directSource.subscribe(ref, handler, { priority: WANT_PRIORITY.watch, tier: slot.tier });
     }
     return reportedHub === null ? null : reportedHub.subscribe(ref, handler, { tier: slot.tier });
   };

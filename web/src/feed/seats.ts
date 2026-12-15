@@ -7,7 +7,6 @@ export const WANT_PRIORITY = {
   bars: 2,
   other: 3,
   watch: 4,
-  screener: 5,
 } as const;
 export type WantPriority = (typeof WANT_PRIORITY)[keyof typeof WANT_PRIORITY];
 

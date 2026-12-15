@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { LeaseOptions } from "./quoteBook";
 
-export const WINDOW_LEASE_DEBOUNCE_MS = 120;
+const WINDOW_LEASE_DEBOUNCE_MS = 120;
 
 export interface QuoteLeaseTarget {
   lease(symbols: readonly SymbolCode[], options?: LeaseOptions): () => void;
