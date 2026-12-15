@@ -68,7 +68,7 @@ export function visibleExpected(
   venue: Venue = "combined",
   nxtEnabled = false,
 ): ExpectedFill | null {
-  if (frameTime === null || expected === null || !(expected.price > 0)) return null;
+  if (frameTime === null || expected === null || !(expected.price > 0) || kstDay(frameTime) !== kstDay(now)) return null;
   if (
     vi?.active &&
     (vi.triggeredAt === null || frameTime >= vi.triggeredAt) &&
@@ -83,7 +83,7 @@ export function visibleExpected(
 }
 
 export function visibleAfterHours(totals: AfterHoursTotals | null, now: UnixSeconds, venue: Venue = "combined", nxtEnabled = false): AfterHoursTotals | null {
-  if (totals === null || venue === "nxt" || (venue === "combined" && nxtEnabled)) return null;
+  if (totals === null || venue === "nxt" || (venue === "combined" && nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
   const window = rangeIndexOf(AFTER_HOURS_CLOSES, totals.t);
   return window !== null && window === rangeIndexOf(AFTER_HOURS_CLOSES, now) ? totals : null;
 }

@@ -142,3 +142,17 @@ test("마감 호가 표시는 NXT 미지원 종목에서 같은 날 15:30 뒤에
   expect(closingBookNote(regular, at("2026-11-19", "09:00:00"), false)).toBeNull();
   expect(closingBookNote(at(WEDNESDAY, "16:00:01"), at(WEDNESDAY, "16:00:02"), false)).toBeNull();
 });
+
+test.each([
+  ["08:55:00", null],
+  ["15:25:00", null],
+  ["10:00:00", { active: true, triggeredAt: null }],
+] as const)("전날 %s의 예상체결은 다음 날 같은 시각에 보이지 않는다", (clock, vi) => {
+  expect(visibleExpected(at("2026-11-18", clock), at("2026-11-19", clock), EXPECTED, vi)).toBeNull();
+  expect(visibleExpected(at("2026-11-19", clock), at("2026-11-19", clock), EXPECTED, vi)).toEqual(EXPECTED);
+});
+
+test.each(["08:35:00", "15:45:00"])("전날 %s의 시간외 종가 잔량은 다음 날 같은 시각에 보이지 않는다", (clock) => {
+  expect(visibleAfterHours(totalsAt("2026-11-18", clock), at("2026-11-19", clock))).toBeNull();
+  expect(visibleAfterHours(totalsAt("2026-11-19", clock), at("2026-11-19", clock))).not.toBeNull();
+});
