@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 broker-core = { path = "../broker-core" }
+browser-contract = { path = "../browser-contract" }
 contract = { path = "../contract", default-features = false }
 domain = { path = "../domain" }
 serde = { version = "1", features = ["derive"] }

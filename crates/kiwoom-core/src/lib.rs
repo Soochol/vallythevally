@@ -2,6 +2,7 @@ pub mod account;
 pub mod api_id;
 pub mod classify;
 pub mod error;
+pub mod market;
 pub mod order;
 pub mod realtime;
 pub mod secret;

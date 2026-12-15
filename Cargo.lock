@@ -2020,6 +2020,7 @@ name = "kiwoom-core"
 version = "0.1.0"
 dependencies = [
  "broker-core",
+ "browser-contract",
  "contract",
  "domain",
  "serde",

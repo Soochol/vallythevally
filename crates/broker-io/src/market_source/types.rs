@@ -1,8 +1,10 @@
 use std::num::NonZeroU64;
 
-use domain::{Bucket, KstDate, KstTime, Ohlcv, StockCode, Venue, Volume};
+use domain::{KstDate, KstTime, StockCode, Venue, Volume};
 
 use browser_contract::{self as api, ExcludeKind};
+pub use kiwoom_core::market::bars::PeriodBar;
+pub use kiwoom_core::market::quotes::{DaySummaryRow as DaySummary, StockFundamentals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Priority {
@@ -39,13 +41,6 @@ impl Cursor {
     }
 }
 
-/// 공급원에서 받은 봉. 가장 늦은 봉은 진행 중인 구간일 수 있다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PeriodBar {
-    pub bucket: Bucket,
-    pub ohlcv: Ohlcv,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChartPage {
     /// 오름차순.
@@ -60,23 +55,6 @@ pub struct TapePage<T> {
     pub next: Option<Cursor>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct StockFundamentals {
-    pub market_cap_won: Option<u64>,
-    pub listed_shares: Option<u64>,
-    pub per: Option<f64>,
-    pub pbr: Option<f64>,
-    pub roe_pct: Option<f64>,
-    pub eps_won: Option<i64>,
-    pub bps_won: Option<i64>,
-    pub foreign_exhaustion_pct: Option<f64>,
-    pub credit_rate: Option<f64>,
-    pub high_250_won: Option<u64>,
-    pub low_250_won: Option<u64>,
-    pub upper_limit_won: Option<u64>,
-    pub lower_limit_won: Option<u64>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuoteRow {
     pub code: StockCode,
@@ -87,18 +65,6 @@ pub struct QuoteRow {
     /// 당일 누적 거래대금, 백만원. 없거나 읽지 못하면 None.
     pub traded_million_won: Option<u64>,
     pub at: KstTime,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct DaySummary {
-    pub price_won: Option<u64>,
-    pub base_won: Option<u64>,
-    pub open_won: Option<u64>,
-    pub high_won: Option<u64>,
-    pub low_won: Option<u64>,
-    pub volume: Option<u64>,
-    pub trade_value_won: Option<u64>,
-    pub at: Option<KstTime>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

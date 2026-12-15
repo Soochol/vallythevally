@@ -1,136 +1,23 @@
 //! 시세 API만 허용(backend.md §4.4). 이 enum에 없는 api-id와 경로는 보낼 수 없다.
 
-use domain::{IndexCode, KstDate, Period, StockCode, Venue};
+use domain::{IndexCode, KstDate, StockCode, Venue};
 use serde::Serialize;
 
 use super::wire;
 
 pub use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
-
-mod sealed {
-    pub trait Sealed {}
-}
-
-/// 요청 하나의 타입. 봉인되어 있어 kiwoom 모듈 밖에서 새 요청을 만들 수 없다.
-pub trait MarketRequest: sealed::Sealed + Serialize + Send + Sync {
-    const API_ID: ApiId;
-    type Response: serde::de::DeserializeOwned;
-
-    fn answers(&self, _: &Self::Response) -> bool {
-        true
-    }
-}
+pub use kiwoom_core::market::MarketRequest;
+pub use kiwoom_core::market::bars::{
+    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MinuteChart, MonthlyChart, WeeklyChart, YearlyChart,
+};
+pub use kiwoom_core::market::intraday::{StockOrderBook, StockProgramTrades, StockTrades};
+pub use kiwoom_core::market::investors::{StockForeignHoldings, StockInvestorDays};
+pub use kiwoom_core::market::quotes::{StockBasicInfo, StockQuotes};
+pub use kiwoom_core::market::themes::{THEME_PERIOD_DAYS, ThemeGroups, ThemeMembers};
+use kiwoom_core::market::exchange_code;
 
 /// 거래소는 종목코드 접미사로 고른다(kiwoom.md 3·12·13절). 키움 종목코드는 이 함수로만 만든다.
 pub use kiwoom_core::realtime::kiwoom_stock_code;
-
-const ADJUSTED_PRICE: &str = "1";
-
-macro_rules! stock_chart {
-    ($name:ident, $api:ident, $resp:ty) => {
-        /// `base_dt`는 언제나 오늘이다. 생성자가 넣으므로 과거 날짜로 바로 가는 요청은 표현할 수 없다(§6.3).
-        #[derive(Serialize)]
-        pub struct $name {
-            stk_cd: String,
-            base_dt: String,
-            upd_stkpc_tp: &'static str,
-        }
-        impl $name {
-            pub fn new(code: StockCode, venue: Venue, today: KstDate) -> Self {
-                $name { stk_cd: kiwoom_stock_code(code, venue), base_dt: today.yyyymmdd(), upd_stkpc_tp: ADJUSTED_PRICE }
-            }
-        }
-        impl sealed::Sealed for $name {}
-        impl MarketRequest for $name {
-            const API_ID: ApiId = ApiId::$api;
-            type Response = $resp;
-        }
-    };
-}
-
-macro_rules! index_chart {
-    ($name:ident, $api:ident, $resp:ty) => {
-        #[derive(Serialize)]
-        pub struct $name {
-            inds_cd: String,
-            base_dt: String,
-        }
-        impl $name {
-            pub fn new(code: IndexCode, today: KstDate) -> Self {
-                $name { inds_cd: code.as_str().to_owned(), base_dt: today.yyyymmdd() }
-            }
-        }
-        impl sealed::Sealed for $name {}
-        impl MarketRequest for $name {
-            const API_ID: ApiId = ApiId::$api;
-            type Response = $resp;
-        }
-    };
-}
-
-stock_chart!(DailyChart, Ka10081, wire::DailyChartResponse);
-stock_chart!(WeeklyChart, Ka10082, wire::WeeklyChartResponse);
-stock_chart!(MonthlyChart, Ka10083, wire::MonthlyChartResponse);
-stock_chart!(YearlyChart, Ka10094, wire::YearlyChartResponse);
-index_chart!(IndexDailyChart, Ka20006, wire::IndexDailyChartResponse);
-index_chart!(IndexWeeklyChart, Ka20007, wire::IndexWeeklyChartResponse);
-index_chart!(IndexMonthlyChart, Ka20008, wire::IndexMonthlyChartResponse);
-index_chart!(IndexYearlyChart, Ka20019, wire::IndexYearlyChartResponse);
-
-/// ka10080 주식 분봉. `base_dt`는 일·주·월봉처럼 언제나 시리즈의 오늘이다. 과거 날짜를 주면 그날 뒤의
-/// 권리발생이 빠진 가격이 온다(kiwoom.md §4.1, backend.md §6.3).
-#[derive(Serialize)]
-pub struct MinuteChart {
-    stk_cd: String,
-    tic_scope: String,
-    upd_stkpc_tp: &'static str,
-    base_dt: String,
-}
-
-impl MinuteChart {
-    /// 분봉 주기가 아니면 None.
-    pub fn new(code: StockCode, venue: Venue, period: Period, today: KstDate) -> Option<Self> {
-        Some(MinuteChart {
-            stk_cd: kiwoom_stock_code(code, venue),
-            tic_scope: tic_scope(period)?,
-            upd_stkpc_tp: ADJUSTED_PRICE,
-            base_dt: today.yyyymmdd(),
-        })
-    }
-}
-
-impl sealed::Sealed for MinuteChart {}
-impl MarketRequest for MinuteChart {
-    const API_ID: ApiId = ApiId::Ka10080;
-    type Response = wire::MinuteChartResponse;
-}
-
-/// ka20005 업종 분봉. 지수에는 수정주가 필드가 없어(§6) 과거 `base_dt`로 받아도 값이 같다. 그래서 연속조회 키가
-/// 묵으면(kiwoom.md §10.3) 키움이 그날 19:59부터 거꾸로 주는 것(§1)을 써서 끊긴 자리로 한 번에 건너뛴다.
-#[derive(Serialize)]
-pub struct IndexMinuteChart {
-    inds_cd: String,
-    tic_scope: String,
-    base_dt: String,
-}
-
-impl IndexMinuteChart {
-    /// 분봉 주기가 아니면 None.
-    pub fn new(code: IndexCode, period: Period, base_dt: KstDate) -> Option<Self> {
-        Some(IndexMinuteChart { inds_cd: code.as_str().to_owned(), tic_scope: tic_scope(period)?, base_dt: base_dt.yyyymmdd() })
-    }
-}
-
-impl sealed::Sealed for IndexMinuteChart {}
-impl MarketRequest for IndexMinuteChart {
-    const API_ID: ApiId = ApiId::Ka20005;
-    type Response = wire::IndexMinuteChartResponse;
-}
-
-/// "1", "3", "5", "10", "15", "30", "60".
-fn tic_scope(period: Period) -> Option<String> {
-    period.minutes().map(|n| n.to_string())
-}
 
 /// ka10099. `mrkt_tp=0`은 거래소 시장의 모든 상품, `10`은 코스닥이다(kiwoom.md §5).
 #[derive(Serialize)]
@@ -143,7 +30,6 @@ impl StockList {
     pub const KOSDAQ: StockList = StockList { mrkt_tp: "10" };
 }
 
-impl sealed::Sealed for StockList {}
 impl MarketRequest for StockList {
     const API_ID: ApiId = ApiId::Ka10099;
     type Response = wire::StockListResponse;
@@ -164,169 +50,14 @@ impl SectorCodeList {
     }
 }
 
-impl sealed::Sealed for SectorCodeList {}
 impl MarketRequest for SectorCodeList {
     const API_ID: ApiId = ApiId::Ka10101;
     type Response = wire::SectorCodeListResponse;
 }
 
-/// ka10095 여러 종목 현재가. 거래소는 종목코드 접미사로 고른다. 한 번에 100종목까지 된다. 101개부터는
-/// 행 없이 1634로 거절된다(kiwoom.md §10.6). 생성자가 개수를 막으므로 넘치는 요청은 만들 수 없다.
-#[derive(Serialize)]
-pub struct StockQuotes {
-    stk_cd: String,
-}
-
-impl StockQuotes {
-    pub const MAX: usize = 100;
-
-    pub fn new(codes: &[StockCode], venue: Venue) -> Option<Self> {
-        (1..=Self::MAX).contains(&codes.len()).then(|| StockQuotes {
-            stk_cd: codes.iter().map(|c| kiwoom_stock_code(*c, venue)).collect::<Vec<_>>().join("|"),
-        })
-    }
-
-    pub fn of_venues(rows: &[(StockCode, Venue)]) -> Option<Self> {
-        (1..=Self::MAX).contains(&rows.len()).then(|| StockQuotes {
-            stk_cd: rows.iter().map(|(c, v)| kiwoom_stock_code(*c, *v)).collect::<Vec<_>>().join("|"),
-        })
-    }
-}
-
-impl sealed::Sealed for StockQuotes {}
-impl MarketRequest for StockQuotes {
-    const API_ID: ApiId = ApiId::Ka10095;
-    type Response = wire::StockQuotesResponse;
-}
-
-#[derive(Serialize)]
-pub struct StockBasicInfo {
-    stk_cd: String,
-}
-
-impl StockBasicInfo {
-    pub fn new(code: StockCode) -> Self {
-        StockBasicInfo { stk_cd: kiwoom_stock_code(code, Venue::Combined) }
-    }
-}
-
-impl sealed::Sealed for StockBasicInfo {}
-impl MarketRequest for StockBasicInfo {
-    const API_ID: ApiId = ApiId::Ka10001;
-    type Response = wire::StockBasicInfoResponse;
-
-    fn answers(&self, r: &wire::StockBasicInfoResponse) -> bool {
-        match r {
-            wire::StockBasicInfoResponse::UnknownSymbol => true,
-            wire::StockBasicInfoResponse::Found { kiwoom_code, .. } => *kiwoom_code == self.stk_cd,
-        }
-    }
-}
-
-#[derive(Serialize)]
-pub struct StockForeignHoldings {
-    stk_cd: String,
-}
-
-impl StockForeignHoldings {
-    pub fn new(code: StockCode) -> Self {
-        StockForeignHoldings { stk_cd: kiwoom_stock_code(code, Venue::Krx) }
-    }
-}
-
-impl sealed::Sealed for StockForeignHoldings {}
-impl MarketRequest for StockForeignHoldings {
-    const API_ID: ApiId = ApiId::Ka10008;
-    type Response = wire::StockForeignHoldingsResponse;
-}
-
 const AMOUNT: &str = "1";
 const QUANTITY: &str = "2";
-const NET_BUYING: &str = "0";
 const SINGLE_SHARES: &str = "1";
-
-#[derive(Serialize)]
-pub struct StockInvestorDays {
-    dt: String,
-    stk_cd: String,
-    amt_qty_tp: &'static str,
-    trde_tp: &'static str,
-    unit_tp: &'static str,
-}
-
-impl StockInvestorDays {
-    pub fn new(code: StockCode, anchor: KstDate, unit: browser_contract::InvestorUnit) -> Self {
-        let amt_qty_tp = match unit {
-            browser_contract::InvestorUnit::Amount => AMOUNT,
-            browser_contract::InvestorUnit::Shares => QUANTITY,
-        };
-        StockInvestorDays { dt: anchor.yyyymmdd(), stk_cd: kiwoom_stock_code(code, Venue::Krx), amt_qty_tp, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
-    }
-}
-
-impl sealed::Sealed for StockInvestorDays {}
-impl MarketRequest for StockInvestorDays {
-    const API_ID: ApiId = ApiId::Ka10059;
-    type Response = wire::StockInvestorDaysResponse;
-}
-
-/// ka10004. 거래소는 종목코드 접미사로 고른다.
-#[derive(Serialize)]
-pub struct StockOrderBook {
-    stk_cd: String,
-}
-
-impl StockOrderBook {
-    pub fn new(code: StockCode, venue: Venue) -> Self {
-        StockOrderBook { stk_cd: kiwoom_stock_code(code, venue) }
-    }
-}
-
-impl sealed::Sealed for StockOrderBook {}
-impl MarketRequest for StockOrderBook {
-    const API_ID: ApiId = ApiId::Ka10004;
-    type Response = wire::StockOrderBookResponse;
-}
-
-/// ka10003. 날짜 입력이 없어 언제나 당일 체결이다. 거래소는 종목코드 접미사로 고른다.
-#[derive(Serialize)]
-pub struct StockTrades {
-    stk_cd: String,
-}
-
-impl StockTrades {
-    pub fn new(code: StockCode, venue: Venue) -> Self {
-        StockTrades { stk_cd: kiwoom_stock_code(code, venue) }
-    }
-}
-
-impl sealed::Sealed for StockTrades {}
-impl MarketRequest for StockTrades {
-    const API_ID: ApiId = ApiId::Ka10003;
-    type Response = wire::StockTradesResponse;
-}
-
-const PROGRAM_QUANTITY: &str = "2";
-
-/// ka90008. 호가처럼 통합 시세(`_AL`)로만 묻고, 날짜는 언제나 오늘이다.
-#[derive(Serialize)]
-pub struct StockProgramTrades {
-    stk_cd: String,
-    date: String,
-    amt_qty_tp: &'static str,
-}
-
-impl StockProgramTrades {
-    pub fn new(code: StockCode, today: KstDate) -> Self {
-        StockProgramTrades { stk_cd: kiwoom_stock_code(code, Venue::Combined), date: today.yyyymmdd(), amt_qty_tp: PROGRAM_QUANTITY }
-    }
-}
-
-impl sealed::Sealed for StockProgramTrades {}
-impl MarketRequest for StockProgramTrades {
-    const API_ID: ApiId = ApiId::Ka90008;
-    type Response = wire::StockProgramTradesResponse;
-}
 
 #[derive(Serialize)]
 pub struct StockProgramDaily {
@@ -341,7 +72,6 @@ impl StockProgramDaily {
     }
 }
 
-impl sealed::Sealed for StockProgramDaily {}
 impl MarketRequest for StockProgramDaily {
     const API_ID: ApiId = ApiId::Ka90013;
     type Response = wire::StockProgramDailyResponse;
@@ -400,14 +130,6 @@ impl ListedMarket {
     }
 }
 
-const fn exchange_code(venue: Venue) -> &'static str {
-    match venue {
-        Venue::Krx => "1",
-        Venue::Nxt => "2",
-        Venue::Combined => "3",
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ManagedIssues {
     Include,
@@ -440,7 +162,6 @@ impl LimitMoves {
 
 macro_rules! market_request {
     ($name:ident, $api:ident, $resp:ty) => {
-        impl sealed::Sealed for $name {}
         impl MarketRequest for $name {
             const API_ID: ApiId = ApiId::$api;
             type Response = $resp;
@@ -969,43 +690,6 @@ impl ProgramTrendByDay {
 
 market_request!(ProgramTrendByDay, Ka90010, wire::ProgramTrendByDayResponse);
 
-pub const THEME_PERIOD_DAYS: std::ops::RangeInclusive<u8> = 1..=99;
-
-#[derive(Serialize)]
-pub struct ThemeGroups {
-    qry_tp: &'static str,
-    stk_cd: &'static str,
-    date_tp: String,
-    thema_nm: &'static str,
-    flu_pl_amt_tp: &'static str,
-    stex_tp: &'static str,
-}
-
-impl ThemeGroups {
-    pub fn by_change_rate(period_days: u8, venue: Venue) -> Option<Self> {
-        THEME_PERIOD_DAYS.contains(&period_days).then(|| ThemeGroups { qry_tp: "0", stk_cd: "", date_tp: period_days.to_string(), thema_nm: "", flu_pl_amt_tp: "3", stex_tp: exchange_code(venue) })
-    }
-}
-
-market_request!(ThemeGroups, Ka90001, wire::ThemeGroupsResponse);
-
-#[derive(Serialize)]
-pub struct ThemeMembers {
-    date_tp: String,
-    thema_grp_cd: String,
-    stex_tp: &'static str,
-}
-
-impl ThemeMembers {
-    pub fn new(theme_code: &str, period_days: u8, venue: Venue) -> Option<Self> {
-        let code = theme_code.trim();
-        let plain = !code.is_empty() && code.len() <= 6 && code.bytes().all(|b| b.is_ascii_alphanumeric());
-        (plain && THEME_PERIOD_DAYS.contains(&period_days)).then(|| ThemeMembers { date_tp: period_days.to_string(), thema_grp_cd: code.to_owned(), stex_tp: exchange_code(venue) })
-    }
-}
-
-market_request!(ThemeMembers, Ka90002, wire::ThemeMembersResponse);
-
 #[derive(Serialize)]
 pub struct InstitutionForeignStreak {
     dt: &'static str,
@@ -1182,6 +866,8 @@ market_request!(StockProgramStatus, Ka90004, wire::StockProgramStatusResponse);
 
 #[cfg(test)]
 mod tests {
+    use domain::Period;
+
     use super::*;
     use serde_json::json;
 

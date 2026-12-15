@@ -1,0 +1,249 @@
+use browser_contract::{Broker, DayHistory, FeedExpected, ForeignHoldingDay, Fundamentals, InvestorDay, InvestorNetSharesDay, KiwoomLimitMove, KstDate as ApiDate, OrderBook, OrderBookLevel, ProgramTradePoint, RangeCoverage, SymbolCode, SymbolDaySummary, TradePrint, UnixSeconds, Venue as ApiVenue};
+use domain::{IndexCode, KstDate, KstTime, Period, StockCode, TimeOfDay, Venue, Volume};
+use serde_json::json;
+
+use super::bars::{ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, MinuteChart, MinuteChartResponse, parse_chart, parse_chart_observing};
+use super::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
+use super::investors::{InvestorUnit, StockForeignHoldings, StockForeignHoldingsResponse, StockInvestorDays, StockInvestorDaysResponse, into_net_shares_history, is_intraday_session};
+use super::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals, parse_quotes};
+use super::themes::{LimitMove, THEME_PERIOD_DAYS, ThemeGroups, ThemeGroupsResponse, ThemeMembers, ThemeMembersResponse};
+use super::{DayPage, MarketRequest};
+
+fn stock(code: &str) -> StockCode {
+    StockCode::parse(code).unwrap()
+}
+
+fn day(y: i32, m: u8, d: u8) -> KstDate {
+    KstDate::new(y, m, d).unwrap()
+}
+
+fn kst(d: KstDate, h: u32, m: u32, s: u32) -> KstTime {
+    KstTime::from_kst_civil(d, TimeOfDay::hms(h, m, s).unwrap())
+}
+
+#[test]
+fn chart_requests_and_parsers_handle_stock_index_minutes_and_clamping() {
+    let today = day(2026, 11, 9);
+    let code = stock("005930");
+    assert_eq!(serde_json::to_value(DailyChart::new(code, Venue::Combined, today)).unwrap(), json!({"stk_cd": "005930_AL", "base_dt": "20261109", "upd_stkpc_tp": "1"}));
+    assert_eq!(serde_json::to_value(MinuteChart::new(code, Venue::Nxt, Period::M5, today).unwrap()).unwrap(), json!({"stk_cd": "005930_NX", "tic_scope": "5", "upd_stkpc_tp": "1", "base_dt": "20261109"}));
+    assert!(MinuteChart::new(code, Venue::Krx, Period::Day, today).is_none());
+    assert_eq!(serde_json::to_value(IndexDailyChart::new(IndexCode::KOSPI, today)).unwrap(), json!({"inds_cd": "001", "base_dt": "20261109"}));
+    assert_eq!(serde_json::to_value(IndexMinuteChart::new(IndexCode::KOSDAQ, Period::M1, today).unwrap()).unwrap(), json!({"inds_cd": "101", "tic_scope": "1", "base_dt": "20261109"}));
+
+    let body: DailyChartResponse = serde_json::from_value(json!({"stk_dt_pole_chart_qry": [
+        {"dt": "20261106", "open_pric": "+70000", "high_pric": "+72000", "low_pric": "-69000", "cur_prc": "+71000", "trde_qty": "1000", "trde_prica": "70"},
+        {"dt": "20261105", "open_pric": "69000", "high_pric": "70000", "low_pric": "68000", "cur_prc": "69500", "trde_qty": "800", "trde_prica": "55"}
+    ]})).unwrap();
+    let ChartRows::Rows(bars) = parse_chart(body, Period::Day).unwrap() else { panic!() };
+    assert_eq!(bars.len(), 2);
+    assert_eq!(bars[0].bucket.start(), kst(day(2026, 11, 5), 0, 0, 0));
+    assert_eq!(bars[1].ohlcv.close().centi(), 7_100_000);
+    assert_eq!(bars[1].ohlcv.volume(), Volume(1000));
+
+    let clamped_body: IndexDailyChartResponse = serde_json::from_value(json!({"inds_dt_pole_qry": [
+        {"dt": "19961104", "open_pric": "76453", "high_pric": "76453", "low_pric": "75000", "cur_prc": "74742", "trde_qty": "10"}
+    ]})).unwrap();
+    let mut clamped = Vec::new();
+    let ChartRows::Rows(index_bars) = parse_chart_observing(clamped_body, Period::Day, |c| clamped.push(c.dt.clone())).unwrap() else { panic!() };
+    assert_eq!(clamped, vec!["19961104"]);
+    assert_eq!(index_bars[0].ohlcv.low().centi(), 74_742);
+
+    let unknown: MinuteChartResponse = serde_json::from_value(json!({"stk_min_pole_chart_qry": [{"dt": "", "cntr_tm": ""}]})).unwrap();
+    assert_eq!(parse_chart(unknown, Period::M1).unwrap(), ChartRows::UnknownSymbol);
+
+    let idx_min: IndexMinuteChartResponse = serde_json::from_value(json!({"inds_min_pole_qry": [
+        {"cntr_tm": "20261106153000", "open_pric": "505029", "high_pric": "505969", "low_pric": "505029", "cur_prc": "505969", "trde_qty": "100"}
+    ]})).unwrap();
+    let ChartRows::Rows(min_bars) = parse_chart(idx_min, Period::M1).unwrap() else { panic!() };
+    assert_eq!(min_bars[0].bucket.start(), kst(day(2026, 11, 6), 15, 30, 0));
+}
+
+#[test]
+fn quotes_day_summary_and_fundamentals_parse_into_browser_contract_types() {
+    let code = stock("005930");
+    assert_eq!(serde_json::to_value(StockQuotes::new(&[code], Venue::Combined).unwrap()).unwrap(), json!({"stk_cd": "005930_AL"}));
+    assert!(StockQuotes::new(&[], Venue::Krx).is_none());
+
+    let response: StockQuotesResponse = serde_json::from_value(json!({"atn_stk_infr": [
+        {"stk_cd": "005930_AL", "cur_prc": "-50000", "base_pric": "51000", "pred_pre_sig": "5", "trde_qty": "1234", "dt": "20261106", "cntr_tm": "153000", "open_pric": "51200", "high_pric": "51500", "low_pric": "49800", "trde_prica": "61"}
+    ]})).unwrap();
+    let summary = parse_day_summary(&response, code, Venue::Combined);
+    assert_eq!(summary, DaySummaryRow {
+        price_won: Some(50_000),
+        base_won: Some(51_000),
+        open_won: Some(51_200),
+        high_won: Some(51_500),
+        low_won: Some(49_800),
+        volume: Some(1_234),
+        trade_value_won: Some(61_000_000),
+        at: Some(kst(day(2026, 11, 6), 15, 30, 0)),
+    });
+    assert_eq!(summary.into_symbol_day_summary(code, Venue::Combined), SymbolDaySummary {
+        symbol: SymbolCode("005930".into()),
+        venue: ApiVenue::Combined,
+        price: Some(50_000.0),
+        previous_close: Some(51_000.0),
+        open: Some(51_200.0),
+        high: Some(51_500.0),
+        low: Some(49_800.0),
+        volume: Some(1_234),
+        trade_value_won: Some(61_000_000),
+        t: Some(UnixSeconds(kst(day(2026, 11, 6), 15, 30, 0).unix())),
+    });
+    let quotes = parse_quotes(response);
+    assert_eq!(quotes.len(), 1);
+    assert_eq!((quotes[0].code, quotes[0].venue, quotes[0].price_centi, quotes[0].base_centi), (code, Venue::Combined, 5_000_000, 5_100_000));
+
+    let req = StockBasicInfo::new(code);
+    let found: StockBasicInfoResponse = serde_json::from_value(json!({
+        "stk_cd": "005930_AL", "stk_nm": "삼성전자", "mac": "100", "flo_stk": "200",
+        "per": "12.5", "pbr": "1.2", "roe": "10.0", "eps": "-100", "bps": "50000",
+        "for_exh_rt": "45.5", "crd_rt": "0.32", "250hgst": "+80000", "250lwst": "-50000",
+        "upl_pric": "+90000", "lst_pric": "-45000"
+    })).unwrap();
+    assert!(req.answers(&found));
+    assert!(!StockBasicInfo::new(stock("000660")).answers(&found));
+    assert_eq!(parse_fundamentals(code, found), Some(Fundamentals {
+        symbol: SymbolCode("005930".into()),
+        market_cap: Some(10_000_000_000),
+        listed_shares: Some(200_000),
+        per: Some(12.5),
+        pbr: Some(1.2),
+        roe: Some(10.0),
+        eps: Some(-100),
+        bps: Some(50_000),
+        foreign_exhaustion_rate: Some(45.5),
+        credit_rate: Some(0.32),
+        high52w: Some(80_000),
+        low52w: Some(50_000),
+        upper_limit: Some(90_000),
+        lower_limit: Some(45_000),
+    }));
+    assert_eq!(parse_fundamentals(code, StockBasicInfoResponse::UnknownSymbol), None);
+}
+
+#[test]
+fn intraday_codecs_parse_order_book_trades_and_program_points() {
+    let code = stock("005930");
+    assert_eq!(serde_json::to_value(StockOrderBook::new(code, Venue::Combined)).unwrap(), json!({"stk_cd": "005930_AL"}));
+    assert_eq!(serde_json::to_value(StockTrades::new(code, Venue::Krx)).unwrap(), json!({"stk_cd": "005930"}));
+    assert_eq!(serde_json::to_value(StockProgramTrades::new(code, day(2026, 11, 9))).unwrap(), json!({"stk_cd": "005930_AL", "date": "20261109", "amt_qty_tp": "2"}));
+
+    let mut book_json = serde_json::Map::new();
+    book_json.insert("bid_req_base_tm".into(), json!("153000"));
+    book_json.insert("tot_sel_req".into(), json!("500"));
+    book_json.insert("tot_buy_req".into(), json!("600"));
+    book_json.insert("ovt_sel_req".into(), json!("10"));
+    book_json.insert("ovt_buy_req".into(), json!("20"));
+    book_json.insert("exp_cntr_pric".into(), json!("+70100"));
+    book_json.insert("exp_cntr_qty".into(), json!("30"));
+    for rank in 1..=10 {
+        let (sel_p, sel_q, buy_p, buy_q) = if rank == 1 {
+            ("sel_fpr_bid".to_owned(), "sel_fpr_req".to_owned(), "buy_fpr_bid".to_owned(), "buy_fpr_req".to_owned())
+        } else {
+            (format!("sel_{rank}th_pre_bid"), format!("sel_{rank}th_pre_req"), format!("buy_{rank}th_pre_bid"), format!("buy_{rank}th_pre_req"))
+        };
+        book_json.insert(sel_p, json!(if rank == 1 { "+70100" } else { "0" }));
+        book_json.insert(sel_q, json!(if rank == 1 { "100" } else { "0" }));
+        book_json.insert(buy_p, json!(if rank == 1 { "-70000" } else { "0" }));
+        book_json.insert(buy_q, json!(if rank == 1 { "200" } else { "0" }));
+    }
+    let book: StockOrderBookResponse = serde_json::from_value(serde_json::Value::Object(book_json)).unwrap();
+    assert_eq!(book.into_order_book(code), OrderBook {
+        symbol: SymbolCode("005930".into()),
+        asks: vec![OrderBookLevel { price: 70_100, quantity: 100 }],
+        bids: vec![OrderBookLevel { price: 70_000, quantity: 200 }],
+        total_ask_quantity: 500,
+        total_bid_quantity: 600,
+        after_hours_ask_quantity: Some(10),
+        after_hours_bid_quantity: Some(20),
+        book_time: Some("15:30:00".into()),
+        expected: Some(FeedExpected { price: 70_100.0, qty: 30 }),
+    });
+
+    let trades: StockTradesResponse = serde_json::from_value(json!({"cntr_infr": [
+        {"tm": "153000", "cur_prc": "+70100", "cntr_trde_qty": "+10", "cntr_str": "112.34", "stex_tp": "KRX"},
+        {"tm": "bad", "cur_prc": "70100", "cntr_trde_qty": "1", "cntr_str": "", "stex_tp": ""}
+    ]})).unwrap();
+    let parsed_trades = trades.trades();
+    assert_eq!(parsed_trades.skipped, 1);
+    assert_eq!(parsed_trades.rows, vec![TradePrint { time: "15:30:00".into(), price: 70_100, quantity: 10, exchange: Some(ApiVenue::Krx), strength: Some(112.34) }]);
+
+    let programs: StockProgramTradesResponse = serde_json::from_value(json!({"stk_tm_prm_trde_trnsn": [
+        {"tm": "153000", "cur_prc": "70100", "prm_sell_qty": "15", "prm_buy_qty": "20", "prm_netprps_qty": "+5", "prm_sell_amt": "-10", "prm_buy_amt": "+15", "prm_netprps_amt": "+5"},
+        {"tm": "999999", "cur_prc": "70100", "prm_sell_qty": "0", "prm_buy_qty": "0", "prm_netprps_qty": "0", "prm_sell_amt": "0", "prm_buy_amt": "0", "prm_netprps_amt": "0"}
+    ]})).unwrap();
+    let parsed_programs = programs.points();
+    assert_eq!(parsed_programs.skipped, 1);
+    assert_eq!(parsed_programs.rows, vec![ProgramTradePoint { time: "15:30:00".into(), price: Some(70_100), buy_quantity: 20, sell_quantity: 15, net_quantity: 5, buy_amount: 15_000_000, sell_amount: 10_000_000, net_amount: 5_000_000 }]);
+}
+
+#[test]
+fn investor_and_theme_codecs_convert_days_sessions_and_limits() {
+    let code = stock("005930");
+    assert_eq!(serde_json::to_value(StockForeignHoldings::new(code)).unwrap(), json!({"stk_cd": "005930"}));
+    assert_eq!(serde_json::to_value(StockInvestorDays::new(code, day(2026, 11, 9), InvestorUnit::Shares)).unwrap(), json!({"dt": "20261109", "stk_cd": "005930", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"}));
+
+    let foreign: StockForeignHoldingsResponse = serde_json::from_value(json!({"stk_frgnr": [
+        {"dt": "20261106", "poss_stkcnt": "+1000", "wght": "51.25"},
+        {"dt": "bad", "poss_stkcnt": "1", "wght": "1.0"}
+    ]})).unwrap();
+    let fdays = foreign.days();
+    assert_eq!(fdays.undated.len(), 1);
+    assert_eq!(fdays.rows[0].1.as_ref().unwrap(), &ForeignHoldingDay { day: ApiDate(day(2026, 11, 6)), shares: 1_000, weight_pct: 51.25 });
+
+    let inv: StockInvestorDaysResponse = serde_json::from_value(json!({"stk_invsr_orgn": [
+        {"dt": "20261106", "cur_prc": "70000", "flu_rt": "+100", "acc_trde_qty": "500", "acc_trde_prica": "35",
+         "ind_invsr": "-10", "frgnr_invsr": "+7", "orgn": "+3", "fnnc_invt": "1", "insrnc": "0", "invtrt": "2",
+         "etc_fnnc": "0", "bank": "0", "penfnd_etc": "0", "samo_fund": "0", "natn": "0", "etc_corp": "0", "natfor": "0"}
+    ]})).unwrap();
+    let iday = inv.days().rows[0].1.clone().unwrap();
+    let history = DayHistory {
+        symbol: SymbolCode("005930".into()),
+        from: ApiDate(day(2026, 11, 6)),
+        to: ApiDate(day(2026, 11, 6)),
+        coverage: RangeCoverage::WholeRange,
+        days: vec![iday],
+        source: Broker::Kiwoom,
+        skipped_days: Vec::new(),
+        undated_rows: Vec::new(),
+        estimated_days: None,
+    };
+    let net = into_net_shares_history(history);
+    assert_eq!(net.days, vec![InvestorNetSharesDay {
+        day: ApiDate(day(2026, 11, 6)),
+        individual: -10,
+        foreign: 7,
+        institution: 3,
+        financial_investment: 1,
+        insurance: 0,
+        investment_trust: 2,
+        other_financial: 0,
+        bank: 0,
+        pension_fund: 0,
+        private_fund: 0,
+        government: 0,
+        other_corporation: 0,
+    }]);
+    let _unused: InvestorDay = iday;
+
+    assert!(is_intraday_session(kst(day(2026, 11, 9), 9, 0, 0)));
+    assert!(!is_intraday_session(kst(day(2026, 11, 9), 15, 30, 0)));
+    assert!(!is_intraday_session(kst(day(2026, 11, 8), 10, 0, 0)));
+
+    assert!(THEME_PERIOD_DAYS.contains(&1) && THEME_PERIOD_DAYS.contains(&99));
+    assert!(ThemeGroups::by_change_rate(1, Venue::Combined).is_some());
+    assert!(ThemeMembers::new("319", 5, Venue::Krx).is_some());
+    let groups: ThemeGroupsResponse = serde_json::from_value(json!({"thema_grp": [
+        {"thema_grp_cd": "319", "thema_nm": "조선", "stk_num": "12", "flu_rt": "+3.21", "rising_stk_num": "9", "fall_stk_num": "2", "dt_prft_rt": "-1.05", "main_stk": "한화오션, HD현대중공업"}
+    ]})).unwrap();
+    assert_eq!(groups.rows().rows[0].code, "319");
+    let members: ThemeMembersResponse = serde_json::from_value(json!({"flu_rt": "+2.00", "dt_prft_rt": "+4.50", "thema_comp_stk": [
+        {"stk_cd": "042660_AL", "stk_nm": "한화오션", "cur_prc": "+91,000", "flu_sig": "1", "flu_rt": "+29.99", "acc_trde_qty": "1,000", "dt_prft_rt_n": "+35.10"}
+    ]})).unwrap();
+    let member = &members.rows().rows[0];
+    assert_eq!(member.limit.map(KiwoomLimitMove::from), Some(KiwoomLimitMove::Upper));
+    assert_eq!(KiwoomLimitMove::from(LimitMove::Lower), KiwoomLimitMove::Lower);
+    assert_eq!((members.theme_change_rate(), members.theme_period_return()), (Some(2.0), Some(4.5)));
+}
