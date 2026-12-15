@@ -46,47 +46,12 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [
-          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32700, price: 71000.0, volume: 100, cumulative_value: Some(85200) }",
-          "RawTick { symbol: \"000660\", instrument: Stock, exchange: Nxt, sec: 32700, price: 185000.0, volume: 50, cumulative_value: Some(92500) }"
-        ],
-        "reading": [
-          2,
-          1
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
           0,
           0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [
-          "RawTrade { code: \"005930\", sec: 32700, price: 71000, quantity: 100 }",
-          "RawTrade { code: \"000660\", sec: 32700, price: 185000, quantity: -50 }"
-        ],
-        "reading": [
-          2,
-          1
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          2,
-          0,
-          1
         ]
       }
     }
@@ -128,41 +93,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [
-          "RawTick { symbol: \"001\", instrument: Index, exchange: Unstated, sec: 32701, price: 2650.15, volume: 0, cumulative_value: Some(100000) }"
-        ],
-        "reading": [
-          1,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]
@@ -206,15 +140,6 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [
@@ -222,26 +147,6 @@
         ],
         "reading": [
           1,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
-          0,
           0
         ]
       }
@@ -284,39 +189,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]
@@ -360,39 +236,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]
@@ -437,39 +284,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]
@@ -513,39 +331,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]
@@ -594,43 +383,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [
-          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Unstated, sec: 32705, price: 71100.0, volume: 10, cumulative_value: Some(85300) }"
-        ],
-        "reading": [
-          1,
-          1
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          1
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [
-          "RawTrade { code: \"005930\", sec: 32705, price: 71100, quantity: 10 }"
-        ],
-        "reading": [
-          1,
-          1
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          1,
           0,
           1
         ]
@@ -679,43 +435,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [
-          "RawTick { symbol: \"005930\", instrument: Stock, exchange: Krx, sec: 32706, price: 71200.0, volume: 20, cumulative_value: Some(85400) }"
-        ],
-        "reading": [
-          1,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [
-          "RawTrade { code: \"005930\", sec: 32706, price: 71200, quantity: 20 }"
-        ],
-        "reading": [
-          1,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          1,
           0,
           0
         ]
@@ -732,16 +455,7 @@
     "micro": {
       "err": true
     },
-    "minute": {
-      "err": true
-    },
     "quotes": {
-      "err": true
-    },
-    "trade_minute": {
-      "err": true
-    },
-    "whales": {
       "err": true
     }
   },
@@ -780,39 +494,10 @@
         ]
       }
     },
-    "minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
     "quotes": {
       "ok": {
         "events": [],
         "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "trade_minute": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0
-        ]
-      }
-    },
-    "whales": {
-      "ok": {
-        "events": [],
-        "reading": [
-          0,
-          0,
           0,
           0
         ]

@@ -1,13 +1,7 @@
 use domain::StockCode;
 use shared_data::{WHALE_MIN_AMOUNT_WON, WhaleLogSide, WhaleLogVenue};
 
-use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude};
-
-const TRADE_TYPE: &str = "0B";
-
-pub fn mentions_whale_trade_type(text: &str) -> bool {
-    text.contains("\"0B\"")
-}
+use crate::shared::real_frame::{ItemVenue, seconds_of_day, split_item, unsigned_magnitude};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawWhaleTrade<'a> {
@@ -34,41 +28,6 @@ pub struct Reading {
     pub below_threshold: u64,
     pub unsigned: u64,
     pub skipped: u64,
-}
-
-pub fn read_whales(text: &str, mut sink: impl FnMut(RawWhaleTrade<'_>)) -> Result<Reading, serde_json::Error> {
-    let mut reading = Reading::default();
-    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
-        text,
-        |kind, _| kind == TRADE_TYPE,
-        |_, item, entry_values| {
-            let values = match entry_values {
-                EntryValues::Parsed(values) => values,
-                EntryValues::Missing => TradeFields::default(),
-                EntryValues::Malformed => {
-                    reading.skipped += 1;
-                    return;
-                }
-            };
-            match whale_from_fields(
-                item,
-                values.time.as_deref(),
-                values.price.as_deref(),
-                values.quantity.as_deref(),
-                values.exchange.as_deref(),
-            ) {
-                ParseOutcome::Whale(trade) => {
-                    reading.whales += 1;
-                    sink(trade);
-                }
-                ParseOutcome::BelowThreshold => reading.below_threshold += 1,
-                ParseOutcome::Unsigned => reading.unsigned += 1,
-                ParseOutcome::Skipped => reading.skipped += 1,
-            }
-        },
-    )?;
-    reading.skipped += bad_entries;
-    Ok(reading)
 }
 
 pub(crate) fn whale_from_fields<'a>(
@@ -153,6 +112,7 @@ fn signed_quantity(text: &str) -> QuantityParse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::trade_lane::read_trade_and_minute_frame;
 
     #[test]
     fn extracts_signed_whale_trades_and_excludes_unsigned_and_small_trades() {
@@ -166,7 +126,7 @@ mod tests {
             {"type":"0D","item":"005930_AL","values":{"21":"090018"}}
         ]}"#;
         let mut seen = Vec::new();
-        let reading = read_whales(frame, |trade| {
+        let reading = read_trade_and_minute_frame(frame, |_| {}, |_| {}, |trade| {
             seen.push((trade.symbol.to_owned(), trade.sec, trade.side, trade.price_won, trade.qty, trade.amount_won, trade.venue));
         })
         .unwrap();
@@ -178,13 +138,6 @@ mod tests {
                 ("035420".to_owned(), 32_416, WhaleLogSide::Buy, 250_000, 40, 10_000_000, WhaleLogVenue::Combined),
             ]
         );
-        assert_eq!(reading, Reading { whales: 3, below_threshold: 1, unsigned: 1, skipped: 1 });
-    }
-
-    #[test]
-    fn cheap_prefilter_matches_only_trade_frames() {
-        assert!(mentions_whale_trade_type(r#"{"data":[{"type":"0B"}]}"#));
-        assert!(!mentions_whale_trade_type(r#"{"data":[{"type":"0D"}]}"#));
-        assert!(!mentions_whale_trade_type(r#"{"data":[{"type":"0J"}]}"#));
+        assert_eq!(reading.whales, Reading { whales: 3, below_threshold: 1, unsigned: 1, skipped: 1 });
     }
 }

@@ -152,6 +152,61 @@ async fn micro_live_tap_persists_fresh_wall_changes_to_fw_flow() {
     assert_eq!(rows[1].values[9].as_deref(), Some("5000"));
 }
 
+const QUEUE_CAPACITY: usize = 16_384;
+
+#[tokio::test]
+async fn a_link_down_during_a_full_queue_still_resets_the_micro_detector() {
+    let dir = tempdir().unwrap();
+    let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
+    let config = LiveTapConfig {
+        micro: Some(FileFlowStore::new(dir.path().to_path_buf(), key("k1"))),
+        ..LiveTapConfig::none()
+    };
+    let (feed, worker) = spawn_live_tap(config, key("k1"), Arc::new(FixedWall(base_ms))).unwrap();
+    let stats = worker.micro_stats().unwrap();
+
+    feed.offer_frame(base_ms + 1_000, &book_frame("005930", 5_000, 2_000));
+    let filler = trade_frame("000660", 70_100, 1);
+    for _ in 0..QUEUE_CAPACITY {
+        feed.offer_frame(base_ms + 1_100, &filler);
+    }
+    assert_eq!(stats.dropped(), 1);
+    feed.on_link(base_ms + 1_200, false);
+    feed.on_link(base_ms + 1_300, true);
+    while stats.books() + stats.trades() < QUEUE_CAPACITY as u64 {
+        tokio::task::yield_now().await;
+    }
+    feed.offer_frame(base_ms + 1_500, &book_frame("005930", 200, 2_000));
+    drop(feed);
+    worker.finish().await;
+
+    assert_eq!(stats.books(), 2);
+    assert_eq!(stats.events(), 0);
+}
+
+#[tokio::test]
+async fn a_link_down_resets_the_micro_detector_only_after_the_frames_before_it() {
+    let dir = tempdir().unwrap();
+    let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
+    let config = LiveTapConfig {
+        micro: Some(FileFlowStore::new(dir.path().to_path_buf(), key("k1"))),
+        ..LiveTapConfig::none()
+    };
+    let (feed, worker) = spawn_live_tap(config, key("k1"), Arc::new(FixedWall(base_ms))).unwrap();
+    let stats = worker.micro_stats().unwrap();
+
+    feed.offer_frame(base_ms + 1_000, &book_frame("005930", 5_000, 2_000));
+    feed.offer_frame(base_ms + 1_500, &book_frame("005930", 200, 2_000));
+    feed.offer_frame(base_ms + 2_000, &book_frame("000660", 5_000, 2_000));
+    feed.on_link(base_ms + 2_100, false);
+    feed.on_link(base_ms + 2_200, true);
+    feed.offer_frame(base_ms + 2_500, &book_frame("000660", 200, 2_000));
+    drop(feed);
+    worker.finish().await;
+
+    assert_eq!(stats.events(), 1);
+}
+
 #[tokio::test]
 async fn micro_remove_finished_days_cleans_up_me_flow_directory() {
     let dir = tempdir().unwrap();

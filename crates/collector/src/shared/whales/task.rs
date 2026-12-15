@@ -3,22 +3,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-use tokio_tungstenite::tungstenite::Utf8Bytes;
-
-use crate::shared::TapParseStats;
-use super::read::{RawWhaleTrade, Reading, mentions_whale_trade_type, read_whales};
+use super::read::{RawWhaleTrade, Reading};
 use super::store::{PendingWhale, WhaleStore};
 use crate::kst::KstTime;
-use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::BlockingStore;
 
 pub const FLUSH_EVERY: Duration = Duration::from_millis(250);
 const MAX_PENDING_PER_DATE: usize = 65_536;
 
 #[derive(Debug, Default)]
 pub struct WhaleStats {
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
+    overflowed: AtomicU64,
     whales: AtomicU64,
     below_threshold: AtomicU64,
     unsigned: AtomicU64,
@@ -29,8 +25,12 @@ pub struct WhaleStats {
 }
 
 impl WhaleStats {
+    pub(crate) fn counting_drops_in(dropped: Arc<AtomicU64>) -> WhaleStats {
+        WhaleStats { dropped, ..WhaleStats::default() }
+    }
+
     pub fn dropped(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.dropped.load(Ordering::Relaxed) + self.overflowed.load(Ordering::Relaxed)
     }
 
     pub fn whales(&self) -> u64 {
@@ -54,93 +54,15 @@ impl WhaleStats {
     }
 }
 
-struct Frame {
-    recv_ms: i64,
-    text: Utf8Bytes,
-}
-
-#[derive(Clone)]
-pub struct WhaleFeed {
-    input: mpsc::Sender<Frame>,
-    stats: Arc<WhaleStats>,
-}
-
-impl WhaleFeed {
-    pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
-        if !mentions_whale_trade_type(text.as_str()) {
-            return;
-        }
-        if self.input.try_send(Frame { recv_ms, text: text.clone() }).is_err() {
-            WhaleStats::add(&self.stats.dropped, 1);
-        }
-    }
-}
-
-pub struct WhaleWorker {
-    task: JoinHandle<()>,
-    stats: Arc<WhaleStats>,
-}
-
-impl WhaleWorker {
-    pub fn stats(&self) -> Arc<WhaleStats> {
-        self.stats.clone()
-    }
-
-    pub async fn finish(self) {
-        finish_task(self.task, "공용 고래 로그 쓰기가 정한 시간 안에 끝나지 않아 멈춥니다").await;
-    }
-}
-
-pub fn spawn(store: Box<dyn WhaleStore>) -> (WhaleFeed, WhaleWorker) {
-    spawn_counted(store, Arc::new(TapParseStats::default()))
-}
-
-pub(crate) fn spawn_counted(store: Box<dyn WhaleStore>, parse_stats: Arc<TapParseStats>) -> (WhaleFeed, WhaleWorker) {
-    let (input, frames) = mpsc::channel(INPUT_CAPACITY);
-    let stats = Arc::new(WhaleStats::default());
-    let task = tokio::spawn(run(frames, store, stats.clone(), parse_stats));
-    (WhaleFeed { input, stats: stats.clone() }, WhaleWorker { task, stats })
-}
-
 pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn WhaleStore>>,
     pending: BTreeMap<u32, Vec<PendingWhale>>,
     stats: Arc<WhaleStats>,
-    parse_stats: Arc<TapParseStats>,
-}
-
-async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>, parse_stats: Arc<TapParseStats>) {
-    let mut flush = delayed_interval(FLUSH_EVERY);
-    let mut report = delayed_interval(REPORT_EVERY);
-    let mut aggregator = Aggregator::with_counter(store, stats, parse_stats);
-    loop {
-        tokio::select! {
-            received = frames.recv() => match received {
-                Some(frame) => aggregator.take(frame),
-                None => break,
-            },
-            _ = flush.tick() => {
-                aggregator.take_queued(&mut frames);
-                aggregator.flush().await;
-            }
-            _ = report.tick() => aggregator.report(),
-        }
-    }
-    aggregator.flush().await;
-    aggregator.finish().await;
 }
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>) -> Aggregator {
-        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats, parse_stats: Arc::new(TapParseStats::default()) }
-    }
-
-    fn with_counter(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>, parse_stats: Arc<TapParseStats>) -> Aggregator {
-        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats, parse_stats }
-    }
-
-    pub(crate) fn record_dropped(&self, count: u64) {
-        WhaleStats::add(&self.stats.dropped, count);
+        Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats }
     }
 
     pub(crate) fn record_reading(&self, reading: Reading) {
@@ -158,7 +80,7 @@ impl Aggregator {
         let date = KstTime::from_unix_ms(recv_ms).date;
         let bucket = self.pending.entry(date).or_default();
         if bucket.len() >= MAX_PENDING_PER_DATE {
-            WhaleStats::add(&self.stats.dropped, 1);
+            WhaleStats::add(&self.stats.overflowed, 1);
             return;
         }
         bucket.push(to_pending(recv_ms, trade));
@@ -168,39 +90,6 @@ impl Aggregator {
         self.store
             .run(move |store| work(store.as_mut()), "공용 고래 로그 파일 작업이 멈춰 이 자식의 고래 기록을 그만둡니다")
             .await
-    }
-
-    fn take(&mut self, frame: Frame) {
-        let recv_ms = frame.recv_ms;
-        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
-        let mut pushed = Vec::new();
-        let read = read_whales(frame.text.as_str(), |trade| pushed.push(to_pending(recv_ms, trade)));
-        match read {
-            Ok(reading) => {
-                self.record_reading(reading);
-                if !pushed.is_empty() {
-                    let date = KstTime::from_unix_ms(recv_ms).date;
-                    let bucket = self.pending.entry(date).or_default();
-                    let available = MAX_PENDING_PER_DATE.saturating_sub(bucket.len());
-                    if pushed.len() > available {
-                        let dropped = (pushed.len() - available) as u64;
-                        WhaleStats::add(&self.stats.dropped, dropped);
-                        pushed.truncate(available);
-                    }
-                    bucket.extend(pushed);
-                }
-            }
-            Err(_) => self.record_unreadable(),
-        }
-    }
-
-    fn take_queued(&mut self, frames: &mut mpsc::Receiver<Frame>) {
-        for _ in 0..frames.len() {
-            match frames.try_recv() {
-                Ok(frame) => self.take(frame),
-                Err(_) => break,
-            }
-        }
     }
 
     pub(crate) async fn flush(&mut self) {
@@ -244,7 +133,7 @@ impl Aggregator {
             lines = stats.lines.load(Ordering::Relaxed),
             below_threshold = stats.below_threshold.load(Ordering::Relaxed),
             unsigned = stats.unsigned.load(Ordering::Relaxed),
-            dropped = stats.dropped.load(Ordering::Relaxed),
+            dropped = stats.dropped(),
             skipped = stats.skipped.load(Ordering::Relaxed),
             unreadable = stats.unreadable.load(Ordering::Relaxed),
             store_errors = stats.store_errors.load(Ordering::Relaxed),
@@ -273,7 +162,27 @@ mod tests {
 
     use shared_data::{WhaleLogSide, WhaleLogVenue};
 
+    use tokio_tungstenite::tungstenite::Utf8Bytes;
+
     use super::*;
+    use crate::collect::session::WallClock;
+    use crate::protocol::KeyName;
+    use crate::shared::{LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
+
+    const RECV_MS: i64 = 1_796_259_612_340;
+
+    struct FixedWall;
+
+    impl WallClock for FixedWall {
+        fn now_ms(&self) -> i64 {
+            RECV_MS
+        }
+    }
+
+    fn start(store: Box<dyn WhaleStore>) -> (LiveTapFeed, LiveTapWorker) {
+        let config = LiveTapConfig { whales: Some(store), ..LiveTapConfig::none() };
+        spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(FixedWall)).unwrap()
+    }
 
     type WhaleBatch = (u32, Vec<PendingWhale>);
 
@@ -316,9 +225,8 @@ mod tests {
         let batches = Arc::new(Mutex::new(Vec::new()));
         let first_failed = Arc::new(tokio::sync::Notify::new());
         let store = MemWhaleStore { batches: batches.clone(), fail_first: true, first_failed: first_failed.clone() };
-        let (feed, worker) = spawn(Box::new(store));
-        let stats = worker.stats();
-        let recv_ms = 1_796_259_612_340;
+        let (feed, worker) = start(Box::new(store));
+        let stats = worker.whale_stats().unwrap();
         let frame = Utf8Bytes::from(
             r#"{"trnm":"REAL","data":[
                 {"type":"0B","item":"005930_AL","values":{"20":"090012","10":"+78200","15":"+1500","9081":"KRX"}},
@@ -326,7 +234,7 @@ mod tests {
                 {"type":"0B","item":"000660_AL","values":{"20":"090013","10":"-200000","15":"-100","9081":"NXT"}}
             ]}"#,
         );
-        feed.offer(recv_ms, &frame);
+        feed.offer_frame(RECV_MS, &frame);
         first_failed.notified().await;
         drop(feed);
         worker.finish().await;
@@ -347,9 +255,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_whale_store_does_not_block_offer_or_finish() {
-        let (feed, worker) = spawn(Box::new(PanickingStore));
+        let (feed, worker) = start(Box::new(PanickingStore));
         let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090012","10":"+78200","15":"+1500"}}]}"#);
-        feed.offer(1_796_259_612_340, &frame);
+        feed.offer_frame(RECV_MS, &frame);
         drop(feed);
         worker.finish().await;
     }

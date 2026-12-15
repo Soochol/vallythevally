@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use collector::collect::session::WallClock;
 use collector::protocol::KeyName;
-use collector::shared::trade_minute::{FileTradeMinuteStore, TradeMinuteStore, spawn};
+use collector::shared::trade_minute::{FileTradeMinuteStore, TradeMinuteStore};
+use collector::shared::{LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
 use serde_json::json;
 use shared_data::{TradeMinuteLine, trade_minute_path};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -48,20 +49,25 @@ fn file_store(shared: &Path) -> Box<dyn TradeMinuteStore> {
     Box::new(FileTradeMinuteStore::new(shared.to_owned(), KeyName::parse(KEY).unwrap()))
 }
 
+fn start(store: Box<dyn TradeMinuteStore>, clock: Arc<Wall>) -> (LiveTapFeed, LiveTapWorker) {
+    let config = LiveTapConfig { trades: Some(store), ..LiveTapConfig::none() };
+    spawn_live_tap(config, KeyName::parse(KEY).unwrap(), clock).unwrap()
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_minute_keeps_the_last_ten_trades_of_each_stock() {
     let shared = tempfile::tempdir().unwrap();
-    let (feed, worker) = spawn(file_store(shared.path()), wall(at(9, 0, 1)));
+    let (feed, worker) = start(file_store(shared.path()), wall(at(9, 0, 1)));
     for second in 1..=12 {
         let quantity = if second % 2 == 0 { format!("-{second}") } else { format!("+{second}") };
-        feed.offer(at(9, 0, second), &trade("005930_AL", &format!("0900{second:02}"), &format!("-{}", 71_000 + second), &quantity));
+        feed.offer_frame(at(9, 0, second), &trade("005930_AL", &format!("0900{second:02}"), &format!("-{}", 71_000 + second), &quantity));
     }
-    feed.offer(at(9, 0, 20), &trade("005930_AL", "090020", "-71000", "0"));
-    feed.offer(at(9, 0, 21), &trade("005930", "090021", "-71000", "5"));
-    feed.offer(at(9, 0, 22), &trade("../escape_AL", "090022", "-71000", "5"));
-    feed.offer(at(9, 0, 30), &trade("000660_AL", "090030", "+500000", "+3"));
-    feed.offer(at(9, 1, 5), &trade("005930_AL", "090105", "+71500", "+7"));
-    feed.offer(at(9, 2, 1), &trade("000120_AL", "090201", "90000", "1"));
+    feed.offer_frame(at(9, 0, 20), &trade("005930_AL", "090020", "-71000", "0"));
+    feed.offer_frame(at(9, 0, 21), &trade("005930", "090021", "-71000", "5"));
+    feed.offer_frame(at(9, 0, 22), &trade("../escape_AL", "090022", "-71000", "5"));
+    feed.offer_frame(at(9, 0, 30), &trade("000660_AL", "090030", "+500000", "+3"));
+    feed.offer_frame(at(9, 1, 5), &trade("005930_AL", "090105", "+71500", "+7"));
+    feed.offer_frame(at(9, 2, 1), &trade("000120_AL", "090201", "90000", "1"));
     drop(feed);
     worker.finish().await;
 
@@ -80,8 +86,8 @@ async fn a_minute_keeps_the_last_ten_trades_of_each_stock() {
 async fn a_minute_closes_by_the_clock_without_another_frame() {
     let shared = tempfile::tempdir().unwrap();
     let clock = wall(at(9, 0, 10));
-    let (feed, worker) = spawn(file_store(shared.path()), clock.clone());
-    feed.offer(at(9, 0, 10), &trade("005930_AL", "090010", "71000", "1"));
+    let (feed, worker) = start(file_store(shared.path()), clock.clone());
+    feed.offer_frame(at(9, 0, 10), &trade("005930_AL", "090010", "71000", "1"));
     clock.0.store(at(9, 0, 59), Ordering::SeqCst);
     for _ in 0..5 {
         tokio::time::advance(Duration::from_secs(1)).await;
@@ -125,11 +131,11 @@ impl TradeMinuteStore for FailsOnce {
 async fn trades_of_a_failed_write_come_with_the_next_minute() {
     let shared = tempfile::tempdir().unwrap();
     let store = FailsOnce { inner: file_store(shared.path()), failed: false };
-    let (feed, worker) = spawn(Box::new(store), wall(at(9, 0, 1)));
-    let stats = worker.stats();
-    feed.offer(at(9, 0, 2), &trade("005930_AL", "090002", "+71000", "+5"));
-    feed.offer(at(9, 1, 5), &trade("000660_AL", "090105", "500000", "3"));
-    feed.offer(at(9, 2, 1), &trade("000660_AL", "090201", "500100", "3"));
+    let (feed, worker) = start(Box::new(store), wall(at(9, 0, 1)));
+    let stats = worker.trade_minute_stats().unwrap();
+    feed.offer_frame(at(9, 0, 2), &trade("005930_AL", "090002", "+71000", "+5"));
+    feed.offer_frame(at(9, 1, 5), &trade("000660_AL", "090105", "500000", "3"));
+    feed.offer_frame(at(9, 2, 1), &trade("000660_AL", "090201", "500100", "3"));
     drop(feed);
     worker.finish().await;
     assert_eq!(stats.store_errors(), 1);

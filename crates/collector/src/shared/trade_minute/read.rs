@@ -1,12 +1,6 @@
 use domain::StockCode;
 
-use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude};
-
-const TRADE_TYPE: &str = "0B";
-
-pub fn mentions_trade_type(text: &str) -> bool {
-    text.contains("\"0B\"")
-}
+use crate::shared::real_frame::{ItemVenue, seconds_of_day, split_item, unsigned_magnitude};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawTrade<'a> {
@@ -14,39 +8,6 @@ pub struct RawTrade<'a> {
     pub sec: u32,
     pub price: u64,
     pub quantity: i64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Reading {
-    pub trades: u64,
-    pub skipped: u64,
-}
-
-pub fn read_trades(text: &str, mut sink: impl FnMut(RawTrade<'_>)) -> Result<Reading, serde_json::Error> {
-    let mut reading = Reading::default();
-    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
-        text,
-        |kind, _| kind == TRADE_TYPE,
-        |_, item, entry_values| {
-            let values = match entry_values {
-                EntryValues::Parsed(values) => values,
-                EntryValues::Missing => TradeFields::default(),
-                EntryValues::Malformed => {
-                    reading.skipped += 1;
-                    return;
-                }
-            };
-            match trade_from_fields(item, values.time.as_deref(), values.price.as_deref(), values.quantity.as_deref()) {
-                Some(trade) => {
-                    reading.trades += 1;
-                    sink(trade);
-                }
-                None => reading.skipped += 1,
-            }
-        },
-    )?;
-    reading.skipped += bad_entries;
-    Ok(reading)
 }
 
 pub(crate) fn trade_from_fields<'a>(

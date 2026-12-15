@@ -291,6 +291,25 @@ async fn links_record_start_down_and_live() {
     assert!(times[4] >= times[3]);
 }
 
+#[tokio::test]
+async fn links_are_recorded_even_when_the_queue_is_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let (feed, worker) = spawn(FLOW_KINDS, FileFlowStore::new(dir.path().to_owned(), key()), NINE_MS);
+    let stats = worker.stats();
+    let filler = frame(json!([{"type": "0w", "item": "005930_AL", "values": {"20": "090001", "10": "+71000", "210": "+150"}}]));
+    for _ in 0..16_384 + 25 {
+        feed.offer(NINE_MS + 5, &filler);
+    }
+    feed.link(NINE_MS + 10, false);
+    feed.link(NINE_MS + 20, true);
+    drop(feed);
+    worker.finish().await;
+    assert_eq!(stats.dropped(), 25);
+    let text = fs::read_to_string(flow_links_path(dir.path(), DAY, KEY)).unwrap();
+    let events: Vec<String> = text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["event"].as_str().unwrap().to_owned()).filter(|event| event != "alive").collect();
+    assert_eq!(events, ["start", "down", "live", "end"]);
+}
+
 #[test]
 fn only_finished_days_before_the_newest_finished_day_are_removed() {
     let data = tempfile::tempdir().unwrap();

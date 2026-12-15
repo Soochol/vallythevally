@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use domain::StockCode;
 use shared_data::{FlowLinkEvent as LinkEvent, FlowRow, MicroLiveRow};
-use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -15,7 +14,7 @@ use super::FlowKindSpec;
 use super::read::{CompiledKind, read_rows};
 use super::store::FileFlowStore;
 use crate::kst::KstTime;
-use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::{BlockingStore, Frame, LaneFeed, LaneItem, LaneQueue, LinkChange, REPORT_EVERY, delayed_interval, finish_task, lane};
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(1);
 pub const LIVE_MICRO_EVERY: Duration = Duration::from_secs(5);
@@ -27,7 +26,7 @@ const MILLION_WON: i64 = 1_000_000;
 
 #[derive(Debug, Default)]
 pub struct FlowStats {
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
     rows: AtomicU64,
     skipped: AtomicU64,
     unreadable: AtomicU64,
@@ -62,33 +61,22 @@ impl FlowStats {
     }
 }
 
-enum Input {
-    Frame { recv_ms: i64, text: Utf8Bytes },
-    Link { recv_ms: i64, live: bool },
-}
-
 #[derive(Clone)]
 pub struct FlowFeed {
-    input: mpsc::Sender<Input>,
+    input: LaneFeed,
     needles: Arc<Vec<String>>,
-    stats: Arc<FlowStats>,
 }
 
 impl FlowFeed {
     pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
         let raw = text.as_str();
-        if !self.needles.iter().any(|needle| raw.contains(needle.as_str())) {
-            return;
-        }
-        if self.input.try_send(Input::Frame { recv_ms, text: text.clone() }).is_err() {
-            FlowStats::add(&self.stats.dropped, 1);
+        if self.needles.iter().any(|needle| raw.contains(needle.as_str())) {
+            self.input.offer(recv_ms, text);
         }
     }
 
     pub fn link(&self, recv_ms: i64, live: bool) {
-        if self.input.try_send(Input::Link { recv_ms, live }).is_err() {
-            FlowStats::add(&self.stats.dropped, 1);
-        }
+        self.input.link(recv_ms, live);
     }
 }
 
@@ -112,11 +100,11 @@ pub fn spawn(kinds: &'static [FlowKindSpec], store: FileFlowStore, now_ms: i64) 
 }
 
 pub(crate) fn spawn_counted(kinds: &'static [FlowKindSpec], store: FileFlowStore, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (FlowFeed, FlowWorker) {
-    let (input, receiver) = mpsc::channel(INPUT_CAPACITY);
     let needles = Arc::new(kinds.iter().map(|spec| format!("\"{}\"", spec.type_code)).collect());
     let stats = Arc::new(FlowStats::default());
-    let task = tokio::spawn(run(receiver, kinds, store, stats.clone(), now_ms, parse_stats));
-    (FlowFeed { input, needles, stats: stats.clone() }, FlowWorker { task, stats })
+    let (input, queue) = lane(stats.dropped.clone());
+    let task = tokio::spawn(run(queue, kinds, store, stats.clone(), now_ms, parse_stats));
+    (FlowFeed { input, needles }, FlowWorker { task, stats })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -406,7 +394,7 @@ struct Writer {
 }
 
 async fn run(
-    mut receiver: mpsc::Receiver<Input>,
+    mut queue: LaneQueue,
     kinds: &'static [FlowKindSpec],
     store: FileFlowStore,
     stats: Arc<FlowStats>,
@@ -434,16 +422,16 @@ async fn run(
     writer.record_link(now_ms, LinkEvent::Start).await;
     loop {
         tokio::select! {
-            received = receiver.recv() => match received {
+            received = queue.recv() => match received {
                 Some(item) => writer.take(item).await,
                 None => break,
             },
             _ = flush.tick() => {
-                writer.take_queued(&mut receiver).await;
+                writer.take_queued(&mut queue).await;
                 writer.flush().await;
             }
             _ = live_micro.tick() => {
-                writer.take_queued(&mut receiver).await;
+                writer.take_queued(&mut queue).await;
                 writer.flush_live_micro().await;
             }
             _ = alive.tick() => {
@@ -457,6 +445,7 @@ async fn run(
     writer.flush_live_micro().await;
     let end_ms = writer.current_ms();
     writer.record_link(end_ms, LinkEvent::End).await;
+    writer.report();
 }
 
 impl Writer {
@@ -469,16 +458,16 @@ impl Writer {
         self.store.run(work, "종목 흐름 파일 작업이 멈춰 이 자식의 흐름 쓰기를 그만둡니다").await
     }
 
-    async fn take(&mut self, item: Input) {
+    async fn take(&mut self, item: LaneItem) {
         match item {
-            Input::Frame { recv_ms, text } => {
+            LaneItem::Frame(Frame { recv_ms, text }) => {
                 let date = KstTime::from_unix_ms(recv_ms).date;
                 if date > self.live_micro.date && self.live_micro.dirty {
                     self.flush_live_micro().await;
                 }
                 self.take_frame(recv_ms, text);
             }
-            Input::Link { recv_ms, live } => {
+            LaneItem::Link(LinkChange { recv_ms, live }) => {
                 self.last_ms = self.last_ms.max(recv_ms);
                 let event = if live { LinkEvent::Live } else { LinkEvent::Down };
                 self.record_link(recv_ms, event).await;
@@ -515,12 +504,9 @@ impl Writer {
         }
     }
 
-    async fn take_queued(&mut self, receiver: &mut mpsc::Receiver<Input>) {
-        for _ in 0..receiver.len() {
-            match receiver.try_recv() {
-                Ok(item) => self.take(item).await,
-                Err(_) => break,
-            }
+    async fn take_queued(&mut self, queue: &mut LaneQueue) {
+        for item in queue.take_queued() {
+            self.take(item).await;
         }
     }
 
