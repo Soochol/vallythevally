@@ -92,7 +92,16 @@ pub fn kis_holdings(pages: &[KisBalancePage]) -> Result<Vec<Holding>, Unreadable
         let parsed_loan_date = parse_loan_date(&row.loan_dt);
         let credit = (!row.loan_amt.trim().is_empty() && integer(&row.loan_amt)? != 0) || parsed_loan_date.is_some();
         let loan_date = if credit { parsed_loan_date } else { None };
-        if let Some(found) = holding(&row.pdno, &row.hldg_qty, &row.ord_psbl_qty, &row.pchs_avg_pric, &row.prpr, &row.evlu_pfls_amt, credit, loan_date)? {
+        if let Some(found) = holding(HoldingFields {
+            symbol: &row.pdno,
+            quantity: &row.hldg_qty,
+            sellable: &row.ord_psbl_qty,
+            average: &row.pchs_avg_pric,
+            current: &row.prpr,
+            profit: &row.evlu_pfls_amt,
+            credit,
+            loan_date,
+        })? {
             out.push(found);
         }
     }

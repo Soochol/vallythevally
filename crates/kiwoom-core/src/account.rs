@@ -68,7 +68,16 @@ pub fn kiwoom_holdings(pages: &[KiwoomBalancePage]) -> Result<Vec<Holding>, Unre
     for row in pages.iter().flat_map(|page| &page.acnt_evlt_remn_indv_tot) {
         let credit = !matches!(row.crd_tp.trim(), "" | "0" | "00");
         let loan_date = if credit { parse_loan_date(&row.crd_loan_dt) } else { None };
-        if let Some(found) = holding(&row.stk_cd, &row.rmnd_qty, &row.trde_able_qty, &row.pur_pric, &row.cur_prc, &row.evltv_prft, credit, loan_date)? {
+        if let Some(found) = holding(HoldingFields {
+            symbol: &row.stk_cd,
+            quantity: &row.rmnd_qty,
+            sellable: &row.trde_able_qty,
+            average: &row.pur_pric,
+            current: &row.cur_prc,
+            profit: &row.evltv_prft,
+            credit,
+            loan_date,
+        })? {
             out.push(found);
         }
     }

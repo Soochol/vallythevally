@@ -68,18 +68,29 @@ pub fn parse_loan_date(text: &str) -> Option<String> {
     valid.then(|| trimmed.to_owned())
 }
 
-pub fn holding(symbol: &str, quantity: &str, sellable: &str, average: &str, current: &str, profit: &str, credit: bool, loan_date: Option<String>) -> Result<Option<Holding>, Unreadable> {
-    let quantity = unsigned(quantity)?;
+pub struct HoldingFields<'a> {
+    pub symbol: &'a str,
+    pub quantity: &'a str,
+    pub sellable: &'a str,
+    pub average: &'a str,
+    pub current: &'a str,
+    pub profit: &'a str,
+    pub credit: bool,
+    pub loan_date: Option<String>,
+}
+
+pub fn holding(fields: HoldingFields<'_>) -> Result<Option<Holding>, Unreadable> {
+    let quantity = unsigned(fields.quantity)?;
     if quantity == 0 {
         return Ok(None);
     }
-    let sellable_quantity = unsigned(sellable)?;
+    let sellable_quantity = unsigned(fields.sellable)?;
     if sellable_quantity > quantity {
         return Err(Unreadable("매매가능수량이 보유수량보다 큼"));
     }
-    let current_price = won(current)?;
+    let current_price = won(fields.current)?;
     let evaluation_won = i64::from(current_price).checked_mul(i64::try_from(quantity).map_err(|_| Unreadable("수량이 너무 큼"))?).ok_or(Unreadable("평가금액이 너무 큼"))?;
-    Ok(Some(Holding { symbol: stock_code(symbol)?, quantity, sellable_quantity, average_price: won(average)?, current_price, evaluation_won, profit_won: integer(profit)?, credit, loan_date }))
+    Ok(Some(Holding { symbol: stock_code(fields.symbol)?, quantity, sellable_quantity, average_price: won(fields.average)?, current_price, evaluation_won, profit_won: integer(fields.profit)?, credit: fields.credit, loan_date: fields.loan_date }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
