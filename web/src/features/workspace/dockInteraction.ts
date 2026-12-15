@@ -90,20 +90,18 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       const next = detachWindow(start.dock, start.window.id, rect);
       return next === start.dock ? { ...idle, preview: { kind: "blocked", rect: toPx(rect, area), label: LAST_DOCKED_NOTICE } } : { ...idle, next: carryMove(start.saved, start.dock, next, start.window.id), preview: { kind: "change", dock: next, rect: toPx(rect, area), label: "띄우기" } };
     }
-    let moved = idle;
     if (start.operation.kind !== "tab") {
       const boxes = floatRects(start.dock, room.windows, start.area);
       const others = start.dock.floats.filter((float) => float.window !== start.window.id).map((float) => boxes[float.window]!);
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
       const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderDensity()), others, start.area);
       const next = moveFloat(frontFloat(start.dock, start.window.id), start.window.id, toRatio(result.rect, start.area));
-      moved = { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
-      if (shift || start.operation.kind === "float-resize") return moved;
+      return { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
     }
     const command = commandAt(root.current!, start.dock, start.window.id, point, currentRoom, start.point);
     const planned = command ? evaluateView({ saved: start.saved, drawn: start.dock }, command, currentRoom) : null;
     const preview = planned?.plan ?? idle.preview;
-    return { ...moved, preview, next: preview.kind === "change" && planned ? planned.next : preview.kind === "blocked" ? start.saved : moved.next };
+    return { ...idle, preview, next: preview.kind === "change" && planned ? planned.next : preview.kind === "blocked" ? start.saved : idle.next };
   };
 
   const gesture = usePointerGesture<Start>({
