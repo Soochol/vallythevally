@@ -76,8 +76,9 @@ pub(super) async fn program_series_daily<H: CollectedHost>(
             for row in snapshot.rows {
                 by_day.insert(row.day.0, DailyProgramInput::from_kiwoom_day(&row));
             }
-            for fetch_range in snapshot.missing {
-                match overview.source.stock_program_daily(stock, fetch_range, now, Priority::Background).await {
+            for (index, fetch_range) in snapshot.missing.into_iter().enumerate() {
+                let priority = if index == 0 { Priority::Screen } else { Priority::ScreenBulk };
+                match overview.source.stock_program_daily(stock, fetch_range, now, priority).await {
                     Ok(history) => {
                         for row in &history.days {
                             if range.contains(row.day.0) {

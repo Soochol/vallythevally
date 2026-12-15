@@ -77,10 +77,11 @@ async fn load_investor_days<H: CollectedHost>(
     let mut today_source_estimated = snap.today_source_estimated;
     let mut any_no_readable_dates = false;
 
-    for fetch_range in snap.missing {
+    for (index, fetch_range) in snap.missing.into_iter().enumerate() {
+        let priority = if index == 0 { Priority::Screen } else { Priority::ScreenBulk };
         let history = overview
             .source
-            .stock_investor_days(stock, unit, fetch_range, now, Priority::Background)
+            .stock_investor_days(stock, unit, fetch_range, now, priority)
             .await
             .map_err(|e| Lookup::InvestorNetShares.failure(BarError::from(e), now))?;
         for row in &history.days {
