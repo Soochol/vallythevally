@@ -2279,7 +2279,7 @@ mod tests {
         let StreamEvent::Tick { mut tick, received_at } = trade(h, hhmmss, price, 1, Some(exchange)) else {
             unreachable!("trade는 Tick이다")
         };
-        tick.day = Some(DayTotals { change_centi: change_won * 100, cumulative: Volume(cumulative), traded_million_won: None });
+        tick.day = Some(DayTotals { change_centi: change_won * 100, cumulative: Volume(cumulative), traded_million_won: None, open: None, high: None, low: None });
         StreamEvent::Tick { tick, received_at }
     }
 
@@ -3747,7 +3747,7 @@ mod tests {
             unreachable!("trade는 Tick이다")
         };
         tick.symbol = Symbol::parse(code).unwrap();
-        tick.day = Some(DayTotals { change_centi: day.0 * 100, cumulative: Volume(day.1), traded_million_won: None });
+        tick.day = Some(DayTotals { change_centi: day.0 * 100, cumulative: Volume(day.1), traded_million_won: None, open: None, high: None, low: None });
         StreamEvent::Tick { tick, received_at }
     }
 
@@ -3785,7 +3785,7 @@ mod tests {
         let StreamEvent::Tick { mut tick, received_at } = trade(&h, (9, 0, 51), 71_000, 10, Some(Exchange::Krx)) else {
             unreachable!("trade는 Tick이다")
         };
-        tick.day = Some(DayTotals { change_centi: 100_000, cumulative: Volume(1_000), traded_million_won: Some(71) });
+        tick.day = Some(DayTotals { change_centi: 100_000, cumulative: Volume(1_000), traded_million_won: Some(71), open: None, high: None, low: None });
         h.events.send(StreamEvent::Tick { tick, received_at }).await.unwrap();
 
         let quotes = quote_messages(take(&out).await);

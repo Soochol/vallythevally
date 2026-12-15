@@ -740,8 +740,11 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
         (FeedChannel::Trades, FeedVenue::Combined, "IDX:001"),
         (FeedChannel::Book, FeedVenue::Combined, VI_STREAM_SYMBOL),
         (FeedChannel::Bars, FeedVenue::Combined, "12345"),
-        (FeedChannel::Quote, FeedVenue::Combined, "005930"),
-        (FeedChannel::Quote, FeedVenue::Krx, "IDX:001"),
+        (FeedChannel::Quote, FeedVenue::Krx, "005930"),
+        (FeedChannel::Quote, FeedVenue::Nxt, "005930"),
+        (FeedChannel::Quote, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Quote, FeedVenue::Combined, VI_STREAM_SYMBOL),
+        (FeedChannel::Quote, FeedVenue::Combined, WHALE_STREAM_SYMBOL),
     ];
     for (channel, venue, symbol) in rejected {
         hub.client_message(ConnId(1), subscribe_venue(channel, venue, symbol));
@@ -783,13 +786,13 @@ fn supported_stream_allowlist_covers_all_channels_and_venues() {
             assert!(feed_hub::is_supported_stream(channel, venue, &code("03481K")));
         }
     }
-    for venue in FeedVenue::ALL {
-        assert!(!feed_hub::is_supported_stream(FeedChannel::Quote, venue, &code("005930")));
-    }
-    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+    for channel in [FeedChannel::Quote, FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
         assert!(feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code("005930")));
         assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Krx, &code("005930")));
         assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Nxt, &code("005930")));
+        assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code("IDX:001")));
+        assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)));
+        assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code(WHALE_STREAM_SYMBOL)));
     }
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:001")));
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:101")));

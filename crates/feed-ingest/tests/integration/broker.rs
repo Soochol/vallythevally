@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use contract::{Broker, SymbolCode};
 use contract::feed::{
     AfterHoursState, BookLevel, BookState, BrokerRow, ExpectedFill, FeedChannel, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MinuteBar, MinuteBars,
-    PrintVenue, ProgramRow, TradePrint, TradeSide, ViMarket, ViRow,
+    PrintVenue, ProgramRow, QuoteState, TradePrint, TradeSide, ViMarket, ViRow,
 };
 use contract::ingest::{DemandKey, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
@@ -169,7 +169,11 @@ fn brokers_serve_only_what_they_can_deliver() {
     assert!(!serves(Broker::Kis, &trades_krx), "한투 체결은 거래소별로 나뉘지 않는다");
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Trades, FeedVenue::Combined)));
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Book, FeedVenue::Nxt)));
-    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Krx)));
+    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Nxt)));
+    assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Quote, FeedVenue::Combined)));
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Combined)));
     assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Krx)));
     assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Bars, FeedVenue::Nxt)));
@@ -344,7 +348,7 @@ fn index_ticks_normalize_to_index_state_without_trades_or_bars() {
             price: Price::from_centi(260_155).unwrap(),
             qty: Volume(120),
             exchange: None,
-            day: Some(DayTotals { change_centi: -1_234, cumulative: Volume(45_678), traded_million_won: None }),
+            day: Some(DayTotals { change_centi: -1_234, cumulative: Volume(45_678), traded_million_won: None, open: None, high: None, low: None }),
             strength_centi: None,
             same_time_ratio_centi: None,
             side: None,
@@ -471,5 +475,79 @@ fn program_broker_and_after_hours_events_normalize_to_their_channels() {
             state: AfterHoursState { at_ms: ms(15, 45, 0), total_ask: 12_345, total_bid: 67_890 },
         })]
     );
+}
+
+#[test]
+fn stock_ticks_with_day_totals_emit_combined_quote_and_skip_invalid_bases() {
+    let mut normalizer = Normalizer::default();
+    let make_tick = |won: u64, day: Option<DayTotals>| StreamEvent::Tick {
+        tick: RealTick {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
+            price: won_price(won),
+            qty: Volume(10),
+            exchange: Some(Exchange::Krx),
+            day,
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side: Some(stream::TradeSide::Buy),
+        },
+        received_at: received_at(),
+    };
+    let quotes = |events: Vec<SessionEvent>| -> Vec<(FeedVenue, QuoteState)> {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                SessionEvent::Data(MarketData::Quote { venue, state, .. }) => Some((venue, state)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    let full = make_tick(
+        71_200,
+        Some(DayTotals {
+            change_centi: 120_000,
+            cumulative: Volume(123_456),
+            traded_million_won: Some(8_765),
+            open: Some(won_price(70_500)),
+            high: Some(won_price(71_500)),
+            low: Some(won_price(70_100)),
+        }),
+    );
+    assert_eq!(
+        quotes(normalizer.push(full)),
+        vec![(
+            FeedVenue::Combined,
+            QuoteState {
+                at_ms: at_ms(),
+                price: 71_200,
+                previous_close: 70_000,
+                open: 70_500,
+                high: 71_500,
+                low: 70_100,
+                volume: 123_456,
+                traded_won: 8_765_000_000,
+            },
+        )]
+    );
+
+    let negative_and_partial = make_tick(
+        68_500,
+        Some(DayTotals { change_centi: -150_000, cumulative: Volume(500), traded_million_won: None, open: None, high: None, low: None }),
+    );
+    assert_eq!(
+        quotes(normalizer.push(negative_and_partial)),
+        vec![(
+            FeedVenue::Combined,
+            QuoteState { at_ms: at_ms(), price: 68_500, previous_close: 70_000, open: 0, high: 0, low: 0, volume: 500, traded_won: 0 },
+        )]
+    );
+
+    assert!(quotes(normalizer.push(make_tick(70_000, None))).is_empty());
+    let zero_base = make_tick(70_000, Some(DayTotals { change_centi: 7_000_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
+    assert!(quotes(normalizer.push(zero_base)).is_empty());
+    let negative_base = make_tick(70_000, Some(DayTotals { change_centi: 7_100_000, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }));
+    assert!(quotes(normalizer.push(negative_base)).is_empty());
 }
 

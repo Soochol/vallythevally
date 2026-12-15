@@ -13,6 +13,7 @@ use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
+pub const DEFAULT_MAX_SUBSCRIPTIONS: usize = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnId(pub u64);
@@ -32,7 +33,7 @@ pub struct HubConfig {
 
 impl Default for HubConfig {
     fn default() -> Self {
-        HubConfig { max_subscriptions: 200, account_symbols: DEFAULT_ACCOUNT_SYMBOLS, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
+        HubConfig { max_subscriptions: DEFAULT_MAX_SUBSCRIPTIONS, account_symbols: DEFAULT_ACCOUNT_SYMBOLS, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
     }
 }
 

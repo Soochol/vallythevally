@@ -190,7 +190,7 @@ fn delayed_previous_day_market_data_after_rollover_is_dropped_and_does_not_pollu
             exchange: None,
             strength_centi: None,
             same_time_ratio_centi: None,
-            day: Some(DayTotals { change_centi: 100, cumulative: Volume(10), traded_million_won: None }),
+            day: Some(DayTotals { change_centi: 100, cumulative: Volume(10), traded_million_won: None, open: None, high: None, low: None }),
         },
         received_at: day1_late,
     };

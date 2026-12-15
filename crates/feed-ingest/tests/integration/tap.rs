@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use contract::SymbolCode;
-use contract::feed::{ExpectedFill, FeedChannel, FeedVenue, SourceState, TradeSide};
+use contract::feed::{ExpectedFill, FeedChannel, FeedVenue, QuoteState, SourceState, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_ingest::tap::{MAX_KEY_NAME_LEN, TapDecoder, TapKind};
@@ -85,6 +85,10 @@ fn trades(symbol: &str) -> DemandKey {
 
 fn book(symbol: &str) -> DemandKey {
     DemandKey { symbol: code(symbol), channel: FeedChannel::Book, venue: FeedVenue::Combined }
+}
+
+fn quote(symbol: &str) -> DemandKey {
+    DemandKey { symbol: code(symbol), channel: FeedChannel::Quote, venue: FeedVenue::Combined }
 }
 
 fn about_vi(event: &IngestEvent) -> bool {
@@ -658,4 +662,45 @@ async fn a_sixty_four_byte_key_name_connects_and_streams_over_the_shared_codec()
     let IngestEvent::Data { data: MarketData::Trades { symbol, prints, .. } } = event else { panic!("체결이 아니다: {event:?}") };
     assert_eq!((symbol.as_str(), prints[0].price), ("005930", 71_800));
     task.abort();
+}
+
+#[tokio::test]
+async fn a_quote_only_subscription_streams_quote_from_0b_without_trades() {
+    let mut tap = start("quote", plan(&[("live-1", &["005930"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    tap.demand(&[quote("005930")]).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let frame = raw_frame(
+        "0B",
+        "005930_AL",
+        serde_json::json!({
+            "20": "093001",
+            "10": "+71200",
+            "11": "+1200",
+            "13": "54321",
+            "14": "3890",
+            "15": "+5",
+            "16": "+70500",
+            "17": "+71500",
+            "18": "-70100",
+            "9081": "KRX",
+        }),
+    );
+    send(&mut stream, recv_ms(1), 0, &frame).await;
+    let MarketData::Quote { symbol, venue, state } = tap.next_data().await else { panic!("시세가 아니다") };
+    assert_eq!((symbol.as_str(), venue), ("005930", FeedVenue::Combined));
+    assert_eq!(
+        state,
+        QuoteState {
+            at_ms: recv_ms(1),
+            price: 71_200,
+            previous_close: 70_000,
+            open: 70_500,
+            high: 71_500,
+            low: 70_100,
+            volume: 54_321,
+            traded_won: 3_890_000_000,
+        }
+    );
+    tap.quiet().await;
 }

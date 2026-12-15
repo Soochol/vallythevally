@@ -155,7 +155,10 @@ pub fn parse_real_fields(kind: &str, item: &str, values: &dyn FidText) -> Result
             let day = (|| {
                 let change_centi = signed(field("11").ok()?).ok()?.checked_mul(100)?;
                 let traded_million_won = field("14").ok().and_then(|s| unsigned(s).ok());
-                Some(DayTotals { change_centi, cumulative: Volume(unsigned(field("13").ok()?).ok()?), traded_million_won })
+                let open = field("16").ok().and_then(|s| stock_price(s).ok());
+                let high = field("17").ok().and_then(|s| stock_price(s).ok());
+                let low = field("18").ok().and_then(|s| stock_price(s).ok());
+                Some(DayTotals { change_centi, cumulative: Volume(unsigned(field("13").ok()?).ok()?), traded_million_won, open, high, low })
             })();
             let strength_centi = field("228").ok().and_then(|s| level_centi(s.trim().trim_start_matches(['+', '-'])));
             let same_time_ratio_centi = values.fid("851").and_then(|s| {
