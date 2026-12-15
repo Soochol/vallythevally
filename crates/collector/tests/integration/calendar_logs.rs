@@ -59,9 +59,28 @@ impl HolidayTransport for OneHoliday {
     }
 }
 
+async fn load_from_cache_after_a_failed_fetch() {
+    let key = Secret::new(SERVICE_KEY.to_owned());
+    let cached = tempdir().unwrap();
+    let october = Day::from_ymd(2026, 10, 5).unwrap().unix_ms_at_kst(7, 20);
+    let november = Day::from_ymd(2026, 11, 17).unwrap().unix_ms_at_kst(7, 20);
+    Calendar::load(cached.path(), &OneHoliday, &key, october).await;
+    Calendar::load(cached.path(), &Unreachable, &key, november).await;
+}
+
+fn load_from_cache_on_a_thread_without_a_subscriber() {
+    std::thread::spawn(|| {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(load_from_cache_after_a_failed_fetch());
+    })
+    .join()
+    .unwrap();
+}
+
 #[tokio::test]
 async fn failed_fetches_log_without_the_service_key() {
     let logs = LogCapture::default();
+    crate::log_interest::keep_second_dispatcher_alive();
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_writer(logs.clone())
@@ -69,16 +88,14 @@ async fn failed_fetches_log_without_the_service_key() {
             .with_max_level(tracing::Level::TRACE)
             .finish(),
     );
+    load_from_cache_on_a_thread_without_a_subscriber();
     let key = Secret::new(SERVICE_KEY.to_owned());
     let now = Day::from_ymd(2026, 11, 17).unwrap().unix_ms_at_kst(7, 20);
     for transport in [&Unreachable as &dyn HolidayTransport, &Garbage] {
         let data = tempdir().unwrap();
         Calendar::load(data.path(), transport, &key, now).await;
     }
-    let cached = tempdir().unwrap();
-    let october = Day::from_ymd(2026, 10, 5).unwrap().unix_ms_at_kst(7, 20);
-    Calendar::load(cached.path(), &OneHoliday, &key, october).await;
-    Calendar::load(cached.path(), &Unreachable, &key, now).await;
+    load_from_cache_after_a_failed_fetch().await;
     let blocked = tempdir().unwrap();
     std::fs::write(blocked.path().join("calendar"), "").unwrap();
     Calendar::load(blocked.path(), &OneHoliday, &key, now).await;

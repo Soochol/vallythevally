@@ -1852,6 +1852,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
 
 impl LogCapture {
     fn capture() -> (LogCapture, tracing::subscriber::DefaultGuard) {
+        crate::log_interest::keep_second_dispatcher_alive();
         let capture = LogCapture::default();
         let subscriber = tracing_subscriber::fmt().with_writer(capture.clone()).with_ansi(false).with_max_level(tracing::Level::TRACE).finish();
         (capture, tracing::subscriber::set_default(subscriber))

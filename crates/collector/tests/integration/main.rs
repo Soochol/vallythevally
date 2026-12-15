@@ -17,6 +17,7 @@ mod financials_process;
 mod fixtures;
 mod history;
 mod hub_tap;
+mod log_interest;
 mod parse;
 mod plan;
 mod probe_tr;
