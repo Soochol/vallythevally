@@ -10,7 +10,7 @@ import { encodeHogaSpan } from "../src/replay/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
-import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
 import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1600, height: 960 } });
@@ -590,6 +590,16 @@ async function hoverBar(page: Page, unixTime: number) {
   }, toChartTime(unixTime));
   await page.mouse.move(pos.x, pos.y);
   return pos;
+}
+
+async function hoverAfterLastBar(page: Page): Promise<void> {
+  const pos = await page.evaluate(() => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    return { x: box.x + probe.chart.timeScale().width() - 10, y: box.y + box.height * 0.5 };
+  });
+  await page.mouse.move(pos.x, pos.y);
 }
 
 async function rightClickBar(page: Page, unixTime: number) {
@@ -1279,4 +1289,93 @@ test("통합 복기 탐색 중 차트 힌트 없이 상단 고정폭 툴바의 �
   await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "idle");
   await expect(bookWin(page)).not.toHaveAttribute("data-replay");
   await expect(orderWin(page)).not.toHaveAttribute("data-replay-locked");
+});
+
+test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창이 실시간으로 갱신되고 봉을 다시 가리키면 수집 자료로 돌아간다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: {
+      symbol: CODE,
+      date: DATE,
+      coverage: "collected",
+      previousClose: 70_000,
+      covered: [[540, 545]],
+      books: [{ minute: 542, asks: [[71_200, 1_500]], bids: [[71_100, 1_800]], totalAsk: 3_500, totalBid: 4_000 }],
+      trades: [],
+    },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, {
+    body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, nxtEnabled: true, gaps: [], trades: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, {
+    body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, gaps: [], rows: [] },
+  });
+  const windows = [bookWin(page), orderWin(page), tradesWin(page), programWin(page), brokersWin(page)];
+  const bookSubs = () => {
+    const open = new Set<string>();
+    for (const message of scenario.live.messages) {
+      if (message.type === "subscribe_feed" && message.kind === "book") open.add(message.sub);
+      if (message.type === "unsubscribe") open.delete(message.sub);
+    }
+    return [...open];
+  };
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await replayToggle(page).click();
+
+  await hoverBar(page, at(MIDNIGHT, 9, 2));
+  for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
+  await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
+  await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
+  await pollSaved(bookSubs).toHaveLength(0);
+
+  await hoverAfterLastBar(page);
+  for (const win of windows) await expect(win).not.toHaveAttribute("data-replay");
+  await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
+  await pollSaved(() => bookSubs().length).toBeGreaterThan(0);
+  for (const totalAskQty of [7_700, 8_800]) {
+    for (const sub of bookSubs()) {
+      scenario.live.emit({
+        type: "feed_book",
+        sub,
+        book: {
+          t: at(MIDNIGHT, 38, 0, totalAskQty / 1_100),
+          asks: [{ price: 80_000, qty: 77 }],
+          bids: [{ price: 79_900, qty: 88 }],
+          totalAskQty,
+          totalBidQty: 6_600,
+          expected: null,
+        },
+      });
+    }
+    await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
+    await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText(totalAskQty.toLocaleString("en-US"));
+  }
+
+  await hoverBar(page, at(MIDNIGHT, 9, 2));
+  for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
+  await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
+  await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
+});
+
+test("틱 복기 재생 중에는 마지막 봉 오른쪽 빈 영역을 가리켜도 재생 시각의 자료가 유지된다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
+  await menu.getByRole("menuitem", { name: /이 시각부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await expect(replayToolbar(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+  await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
+  const ladder = await bookWin(page).getByTestId("price-ladder").innerText();
+
+  await hoverAfterLastBar(page);
+  await fixedWait(page, 300, "빈 영역을 가리켜도 실시간으로 바뀌지 않음을 본다");
+  await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
+  await expect(orderWin(page)).toHaveAttribute("data-replay", "past");
+  expect(await bookWin(page).getByTestId("price-ladder").innerText()).toBe(ladder);
 });
