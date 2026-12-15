@@ -274,6 +274,24 @@ test.describe("밤새 열어 둔 호가주문창", () => {
     await expect.poll(() => writesTo(api, "place")).toHaveLength(3);
     expect(writesTo(api, "place")[2]!.body).toMatchObject({ side: "buy", price: 95_000 });
   });
+  test("08:00에 받은 값이 아직 전날 값이면 08:30에 다시 받고 새 값이 올 때까지 두 줄을 비운다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    tradingApi(scenario);
+    await page.clock.install({ time: scenario.now });
+    await openOrderWindow(page, scenario);
+    const order = win(page);
+    await page.clock.runFor(60_000);
+    await page.clock.fastForward(28_800_000);
+    await expect(limitRow(order, "upper")).toContainText("91,000");
+
+    const refreshed = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`);
+    await page.clock.fastForward(1_800_000);
+    await refreshed.received;
+    for (const kind of ["upper", "lower"] as const) await expect(limitRow(order, kind)).toHaveAttribute("data-empty", "");
+    refreshed.reply({ body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FIGURES } });
+    await expect(limitRow(order, "upper")).toContainText("95,000");
+    await expect(limitRow(order, "lower")).toContainText("50,000");
+  });
 });
 
 const bookSnapshot = (): OrderBook => ({ ...snapshot(BASE), symbol: CODE });
