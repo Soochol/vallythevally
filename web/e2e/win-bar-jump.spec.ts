@@ -905,8 +905,10 @@ test("첫 페이지 밖 과거 시각 진입, 같은 기준일 더 이른 시각
   await page.keyboard.press("Alt+KeyG");
   await expect(badge(page, 3)).toBeHidden();
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-  await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(todayInterval.end);
-  expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(todayInterval.start);
+  await expect.poll(async () => {
+    const edgeT = (await viewOf(page, 3)).edgeT;
+    return edgeT !== null && edgeT >= todayInterval.start && edgeT < todayInterval.end;
+  }).toBe(true);
 });
 
 test("과거 보기 필의 전·다음 거래일 버튼은 모드를 유지한 채 주말을 건너뛰어 이동하고 오늘에 닿으면 즉시 실시간으로 복귀한다", async ({ page, scenario }) => {

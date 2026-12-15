@@ -28,6 +28,9 @@ export interface ApiRequest {
 
 export type ApiAnswer = { readonly status?: number; readonly body: string; readonly continueKey?: string } | "hang" | "reset";
 
+const MARKET_REST_API_IDS: ReadonlySet<string> = new Set(["ka10080", "ka20005", "ka10003", "ka10004", "ka10095", "ka10001", "ka90008", "ka10081", "ka10082", "ka10083", "ka10094", "ka20006", "ka20007", "ka20008", "ka20019", "ka10059", "ka10008", "ka90001", "ka90002"]);
+const MARKET_REST_UNAVAILABLE: ApiAnswer = { status: 503, body: JSON.stringify({ return_code: 1, return_msg: "합성 키움은 이 시세 조회에 답하지 않습니다" }) };
+
 export const ACK_OK = (orderNo: string) => JSON.stringify({ ord_no: orderNo, return_code: 0, return_msg: "주문이 완료되었습니다" });
 export const NXT_UNORDERABLE = JSON.stringify({ return_code: 20, return_msg: "NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]" });
 export const OPEN_ROW = (orderNo: string, quantity: number, remaining: number, stex = "1", time = "090002") => ({ ord_no: orderNo, stk_cd: "005930", ord_qty: String(quantity), ord_pric: "70000", oso_qty: String(remaining), io_tp_nm: "-매수", trde_tp: "보통", tm: time, stex_tp: stex });
@@ -244,7 +247,7 @@ export class SyntheticKiwoom {
       case "kt00011":
         return { body: BUYING_POWER };
       default:
-        return { body: ACK_OK("0000999") };
+        return MARKET_REST_API_IDS.has(call.apiId) ? MARKET_REST_UNAVAILABLE : { body: ACK_OK("0000999") };
     }
   }
 
