@@ -32,6 +32,7 @@ import type { OrdersStatus } from "../api/generated/OrdersStatus";
 import type { TradingAccountNumber } from "../api/generated/TradingAccountNumber";
 import type { TradingBalance } from "../api/generated/TradingBalance";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
+import type { TradingFunds } from "../api/generated/TradingFunds";
 import type { TradingHolding } from "../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../api/generated/TradingOpenOrders";
@@ -268,7 +269,7 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
   return `batch-${base64url(digest)}`;
 }
 
-const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "fills", "fills_range"]);
+const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "funds", "fills", "fills_range"]);
 
 const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand => command;
 
@@ -374,6 +375,7 @@ export class DirectOrders {
       totalPurchase: balance.balance.purchaseWon,
       totalEvaluation: balance.balance.evaluationWon,
       totalProfit: balance.balance.profitWon,
+      estimatedAsset: balance.balance.assetWon ?? null,
     };
   }
 
@@ -469,11 +471,27 @@ export class DirectOrders {
       cashQuantity: power.cashQuantity,
       marginAmount: power.marginWon ?? null,
       marginQuantity: power.marginQuantity ?? null,
-      deposit: power.depositWon,
+      deposit: power.depositWon ?? null,
       unpaid: power.unpaidWon,
       stockRate: rate(power.stockRateCenti),
       accountRate: rate(power.accountRateCenti),
       appliedRate: rate(power.appliedRateCenti),
+    };
+  }
+
+  async funds(account: string | null): Promise<TradingFunds> {
+    const target = await this.target(account);
+    const reply = await this.askOrNetwork({ type: "funds", target });
+    if (reply.type !== "funds") throw new ApiRequestError("internal", "주문 서버 답이 계좌 자금이 아니다");
+    const { depositWon, nextDayDepositWon, settledDepositWon, withdrawableWon, loanWon, collateralRateCenti } = reply.funds;
+    return {
+      accountRef: accountRefOf(target),
+      deposit: depositWon,
+      nextDayDeposit: nextDayDepositWon,
+      settledDeposit: settledDepositWon,
+      withdrawable: withdrawableWon ?? null,
+      loan: loanWon ?? null,
+      collateralRate: collateralRateCenti === undefined ? null : collateralRateCenti / 100,
     };
   }
 

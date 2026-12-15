@@ -2,20 +2,18 @@ import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccoun
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
-import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import type { OrderSide } from "../../api/generated/OrderSide";
+import type { TradingFunds } from "../../api/generated/TradingFunds";
 import { OrderRefused, targetOf } from "../../orders/orders";
 import { isBrokerAppOnlyHere } from "../../shell";
 import { brokerTagAmong } from "../../lib/brokers";
 
 export const REFETCH_COALESCE_MS = 250;
 export const FAILURE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000];
-export const DEPOSIT_PROBE = { code: "005930", price: 1000 } as const;
 
 export interface PortfolioOrders {
   status(): Promise<OrdersStatus>;
   balance(account: string | null): Promise<TradingBalance>;
-  orderable(account: string | null, code: string, side: OrderSide, price: number): Promise<TradingOrderable>;
+  funds(account: string | null): Promise<TradingFunds>;
 }
 
 export interface PortfolioDeps {
@@ -225,8 +223,7 @@ export class PortfolioAccounts {
         }
         return;
       }
-      const probe = balance.holdings.find((holding) => holding.currentPrice > 0);
-      const deposit = await orders.orderable(ref, probe?.code ?? DEPOSIT_PROBE.code, "buy", probe?.currentPrice ?? DEPOSIT_PROBE.price).then((power) => power.deposit, () => null);
+      const deposit = await orders.funds(ref).then((funds) => funds.deposit, () => null);
       if (!this.running || runId !== this.runId) return;
       const before = this.snapshot.accounts.find((view) => view.ref === ref);
       if (!before) return;

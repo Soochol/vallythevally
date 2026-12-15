@@ -458,6 +458,41 @@ test("등락률을 켠 체결 상자 가격은 창 폭을 480px에서 줄여 갈
   expect(shown.slice(firstHidden)).toEqual(shown.slice(firstHidden).map(() => false));
 });
 
+test("자금 창은 열 때 예상 예수금을 읽어 부족·신용·계좌 전체를 보이고 실패하면 다시 시도하며 좁은 폭에서 넘치지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.holdings = [HOLDING];
+  api.balanceTotals = { totalPurchase: 1_000_000_000, totalEvaluation: 876_543_211, totalProfit: -123_456_789, asset: 1_396_543_211 };
+  api.funds = { d1: 520_000_000, d2: -1_240_000, withdrawable: 0, loan: 10_000_000, collateralRate: "168.42" };
+  api.fundsFail = true;
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await openOrderWindow(page, scenario, true);
+  await win(page).evaluate((order) => {
+    const box = order.closest<HTMLElement>(".dock-window-host")!;
+    box.style.flex = "none";
+    box.style.height = "600px";
+  });
+  const fundsReads = () => api.seen.filter((item) => item.path === "/api/trading/funds").length;
+  await expect(page.getByTestId("summary-buyable")).toContainText("500,000,000원");
+  expect(fundsReads()).toBe(0);
+
+  await page.getByTestId("summary-buyable").click();
+  const panel = page.getByTestId("funds-panel");
+  await expect(panel.getByTestId("funds-deposit-today")).toContainText("520,000,000원");
+  await expect(panel.getByTestId("funds-failure")).toBeVisible({ timeout: 15_000 });
+  await expect(panel.getByTestId("funds-cash")).toContainText("500,000,000원");
+  await expect(panel.getByTestId("funds-asset")).toContainText("1,396,543,211원");
+
+  api.fundsFail = false;
+  await panel.getByRole("button", { name: "다시 시도" }).click();
+  await expect(panel.getByTestId("funds-deposit-settled")).toContainText("-1,240,000원");
+  await expect(panel.getByTestId("funds-shortage")).toContainText("D+2에 1,240,000원이 모자랍니다");
+  await expect(panel.getByTestId("funds-withdrawable")).toContainText("0원");
+  await expect(panel.getByTestId("funds-loan")).toContainText("168.42%");
+  await expect(panel.getByTestId("funds-failure")).toHaveCount(0);
+  expect(await panel.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+});
+
 test("높이 440px 아래에서 펼친 보유 요약은 연동 종목이 바뀌어도 펼친 채로 남고 자금 팝오버는 요약이 접히면 닫힌다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [HOLDING];

@@ -167,6 +167,6 @@ test("앱 안 계좌 모아보기에서는 한투 계좌의 잔고·예수금·�
   await expect(accountRow).toHaveCount(1);
   await expect(accountRow.getByTestId("portfolio-app-only")).toHaveCount(0);
   await expect(accountRow.getByTestId("portfolio-evaluation")).toHaveText("710,000원");
-  await expect(page.getByTestId("portfolio-total-deposit")).toHaveText("10,000,000원");
+  await expect(page.getByTestId("portfolio-total-deposit")).toHaveText("12,000,000원");
   await expect(page.locator('[data-testid="portfolio-holding"][data-code="005930"]')).toContainText("10");
 });

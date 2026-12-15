@@ -64,7 +64,9 @@ export interface Api {
   batchFailures: number;
   onModify?: (request: { orderNo: string; price: number; quantity: number }) => Partial<OrderCommand> | void;
   holdings: TradingHolding[];
-  balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number };
+  balanceTotals?: { totalPurchase: number; totalEvaluation: number; totalProfit: number; asset?: number };
+  funds: { d1: number; d2: number; withdrawable: number; loan: number; collateralRate: string };
+  fundsFail?: boolean;
   orderableQueries: string[];
   buyableFailure: { status: number; body: unknown } | null;
   policy: MarginPolicy;
@@ -687,6 +689,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
           tot_pur_amt: String(api.balanceTotals?.totalPurchase ?? 0),
           tot_evlt_amt: String(api.balanceTotals?.totalEvaluation ?? 0),
           tot_evlt_pl: String(api.balanceTotals?.totalProfit ?? 0),
+          prsm_dpst_aset_amt: String(api.balanceTotals?.asset ?? 0),
           acnt_evlt_remn_indv_tot: data.holdings.map(toKiwoomBalanceRow),
           return_code: 0,
           return_msg: "정상",
@@ -696,6 +699,22 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
     if (request.apiId === "kt00007") {
       api.seen.push({ path: "/api/trading/executions", account: ref });
       return { body: JSON.stringify({ acnt_ord_cntr_prps_dtl: data.executions.map(toKiwoomFillRow), return_code: 0, return_msg: "정상" }) };
+    }
+    if (request.apiId === "kt00001") {
+      api.seen.push({ path: "/api/trading/funds", account: ref });
+      if (api.fundsFail) return { status: 503, body: JSON.stringify({ return_code: 1, return_msg: "합성 장애" }) };
+      return {
+        body: JSON.stringify({
+          entr: String(data.orderable.deposit ?? 520_000_000),
+          d1_entra: String(api.funds.d1),
+          d2_entra: String(api.funds.d2),
+          pymn_alow_amt: String(api.funds.withdrawable),
+          loan_sum: String(api.funds.loan),
+          crd_grnt_rt: api.funds.collateralRate,
+          return_code: 0,
+          return_msg: "정상",
+        }),
+      };
     }
     if (request.apiId === "kt00011") {
       api.seen.push({ path: "/api/trading/orderable", account: ref });
@@ -790,7 +809,7 @@ function installDirectTradingApi(rig: DirectRig, api: Api): void {
 }
 
 export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): Api {
-  const api: Api = { open, blocked: false, writes: [], placeReply: {}, batchFailures: 0, holdings: [HELD], orderableQueries: [], buyableFailure: null, policy: "cash_only", orderable: {}, policyWrites: [], policyFailure: null, executions: [], accounts: {}, seen: [] };
+  const api: Api = { open, blocked: false, writes: [], placeReply: {}, batchFailures: 0, holdings: [HELD], orderableQueries: [], buyableFailure: null, policy: "cash_only", orderable: {}, policyWrites: [], policyFailure: null, executions: [], accounts: {}, seen: [], funds: { d1: 520_000_000, d2: 500_000_000, withdrawable: 480_000_000, loan: 0, collateralRate: "0.00" } };
   const rig = directRigs.get(scenario);
   if (!rig) throw new Error("directOrderRig가 필요합니다");
   installDirectTradingApi(rig, api);

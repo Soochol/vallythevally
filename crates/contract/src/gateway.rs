@@ -263,6 +263,7 @@ pub enum GatewayCall {
     Lease { until: LeaseUntil },
     Accounts,
     BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
+    Funds { target: BrokerAccountRef },
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
     Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
@@ -284,8 +285,9 @@ pub struct BuyingPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub margin_quantity: Option<u64>,
-    #[ts(type = "number")]
-    pub deposit_won: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub deposit_won: Option<u64>,
     #[ts(type = "number")]
     pub unpaid_won: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -297,6 +299,27 @@ pub struct BuyingPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub applied_rate_centi: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccountFunds {
+    #[ts(type = "number")]
+    pub deposit_won: i64,
+    #[ts(type = "number")]
+    pub next_day_deposit_won: i64,
+    #[ts(type = "number")]
+    pub settled_deposit_won: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub withdrawable_won: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub loan_won: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub collateral_rate_centi: Option<u32>,
 }
 
 pub const MAX_FILL_RANGE_DAYS: i64 = 31;
@@ -370,6 +393,9 @@ pub struct AccountBalance {
     pub evaluation_won: i64,
     #[ts(type = "number")]
     pub profit_won: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub asset_won: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -424,6 +450,7 @@ pub enum GatewayReply {
     Lease { until: LeaseUntil },
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
+    Funds { funds: AccountFunds },
     Fills { items: Vec<Fill> },
     FillsRange {
         days: Vec<FillDay>,

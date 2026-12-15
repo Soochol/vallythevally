@@ -3,7 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
+use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
 use direct_engine::event::BlockView;
@@ -284,14 +284,14 @@ fn kis_place_amend_and_cancel_send_expected_headers_and_bodies_and_redact_debug(
 }
 
 #[test]
-fn kis_account_queries_handle_pagination_repeated_cursors_and_all_five_endpoints() {
+fn kis_account_queries_handle_pagination_repeated_cursors_and_every_endpoint() {
     let mut rig = Rig::live();
 
     let bal = rig.command(Command::QueryAccount { request: 1, target: target(account_dashed()), query: AccountQuery::Balance });
     assert_eq!((calls(&bal)[0].method, calls(&bal)[0].api_id.as_str()), (HttpMethod::Get, "TTTC8434R"));
-    let bal_p2 = rig.reply(calls(&bal)[0].id, answer_more(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[],"output2":[{"pchs_amt_smtl_amt":"1000000","evlu_amt_smtl_amt":"1150000","evlu_pfls_smtl_amt":"150000"}],"ctx_area_fk100":"A","ctx_area_nk100":"B"}"#, "F"));
+    let bal_p2 = rig.reply(calls(&bal)[0].id, answer_more(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[],"output2":[{"pchs_amt_smtl_amt":"1000000","evlu_amt_smtl_amt":"1150000","evlu_pfls_smtl_amt":"150000","nass_amt":"1650000"}],"ctx_area_fk100":"A","ctx_area_nk100":"B"}"#, "F"));
     let bal_done = rig.reply(calls(&bal_p2)[0].id, answer(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[],"output2":[]}"#));
-    assert_eq!(query_result(&bal_done, 1), vec![GatewayOutcome::Ok { reply: GatewayReply::Balance { balance: AccountBalance { purchase_won: 1_000_000, evaluation_won: 1_150_000, profit_won: 150_000 } } }]);
+    assert_eq!(query_result(&bal_done, 1), vec![GatewayOutcome::Ok { reply: GatewayReply::Balance { balance: AccountBalance { purchase_won: 1_000_000, evaluation_won: 1_150_000, profit_won: 150_000, asset_won: Some(1_650_000) } } }]);
 
     let hold = rig.command(Command::QueryAccount { request: 2, target: target(account_dashed()), query: AccountQuery::Holdings });
     let hold_done = rig.reply(calls(&hold)[0].id, answer(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[{"pdno":"005930","hldg_qty":"10","ord_psbl_qty":"10","pchs_avg_pric":"70000.0000","prpr":"71000","evlu_pfls_amt":"10000","loan_amt":"0"}],"output2":[]}"#));
@@ -319,9 +319,16 @@ fn kis_account_queries_handle_pagination_repeated_cursors_and_all_five_endpoints
     assert_eq!(calls(&power)[0].api_id, "TTTC8908R");
     let power_done = rig.reply(calls(&power)[0].id, answer_more(r#"{"rt_cd":"0","msg_cd":"MCA00000","output":{"ord_psbl_cash":"500000","nrcvb_buy_amt":"490000","nrcvb_buy_qty":"7","max_buy_amt":"1000000","max_buy_qty":"14"}}"#, "M"));
     match &query_result(&power_done, 5)[..] {
-        [GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { power } }] => assert_eq!((power.cash_won, power.cash_quantity, power.deposit_won), (490_000, 7, 500_000)),
+        [GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { power } }] => assert_eq!((power.cash_won, power.cash_quantity, power.deposit_won), (490_000, 7, None)),
         other => panic!("{other:?}"),
     }
+
+    let funds = rig.command(Command::QueryAccount { request: 7, target: target(account_dashed()), query: AccountQuery::Funds });
+    assert_eq!(calls(&funds)[0].api_id, "TTTC8434R");
+    let funds_done = rig.reply(calls(&funds)[0].id, answer_more(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[],"output2":[{"dnca_tot_amt":"500000","nxdy_excc_amt":"650000","prvs_rcdl_excc_amt":"-20000","tot_loan_amt":"0"}],"ctx_area_fk100":"A","ctx_area_nk100":"B"}"#, "F"));
+    assert!(calls(&funds_done).is_empty());
+    let read = AccountFunds { deposit_won: 500_000, next_day_deposit_won: 650_000, settled_deposit_won: -20_000, withdrawable_won: None, loan_won: Some(0), collateral_rate_centi: None };
+    assert_eq!(query_result(&funds_done, 7), vec![GatewayOutcome::Ok { reply: GatewayReply::Funds { funds: read } }]);
 
     let loop_q = rig.command(Command::QueryAccount { request: 6, target: target(account_dashed()), query: AccountQuery::OpenOrders });
     let loop_p2 = rig.reply(calls(&loop_q)[0].id, answer_more(r#"{"rt_cd":"0","msg_cd":"MCA00000","output":[],"ctx_area_fk100":"SAME","ctx_area_nk100":"SAME"}"#, "M"));

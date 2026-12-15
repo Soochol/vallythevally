@@ -111,7 +111,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
       return new Promise((resolve) => { releaseStale = resolve; });
     }
     return {
-      body: { accountRef: ACCOUNT, holdings: [{ ...SAMSUNG, quantity: 200, sellableQuantity: 200 }], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 },
+      body: { accountRef: ACCOUNT, holdings: [{ ...SAMSUNG, quantity: 200, sellableQuantity: 200 }], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0, estimatedAsset: null },
     };
   };
 
@@ -123,7 +123,7 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
   await waitFor(() => expect(screen.getAllByTestId("summary-quantity")[0]!.textContent).toContain("200"));
 
   await act(async () => {
-    releaseStale({ body: { accountRef: ACCOUNT, holdings: [SAMSUNG], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 } });
+    releaseStale({ body: { accountRef: ACCOUNT, holdings: [SAMSUNG], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0, estimatedAsset: null } });
     await Promise.resolve();
   });
   expect(within(screen.getAllByTestId("order-window")[0]!).getByTestId("summary-quantity").textContent).toContain("200");

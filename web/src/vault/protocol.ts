@@ -170,6 +170,7 @@ export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
     case "holdings":
     case "open_orders":
     case "fills":
+    case "funds":
       return { type: value.type };
     case "fills_range":
       return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;

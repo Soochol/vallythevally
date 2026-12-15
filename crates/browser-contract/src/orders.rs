@@ -120,6 +120,8 @@ pub struct TradingBalance {
     pub total_evaluation: i64,
     #[ts(type = "number")]
     pub total_profit: i64,
+    #[ts(type = "number | null")]
+    pub estimated_asset: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -172,13 +174,31 @@ pub struct TradingOrderable {
     pub margin_amount: Option<u64>,
     #[ts(type = "number | null")]
     pub margin_quantity: Option<u64>,
-    #[ts(type = "number")]
-    pub deposit: u64,
+    #[ts(type = "number | null")]
+    pub deposit: Option<u64>,
     #[ts(type = "number")]
     pub unpaid: u64,
     pub stock_rate: Option<f64>,
     pub account_rate: Option<f64>,
     pub applied_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TradingFunds {
+    pub account_ref: String,
+    #[ts(type = "number")]
+    pub deposit: i64,
+    #[ts(type = "number")]
+    pub next_day_deposit: i64,
+    #[ts(type = "number")]
+    pub settled_deposit: i64,
+    #[ts(type = "number | null")]
+    pub withdrawable: Option<i64>,
+    #[ts(type = "number | null")]
+    pub loan: Option<u64>,
+    pub collateral_rate: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

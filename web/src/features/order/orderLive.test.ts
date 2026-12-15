@@ -26,7 +26,7 @@ test("정정 확인은 원주문을 빼고 새 주문을 넣으며, 거부는 �
 });
 
 test("잔고 알림은 그 종목의 수량·가능 수량·단가만 덮고, 0주면 빼며, 처음 보는 종목은 넣는다", () => {
-  const balance: TradingBalance = { accountRef: "a", holdings: [{ code: "005930", name: "삼성전자", quantity: 3, sellableQuantity: 3, averagePrice: 69_000, currentPrice: 70_000, evaluationProfit: 3_000, profitRateCenti: 145 }], creditHoldings: [], totalPurchase: 207_000, totalEvaluation: 210_000, totalProfit: 3_000 };
+  const balance: TradingBalance = { accountRef: "a", holdings: [{ code: "005930", name: "삼성전자", quantity: 3, sellableQuantity: 3, averagePrice: 69_000, currentPrice: 70_000, evaluationProfit: 3_000, profitRateCenti: 145 }], creditHoldings: [], totalPurchase: 207_000, totalEvaluation: 210_000, totalProfit: 3_000, estimatedAsset: null };
   const bought = balanceAfterNotice(balance, { symbol: "005930", quantity: 5, sellableQuantity: 4, averagePrice: 69_400 });
   expect(bought.holdings[0]).toMatchObject({ name: "삼성전자", quantity: 5, sellableQuantity: 4, averagePrice: 69_400, evaluationProfit: 3_000 });
   expect(bought.totalPurchase).toBe(207_000);

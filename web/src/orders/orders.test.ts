@@ -303,6 +303,15 @@ describe("게이트웨이 주문 어댑터", () => {
     await expect(orders.orderable(KIWOOM_REF, "005930", "buy", 71000)).rejects.toMatchObject({ code: "internal" });
   });
 
+  test("계좌 자금은 예상 예수금을 옮기고 증권사가 주지 않는 칸은 비운다", async () => {
+    const full = harness(() => ok({ type: "funds", funds: { depositWon: 3_000_000, nextDayDepositWon: 2_000_000, settledDepositWon: -10_000, withdrawableWon: 0, loanWon: 500_000, collateralRateCenti: 16_842 } }));
+    expect(await full.orders.funds(KIWOOM_REF)).toEqual({ accountRef: KIWOOM_REF, deposit: 3_000_000, nextDayDeposit: 2_000_000, settledDeposit: -10_000, withdrawable: 0, loan: 500_000, collateralRate: 168.42 });
+    expect(full.calls.map((call) => call.type)).toEqual(["funds"]);
+    const bare = harness(() => ok({ type: "funds", funds: { depositWon: 1, nextDayDepositWon: 2, settledDepositWon: 3 } }));
+    expect(await bare.orders.funds(KIWOOM_REF)).toMatchObject({ withdrawable: null, loan: null, collateralRate: null });
+    await expect(harness(() => ok({ type: "done" })).orders.funds(KIWOOM_REF)).rejects.toMatchObject({ code: "internal" });
+  });
+
   test("계좌 끝 2자리는 8자리 계좌번호의 끝이고, 연결된 계좌는 서버가 꺼짐이라 답해도 주문할 수 있다", async () => {
     const split: GatewayReply = {
       type: "accounts",

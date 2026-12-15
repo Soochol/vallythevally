@@ -74,6 +74,7 @@ export type EngineAccountQuery =
   | { readonly type: "holdings" }
   | { readonly type: "open_orders" }
   | { readonly type: "fills" }
+  | { readonly type: "funds" }
   | { readonly type: "fills_range"; readonly from: string; readonly to: string }
   | { readonly type: "buying_power"; readonly symbol: string; readonly price: number };
 

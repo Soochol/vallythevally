@@ -180,6 +180,7 @@ export class EngineCaller implements OrderCaller {
       case "holdings":
       case "open_orders":
       case "fills":
+      case "funds":
         return (await this.transport.query(call.target, { type: call.type })).outcome;
       case "buying_power":
         return (await this.transport.query(call.target, { type: "buying_power", symbol: call.symbol, price: call.price })).outcome;
@@ -220,6 +221,7 @@ function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
     case "watch_account":
     case "unwatch_account":
     case "buying_power":
+    case "funds":
     case "fills":
     case "fills_range":
       return call.target;

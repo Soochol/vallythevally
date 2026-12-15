@@ -29,7 +29,8 @@ test("매수 가능 칸과 자금 팝오버에서 미수 허용 확인·취소·
 
   fireEvent.click(buyable);
   const panel = await screen.findByTestId("funds-panel");
-  expect(panel.textContent).toContain("예수금520,000,000원");
+  expect(screen.getByTestId("funds-deposit-today").textContent).toContain("520,000,000원");
+  expect(env.fundsCalls()).toBe(1);
   expect(panel.textContent).toContain("적용 100%");
   expect(screen.getByTestId("funds-unpaid")).toBeTruthy();
 
@@ -73,6 +74,37 @@ test("매수 가능 칸과 자금 팝오버에서 미수 허용 확인·취소·
   await waitFor(() => expect(errBuyable.textContent).toContain("-"));
   failedBuyable.client.clear();
 });
+
+test("자금 창은 열 때만 예상 예수금을 읽고 계좌 사건에 다시 읽으며 실패해도 매수 한도를 남기고 다시 시도한다", async () => {
+  const env = setupOrderEnv();
+  env.fundsFailMessage = "조회 실패";
+  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  const buyable = await screen.findByTestId("summary-buyable");
+  await waitFor(() => expect(buyable.getAttribute("data-policy")).toBe("cash_only"));
+  expect(env.fundsCalls()).toBe(0);
+
+  fireEvent.click(buyable);
+  const failure = await screen.findByTestId("funds-failure", undefined, { timeout: 10_000 });
+  expect(failure.textContent).toContain("예상 예수금을 불러오지 못했습니다");
+  expect(screen.getByTestId("funds-deposit-today").textContent).toContain("520,000,000원");
+  expect(screen.getByTestId("funds-deposit-settled").textContent).toBe("D+2 예상-");
+  expect(screen.getByTestId("funds-panel").textContent).toContain("500,000,000원");
+
+  env.fundsFailMessage = null;
+  env.funds = { settledDeposit: -1_240_000, loan: 10_000_000, collateralRate: 168.42 };
+  fireEvent.click(within(failure).getByRole("button", { name: "다시 시도" }));
+  expect((await screen.findByTestId("funds-shortage")).textContent).toContain("D+2에 1,240,000원이 모자랍니다");
+  expect(screen.queryByTestId("funds-failure")).toBeNull();
+  expect(screen.getByTestId("funds-withdrawable").textContent).toContain("480,000,000원");
+  expect(screen.getByTestId("funds-loan").textContent).toBe("융자금10,000,000원담보비율168.42%");
+
+  env.funds = { withdrawable: null };
+  env.emitAccountUpdate();
+  await waitFor(() => expect(screen.queryByTestId("funds-shortage")).toBeNull(), { timeout: 5_000 });
+  expect(screen.queryByTestId("funds-withdrawable")).toBeNull();
+  expect(screen.queryByTestId("funds-loan")).toBeNull();
+  client.clear();
+}, 20_000);
 
 function requireInput(element: HTMLElement): HTMLInputElement {
   if (!(element instanceof HTMLInputElement)) throw new Error("expected HTMLInputElement");

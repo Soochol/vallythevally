@@ -1,9 +1,11 @@
 use broker_core::account::*;
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
+
+pub const KIWOOM_FUNDS_BODY: &str = r#"{"qry_tp":"3"}"#;
 
 pub const KIWOOM_OPEN_ORDERS_BODY: &str = r#"{"all_stk_tp":"0","trde_tp":"0","stk_cd":"","stex_tp":"0"}"#;
 
@@ -31,6 +33,8 @@ pub struct KiwoomBalancePage {
     #[serde(default)]
     tot_evlt_pl: String,
     #[serde(default)]
+    prsm_dpst_aset_amt: String,
+    #[serde(default)]
     acnt_evlt_remn_indv_tot: Vec<KiwoomBalanceRow>,
 }
 
@@ -54,7 +58,7 @@ struct KiwoomBalanceRow {
 
 pub fn kiwoom_balance(pages: &[KiwoomBalancePage]) -> Result<AccountBalance, Unreadable> {
     let first = pages.first().ok_or(Unreadable("빈 응답"))?;
-    Ok(AccountBalance { purchase_won: integer(&first.tot_pur_amt)?, evaluation_won: integer(&first.tot_evlt_amt)?, profit_won: integer(&first.tot_evlt_pl)? })
+    Ok(AccountBalance { purchase_won: integer(&first.tot_pur_amt)?, evaluation_won: integer(&first.tot_evlt_amt)?, profit_won: integer(&first.tot_evlt_pl)?, asset_won: integer(&first.prsm_dpst_aset_amt).ok() })
 }
 
 pub fn kiwoom_holdings(pages: &[KiwoomBalancePage]) -> Result<Vec<Holding>, Unreadable> {
@@ -222,11 +226,38 @@ pub fn kiwoom_buying_power(page: &KiwoomBuyingPage) -> Result<BuyingPower, Unrea
         cash_quantity: non_negative(&page.min_ord_alowq)?,
         margin_won: margin.map(|(amount, _)| amount),
         margin_quantity: margin.map(|(_, quantity)| quantity),
-        deposit_won: non_negative(&page.entr)?,
+        deposit_won: Some(non_negative(&page.entr)?),
         unpaid_won: non_negative(&page.uncla)?,
         stock_rate_centi: percent_centi(&page.stk_profa_rt),
         account_rate_centi: percent_centi(&page.profa_rt),
         applied_rate_centi,
+    })
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomFundsPage {
+    #[serde(default)]
+    entr: String,
+    #[serde(default)]
+    d1_entra: String,
+    #[serde(default)]
+    d2_entra: String,
+    #[serde(default)]
+    pymn_alow_amt: String,
+    #[serde(default)]
+    loan_sum: String,
+    #[serde(default)]
+    crd_grnt_rt: String,
+}
+
+pub fn kiwoom_funds(page: &KiwoomFundsPage) -> Result<AccountFunds, Unreadable> {
+    Ok(AccountFunds {
+        deposit_won: integer(&page.entr)?,
+        next_day_deposit_won: integer(&page.d1_entra)?,
+        settled_deposit_won: integer(&page.d2_entra)?,
+        withdrawable_won: integer(&page.pymn_alow_amt).ok(),
+        loan_won: non_negative(&page.loan_sum).ok(),
+        collateral_rate_centi: percent_centi(&page.crd_grnt_rt),
     })
 }
 

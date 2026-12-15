@@ -16,6 +16,7 @@ const SAMPLE_BALANCE: TradingBalance = {
   totalPurchase: 20_000_000,
   totalEvaluation: 21_500_000,
   totalProfit: 1_500_000,
+  estimatedAsset: null,
   creditHoldings: [],
   holdings: [
     {

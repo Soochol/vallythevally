@@ -2,4 +2,4 @@
 import type { MarginPolicy } from "./MarginPolicy";
 import type { OrderSide } from "./OrderSide";
 
-export type TradingOrderable = { accountRef: string, code: string, side: OrderSide, price: number, amount: number, quantity: number, policy: MarginPolicy, cashAmount: number, cashQuantity: number, marginAmount: number | null, marginQuantity: number | null, deposit: number, unpaid: number, stockRate: number | null, accountRate: number | null, appliedRate: number | null, };
+export type TradingOrderable = { accountRef: string, code: string, side: OrderSide, price: number, amount: number, quantity: number, policy: MarginPolicy, cashAmount: number, cashQuantity: number, marginAmount: number | null, marginQuantity: number | null, deposit: number | null, unpaid: number, stockRate: number | null, accountRate: number | null, appliedRate: number | null, };

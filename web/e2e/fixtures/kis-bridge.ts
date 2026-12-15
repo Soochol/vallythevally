@@ -39,6 +39,11 @@ const DEFAULT_SUMMARY = [
     pchs_amt_smtl_amt: "700000",
     evlu_amt_smtl_amt: "710000",
     evlu_pfls_smtl_amt: "10000",
+    nass_amt: "12710000",
+    dnca_tot_amt: "12000000",
+    nxdy_excc_amt: "12000000",
+    prvs_rcdl_excc_amt: "12000000",
+    tot_loan_amt: "0",
   },
 ];
 

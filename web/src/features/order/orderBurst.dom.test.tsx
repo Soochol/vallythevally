@@ -39,7 +39,7 @@ async function limitedBalance(): Promise<TradingBalance> {
     broker.rejected += 1;
     throw refusal();
   }
-  return { accountRef: "acct", holdings: broker.holdings, creditHoldings: [], totalPurchase: broker.quantity, totalEvaluation: 0, totalProfit: 0 };
+  return { accountRef: "acct", holdings: broker.holdings, creditHoldings: [], totalPurchase: broker.quantity, totalEvaluation: 0, totalProfit: 0, estimatedAsset: null };
 }
 
 function openReply(): Promise<TradingOpenOrders> {

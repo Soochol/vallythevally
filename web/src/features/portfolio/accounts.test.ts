@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
-import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import type { TradingFunds } from "../../api/generated/TradingFunds";
 import { OrderRefused } from "../../orders/orders";
 import { FAILURE_RETRY_DELAYS_MS, type PortfolioDeps, type PortfolioOrders, PortfolioAccounts, REFETCH_COALESCE_MS } from "./accounts";
 
@@ -19,13 +19,14 @@ const balanceOf = (evaluation: number): TradingBalance => ({
   totalPurchase: 700_000,
   totalEvaluation: evaluation,
   totalProfit: evaluation - 700_000,
+  estimatedAsset: null,
 });
 
-const power = (deposit: number): TradingOrderable => ({ accountRef: "x", code: "005930", side: "buy", price: 71_000, amount: deposit, quantity: 1, policy: "cash_only", cashAmount: deposit, cashQuantity: 1, marginAmount: null, marginQuantity: null, deposit, unpaid: 0, stockRate: null, accountRate: null, appliedRate: null });
+const fundsOf = (deposit: number): TradingFunds => ({ accountRef: "x", deposit, nextDayDeposit: deposit, settledDeposit: deposit, withdrawable: null, loan: null, collateralRate: null });
 
 function rig(appOnlyRefused = false) {
   const balances: string[] = [];
-  const orderables: string[] = [];
+  const fundsReads: string[] = [];
   const watchers = new Map<string, () => void>();
   const failing = new Set<string>();
   const orders: PortfolioOrders = {
@@ -36,9 +37,9 @@ function rig(appOnlyRefused = false) {
       if (failing.has(ref ?? "")) throw new Error("끊김");
       return balanceOf(ref === KIWOOM_A ? 720_000 : 730_000);
     },
-    orderable: async (ref) => {
-      orderables.push(ref ?? "");
-      return power(5_000_000);
+    funds: async (ref) => {
+      fundsReads.push(ref ?? "");
+      return fundsOf(5_000_000);
     },
   };
   const deps: PortfolioDeps = {
@@ -53,7 +54,7 @@ function rig(appOnlyRefused = false) {
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   };
-  return { portfolio: new PortfolioAccounts(deps), balances, orderables, watchers, failing };
+  return { portfolio: new PortfolioAccounts(deps), balances, fundsReads, watchers, failing };
 }
 
 beforeEach(() => {
@@ -121,11 +122,11 @@ test("앱 전용 계좌는 값이 오면 값을, 지원하지 않는다는 답�
 });
 
 test("폴링이 없다. 사건이 없으면 열 시간이 지나도 조회가 늘지 않는다", async () => {
-  const { portfolio, balances, orderables } = rig();
+  const { portfolio, balances, fundsReads } = rig();
   await portfolio.start();
-  const calls = balances.length + orderables.length;
+  const calls = balances.length + fundsReads.length;
   await vi.advanceTimersByTimeAsync(10 * 60_000);
-  expect(balances.length + orderables.length).toBe(calls);
+  expect(balances.length + fundsReads.length).toBe(calls);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -201,7 +202,7 @@ test("처음 실패한 계좌는 목록을 다시 읽을 때 재시도되고, �
             releaseA = resolve;
           })
         : Promise.resolve(balanceOf(730_000)),
-    orderable: async () => power(5_000_000),
+    funds: async () => fundsOf(5_000_000),
   };
   const racing = new PortfolioAccounts({
     orders: () => racingOrders,

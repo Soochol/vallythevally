@@ -49,7 +49,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
 | `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
 | `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
-| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`·`open_orders`·`fills`·`fills_range { from, to }`·`buying_power { symbol, price }`다. `fills_range`(YYYYMMDD, 오늘 이하)는 키움에서는 하루(`from` = `to`)만, 한투에서는 오늘에서 89일 앞까지의 기간을 받고 `Recovery`보다 뒤에 오도록 한도 창의 두 칸을 남기고 보낸다. 키움(`kt00018`·`ka10075`·`kt00007`·`kt00011`)과 한투(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`) 모두 지원한다 |
+| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`·`open_orders`·`fills`·`fills_range { from, to }`·`buying_power { symbol, price }`·`funds`다. `fills_range`(YYYYMMDD, 오늘 이하)는 키움에서는 하루(`from` = `to`)만, 한투에서는 오늘에서 89일 앞까지의 기간을 받고 `Recovery`보다 뒤에 오도록 한도 창의 두 칸을 남기고 보낸다. 키움(`kt00018`·`ka10075`·`kt00007`·`kt00011`·`kt00001`)과 한투(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`) 모두 지원한다 |
 
 ## 출력 `Output`
 
@@ -73,7 +73,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
 | `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 엔진이 조회로 대조한다 |
 | `RestResult { request, outcome }` | `CallRest`의 답이다. `answered { status, body, next_key }`는 응답을 그대로 돌려주고(응답이 토큰 거절이면 그 키를 막기도 한다: 8005 계열은 `TokenLost`, 8050은 풀 정지), `unreached { timed_out }`은 전송 실패, `refused { reason }`은 호출 없이 거절(`unknown_api`·`not_connected`)이다 |
-| `AccountQueryResult { request, outcome }` | `QueryAccount`의 답이다. `outcome`은 `GatewayOutcome`이고 `reply`는 `Balance`·`Holdings`·`OpenOrders`·`Fills`·`BuyingPower`다 |
+| `AccountQueryResult { request, outcome }` | `QueryAccount`의 답이다. `outcome`은 `GatewayOutcome`이고 `reply`는 `Balance`·`Holdings`·`OpenOrders`·`Fills`·`BuyingPower`·`Funds`다 |
 | `OrderResolved { key, order_no, by }` | 대조·확정이 끝났다. `by`는 `probe`·`fill_notice`·`user`이고 `order_no`가 없으면 내지 않은 것이다 |
 | `OrderOutsideEngine { key }` | `ResolveOrder`가 이 엔진 장부에 보류 중이지 않은 키를 받았을 때 나온다(`{"type":"order_outside_engine","key":"..."}`). 장부를 바꾸지 않으며, 호스트(웹·앱)는 서버 직접 확정으로 넘긴다 |
 | `OrderRefusal { key, text }` | 거절 결과 옆에 보여도 되는 중립 문구. 증권사 이름·코드가 없는 사유만 나온다(지금은 주문 불가 종목 하나) |
@@ -137,7 +137,7 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 
 `Place`의 결과를 모르면 엔진이 `Tick`에서 대조한다. 대조 정책(`Place`만 보류, 날짜 변경 판정, 부재 재확인·실패 상한)은 `broker-core::reconcile`에 한 곳으로 둔다. 같은 계좌의 키로 미결 목록과 오늘 체결 목록(`kt00007`)을 읽고 `broker-core`의 `judge`로 가린다. 찾으면 `OrderResolved`(`probe`, 같은 계좌의 체결 알림이 먼저 알려 준 번호면 `fill_notice`)이고, 두 번 연달아 없으면 내지 않은 것으로 확정한다. 후보가 둘 이상이거나, 읽지 못한 답이 세 번 이어지거나, 보낸 날이 지났으면 `manual`로 두어 사용자가 `ResolveOrder`로 확정할 때까지 새 `Place`를 `unknown_pending`(`manual_action_required`)으로 막는다. 대조 읽기는 주문보다 낮은 순위(`Recovery`)로 한도 창에 든다. `ReviveOrders`는 `Place`만 되살리고 정정·취소가 섞여 오면 버리고 건수를 센다(`ignored_non_place_revivals`). `ResolveOrder`가 엔진에 보류 중이지 않은 키를 받으면 장부를 바꾸지 않고 `OrderOutsideEngine`을 낸다.
 
-계좌 조회(`QueryAccount`)는 그 계좌번호를 가진 키 가운데 토큰이 있고 막히지 않은 키로 읽는다. 계좌번호를 가진 키가 없으면 `unknown_broker_account`, 있어도 토큰이 없으면 `not_connected`, 풀이 멈췄으면 `auth_blocked`로 호출 없이 답한다. 쪽은 주문 조회와 같은 규칙(최대 20쪽, 되풀이 `next_key`는 `unknown`)으로 읽고, 주문 가능(`kt00011`)은 첫 쪽만 읽는다. 읽을 수 없는 답은 `unknown`이다. 한도 창에서는 대조와 같은 `Recovery` 순위다.
+계좌 조회(`QueryAccount`)는 그 계좌번호를 가진 키 가운데 토큰이 있고 막히지 않은 키로 읽는다. 계좌번호를 가진 키가 없으면 `unknown_broker_account`, 있어도 토큰이 없으면 `not_connected`, 풀이 멈췄으면 `auth_blocked`로 호출 없이 답한다. 쪽은 주문 조회와 같은 규칙(최대 20쪽, 되풀이 `next_key`는 `unknown`)으로 읽고, 주문 가능(`kt00011`)과 계좌 자금(키움 `kt00001`, 한투는 잔고와 같은 `TTTC8434R`의 요약)은 첫 쪽만 읽는다. 읽을 수 없는 답은 `unknown`이다. 한도 창에서는 대조와 같은 `Recovery` 순위다.
 
 의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증, 확정 결과 기록은 호스트가 한다. 호스트는 `OrderResolved`와 `OrderResult`를 감사에 남기고, 시작할 때 `GET /v1/orders/unresolved`의 목록을 `ReviveOrders`로 넣는다.
 

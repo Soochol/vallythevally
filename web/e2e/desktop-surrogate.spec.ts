@@ -142,7 +142,7 @@ function upstreamReply(pathname: string): { status: number; body: string; header
           msg_cd: "KIOK0510",
           msg1: "정상",
           output1: [{ pdno: "005930", hldg_qty: "10", ord_psbl_qty: "10", pchs_avg_pric: "70000", prpr: "71000", evlu_pfls_amt: "10000", loan_amt: "0" }],
-          output2: [{ pchs_amt_smtl_amt: "700000", evlu_amt_smtl_amt: "710000", evlu_pfls_smtl_amt: "10000" }],
+          output2: [{ pchs_amt_smtl_amt: "700000", evlu_amt_smtl_amt: "710000", evlu_pfls_smtl_amt: "10000", nass_amt: "12710000", dnca_tot_amt: "12000000", nxdy_excc_amt: "12000000", prvs_rcdl_excc_amt: "12000000", tot_loan_amt: "0" }],
           ctx_area_fk100: "",
           ctx_area_nk100: "",
         }),

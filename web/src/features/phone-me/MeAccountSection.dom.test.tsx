@@ -68,6 +68,7 @@ test("F17: balanceQuery 캐시가 유지된 상태로 accountOpen이 false->true
     totalPurchase: 1_900_000,
     totalEvaluation: 2_000_000,
     totalProfit: 100_000,
+    estimatedAsset: null,
     creditHoldings: [],
     holdings: [
       {

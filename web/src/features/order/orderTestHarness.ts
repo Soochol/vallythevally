@@ -24,6 +24,7 @@ import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
+import type { TradingFunds } from "../../api/generated/TradingFunds";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
@@ -119,6 +120,8 @@ export interface OrderTestEnv {
   policy: MarginPolicy;
   policyFailMessage: string | null;
   buyableFailMessage: string | null;
+  funds: Partial<TradingFunds>;
+  fundsFailMessage: string | null;
   placeReply: Partial<OrderCommand> | null;
   forensics: ExecutionForensics | null;
   daySummaryOpen: number | null;
@@ -134,6 +137,7 @@ export interface OrderTestEnv {
   customModifyHandler: (() => Promise<{ status?: number; body?: unknown }>) | null;
   expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
+  fundsCalls: () => number;
   seenAccounts: () => readonly string[];
   statusCalls: () => number;
   commandCalls: (kind: "place" | "modify" | "cancel") => number;
@@ -203,7 +207,7 @@ export function setupOrderEnv(opts: {
   const policies: { policy: MarginPolicy; account?: string }[] = [];
   let seq = 1;
 
-  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
+  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "fundsCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
     holdings: opts.holdings ?? [],
     creditHoldings: opts.creditHoldings ?? [],
     openOrders: opts.openOrders ?? [],
@@ -212,6 +216,8 @@ export function setupOrderEnv(opts: {
     policy: opts.policy ?? "cash_only",
     policyFailMessage: null,
     buyableFailMessage: null,
+    funds: {},
+    fundsFailMessage: null,
     placeReply: null,
     forensics: opts.forensics ?? null,
     daySummaryOpen: 69_900,
@@ -336,6 +342,7 @@ export function setupOrderEnv(opts: {
   };
 
   let balanceCount = 0;
+  let fundsCount = 0;
   let statusCount = 0;
   const cmdCounts = { place: 0, modify: 0, cancel: 0 };
   const seenAccounts: string[] = [];
@@ -370,7 +377,12 @@ export function setupOrderEnv(opts: {
         balanceCount += 1;
         seenAccounts.push(account ?? ACCOUNT);
         if (state.customBalanceHandler) return resolveReply<TradingBalance>(await state.customBalanceHandler());
-        return { accountRef: account ?? ACCOUNT, holdings: state.holdings, creditHoldings: state.creditHoldings, totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 };
+        return { accountRef: account ?? ACCOUNT, holdings: state.holdings, creditHoldings: state.creditHoldings, totalPurchase: 0, totalEvaluation: 0, totalProfit: 0, estimatedAsset: null };
+      },
+      funds: async (account: string | null): Promise<TradingFunds> => {
+        fundsCount += 1;
+        if (state.fundsFailMessage) throw new ApiRequestError("internal", state.fundsFailMessage);
+        return { accountRef: account ?? ACCOUNT, deposit: 520_000_000, nextDayDeposit: 520_000_000, settledDeposit: 500_000_000, withdrawable: 480_000_000, loan: 0, collateralRate: null, ...state.funds };
       },
       openOrders: async (account: string | null) => {
         seenAccounts.push(account ?? ACCOUNT);
@@ -505,6 +517,7 @@ export function setupOrderEnv(opts: {
     socket,
     api,
     balanceCalls: () => balanceCount,
+    fundsCalls: () => fundsCount,
     seenAccounts: () => seenAccounts,
     statusCalls: () => statusCount,
     commandCalls: (kind: "place" | "modify" | "cancel") => cmdCounts[kind],

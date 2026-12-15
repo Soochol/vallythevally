@@ -3,7 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
+use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -765,11 +765,11 @@ fn a_balance_query_reads_every_page_from_the_owning_key_and_answers_the_request(
     let first = calls(&asked);
     assert_eq!((first.len(), first[0].api_id.as_str(), first[0].path.as_str()), (1, "kt00018", "/api/dostk/acnt"));
     assert_eq!(first[0].body.expose(), r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#);
-    let second = rig.reply(first[0].id, answer_with_next(r#"{"tot_pur_amt":"1000000","tot_evlt_amt":"1200000","tot_evlt_pl":"200000","acnt_evlt_remn_indv_tot":[],"return_code":0,"return_msg":"정상"}"#, "NEXT-1"));
+    let second = rig.reply(first[0].id, answer_with_next(r#"{"tot_pur_amt":"1000000","tot_evlt_amt":"1200000","tot_evlt_pl":"200000","prsm_dpst_aset_amt":"000000001413000","acnt_evlt_remn_indv_tot":[],"return_code":0,"return_msg":"정상"}"#, "NEXT-1"));
     assert_eq!(calls(&second)[0].continue_key.as_deref(), Some("NEXT-1"));
     assert!(query_result(&second, 7).is_empty());
     let done = rig.reply(calls(&second)[0].id, answer(r#"{"acnt_evlt_remn_indv_tot":[],"return_code":0,"return_msg":"정상"}"#));
-    assert_eq!(query_result(&done, 7), vec![GatewayOutcome::Ok { reply: GatewayReply::Balance { balance: AccountBalance { purchase_won: 1_000_000, evaluation_won: 1_200_000, profit_won: 200_000 } } }]);
+    assert_eq!(query_result(&done, 7), vec![GatewayOutcome::Ok { reply: GatewayReply::Balance { balance: AccountBalance { purchase_won: 1_000_000, evaluation_won: 1_200_000, profit_won: 200_000, asset_won: Some(1_413_000) } } }]);
 }
 
 #[test]
@@ -795,9 +795,29 @@ fn a_buying_power_query_sends_the_symbol_and_price_and_reads_the_first_page_only
     assert_eq!((call.api_id.as_str(), call.body.expose()), ("kt00011", r#"{"stk_cd":"005930","uv":"70000"}"#));
     let done = rig.reply(call.id, answer(r#"{"aplc_rt":"100.00","min_ord_alow_amt":"213000","min_ord_alowq":"3","entr":"213000","uncla":"0","return_code":0,"return_msg":"정상"}"#));
     match &query_result(&done, 3)[..] {
-        [GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { power } }] => assert_eq!((power.cash_won, power.cash_quantity, power.deposit_won), (213_000, 3, 213_000)),
+        [GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { power } }] => assert_eq!((power.cash_won, power.cash_quantity, power.deposit_won), (213_000, 3, Some(213_000))),
         other => panic!("주문 가능 응답이 아님: {other:?}"),
     }
+}
+
+#[test]
+fn a_funds_query_reads_settlement_deposits_with_their_sign_and_leaves_unreadable_extras_empty() {
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 8, target: target(), query: AccountQuery::Funds });
+    let call = calls(&asked)[0];
+    assert_eq!((call.api_id.as_str(), call.path.as_str(), call.body.expose()), ("kt00001", "/api/dostk/acnt", r#"{"qry_tp":"3"}"#));
+    let done = rig.reply(call.id, answer(r#"{"entr":"000000003000000","d1_entra":"000000003000000","d2_entra":"-00000001240000","pymn_alow_amt":"000000000000000","loan_sum":"000000010000000","crd_grnt_rt":"168.42","return_code":0,"return_msg":"정상"}"#));
+    let funds = AccountFunds { deposit_won: 3_000_000, next_day_deposit_won: 3_000_000, settled_deposit_won: -1_240_000, withdrawable_won: Some(0), loan_won: Some(10_000_000), collateral_rate_centi: Some(16_842) };
+    assert_eq!(query_result(&done, 8), vec![GatewayOutcome::Ok { reply: GatewayReply::Funds { funds } }]);
+
+    let bare = rig.command(Command::QueryAccount { request: 9, target: target(), query: AccountQuery::Funds });
+    let bare_done = rig.reply(calls(&bare)[0].id, answer(r#"{"entr":"10","d1_entra":"20","d2_entra":"30","return_code":0,"return_msg":"정상"}"#));
+    let bare_funds = AccountFunds { deposit_won: 10, next_day_deposit_won: 20, settled_deposit_won: 30, withdrawable_won: None, loan_won: None, collateral_rate_centi: None };
+    assert_eq!(query_result(&bare_done, 9), vec![GatewayOutcome::Ok { reply: GatewayReply::Funds { funds: bare_funds } }]);
+
+    let missing = rig.command(Command::QueryAccount { request: 10, target: target(), query: AccountQuery::Funds });
+    let missing_done = rig.reply(calls(&missing)[0].id, answer(r#"{"entr":"10","d1_entra":"20","return_code":0,"return_msg":"정상"}"#));
+    assert_eq!(query_result(&missing_done, 10), vec![refused(GatewayErrorCode::Unknown)]);
 }
 
 #[test]

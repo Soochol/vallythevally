@@ -120,7 +120,7 @@
 
 ### 계좌 조회와 공인 IP
 
-- 앱 → 워커(포트): `query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 워커 → 앱(포트): `query_result {id, outcome}`(`GatewayOutcome`).
+- 앱 → 워커(포트): `query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`funds`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 워커 → 앱(포트): `query_result {id, outcome}`(`GatewayOutcome`).
 - `QueryDesk`는 워커에 하나만 두고 포트별 대기 표를 관리한다. 포트가 떠나면 그 포트의 대기만 정리하고, 잠그면 대기 중인 조회 모두에 `not_connected`로 답한다. 엔진이 준비되지 않았으면 `not_connected`로 바로 답한다.
 - 앱 → 금고: `public_ip {id}`. 금고 페이지가 이때만 `https://api.ipify.org`를 한 번 부른다(쿠키·참조 주소 없음, 8초 제한, IPv4 모양만 받음). 금고 → 앱: `public_ip {id, ip}`, 실패는 `failed`의 `ip_check_failed`다. 키·토큰은 보내지 않는다.
 
