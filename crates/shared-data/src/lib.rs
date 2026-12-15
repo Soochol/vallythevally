@@ -326,21 +326,11 @@ impl SharedData {
         let data = self.clone();
         let dir = dir.to_owned();
         if let Err(e) = tokio::task::spawn_blocking(move || {
-            data.probe.poll(&dir);
-            data.probe_feed.poll(&dir);
-            for venue in Venue::ALL {
-                data.snapshot(venue).poll(&dir);
+            for kind in DataKind::ALL {
+                data.poll_kind(kind, &dir);
             }
-            data.rankings.poll(&dir);
-            data.kiwoom_themes.poll(&dir);
-            data.intraday_themes.poll(&dir);
-            data.vi_events.poll(&dir);
-            data.market_overview.poll(&dir);
-            data.symbols.poll(&dir);
             data.market_samples.poll(&dir);
             data.futures_days.poll(&dir);
-            data.minutes.poll(&dir);
-            data.quote_cells.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
         })
         .await
@@ -349,27 +339,24 @@ impl SharedData {
         }
     }
 
-    pub async fn poll_reads(self: &Arc<Self>, dir: &std::path::Path) {
-        let data = self.clone();
-        let dir = dir.to_owned();
-        if let Err(e) = tokio::task::spawn_blocking(move || {
-            data.rankings.poll(&dir);
-            data.intraday_themes.poll(&dir);
-            data.vi_events.poll(&dir);
-            data.market_overview.poll(&dir);
-            data.symbols.poll(&dir);
-            for venue in Venue::ALL {
-                data.snapshot(venue).poll(&dir);
+    fn poll_kind(&self, kind: DataKind, dir: &Path) {
+        match kind {
+            DataKind::Probe => {
+                self.probe.poll(dir);
+                self.probe_feed.poll(dir);
             }
-            data.kiwoom_themes.poll(&dir);
-            data.minutes.poll(&dir);
-            data.market_samples.poll(&dir);
-            data.futures_days.poll(&dir);
-            data.daily_micro_stamp.poll(&dir);
-        })
-        .await
-        {
-            tracing::error!(error = %e, "공용 자료 읽기 작업이 멈췄습니다");
+            DataKind::Symbols => self.symbols.poll(dir),
+            DataKind::KiwoomThemes => self.kiwoom_themes.poll(dir),
+            DataKind::IntradayThemes => self.intraday_themes.poll(dir),
+            DataKind::ViEvents => self.vi_events.poll(dir),
+            DataKind::MarketOverview => self.market_overview.poll(dir),
+            DataKind::SnapshotKrx => self.snapshot_krx.poll(dir),
+            DataKind::SnapshotCombined => self.snapshot_combined.poll(dir),
+            DataKind::SnapshotNxt => self.snapshot_nxt.poll(dir),
+            DataKind::Minute => self.minutes.poll(dir),
+            DataKind::QuoteCellLive => self.quote_cells.poll(dir),
+            DataKind::Rankings => self.rankings.poll(dir),
+            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => {}
         }
     }
 

@@ -540,8 +540,8 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     assert_eq!(rows_after.len(), 1, "같은 날 16:10을 다시 돌려도 원장 줄은 한 줄이다");
 
     let shared_data = shared_data::SharedData::new();
-    shared_data.poll_reads(&shared).await;
-    let polled = shared_data.futures_days.current().expect("SharedData::poll_reads가 원장을 읽는다");
+    shared_data.poll_once(&shared).await;
+    let polled = shared_data.futures_days.current().expect("SharedData::poll_once가 원장을 읽는다");
     assert_eq!(polled.len(), 1);
     assert_eq!(polled[0].foreign_million_won, 385_000);
 

@@ -772,7 +772,7 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
     let ro_clock = Clock::frozen(KstTime::from_kst_civil(nov9, TimeOfDay::hms(20, 20, 0).unwrap()));
     let ro_shared = SharedData::with_clock(ro_clock.clone());
     ro_shared.enable(shared.clone());
-    ro_shared.poll_reads(&shared).await;
+    ro_shared.poll_once(&shared).await;
     let ro_store = server::screener::store::Store::open_read_only(&copy_path).unwrap();
     let ro_screener = server::shared_reads::shared_screener(ro_store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), ro_clock);
     ro_screener.read_shared_snapshots(ro_shared.clone(), Duration::from_secs(3600));
@@ -815,7 +815,7 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
         },
     )
     .unwrap();
-    ro_shared.poll_reads(&shared).await;
+    ro_shared.poll_once(&shared).await;
     let next_day_store = server::screener::store::Store::open_read_only(&copy_path).unwrap();
     let next_day_clock = Clock::frozen(KstTime::from_kst_civil(nov10, TimeOfDay::hms(10, 0, 0).unwrap()));
     let next_day_screener = server::shared_reads::shared_screener(next_day_store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), next_day_clock);

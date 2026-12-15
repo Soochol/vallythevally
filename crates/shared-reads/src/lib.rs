@@ -162,7 +162,7 @@ impl Reads {
     }
 
     pub fn with_backtest(config: &ReadsConfig, clock: Clock, market: Option<OperatorMarket>, backtest: Arc<BacktestService>) -> Result<Arc<Reads>, ReadsError> {
-        let shared = SharedData::new();
+        let shared = SharedData::with_clock(clock.clone());
         shared.enable(config.shared_dir.clone());
         shared.limit_snapshot_age(config.snapshot_stale_limit);
         let symbols = Arc::new(SymbolDirectory::default());
@@ -234,7 +234,7 @@ impl Reads {
     }
 
     pub async fn refresh(&self, dir: &std::path::Path) {
-        self.shared.poll_reads(dir).await;
+        self.shared.poll_once(dir).await;
         self.sync_symbols();
     }
 
