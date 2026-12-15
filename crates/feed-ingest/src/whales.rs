@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use contract::feed::{SourceState, WhaleRow, WhaleSide as FeedWhaleSide, WhaleSummaryRow};
+use contract::feed::{SourceState, WhaleRow, WhaleSide as FeedWhaleSide, WhaleSummaryRow, WhaleTierRow};
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
 use domain::KstTime;
-use browser_contract::{WhaleEvent, WhaleSide, WhaleStockSummary};
+use browser_contract::{WhaleEvent, WhaleSide, WhaleStockSummary, WhaleTier};
 use market_time::{Clock, observation_day};
 use broker_io::market::whale::WhaleBoard;
 use shared_data::whale_tail::{COLLECTOR_LINK_STALE_TIMEOUT, CollectorLinksState, CollectorWhaleTail};
@@ -43,6 +43,17 @@ fn to_whale_row(event: WhaleEvent) -> WhaleRow {
     }
 }
 
+fn to_tier_row(tier: WhaleTier) -> WhaleTierRow {
+    WhaleTierRow {
+        min_won: tier.min_won,
+        buy_count: tier.buy_count,
+        sell_count: tier.sell_count,
+        buy_won: tier.buy_won,
+        sell_won: tier.sell_won,
+        last_at: tier.last_at.0,
+    }
+}
+
 fn to_summary_row(summary: WhaleStockSummary) -> WhaleSummaryRow {
     WhaleSummaryRow {
         code: summary.symbol.0,
@@ -54,6 +65,7 @@ fn to_summary_row(summary: WhaleStockSummary) -> WhaleSummaryRow {
         max_sell_won: summary.max_sell_won,
         last_price: won_u32(summary.last_price),
         last_at: summary.last_at.0,
+        tiers: summary.tiers.into_iter().map(to_tier_row).collect(),
     }
 }
 
@@ -340,6 +352,7 @@ mod tests {
         assert_eq!(events[0].code, "035420");
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].buy_count, 1);
+        assert!(summaries[0].tiers.is_empty());
 
         w2.append_one(&record(3, kst(2026, 12, 3, 9, 0, 45), 32_445, "005930", WhaleLogSide::Sell, 74_000, 1_000)).unwrap();
         let delayed = producer.poll(kst(2026, 12, 3, 9, 5, 4));

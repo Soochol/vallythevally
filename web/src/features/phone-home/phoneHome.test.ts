@@ -207,6 +207,7 @@ describe("phone-home movers multi-axis ranking", () => {
           maxSellWon: 500_000_000,
           lastPrice: 312_000,
           lastAt: 1_794_186_000,
+          tiers: [],
         },
       ],
     ]);

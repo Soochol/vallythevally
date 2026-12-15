@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use contract::feed::{
     BrokerRow, BrokersState, FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedVenue, FrameKind, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MAX_PROGRAM_ROWS_PER_FRAME,
     MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, ProgramRow, Sequence, SymbolId, ViDirection, ViFrame, ViMarket, ViRow, WHALE_ROW_BYTES, WhaleFrame, WhaleRow,
-    WhaleSide, WhaleSummaryRow,
+    MAX_WHALE_TIERS, WhaleSide, WhaleSummaryRow, WhaleTierRow,
 };
 use contract::{DecodeError, EncodeError};
 use serde::Deserialize;
@@ -153,7 +153,7 @@ fn new_channel_limits_tags_and_text_checks_hold_on_both_sides() {
     assert_eq!(FeedFrame::decode(&bad_flags), Err(DecodeError::UnknownTag { field: "viFlags", value: 0x10 }));
 
     let whale_row = WhaleRow { id: 1, at: 1_795_000_010, code: "005930".to_owned(), side: WhaleSide::Buy, price: 71_500, quantity: 3_000, amount_won: 214_500_000 };
-    let whale_summary = WhaleSummaryRow { code: "005930".to_owned(), buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, max_buy_won: 214_500_000, max_sell_won: 0, last_price: 71_500, last_at: 1_795_000_010 };
+    let whale_summary = WhaleSummaryRow { code: "005930".to_owned(), buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, max_buy_won: 214_500_000, max_sell_won: 0, last_price: 71_500, last_at: 1_795_000_010, tiers: vec![] };
     let whale_frame = |events: Vec<WhaleRow>, summaries: Vec<WhaleSummaryRow>| FeedFrame {
         kind: FrameKind::Snapshot,
         venue: FeedVenue::Combined,
@@ -174,6 +174,12 @@ fn new_channel_limits_tags_and_text_checks_hold_on_both_sides() {
         assert_eq!(whale_frame(vec![], vec![WhaleSummaryRow { code: bad_code.to_owned(), ..whale_summary.clone() }]).to_bytes(), Err(EncodeError::BadText { field: "whaleCode" }), "{bad_code}");
     }
 
+    let whale_tier = WhaleTierRow { min_won: 30_000_000, buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, last_at: 1_795_000_010 };
+    assert_eq!(
+        whale_frame(vec![], vec![WhaleSummaryRow { tiers: vec![whale_tier; MAX_WHALE_TIERS + 1], ..whale_summary }]).to_bytes(),
+        Err(EncodeError::TooMany { field: "whaleTiers", count: MAX_WHALE_TIERS + 1, max: MAX_WHALE_TIERS }),
+    );
+
     let whale_ok = unhex(&fixture("whales-delta-combined").hex);
     let mut bad_whale_reset = whale_ok.clone();
     bad_whale_reset[FEED_HEADER_BYTES] = 2;
@@ -193,6 +199,9 @@ fn new_channel_limits_tags_and_text_checks_hold_on_both_sides() {
     let mut bad_summary_count = whale_ok.clone();
     bad_summary_count[summary_count_offset..summary_count_offset + 2].copy_from_slice(&((MAX_WHALE_SUMMARIES_PER_FRAME + 1) as u16).to_le_bytes());
     assert_eq!(FeedFrame::decode(&bad_summary_count), Err(DecodeError::TooMany { field: "whaleSummaries", count: MAX_WHALE_SUMMARIES_PER_FRAME + 1, max: MAX_WHALE_SUMMARIES_PER_FRAME }));
+    let mut bad_tier_count = whale_ok.clone();
+    bad_tier_count[summary_count_offset + 2 + 58] = (MAX_WHALE_TIERS + 1) as u8;
+    assert_eq!(FeedFrame::decode(&bad_tier_count), Err(DecodeError::TooMany { field: "whaleTiers", count: MAX_WHALE_TIERS + 1, max: MAX_WHALE_TIERS }));
     let mut bad_summary_code = whale_ok;
     bad_summary_code[summary_count_offset + 2] = 0xff;
     assert_eq!(FeedFrame::decode(&bad_summary_code), Err(DecodeError::BadText { field: "whaleCode" }));

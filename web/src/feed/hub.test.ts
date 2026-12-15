@@ -702,9 +702,9 @@ describe("끊김과 이어 받기", () => {
   test("고래 채널은 스냅샷과 뒤섞인 델타를 병합·정렬해 늦게 붙은 탭에 캐시 스냅샷으로 전달하고 reset으로 교체한다", () => {
     const WHALES: StreamRef = { channel: "whales", venue: "combined", symbol: WHALE_STREAM_SYMBOL };
     const e1 = { id: 1, at: 1_795_000_100, code: "005930", side: "buy" as const, price: 75_000, quantity: 2_000, amountWon: 150_000_000 };
-    const s1 = { code: "005930", buyCount: 1, sellCount: 0, buyWon: 150_000_000, sellWon: 0, maxBuyWon: 150_000_000, maxSellWon: 0, lastPrice: 75_000, lastAt: 1_795_000_100 };
+    const s1 = { code: "005930", buyCount: 1, sellCount: 0, buyWon: 150_000_000, sellWon: 0, maxBuyWon: 150_000_000, maxSellWon: 0, lastPrice: 75_000, lastAt: 1_795_000_100, tiers: [] };
     const e2 = { id: 2, at: 1_795_000_050, code: "000660", side: "sell" as const, price: 180_000, quantity: 1_000, amountWon: 180_000_000 };
-    const s2 = { code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: 1_795_000_050 };
+    const s2 = { code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: 1_795_000_050, tiers: [] };
 
     const a = new Tab();
     state(a, true, [WHALES]);

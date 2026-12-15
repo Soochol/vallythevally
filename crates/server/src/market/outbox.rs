@@ -452,6 +452,7 @@ mod tests {
                 max_sell_won: 0,
                 last_price: 75_000.0,
                 last_at: UnixSeconds(1_764_205_200 + id as i64),
+                tiers: vec![],
             },
             watched_count: 100,
         };

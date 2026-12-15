@@ -111,8 +111,8 @@ describe("phone-explore domain model", () => {
       { id: 2, at: 1_700_000_120, symbol: "000660", side: "buy", price: 210_000, quantity: 3_000, amountWon: 630_000_000 },
     ];
     const summaries = new Map<string, WhaleStockSummary>([
-      ["005930", { symbol: "005930", buyCount: 2, sellCount: 0, buyWon: 300_000_000, sellWon: 0, netWon: 300_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_700_000_100 }],
-      ["000660", { symbol: "000660", buyCount: 3, sellCount: 1, buyWon: 800_000_000, sellWon: 100_000_000, netWon: 700_000_000, maxBuyWon: 630_000_000, maxSellWon: 100_000_000, lastPrice: 210_000, lastAt: 1_700_000_120 }],
+      ["005930", { symbol: "005930", buyCount: 2, sellCount: 0, buyWon: 300_000_000, sellWon: 0, netWon: 300_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_700_000_100, tiers: [] }],
+      ["000660", { symbol: "000660", buyCount: 3, sellCount: 1, buyWon: 800_000_000, sellWon: 100_000_000, netWon: 700_000_000, maxBuyWon: 630_000_000, maxSellWon: 100_000_000, lastPrice: 210_000, lastAt: 1_700_000_120, tiers: [] }],
     ]);
     const rows = buildWhaleRankingRows(events, summaries, (code) => (code === "000660" ? "SK하이닉스" : "삼성전자"));
     expect(rows.map((r) => [r.rank, r.code, r.name])).toEqual([

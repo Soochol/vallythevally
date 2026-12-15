@@ -13,6 +13,7 @@ import type { FillDay } from "../../../src/api/generated/contract/FillDay";
 import type { HeatmapCatalog } from "../../../src/api/generated/contract/HeatmapCatalog";
 import type { HeatmapCatalogPublish } from "../../../src/api/generated/contract/HeatmapCatalogPublish";
 import { WHALE_STREAM_SYMBOL } from "../../../src/feed/frame";
+import { whaleSummaryRowOf } from "../../../src/test/whaleSummary";
 import type { StreamRef } from "../../../src/feed/protocol";
 import { toBase64url } from "../../../src/vault/bytes";
 import { DEFAULT_LAYOUT_ID } from "../../harness";
@@ -42,9 +43,9 @@ export const SAMPLE_WHALE_SNAPSHOT: FeedFrame["body"] = {
       { id: 1, at: whaleSec("10:00:01"), code: "035420", side: "buy", price: 210_000, quantity: 700, amountWon: 147_000_000 },
     ],
     summaries: [
-      { code: "005930", buyCount: 1, sellCount: 0, buyWon: 225_000_000, sellWon: 0, maxBuyWon: 225_000_000, maxSellWon: 0, lastPrice: 75_000, lastAt: whaleSec("10:00:03") },
-      { code: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 180_000_000, maxBuyWon: 0, maxSellWon: 180_000_000, lastPrice: 180_000, lastAt: whaleSec("10:00:02") },
-      { code: "035420", buyCount: 1, sellCount: 0, buyWon: 147_000_000, sellWon: 0, maxBuyWon: 147_000_000, maxSellWon: 0, lastPrice: 210_000, lastAt: whaleSec("10:00:01") },
+      whaleSummaryRowOf("005930", [{ at: whaleSec("10:00:03"), signedWon: 225_000_000 }]),
+      whaleSummaryRowOf("000660", [{ at: whaleSec("10:00:02"), signedWon: -180_000_000 }]),
+      whaleSummaryRowOf("035420", [{ at: whaleSec("10:00:01"), signedWon: 147_000_000 }]),
     ],
   },
 };

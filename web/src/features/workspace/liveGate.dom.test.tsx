@@ -8,6 +8,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket, whaleBook } from "../../stores/realtime";
+import { whaleSampleOf } from "../../test/whaleSummary";
 import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { chooseAccount } from "../order/orderAccount";
@@ -249,8 +250,7 @@ test("숨긴 WhaleWindow는 whaleBook 구독을 끊어 재집계를 건너뛰고
     socket.emit({
       type: "whale_snapshot",
       watchedCount: 1,
-      events: [{ id: 6, at: Math.floor(t0 / 1000) + 6, symbol: "005930", side: "buy", price: 70_000, quantity: 3_000, amountWon: 210_000_000 }],
-      summaries: [],
+      ...whaleSampleOf({ "005930": [{ at: Math.floor(t0 / 1000) + 6, signedWon: 210_000_000 }] }),
     });
   });
   expect(view.container.querySelectorAll("tbody tr")).toHaveLength(1);

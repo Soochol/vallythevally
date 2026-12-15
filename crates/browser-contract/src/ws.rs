@@ -135,6 +135,20 @@ pub struct WhaleEvent {
     pub amount_won: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WhaleTier {
+    pub min_won: u32,
+    pub buy_count: u32,
+    pub sell_count: u32,
+    #[ts(type = "number")]
+    pub buy_won: i64,
+    #[ts(type = "number")]
+    pub sell_won: i64,
+    pub last_at: UnixSeconds,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -156,6 +170,8 @@ pub struct WhaleStockSummary {
     pub max_sell_won: i64,
     pub last_price: f64,
     pub last_at: UnixSeconds,
+    #[serde(default)]
+    pub tiers: Vec<WhaleTier>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

@@ -37,12 +37,13 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     chartPeriodTemplates: {},
     tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
     tradesMinWon: 0,
+    whaleMinWon: 50_000_000,
     keepDateOnPeriodChange: false,
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
     profile: DEFAULT_UI_PREFS.profile,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -390,4 +391,18 @@ test("화면 안내 상태는 키가 없으면 done으로 읽고 pending·done�
   expect(readCoachState(doneExtra)).toBe("done");
   expect(doneExtra).toEqual({ future: 7, coach: "done" });
   expect(withCoachState(doneExtra, "done")).toBe(doneExtra);
+});
+
+test("고래 기준 금액은 여섯 금액만 받고 없거나 틀리면 5천만원이다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.whaleMinWon).toBe(50_000_000);
+  for (const won of [10_000_000, 30_000_000, 50_000_000, 100_000_000, 300_000_000, 500_000_000]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", whaleMinWon: won });
+    expect(parseUiState(toUiState(prefs, extra)).prefs.whaleMinWon).toBe(won);
+  }
+  expect(warn).not.toHaveBeenCalled();
+  for (const bad of [0, 20_000_000, "50000000", null]) {
+    expect(parseUiState({ lastLayoutId: null, theme: "dark", whaleMinWon: bad }).prefs.whaleMinWon).toBe(50_000_000);
+  }
+  expect(warn).toHaveBeenCalledTimes(4);
 });

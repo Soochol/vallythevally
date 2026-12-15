@@ -6,6 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { WhaleSocketEvent } from "../../feed/marketSocket";
 import { createWhaleLossGate } from "../../feed/lossGate";
 import type { WindowId } from "../../layout/kinds";
+import { whaleEventOf, whaleSampleOf, whaleSummaryOf } from "../../test/whaleSummary";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
 const hoisted = vi.hoisted(() => ({
@@ -13,7 +14,6 @@ const hoisted = vi.hoisted(() => ({
   openResult: vi.fn(),
   requestedInfoBatches: [] as (readonly string[])[],
   feedLink: null as KiwoomLinkStatus | null,
-  searchData: undefined as { q: string; rows: { code: string; name: string }[] } | undefined,
 }));
 
 vi.mock("../../stores/realtime", async () => {
@@ -52,9 +52,9 @@ vi.mock("../../api/queries", () => ({
       .filter((code) => code in names)
       .map((code) => ({ code, name: names[code]! }));
   },
-  useSymbolSearch: () => ({ data: hoisted.searchData }),
 }));
 
+import { useUiStore } from "../../stores/ui";
 import { whaleBook } from "../../stores/realtime";
 import { WhaleWindow } from "./WhaleWindow";
 
@@ -66,164 +66,99 @@ beforeEach(() => {
   hoisted.openResult.mockReset();
   hoisted.requestedInfoBatches = [];
   hoisted.feedLink = null;
-  hoisted.searchData = undefined;
+  useUiStore.getState().setWhaleMinWon(50_000_000);
 });
 
 resetDomAfterEach();
 
-test("고래 창 하나를 비워도 다른 고래 창의 목록은 유지된다", () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-1" as WindowId} />
-      <WhaleWindow id={"whale-2" as WindowId} />
+const AT = 1_764_205_200;
+
+function renderWindows(...ids: string[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      {ids.map((id) => <WhaleWindow key={id} id={id as WindowId} />)}
     </QueryClientProvider>,
   );
+}
 
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 5,
-      events: [
-        { id: 10, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
-      ],
-    });
-  });
+const emit = (event: WhaleSocketEvent) => act(() => hoisted.emitWhale?.(event));
+const rowSymbols = (table = screen.getByTestId("whale-table")) =>
+  Array.from(table.querySelectorAll("tbody tr[data-symbol]"), (row) => row.getAttribute("data-symbol"));
 
-  const windows = screen.getAllByTestId("whale-window");
-  expect(windows[0]!.querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(windows[1]!.querySelectorAll("tbody tr")).toHaveLength(1);
-
-  fireEvent.click(screen.getAllByTestId("whale-clear")[0]!);
-
-  expect(windows[0]!.querySelectorAll("tbody tr")).toHaveLength(0);
-  expect(windows[1]!.querySelectorAll("tbody tr")).toHaveLength(1);
-});
-
-test("초기 로딩·감시 종목 없음·필터 결과 없음 세 상태를 공용 상태 판으로 구분한다", () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-states" as WindowId} />
-    </QueryClientProvider>,
-  );
-
+test("초기 로딩·감시 종목 없음·조건에 맞는 행 없음을 공용 상태 판으로 구분한다", () => {
+  renderWindows("whale-states");
   expect(screen.getByRole("status", { name: "고래 체결을 불러오는 중" })).toBeTruthy();
 
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 0,
-      events: [],
-      summaries: [],
-    });
-  });
+  emit({ type: "whale_snapshot", watchedCount: 0, events: [], summaries: [] });
   expect(screen.getByText("감시 중인 종목이 없습니다")).toBeTruthy();
 
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 5,
-      events: [
-        { id: 1, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
-      ],
-    });
-  });
+  emit({ type: "whale_snapshot", watchedCount: 5, events: [], summaries: [] });
+  expect(screen.getByText("아직 고래 체결이 없습니다")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("radio", { name: "매도" }));
-  expect(screen.getByText("조건에 맞는 체결이 없습니다")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "필터 지우기" }));
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+  emit({ type: "whale_snapshot", watchedCount: 5, ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 60_000_000 }] }) });
+  expect(rowSymbols()).toEqual(["005930"]);
+
+  fireEvent.click(screen.getByRole("radio", { name: "순매도" }));
+  expect(screen.getByText("순매도 종목이 없습니다")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "체결" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "고래 기준 금액" }), { target: { value: "100000000" } });
+  expect(screen.getByText("1억 이상 체결이 없습니다")).toBeTruthy();
 });
 
-test("단일 표는 종목명만 표시하고 미로딩 종목은 6자리 코드 대신 폴백을 보이며 1천 프리셋·당일 전량 누적·정렬 집약·종목 필터·호버 툴팁을 제공한다", () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-unified" as WindowId} />
-    </QueryClientProvider>,
-  );
-
-  expect(screen.queryByRole("radiogroup", { name: "뷰 모드" })).toBeNull();
-
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 1900,
-      events: [
-        { id: 4, at: 1_764_205_240, symbol: "005930", side: "buy", price: 78_400, quantity: 2_000, amountWon: 156_800_000 },
-        { id: 3, at: 1_764_205_230, symbol: "000660", side: "buy", price: 198_500, quantity: 1_500, amountWon: 297_750_000 },
-        { id: 2, at: 1_764_205_220, symbol: "005930", side: "sell", price: 78_200, quantity: 1_500, amountWon: 117_300_000 },
-        { id: 1, at: 1_764_205_210, symbol: "999001", side: "buy", price: 12_000, quantity: 1_200, amountWon: 14_400_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 12, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, maxBuyWon: 250_000_000, maxSellWon: 180_000_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
-        { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 198_500, lastAt: 1_764_205_230 },
-        { symbol: "999001", buyCount: 1, sellCount: 0, buyWon: 14_400_000, sellWon: 0, netWon: 14_400_000, maxBuyWon: 14_400_000, maxSellWon: 0, lastPrice: 12_000, lastAt: 1_764_205_210 },
-      ],
-    });
+test("종목명을 모르면 코드 대신 줄표를 보이고 행을 누르면 그 종목을 연다", () => {
+  renderWindows("whale-names");
+  emit({
+    type: "whale_snapshot",
+    watchedCount: 5,
+    ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 90_000_000 }], "999001": [{ at: AT, signedWon: 60_000_000 }] }),
   });
+  const rows = screen.getByTestId("whale-table").querySelectorAll("tbody tr");
+  expect(rows[0]!.querySelectorAll("td")[1]!.textContent).toBe("삼성전자");
+  expect(rows[1]!.querySelectorAll("td")[1]!.textContent).toBe("—");
 
-  const table = screen.getByTestId("whale-stream-table");
-  const initialRows = table.querySelectorAll("tbody tr");
-  expect(initialRows).toHaveLength(3);
+  fireEvent.click(rows[0]!);
+  fireEvent.keyDown(rows[1]!, { key: "Enter" });
+  expect(hoisted.openResult.mock.calls.map((call) => call[1])).toEqual(["005930", "999001"]);
+});
 
-  const firstStockCell = initialRows[0]!.querySelectorAll("td")[1]!;
-  expect(firstStockCell.textContent).toBe("삼성전자");
-  expect(firstStockCell.textContent).not.toContain("005930");
+test("기준 금액은 열린 모든 고래 창에 함께 적용된다", () => {
+  renderWindows("whale-1", "whale-2");
+  emit({
+    type: "whale_snapshot",
+    watchedCount: 5,
+    ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 60_000_000 }], "000660": [{ at: AT, signedWon: 300_000_000 }] }),
+  });
+  expect(screen.getAllByTestId("whale-table").map(rowSymbols)).toEqual([["000660", "005930"], ["000660", "005930"]]);
 
-  const firstCumCell = initialRows[0]!.querySelector('[data-testid="whale-cum-cell"]')!;
-  expect(firstCumCell.textContent).toContain("+15.4억");
-  expect(firstCumCell.querySelector(".wh-ratio-track")).toBeTruthy();
+  fireEvent.change(screen.getAllByRole("combobox", { name: "고래 기준 금액" })[0]!, { target: { value: "300000000" } });
+  expect(screen.getAllByTestId("whale-table").map(rowSymbols)).toEqual([["000660"], ["000660"]]);
+});
 
-  fireEvent.click(screen.getByRole("radio", { name: "1천" }));
-  const allRows = table.querySelectorAll("tbody tr");
-  expect(allRows).toHaveLength(4);
-  expect(allRows[3]!.querySelectorAll("td")[1]!.textContent).toBe("—");
-  expect(allRows[3]!.querySelectorAll("td")[1]!.textContent).not.toContain("999001");
+test("마우스를 올린 동안만 순서를 잡아 두고 터치는 순서를 잡지 않는다", () => {
+  vi.useFakeTimers();
+  renderWindows("whale-hold");
+  const hynix = [{ at: AT, signedWon: 100_000_000 }];
+  const samsung = [{ at: AT, signedWon: 60_000_000 }];
+  emit({ type: "whale_snapshot", watchedCount: 5, ...whaleSampleOf({ "000660": hynix, "005930": samsung }) });
+  const buyMore = (id: number, symbol: string, trades: { at: number; signedWon: number }[], signedWon: number) => {
+    const trade = { at: AT + id, signedWon };
+    trades.push(trade);
+    emit({ type: "whale_tick", watchedCount: 5, event: whaleEventOf(id, symbol, trade), summary: whaleSummaryOf(symbol, trades) });
+    act(() => vi.advanceTimersByTime(32));
+  };
+  const body = screen.getByTestId("whale-table").querySelector("tbody")!;
 
-  fireEvent.click(screen.getByRole("radio", { name: "1억" }));
-  fireEvent.click(screen.getByRole("radio", { name: "순매수" }));
-  expect(screen.getByTestId("whale-sort-banner")).toBeTruthy();
-  const rankedRows = table.querySelectorAll("tbody tr");
-  expect(Array.from(rankedRows, (r) => r.getAttribute("data-symbol"))).toEqual(["000660", "005930"]);
+  fireEvent.pointerEnter(body, { pointerType: "mouse" });
+  buyMore(10, "005930", samsung, 200_000_000);
+  expect(rowSymbols()).toEqual(["000660", "005930"]);
+  expect(body.querySelector('tr[data-symbol="005930"] [data-testid="whale-net"]')!.textContent).toBe("+2.6억");
+  fireEvent.pointerLeave(body, { pointerType: "mouse" });
+  expect(rowSymbols()).toEqual(["005930", "000660"]);
 
-  const samsungPin = rankedRows[1]!.querySelector('[data-testid="whale-pin-btn"]')!;
-  fireEvent.click(samsungPin);
-  expect(hoisted.openResult).not.toHaveBeenCalled();
-  expect(screen.getByTestId("whale-focus-chip").textContent).toContain("삼성전자");
-  expect(screen.queryByTestId("whale-sort-banner")).toBeNull();
-  expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
-  expect(screen.getByTestId("whale-sort-latest").closest("th")?.getAttribute("aria-sort")).toBe("descending");
-  expect(screen.getByTestId("whale-sort-net").closest("th")?.getAttribute("aria-sort")).toBe("none");
-
-  fireEvent.click(screen.getByTestId("whale-focus-chip"));
-  expect(screen.queryByTestId("whale-focus-chip")).toBeNull();
-  expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
-
-  fireEvent.click(screen.getByTestId("whale-sort-total"));
-  expect(screen.getByTestId("whale-sort-total").closest("th")?.getAttribute("aria-sort")).toBe("descending");
-
-  const hynixRow = table.querySelector('tbody tr[data-symbol="000660"]')!;
-  fireEvent.click(hynixRow);
-  expect(hoisted.openResult).toHaveBeenCalledTimes(1);
-
-  const hynixCum = hynixRow.querySelector('[data-testid="whale-cum-cell"]')!;
-  fireEvent.mouseEnter(hynixCum);
-  const tooltip = screen.getByTestId("whale-summary-tooltip");
-  expect(tooltip.textContent).toContain("SK하이닉스");
-  expect(tooltip.textContent).toContain("000660");
-  expect(tooltip.textContent).toContain("36.2억 (15회)");
-  expect(tooltip.textContent).toContain("5.2억 (3회)");
-  expect(tooltip.textContent).toContain("+31.0억");
-  fireEvent.mouseLeave(hynixCum);
-  expect(screen.queryByTestId("whale-summary-tooltip")).toBeNull();
+  fireEvent.pointerEnter(body, { pointerType: "touch" });
+  buyMore(11, "000660", hynix, 500_000_000);
+  expect(rowSymbols()).toEqual(["000660", "005930"]);
 });
 
 test("수집기·복원 데이터가 있으면 개인 키움 미연결 상태에서도 고래 표를 가리지 않는다", () => {
@@ -244,199 +179,26 @@ test("수집기·복원 데이터가 있으면 개인 키움 미연결 상태에
     registeredIp: null,
     atStart: null,
   };
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-nokey" as WindowId} />
-    </QueryClientProvider>,
-  );
+  renderWindows("whale-nokey");
 
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 1900,
-      events: [
-        { id: 1, at: 1_764_205_240, symbol: "005930", side: "buy", price: 78_400, quantity: 2_000, amountWon: 156_800_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_800_000, sellWon: 0, netWon: 156_800_000, maxBuyWon: 156_800_000, maxSellWon: 0, lastPrice: 78_400, lastAt: 1_764_205_240 },
-      ],
-    });
-  });
+  emit({ type: "whale_snapshot", watchedCount: 1_900, ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 156_800_000 }] }) });
 
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 });
 
-test("필터 전 500종목이 들어와도 화면에 보이는 종목만 useSymbolInfos로 조회하고 직접 최소 금액 비움 시 프리셋으로 복귀한다", () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-fetch-scope" as WindowId} />
-    </QueryClientProvider>,
-  );
-
-  const manyEvents = Array.from({ length: 500 }, (_, idx) => ({
-    id: idx + 1,
-    at: 1_764_205_000 + idx,
-    symbol: String(100_000 + idx).padStart(6, "0"),
-    side: "buy" as const,
-    price: 15_000,
-    quantity: 1_000,
-    amountWon: 15_000_000,
-  }));
-  manyEvents.unshift({
-    id: 999,
-    at: 1_764_206_000,
-    symbol: "005930",
-    side: "buy",
-    price: 78_000,
-    quantity: 3_000,
-    amountWon: 234_000_000,
-  });
-
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 1900,
-      events: manyEvents,
-      summaries: [],
-    });
-  });
-
-  const lastRequested = hoisted.requestedInfoBatches.at(-1) ?? [];
-  expect(lastRequested).toEqual(["005930"]);
-
-  const customInput = screen.getByTestId("whale-custom-min");
-  fireEvent.change(customInput, { target: { value: "3억" } });
-  expect(screen.queryByTestId("whale-stream-table")).toBeNull();
-  expect(screen.getByText("조건에 맞는 체결이 없습니다")).toBeTruthy();
-
-  fireEvent.change(customInput, { target: { value: "" } });
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(screen.getByRole("radio", { name: "1억" }).getAttribute("aria-checked")).toBe("true");
-});
-
-test("비우기 뒤 서버 재시작으로 event id가 1부터 다시 시작해도 더 늦은 시각 체결은 정상 표시된다", () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-clear-restart" as WindowId} />
-    </QueryClientProvider>,
-  );
-
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 100,
-      events: [
-        { id: 500, at: 1_764_205_200, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 },
-      ],
-    });
-  });
-
-  fireEvent.click(screen.getByTestId("whale-clear"));
-  expect(screen.queryByTestId("whale-stream-table")).toBeNull();
-
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 100,
-      events: [
-        { id: 1, at: 1_764_205_210, symbol: "000660", side: "sell", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
-        { id: 900, at: 1_764_205_100, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
-      ],
-      summaries: [],
-    });
-  });
-
-  const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
-  expect(rows).toHaveLength(1);
-  expect(rows[0]!.getAttribute("data-symbol")).toBe("000660");
-});
-
-test("비우기 직전 동시각 체결은 세션 내 후속 whale_snapshot으로 부활하지 않는다", () => {
-  vi.useFakeTimers();
-  try {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <WhaleWindow id={"whale-clear-same-session" as WindowId} />
-      </QueryClientProvider>,
-    );
-
-    const eventAtCutoff = { id: 500, at: 1_764_205_200, symbol: "005930", side: "buy" as const, price: 78_000, quantity: 2_000, amountWon: 156_000_000 };
-    const summary = { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 };
-
-    act(() => {
-      hoisted.emitWhale?.({ type: "whale_snapshot", watchedCount: 100, events: [eventAtCutoff], summaries: [summary] });
-    });
-    fireEvent.click(screen.getByTestId("whale-clear"));
-    expect(screen.queryByTestId("whale-stream-table")).toBeNull();
-
-    act(() => {
-      hoisted.emitWhale?.({ type: "whale_snapshot", watchedCount: 120, events: [eventAtCutoff], summaries: [summary] });
-    });
-    expect(screen.queryByTestId("whale-stream-table")).toBeNull();
-
-    act(() => {
-      hoisted.emitWhale?.({
-        type: "whale_tick",
-        watchedCount: 120,
-        event: { id: 501, at: 1_764_205_200, symbol: "000660", side: "sell", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
-        summary: { symbol: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 200_000_000, netWon: -200_000_000, maxBuyWon: 0, maxSellWon: 200_000_000, lastPrice: 200_000, lastAt: 1_764_205_200 },
-      });
-      vi.advanceTimersByTime(32);
-    });
-    const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.getAttribute("data-symbol")).toBe("000660");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("useSymbolSearch가 이전 검색어 결과를 유지하는 동안 새 검색어 필터에 구 결과가 섞이지 않는다", () => {
-  hoisted.searchData = { q: "삼성", rows: [{ code: "005930", name: "삼성전자" }] };
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-stale-search" as WindowId} />
-    </QueryClientProvider>,
-  );
-
-  act(() => {
-    hoisted.emitWhale?.({
-      type: "whale_snapshot",
-      watchedCount: 100,
-      events: [
-        { id: 2, at: 1_764_205_220, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
-        { id: 1, at: 1_764_205_210, symbol: "000660", side: "buy", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
-      ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_220 },
-        { symbol: "000660", buyCount: 1, sellCount: 0, buyWon: 200_000_000, sellWon: 0, netWon: 200_000_000, maxBuyWon: 200_000_000, maxSellWon: 0, lastPrice: 200_000, lastAt: 1_764_205_210 },
-      ],
-    });
-  });
-
-  const searchInput = screen.getByTestId("whale-search");
-  fireEvent.change(searchInput, { target: { value: "하이닉스" } });
-  const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
-  expect(Array.from(rows, (r) => r.getAttribute("data-symbol"))).toEqual(["000660"]);
+test("종목이 500개여도 화면에 보이는 종목의 이름만 조회한다", () => {
+  renderWindows("whale-fetch-scope");
+  const trades = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [String(100_000 + index), [{ at: AT, signedWon: 60_000_000 + index }]]));
+  emit({ type: "whale_snapshot", watchedCount: 1_900, ...whaleSampleOf(trades) });
+  const requested = hoisted.requestedInfoBatches.at(-1)!;
+  expect(requested.length).toBeLessThan(60);
+  expect(requested).toEqual(rowSymbols());
 });
 
 test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 유지)에서 Skeleton 대신 정해진 문구와 배지를 보인다", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-availability" as WindowId} />
-    </QueryClientProvider>,
-  );
+  renderWindows("whale-availability");
 
   act(() => {
     hoisted.emitWhale?.({ type: "whale_unavailable", reason: "signed_out" });
@@ -460,7 +222,6 @@ test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 �
   });
   expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
   expect(screen.getByText("아직 고래 체결이 없습니다")).toBeTruthy();
-  expect(screen.getByTestId("whale-watched-count").textContent).toContain("2,731");
 
   act(() => {
     hoisted.emitWhale?.({
@@ -469,37 +230,30 @@ test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 �
       events: [
         { id: 1, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
       ],
-      summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
-      ],
+      summaries: [whaleSummaryOf("005930", [{ at: AT, signedWon: 156_000_000 }])],
     });
   });
   expect(screen.queryByTestId("whale-status-badge")).toBeNull();
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 
   act(() => {
     hoisted.emitWhale?.({ type: "whale_unavailable", reason: "interrupted" });
   });
   expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
   expect(screen.getByTestId("whale-status-badge").textContent).toContain("수집 끊김");
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 
   act(() => {
     hoisted.emitWhale?.({ type: "whale_restored" });
   });
   expect(screen.queryByTestId("whale-status-badge")).toBeNull();
-  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
 });
 
 test("장 마감 뒤 수집이 쉬는 동안에는 수집 끊김 배지를 보이지 않는다", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-09T21:15:00+09:00"));
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <WhaleWindow id={"whale-off-hours" as WindowId} />
-    </QueryClientProvider>,
-  );
+  renderWindows("whale-off-hours");
   const loss = createWhaleLossGate((event) => hoisted.emitWhale?.(event));
   act(() => {
     loss.receive({ type: "whale_snapshot", watchedCount: 2_731, events: [], summaries: [] });
@@ -507,5 +261,4 @@ test("장 마감 뒤 수집이 쉬는 동안에는 수집 끊김 배지를 보�
   });
   expect(screen.queryByTestId("whale-status-badge")).toBeNull();
   loss.dispose();
-  expect(screen.getByTestId("whale-watched-count").textContent).toContain("2,731");
 });

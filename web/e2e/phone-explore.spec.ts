@@ -236,6 +236,7 @@ test("순위 조각 전환, 표 가로 스크롤과 첫 열 고정, 공개 모�
         maxSellWon: 0,
         lastPrice: 78_300,
         lastAt: Math.floor(scenario.now / 1000) - 5,
+        tiers: [],
       },
     ],
     watchedCount: 1,
