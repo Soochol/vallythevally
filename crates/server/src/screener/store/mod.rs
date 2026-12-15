@@ -15,7 +15,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use domain::{KstDate, Ohlcv, Price, StockCode};
 use duckdb::types::Value;
-use duckdb::{Connection, params};
+use duckdb::Connection;
 
 use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::MillionWon;
@@ -277,13 +277,9 @@ impl Store {
     }
 }
 
-fn table_exists(conn: &Connection, name: &str) -> Result<bool, StoreError> {
-    let count: i64 = conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_name = ?", params![name], |row| row.get(0))?;
-    Ok(count > 0)
-}
-
 pub(super) fn load_minute_cutoffs(conn: &Connection) -> Result<HashMap<StockCode, KstDate>, StoreError> {
-    if !table_exists(conn, "minute_adjustments")? {
+    let schema_version: i32 = conn.query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0))?;
+    if schema_version <= schema::BEFORE_MINUTE_ADJUSTMENTS {
         return Ok(HashMap::new());
     }
     let mut stmt = conn.prepare("SELECT code, cutoff_day FROM minute_adjustments")?;

@@ -8,7 +8,7 @@ use super::{Store, StoreError};
 
 pub(super) const SCHEMA_VERSION: i32 = 11;
 pub(super) const PREVIOUS_READ_ONLY_SCHEMA_VERSION: i32 = SCHEMA_VERSION - 1;
-const BEFORE_MINUTE_ADJUSTMENTS: i32 = 10;
+pub(super) const BEFORE_MINUTE_ADJUSTMENTS: i32 = 10;
 const MINUTE_ADJUSTMENTS: &str = "CREATE TABLE IF NOT EXISTS minute_adjustments (code VARCHAR PRIMARY KEY, cutoff_day DATE NOT NULL);";
 const BEFORE_INDEX_DAILY: i32 = 9;
 const INDEX_DAILY: &str = "CREATE TABLE index_daily (index_code VARCHAR NOT NULL, day DATE NOT NULL, close_centi UBIGINT NOT NULL, PRIMARY KEY (index_code, day));";

@@ -313,6 +313,10 @@ impl Edition {
     pub fn load(store: &Store) -> Result<Edition, StoreError> {
         let (generation, mut conn) = store.reader_at_generation()?;
         let tx = conn.transaction()?;
+        Self::read(generation, &tx)
+    }
+
+    pub(super) fn read(generation: u64, tx: &duckdb::Transaction) -> Result<Edition, StoreError> {
         let (last_day, listing_lost, full_refetch) = tx.query_row(
             &format!("SELECT last_day, {LISTING_LOST}, full_refetch FROM store_meta"),
             [],
@@ -324,15 +328,15 @@ impl Edition {
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
             rows.map(|row| stock_code(&row?)).collect::<Result<Vec<_>, _>>()?
         };
-        let persistent_mismatches = load_mismatches(&tx)?;
+        let persistent_mismatches = load_mismatches(tx)?;
         let mismatch_index = persistent_mismatches.iter().enumerate().map(|(idx, m)| (m.code, idx)).collect();
-        let mut stocks = Self::load_stocks(&tx)?;
+        let mut stocks = Self::load_stocks(tx)?;
         let index = stocks.iter().enumerate().map(|(idx, stock)| (stock.code, idx)).collect();
         let (calendar_days, bars) = match last_day {
             Some(last) => {
                 let mut stmt = tx.prepare("SELECT day FROM calendar WHERE day <= ? ORDER BY day")?;
                 let days = stmt.query_map(params![date_value(last)], |row| row.get::<_, i32>(0))?.map(|day| day.map(date_of)).collect::<Result<Vec<_>, _>>()?;
-                let bars = Self::load_bars(&tx, last, &days, &mut stocks)?;
+                let bars = Self::load_bars(tx, last, &days, &mut stocks)?;
                 (days, bars)
             }
             None => (Vec::new(), std::array::from_fn(|_| PeriodBars::without_bars(stocks.len()))),
@@ -343,9 +347,9 @@ impl Edition {
             Cells::new(Period::Week, &calendar_days),
             Cells::new(Period::Month, &calendar_days),
         ];
-        let index_closes = Self::load_index_closes(&tx)?;
-        let (micro, micro_since, has_daily_micro) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
-        let minute_cutoffs = load_minute_cutoffs(&tx)?;
+        let index_closes = Self::load_index_closes(tx)?;
+        let (micro, micro_since, has_daily_micro) = Self::load_micro(tx, &index, stocks.len(), last_day)?;
+        let minute_cutoffs = load_minute_cutoffs(tx)?;
         Ok(Edition {
             generation,
             last_day,
