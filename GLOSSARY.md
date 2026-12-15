@@ -359,7 +359,7 @@ _Avoid_: 와이어 계약(`contract` 크레이트와 헷갈린다), 서버 내�
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다. 주식 시세(`quote`) 채널은 계약에만 있고 생산자가 없어 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
 **직결 엔진**:
@@ -585,7 +585,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**을 넘은 종목도 이렇게 보이고, 현재가를 주기적으로 조회한다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 공개 모드에서는 **시세 허브**가 주식 시세(`quote`) 채널을 주지 않아, 관심종목·히트맵의 주식 현재가는 키 유무와 상관없이 정문 `/api/quotes`를 5초마다 조회한다(`restWatchRoute`). 지수만 허브로 실시간이다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **지표 종류**:
