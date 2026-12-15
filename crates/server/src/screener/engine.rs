@@ -18,6 +18,7 @@ use super::minute::{ClosedEditionVersion, MinuteContext};
 #[cfg(test)]
 use super::minute::{is_today_bar_confirmed_with_quotes, today_midnight_unix};
 use super::period::{CalendarPeriod, MinutePeriod};
+use super::rank::{DayFigures, RankTable};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
 use crate::api::{self, BarField, ExcludeKind, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
@@ -264,6 +265,7 @@ struct DailyClose {
     provisional: bool,
     close: Price,
     previous: Option<Price>,
+    volume: u64,
     traded_million_won: u64,
 }
 
@@ -299,6 +301,7 @@ pub(super) fn screen(
     let mut excluded = ScreenerExcluded { listed_too_short: 0, history_short: 0, unconfirmed: 0, minute_uncovered: 0 };
     let mut missing_summary = 0;
     let non_collected_mask = exclusion_mask(&NON_COLLECTED_MINUTE_EXCLUDES);
+    let mut rank_pool: Vec<(StockCode, DayFigures)> = Vec::new();
     let mut judged_indices: Vec<usize> = Vec::with_capacity(edition.stocks.len());
     for (stored, s) in edition.stocks.iter().enumerate() {
         if !(s.delisted_on.is_none() && s.excludable_as & unwanted == 0 && screen.covers(s.market)) {
@@ -335,16 +338,22 @@ pub(super) fn screen(
             excluded.listed_too_short += 1;
             continue;
         }
-        let listed_by_stored_day = stock.listed_on.is_none_or(|listed| listed <= stored_day);
-        if listed_by_stored_day && (!stock.on_last_day || stock.refetch) {
-            excluded.unconfirmed += 1;
-            continue;
-        }
         let available = summary_entry.is_some_and(|entry| match &entry.result {
             Ok(_) => true,
             Err(MissingSummary::OtherDate(day)) => matches!(observation, Observation::PreviousOnly(previous) if previous == *day && previous == stored_day),
             Err(_) => false,
         });
+        if available && !screen.ranks.is_empty() {
+            let quote_base = summary_entry.and_then(|entry| entry.result.as_ref().ok()).filter(|quote| quote.day == as_of).map(|quote| quote.base);
+            if let Some(figures) = daily_close(edition, stock, as_of)?.and_then(|daily| rank_figures(daily, quote_base, as_of)) {
+                rank_pool.push((stock.code, figures));
+            }
+        }
+        let listed_by_stored_day = stock.listed_on.is_none_or(|listed| listed <= stored_day);
+        if listed_by_stored_day && (!stock.on_last_day || stock.refetch) {
+            excluded.unconfirmed += 1;
+            continue;
+        }
         if !available {
             missing_summary += 1;
             continue;
@@ -393,6 +402,7 @@ pub(super) fn screen(
         days_list.dedup();
         store.micro_windows(as_of, &days_list, live_today, micro.shared_dir)?
     };
+    let rank_table = RankTable::of_pool(&rank_pool, &screen.ranks);
     let mut rows: Vec<ScreenerRow> = Vec::new();
     for (idx, matched_on, matched_at) in hits {
         let stock = judged[idx];
@@ -401,6 +411,9 @@ pub(super) fn screen(
             continue;
         };
         if !screen.market_caps.iter().all(|range| range.admits(daily.close, stock.listed_shares)) {
+            continue;
+        }
+        if !rank_table.admits(&stock.code) {
             continue;
         }
         if !screen.micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(&stock.code)))) {
@@ -431,6 +444,7 @@ pub(super) fn screen(
             program_net_million_won,
             whale_net_million_won,
             vi_count,
+            ranks: rank_table.places_of(&stock.code),
         });
     }
     rows.sort_by(|a, b| {
@@ -997,13 +1011,17 @@ fn daily_close(edition: &Edition, stock: &Stock<'_>, as_of: KstDate) -> Result<O
     let traded = bars.column(BarField::TradedValue);
     let stored_close = |from_end: usize| (range.len() > from_end).then(|| close.at(range.end - 1 - from_end) as u64).map(price_of).transpose();
     if let Some(today) = stock.today.filter(|bar| bar.volume > 0) {
-        return Ok(Some(DailyClose { day: as_of, provisional: true, close: price_of(today.close)?, previous: stored_close(0)?, traded_million_won: today.traded }));
+        return Ok(Some(DailyClose { day: as_of, provisional: true, close: price_of(today.close)?, previous: stored_close(0)?, volume: today.volume, traded_million_won: today.traded }));
     }
     let Some(&cell) = bars.cells(range.clone()).last() else { return Ok(None) };
-    Ok(Some(DailyClose { day: edition.calendar_days[cell as usize], provisional: false, close: price_of(close.at(range.end - 1) as u64)?, previous: stored_close(1)?, traded_million_won: traded.at(range.end - 1) as u64 }))
+    Ok(Some(DailyClose { day: edition.calendar_days[cell as usize], provisional: false, close: price_of(close.at(range.end - 1) as u64)?, previous: stored_close(1)?, volume: bars.column(BarField::Volume).at(range.end - 1) as u64, traded_million_won: traded.at(range.end - 1) as u64 }))
 }
 
-fn change_rate(close: Price, previous: Price) -> f64 {
+fn rank_figures(daily: DailyClose, quote_base: Option<Price>, as_of: KstDate) -> Option<DayFigures> {
+    (daily.day == as_of && daily.volume > 0).then(|| DayFigures { volume: daily.volume, traded: daily.traded_million_won, close: daily.close, previous: quote_base.or(daily.previous) })
+}
+
+pub(super) fn change_rate(close: Price, previous: Price) -> f64 {
     let (close, previous) = (close.centi() as f64, previous.centi() as f64);
     ((close - previous) / previous * 10_000.0).round() / 100.0
 }

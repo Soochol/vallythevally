@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -270,10 +272,21 @@ impl From<RecentBars> for u64 {
     fn from(value: RecentBars) -> u64 { value.0 }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScreenRankBy {
+    TradedValue,
+    Volume,
+    Gain,
+    Loss,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub enum Condition {
+    Rank { by: ScreenRankBy, within: u32 },
     NewHigh { period: ScreenPeriod, recent_bars: RecentBars, field: BarField, n: u32 },
     NewLow { period: ScreenPeriod, recent_bars: RecentBars, field: BarField, n: u32 },
     ValueRange { period: ScreenPeriod, recent_bars: RecentBars, field: BarField, min: Bound, max: Bound },
@@ -426,6 +439,9 @@ pub struct ScreenerRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vi_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<ScreenRankBy, u32>>", optional)]
+    pub ranks: BTreeMap<ScreenRankBy, u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

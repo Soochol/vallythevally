@@ -17,7 +17,7 @@ import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, removeMaLine, setQuoteTotalsMode, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 
 export interface LineUi {
@@ -73,7 +73,7 @@ const QUOTE_WALL_BASES = optionsOf<QuoteWallBasis>(QUOTE_WALL_BASIS_LABEL, ["sam
 const QUOTE_WALL_TESTS = optionsOf<QuoteWallTest>(QUOTE_WALL_TEST_LABEL, ["fresh_reach", "reach", "break"]);
 const QUOTE_TOTALS_MODES = optionsOf<QuoteTotalsMode>(QUOTE_TOTALS_MODE_LABEL, ["buy_dominant", "sell_dominant", "to_buy", "to_sell"]);
 
-export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value };
+export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value, traded_value_rank: RANK_LABEL.traded_value, volume_rank: RANK_LABEL.volume, gain_rank: RANK_LABEL.gain, loss_rank: RANK_LABEL.loss };
 const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS };
 
 const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
@@ -102,6 +102,7 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
   minMillionWon: "최소",
   maxMillionWon: "최대",
   minCount: "횟수",
+  within: "순위",
   period: "봉 주기",
   minWallEok: "최소 벽 금액",
   minRatio: "우위 배수",
@@ -133,6 +134,7 @@ const MINUTE_BAR_COUNTS = ["5", "10", "20", "60", "120"] as const;
 const MINUTE_RECENT_BARS = ["1", "2", "3", "6", "12"] as const;
 const BAR_COUNTS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_BAR_COUNTS, "3m": MINUTE_BAR_COUNTS, "5m": MINUTE_BAR_COUNTS, "10m": MINUTE_BAR_COUNTS, "15m": MINUTE_BAR_COUNTS, "30m": MINUTE_BAR_COUNTS, "60m": MINUTE_BAR_COUNTS, D: ["5", "20", "60", "120", "250"], W: ["4", "13", "26", "52"], M: ["3", "6", "12", "24"] };
 const RECENT_BARS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_RECENT_BARS, "3m": MINUTE_RECENT_BARS, "5m": MINUTE_RECENT_BARS, "10m": MINUTE_RECENT_BARS, "15m": MINUTE_RECENT_BARS, "30m": MINUTE_RECENT_BARS, "60m": MINUTE_RECENT_BARS, D: ["1", "3", "5", "10", "20"], W: ["1", "2", "4", "8"], M: ["1", "2", "3", "6"] };
+const RANK_PRESETS = { within: ["10", "20", "30", "50", "100", "200"] } as const;
 const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly string[]>> } = {
   rsi: { length: ["9", "14", "21"], min: ["20", "30", "50"], max: ["50", "70", "80"], value: ["30", "50", "70"] },
   macd: { fast: ["5", "12"], slow: ["26", "35"], signal: ["5", "9"] },
@@ -146,6 +148,10 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   program_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
   whale_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
   vi_triggered: { days: ["1", "3", "5", "10", "20"], minCount: ["1", "2", "3", "5"] },
+  traded_value_rank: RANK_PRESETS,
+  volume_rank: RANK_PRESETS,
+  gain_rank: RANK_PRESETS,
+  loss_rank: RANK_PRESETS,
   quote_wall: { minWallEok: ["0.5", "1", "3", "5", "10"] },
   quote_totals: { minRatio: ["1.2", "1.5", "2", "3"], minTotalEok: ["5", "10", "30", "50", "100"] },
 };
@@ -182,7 +188,7 @@ export function NumberBox({ ui, field, value, onChange }: NumberProps) {
   const name = fieldName(ui.kind, field);
   const { values, periodic } = presetsOf(ui.kind, field);
   const period = ui.numberPeriod.value;
-  const periodOptions = ui.kind !== "volume_high" && ui.kind !== "traded_value_high" && isMinuteOnlyKind(ui.kind)
+  const periodOptions = isMinuteOnlyKind(ui.kind)
     ? MINUTE_PERIOD_SELECT_OPTIONS
     : PERIOD_SELECT_OPTIONS;
   return <NumberToken label={`${ui.label} ${name}`} meaning={periodic ? `${name} (${UNIT[period]} 단위 봉 개수)` : name} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}
@@ -481,6 +487,11 @@ export function KindFields({ ui, line, onChange }: KindProps) {
         <Word>{number("days", line.days, (days) => onChange({ ...line, days }))}일</Word>
         <Word>{number("minCount", line.minCount, (minCount) => onChange({ ...line, minCount }))}회</Word>
         <span>이상이다</span>
+      </>;
+    case "rank":
+      return <>
+        <Word>{number("within", line.within, (within) => onChange({ ...line, within }))}위</Word>
+        <span>안이다</span>
       </>;
     case "quote_wall":
       return <>

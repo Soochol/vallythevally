@@ -738,3 +738,97 @@ for (const { state, label } of WRITER_STATES) {
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath(`${state}.png`) });
   });
 }
+
+const RANK_SCREEN: Screen = { id: "rank", name: "순위 식", markets: [], exclude: [], conditions: [] };
+const rankedRows = () => {
+  const result = resultRows([["110010", "가상전자", "11-06"], ["110020", "가상화학", "11-06"], ["110030", "가상바이오", "11-06"], ["110040", "가상정지", "11-06"]]);
+  const ranks: Record<string, { traded_value: number } | undefined> = { "110010": { traded_value: 3 }, "110020": { traded_value: 1 }, "110030": { traded_value: 2 } };
+  return { ...result, rows: result.rows.map((row) => ({ ...row, ...(ranks[row.symbol] ? { ranks: ranks[row.symbol] } : {}) })) };
+};
+
+test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순위 열이 나오고 열 머리로 정렬되며, 저장한 조건식은 새로고침 뒤에도 그대로 열린다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  scenario.documents.saveScreens({ screens: [RANK_SCREEN], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(rankedRows());
+  const sentConditions: Condition[][] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !/^\/api\/screener\/(run|live)$/.test(new URL(request.url()).pathname)) return;
+    const body = request.postDataJSON();
+    sentConditions.push(("screen" in body ? body.screen : body).conditions);
+  });
+  await page.goto("/");
+  await openScreener(page);
+  await expandEditor(page);
+  const dialog = editor(page, "조건식 편집");
+
+  await test.step("조건 추가 목록 맨 위가 순위 묶음이고 거래대금으로 검색하면 거래대금 순위가 먼저다", async () => {
+    await dialog.getByRole("button", { name: "조건 추가", exact: true }).click();
+    const popup = page.getByRole("dialog", { name: "조건 추가", exact: true });
+    await expect(popup.getByRole("group").first()).toHaveAccessibleName("순위");
+    await expect(popup.getByRole("group").first().getByRole("button")).toHaveText(["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]);
+    await popup.getByRole("textbox", { name: "조건 종류 검색", exact: true }).fill("거래대금");
+    await expect(popup.getByRole("group").first()).toHaveAccessibleName("순위");
+    await popup.getByRole("group").first().getByRole("button", { name: "거래대금 순위", exact: true }).click();
+    await expect(popup).toBeHidden();
+  });
+
+  await test.step("50위 안이다 줄에는 봉 주기와 최근 기간이 없고 숫자는 자주 쓰는 값으로 바꾼다", async () => {
+    await expectKind(dialog, 1, "traded_value_rank");
+    await expectSentence(dialog, 1, "거래대금 순위 50위 안이다");
+    await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "조건 1 최근 기간" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "조건 1 종류", exact: true })).toHaveAttribute("title", "오늘 순위 · 대상 시장과 제외를 적용한 종목끼리 매깁니다");
+    await dialog.getByRole("button", { name: "조건 1 순위", exact: true }).click();
+    const presets = page.getByRole("dialog", { name: "조건 1 순위 자주 쓰는 값", exact: true });
+    await expect(presets.getByRole("button")).toHaveText(["10", "20", "30", "50", "100", "200"]);
+    await presets.getByRole("button", { name: "30", exact: true }).click();
+    await expectSentence(dialog, 1, "거래대금 순위 30위 안이다");
+    await fillNumber(dialog.getByRole("button", { name: "조건 1 순위", exact: true }), "20");
+    await expectSentence(dialog, 1, "거래대금 순위 20위 안이다");
+  });
+
+  await test.step("0을 넣으면 줄 아래에 오류가 보이고 실행되지 않으며 고치면 풀린다", async () => {
+    await fillNumber(dialog.getByRole("button", { name: "조건 1 순위", exact: true }), "0");
+    await expect(dialog.getByRole("alert")).toHaveText("순위: 1 이상의 정수를 넣으세요");
+    await expect(runButton(page)).toBeDisabled();
+    await expect(dialog.getByText("조건식의 잘못된 값을 고쳐 주세요")).toBeVisible();
+    await fillNumber(dialog.getByRole("button", { name: "조건 1 순위", exact: true }), "20");
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+  });
+
+  await test.step("저장하고 실행하면 순위 조건이 서버로 가고 순위 열이 2위 꼴로 나온다", async () => {
+    const saved = savedTo(page, "/api/screens");
+    await dialog.getByRole("button", { name: "저장" }).click();
+    await saved;
+    await savedEditor(dialog);
+    expect(scenario.documents.screens().screens[0]!.conditions).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
+    await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
+    await runButton(page).click();
+    await expect(rows(page)).toHaveCount(4);
+    expect(sentConditions).toEqual([[{ kind: "rank", by: "traded_value", within: 20 }]]);
+    await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "현재가", "등락률", "거래대금 순위"]);
+    await expect(rows(page).nth(0).locator("td").last()).toHaveText("3위");
+    await expect(rows(page).nth(1).locator("td").last()).toHaveText("1위");
+    await expect(rows(page).nth(3).locator("td").last()).toHaveText("—");
+  });
+
+  await test.step("열 머리를 누르면 순위가 작은 순으로 정렬되고 순위가 없는 줄은 끝에 두며, 다시 누르면 큰 순이다", async () => {
+    const head = results(page).getByRole("button", { name: "거래대금 순위 순으로 정렬", exact: true });
+    await head.click();
+    await expect(results(page).getByRole("columnheader", { name: /거래대금 순위/ })).toHaveAttribute("aria-sort", "ascending");
+    await expectRows(page, [["110020", "가상화학"], ["110030", "가상바이오"], ["110010", "가상전자"], ["110040", "가상정지"]]);
+    await head.click();
+    await expectRows(page, [["110010", "가상전자"], ["110030", "가상바이오"], ["110020", "가상화학"], ["110040", "가상정지"]]);
+  });
+
+  await test.step("새로고침 뒤에도 저장한 순위 조건식이 그대로 열린다", async () => {
+    await page.reload();
+    await openScreener(page);
+    await expect(screenChooser(page)).toHaveText("순위 식");
+    await expandEditor(page);
+    await expectKind(editor(page, "조건식 편집"), 1, "traded_value_rank");
+    await expectSentence(editor(page, "조건식 편집"), 1, "거래대금 순위 20위 안이다");
+    await expect(editor(page, "조건식 편집").getByRole("alert")).toHaveCount(0);
+  });
+});

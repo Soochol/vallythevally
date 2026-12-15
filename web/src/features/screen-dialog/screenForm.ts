@@ -17,6 +17,7 @@ import type { QuoteWallSide } from "../../api/generated/QuoteWallSide";
 import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
+import type { ScreenRankBy } from "../../api/generated/ScreenRankBy";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { KINDS } from "../../chart/indicators/kinds";
@@ -55,6 +56,7 @@ export type KindFields =
   | { kind: "program_net_buy"; days: string; minMillionWon: string; maxMillionWon: string }
   | { kind: "whale_net_buy"; days: string; minMillionWon: string; maxMillionWon: string }
   | { kind: "vi_triggered"; days: string; minCount: string }
+  | { kind: "rank"; by: ScreenRankBy; within: string }
   | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
   | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string };
 
@@ -117,6 +119,7 @@ export type FieldKey =
   | "minMillionWon"
   | "maxMillionWon"
   | "minCount"
+  | "within"
   | "period"
   | "minWallEok"
   | "minRatio"
@@ -156,10 +159,13 @@ export const MARKETS: readonly Market[] = ["kospi", "kosdaq"];
 
 const TRADE_HIGHS = { volume_high: "volume", traded_value_high: "traded_value" } as const satisfies Record<string, BarField>;
 type TradeHigh = keyof typeof TRADE_HIGHS;
-export type KindChoice = ConditionKind | TradeHigh;
+const RANK_CHOICES = { traded_value_rank: "traded_value", volume_rank: "volume", gain_rank: "gain", loss_rank: "loss" } as const satisfies Record<string, ScreenRankBy>;
+type RankChoice = keyof typeof RANK_CHOICES;
+export type KindChoice = ConditionKind | TradeHigh | RankChoice;
 const TRADE_HIGH_START = { period: "D", n: "200" } as const;
 
 export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[] }[] = [
+  { label: "순위", kinds: ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"] },
   { label: "가격", kinds: ["new_high", "new_low", "value_range", "change", "near_extreme"] },
   { label: "거래", kinds: ["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"] },
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
@@ -207,6 +213,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   program_net_buy: { kind: "program_net_buy", days: "5", minMillionWon: "1000", maxMillionWon: "" },
   whale_net_buy: { kind: "whale_net_buy", days: "5", minMillionWon: "500", maxMillionWon: "" },
   vi_triggered: { kind: "vi_triggered", days: "5", minCount: "1" },
+  rank: { kind: "rank", by: "traded_value", within: "50" },
   quote_wall: { kind: "quote_wall", side: "ask", basis: "same", test: "fresh_reach", minWallEnabled: true, minWallEok: "1" },
   quote_totals: { kind: "quote_totals", mode: "buy_dominant", minRatioEnabled: false, minRatio: "1.5", minTotalEnabled: false, minTotalEok: "10" },
 };
@@ -310,6 +317,8 @@ function fieldsOf(condition: Condition): KindFields {
       return { kind: "whale_net_buy", days: text(condition.days), minMillionWon: boundText(condition.minMillionWon), maxMillionWon: boundText(condition.maxMillionWon) };
     case "vi_triggered":
       return { kind: "vi_triggered", days: text(condition.days), minCount: text(condition.minCount) };
+    case "rank":
+      return { kind: "rank", by: condition.by, within: text(condition.within) };
     case "quote_wall":
       return {
         kind: "quote_wall",
@@ -378,8 +387,10 @@ export function editNumber(line: ConditionDraft, field: FieldKey, value: string,
 }
 
 const isTradeHigh = (choice: KindChoice): choice is TradeHigh => Object.hasOwn(TRADE_HIGHS, choice);
+const isRankChoice = (choice: KindChoice): choice is RankChoice => Object.hasOwn(RANK_CHOICES, choice);
 
 export function kindChoiceOf(line: KindFields): KindChoice {
+  if (line.kind === "rank") return `${line.by}_rank`;
   if (line.kind !== "new_high") return line.kind;
   return (Object.keys(TRADE_HIGHS) as TradeHigh[]).find((choice) => TRADE_HIGHS[choice] === line.field) ?? "new_high";
 }
@@ -392,7 +403,12 @@ function defaultFieldsForPeriod(choice: ConditionKind, period: ScreenPeriod): Ki
   return base;
 }
 
-function chosenLine({ key, period, recentBars }: ConditionDraft, choice: KindChoice): ConditionDraft {
+function chosenLine(line: ConditionDraft, choice: KindChoice): ConditionDraft {
+  const { key, period, recentBars } = line;
+  if (isRankChoice(choice)) {
+    const { within } = line.kind === "rank" ? line : DEFAULTS.rank;
+    return { key, period, recentBars, kind: "rank", by: RANK_CHOICES[choice], within };
+  }
   if (isTradeHigh(choice)) {
     if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };
     return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
@@ -663,6 +679,10 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
       const days = r.count("days", line.days, MAX_MICRO_DAYS);
       const minCount = r.count("minCount", line.minCount);
       return { reader: r, condition: { kind: "vi_triggered", days, minCount } };
+    }
+    case "rank": {
+      const within = r.count("within", line.within);
+      return { reader: r, condition: { kind: "rank", by: line.by, within } };
     }
     case "quote_wall": {
       if (!isMinutePeriod(period)) r.fail("period", "분봉 주기에서만 쓸 수 있습니다");

@@ -342,6 +342,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MinuteSession>(),
         generated::<Screen>(),
         generated::<ScreenPeriod>(),
+        generated::<ScreenRankBy>(),
         generated::<ScreenerExcluded>(),
         generated::<ScreenerMinuteBasis>(),
         generated::<ScreenerResult>(),

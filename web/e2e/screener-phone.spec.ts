@@ -6,7 +6,7 @@ import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from 
 import { type Scenario, expect, test } from "./screener-harness";
 import { openScreener, panel, results, rows, runButton, savedTo, screenChooser } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
-import { renameScreen, sentenceEditor } from "./sentence-editor";
+import { addCondition, expectSentence, fillNumber, renameScreen, sentenceEditor } from "./sentence-editor";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -443,4 +443,29 @@ test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 
     wrap.scrollTop = 2400;
   });
   await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
+});
+
+test("휴대폰에서 순위 조건을 더하고 숫자를 바꾸면 저장하고 실행해 순위 열을 본다", async ({ scenario, screener, page }) => {
+  const result = allResult();
+  screener.showStatus(readyStatus());
+  screener.showResult({ ...result, rows: result.rows.map((row, index) => ({ ...row, ranks: { gain: index + 2 } })) });
+  await startPhone(scenario, page, [screenOf("rank", "순위 식")]);
+  const dialog = await editChosen(page);
+  await addCondition(dialog, "상승률 순위");
+  await expectSentence(dialog, 1, "상승률 순위 50위 안이다");
+  await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveCount(0);
+  const token = dialog.getByRole("button", { name: "조건 1 순위", exact: true });
+  expect((await token.boundingBox())!.height).toBe(44);
+  await fillNumber(token, "100");
+  await expectSentence(dialog, 1, "상승률 순위 100위 안이다");
+  await expectNoHorizontalScroll(page);
+  const saved = savedTo(page, "/api/screens");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  await expect(dialog).toBeHidden();
+  expect((await stored(scenario)).screens[0]!.conditions).toEqual([{ kind: "rank", by: "gain", within: 100 }]);
+  await runButton(page).click();
+  await expect(phoneRows(page).first()).toBeVisible();
+  await expect(results(page).getByRole("columnheader", { name: /상승률 순위/ })).toBeVisible();
+  await expect(phoneRows(page).first()).toContainText("2위");
 });

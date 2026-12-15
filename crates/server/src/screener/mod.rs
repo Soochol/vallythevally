@@ -11,6 +11,7 @@ mod micro;
 pub mod minute;
 pub mod period;
 pub mod refetch_policy;
+mod rank;
 mod rules;
 mod shared;
 pub mod status_file;

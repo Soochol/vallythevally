@@ -317,6 +317,11 @@ pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
         h.opt_i64(row.program_net_million_won);
         h.opt_i64(row.whale_net_million_won);
         h.opt_u32(row.vi_count);
+        h.u64(row.ranks.len() as u64);
+        for (by, rank) in &row.ranks {
+            h.u8(*by as u8);
+            h.u32(*rank);
+        }
     }
     h.finish()
 }
@@ -525,7 +530,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::api::{KstDate as ApiKstDate, ScreenerExcluded, ScreenerRow, SymbolCode};
+    use crate::api::{KstDate as ApiKstDate, ScreenRankBy, ScreenerExcluded, ScreenerRow, SymbolCode};
     use crate::clock::kst;
 
     fn sample_date() -> KstDate {
@@ -554,6 +559,7 @@ mod tests {
                 program_net_million_won: None,
                 whale_net_million_won: None,
                 vi_count: None,
+                ranks: Default::default(),
             }],
         }
     }
@@ -566,6 +572,18 @@ mod tests {
         for bad in ["", "short.token", "0123456789abcdef", "0123456789abcdef.0123456789abcdeg", "0123456789abcdef.0123456789abcdef.extra"] {
             assert_eq!(parse_token(&LiveToken(bad.into())), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn rows_fingerprint_detects_a_rank_change_alone() {
+        let ranked = |place: u32| {
+            let mut result = sample_result(70_000.0);
+            result.rows[0].ranks.insert(ScreenRankBy::Volume, place);
+            result
+        };
+        assert_eq!(rows_fingerprint(&ranked(1)), rows_fingerprint(&ranked(1)));
+        assert_ne!(rows_fingerprint(&ranked(1)), rows_fingerprint(&ranked(2)));
+        assert_ne!(rows_fingerprint(&ranked(1)), rows_fingerprint(&sample_result(70_000.0)));
     }
 
     #[test]

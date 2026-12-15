@@ -5,6 +5,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
   hasMinuteConditions,
+  isRankColumn,
   type ResultSort,
   type ResultSortKey,
   SCREENER_COLUMN_LABEL,
@@ -173,6 +174,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       align: "right",
       numeric: true,
       sortable: true,
+      defaultSort: isRankColumn(col) ? "asc" : "desc",
       render: (row) => renderExtraContent(col, row, screen, asOf, showBars, maxes, true),
     }));
     return [nameCol, priceCol, rateCol, ...extraCols];

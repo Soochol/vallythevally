@@ -934,3 +934,45 @@ async fn shared_snapshot_cache_hit_on_writable_store_skips_daily_micro_ingest_un
     assert_eq!(refreshed.rows[0].program_net_million_won, Some(999));
     assert!(screener.store_generation().await.unwrap() > gen_after_first);
 }
+
+#[tokio::test]
+async fn a_rank_condition_and_a_program_net_buy_condition_give_the_stocks_that_meet_both_with_the_rank_unchanged() {
+    let days = open_days(day(2026, 10, 26), day(2026, 11, 6));
+    let today = *days.last().unwrap();
+    let traded_on_the_day = |volume: u64| -> Vec<KrxBar> { days.iter().map(|&d| bar(d, 10_000, if d == today { volume } else { 1_000 })).collect() };
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(KrxMarket {
+        days: days.clone(),
+        stocks: vec![stock("100010", traded_on_the_day(30_000)), stock("100020", traded_on_the_day(20_000)), stock("100030", traded_on_the_day(10_000))],
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let hoga = dir.path().join("hoga");
+    fs::create_dir_all(&hoga).unwrap();
+    let clock_start = at(today, "2030");
+    let server = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&clock_start)), ("VALLY_HOGA_DATA_DIR", hoga.as_os_str())]);
+    let api = Api::of(&server).await;
+    api.start_update().await;
+    api.wait_until_idle().await;
+    write_micro_parquet(
+        &hoga.join("shared"),
+        20_261_106,
+        &[
+            MicroRow { symbol: "100010", whale_net_won: 0, program_net_won: 50_000_000, vi_count: 0 },
+            MicroRow { symbol: "100020", whale_net_won: 0, program_net_won: 300_000_000, vi_count: 0 },
+            MicroRow { symbol: "100030", whale_net_won: 0, program_net_won: 500_000_000, vi_count: 0 },
+        ],
+    );
+    let rank = json!({"kind": "rank", "by": "volume", "within": 2});
+    let program = json!({"kind": "program_net_buy", "days": 1, "minMillionWon": 100.0, "maxMillionWon": null});
+    let found = |result: &Value| -> Vec<(String, Value, Value)> {
+        result["rows"].as_array().unwrap().iter().map(|r| (r["symbol"].as_str().unwrap().to_owned(), r["ranks"]["volume"].clone(), r["programNetMillionWon"].clone())).collect()
+    };
+
+    let by_rank = api.run(vec![rank.clone()]).await;
+    assert_eq!(found(&by_rank).iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), ["100010", "100020"]);
+    let by_program = api.run(vec![program.clone()]).await;
+    assert_eq!(found(&by_program).iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), ["100020", "100030"]);
+    let both = api.run(vec![rank, program]).await;
+    assert_eq!(found(&both), [("100020".to_owned(), json!(2), json!(300))], "{both}");
+    server.stop().await;
+}

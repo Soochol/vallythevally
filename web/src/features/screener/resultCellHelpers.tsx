@@ -2,7 +2,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
-import { matchedDateText, type ScreenerExtraColumn } from "../../lib/screener";
+import { isRankColumn, matchedDateText, rankOf, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
 import { PriceText, RateBadge, SymbolName } from "../list/listRow";
 
@@ -123,6 +123,10 @@ export function renderExtraContent(
         <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
       </span>
     );
+  }
+  if (isRankColumn(col)) {
+    const rank = rankOf(row, col);
+    return rank === undefined ? <span className="text-text-3">—</span> : <span className="text-text-2">{`${rank.toLocaleString("ko-KR")}위`}</span>;
   }
   if (col === "viCount") {
     return row.viCount === undefined ? <span className="text-text-3">—</span> : <span className="text-text-2">{`${row.viCount.toLocaleString("ko-KR")}회`}</span>;

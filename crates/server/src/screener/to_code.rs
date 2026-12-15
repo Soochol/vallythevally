@@ -1,5 +1,5 @@
 use super::period::{is_minute, period_name};
-use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, Side, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Converted {
@@ -82,6 +82,12 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::Stochastic { .. } => "스토캐스틱",
         Condition::Bollinger { .. } => "볼린저",
         Condition::Ichimoku { .. } => "일목",
+        Condition::Rank { by, .. } => match by {
+            ScreenRankBy::TradedValue => "거래대금 순위",
+            ScreenRankBy::Volume => "거래량 순위",
+            ScreenRankBy::Gain => "상승률 순위",
+            ScreenRankBy::Loss => "하락률 순위",
+        },
         Condition::MarketCap { .. } => "시가총액",
         Condition::ProgramNetBuy { .. } => "프로그램 순매수",
         Condition::WhaleNetBuy { .. } => "고래 순매수",
@@ -111,7 +117,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::Ichimoku { period, .. }
         | Condition::QuoteWall { period, .. }
         | Condition::QuoteTotals { period, .. } => Some(*period),
-        Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
+        Condition::Rank { .. } | Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
     }
 }
 
@@ -144,6 +150,9 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match condition {
         Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } => {
             return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
+        }
+        Condition::Rank { .. } => {
+            return Err(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다"));
         }
         Condition::VolumePivotBreakout { .. } => {
             return Err(format!("{name} 조건은 직전 신고거래량 봉의 고가를 이어 가는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
@@ -233,7 +242,8 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
                 ),
             }
         }
-        Condition::MarketCap { .. }
+        Condition::Rank { .. }
+        | Condition::MarketCap { .. }
         | Condition::ProgramNetBuy { .. }
         | Condition::WhaleNetBuy { .. }
         | Condition::ViTriggered { .. }
@@ -460,6 +470,19 @@ mod tests {
         script::compile(&converted.source).unwrap();
         let empty = convert(&screen_of_nothing());
         assert_eq!(empty.source, "strategy(\"빈 조건식\", period=\"1D\")\n\nbuy(when=True)\ntime_stop(20)\n");
+    }
+
+    #[test]
+    fn a_rank_condition_is_named_and_left_out_of_the_code() {
+        let screen: Screen = serde_json::from_value(json!({"id": "S6", "name": "순위", "markets": [], "exclude": [], "conditions": [
+            {"kind": "rank", "by": "gain", "within": 20},
+            {"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}}
+        ]})).unwrap();
+        let converted = convert(&screen);
+        assert_eq!(converted.conditions, 1);
+        assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
+        assert!(converted.unsupported[0].contains("상승률 순위 조건은"), "{}", converted.unsupported[0]);
+        script::compile(&converted.source).unwrap();
     }
 
     #[test]

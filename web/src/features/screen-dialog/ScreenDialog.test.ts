@@ -136,8 +136,9 @@ test("잘못된 칸은 그 칸에 표시되고 줄 아래에 칸 이름과 이�
 test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 종류 낱말이 지금 종류다", () => {
   const markup = markupOf(addCondition(draftOf(null)));
   const groups = KIND_GROUPS.map((group) => [group.label, conditionChoices("").filter((choice) => choice.group === group.label).map((choice) => choice.label)]);
-  expect(conditionChoices("")).toHaveLength(24);
+  expect(conditionChoices("")).toHaveLength(28);
   expect(groups).toEqual([
+    ["순위", ["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]],
     ["가격", ["신고가", "신저가", "값 범위", "등락률", "고점·저점 거리"]],
     ["거래", ["신고거래량", "거래량 기준봉 고가 돌파", "신고거래대금", "거래 급증", "거래량 %"]],
     ["이동평균", ["이평 위치", "이평 배열", "이평 교차"]],

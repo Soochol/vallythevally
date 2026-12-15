@@ -12,7 +12,7 @@ use super::live::{DataVersion, rows_fingerprint};
 use super::memory::Edition;
 use super::store::RefetchRequest;
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
-use crate::api::{ApiErrorReason, Broker, Condition, Screen, ScreenerResult, ScreenerRow};
+use crate::api::{ApiErrorReason, Broker, Condition, ScreenRankBy, Screen, ScreenerResult, ScreenerRow};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxDayQuote, KrxSummary, KrxSummaryValues, MillionWon, WireError};
 use crate::shared_data::{Loaded, MinuteBook, QuoteCellBook, SharedData, SnapshotBody, SnapshotRow};
@@ -91,7 +91,7 @@ impl SharedResult {
 pub(super) fn estimate_result_bytes(result: &ScreenerResult) -> usize {
     let fixed = std::mem::size_of::<ScreenerResult>()
         + result.rows.len().saturating_mul(std::mem::size_of::<ScreenerRow>());
-    let strings: usize = result.rows.iter().map(|row| row.symbol.0.len() + row.name.len()).sum();
+    let strings: usize = result.rows.iter().map(|row| row.symbol.0.len() + row.name.len() + row.ranks.len() * std::mem::size_of::<(ScreenRankBy, u32)>()).sum();
     fixed.saturating_add(strings)
 }
 

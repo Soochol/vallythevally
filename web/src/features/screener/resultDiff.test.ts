@@ -211,4 +211,26 @@ describe("resultDiff 상태 전이와 정렬", () => {
     expect(switched.entries.size).toBe(1);
     expect(switched.entries.get("035420")?.status).toEqual({ kind: "active" });
   });
+
+  test("순위만 바뀐 종목은 신규 진입으로 보지 않고 깜빡임도 없으며 순위 아래로 밀려난 종목만 이탈이다", () => {
+    const base = applyResultSnapshot(
+      createResultDiffState("s"),
+      [row("005930", "삼성전자", { ranks: { traded_value: 3 } }), row("000660", "SK하이닉스", { ranks: { traded_value: 40 } })],
+      { nowMs: 1_000, scopeKey: "s" },
+    );
+    const shifted = applyResultSnapshot(
+      base,
+      [row("005930", "삼성전자", { ranks: { traded_value: 41 } }), row("000660", "SK하이닉스", { ranks: { traded_value: 2 } })],
+      { nowMs: 2_000, scopeKey: "s" },
+    );
+    expect(shifted.enteredCount).toBe(0);
+    expect(shifted.exitedCount).toBe(0);
+    expect(shifted.lastEnteredRows).toEqual([]);
+    expect(shifted.entries.get("005930")).toMatchObject({ status: { kind: "active" }, flash: null });
+    expect(shifted.entries.get("000660")).toMatchObject({ status: { kind: "active" }, flash: null });
+
+    const dropped = applyResultSnapshot(shifted, [row("000660", "SK하이닉스", { ranks: { traded_value: 2 } })], { nowMs: 3_000, scopeKey: "s" });
+    expect(dropped.exitedCount).toBe(1);
+    expect(dropped.entries.get("005930")?.status.kind).toBe("exited");
+  });
 });

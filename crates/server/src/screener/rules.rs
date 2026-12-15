@@ -6,6 +6,7 @@ use super::line::{Kind, Line};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
+use super::rank::RankRule;
 use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
 use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, RsiTest, Screen, StochasticTest, SurgeField};
 
@@ -14,6 +15,7 @@ const MAX_MICRO_DAYS: u32 = 60;
 pub(crate) struct RunnableScreen {
     pub(super) lines: Vec<Line>,
     pub(super) market_caps: Vec<MarketCapRange>,
+    pub(super) ranks: Vec<RankRule>,
     pub(super) micros: Vec<MicroRule>,
     pub(super) markets: Vec<Market>,
     pub(super) exclude: Vec<ExcludeKind>,
@@ -30,7 +32,7 @@ impl RunnableScreen {
     }
 
     pub(super) fn has_calendar_lines(&self) -> bool {
-        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty()
+        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty() || !self.ranks.is_empty()
     }
 
     pub(super) fn minute_periods(&self) -> Vec<MinutePeriod> {
@@ -88,20 +90,22 @@ impl fmt::Display for Invalid {
 }
 
 pub(crate) fn parse_screen(screen: &Screen) -> Result<RunnableScreen, Invalid> {
-    let (mut lines, mut market_caps, mut micros) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut lines, mut market_caps, mut ranks, mut micros) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (k, condition) in screen.conditions.iter().enumerate() {
         match rule_of(condition).map_err(|why| Invalid(format!("조건식 {}의 {}번째 조건: {why}", screen.name, k + 1)))? {
             Rule::Bars(line) => lines.push(line),
             Rule::MarketCap(range) => market_caps.push(range),
+            Rule::Rank(rule) => ranks.push(rule),
             Rule::Micro(rule) => micros.push(rule),
         }
     }
-    Ok(RunnableScreen { lines, market_caps, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
+    Ok(RunnableScreen { lines, market_caps, ranks, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
 }
 
 enum Rule {
     Bars(Line),
     MarketCap(MarketCapRange),
+    Rank(RankRule),
     Micro(MicroRule),
 }
 
@@ -278,6 +282,10 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             indicator_length("displacement", displacement)?;
             indicator(period, recent_bars, Indicator::ichimoku(conversion, base, span_b, displacement, test))
         }
+        Condition::Rank { by, within } => {
+            at_least_one("within", within)?;
+            Ok(Rule::Rank(RankRule { by, within }))
+        }
         Condition::MarketCap { min, max } => {
             let (min, max) = bounds(min, max, Allowed::NonNegative)?;
             Ok(Rule::MarketCap(MarketCapRange { min, max }))
@@ -377,6 +385,20 @@ mod tests {
 
     fn refused(why: &str) -> Result<(), String> {
         Err(format!("조건식 기본의 1번째 조건: {why}"))
+    }
+
+    #[test]
+    fn a_rank_condition_needs_a_place_of_at_least_one_and_counts_as_a_calendar_line() {
+        let rank = |by: &str, within: u32| json!({"kind": "rank", "by": by, "within": within});
+        for by in ["traded_value", "volume", "gain", "loss"] {
+            assert_eq!(judged(rank(by, 1)), Ok(()), "{by}");
+            assert_eq!(judged(rank(by, 0)), refused("within는 1 이상이어야 합니다"), "{by}");
+        }
+        let alone = parse_screen(&screen_of(vec![rank("volume", 50), rank("gain", 10)])).unwrap();
+        assert_eq!((alone.ranks.len(), alone.lines.len(), alone.has_calendar_lines(), alone.has_minute_lines()), (2, 0, true, false));
+        let minute = json!({"kind": "ma_position", "period": "5m", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"});
+        assert!(!parse_screen(&screen_of(vec![minute.clone()])).unwrap().has_calendar_lines());
+        assert!(parse_screen(&screen_of(vec![minute, rank("volume", 50)])).unwrap().has_calendar_lines(), "분봉 조건에 순위를 섞어도 새 스냅샷마다 다시 판정한다");
     }
 
     #[test]
