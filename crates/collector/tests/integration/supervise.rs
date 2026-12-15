@@ -587,6 +587,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
 }
 
 fn captured_logs() -> (Captured, tracing::subscriber::DefaultGuard) {
+    crate::log_interest::keep_second_dispatcher_alive();
     let captured = Captured::default();
     let subscriber = tracing_subscriber::fmt().with_writer(captured.clone()).with_max_level(tracing::Level::TRACE).finish();
     let guard = tracing::subscriber::set_default(subscriber);
