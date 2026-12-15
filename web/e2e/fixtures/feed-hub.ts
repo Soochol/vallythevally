@@ -87,7 +87,7 @@ export class FakeFeedHub {
   readonly connections: HubConnection[] = [];
   readonly issued: string[] = [];
   readonly bindings: string[] = [];
-  readonly epoch = 41;
+  epoch = 41;
   readonly rejects = new Map<string, FeedRejectReason>();
   rejectConnectionLimit = false;
   onClientMessage?: (message: FeedClientMessage) => void;

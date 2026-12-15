@@ -240,6 +240,7 @@ export class ChartController {
       exposeBarsToE2e: () => this.exposeBarsToE2e(),
       withDataGuard: (f) => this.withDataGuard(f),
       preserveTime: (change) => this.preserveTime(change),
+      preserveView: (change) => this.preserveView(change),
       syncFinancials: () => this.syncFinancials(),
       syncCompare: () => this.syncCompare(),
       syncMicroFeeds: () => this.syncMicroFeeds(),
@@ -448,6 +449,7 @@ export class ChartController {
         failed: (e) => this.timeTravel.onFailed(e),
         olderFailed: (e) => this.timeTravel.onOlderFailed(e),
         olderLoading: () => this.timeTravel.onOlderLoading(),
+        reloadCoverFrom: () => this.timeTravel.reloadCoverFrom(),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
         subError: (code) => this.legend.setNotice(code === null ? null : SUB_ERROR_TEXT[code]),
@@ -955,6 +957,20 @@ export class ChartController {
       this.bars,
       refit ? () => this.timeTravel.refitInitialRange() : null,
     ));
+  }
+
+  private preserveView(change: () => void): void {
+    const scale = this.chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    const last = this.bars.at(-1);
+    const lastIndex = last ? scale.timeToIndex(toChartTime(last.t), false) : null;
+    const showsLatest = range !== null && lastIndex !== null && range.to >= lastIndex;
+    if (this.initialRange.held || !showsLatest) return this.preserveTime(change, true);
+    const position = this.pendingScroll.position(scale);
+    this.withDataGuard(() => {
+      change();
+      this.pendingScroll.scrollTo(scale, position);
+    });
   }
 
   private recreateMain(isIndex: boolean): void {
