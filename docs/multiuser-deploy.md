@@ -253,7 +253,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 - `TIKK_FEED_MAX_CONNECTIONS`는 노드 프로세스 하나가 동시에 유지하는 전체 WebSocket 연결 상한이다(기본 300, 1 이상 정수). 계정 상한 거절은 전역 자리를 쓰지 않고, 전체 상한에 닿은 새 연결은 WebSocket 업그레이드 전에 HTTP `503`으로 거절하며 연결이 끝나면 자리를 바로 돌려준다.
 - `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
 - `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
-- `TIKK_FEED_ACCOUNT_SYMBOLS`는 계정당 허용하는 서로 다른 주식 수다(기본 100, 1 이상 정수). 같은 계정의 모든 연결·채널을 합쳐 센다. 규칙은 [`feed-hub.md`](feed-hub.md)의 계정 몫이다.
+- `TIKK_FEED_ACCOUNT_SYMBOLS`는 계정당 허용하는 서로 다른 주식 수다(기본값 200, 1 이상 정수). 같은 계정의 모든 연결·채널을 합쳐 센다. 규칙은 [`feed-hub.md`](feed-hub.md)의 계정 몫이다.
 - `TIKK_FEED_COLLECTOR_PLAN_DIR`는 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로다(필수). 그날 배정 파일에 없는 주식 구독을 `not_collected`로 거절한다. 파일 읽기와 파일이 없을 때의 동작은 [`feed-hub.md`](feed-hub.md)의 수집 종목 제한이다.
 - NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 NXT 체결을 한 번 받은 종목부터 쓴다.
 - 노드 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 소켓 시험이 확인한다.

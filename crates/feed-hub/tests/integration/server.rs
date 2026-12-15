@@ -619,3 +619,126 @@ async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
 
     drop(first_a);
 }
+
+#[tokio::test]
+async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_delta() {
+    use std::collections::HashSet;
+    use tokio::io::AsyncWriteExt;
+
+    let dir = socket_work_dir("quote-e2e");
+    let listener = tokio::net::UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
+
+    let (ingest_events, ingest_rx) = mpsc::channel(64);
+    let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
+    let (hub, _hub_task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
+    assert!(hub.send_collected(Arc::new(HashSet::from([SymbolCode::parse("005930").unwrap()]))).await);
+
+    let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
+    let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
+    let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
+    let (commands, _tap) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
+    let (quote_demanded, mut quote_demanded_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        while let Some(demand) = demand_rx.recv().await {
+            let has_quote = demand.keys.iter().any(|key| key.channel == FeedChannel::Quote && key.symbol.as_str() == "005930");
+            if commands.send(IngestCommand::Demand(demand)).await.is_err() {
+                return;
+            }
+            if has_quote {
+                let _ = quote_demanded.send(true);
+            }
+        }
+    });
+    let app = router(hub, signer().public_key(), Fixed, ConnectionLimits::default());
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("ws://{}", tcp.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
+
+    let (mut collector, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
+    collector.write_all(&tap_record(start.unix() * 1000, 1, "")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let mut socket = connect_to(&base, &ticket(Audience::Rt, NOW)).await.unwrap();
+    let send_sub = |channel: FeedChannel, venue: FeedVenue, symbol: &str| {
+        serde_json::to_string(&FeedClientMessage::Subscribe { channel, venue, symbol: SymbolCode::parse(symbol).unwrap(), resume_after: None, resume_epoch: None }).unwrap()
+    };
+
+    for (venue, symbol, reason) in [
+        (FeedVenue::Krx, "005930", FeedRejectReason::UnsupportedStream),
+        (FeedVenue::Nxt, "005930", FeedRejectReason::UnsupportedStream),
+        (FeedVenue::Combined, "IDX:001", FeedRejectReason::UnsupportedStream),
+        (FeedVenue::Combined, "000660", FeedRejectReason::NotCollected),
+    ] {
+        socket.send(Message::Text(send_sub(FeedChannel::Quote, venue, symbol).into())).await.unwrap();
+        assert!(is_rejected(&next_control(&mut socket).await, reason));
+    }
+
+    socket.send(Message::Text(send_sub(FeedChannel::Quote, FeedVenue::Combined, "005930").into())).await.unwrap();
+    let FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Combined, symbol_id, .. } = next_control(&mut socket).await else {
+        panic!("quote Subscribed를 기대했다")
+    };
+    timeout(Duration::from_secs(5), quote_demanded_rx.wait_for(|seen| *seen)).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let first_at = (start.unix() + 1) * 1000;
+    let first_frame = serde_json::json!({
+        "trnm": "REAL",
+        "data": [{
+            "type": "0B",
+            "item": "005930_AL",
+            "values": {"20": "093001", "10": "+71200", "11": "+1200", "13": "10000", "14": "710", "15": "+5", "16": "+70500", "17": "+71500", "18": "-70100", "9081": "KRX"}
+        }]
+    })
+    .to_string();
+    collector.write_all(&tap_record(first_at, 0, &first_frame)).await.unwrap();
+
+    let first_msg = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(first_bytes) = first_msg else { panic!("{first_msg:?}") };
+    let first_decoded = FeedFrame::decode(&first_bytes).unwrap();
+    assert_eq!(first_decoded.kind, FrameKind::Snapshot);
+    assert_eq!((first_decoded.venue, first_decoded.symbol, first_decoded.sequence), (FeedVenue::Combined, symbol_id, Sequence(1)));
+    assert_eq!(
+        first_decoded.body,
+        FeedBody::Quote(QuoteState {
+            at_ms: first_at,
+            price: 71_200,
+            previous_close: 70_000,
+            open: 70_500,
+            high: 71_500,
+            low: 70_100,
+            volume: 10_000,
+            traded_won: 710_000_000,
+        })
+    );
+
+    let second_at = (start.unix() + 2) * 1000;
+    let second_frame = serde_json::json!({
+        "trnm": "REAL",
+        "data": [{
+            "type": "0B",
+            "item": "005930_AL",
+            "values": {"20": "093002", "10": "+71800", "11": "+1800", "13": "12500", "14": "890", "15": "+10", "16": "+70500", "17": "+71800", "18": "-70100", "9081": "NXT"}
+        }]
+    })
+    .to_string();
+    collector.write_all(&tap_record(second_at, 0, &second_frame)).await.unwrap();
+
+    let second_msg = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(second_bytes) = second_msg else { panic!("{second_msg:?}") };
+    let second_decoded = FeedFrame::decode(&second_bytes).unwrap();
+    assert_eq!(second_decoded.kind, FrameKind::Delta);
+    assert_eq!((second_decoded.venue, second_decoded.symbol, second_decoded.sequence), (FeedVenue::Combined, symbol_id, Sequence(2)));
+    assert_eq!(
+        second_decoded.body,
+        FeedBody::Quote(QuoteState {
+            at_ms: second_at,
+            price: 71_800,
+            previous_close: 70_000,
+            open: 70_500,
+            high: 71_800,
+            low: 70_100,
+            volume: 12_500,
+            traded_won: 890_000_000,
+        })
+    );
+}

@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use contract::feed::{FeedChannel, SymbolId};
 use contract::ticket::AccountId;
 
-pub const DEFAULT_ACCOUNT_SYMBOLS: usize = 100;
+pub const DEFAULT_ACCOUNT_SYMBOLS: usize = 200;
 
 pub fn counts_toward_quota(channel: FeedChannel) -> bool {
-    matches!(channel, FeedChannel::Trades | FeedChannel::Book | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours)
+    channel.is_stock()
 }
 
 #[derive(Debug)]

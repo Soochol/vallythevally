@@ -1,6 +1,6 @@
 use contract::SymbolCode;
 use contract::feed::{
-    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, TradePrint,
+    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
     TradeSide as FeedTradeSide, ViDirection as FeedViDirection, ViMarket as FeedViMarket, ViRow,
 };
 use contract::ingest::MarketData;
@@ -152,6 +152,26 @@ fn brokers_data(snapshot: &BrokerSnapshot, received_at: KstTime) -> Option<Marke
         foreign_change: snapshot.foreign_est_net_change,
     };
     Some(MarketData::Brokers { symbol: symbol_code(snapshot.symbol)?, state })
+}
+
+pub fn quote_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
+    let Symbol::Stock(_) = tick.symbol else { return None };
+    let day = tick.day?;
+    let base_centi = i64::try_from(tick.price.centi()).ok()?.checked_sub(day.change_centi)?;
+    if base_centi <= 0 {
+        return None;
+    }
+    let state = QuoteState {
+        at_ms: at_ms(received_at, tick.hhmmss),
+        price: won(tick.price),
+        previous_close: u32::try_from(base_centi / 100).unwrap_or(u32::MAX),
+        open: day.open.map_or(0, won),
+        high: day.high.map_or(0, won),
+        low: day.low.map_or(0, won),
+        volume: day.cumulative.0,
+        traded_won: day.traded_million_won.unwrap_or(0).saturating_mul(1_000_000),
+    };
+    Some(MarketData::Quote { symbol: symbol_code(tick.symbol)?, venue: FeedVenue::Combined, state })
 }
 
 pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> {

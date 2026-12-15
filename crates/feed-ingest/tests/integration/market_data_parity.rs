@@ -53,6 +53,7 @@ fn ingest_combined(item: &RealItem) -> Vec<MarketData> {
         })
         .filter(|data| match data {
             MarketData::Trades { venue, .. } | MarketData::Book { venue, .. } => *venue == FeedVenue::Combined,
+            MarketData::Quote { .. } => false,
             _ => true,
         })
         .collect()
