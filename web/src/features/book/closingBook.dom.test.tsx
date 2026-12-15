@@ -187,3 +187,52 @@ test("마감 호가 자료가 아직 없으면 30초 간격으로 다시 묻고 
   view.client.clear();
   view.unmount();
 });
+
+test("15:30:30에 연 창이 15:29 점만 받으면 15:30 분 점이 올 때까지 다시 묻고 오면 바꾼다", async () => {
+  const { env, view } = await openAt("15:30:30", <BookWindow id={windowId("book")} />, (setup) => {
+    setup.orderBook = { ...ORDER_BOOK, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 };
+    setup.quoteDepthPoints = [depthPoint("15:29:00", 2)];
+  });
+  await waitFor(() => expect(quantities()).toContain("1,000"));
+  expect(env.quoteDepthCalls()).toBe(1);
+
+  env.quoteDepthPoints = [depthPoint("15:29:00", 2), depthPoint("15:30:00", 3)];
+  await act(async () => {
+    vi.advanceTimersByTime(31_000);
+  });
+  await waitFor(() => expect(quantities()).toContain("1,500"));
+  expect(env.quoteDepthCalls()).toBe(2);
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.quoteDepthCalls()).toBe(2);
+  view.client.clear();
+  view.unmount();
+});
+
+test("15:32 뒤에 받은 자료는 15:30 분 점이 없어도 확정하고 더 묻지 않는다", async () => {
+  const { env, view } = await openAt("15:33:00", <BookWindow id={windowId("book")} />, (setup) => {
+    setup.orderBook = { ...ORDER_BOOK, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 };
+    setup.quoteDepthPoints = [depthPoint("15:29:00", 2)];
+  });
+  await waitFor(() => expect(quantities()).toContain("1,000"));
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.quoteDepthCalls()).toBe(1);
+  view.client.clear();
+  view.unmount();
+});
+
+test("자료가 없는 종목은 16:00 뒤에 받은 빈 응답에서 묻기를 멈춘다", async () => {
+  const { env, view } = await openAt("16:05:00", <BookWindow id={windowId("book")} />, (setup) => {
+    setup.orderBook = { ...ORDER_BOOK, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 };
+  });
+  await waitFor(() => expect(env.quoteDepthCalls()).toBe(1));
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.quoteDepthCalls()).toBe(1);
+  view.client.clear();
+  view.unmount();
+});

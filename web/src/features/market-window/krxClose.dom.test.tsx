@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import { windowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
-import { renderWithProviders } from "../../test/domHarness";
+import { errorResponse, renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
@@ -26,9 +26,9 @@ const AFTER_MARKET = [bar("16:00:00", 193_000), bar("16:40:00", 193_500)];
 
 const infoSlotEl = (label: string) => screen.queryAllByTestId("ladder-info").find((el) => el.getAttribute("data-label") === label);
 
-async function openAt(clock: string, bars: Bar[]) {
+async function openAt(clock: string, bars: Bar[], date = "2026-11-09") {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.setSystemTime(Date.parse(`2026-11-09T${clock}+09:00`));
+  vi.setSystemTime(Date.parse(`${date}T${clock}+09:00`));
   const env = setupOrderEnv({ nxtEnabled: false });
   env.krxBars = bars;
   return env;
@@ -113,9 +113,11 @@ test("15:30 체결이 없는 종목은 15:35에 그 전 마지막 정규장 봉�
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
   expect(infoSlotEl("KRX종가")).toBeUndefined();
-  await act(async () => {
-    vi.advanceTimersByTime(4 * 60_000);
-  });
+  for (let elapsed = 0; elapsed < 4 * 60_000; elapsed += 30_000) {
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+  }
   await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,500"));
   view.client.clear();
   view.unmount();
@@ -134,3 +136,87 @@ test("10호가창과 호가주문창을 함께 열어도 KRX 1분봉은 한 번�
   view.client.clear();
   view.unmount();
 });
+
+test("15:30 봉 없이 받은 자료는 창을 닫았다 저녁에 다시 열어도 15:35 규칙으로 확정하지 않고 다시 묻는다", async () => {
+  const env = await openAt("15:32:00", REGULAR);
+  const first = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(env.barsCalls()).toBe(1));
+  const { client } = first;
+  first.unmount();
+
+  vi.setSystemTime(Date.parse("2026-11-09T20:00:00+09:00"));
+  env.krxBars = [...REGULAR, CLOSE_BAR];
+  const second = renderWithProviders(<BookWindow id={windowId("book")} />, { client });
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,700"));
+  expect(env.barsCalls()).toBe(2);
+  client.clear();
+  second.unmount();
+});
+
+test("16:00 뒤 처음 연 창에서 봉 조회가 한 번 실패해도 다시 묻고 받으면 KRX종가가 보인다", async () => {
+  const env = await openAt("16:05:00", [...REGULAR, CLOSE_BAR]);
+  const delegate = globalThis.fetch;
+  let failures = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/bars") && failures === 0) {
+      failures += 1;
+      return errorResponse("봉 조회 실패", { status: 500, code: "internal" });
+    }
+    return delegate(input, init);
+  });
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(failures).toBe(1));
+  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  await act(async () => {
+    vi.advanceTimersByTime(31_000);
+  });
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,700"));
+  expect(env.barsCalls()).toBe(1);
+  view.client.clear();
+  view.unmount();
+});
+
+test("16:00 뒤에 받은 자료에 정규장 봉이 없으면 더 묻지 않는다", async () => {
+  const env = await openAt("16:05:00", AFTER_MARKET);
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(env.barsCalls()).toBe(1));
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000);
+  });
+  expect(env.barsCalls()).toBe(1);
+  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  view.client.clear();
+  view.unmount();
+});
+
+const SUMMARY_DAY = "2026-11-09";
+
+for (const { name, date, clock, shown } of [
+  { name: "다음 평일 08:00 뒤", date: "2026-11-10", clock: "10:00:00", shown: false },
+  { name: "다음 평일 08:00 전", date: "2026-11-10", clock: "07:30:00", shown: true },
+  { name: "주말", date: "2026-11-14", clock: "10:00:00", shown: true },
+]) {
+  test(`당일 요약이 전날 날짜인 채 ${name}에는 전날 KRX종가를 ${shown ? "그 요약과 같은 날의 값으로 보인다" : "숨긴다"}`, async () => {
+    const env = await openAt(clock, [...REGULAR, CLOSE_BAR], date);
+    const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+    await screen.findByTestId("price-ladder");
+    await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
+    if (shown) {
+      await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,700"));
+    } else {
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(infoSlotEl("KRX종가")).toBeUndefined();
+      expect(env.barsCalls()).toBe(0);
+    }
+    expect(SUMMARY_DAY < date).toBe(true);
+    view.client.clear();
+    view.unmount();
+  });
+}
