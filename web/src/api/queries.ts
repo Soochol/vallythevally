@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import type { Fundamentals } from "./generated/Fundamentals";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolInfo } from "./generated/SymbolInfo";
+import { kstIsoDate } from "../lib/kst";
 import { getJson } from "./http";
+import { useMarketSessionSeconds } from "./serverClock";
 
 const SEARCH_DEBOUNCE_MS = 100;
 
@@ -87,8 +89,9 @@ export function useSymbolInfos(
 const FUNDAMENTALS_STALE_MS = 60_000;
 
 export function useFundamentals(code: SymbolCode) {
+  const kstDate = kstIsoDate(useMarketSessionSeconds(true, false));
   return useQuery({
-    queryKey: ["fundamentals", code],
+    queryKey: ["fundamentals", code, kstDate],
     queryFn: ({ signal }) => getJson<Fundamentals>(`/api/symbols/${encodeURIComponent(code)}/fundamentals`, signal),
     staleTime: FUNDAMENTALS_STALE_MS,
   });

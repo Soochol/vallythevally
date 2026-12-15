@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { ClientMessage } from "../../api/generated/ClientMessage";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import { windowId } from "../../layout/kinds";
@@ -21,6 +21,7 @@ const lastWatch = (sent: readonly ClientMessage[]) =>
 
 afterEach(() => {
   marketSocket.stop();
+  vi.useRealTimers();
 });
 
 resetDomAfterEach();
@@ -65,6 +66,7 @@ test("보유종목은 실시간 구독되고 신용 종목은 제외되며 예�
 });
 
 test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여도 잔고 조회는 한 번만 나가고 늦은 응답은 덮지 않는다", async () => {
+  vi.useFakeTimers({ now: 1_794_186_000_000, toFake: ["Date"] });
   const env = setupOrderEnv({ holdings: [SAMSUNG] });
   useLayoutStore.setState((s) => ({
     ...s,
