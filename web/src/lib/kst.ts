@@ -9,4 +9,6 @@ export const kstDayStartOf = (day: number): UnixSeconds => day * DAY_SECONDS - K
 
 export const kstDayStart = (t: UnixSeconds): UnixSeconds => kstDayStartOf(kstDay(t));
 
-export const kstIsoDate = (t: UnixSeconds): string => new Date(kstDay(t) * DAY_SECONDS * 1000).toISOString().slice(0, 10);
+export const kstIsoDateOf = (day: number): string => new Date(day * DAY_SECONDS * 1000).toISOString().slice(0, 10);
+
+export const kstIsoDate = (t: UnixSeconds): string => kstIsoDateOf(kstDay(t));

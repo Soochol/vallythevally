@@ -94,6 +94,7 @@ pub enum ApiId {
     Ka10080,
     /// 주식 일봉
     Ka10081,
+    Ka11081,
     /// 주식 주봉
     Ka10082,
     /// 주식 월봉
@@ -143,7 +144,7 @@ pub enum ApiId {
 }
 
 impl ApiId {
-    pub const ALL: [ApiId; 45] = [ApiId::Au10001, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka10081, ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004];
+    pub const ALL: [ApiId; 46] = [ApiId::Au10001, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka10081, ApiId::Ka11081, ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004];
 
     pub fn from_wire(text: &str) -> Option<ApiId> {
         ApiId::ALL.into_iter().find(|id| id.as_str() == text)
@@ -179,6 +180,7 @@ impl ApiId {
             ApiId::Ka10060
             | ApiId::Ka10080
             | ApiId::Ka10081
+            | ApiId::Ka11081
             | ApiId::Ka10082
             | ApiId::Ka10083
             | ApiId::Ka10094
@@ -200,6 +202,7 @@ impl ApiId {
             ApiId::Ka10001 => "ka10001",
             ApiId::Ka10080 => "ka10080",
             ApiId::Ka10081 => "ka10081",
+            ApiId::Ka11081 => "ka11081",
             ApiId::Ka10082 => "ka10082",
             ApiId::Ka10083 => "ka10083",
             ApiId::Ka10094 => "ka10094",

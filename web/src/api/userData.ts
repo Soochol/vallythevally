@@ -4,6 +4,7 @@ import type { LayoutSummary } from "./generated/LayoutSummary";
 import type { Quote } from "./generated/Quote";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolDaySummary } from "./generated/SymbolDaySummary";
+import type { SymbolKrxClose } from "./generated/SymbolKrxClose";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
 import type { Watchlists } from "./generated/Watchlists";
@@ -142,6 +143,9 @@ export const daySummaryQuery = (code: SymbolCode, venue: Venue) => ({
 
 export const fetchDaySummary = (code: SymbolCode, venue: Venue, signal?: AbortSignal) =>
   getJson<SymbolDaySummary>(`/api/symbols/${encodeURIComponent(code)}/day-summary?venue=${venue}`, signal);
+
+export const fetchKrxClose = (code: SymbolCode, signal?: AbortSignal) =>
+  getJson<SymbolKrxClose>(`/api/symbols/${encodeURIComponent(code)}/krx-close`, signal);
 
 export const VI_RETRY_MS = 30_000;
 

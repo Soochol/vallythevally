@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 use domain::{KstDate, KstTime, StockCode, Venue, Volume};
 
 use browser_contract::{self as api, ExcludeKind};
-pub use kiwoom_core::market::bars::PeriodBar;
+pub use kiwoom_core::market::bars::{PeriodBar, RegularCloseRow as RegularClose};
 pub use kiwoom_core::market::quotes::{DaySummaryRow as DaySummary, StockFundamentals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

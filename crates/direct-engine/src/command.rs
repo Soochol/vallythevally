@@ -40,6 +40,7 @@ pub enum MarketQuery {
     Trades { symbol: String, venue: browser_contract::Venue, limit: u32, pages: u32, min_amount: u64 },
     OrderBook { symbol: String, venue: browser_contract::Venue },
     DaySummary { symbol: String, venue: browser_contract::Venue },
+    KrxClose { symbol: String },
     Fundamentals { symbol: String },
     ProgramTrades { symbol: String, pages: Option<u32> },
     ForeignHoldings { symbol: String, from: String, to: String },

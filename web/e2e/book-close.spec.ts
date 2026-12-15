@@ -3,6 +3,8 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
+import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
+import type { SymbolKrxClose } from "../src/api/generated/SymbolKrxClose";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { CODE, FUNDAMENTAL_FIGURES, infoRowTops, infoTab, nxtTraded, pinQuote } from "./order-window";
 
@@ -21,7 +23,7 @@ const depthPoint = (clock: string, scale: number): QuoteDepthPoint => ({
 
 const info = (page: Page, label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`));
 
-async function openBook(page: Page, scenario: Scenario) {
+function prepareBook(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chart: LayoutWindow = { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS };
   const windows: LayoutWindow[] = [chart, ...layout.windows.filter((w) => w.kind !== "chart"), { id: "book", link: null, kind: "book" }];
@@ -29,11 +31,25 @@ async function openBook(page: Page, scenario: Scenario) {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 247_000, lowerLimit: 133_000, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
   pinQuote(scenario, CODE, BASE, 1000);
+}
+
+async function gotoBook(page: Page) {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await activateWindow(page, "10호가");
   await canvasWindow(page, "book").evaluate((el) => { el.style.left = "960px"; el.style.width = "380px"; });
 }
+
+async function openBook(page: Page, scenario: Scenario) {
+  prepareBook(scenario);
+  await gotoBook(page);
+}
+
+const krxMinuteBarRequests = (scenario: Scenario) =>
+  scenario.requests.filter((r) => {
+    const url = new URL(r.url());
+    return url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m";
+  });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -42,15 +58,35 @@ test.beforeEach(async ({ page }) => {
 test.describe("정규장 마감 뒤", () => {
   test.use({ clockStart: "20261109170000" });
 
-  test("KRX종가는 KRX 1분봉 15:30 봉의 종가이고 애프터마켓 체결이 와도 바뀌지 않는다", async ({ page, scenario }) => {
-    const krxBars = [bar("15:18:00", 188_300), bar("15:29:00", 188_500), bar("15:30:00", 188_700), bar("16:40:00", 193_500)];
-    scenario.on(
-      (url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m",
-      () => ({ body: { symbol: CODE, venue: "krx", period: "1m", bars: krxBars, current: null, nextBefore: null, seq: null } }),
-    );
-    await openBook(page, scenario);
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+  test("KRX종가는 정규장 일봉 종가를 당일 요약과 동시에 조회해 보이고 애프터마켓 체결이 와도 바뀌지 않는다", async ({ page, scenario }) => {
+    prepareBook(scenario);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/krx-close`, {
+      body: { symbol: CODE, date: "2026-11-09", price: 171_700 } satisfies SymbolKrxClose,
+    });
+    const daySummary = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/day-summary`);
+
+    await gotoBook(page);
+    await daySummary.received;
+    await pollSaved(() => scenario.requests.filter((r) => new URL(r.url()).pathname === `/api/symbols/${CODE}/krx-close`).length).toBe(1);
+
+    daySummary.reply({
+      body: {
+        symbol: CODE,
+        venue: "combined",
+        price: BASE,
+        previousClose: BASE - 1000,
+        open: BASE - 500,
+        high: BASE + 500,
+        low: BASE - 1000,
+        volume: 100_000,
+        tradeValueWon: 19_000_000_000,
+        t: at("16:55:00"),
+      } satisfies SymbolDaySummary,
+    });
+
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
     await expect(page.getByTestId("ladder-info").locator(":scope > span:first-child")).toHaveText(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+    expect(krxMinuteBarRequests(scenario)).toHaveLength(0);
 
     let sub = "";
     await pollSaved(() => {
@@ -58,27 +94,53 @@ test.describe("정규장 마감 뒤", () => {
       sub = message?.type === "subscribe_feed" ? message.sub : "";
       return sub;
     }).not.toBe("");
-    scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 193_500, qty: 3, venue: "krx", strength: 101.5 }] });
-    await expect(page.getByTestId("market-symbol-price")).toHaveText("193,500");
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+    scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 172_000, qty: 3, venue: "krx", strength: 101.5 }] });
+    await expect(page.getByTestId("market-symbol-price")).toHaveText("172,000");
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
 
     await info(page, "KRX종가").click();
     await expect(info(page, "종가 등락")).toBeVisible();
     await expect(info(page, "시가 등락")).toBeVisible();
     await info(page, "저가 등락").click();
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
+    expect(krxMinuteBarRequests(scenario)).toHaveLength(0);
   });
 
   test("10호가창은 KRX종가를 받기 전에도 칸을 대시로 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
-    const closeBars = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m");
+    const closeDaily = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/krx-close`);
     await openBook(page, scenario);
-    await closeBars.received;
+    await closeDaily.received;
     await expect(info(page, "KRX종가").locator("b")).toHaveText("-");
     const before = await infoRowTops(page);
 
-    closeBars.reply({ body: { symbol: CODE, venue: "krx", period: "1m", bars: [bar("15:29:00", 188_500), bar("15:30:00", 188_700)], current: null, nextBefore: null, seq: null } });
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+    closeDaily.reply({ body: { symbol: CODE, date: "2026-11-09", price: 171_700 } satisfies SymbolKrxClose });
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
     expect(await infoRowTops(page)).toEqual(before);
+    expect(krxMinuteBarRequests(scenario)).toHaveLength(0);
+  });
+
+  test("정규장 일봉 종가 조회가 500 오류면 KRX 1분봉 15:30 종가로 폴백한다", async ({ page, scenario }) => {
+    const krxBars = [bar("15:18:00", 188_300), bar("15:29:00", 188_500), bar("15:30:00", 188_700), bar("16:40:00", 193_500)];
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/krx-close`, { status: 500, body: { error: { code: "internal", message: "종가 조회 실패" } } });
+    scenario.on(
+      (url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m",
+      () => ({ body: { symbol: CODE, venue: "krx", period: "1m", bars: krxBars, current: null, nextBefore: null, seq: null } }),
+    );
+    await openBook(page, scenario);
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+  });
+
+  test("정규장 일봉 종가가 전날 행이면 쓰지 않고 KRX 1분봉 15:30 종가로 폴백한다", async ({ page, scenario }) => {
+    const krxBars = [bar("15:18:00", 188_300), bar("15:29:00", 188_500), bar("15:30:00", 188_700), bar("16:40:00", 193_500)];
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/krx-close`, {
+      body: { symbol: CODE, date: "2026-11-06", price: 170_000 } satisfies SymbolKrxClose,
+    });
+    scenario.on(
+      (url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m",
+      () => ({ body: { symbol: CODE, venue: "krx", period: "1m", bars: krxBars, current: null, nextBefore: null, seq: null } }),
+    );
+    await openBook(page, scenario);
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
   });
 
   test("NXT 미지원 종목은 창을 15:30 뒤에 새로 열어도 마지막 잔량이 15:30 마감 호가로 보인다", async ({ page, scenario }) => {

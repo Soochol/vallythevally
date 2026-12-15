@@ -31,6 +31,7 @@ import type { Quote } from "../../src/api/generated/Quote";
 import type { QuoteDepthPage } from "../../src/api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../src/api/generated/QuoteTotalsPage";
 import type { SymbolDaySummary } from "../../src/api/generated/SymbolDaySummary";
+import type { SymbolKrxClose } from "../../src/api/generated/SymbolKrxClose";
 import type { SymbolInfo } from "../../src/api/generated/SymbolInfo";
 import type { UiState } from "../../src/api/generated/UiState";
 import type { Venue } from "../../src/api/generated/Venue";
@@ -399,6 +400,12 @@ export class Scenario {
       if (symbol.startsWith("IDX:")) return error(400, "bad_request", "지수에는 종목 당일 요약이 없습니다");
       const quote = this.market.quote(symbol, venue);
       return { body: quote ? daySummaryOf(quote) : { symbol, venue, price: null, previousClose: null, open: null, high: null, low: null, volume: null, tradeValueWon: null, t: null } satisfies SymbolDaySummary };
+    }
+    const krxClose = /^\/api\/symbols\/([^/]+)\/krx-close$/.exec(path);
+    if (krxClose && method === "GET") {
+      const symbol = decodeURIComponent(krxClose[1]!);
+      if (symbol.startsWith("IDX:")) return error(400, "bad_request", "지수에는 KRX 종가가 없습니다");
+      return { body: { symbol, date: null, price: null } satisfies SymbolKrxClose };
     }
     if (path === "/api/bars" && method === "GET") {
       const symbol = url.searchParams.get("symbol") ?? "";

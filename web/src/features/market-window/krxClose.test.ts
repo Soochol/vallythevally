@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { SymbolKrxClose } from "../../api/generated/SymbolKrxClose";
 import { kstDay } from "../../lib/kst";
-import { krxRegularClose, summaryBehindTradingDay } from "./krxClose";
+import { isDailyCloseSettled, isKrxCloseAskWindow, krxCloseWindowDay, krxDailyClose, krxRegularClose, summaryBehindTradingDay } from "./krxClose";
 
 const at = (clock: string, date = "2026-11-06"): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const DAY = kstDay(at("00:00:00"));
@@ -47,4 +48,49 @@ test("요약 날짜가 오늘보다 앞이고 오늘이 평일이며 08:00을 �
   expect(summaryBehindTradingDay(day("2026-11-13"), day("2026-11-15"), at("10:00:00", "2026-11-15"))).toBe(false);
   expect(summaryBehindTradingDay(day("2026-11-13"), day("2026-11-16"), at("09:00:00", "2026-11-16"))).toBe(true);
   expect(summaryBehindTradingDay(day("2026-11-10"), day("2026-11-10"), at("10:00:00", "2026-11-10"))).toBe(false);
+});
+
+test("정규장 일봉 종가 조회 창은 주말·08:00 전·15:31 뒤에만 열리고 평일 장중에는 닫힌다", () => {
+  expect(isKrxCloseAskWindow(at("07:59:59", "2026-11-09"))).toBe(true);
+  expect(isKrxCloseAskWindow(at("08:00:00", "2026-11-09"))).toBe(false);
+  expect(isKrxCloseAskWindow(at("15:30:59", "2026-11-09"))).toBe(false);
+  expect(isKrxCloseAskWindow(at("15:31:00", "2026-11-09"))).toBe(true);
+  expect(isKrxCloseAskWindow(at("20:00:00", "2026-11-09"))).toBe(true);
+  expect(isKrxCloseAskWindow(at("10:00:00", "2026-11-14"))).toBe(true);
+  expect(isKrxCloseAskWindow(at("12:00:00", "2026-11-15"))).toBe(true);
+});
+
+test("조회 창 기준일은 평일 08:00 전에는 전날, 그 외에는 오늘로 잡는다", () => {
+  const day = (date: string): number => kstDay(at("12:00:00", date));
+  expect(krxCloseWindowDay(at("07:59:59", "2026-11-10"))).toBe(day("2026-11-09"));
+  expect(krxCloseWindowDay(at("08:00:00", "2026-11-10"))).toBe(day("2026-11-10"));
+  expect(krxCloseWindowDay(at("15:31:00", "2026-11-10"))).toBe(day("2026-11-10"));
+  expect(krxCloseWindowDay(at("07:30:00", "2026-11-14"))).toBe(day("2026-11-14"));
+  expect(krxCloseWindowDay(at("10:00:00", "2026-11-14"))).toBe(day("2026-11-14"));
+});
+
+test("정규장 일봉 종가는 15:31 뒤 같은 날짜의 양수 종가만 확정한다", () => {
+  const daily = (date: string | null, price: number | null): SymbolKrxClose => ({ symbol: "005930", date, price });
+  const nov9 = kstDay(at("00:00:00", "2026-11-09"));
+  expect(krxDailyClose(daily("2026-11-09", 171_700), nov9, at("15:31:00", "2026-11-09"))).toBe(171_700);
+  expect(krxDailyClose(daily("2026-11-09", 171_700), nov9, at("15:30:59", "2026-11-09"))).toBeNull();
+  expect(krxDailyClose(daily("2026-11-06", 170_000), nov9, at("16:05:00", "2026-11-09"))).toBeNull();
+  expect(krxDailyClose(daily("2026-11-09", null), nov9, at("16:05:00", "2026-11-09"))).toBeNull();
+  expect(krxDailyClose(daily("2026-11-09", 0), nov9, at("16:05:00", "2026-11-09"))).toBeNull();
+  expect(krxDailyClose(daily(null, null), nov9, at("16:05:00", "2026-11-09"))).toBeNull();
+});
+
+test("정규장 일봉 종가 확정 판정은 기준일 일치·주말·16:00 이후만 고정한다", () => {
+  const day = (date: string): number => kstDay(at("12:00:00", date));
+  const recv = (date: string | null, price: number | null, clock: string, recvDate = "2026-11-09") => ({
+    data: { symbol: "005930", date, price } satisfies SymbolKrxClose,
+    receivedAt: at(clock, recvDate),
+  });
+  expect(isDailyCloseSettled(recv("2026-11-09", 171_700, "15:31:00"), day("2026-11-09"))).toBe(true);
+  expect(isDailyCloseSettled(recv("2026-11-06", 170_000, "15:32:00"), day("2026-11-09"))).toBe(false);
+  expect(isDailyCloseSettled(recv(null, null, "15:32:00"), day("2026-11-09"))).toBe(false);
+  expect(isDailyCloseSettled(recv("2026-11-09", 0, "15:32:00"), day("2026-11-09"))).toBe(false);
+  expect(isDailyCloseSettled(recv("2026-11-06", 170_000, "16:00:00"), day("2026-11-09"))).toBe(true);
+  expect(isDailyCloseSettled(recv(null, null, "16:05:00"), day("2026-11-09"))).toBe(true);
+  expect(isDailyCloseSettled(recv("2026-11-13", 171_700, "10:00:00", "2026-11-14"), day("2026-11-14"))).toBe(true);
 });

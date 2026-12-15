@@ -9,7 +9,8 @@ use serde_json::json;
 use super::api::InvestorUnit;
 pub use kiwoom_core::market::bars::{
     ChartBody, ChartRow, ChartRows, DailyChartResponse, IndexDailyChartResponse, IndexMinuteChartResponse, IndexMonthlyChartResponse, IndexWeeklyChartResponse, IndexYearlyChartResponse,
-    MinuteChartResponse, MonthlyChartResponse, PeriodBar as KiwoomBar, PriceScale, RowTime, WeeklyChartResponse, YearlyChartResponse, index_price,
+    MinuteChartResponse, MonthlyChartResponse, PeriodBar as KiwoomBar, PriceScale, RegularDailyChartResponse, RegularDailyRow, RowTime, WeeklyChartResponse, YearlyChartResponse, index_price,
+    parse_regular_close,
 };
 use kiwoom_core::market::bars::{parse_chart_observing, parse_chart_row, spanning};
 pub use kiwoom_core::market::intraday::{ProgramTradeRow, StockOrderBookResponse, StockProgramTradesResponse, StockTradesResponse, TradeRow};
