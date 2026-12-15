@@ -233,7 +233,19 @@ async fn financial_reads_are_not_prepared_until_the_symbol_dictionary_arrives() 
 }
 
 #[tokio::test]
-async fn the_kinds_it_serves_are_read_and_others_are_not() {
+async fn quote_cells_from_the_collector_become_ready_after_a_refresh() {
+    let h = Harness::start();
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let mut writer = shared_data::LiveQuoteCellWriter::open(h.shared(), DAY, "rest-01", clock().now().unix()).unwrap();
+    let cell = shared_data::QuoteCell { ask_price_won: 70_100, ask_qty: 10_000, bid_price_won: 70_000, bid_qty: 9_000, tot_ask: 80_000, tot_bid: 20_000 };
+    writer.append_cell("005930", 9 * 60 + 59, 9 * 3600 + 59 * 60 + 59, cell).unwrap();
+    h.refresh().await;
+    assert!(h.reads.shared().is_ready(DataKind::QuoteCellLive));
+    assert_eq!(h.reads.shared().quote_cells.day(), Some(day));
+}
+
+#[tokio::test]
+async fn only_the_kinds_the_collector_wrote_become_ready() {
     let h = Harness::start();
     let snapshot: shared_data::SnapshotBody = serde_json::from_value(json!({"closing": false, "requested": 0, "missing": 0, "stocks": [], "indices": []})).unwrap();
     write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), header(DataKind::SnapshotCombined), snapshot).unwrap();

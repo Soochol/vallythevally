@@ -458,7 +458,7 @@ async fn shared_screener_reads_closed_minute_editions_from_disk_and_stitches_wit
 
     let shared_data = SharedData::new();
     shared_data.enable(shared_dir.clone());
-    shared_data.poll_reads(&shared_dir).await;
+    shared_data.poll_once(&shared_dir).await;
 
     let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock);
     screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
