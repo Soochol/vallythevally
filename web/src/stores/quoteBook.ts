@@ -55,29 +55,25 @@ const sameOrder = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.leng
 const preservesDayVolume = (quote: Quote): boolean =>
   quote.source === "expected" || ((quote.venue === "krx" || quote.venue === "nxt") && quote.volume === 0);
 
-function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote {
-  if (!previous) return incoming;
-  const preserveVolume = preservesDayVolume(incoming);
-  const volume = preserveVolume ? (previous.volume > 0 ? previous.volume : incoming.volume) : incoming.volume;
-  let tradedMillionWon = incoming.tradedMillionWon;
-  if (tradedMillionWon === undefined && previous.tradedMillionWon !== undefined) {
-    const deltaVolume = preserveVolume ? 0 : Math.max(0, incoming.volume - previous.volume);
-    tradedMillionWon = Math.round(previous.tradedMillionWon + (deltaVolume * incoming.price) / 1_000_000);
+function fillMissingDayTotals(target: Quote, baseline: Quote, onlyWhenZero: boolean): Quote {
+  const preserveVolume = preservesDayVolume(target);
+  const keepBaselineVolume = preserveVolume && baseline.volume > 0 && (!onlyWhenZero || target.volume === 0);
+  const volume = keepBaselineVolume ? baseline.volume : target.volume;
+  let tradedMillionWon = target.tradedMillionWon;
+  if (tradedMillionWon === undefined && baseline.tradedMillionWon !== undefined) {
+    const deltaVolume = preserveVolume ? 0 : Math.max(0, target.volume - baseline.volume);
+    tradedMillionWon = Math.round(baseline.tradedMillionWon + (deltaVolume * target.price) / 1_000_000);
   }
-  if (volume === incoming.volume && tradedMillionWon === incoming.tradedMillionWon) return incoming;
-  return tradedMillionWon === undefined ? { ...incoming, volume } : { ...incoming, volume, tradedMillionWon };
+  if (volume === target.volume && tradedMillionWon === target.tradedMillionWon) return target;
+  return tradedMillionWon === undefined ? { ...target, volume } : { ...target, volume, tradedMillionWon };
+}
+
+function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote {
+  return previous ? fillMissingDayTotals(incoming, previous, false) : incoming;
 }
 
 function backfillFromPolled(existing: Quote, polled: Quote): Quote {
-  const preserveVolume = preservesDayVolume(existing);
-  const volume = preserveVolume && existing.volume === 0 && polled.volume > 0 ? polled.volume : existing.volume;
-  let tradedMillionWon = existing.tradedMillionWon;
-  if (tradedMillionWon === undefined && polled.tradedMillionWon !== undefined) {
-    const deltaVolume = preserveVolume ? 0 : Math.max(0, existing.volume - polled.volume);
-    tradedMillionWon = Math.round(polled.tradedMillionWon + (deltaVolume * existing.price) / 1_000_000);
-  }
-  if (volume === existing.volume && tradedMillionWon === existing.tradedMillionWon) return existing;
-  return tradedMillionWon === undefined ? { ...existing, volume } : { ...existing, volume, tradedMillionWon };
+  return fillMissingDayTotals(existing, polled, true);
 }
 
 /**

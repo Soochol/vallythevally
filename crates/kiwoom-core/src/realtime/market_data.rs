@@ -177,12 +177,13 @@ pub fn quote_data(tick: &RealTick, received_at: KstTime) -> Vec<MarketData> {
         volume: day.cumulative.0,
         traded_won: day.traded_million_won.unwrap_or(0).saturating_mul(1_000_000),
     };
-    let mut out = vec![MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Combined, state: combined_state }];
     let exchange_venue = match tick.exchange {
         Some(Exchange::Krx) => Some(FeedVenue::Krx),
         Some(Exchange::Nxt) => Some(FeedVenue::Nxt),
         None => None,
     };
+    let mut out = Vec::with_capacity(1 + usize::from(exchange_venue.is_some()));
+    out.push(MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Combined, state: combined_state });
     if let Some(venue) = exchange_venue {
         let state = QuoteState { at_ms, price, previous_close, open: 0, high: 0, low: 0, volume: 0, traded_won: 0 };
         out.push(MarketData::Quote { symbol, venue, state });

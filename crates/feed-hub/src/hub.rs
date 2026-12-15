@@ -76,20 +76,27 @@ struct Conn {
 }
 
 impl Conn {
-    fn track_insert(&mut self, counted: bool) {
-        if counted {
+    fn insert_cursor(&mut self, key: StreamKey, cursor: Option<Sequence>) -> bool {
+        let Entry::Vacant(entry) = self.cursors.entry(key) else { return false };
+        entry.insert(cursor);
+        if counts_toward_quota(key.channel) {
             self.stock_cursors += 1;
         } else {
             self.non_stock_cursors += 1;
         }
+        true
     }
 
-    fn track_remove(&mut self, counted: bool) {
-        if counted {
+    fn remove_cursor(&mut self, key: &StreamKey) -> bool {
+        if self.cursors.remove(key).is_none() {
+            return false;
+        }
+        if counts_toward_quota(key.channel) {
             self.stock_cursors -= 1;
         } else {
             self.non_stock_cursors -= 1;
         }
+        true
     }
 }
 
@@ -199,9 +206,7 @@ impl Hub {
         for conn in self.conns.values_mut() {
             let dropped: Vec<StreamKey> = conn.cursors.keys().filter(|key| outside(key)).copied().collect();
             for key in dropped {
-                if conn.cursors.remove(&key).is_some() {
-                    conn.track_remove(counts_toward_quota(key.channel));
-                }
+                conn.remove_cursor(&key);
                 if let Some(stream) = self.streams.get_mut(&key) {
                     stream.unwatch();
                 }
@@ -270,9 +275,7 @@ impl Hub {
                 let (epoch, seq) = (stream.epoch(), stream.seq());
                 let cursor = resume_after.filter(|after| resume_epoch == Some(epoch) && *after <= seq);
                 let Some(conn) = self.conns.get_mut(&id) else { return };
-                if let Entry::Vacant(entry) = conn.cursors.entry(key) {
-                    entry.insert(cursor);
-                    conn.track_insert(counted);
+                if conn.insert_cursor(key, cursor) {
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.watch();
                     }
@@ -290,14 +293,12 @@ impl Hub {
                 let Some(symbol) = self.registry.find(&symbol) else { return };
                 let key = StreamKey { channel, venue, symbol };
                 if let Some(conn) = self.conns.get_mut(&id)
-                    && conn.cursors.remove(&key).is_some()
+                    && conn.remove_cursor(&key)
                 {
-                    let counted = counts_toward_quota(channel);
-                    conn.track_remove(counted);
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.unwatch();
                     }
-                    if counted {
+                    if counts_toward_quota(channel) {
                         self.quota.release(conn.account, key.symbol);
                     }
                     self.demand_changed = true;

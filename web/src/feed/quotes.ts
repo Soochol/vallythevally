@@ -107,13 +107,41 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     }
   };
 
+  const attachSlot = (
+    slot: WatchSlot,
+    open: (handler: (event: HubEvent) => void) => (() => void) | null,
+    onFrame: (event: Extract<HubEvent, { type: "frame" }>) => void,
+  ): void => {
+    let syncRejected = false;
+    let inSubscribe = true;
+    const stop = open((event) => {
+      if (event.type === "rejected") {
+        if (inSubscribe) syncRejected = true;
+        markLimited(slot.code, true);
+        return;
+      }
+      if (event.type === "subscribed") {
+        markLimited(slot.code, false);
+        return;
+      }
+      if (event.type === "frame") onFrame(event);
+    });
+    inSubscribe = false;
+    if (stop === null) {
+      markLimited(slot.code, true);
+      return;
+    }
+    slot.stop = stop;
+    if (!syncRejected) markLimited(slot.code, false);
+  };
+
   const openIndex = (slot: IndexSlot): void => {
     const ref = { channel: "index" as const, venue: "combined" as const, symbol: slot.code };
     let baseCenti: number | undefined;
     let baseDay: number | null = null;
 
-    const handleFrame = (event: HubEvent): void => {
-      if (event.type !== "frame" || event.frame.body.channel !== "index") return;
+    const handleFrame = (event: Extract<HubEvent, { type: "frame" }>): void => {
+      if (event.frame.body.channel !== "index") return;
       markLimited(slot.code, false);
       const data = event.frame.body.data;
       const day = kstDay(Math.floor(data.atMs / 1000));
@@ -127,33 +155,12 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       emitQuote(indexQuote(slot.code, data, baseCenti));
     };
 
-    const openDirectIndex = (): void => {
-      if (directIndexSource === null) {
-        markLimited(slot.code, true);
-        return;
-      }
-      let syncRejected = false;
-      let inSubscribe = true;
-      const stop = directIndexSource.subscribe(
-        ref,
-        (event) => {
-          if (event.type === "rejected") {
-            if (inSubscribe) syncRejected = true;
-            markLimited(slot.code, true);
-            return;
-          }
-          if (event.type === "subscribed") {
-            markLimited(slot.code, false);
-            return;
-          }
-          handleFrame(event);
-        },
-        { priority: WANT_PRIORITY.watch },
+    const openDirectIndex = (): void =>
+      attachSlot(
+        slot,
+        (handler) => (directIndexSource === null ? null : directIndexSource.subscribe(ref, handler, { priority: WANT_PRIORITY.watch })),
+        handleFrame,
       );
-      inSubscribe = false;
-      slot.stop = stop;
-      if (!syncRejected) markLimited(slot.code, false);
-    };
 
     if (reportedHub === null) {
       openDirectIndex();
@@ -186,7 +193,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
         markLimited(slot.code, false);
         return;
       }
-      handleFrame(event);
+      if (event.type === "frame") handleFrame(event);
     });
 
     if (fellBack) {
@@ -210,31 +217,17 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
   };
 
   const openStock = (slot: StockSlot): void => {
-    let syncRejected = false;
-    let inSubscribe = true;
-    const stop = subscribeStock(slot, (event) => {
-      if (event.type === "rejected") {
-        if (inSubscribe) syncRejected = true;
-        markLimited(slot.code, true);
-        return;
-      }
-      if (event.type === "subscribed") {
-        markLimited(slot.code, false);
-        return;
-      }
-      if (event.type === "frame" && event.frame.body.channel === "quote") {
-        if (event.frame.venue !== currentVenue) return;
+    const subscribedVenue = slot.venue;
+    attachSlot(
+      slot,
+      (handler) => subscribeStock(slot, handler),
+      (event) => {
+        if (event.frame.body.channel !== "quote") return;
+        if (event.frame.venue !== subscribedVenue || event.frame.venue !== currentVenue) return;
         markLimited(slot.code, false);
         emitQuote(stockQuote(slot.code, event.frame.body.data, event.frame.venue), event.frame.venue);
-      }
-    });
-    inSubscribe = false;
-    if (stop === null) {
-      markLimited(slot.code, true);
-      return;
-    }
-    slot.stop = stop;
-    if (!syncRejected) markLimited(slot.code, false);
+      },
+    );
   };
 
   const closeSlot = (slot: WatchSlot): void => {
