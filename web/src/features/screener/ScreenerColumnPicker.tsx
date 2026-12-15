@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
 import {
   isMinutePeriod,
+  isRankColumn,
+  RANK_COLUMN,
   SCREENER_COLUMN_LABEL,
   SCREENER_EXTRA_COLUMNS,
   type ScreenerExtraColumn,
@@ -14,6 +16,10 @@ import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from ".
 import { Popover } from "../../ui/Popover";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
+  rankTradedValue: 92,
+  rankVolume: 92,
+  rankGain: 92,
+  rankLoss: 92,
   tradedMillionWon: 64,
   programNetMillionWon: 74,
   whaleNetMillionWon: 74,
@@ -42,7 +48,8 @@ export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width
 export function autoScreenerColumns(conditions: readonly Condition[]): ReadonlySet<ScreenerExtraColumn> {
   const auto = new Set<ScreenerExtraColumn>();
   for (const condition of conditions) {
-    if (condition.kind === "program_net_buy") auto.add("programNetMillionWon");
+    if (condition.kind === "rank") auto.add(RANK_COLUMN[condition.by]);
+    else if (condition.kind === "program_net_buy") auto.add("programNetMillionWon");
     else if (condition.kind === "whale_net_buy") auto.add("whaleNetMillionWon");
     else if (condition.kind === "vi_triggered") auto.add("viCount");
     if ("period" in condition && isMinutePeriod(condition.period)) auto.add("matchedDate");
@@ -57,7 +64,7 @@ export function activeScreenerColumns(
 ): ScreenerExtraColumn[] {
   const auto = autoScreenerColumns(conditions);
   return SCREENER_EXTRA_COLUMNS.filter((column) =>
-    auto.has(column) ? !hiddenAutoColumns.includes(column) : extraColumns.includes(column),
+    auto.has(column) ? !hiddenAutoColumns.includes(column) : !isRankColumn(column) && extraColumns.includes(column),
   );
 }
 
@@ -119,7 +126,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
             )}
           </div>
           <ul className="space-y-0.5" aria-label="스크리너 추가 열">
-            {SCREENER_EXTRA_COLUMNS.map((column) => {
+            {SCREENER_EXTRA_COLUMNS.filter((column) => !isRankColumn(column) || auto.has(column)).map((column) => {
               const isAuto = auto.has(column);
               const checked = active.includes(column);
               return (

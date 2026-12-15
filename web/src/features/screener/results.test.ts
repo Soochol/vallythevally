@@ -130,3 +130,33 @@ test("스크롤 앵커링은 맨 위에서는 점프하지 않고 내려간 상�
     computeAnchoredScrollTop({ prevScrollTop: 69, rowHeight: 32, prevRows: prev, nextRows: prepended, maxScrollTop: 120 }),
   ).toBe(120);
 });
+
+const rankScreen: Screen = { ...screen, conditions: [{ kind: "rank", by: "traded_value", within: 50 }, { kind: "rank", by: "loss", within: 20 }] };
+const rankRows: ScreenerRow[] = [
+  { ...rows[0]!, ranks: { traded_value: 2, loss: 15 } },
+  { ...rows[1]!, ranks: { traded_value: 1234 } },
+  { ...rows[2]! },
+];
+
+test("순위 조건이 있으면 그 순위 열만 자동으로 나오고 숨길 수 있으며, 조건이 없으면 열이 없다", () => {
+  expect([...autoScreenerColumns(rankScreen.conditions)]).toEqual(["rankTradedValue", "rankLoss"]);
+  expect(activeScreenerColumns(rankScreen.conditions, [], [])).toEqual(["rankTradedValue", "rankLoss"]);
+  expect(activeScreenerColumns(rankScreen.conditions, [], ["rankLoss"])).toEqual(["rankTradedValue"]);
+  expect(activeScreenerColumns(screen.conditions, ["rankGain", "rankTradedValue"], [])).toEqual([]);
+  expect(activeScreenerColumns([{ kind: "rank", by: "gain", within: 5 }, { kind: "program_net_buy", days: 2, minMillionWon: 1, maxMillionWon: null }], ["tradedMillionWon"], [])).toEqual(["rankGain", "tradedMillionWon", "programNetMillionWon"]);
+});
+
+test("결과 표는 순위 열을 '2위' 꼴로 보이고 순위가 없는 칸은 줄표이며 머리를 눌러 정렬한다", () => {
+  const html = renderToStaticMarkup(createElement(ResultTable, { screen: rankScreen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: nextSort(DEFAULT_SORT, "rankTradedValue"), onSort: () => {}, onSelect: () => {}, onOpenInCell: () => {} }));
+  expect(html.match(/scope="col"/g)).toHaveLength(5);
+  expect(html).toContain('aria-label="거래대금 순위 순으로 정렬"');
+  expect(html).toContain('aria-label="하락률 순위 순으로 정렬"');
+  expect(html).toContain('aria-sort="ascending"');
+  expect(html).toContain(">2위<");
+  expect(html).toContain(">15위<");
+  expect(html).toContain(">1,234위<");
+  expect(html).not.toContain("상승률 순위");
+  const plain = renderToStaticMarkup(createElement(ResultTable, { screen, rows: rankRows, asOf: "2026-11-12", selected: null, sort: DEFAULT_SORT, onSort: () => {}, onSelect: () => {}, onOpenInCell: () => {} }));
+  expect(plain.match(/scope="col"/g)).toHaveLength(3);
+  expect(plain).not.toContain("위<");
+});

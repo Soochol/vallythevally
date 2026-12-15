@@ -6,6 +6,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
   hasMinuteConditions,
+  isRankColumn,
   kstDateFromUnix,
   matchedDateText,
   nextSort,
@@ -186,7 +187,7 @@ const ResultRow = memo(function ResultRow({
             </td>
           );
         }
-        if (col === "viCount") {
+        if (col === "viCount" || isRankColumn(col)) {
           return (
             <td key={col} className={`${pad} text-right text-row text-text-2`}>
               {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
