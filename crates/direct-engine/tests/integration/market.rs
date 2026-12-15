@@ -204,9 +204,14 @@ fn a_real_frame_of_a_wanted_symbol_becomes_one_market_event_and_others_make_none
     let out = rig.frame(1, &trade_frame("005930", 71_200));
     let [EngineEvent::Market { key, data }] = events(&out).as_slice() else { panic!("{out:?}") };
     assert_eq!(*key, key_id(1));
-    let [MarketData::Trades { symbol, prints, .. }, MarketData::Quote { symbol: quote_symbol, state, .. }] = data.as_slice() else { panic!("{data:?}") };
+    let [
+        MarketData::Trades { symbol, prints, .. },
+        MarketData::Quote { symbol: combined_symbol, venue: contract::feed::FeedVenue::Combined, state: combined_state },
+        MarketData::Quote { symbol: krx_symbol, venue: contract::feed::FeedVenue::Krx, state: krx_state },
+    ] = data.as_slice() else { panic!("{data:?}") };
     assert_eq!((symbol.as_str(), prints[0].price, prints[0].quantity), ("005930", 71_200, 7));
-    assert_eq!((quote_symbol.as_str(), state.price, state.previous_close, state.volume), ("005930", 71_200, 71_200, 700));
+    assert_eq!((combined_symbol.as_str(), combined_state.price, combined_state.previous_close, combined_state.volume), ("005930", 71_200, 71_200, 700));
+    assert_eq!((krx_symbol.as_str(), krx_state.price, krx_state.previous_close, krx_state.open, krx_state.high, krx_state.low, krx_state.volume, krx_state.traded_won), ("005930", 71_200, 71_200, 0, 0, 0, 0, 0));
     assert!(events(&rig.frame(1, &trade_frame("000660", 130_000))).is_empty());
     rig.want(&[]);
     assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).is_empty(), "해지한 종목의 글은 버린다");

@@ -154,24 +154,41 @@ fn brokers_data(snapshot: &BrokerSnapshot, received_at: KstTime) -> Option<Marke
     Some(MarketData::Brokers { symbol: symbol_code(snapshot.symbol)?, state })
 }
 
-pub fn quote_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
-    let Symbol::Stock(_) = tick.symbol else { return None };
-    let day = tick.day?;
-    let base_centi = i64::try_from(tick.price.centi()).ok()?.checked_sub(day.change_centi)?;
+pub fn quote_data(tick: &RealTick, received_at: KstTime) -> Vec<MarketData> {
+    let Symbol::Stock(_) = tick.symbol else { return Vec::new() };
+    let Some(day) = tick.day else { return Vec::new() };
+    let Some(base_centi) = i64::try_from(tick.price.centi()).ok().and_then(|price| price.checked_sub(day.change_centi)) else {
+        return Vec::new();
+    };
     if base_centi <= 0 {
-        return None;
+        return Vec::new();
     }
-    let state = QuoteState {
-        at_ms: at_ms(received_at, tick.hhmmss),
-        price: won(tick.price),
-        previous_close: u32::try_from(base_centi / 100).unwrap_or(u32::MAX),
+    let Some(symbol) = symbol_code(tick.symbol) else { return Vec::new() };
+    let at_ms = at_ms(received_at, tick.hhmmss);
+    let price = won(tick.price);
+    let previous_close = u32::try_from(base_centi / 100).unwrap_or(u32::MAX);
+    let combined_state = QuoteState {
+        at_ms,
+        price,
+        previous_close,
         open: day.open.map_or(0, won),
         high: day.high.map_or(0, won),
         low: day.low.map_or(0, won),
         volume: day.cumulative.0,
         traded_won: day.traded_million_won.unwrap_or(0).saturating_mul(1_000_000),
     };
-    Some(MarketData::Quote { symbol: symbol_code(tick.symbol)?, venue: FeedVenue::Combined, state })
+    let exchange_venue = match tick.exchange {
+        Some(Exchange::Krx) => Some(FeedVenue::Krx),
+        Some(Exchange::Nxt) => Some(FeedVenue::Nxt),
+        None => None,
+    };
+    let mut out = Vec::with_capacity(1 + usize::from(exchange_venue.is_some()));
+    out.push(MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Combined, state: combined_state });
+    if let Some(venue) = exchange_venue {
+        let state = QuoteState { at_ms, price, previous_close, open: 0, high: 0, low: 0, volume: 0, traded_won: 0 };
+        out.push(MarketData::Quote { symbol, venue, state });
+    }
+    out
 }
 
 pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> {

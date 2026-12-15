@@ -16,6 +16,7 @@ use crate::stream::{Delivery, Stream};
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
 pub const DEFAULT_MAX_SUBSCRIPTIONS: usize = 600;
+pub const MAX_NON_STOCK_SUBSCRIPTIONS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnId(pub u64);
@@ -69,7 +70,34 @@ struct Conn {
     account: AccountId,
     outbox: Outbox,
     cursors: HashMap<StreamKey, Option<Sequence>>,
+    stock_cursors: usize,
+    non_stock_cursors: usize,
     lagging: u32,
+}
+
+impl Conn {
+    fn insert_cursor(&mut self, key: StreamKey, cursor: Option<Sequence>) -> bool {
+        let Entry::Vacant(entry) = self.cursors.entry(key) else { return false };
+        entry.insert(cursor);
+        if counts_toward_quota(key.channel) {
+            self.stock_cursors += 1;
+        } else {
+            self.non_stock_cursors += 1;
+        }
+        true
+    }
+
+    fn remove_cursor(&mut self, key: &StreamKey) -> bool {
+        if self.cursors.remove(key).is_none() {
+            return false;
+        }
+        if counts_toward_quota(key.channel) {
+            self.stock_cursors -= 1;
+        } else {
+            self.non_stock_cursors -= 1;
+        }
+        true
+    }
 }
 
 pub struct Hub {
@@ -164,7 +192,7 @@ impl Hub {
     }
 
     pub fn connect(&mut self, id: ConnId, account: AccountId, outbox: Outbox) {
-        self.conns.insert(id, Conn { account, outbox, cursors: HashMap::new(), lagging: 0 });
+        self.conns.insert(id, Conn { account, outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
         self.stats.set_connections(self.conns.len());
     }
 
@@ -178,7 +206,7 @@ impl Hub {
         for conn in self.conns.values_mut() {
             let dropped: Vec<StreamKey> = conn.cursors.keys().filter(|key| outside(key)).copied().collect();
             for key in dropped {
-                conn.cursors.remove(&key);
+                conn.remove_cursor(&key);
                 if let Some(stream) = self.streams.get_mut(&key) {
                     stream.unwatch();
                 }
@@ -237,7 +265,8 @@ impl Hub {
                 let known = known_symbol.map(|symbol| StreamKey { channel, venue, symbol });
                 let already = known.is_some_and(|key| conn.cursors.contains_key(&key));
                 let over_quota = counted && !already && self.quota.refuses(conn.account, known_symbol);
-                if over_quota || (!already && conn.cursors.len() >= self.config.max_subscriptions) {
+                let over_conn_limit = !already && if counted { conn.stock_cursors >= self.config.max_subscriptions } else { conn.non_stock_cursors >= MAX_NON_STOCK_SUBSCRIPTIONS };
+                if over_quota || over_conn_limit {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit }));
                     return;
                 }
@@ -246,8 +275,7 @@ impl Hub {
                 let (epoch, seq) = (stream.epoch(), stream.seq());
                 let cursor = resume_after.filter(|after| resume_epoch == Some(epoch) && *after <= seq);
                 let Some(conn) = self.conns.get_mut(&id) else { return };
-                if let Entry::Vacant(entry) = conn.cursors.entry(key) {
-                    entry.insert(cursor);
+                if conn.insert_cursor(key, cursor) {
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.watch();
                     }
@@ -265,7 +293,7 @@ impl Hub {
                 let Some(symbol) = self.registry.find(&symbol) else { return };
                 let key = StreamKey { channel, venue, symbol };
                 if let Some(conn) = self.conns.get_mut(&id)
-                    && conn.cursors.remove(&key).is_some()
+                    && conn.remove_cursor(&key)
                 {
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.unwatch();

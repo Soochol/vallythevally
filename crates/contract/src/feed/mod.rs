@@ -61,9 +61,9 @@ fn symbol_shape(symbol: &SymbolCode) -> Option<SymbolShape> {
 pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &SymbolCode) -> bool {
     let Some(shape) = symbol_shape(symbol) else { return false };
     match channel {
-        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Bars => shape == SymbolShape::Stock,
+        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars => shape == SymbolShape::Stock,
         FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
-        FeedChannel::Quote | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
+        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
         FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
         FeedChannel::Whales => venue == FeedVenue::Combined && shape == SymbolShape::WhaleAll,
     }

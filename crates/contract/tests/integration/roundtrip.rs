@@ -308,7 +308,7 @@ fn market_data_keys_bind_the_new_channels_to_combined_and_vi_all() {
 
 #[test]
 fn supported_stream_rules_validate_channels_venues_and_shapes() {
-    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote, FeedChannel::Bars] {
         for venue in FeedVenue::ALL {
             assert!(is_supported_stream(channel, venue, &symbol("005930")));
             assert!(!is_supported_stream(channel, venue, &symbol("IDX:001")));
@@ -316,7 +316,7 @@ fn supported_stream_rules_validate_channels_venues_and_shapes() {
             assert!(!is_supported_stream(channel, venue, &symbol(WHALE_STREAM_SYMBOL)));
         }
     }
-    for channel in [FeedChannel::Quote, FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
         assert!(is_supported_stream(channel, FeedVenue::Combined, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Krx, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Nxt, &symbol("005930")));

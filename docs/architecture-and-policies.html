@@ -549,7 +549,7 @@ const NUMBERS=[
  ["10 → 100","가입 정원","api 기본 10, 개시 때 100 → 공개","api"],
  ["198","키당 직결 자리","키=계좌 하나당 직결 실시간 등록 자리","engineWorker"],
  ["200","계정 허브 몫","TIKK_FEED_ACCOUNT_SYMBOLS · 수집 종목 내","feedHub"],
- ["600","연결당 구독 상한","HubConfig::max_subscriptions · VI·고래 포함","feedHub"],
+ ["600","연결당 주식 구독 상한","HubConfig::max_subscriptions · 비주식(지수·VI·고래) 별도 64","feedHub"],
  ["5개","계정당 시세 WS 상한","TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT · 초과 시 4029","feedHub"],
  ["100ms","시세 묶음","BATCH_INTERVAL · 한 번 인코딩","feedHub"],
  ["15%","공용 수집 보장","80칸 중 12칸 · 나머지 85%는 사용자","restPool"],

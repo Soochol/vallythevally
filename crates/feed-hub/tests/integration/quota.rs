@@ -278,3 +278,52 @@ fn quote_enforces_the_collected_set_and_evicts_on_shrink() {
     );
     assert_eq!(hub.account_symbols(account(1)), 0);
 }
+
+#[test]
+fn index_vi_and_whales_are_not_blocked_when_stock_subscriptions_reach_connection_limit() {
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 3, ..config() });
+    let outbox = connected(&mut hub, 1, account(1));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, &stock(0)));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Book, &stock(0)));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, &stock(0)));
+    assert_eq!(answers(&outbox).len(), 3);
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Index, "IDX:001"));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Index, "IDX:101"));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, "VI:ALL"));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, "WHALE:ALL"));
+    let seen = answers(&outbox);
+    assert_eq!(seen.len(), 4);
+    assert!(seen.iter().all(|message| matches!(message, FeedServerMessage::Subscribed { .. })), "{seen:?}");
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Bars, &stock(0)));
+    assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
+}
+
+#[test]
+fn non_stock_subscriptions_enforce_their_own_cap_and_eviction_restores_stock_slots() {
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 1, ..config() });
+    let outbox = connected(&mut hub, 1, account(1));
+    hub.set_collected(collected(&["005930", "000660"]));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "005930"));
+    assert!(matches!(answers(&outbox)[..], [FeedServerMessage::Subscribed { .. }]));
+
+    hub.set_collected(collected(&["000660"]));
+    assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::NotCollected)]);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "000660"));
+    assert!(matches!(answers(&outbox)[..], [FeedServerMessage::Subscribed { .. }]));
+
+    for n in 0..feed_hub::MAX_NON_STOCK_SUBSCRIPTIONS {
+        hub.client_message(ConnId(1), subscribe(FeedChannel::Index, &format!("IDX:{n:03}")));
+    }
+    let accepted = answers(&outbox);
+    assert_eq!(accepted.len(), feed_hub::MAX_NON_STOCK_SUBSCRIPTIONS);
+    assert!(accepted.iter().all(|message| matches!(message, FeedServerMessage::Subscribed { .. })));
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, "VI:ALL"));
+    assert_eq!(answers(&outbox).iter().map(rejected_reason).collect::<Vec<_>>(), vec![Some(FeedRejectReason::SubscriptionLimit)]);
+
+    hub.client_message(ConnId(1), unsubscribe(FeedChannel::Index, "IDX:000"));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, "VI:ALL"));
+    assert!(matches!(answers(&outbox)[..], [FeedServerMessage::Subscribed { .. }]));
+}

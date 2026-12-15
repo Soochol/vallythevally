@@ -740,9 +740,9 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
         (FeedChannel::Trades, FeedVenue::Combined, "IDX:001"),
         (FeedChannel::Book, FeedVenue::Combined, VI_STREAM_SYMBOL),
         (FeedChannel::Bars, FeedVenue::Combined, "12345"),
-        (FeedChannel::Quote, FeedVenue::Krx, "005930"),
-        (FeedChannel::Quote, FeedVenue::Nxt, "005930"),
         (FeedChannel::Quote, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Quote, FeedVenue::Krx, "IDX:001"),
+        (FeedChannel::Quote, FeedVenue::Nxt, "IDX:001"),
         (FeedChannel::Quote, FeedVenue::Combined, VI_STREAM_SYMBOL),
         (FeedChannel::Quote, FeedVenue::Combined, WHALE_STREAM_SYMBOL),
     ];
@@ -760,6 +760,8 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
     let accepted = [
         (FeedChannel::Vi, FeedVenue::Combined, VI_STREAM_SYMBOL),
         (FeedChannel::Index, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Quote, FeedVenue::Krx, "005930"),
+        (FeedChannel::Quote, FeedVenue::Nxt, "005930"),
     ];
     for (channel, venue, symbol) in accepted {
         hub.client_message(ConnId(1), subscribe_venue(channel, venue, symbol));
@@ -768,25 +770,29 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
     let replies = drain(&outbox);
     assert!(matches!(&replies[0], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Vi, .. })));
     assert!(matches!(&replies[1], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Index, .. })));
-    assert!(matches!(&replies[2], Seen::Control(FeedServerMessage::Rejected { channel: FeedChannel::Program, reason: FeedRejectReason::SubscriptionLimit, .. })));
+    assert!(matches!(&replies[2], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Krx, .. })));
+    assert!(matches!(&replies[3], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Nxt, .. })));
+    assert!(matches!(&replies[4], Seen::Control(FeedServerMessage::Rejected { channel: FeedChannel::Program, reason: FeedRejectReason::SubscriptionLimit, .. })));
     assert_eq!(
         hub.pending_demand(),
         Some(BTreeSet::from([
             DemandKey::vi(),
             DemandKey { symbol: code("IDX:001"), channel: FeedChannel::Index, venue: FeedVenue::Combined },
+            DemandKey { symbol: code("005930"), channel: FeedChannel::Quote, venue: FeedVenue::Krx },
+            DemandKey { symbol: code("005930"), channel: FeedChannel::Quote, venue: FeedVenue::Nxt },
         ]))
     );
 }
 
 #[test]
 fn supported_stream_allowlist_covers_all_channels_and_venues() {
-    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote, FeedChannel::Bars] {
         for venue in FeedVenue::ALL {
             assert!(feed_hub::is_supported_stream(channel, venue, &code("005930")));
             assert!(feed_hub::is_supported_stream(channel, venue, &code("03481K")));
         }
     }
-    for channel in [FeedChannel::Quote, FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
         assert!(feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code("005930")));
         assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Krx, &code("005930")));
         assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Nxt, &code("005930")));
@@ -1191,4 +1197,41 @@ fn resubscribing_an_active_stream_never_rewinds_the_cursor() {
     let resumed = frames(drain(&outbox));
     assert_eq!(resumed.len(), 1);
     assert_eq!((resumed[0].kind, resumed[0].sequence), (FrameKind::Delta, Sequence(12)));
+}
+
+#[test]
+fn quote_venues_route_independently_without_cross_venue_mixing() {
+    let mut hub = Hub::new(config());
+    let krx_box = connected(&mut hub, 1);
+    let nxt_box = connected(&mut hub, 2);
+    let combined_box = connected(&mut hub, 3);
+    hub.client_message(ConnId(1), subscribe_venue(FeedChannel::Quote, FeedVenue::Krx, "005930"));
+    hub.client_message(ConnId(2), subscribe_venue(FeedChannel::Quote, FeedVenue::Nxt, "005930"));
+    hub.client_message(ConnId(3), subscribe_venue(FeedChannel::Quote, FeedVenue::Combined, "005930"));
+    drain(&krx_box);
+    drain(&nxt_box);
+    drain(&combined_box);
+
+    let krx_state = QuoteState { at_ms: 1_000, price: 71_200, previous_close: 70_000, open: 0, high: 0, low: 0, volume: 0, traded_won: 0 };
+    let nxt_state = QuoteState { at_ms: 2_000, price: 71_900, previous_close: 70_000, open: 0, high: 0, low: 0, volume: 0, traded_won: 0 };
+    let combined_state = QuoteState { at_ms: 2_000, price: 71_900, previous_close: 70_000, open: 70_500, high: 71_900, low: 70_100, volume: 12_500, traded_won: 890_000_000 };
+
+    hub.ingest(IngestEvent::Data { data: MarketData::Quote { symbol: code("005930"), venue: FeedVenue::Krx, state: krx_state } });
+    hub.flush();
+    let krx_frames = frames(drain(&krx_box));
+    assert_eq!(krx_frames.len(), 1);
+    assert_eq!((krx_frames[0].venue, &krx_frames[0].body), (FeedVenue::Krx, &FeedBody::Quote(krx_state)));
+    assert!(frames(drain(&nxt_box)).is_empty());
+    assert!(frames(drain(&combined_box)).is_empty());
+
+    hub.ingest(IngestEvent::Data { data: MarketData::Quote { symbol: code("005930"), venue: FeedVenue::Nxt, state: nxt_state } });
+    hub.ingest(IngestEvent::Data { data: MarketData::Quote { symbol: code("005930"), venue: FeedVenue::Combined, state: combined_state } });
+    hub.flush();
+    assert!(frames(drain(&krx_box)).is_empty());
+    let nxt_frames = frames(drain(&nxt_box));
+    assert_eq!(nxt_frames.len(), 1);
+    assert_eq!((nxt_frames[0].venue, &nxt_frames[0].body), (FeedVenue::Nxt, &FeedBody::Quote(nxt_state)));
+    let combined_frames = frames(drain(&combined_box));
+    assert_eq!(combined_frames.len(), 1);
+    assert_eq!((combined_frames[0].venue, &combined_frames[0].body), (FeedVenue::Combined, &FeedBody::Quote(combined_state)));
 }

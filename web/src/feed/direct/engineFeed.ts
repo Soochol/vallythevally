@@ -1,4 +1,5 @@
 import type { FeedBody } from "../../api/generated/contract/FeedBody";
+import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { FrameKind } from "../../api/generated/contract/FrameKind";
 import type { EngineMarketData } from "../../vault/engine/types";
 import type { HubFeed } from "../client";
@@ -7,11 +8,12 @@ import { type HubEvent, type HubFrame, type StreamId, type StreamRef, streamId }
 import type { PastBars } from "./pastBars";
 import { TradeMinutes } from "./tradeMinutes";
 
-export type EngineFeedChannel = "trades" | "book" | "quote" | "program" | "brokers" | "bars";
+export type EngineFeedChannel = "trades" | "book" | "quote" | "index" | "program" | "brokers" | "bars";
 
-const CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "quote", "program", "brokers", "bars"]);
+const COMBINED_CHANNELS: ReadonlySet<string> = new Set<EngineFeedChannel>(["trades", "book", "index", "program", "brokers", "bars"]);
 
-export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean => ref.venue === "combined" && CHANNELS.has(ref.channel);
+export const engineCarries = (ref: Pick<StreamRef, "channel" | "venue">): boolean =>
+  ref.channel === "quote" || (ref.venue === "combined" && COMBINED_CHANNELS.has(ref.channel));
 
 export interface EngineFeedDeps {
   readonly past: PastBars;
@@ -72,20 +74,23 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
         case "trades": {
           if (item.prints.length === 0) break;
           this.streams.get(streamId({ channel: "bars", venue: "combined", symbol: item.symbol }))?.producer?.push(item.prints);
-          this.deliver(item.symbol, "trades", { channel: "trades", data: [...item.prints] });
+          this.deliver(item.symbol, "trades", "combined", { channel: "trades", data: [...item.prints] });
           break;
         }
         case "book":
-          this.deliver(item.symbol, "book", { channel: "book", data: item.state });
+          this.deliver(item.symbol, "book", "combined", { channel: "book", data: item.state });
           break;
         case "quote":
-          this.deliver(item.symbol, "quote", { channel: "quote", data: item.state });
+          this.deliver(item.symbol, "quote", item.venue, { channel: "quote", data: item.state });
+          break;
+        case "index":
+          this.deliver(item.symbol, "index", "combined", { channel: "index", data: item.state });
           break;
         case "program":
-          this.deliver(item.symbol, "program", { channel: "program", data: [...item.rows] });
+          this.deliver(item.symbol, "program", "combined", { channel: "program", data: [...item.rows] });
           break;
         case "brokers":
-          this.deliver(item.symbol, "brokers", { channel: "brokers", data: item.state });
+          this.deliver(item.symbol, "brokers", "combined", { channel: "brokers", data: item.state });
           break;
       }
     }
@@ -125,11 +130,11 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
   private catchUp(stream: Stream, handler: (event: HubEvent) => void): void {
     handler({ type: "subscribed", stream: stream.ref });
     const body = stream.cache?.materialize() ?? null;
-    if (body !== null) handler({ type: "frame", stream: stream.ref, frame: { kind: "cache", venue: "combined", symbol: 0, sequence: stream.sequence, body } });
+    if (body !== null) handler({ type: "frame", stream: stream.ref, frame: { kind: "cache", venue: stream.ref.venue, symbol: 0, sequence: stream.sequence, body } });
   }
 
-  private deliver(symbol: string, channel: EngineFeedChannel, body: FeedBody): void {
-    const stream = this.streams.get(streamId({ channel, venue: "combined", symbol }));
+  private deliver(symbol: string, channel: EngineFeedChannel, venue: FeedVenue, body: FeedBody): void {
+    const stream = this.streams.get(streamId({ channel, venue, symbol }));
     if (!stream?.up) return;
     this.frame(stream, stream.fresh ? "snapshot" : "delta", body);
   }
@@ -137,7 +142,7 @@ export class EngineFeed implements Pick<HubFeed, "subscribe"> {
   private frame(stream: Stream, kind: FrameKind, body: FeedBody): void {
     stream.fresh = false;
     stream.sequence += 1;
-    const frame: HubFrame = { kind, venue: "combined", symbol: 0, sequence: stream.sequence, body };
+    const frame: HubFrame = { kind, venue: stream.ref.venue, symbol: 0, sequence: stream.sequence, body };
     (stream.cache ??= new StreamCache()).apply(frame);
     this.broadcast(stream, { type: "frame", stream: stream.ref, frame });
   }

@@ -606,10 +606,8 @@ impl Engine {
         let mut data = Vec::with_capacity(items.len());
         for item in items {
             data.extend(to_market_data(item, received_at));
-            if let RealItem::Trade(tick) = item
-                && let Some(quote) = quote_data(tick, received_at)
-            {
-                data.push(quote);
+            if let RealItem::Trade(tick) = item {
+                data.extend(quote_data(tick, received_at));
             }
         }
         if !data.is_empty() {

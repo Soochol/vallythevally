@@ -538,4 +538,31 @@ describe("직결 라우터(quote)", () => {
       ["000002", { tier: "watch" }],
     ]);
   });
+
+  test("directQuoteSource는 combined·krx·nxt quote와 combined index를 직결로 싣고 비통합 index는 대체로 보낸다", () => {
+    const r = rig();
+    const fallbackSubs: StreamRef[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref) => {
+        fallbackSubs.push(ref);
+        return () => {};
+      },
+    };
+    const source = directQuoteSource(r.engine, fallback, r.clock.deps);
+    r.presence.set(["005930", "IDX:001"]);
+
+    source.subscribe({ channel: "quote", venue: "combined", symbol: "005930" }, () => {});
+    source.subscribe({ channel: "quote", venue: "krx", symbol: "005930" }, () => {});
+    source.subscribe({ channel: "quote", venue: "nxt", symbol: "005930" }, () => {});
+    source.subscribe({ channel: "index", venue: "combined", symbol: "IDX:001" }, () => {});
+    source.subscribe({ channel: "index", venue: "krx", symbol: "IDX:001" }, () => {});
+
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([
+      { channel: "quote", venue: "combined", symbol: "005930" },
+      { channel: "quote", venue: "krx", symbol: "005930" },
+      { channel: "quote", venue: "nxt", symbol: "005930" },
+      { channel: "index", venue: "combined", symbol: "IDX:001" },
+    ]);
+    expect(fallbackSubs).toEqual([{ channel: "index", venue: "krx", symbol: "IDX:001" }]);
+  });
 });

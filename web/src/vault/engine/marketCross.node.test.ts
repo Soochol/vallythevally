@@ -181,20 +181,32 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     const decodedTrade = decodeMarketBatch(joinMarketItems(skimMarketBatch(rig.handle.takeMarket())!))!;
     expect(decodedTrade[0]!.symbol).toBe(symbols.find((s) => s === "005930"));
 
+    const idxFrame = JSON.stringify({
+      trnm: "REAL",
+      data: [{ type: "0J", item: "001", values: { "20": "093001", "10": "+2650.12", "11": "+12.30", "12": "+0.47", "15": "+1000", "13": "250000" } }],
+    });
+    const idxAt = tick(rig.clock, 10);
     const idxStep = JSON.parse(
       rig.handle.step(
-        tick(rig.clock, 10),
+        idxAt,
         JSON.stringify({
           type: "ws_frame",
           value: {
             key: rig.keyId,
-            text: JSON.stringify({ trnm: "REAL", data: [{ type: "0J", item: "001", values: { "20": "093001", "10": "+2650.12", "11": "+12.30", "12": "+0.47", "15": "+1000", "13": "250000" } }] }),
+            text: idxFrame,
           },
         }),
       ),
-    ) as { type: string; value: { type: string; data?: { symbol: string }[] } }[];
-    const idxData = idxStep.find((out) => out.type === "event" && out.value.type === "market")?.value.data?.[0];
-    expect(idxData?.symbol).toBe(symbols.find((s) => s === "IDX:001"));
+    ) as { type: string; value: { type: string; data?: EngineMarketData[] } }[];
+    const idxExpected = idxStep.find((out) => out.type === "event" && out.value.type === "market")?.value.data;
+    expect(idxExpected?.[0]?.symbol).toBe(symbols.find((s) => s === "IDX:001"));
+
+    const idxFlags = rig.handle.wsFrame(idxAt, rig.keyId, idxFrame);
+    expect(idxFlags).toBe(1);
+    const idxRefs = skimMarketBatch(rig.handle.takeMarket());
+    expect(idxRefs).not.toBeNull();
+    expect(idxRefs!.map((ref) => [ref.symbol, ref.coalesceKey])).toEqual([["IDX:001", "index|IDX:001"]]);
+    expect(decodeMarketBatch(joinMarketItems(idxRefs!))).toEqual(idxExpected);
   });
 
   test.skipIf(process.env.TIKK_BENCH !== "1")("한 프로세스 벤치: 1만 프레임 옛 길(JSON+TS인코더) 대 새 길(wsFrame+skim+join)", () => {

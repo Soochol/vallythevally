@@ -649,6 +649,62 @@ describe("QuoteBook", () => {
       realtime({ ...quote("005930", 70_700, "expected"), volume: 0 });
       expect(book.get("005930").quote?.volume).toBe(450_000);
     });
+
+    test("KRX·NXT REST 뒤 volume 0 실시간 현재가가 와도 초기 거래소별 거래량과 거래대금을 유지한다", async () => {
+      for (const venue of ["krx", "nxt"] as const) {
+        const { book, fetches, realtimeIn } = setup();
+        book.setVenue(venue);
+        book.lease(["005930"]);
+        await settle();
+
+        fetches[0]!.resolve([{ ...quote("005930", 70_000, "polled"), venue, volume: 1_200_000, tradedMillionWon: 84_000 }]);
+        await settle();
+
+        realtimeIn(venue, { ...quote("005930", 70_500, "realtime"), venue, volume: 0 });
+        expect(book.get("005930").quote).toMatchObject({
+          price: 70_500,
+          venue,
+          volume: 1_200_000,
+          tradedMillionWon: 84_000,
+        });
+
+        realtimeIn(venue, { ...quote("005930", 70_800, "realtime"), venue, volume: 0 });
+        expect(book.get("005930").quote).toMatchObject({
+          price: 70_800,
+          venue,
+          volume: 1_200_000,
+          tradedMillionWon: 84_000,
+        });
+      }
+    });
+
+    test("KRX·NXT volume 0 실시간 현재가가 REST보다 먼저 와도 뒤늦게 온 REST 거래량·거래대금을 백필하고 재시도 대상에 유지한다", async () => {
+      for (const venue of ["krx", "nxt"] as const) {
+        const { book, fetches, realtimeIn } = setup();
+        book.setVenue(venue);
+        book.lease(["005930"]);
+        await settle();
+
+        fetches[0]!.reject(new ApiRequestError("network", "offline"));
+        await settle();
+
+        realtimeIn(venue, { ...quote("005930", 70_500, "realtime"), venue, volume: 0 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(fetches).toHaveLength(2);
+        expect(fetches[1]!.symbols).toEqual(["005930"]);
+
+        fetches[1]!.resolve([{ ...quote("005930", 70_000, "polled"), venue, volume: 950_000, tradedMillionWon: 66_500 }]);
+        await settle();
+
+        expect(book.get("005930").quote).toMatchObject({
+          source: "realtime",
+          price: 70_500,
+          venue,
+          volume: 950_000,
+          tradedMillionWon: 66_500,
+        });
+      }
+    });
   });
 
   describe("prime", () => {

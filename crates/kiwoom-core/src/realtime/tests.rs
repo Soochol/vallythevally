@@ -192,33 +192,64 @@ fn real_0b_parses_open_high_low_fids_into_day_totals() {
 }
 
 #[test]
-fn quote_data_builds_combined_quote_state_from_stock_tick() {
+fn quote_data_builds_combined_and_exchange_quote_states_from_stock_tick() {
     use contract::feed::QuoteState;
 
     let received = at("20261204", 9, 30, 2);
-    let mut values = trade_values("093001", 71_200, 15, 10_000, "KRX");
-    values["11"] = "+1200".into();
-    values["14"] = "710".into();
-    values["16"] = " 70500".into();
-    values["17"] = "+71500".into();
-    values["18"] = "-70100".into();
-    let RealItem::Trade(tick) = one("0B", "005930_AL", values).unwrap() else { panic!("체결이 아니다") };
+    let symbol = contract::SymbolCode::parse("005930").unwrap();
+    let expected_at_ms = at("20261204", 9, 30, 1).unix() * 1000;
+    let combined_state = QuoteState {
+        at_ms: expected_at_ms,
+        price: 71_200,
+        previous_close: 70_000,
+        open: 70_500,
+        high: 71_500,
+        low: 70_100,
+        volume: 10_000,
+        traded_won: 710_000_000,
+    };
+    let venue_state = QuoteState {
+        at_ms: expected_at_ms,
+        price: 71_200,
+        previous_close: 70_000,
+        open: 0,
+        high: 0,
+        low: 0,
+        volume: 0,
+        traded_won: 0,
+    };
+    let make_values = |exchange: &str| {
+        let mut values = trade_values("093001", 71_200, 15, 10_000, exchange);
+        values["11"] = "+1200".into();
+        values["14"] = "710".into();
+        values["16"] = " 70500".into();
+        values["17"] = "+71500".into();
+        values["18"] = "-70100".into();
+        values
+    };
+
+    let RealItem::Trade(krx_tick) = one("0B", "005930_AL", make_values("KRX")).unwrap() else { panic!("체결이 아니다") };
     assert_eq!(
-        quote_data(&tick, received),
-        Some(MarketData::Quote {
-            symbol: contract::SymbolCode::parse("005930").unwrap(),
-            venue: FeedVenue::Combined,
-            state: QuoteState {
-                at_ms: at("20261204", 9, 30, 1).unix() * 1000,
-                price: 71_200,
-                previous_close: 70_000,
-                open: 70_500,
-                high: 71_500,
-                low: 70_100,
-                volume: 10_000,
-                traded_won: 710_000_000,
-            },
-        })
+        quote_data(&krx_tick, received),
+        vec![
+            MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Combined, state: combined_state },
+            MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Krx, state: venue_state },
+        ]
+    );
+
+    let RealItem::Trade(nxt_tick) = one("0B", "005930_AL", make_values("NXT")).unwrap() else { panic!("체결이 아니다") };
+    assert_eq!(
+        quote_data(&nxt_tick, received),
+        vec![
+            MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Combined, state: combined_state },
+            MarketData::Quote { symbol: symbol.clone(), venue: FeedVenue::Nxt, state: venue_state },
+        ]
+    );
+
+    let RealItem::Trade(unknown_tick) = one("0B", "005930_AL", make_values("1")).unwrap() else { panic!("체결이 아니다") };
+    assert_eq!(
+        quote_data(&unknown_tick, received),
+        vec![MarketData::Quote { symbol, venue: FeedVenue::Combined, state: combined_state }]
     );
 }
 

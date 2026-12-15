@@ -9,6 +9,7 @@ const TAG_BOOK = 1;
 const TAG_PROGRAM = 2;
 const TAG_BROKERS = 3;
 const TAG_QUOTE = 4;
+const TAG_INDEX = 5;
 
 const MAX_U8 = 0xff;
 const MAX_U16 = 0xffff;
@@ -19,6 +20,7 @@ const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const BOOK_LEVEL_BYTES = 12;
 const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
+const INDEX_STATE_BYTES = 25;
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -92,6 +94,9 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         break;
       case "quote":
         size += QUOTE_STATE_BYTES;
+        break;
+      case "index":
+        size += INDEX_STATE_BYTES;
         break;
       case "program":
         assertRange(item.rows.length, MAX_U16, "프로그램");
@@ -188,6 +193,18 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         view.setFloat64(at + 29, quote.volume, true);
         view.setFloat64(at + 37, quote.tradedWon, true);
         at += QUOTE_STATE_BYTES;
+        break;
+      }
+      case "index": {
+        const index = item.state;
+        view.setUint8(at, TAG_INDEX);
+        at = writeString(out, at + 1, item.symbol, utf8Cache);
+        view.setFloat64(at, index.atMs, true);
+        view.setUint32(at + 8, index.levelCenti, true);
+        view.setUint8(at + 12, index.changeCenti !== null ? 1 : 0);
+        view.setInt32(at + 13, index.changeCenti ?? 0, true);
+        view.setFloat64(at + 17, index.cumulativeVolume, true);
+        at += INDEX_STATE_BYTES;
         break;
       }
       case "program": {
