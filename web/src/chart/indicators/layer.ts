@@ -672,8 +672,8 @@ export class IndicatorLayer {
     return true;
   }
 
-  reset(h: History): void {
-    this.host.guard(() => this.resetNow(h));
+  reset(h: History, preserveMicro = false): void {
+    this.host.guard(() => this.resetNow(h, false, preserveMicro));
   }
 
   refilter(h: History): void {
@@ -696,7 +696,7 @@ export class IndicatorLayer {
     });
   }
 
-  private resetNow(h: History, keepQuotes = false): void {
+  private resetNow(h: History, keepQuotes = false, preserveMicro = false): void {
     for (const s of this.shown.values()) {
       if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
       this.clearLines(s);
@@ -704,7 +704,7 @@ export class IndicatorLayer {
     }
     if (!keepQuotes) {
       this.quotes.markDepthLegendsDirty();
-      this.micro.invalidateCoverage();
+      if (!preserveMicro) this.micro.invalidateCoverage();
       this.investors.invalidateCoverage();
     }
     this.load(h, keepQuotes);

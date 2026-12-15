@@ -137,6 +137,7 @@ export class ChartTimeTravel {
   );
   private soughtPast = false;
   private reloadingShownBars = false;
+  private preserveMicroOnReset = false;
   private pendingEnd: UnixSeconds | null = null;
   private fittedEnd: UnixSeconds | null = null;
   private dayCutoffState: DayCutoffState = LIVE_DAY_CUTOFF;
@@ -146,6 +147,7 @@ export class ChartTimeTravel {
   dispose(): void {
     this.olderFill.dispose();
     this.returningToLive = false;
+    this.preserveMicroOnReset = false;
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     if (this.lastJumpBadge !== null) {
       this.lastJumpBadge = null;
@@ -206,8 +208,9 @@ export class ChartTimeTravel {
       && !this.host.tickReplay().isActive();
   }
 
-  onReloadReset(): void {
+  onReloadReset(preserveMicro = false): void {
     this.reloadingShownBars = this.host.feed().activeDate === null && this.keepsViewOnReset();
+    this.preserveMicroOnReset = preserveMicro;
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
@@ -250,6 +253,7 @@ export class ChartTimeTravel {
     const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
     this.jumpToken++;
     this.reloadingShownBars = false;
+    this.preserveMicroOnReset = false;
     this.enteringJump = null;
     this.exitingJump = null;
     this.returningToLive = false;
@@ -305,6 +309,7 @@ export class ChartTimeTravel {
   }
 
   endJumpMode(): void {
+    this.preserveMicroOnReset = false;
     const feed = this.host.feed();
     if (this.dayCutoffState.kind !== "live") {
       this.jumpToken++;
@@ -406,6 +411,7 @@ export class ChartTimeTravel {
   async jumpTo(request: JumpRequest): Promise<JumpOutcome> {
     const view = this.host.view();
     if (!view || this.host.disposed()) return "cancelled";
+    this.preserveMicroOnReset = false;
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
@@ -629,6 +635,7 @@ export class ChartTimeTravel {
     if (!view || view.period !== "D" || this.host.disposed() || this.host.tickReplay().isActive()) return "cancelled";
     if (this.dayCutoffState.kind === "pendingLoad" && this.host.rawHistory() === null) return "cancelled";
     const previous = activeCutoffOf(this.dayCutoffState);
+    this.preserveMicroOnReset = false;
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
@@ -942,7 +949,9 @@ export class ChartTimeTravel {
 
   onReset(raw: History): void {
     const keepsView = this.keepsViewOnReset();
+    const preserveMicro = this.preserveMicroOnReset;
     this.reloadingShownBars = false;
+    this.preserveMicroOnReset = false;
     this.returningToLive = false;
     this.host.setRawHistory(raw);
     if (this.host.tickReplay().onReset(raw)) return;
@@ -991,7 +1000,7 @@ export class ChartTimeTravel {
     const bars = copyDisplayBars(h);
     const applyBars = (): void => {
       this.host.setBars(bars, true);
-      this.host.indicators().reset(h);
+      this.host.indicators().reset(h, preserveMicro);
       this.host.syncFinancials();
     };
     if (keepsView && bars.length > 0) {
@@ -1039,6 +1048,7 @@ export class ChartTimeTravel {
   }
 
   onJumpEntered(raw: History): void {
+    this.preserveMicroOnReset = false;
     this.returningToLive = false;
     this.host.setRawHistory(raw);
     const feed = this.host.feed();
@@ -1335,6 +1345,7 @@ export class ChartTimeTravel {
   }
 
   onFailed(error: ApiRequestError, clearRaw = true): void {
+    this.preserveMicroOnReset = false;
     const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
     if (this.host.tickReplay().onFailed(error)) return;

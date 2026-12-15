@@ -153,6 +153,7 @@ export class ChartController {
   private readonly unwatch: () => void;
   private readonly detachWheelZoomGuard: () => void;
   private readonly microFeeds: ChartMicroFeeds;
+  private microFeedsActive = true;
   private readonly tickReplay: ChartTickReplay;
   private readonly timeTravel: ChartTimeTravel;
   private readonly resize: ResizeObserver;
@@ -365,7 +366,12 @@ export class ChartController {
         axisFailed: (pane, error, side) => this.axisLabels.failed(pane, error, side),
       },
       deps.indicators ?? openIndicatorPort,
-      { fetchQuoteTotals: deps.fetchQuoteTotals, fetchQuoteDepth: deps.fetchQuoteDepth, now: nowSeconds },
+      {
+        fetchQuoteTotals: deps.fetchQuoteTotals,
+        fetchQuoteDepth: deps.fetchQuoteDepth,
+        ...(deps.socket ? { subscribeFeed: (request, handler) => deps.socket!.subscribeFeed(request, handler) } : {}),
+        now: nowSeconds,
+      },
       { fetchTickCvd: deps.fetchTickCvd, fetchProgramSeries: deps.fetchProgramSeries },
       { fetchInvestorNetShares: deps.fetchInvestorNetShares },
     );
@@ -697,10 +703,10 @@ export class ChartController {
   }
 
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
-  reload(): void {
+  reload(options?: { readonly preserveMicro?: boolean }): void {
     if (!this.view) return;
     if (this.tickReplay.reload(this.view.period)) return;
-    this.timeTravel.onReloadReset();
+    this.timeTravel.onReloadReset(options?.preserveMicro === true && isIntraday(this.view.period));
     this.ready = null;
     this.onStatus({ kind: "loading" });
     this.feed.reload();
@@ -1182,14 +1188,15 @@ export class ChartController {
     return this.timeTravel.fitRangeEndingAt(endT);
   }
 
-  setActive(active: boolean): void {
+  setActive(active: boolean, microFeedsActive = active): void {
     this.refreshVisibility();
-    if (this.legendScheduler.isActive() === active) return;
-    if (!this.legendScheduler.setActive(active)) {
-      this.stopMicroFeeds();
-      return;
-    }
-    this.syncMicroFeeds();
+    const renderChanged = this.legendScheduler.isActive() !== active;
+    const microChanged = this.microFeedsActive !== microFeedsActive;
+    if (!renderChanged && !microChanged) return;
+    this.microFeedsActive = microFeedsActive;
+    if (renderChanged) this.legendScheduler.setActive(active);
+    if (!microFeedsActive) this.stopMicroFeeds();
+    else this.syncMicroFeeds();
   }
   private reportCorner(): void {
     const width = this.chart.priceScale("right").width();
@@ -1329,7 +1336,7 @@ export class ChartController {
   }
 
   private syncMicroFeeds(): void {
-    this.microFeeds.sync(this.view, this.legendScheduler.isActive(), this.feed.activeDate === null && !this.tickReplay.isActive());
+    this.microFeeds.sync(this.view, this.microFeedsActive, this.feed.activeDate === null && !this.tickReplay.isActive());
   }
 
   private syncCompare(): void {
