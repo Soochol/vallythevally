@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, getConfig, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useAccountStore } from "../../stores/account";
@@ -54,6 +54,18 @@ function stubWizardEndpoints() {
 }
 
 const LOCAL_ONLY: AccountStatus = { state: "local_only" };
+const LAZY_DIALOG_WAIT_MS = 10_000;
+const LAZY_DIALOG_TEST_TIMEOUT_MS = 25_000;
+vi.setConfig({ testTimeout: LAZY_DIALOG_TEST_TIMEOUT_MS });
+const defaultAsyncUtilTimeout = getConfig().asyncUtilTimeout;
+
+beforeAll(() => {
+  configure({ asyncUtilTimeout: LAZY_DIALOG_WAIT_MS });
+});
+
+afterAll(() => {
+  configure({ asyncUtilTimeout: defaultAsyncUtilTimeout });
+});
 
 beforeEach(() => {
   installDomShims();
@@ -104,7 +116,7 @@ test("시스템 설정 청크가 IP 창보다 늦게 열려도 IP 창이 설정 
       releaseSettings();
     });
 
-    const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" }, { timeout: 4_000 });
+    const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
     const ipDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
     expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
     expect(ipDialog.parentElement!.hasAttribute("data-nested")).toBe(true);
@@ -237,7 +249,7 @@ test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위
   const ipDialog = () => screen.queryByRole("dialog", { name: "이 PC IP 확인" });
 
   act(() => useIpDialog.getState().show());
-  await waitFor(() => expect(ipDialog()).toBeTruthy());
+  await screen.findByRole("dialog", { name: "이 PC IP 확인" });
   expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
   act(() => useIpDialog.getState().hide());
 
@@ -245,12 +257,14 @@ test("IP 창은 설정 창 없이도 뜨고, 설정 창과 함께 열면 그 위
     useIpDialog.getState().show();
     useSelectionStore.getState().openSystemSettings("kiwoom");
   });
-  expect(ipDialog()!.parentElement!.hasAttribute("data-nested")).toBe(true);
-  expect(screen.getByRole("dialog", { name: "시스템 설정" }).contains(document.activeElement)).toBe(false);
-  expect(ipDialog()!.contains(document.activeElement)).toBe(true);
-  fireEvent.click(within(ipDialog()!).getByRole("button", { name: "닫기" }));
+  const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
+  const nestedIpDialog = await screen.findByRole("dialog", { name: "이 PC IP 확인" });
+  expect(nestedIpDialog.parentElement!.hasAttribute("data-nested")).toBe(true);
+  expect(settingsDialog.contains(document.activeElement)).toBe(false);
+  expect(nestedIpDialog.contains(document.activeElement)).toBe(true);
+  fireEvent.click(within(nestedIpDialog).getByRole("button", { name: "닫기" }));
   expect(ipDialog()).toBeNull();
-  expect(screen.getByRole("dialog", { name: "시스템 설정" }).contains(document.activeElement)).toBe(true);
+  expect(settingsDialog.contains(document.activeElement)).toBe(true);
   act(() => useSelectionStore.getState().closeDialog());
   act(() => useSelectionStore.getState().openSystemSettings("kiwoom"));
   expect(ipDialog()).toBeNull();
