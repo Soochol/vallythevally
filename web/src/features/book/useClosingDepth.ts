@@ -6,18 +6,16 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { askUntilSettled, type Received, receivedAfterGiveUp, receivedFrom } from "../../api/received";
 import { kstDay, kstIsoDate } from "../../lib/kst";
-import { clockSec } from "../../stores/expectedHistory";
+import { CLOSE_MINUTE_BOOK_READY_SECOND } from "../../lib/marketSession";
 import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
 import { lastDepthUntil } from "./bookModel";
 import { regularCloseOf } from "./sessionWindows";
-
-const CLOSE_MINUTE_BOOK_PUBLISHED = clockSec(15, 32);
 
 function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): boolean {
   const day = kstDay(closeAt);
   const point = lastDepthUntil(received.data.points, closeAt);
   if (point === null) return receivedAfterGiveUp(received, day);
-  return point.t >= closeAt || receivedFrom(received.receivedAt, day, CLOSE_MINUTE_BOOK_PUBLISHED);
+  return point.t >= closeAt || receivedFrom(received.receivedAt, day, CLOSE_MINUTE_BOOK_READY_SECOND);
 }
 
 export const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: string, closeAt: UnixSeconds) => ({

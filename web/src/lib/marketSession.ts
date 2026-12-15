@@ -19,6 +19,7 @@ export const FIRST_SESSION_SECOND = clockSec(8, 0);
 export const REGULAR_OPEN_SECOND = clockSec(9, 0);
 export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
 export const CLOSE_MINUTE_END_SECOND = clockSec(15, 31);
+export const CLOSE_MINUTE_BOOK_READY_SECOND = clockSec(15, 32);
 export const CLOSE_BAR_WAIT_END_SECOND = clockSec(15, 35);
 export const CLOSE_RETRY_END_SECOND = clockSec(16, 0);
 
