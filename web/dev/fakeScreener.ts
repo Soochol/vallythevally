@@ -12,6 +12,7 @@ import type { ScreenerRow } from "../src/api/generated/ScreenerRow.ts";
 import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus.ts";
 import type { ScreenerUpdate } from "../src/api/generated/ScreenerUpdate.ts";
 import type { ScreenPeriod } from "../src/api/generated/ScreenPeriod.ts";
+import type { ScreenRankBy } from "../src/api/generated/ScreenRankBy.ts";
 import type { SymbolKind } from "../src/api/generated/SymbolKind.ts";
 import type { UpdatePhase } from "../src/api/generated/UpdatePhase.ts";
 import { mulberry32, seedOf, SYMBOLS } from "./fakeMarket.ts";
@@ -82,9 +83,37 @@ const fail = (status: number, code: ApiErrorCode, message: string, reason: ApiEr
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-type BarCondition = Exclude<Condition, { kind: "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered" }>;
+type RankCondition = Extract<Condition, { kind: "rank" }>;
+type BarCondition = Exclude<Condition, { kind: "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered" | "rank" }>;
+const isRankCondition = (c: Condition): c is RankCondition => c.kind === "rank";
 const isBarCondition = (c: Condition): c is BarCondition =>
-  c.kind !== "market_cap" && c.kind !== "program_net_buy" && c.kind !== "whale_net_buy" && c.kind !== "vi_triggered";
+  c.kind !== "market_cap" && c.kind !== "program_net_buy" && c.kind !== "whale_net_buy" && c.kind !== "vi_triggered" && c.kind !== "rank";
+
+interface Today {
+  tradedValue: number;
+  volume: number;
+  changeRate: number;
+}
+
+function todayOf(code: string, asOf: KstDate): Today {
+  const random = mulberry32(seedOf(`${code}:${asOf}:today`));
+  return { tradedValue: Math.round(random() * 500) * 100, volume: Math.round(random() * 200) * 1000, changeRate: Math.round((random() - 0.35) * 1600) / 100 };
+}
+
+const RANK_SCORE: Record<ScreenRankBy, (today: Today) => number | null> = {
+  traded_value: (t) => t.tradedValue,
+  volume: (t) => t.volume,
+  gain: (t) => (t.changeRate > 0 ? t.changeRate : null),
+  loss: (t) => (t.changeRate < 0 ? -t.changeRate : null),
+};
+
+function rankingOf(by: ScreenRankBy, today: ReadonlyMap<string, Today>): Map<string, number> {
+  const scored = [...today].flatMap(([code, t]) => {
+    const score = RANK_SCORE[by](t);
+    return t.volume > 0 && score !== null ? [[code, score] as const] : [];
+  });
+  return new Map(scored.map(([code, score]) => [code, 1 + scored.filter(([, other]) => other > score).length]));
+}
 
 const matchChance = (c: Condition) => {
   if (c.kind === "new_high" || c.kind === "new_low") return Math.min(0.9, 0.3 + (4 * c.recentBars) / c.n);
@@ -94,6 +123,10 @@ const matchChance = (c: Condition) => {
 function resultOf(screen: Screen, asOf: KstDate, historyDone: number): ScreenerResult {
   const excludedKinds = new Set(screen.exclude.flatMap((k) => EXCLUDED_KIND[k] ?? []));
   const universe = STOCKS.filter((s) => !excludedKinds.has(s.kind) && (screen.markets.length === 0 || screen.markets.includes(s.market)));
+  const rankConditions = screen.conditions.filter(isRankCondition);
+  const judged = screen.conditions.filter((c) => !isRankCondition(c));
+  const today = new Map(universe.map((s) => [s.code, todayOf(s.code, asOf)]));
+  const rankings = new Map(rankConditions.map((c) => [c.by, rankingOf(c.by, today)]));
   const bars = screen.conditions.filter(isBarCondition);
   const records = bars.flatMap((c) => (c.kind === "new_high" || c.kind === "new_low" ? [c] : []));
   const neededDays = Math.max(0, ...records.map((c) => (c.n + (c.recentBars - 1)) * DAYS_PER_BAR[c.period]));
@@ -108,13 +141,19 @@ function resultOf(screen: Screen, asOf: KstDate, historyDone: number): ScreenerR
       excluded.historyShort++;
       continue;
     }
+    const ranks: NonNullable<ScreenerRow["ranks"]> = {};
+    for (const c of rankConditions) {
+      const rank = rankings.get(c.by)?.get(s.code);
+      if (rank !== undefined) ranks[c.by] = rank;
+    }
+    if (rankConditions.some((c) => (ranks[c.by] ?? Infinity) > c.within)) continue;
     const random = mulberry32(seedOf(`${s.code}:${asOf}:${JSON.stringify(screen.conditions)}`));
-    const hits = screen.conditions.map((c) => (random() < matchChance(c) ? (isBarCondition(c) ? Math.floor(random() * c.recentBars) : 0) : null));
+    const hits = judged.map((c) => (random() < matchChance(c) ? (isBarCondition(c) ? Math.floor(random() * c.recentBars) : 0) : null));
     if (hits.includes(null)) continue;
     const first = bars[0];
-    const matchedDate = first ? barStart(first.period, asOf, hits[screen.conditions.indexOf(first)] ?? 0) : asOf;
-    const changeRate = Math.round((random() - 0.35) * 1600) / 100;
-    rows.push({ symbol: s.code, name: s.name, close: s.close, changeRate, matchedDate, latestBarDate: asOf, provisional: false });
+    const matchedDate = first ? barStart(first.period, asOf, hits[judged.indexOf(first)] ?? 0) : asOf;
+    const changeRate = today.get(s.code)?.changeRate ?? null;
+    rows.push({ symbol: s.code, name: s.name, close: s.close, changeRate, matchedDate, latestBarDate: asOf, provisional: false, ...(rankConditions.length > 0 ? { ranks } : {}) });
   }
   rows.sort((a, b) => (a.matchedDate === b.matchedDate ? (a.symbol < b.symbol ? -1 : 1) : a.matchedDate < b.matchedDate ? 1 : -1));
   const collectedAt = Math.floor(Date.now() / 1000);

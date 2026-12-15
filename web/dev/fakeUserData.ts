@@ -11,6 +11,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow.ts";
 import type { Screen } from "../src/api/generated/Screen.ts";
 import type { Screens } from "../src/api/generated/Screens.ts";
 import type { ScreenPeriod } from "../src/api/generated/ScreenPeriod.ts";
+import type { ScreenRankBy } from "../src/api/generated/ScreenRankBy.ts";
 import type { Watchlist } from "../src/api/generated/Watchlist.ts";
 import type { Watchlists } from "../src/api/generated/Watchlists.ts";
 
@@ -92,12 +93,15 @@ const CONDITION_KINDS: readonly string[] = [
   "program_net_buy",
   "whale_net_buy",
   "vi_triggered",
+  "rank",
 ] satisfies Condition["kind"][];
+const RANK_BYS: readonly string[] = ["traded_value", "volume", "gain", "loss"] satisfies ScreenRankBy[];
 const SCREEN_PERIODS: readonly string[] = ["D", "W", "M"] satisfies ScreenPeriod[];
 const isRecordKind = (kind: unknown) => kind === "new_high" || kind === "new_low";
 const isCondition = (x: unknown): x is Condition => {
   if (!isObject(x) || typeof x.kind !== "string" || !CONDITION_KINDS.includes(x.kind)) return false;
   if (x.kind === "market_cap") return true;
+  if (x.kind === "rank") return RANK_BYS.includes(x.by as string) && isU32(x.within) && x.within >= 1;
   if (x.kind === "program_net_buy" || x.kind === "whale_net_buy" || x.kind === "vi_triggered") {
     return isMicroCondition(x);
   }
