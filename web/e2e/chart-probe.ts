@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { IChartApi, ISeriesApi, SeriesType, Time } from "lightweight-charts";
 
 type Series = Pick<ISeriesApi<SeriesType, Time>, "seriesType" | "attachPrimitive" | "dataByIndex" | "priceToCoordinate" | "coordinateToPrice" | "applyOptions">;
@@ -26,3 +27,6 @@ export function installChartProbe() {
     return set.call(this, key, value);
   };
 }
+
+export const nextChartFrame = (page: Page) =>
+  page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));

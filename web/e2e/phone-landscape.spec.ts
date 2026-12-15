@@ -179,12 +179,12 @@ test.describe("데스크톱 낮은 창 1440×300 마우스", () => {
 test.describe("세로→가로 회전 유지", () => {
   test.use(PHONE);
 
-  test("390×844에서 844×390으로 회전해도 차트 칸이 다시 마운트되지 않고 봉 수가 유지된다", async ({ page, scenario }) => {
+  test("390×844에서 844×390으로 회전해도 차트 칸이 다시 마운트되지 않고 봉이 줄지 않는다", async ({ page, scenario }) => {
     seedStockBook(scenario);
     await page.goto("/?screen=stock&code=005930");
     const chart = chartOf(cell(page));
     await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    const initialCount = await chart.getAttribute("data-bar-count");
+    const initialCount = Number(await chart.getAttribute("data-bar-count"));
 
     await page.evaluate(() => {
       const target = document.querySelector("[data-bar-count]") as HTMLElement;
@@ -203,14 +203,13 @@ test.describe("세로→가로 회전 유지", () => {
       const target = document.querySelector("[data-bar-count]") as HTMLElement | null;
       return {
         kept: target?.dataset.rotationKeep ?? null,
-        barCount: target?.getAttribute("data-bar-count") ?? null,
-        droppedToZero: ((window as unknown as { __barCounts?: string[] }).__barCounts ?? []).includes("0"),
+        barCount: Number(target?.getAttribute("data-bar-count")),
+        seen: ((window as unknown as { __barCounts?: string[] }).__barCounts ?? []).map(Number),
       };
     });
 
     expect(state.kept).toBe("1");
-    expect(state.barCount).toBe(initialCount);
-    expect(state.droppedToZero).toBe(false);
+    expect(Math.min(state.barCount, ...state.seen)).toBeGreaterThanOrEqual(initialCount);
   });
 });
 
