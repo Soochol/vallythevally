@@ -9,9 +9,7 @@ import type { WindowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
-import { krxOnlyBook, needsClosingDepth } from "../book/bookModel";
-import { closingBookNote } from "../book/sessionWindows";
-import { useClosingDepth } from "../book/useClosingDepth";
+import { useClosingBook } from "../book/useClosingDepth";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
 import type { ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
@@ -97,15 +95,16 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
-  const nxtUnsupported = symbolInfo?.nxtEnabled === false;
   const downSince = useFeedDownSince(feed.connected);
   const relayHidesExtras = useKeylessRelay();
-  const servedDepth = useClosingDepth(code, venue, nowSeconds, liveEnabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds));
-  const book = useMemo(
-    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds) : feed.book),
-    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds],
-  );
-  const closingNote = replay.kind === "live" && book.phase !== "empty" ? closingBookNote(book.view.depthAt, nowSeconds, symbolInfo?.nxtEnabled !== false) : null;
+  const { book, closingNote } = useClosingBook({
+    code,
+    venue,
+    feed,
+    nxtEnabled: symbolInfo?.nxtEnabled,
+    fetchEnabled: liveEnabled,
+    showNote: replay.kind === "live",
+  });
 
   const resolved = useMemo(
     () =>

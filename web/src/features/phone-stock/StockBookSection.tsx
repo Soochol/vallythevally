@@ -12,11 +12,12 @@ import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { useBookFeed } from "../book/useBookFeed";
+import { useClosingBook } from "../book/useClosingDepth";
 import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
-import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -110,9 +111,17 @@ function StockBookContent({
   const viActive = krxVi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveBookEnabled || replay.kind === "past", liveBookEnabled && viActive);
   const nxtEnabled = info?.nxtEnabled === true;
+  const { book, closingNote } = useClosingBook({
+    code,
+    venue,
+    feed,
+    nxtEnabled: info?.nxtEnabled,
+    fetchEnabled: liveBookEnabled,
+    showNote: replay.kind === "live",
+  });
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({
-    book: feed.book,
+    book,
     afterHours: feed.afterHours,
     lastPrice: feed.lastPrice,
     previousClose: feed.previousClose,
@@ -161,9 +170,14 @@ function StockBookContent({
         auctionState={auctionState}
       />
 
-      {replayEnabled && (
+      {(replayEnabled || closingNote !== null) && (
         <MarketStatusSlot testId="phone-book-status-slot">
-          <ReplayStatusLine view={replay} subject="호가" showVenueBadge />
+          <ReplayOrClosingLine
+            replay={replayEnabled ? replay : null}
+            subject="호가"
+            showVenueBadge
+            closingNote={closingNote}
+          />
         </MarketStatusSlot>
       )}
     </div>

@@ -1,6 +1,7 @@
 import type { OrderBook } from "../src/api/generated/OrderBook";
+import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fixtures/closing-book";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
-import { FUNDAMENTAL_FIGURES } from "./order-window";
+import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
 import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
@@ -210,5 +211,34 @@ test.describe("세로→가로 회전 유지", () => {
     expect(state.kept).toBe("1");
     expect(state.barCount).toBe(initialCount);
     expect(state.droppedToZero).toBe(false);
+  });
+});
+
+test.describe("844×390 휴대폰 가로 정규장 마감 호가", () => {
+  test.use({ ...PHONE_LANDSCAPE, clockStart: "20261109154000" });
+
+  test("NXT 미지원 종목은 15:30 뒤 가로 호가 띠를 열면 서버 마감 잔량과 15:30 마감 호가 안내를 보인다", async ({ page, scenario }) => {
+    const code = "005930";
+
+    nxtTraded(scenario, false);
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: emptyOrderBook(code) });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/fundamentals`, {
+      body: { symbol: code, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
+    });
+    stubClosingDepth(scenario, code, [
+      closeDepthPoint("15:29:00", 2),
+      { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
+      closeDepthPoint("15:31:00", 9),
+    ]);
+
+    await page.goto(`/?screen=stock&code=${code}`);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+
+    await page.getByTestId("phone-stock-landscape-head").getByRole("button", { name: "호가 띠", exact: true }).click();
+    const strip = page.getByTestId("phone-stock-landscape-book");
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId("phone-land-closing-book")).toHaveText("15:30 마감 호가");
+    await expect(strip.locator("[data-land-book-qty]")).toHaveText(["800", "1,000", "1,200", "600"]);
+    await expectNoHorizontalScroll(page);
   });
 });

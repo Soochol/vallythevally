@@ -1,6 +1,6 @@
 import type { ReplayView } from "../book-replay/replay";
 import { formatClock } from "../market-window/format";
-import { ClosingBookNote, FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
 import type { OrderStatus, StatusTone } from "./statusText";
 import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { OrderDataProblem } from "./useOrderData";
@@ -48,11 +48,13 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
         </MarketStatusLine>
       ) : feedAlert && feed !== null ? (
         <FeedStatusLine feed={feed} />
-      ) : replay !== null ? (
-        <ReplayStatusLine view={replay} trailing={<>{closingNote !== null && <ClosingBookNote text={closingNote} />}<span className="od-replay-lock">주문 잠금</span></>} />
-      ) : closingNote !== null ? (
-        <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
-      ) : null}
+      ) : (
+        <ReplayOrClosingLine
+          replay={replay}
+          closingNote={closingNote}
+          replayTrailing={<span className="od-replay-lock">주문 잠금</span>}
+        />
+      )}
     </MarketStatusSlot>
   );
 }

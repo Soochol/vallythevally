@@ -112,12 +112,46 @@ export function ReplayStatusLine({
   return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{trailing}</MarketStatusLine>;
 }
 
-export function ClosingBookNote({ text }: { readonly text: string }) {
+function ClosingBookNote({ text }: { readonly text: string }) {
   return (
     <span className="mw-status-note" data-testid="closing-book-note">
       {text}
     </span>
   );
+}
+
+interface ReplayOrClosingLineProps {
+  readonly replay: ReplayStripView | null;
+  readonly subject?: string;
+  readonly showVenueBadge?: boolean;
+  readonly closingNote?: string | null;
+  readonly replayTrailing?: ReactNode;
+}
+
+export function ReplayOrClosingLine({
+  replay,
+  subject = "호가",
+  showVenueBadge = true,
+  closingNote = null,
+  replayTrailing,
+}: ReplayOrClosingLineProps) {
+  if (replay !== null) {
+    const note = closingNote === null ? null : <ClosingBookNote text={closingNote} />;
+    const content =
+      note !== null && replayTrailing !== undefined ? (
+        <>
+          {note}
+          {replayTrailing}
+        </>
+      ) : (
+        note ?? replayTrailing
+      );
+    return <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} trailing={content} />;
+  }
+  if (closingNote !== null) {
+    return <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />;
+  }
+  return null;
 }
 
 interface MarketFeedStatusBarProps {
@@ -143,20 +177,24 @@ export function MarketFeedStatusBar({
 }: MarketFeedStatusBarProps) {
   const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
   const reconnecting = replay.kind === "live" && linkState !== null && linkState !== "connected";
-  const note = closingNote === null ? null : <ClosingBookNote text={closingNote} />;
   return (
     <MarketStatusSlot testId={testId}>
       {hasFeedStatusAlert(feed, replay.kind) ? (
         <FeedStatusLine feed={feed} subject={subject} />
       ) : reconnecting ? (
         <MarketStatusLine testId="feed-down" tone="warn" text="시세 다시 잇는 중" />
-      ) : replayEnabled ? (
-        <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} trailing={note} />
-      ) : liveNotice !== null ? (
-        <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice}>{note}</MarketStatusLine>
-      ) : closingNote !== null ? (
-        <MarketStatusLine testId="closing-book" tone="info" text={closingNote} />
-      ) : null}
+      ) : !replayEnabled && liveNotice !== null ? (
+        <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice}>
+          {closingNote === null ? null : <ClosingBookNote text={closingNote} />}
+        </MarketStatusLine>
+      ) : (
+        <ReplayOrClosingLine
+          replay={replayEnabled ? replay : null}
+          subject={subject}
+          showVenueBadge={showVenueBadge}
+          closingNote={closingNote}
+        />
+      )}
     </MarketStatusSlot>
   );
 }

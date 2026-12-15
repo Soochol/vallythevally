@@ -7,9 +7,10 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fixtures/closing-book";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
-import { FUNDAMENTAL_FIGURES } from "./order-window";
+import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -409,4 +410,56 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
   await page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "체결", exact: true }).click();
   await expect(page.getByTestId("phone-book-trades")).toContainText("71,200");
   await expect(page.getByTestId("replay-strip")).toContainText("수집 체결 · 11/09 09:04:59");
+});
+
+test.describe("모바일 정규장 마감 호가", () => {
+  test.use({ ...PHONE, clockStart: "20261109154000" });
+
+  test("NXT 미지원 종목은 15:30 뒤 잔량 0 실시간 호가가 와도 마감 잔량과 15:30 마감 호가 안내를 유지한다", async ({ page, scenario }) => {
+    nxtTraded(scenario, false);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyOrderBook(CODE) });
+
+    await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+
+    const expectedQuantities = ["260", "245", "230", "215", "200", "250", "265", "280", "295", "310"];
+    const bookSub = await latestFeedSub(scenario, "book", CODE);
+    scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000, closeAt("15:30:00")) });
+    const bookBody = page.getByTestId("phone-book-body");
+    await expect(bookBody.locator(".phone-stock-book-qty")).toHaveText(expectedQuantities);
+
+    scenario.live.emit({
+      type: "feed_book",
+      sub: bookSub,
+      book: {
+        t: closeAt("15:40:05"),
+        asks: [{ price: 70_100, qty: 0 }, { price: 70_200, qty: 0 }],
+        bids: [{ price: 70_000, qty: 0 }, { price: 69_900, qty: 0 }],
+        totalAskQty: 0,
+        totalBidQty: 0,
+        expected: null,
+      },
+    });
+    await expect(bookBody.getByTestId("closing-book")).toHaveText("15:30 마감 호가");
+    await expect(bookBody.locator(".phone-stock-book-qty")).toHaveText(expectedQuantities);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("NXT 미지원 종목은 15:30 뒤 빈 호가로 새로 열어도 서버 마감 호가와 15:30 마감 호가 안내를 보인다", async ({ page, scenario }) => {
+    nxtTraded(scenario, false);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyOrderBook(CODE) });
+    stubClosingDepth(scenario, CODE, [
+      closeDepthPoint("15:29:00", 2),
+      { t: closeAt("15:30:00"), asks: [[70_100, 0]], bids: [[70_000, 0]] },
+      closeDepthPoint("15:31:00", 9),
+    ]);
+
+    await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+
+    const bookBody = page.getByTestId("phone-book-body");
+    await expect(bookBody.getByTestId("closing-book")).toHaveText("15:30 마감 호가");
+    await expect(bookBody.locator(".phone-stock-book-qty")).toHaveText(["800", "1,000", "1,200", "600"]);
+    await expectNoHorizontalScroll(page);
+  });
 });
