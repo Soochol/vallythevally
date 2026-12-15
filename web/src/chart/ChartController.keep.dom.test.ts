@@ -531,7 +531,38 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     h.controller.dispose();
   });
 
-  test("Q2: keepDateOnPeriodChange가 꺼져 있어도 분봉끼리 전환은 과거 날이면 바로가기 모드로 직행하고 오늘 과거 시각은 위치를 유지한다", async () => {
+  test.each([
+    { where: "과거 날짜", edge: 0 },
+    { where: "오늘 앞 시각", edge: 1 },
+  ])("keepDateOnPeriodChange가 꺼져 있으면 과거로 끈 분봉을 다른 분봉으로 바꿔도 바로가기 모드 없이 최신 봉을 보인다: $where", async ({ edge }) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("5m", [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-09T09:30:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ]));
+    await flush();
+
+    fakeRange = { from: 0, to: edge };
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    const bars1m = [
+      bar(kst("2026-11-06T14:04:00")),
+      bar(kst("2026-11-09T09:34:00")),
+      bar(kst("2026-11-09T14:59:00")),
+    ];
+    h.normal.shift()!.resolve(pageOf("1m", bars1m));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeRange!.to).toBeGreaterThanOrEqual(bars1m.length - 1);
+    h.controller.dispose();
+  });
+
+  test("Q2: keepDateOnPeriodChange가 켜져 있으면 분봉끼리 전환은 과거 날이면 바로가기 모드로 직행하고 오늘 과거 시각은 위치를 유지한다", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
     const h = createHarness();
     const bars5m = [
@@ -539,12 +570,12 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
       bar(kst("2026-11-09T09:30:00")),
       bar(kst("2026-11-09T14:55:00")),
     ];
-    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: true }));
     h.normal.shift()!.resolve(pageOf("5m", bars5m));
     await flush();
 
     fakeRange = { from: 0, to: 1 };
-    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: true }));
     expect(h.jumps).toHaveLength(0);
     expect(h.normal).toHaveLength(1);
     const bars1mToday = [
@@ -557,12 +588,12 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-09T09:34:00")));
 
-    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: true }));
     h.normal.shift()!.resolve(pageOf("5m", bars5m));
     await flush();
 
     fakeRange = { from: 0, to: 0 };
-    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: true }));
     expect(h.jumps).toHaveLength(1);
     expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-06" });
     const past1m = [bar(kst("2026-11-06T14:00:00")), bar(kst("2026-11-06T14:04:00")), bar(kst("2026-11-06T15:30:00"))];
