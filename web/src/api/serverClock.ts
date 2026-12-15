@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { UnixSeconds } from "./generated/UnixSeconds";
+import { CLOSE_BAR_WAIT_END_SECOND, CLOSE_MINUTE_END_SECOND, FIRST_SESSION_SECOND, REGULAR_CLOSE_SECOND, REGULAR_OPEN_SECOND } from "../lib/marketSession";
 
 interface ServerClockState {
   serverTimeOrigin: number | null;
@@ -23,19 +24,19 @@ const KST_OFFSET_SECONDS = 9 * 3600;
 const DAY_SECONDS = 86_400;
 const kstSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
-export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = [kstSec(8, 0), kstSec(8, 30), kstSec(8, 50), kstSec(9, 0)];
+export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = [FIRST_SESSION_SECOND, kstSec(8, 30), kstSec(8, 50), REGULAR_OPEN_SECOND];
 
 export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(0, 0),
-  kstSec(8, 0),
+  FIRST_SESSION_SECOND,
   kstSec(8, 30),
   kstSec(8, 41),
   kstSec(8, 50),
-  kstSec(9, 0),
+  REGULAR_OPEN_SECOND,
   kstSec(15, 20),
-  kstSec(15, 30),
-  kstSec(15, 31),
-  kstSec(15, 35),
+  REGULAR_CLOSE_SECOND,
+  CLOSE_MINUTE_END_SECOND,
+  CLOSE_BAR_WAIT_END_SECOND,
   kstSec(15, 40),
   kstSec(16, 1),
   kstSec(20, 0),

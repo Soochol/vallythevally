@@ -4,13 +4,12 @@ import type { Bar } from "../../api/generated/Bar";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay as kstDayOf } from "../../lib/kst";
-import { clockSec } from "../../stores/expectedHistory";
+import { CLOSE_MINUTE_END_SECOND } from "../../lib/marketSession";
 import { type Received, receiveNow, receivedAfterGiveUp, receivedFrom } from "../book/received";
 import { krxRegularClose, summaryBehindTradingDay } from "./krxClose";
 
 export const KRX_CLOSE_RETRY_MS = 30_000;
 
-const KRX_CLOSE_ASK_AFTER = clockSec(15, 31);
 const KRX_CLOSE_BARS = 1000;
 
 function isSettled(received: Received<readonly Bar[]> | undefined, kstDay: number): boolean {
@@ -32,7 +31,7 @@ export const krxCloseBarsQuery = (code: SymbolCode, kstDay: number) => ({
 export function useKrxClose(code: SymbolCode, summaryAt: UnixSeconds | null, now: UnixSeconds, enabled: boolean): number | null {
   const kstDay = summaryAt === null ? null : kstDayOf(summaryAt);
   const behind = kstDay !== null && summaryBehindTradingDay(kstDay, kstDayOf(now), now);
-  const askable = kstDay !== null && !behind && receivedFrom(now, kstDay, KRX_CLOSE_ASK_AFTER);
+  const askable = kstDay !== null && !behind && receivedFrom(now, kstDay, CLOSE_MINUTE_END_SECOND);
   const received = useQuery({ ...krxCloseBarsQuery(code, kstDay ?? 0), enabled: enabled && askable }).data;
   if (kstDay === null || behind || received === undefined) return null;
   const close = krxRegularClose(received.data, kstDay, received.receivedAt);
