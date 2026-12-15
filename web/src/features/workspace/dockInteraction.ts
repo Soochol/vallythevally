@@ -195,6 +195,10 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const rect = detachedRect(dock, window, space, area);
     if (rect && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: detachWindow(saved, window, rect) })) { choose(window); focusTab(window); }
   };
+  const duplicate = (window: WindowId) => {
+    const copy = useLayoutStore.getState().duplicateWindow(window);
+    if (copy) { choose(copy); focusTab(copy); }
+  };
   const lostCapture = (event: PointerEvent<HTMLElement>) => gesture.lostCapture(event.pointerId);
   const floatBindings = (window: WindowState): FrameBindings => {
     const area = space && workArea(space.area.w, space.area.h);
@@ -236,7 +240,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", rect, handle }); },
     };
   };
-  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.preview ?? null, menu, setMenu, execute, detach, canDetach: (window: WindowId) => canDetach(dock, window), plan: (command: DockCommand): DockPlan => (space ? evaluateView({ saved, drawn: dock }, command, space).plan : { kind: "unchanged" }), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
+  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.preview ?? null, menu, setMenu, detach, duplicate, canDetach: (window: WindowId) => canDetach(dock, window), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
 }
 
 export type DockInteraction = ReturnType<typeof useDockInteraction>;
