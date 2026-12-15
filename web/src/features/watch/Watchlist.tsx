@@ -256,7 +256,6 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
         ref={button}
         type="button"
         className="tb-btn h-[var(--ctl-m)] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
-        title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -623,7 +622,6 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         <ColHead
           className="flex flex-none overflow-hidden px-0 [scrollbar-gutter:stable]"
           aria-hidden="true"
-          title="끌거나 Alt+↑↓로 순서를 바꿉니다"
         >
           {Array.from({ length: columnCount }, (_, colIndex) => (
             <div
@@ -648,7 +646,6 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
           className="grid flex-none items-center overflow-hidden [scrollbar-gutter:stable]"
           style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
           aria-hidden="true"
-          title="끌거나 Alt+↑↓로 순서를 바꿉니다"
         >
           <span>종목</span>
           {columns.map((c) => (

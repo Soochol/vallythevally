@@ -4,6 +4,7 @@ use base64::Engine as _;
 use broker_core::limit::Priority;
 use domain::{KstDate, KstTime, StockCode, Symbol, Venue, Weekday};
 use kiwoom_core::market::MarketRequest;
+use kiwoom_core::market::bars::{RegularDailyChart, RegularDailyChartResponse, parse_regular_close};
 use kiwoom_core::market::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
 use kiwoom_core::market::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals};
 use serde::Serialize;
@@ -70,6 +71,32 @@ impl DaySummaryJob {
         }
         let summary = row.into_symbol_day_summary(self.stock, self.venue);
         JobStep::Done(encode_json(&summary))
+    }
+}
+
+pub(super) struct KrxCloseJob {
+    stock: StockCode,
+    base_dt: KstDate,
+}
+
+impl KrxCloseJob {
+    pub(super) fn start(now_ms: i64, symbol: &str) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
+        let stock = parse_stock(symbol)?;
+        let base_dt = KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
+        let body = serde_json::to_string(&RegularDailyChart::new(stock, base_dt)).map_err(|_| MarketQueryError::InvalidRequest)?;
+        let spec = MarketHttpSpec { api: RegularDailyChart::API_ID, body, continue_key: None, priority: Priority::Screen, pin_key: None };
+        Ok((KrxCloseJob { stock, base_dt }, spec))
+    }
+
+    pub(super) fn on_answer(&mut self, answer: MarketAnswer) -> JobStep {
+        let Ok(response) = serde_json::from_str::<RegularDailyChartResponse>(&answer.body) else {
+            return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
+        };
+        let close = match parse_regular_close(&response, self.base_dt) {
+            Some(row) => row.into_symbol_krx_close(self.stock),
+            None => browser_contract::SymbolKrxClose::empty(self.stock),
+        };
+        JobStep::Done(encode_json(&close))
     }
 }
 

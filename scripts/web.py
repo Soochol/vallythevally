@@ -364,6 +364,7 @@ def prepare_e2e(root, environment, record):
 
 def resolve_e2e_options(root, arguments):
     quick = False
+    changed = False
     saw_base = False
     base = "origin/main"
     rest = []
@@ -372,6 +373,8 @@ def resolve_e2e_options(root, arguments):
         arg = arguments[index]
         if arg == "--quick":
             quick = True
+        elif arg == "--changed":
+            changed = True
         elif arg.startswith("--base="):
             saw_base = True
             base = arg[len("--base="):]
@@ -388,16 +391,16 @@ def resolve_e2e_options(root, arguments):
         else:
             rest.append(arg)
         index += 1
+    if quick and changed:
+        raise ValueError("--quick과 --changed는 함께 쓸 수 없습니다")
+    if changed:
+        return resolve_changed_options(e2e_select.select_changed_e2e_specs(root, base=base), rest)
     if not quick:
         if saw_base:
-            raise ValueError("--base는 --quick과 함께 사용하세요")
+            raise ValueError("--base는 --quick이나 --changed와 함께 사용하세요")
         return rest
     selection = e2e_select.select_quick_e2e_specs(root, base=base)
-    selected = list(selection["specs"])
-    for item in rest:
-        if not item.startswith("-") and item in selected:
-            continue
-        selected.append(item)
+    selected = with_selected_specs(selection["specs"], rest)
     suffix = " (영향 상한 적용)" if selection["truncated"] else ""
     print(
         f"dev-web: 빠른 E2E 선택 {len(selection['specs'])}개 "
@@ -408,8 +411,30 @@ def resolve_e2e_options(root, arguments):
     return selected
 
 
+def with_selected_specs(specs, rest):
+    return [*specs, *(item for item in rest if item.startswith("-") or item not in specs)]
+
+
+def resolve_changed_options(selection, rest):
+    if selection["broad"]:
+        print(f"dev-web: 여러 spec이 함께 쓰는 파일이 바뀌어 관련 spec을 다 고르지 못했습니다({' '.join(selection['broad'])}). PR 전에 --quick으로 확인하세요", flush=True)
+    if not selection["specs"] and not any(item.endswith(".spec.ts") for item in rest):
+        print("dev-web: 바뀐 것과 관련된 E2E spec이 없어 돌리지 않습니다", flush=True)
+        return None
+    suffix = " (영향 상한 적용, 나머지는 돌리지 않음)" if selection["truncated"] else ""
+    print(
+        f"dev-web: 변경 E2E 선택 {len(selection['specs'])}개 "
+        f"(직접 {len(selection['direct'])}, 영향 {len(selection['domain'])}{suffix}): "
+        f"{' '.join(selection['specs'])}",
+        flush=True,
+    )
+    return with_selected_specs(selection["specs"], rest)
+
+
 def run_e2e(root, arguments):
     options = resolve_e2e_options(root, arguments)
+    if options is None:
+        return
     prune_web_runs(root)
     with evidence.Run(root, "e2e", ["web.py", "e2e", *arguments]) as record:
         directory = record.directory
@@ -450,7 +475,7 @@ def main():
     actions.add_parser("wasm", help="WASM 준비 또는 일치하는 로컬 산출물 재사용")
     check = actions.add_parser("check", help="의존성·WASM·타입 검사·Vitest 실행")
     check.add_argument("arguments", nargs=argparse.REMAINDER)
-    e2e = actions.add_parser("e2e", help=f"현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (--quick [--base REF], --shard=i/N 등 인수 전달, 기본 worker {DEFAULT_E2E_WORKERS}, 상한 {MAX_E2E_WORKERS})")
+    e2e = actions.add_parser("e2e", help=f"현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (--changed 또는 --quick [--base REF], --shard=i/N 등 인수 전달, 기본 worker {DEFAULT_E2E_WORKERS}, 상한 {MAX_E2E_WORKERS})")
     e2e.add_argument("arguments", nargs=argparse.REMAINDER)
     doctor = actions.add_parser("doctor", help="설치·빌드·인증 없이 로컬 Chromium 진단")
     doctor.add_argument("--headed", action="store_true")

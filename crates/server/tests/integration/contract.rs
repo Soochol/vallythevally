@@ -211,6 +211,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<FullHistory>(),
         generated::<Fundamentals>(),
         generated::<SymbolDaySummary>(),
+        generated::<SymbolKrxClose>(),
         generated::<OrderBook>(),
         generated::<OrderBookLevel>(),
         generated::<BookReplayAccess>(),

@@ -36,7 +36,7 @@ const SAMPLE_ROWS: readonly SampleRow[] = [
 ];
 
 const COLUMNS: readonly [PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">, ...PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">[]] = [
-  { key: "name", label: "종목", sortable: true, render: (row) => <SymbolName name={row.name} code={row.code} /> },
+  { key: "name", label: "종목", sortable: true, render: (row) => <SymbolName name={row.name} /> },
   { key: "price", label: "현재가", numeric: true, sortable: true, render: (row) => <PriceText>{row.price}</PriceText> },
   { key: "rate", label: "등락", numeric: true, sortable: true, render: (row) => <RateBadge direction={row.direction}>{row.rate}</RateBadge> },
   { key: "spark", label: "오늘", align: "center", render: (row) => <Sparkline values={row.series} prevClose={row.series[0]} /> },

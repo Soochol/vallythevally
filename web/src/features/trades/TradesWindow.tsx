@@ -237,7 +237,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
             </span>
           )}
           <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />
-          <span className="tr-figure" data-figure="cumulative" title="누적">
+          <span className="tr-figure" data-figure="cumulative">
             <span className="tr-name">누적</span>
             <b data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</b>
           </span>

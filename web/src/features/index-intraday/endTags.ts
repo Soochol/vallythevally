@@ -9,7 +9,6 @@ export interface PlacedEndTag {
   readonly id: IndexSeries;
   readonly targetY: number;
   readonly y: number;
-  readonly leader: boolean;
 }
 
 export function placeEndTags(
@@ -55,7 +54,6 @@ export function placeEndTags(
       id: item.id,
       targetY: item.targetY,
       y,
-      leader: Math.abs(y - item.targetY) > 2,
     };
   });
 }

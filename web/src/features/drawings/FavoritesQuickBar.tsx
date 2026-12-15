@@ -77,7 +77,6 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
         type="button"
         className="draw-fav-grip"
         aria-label="즐겨찾기 퀵 바 옮기기"
-        title="끌어서 옮기기"
         onPointerDown={(e) => {
           e.preventDefault();
           const el = barRef.current;
@@ -136,7 +135,6 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
         type="button"
         className="draw-fav-mini"
         aria-label="즐겨찾기 퀵 바 닫기"
-        title="퀵 바 숨기기"
         onClick={() => setPrefs({ favoritesBar: false })}
       >
         <CloseIcon size={12} />

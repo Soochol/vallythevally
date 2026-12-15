@@ -76,6 +76,7 @@ class EndToEndGate(unittest.TestCase):
     def test_subsets_quick_runs_dirty_trees_failures_and_other_commits_do_not_count(self):
         manifest(self.runs, command=("web.py", "e2e", "e2e/search.spec.ts"))
         manifest(self.runs, command=("web.py", "e2e", "--quick"))
+        manifest(self.runs, command=("web.py", "e2e", "--changed"))
         manifest(self.runs, command=("web.py", "e2e", "--grep", "x"))
         manifest(self.runs, command=("web.py", "e2e", "--shard=1/2"))
         manifest(self.runs, dirty=True)

@@ -167,7 +167,6 @@ export function TapeGroupMenu({
                     type="button"
                     className="tm-pop-plus"
                     data-testid={`tape-group-append-${entry.id}`}
-                    title="지금 그리드에 더하기"
                     onClick={() => {
                       onAppend(entry);
                       onClose();

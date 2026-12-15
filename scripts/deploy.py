@@ -18,7 +18,7 @@ REPO = "Soochol/vallythevally"
 CONFIG_PATH = Path.home() / ".config/vally/deploy.json"
 E2E_RUNS = ROOT / "target/web-runs"
 LOGS = ROOT / "target/deploy-logs"
-SUBSET_FLAGS = ("--quick", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
+SUBSET_FLAGS = ("--quick", "--changed", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
 VALUE_OPTIONS = ("--workers", "-j")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 CHECK_WAIT_SECONDS = 30
@@ -228,7 +228,7 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
     say("확인: CI(ci-ok) 초록")
     e2e = full_e2e_pass(arguments.e2e_runs, sha)
     if e2e is None:
-        raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·spec 지정 실행은 세지 않습니다)")
+        raise DeployStopped(f"{sha[:9]}에서 통과한 전체 e2e 기록이 없습니다. 깨끗한 checkout을 {sha[:9]}에 두고 python3 scripts/web.py e2e를 돌리세요(--quick·--changed·spec 지정 실행은 세지 않습니다)")
     say(f"확인: 전체 e2e 통과 ({e2e.parent.name})")
     current = check_server(config, sha, runner, say)
     commits = changed_commits(current, sha)

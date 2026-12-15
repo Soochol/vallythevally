@@ -276,7 +276,7 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
       <div ref={element} data-chart-control role="separator" tabIndex={0} className="dock-divider"
         aria-orientation={row ? "vertical" : "horizontal"} aria-label={row ? "좌우 창 경계" : "위아래 창 경계"}
         aria-valuenow={m.lead} aria-valuemin={range.min} aria-valuemax={range.max} aria-valuetext={speakSize(shown.lead, percent)}
-        title="끌어서 창 크기 조절. 두 번 누르면 같은 방향 창을 고르게" data-dragging={dragging ? "" : undefined}
+        data-dragging={dragging ? "" : undefined}
         style={{ left: box.rect.x, top: box.rect.y, width: box.rect.w, height: box.rect.h }}
         onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(true, event.altKey)} onPointerCancel={() => finish(false)} onLostPointerCapture={() => finish(true)}
         onKeyDown={press} onDoubleClick={doubleClick}

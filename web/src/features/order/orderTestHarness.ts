@@ -10,6 +10,7 @@ import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
+import type { SymbolKrxClose } from "../../api/generated/SymbolKrxClose";
 import type { ExecutionForensics } from "../../api/generated/ExecutionForensics";
 import type { ExpectedHistoryDay } from "../../api/generated/ExpectedHistoryDay";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
@@ -41,7 +42,7 @@ import { expectedHistoryStore, marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
-import { installMockWebSocket, stubFetch, type MockSocketController } from "../../test/domHarness";
+import { errorResponse, installMockWebSocket, stubFetch, type MockSocketController } from "../../test/domHarness";
 import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { pendingWrites } from "./pendingWrites";
 
@@ -132,6 +133,7 @@ export interface OrderTestEnv {
   orderBook: OrderBook;
   quoteDepthPoints: QuoteDepthPoint[];
   krxBars: Bar[];
+  krxClose: { readonly date: string | null; readonly price: number | null } | "error";
   blocked: boolean;
   accountNumberText: string | null;
   ordersStatus: OrdersStatus;
@@ -150,6 +152,7 @@ export interface OrderTestEnv {
   daySummaryCalls: (venue?: string) => number;
   quoteDepthCalls: () => number;
   barsCalls: () => number;
+  krxCloseCalls: () => number;
   placedBodies: () => Record<string, unknown>[];
   fundingStore: FundingStore;
   emitAccountUpdate: (notice?: AccountUpdate) => void;
@@ -216,7 +219,7 @@ export function setupOrderEnv(opts: {
   if (opts.funding !== undefined) fundingStore.save(ordersStatus.accountRef ?? ACCOUNT, opts.funding);
   let seq = 1;
 
-  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "fundsCalls" | "creditOrderableCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "fundingStore" | "emitAccountUpdate"> = {
+  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "fundsCalls" | "creditOrderableCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "krxCloseCalls" | "placedBodies" | "fundingStore" | "emitAccountUpdate"> = {
     holdings: opts.holdings ?? [],
     creditHoldings: opts.creditHoldings ?? [],
     openOrders: opts.openOrders ?? [],
@@ -233,6 +236,7 @@ export function setupOrderEnv(opts: {
     orderBook: ORDER_BOOK,
     quoteDepthPoints: [],
     krxBars: [],
+    krxClose: { date: null, price: null },
     blocked: false,
     accountNumberText: "12345678",
     ordersStatus,
@@ -286,6 +290,11 @@ export function setupOrderEnv(opts: {
       return { body: { symbol: CODE, venue: url.searchParams.get("venue"), period: url.searchParams.get("period"), bars: state.krxBars, current: null, nextBefore: null, seq: null } };
     }
     if (pathname.endsWith("/trades")) return { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } };
+    if (pathname.endsWith("/krx-close")) {
+      if (state.krxClose === "error") return errorResponse("종가 조회 실패", { status: 500, code: "internal" });
+      const body: SymbolKrxClose = { symbol: CODE, date: state.krxClose.date, price: state.krxClose.price };
+      return { body };
+    }
     if (pathname.endsWith("/day-summary")) {
       const price = opts.quotePrice ?? BASE;
       const summary: SymbolDaySummary = {
@@ -554,6 +563,7 @@ export function setupOrderEnv(opts: {
       api.calls.filter((c) => c.pathname.endsWith("/day-summary") && (venue === undefined || c.url.searchParams.get("venue") === venue)).length,
     quoteDepthCalls: () => api.calls.filter((c) => c.pathname.endsWith("/quote-depth")).length,
     barsCalls: () => api.calls.filter((c) => c.pathname === "/api/bars").length,
+    krxCloseCalls: () => api.calls.filter((c) => c.pathname.endsWith("/krx-close")).length,
     placedBodies: () => placed,
     fundingStore,
     emitAccountUpdate: (notice?: AccountUpdate) => {

@@ -7,6 +7,7 @@ export type EngineMarketQuery =
   | { readonly type: "trades"; readonly symbol: string; readonly venue: Venue; readonly limit: number; readonly pages: number; readonly minAmount: number }
   | { readonly type: "order_book"; readonly symbol: string; readonly venue: Venue }
   | { readonly type: "day_summary"; readonly symbol: string; readonly venue: Venue }
+  | { readonly type: "krx_close"; readonly symbol: string }
   | { readonly type: "fundamentals"; readonly symbol: string }
   | { readonly type: "program_trades"; readonly symbol: string; readonly pages: number | null }
   | { readonly type: "foreign_holdings"; readonly symbol: string; readonly from: string; readonly to: string }
@@ -190,6 +191,8 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
       const venue = parseOptionalVenue(params);
       return venue === null ? frontDoor("other") : direct({ type: "day_summary", symbol: code, venue });
     }
+    case "krx-close":
+      return direct({ type: "krx_close", symbol: code });
     case "fundamentals":
       return direct({ type: "fundamentals", symbol: code });
     case "program-trades": {

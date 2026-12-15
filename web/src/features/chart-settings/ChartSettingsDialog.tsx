@@ -216,7 +216,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <header className="cs-pop-head">
           <h2 className="cs-pop-title">차트 설정</h2>
           <span className="cs-pop-cell">{cellName}</span>
-          {onClose && <button type="button" className="icon-btn cs-pop-close" aria-label="닫기" title="닫기 (Esc)" onClick={onClose}><CloseIcon size={14} /></button>}
+          {onClose && <button type="button" className="icon-btn cs-pop-close" aria-label="닫기" onClick={onClose}><CloseIcon size={14} /></button>}
         </header>
       )}
       <nav className="cs-dock-pills" role="tablist" aria-label="차트 설정 메뉴" onKeyDown={handleNavKeyDown}>

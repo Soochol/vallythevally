@@ -113,11 +113,10 @@ impl Entry {
         }
     }
 
-    pub(super) fn reset_authed_state(&mut self) {
+    fn reset_socket_state(&mut self) {
         self.market.reset();
         self.origins = OriginShelf::default();
         self.invalidate_buying_power(None);
-        self.kis_credit_orders.clear();
         self.kis_approval = None;
         self.kis_cipher = None;
     }
@@ -303,7 +302,7 @@ impl Engine {
                 if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
                     out.push(Output::WsClose { key: id });
                 }
-                entry.reset_authed_state();
+                entry.reset_socket_state();
             }
         }
         entry.invalidate_buying_power(None);
@@ -515,7 +514,7 @@ impl Engine {
         {
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
             out.push(Output::WsClose { key: id });
-            entry.reset_authed_state();
+            entry.reset_socket_state();
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
         }
     }
@@ -558,7 +557,7 @@ impl Engine {
                 *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
             }
-            entry.reset_authed_state();
+            entry.reset_socket_state();
         }
     }
 

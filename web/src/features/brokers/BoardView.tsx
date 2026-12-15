@@ -314,7 +314,7 @@ const BrokerCard = memo(function BrokerCard({
       </span>
       {mode === "both" && (
         <span className="br-both-line" data-testid="broker-numbers" data-mode="both">
-          <span title="건수"><b data-testid="broker-event-count">{formatQuantity(eventCount)}</b>건</span>
+          <span><b data-testid="broker-event-count">{formatQuantity(eventCount)}</b>건</span>
           <span title={(cumulative ?? latestCumulative) < 0 ? "추정매도가" : "추정매수가"} data-testid="broker-est-price">
             {avgPrice === null ? "-" : formatPrice(avgPrice, false)}
           </span>

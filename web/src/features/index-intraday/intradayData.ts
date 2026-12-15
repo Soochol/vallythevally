@@ -35,8 +35,6 @@ export interface IntradayFeedResult {
   readonly firstError: string | null;
   readonly priorDayLabel: string | null;
   readonly liveConnected: boolean;
-  readonly paused: boolean;
-  togglePaused(): void;
   retrySeries(id: IndexSeries): void;
   retryAll(): void;
 }
@@ -58,7 +56,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   );
 
   const visible = useWindowVisible();
-  const [paused, setPaused] = useState(false);
   const [loads, setLoads] = useState<Partial<Record<IndexSeries, SeriesLoadState>>>({});
   const [retrySeq, setRetrySeq] = useState<Partial<Record<IndexSeries, number>>>({});
   const [liveBuckets, setLiveBuckets] = useState<Partial<Record<IndexSeries, LiveMinuteBuckets>>>({});
@@ -184,7 +181,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   }, [visible, availableSelected, retrySeq]);
 
   useEffect(() => {
-    if (!visible || paused || activeSymbols.length === 0) return;
+    if (!visible || activeSymbols.length === 0) return;
     const release = quoteBook.lease(activeSymbols);
 
     let rafId = 0;
@@ -227,7 +224,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
       for (const unsub of unsubs) unsub();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [visible, paused, availableSelected, activeSymbols]);
+  }, [visible, availableSelected, activeSymbols]);
 
   const series = useMemo(() => {
     const map: Partial<Record<IndexSeries, SeriesRuntime>> = {};
@@ -299,10 +296,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     });
   }, [availableSelected]);
 
-  const togglePaused = useCallback(() => {
-    setPaused((prev) => !prev);
-  }, []);
-
   return {
     series,
     anyLoaded,
@@ -311,8 +304,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     firstError,
     priorDayLabel,
     liveConnected,
-    paused,
-    togglePaused,
     retrySeries,
     retryAll,
   };

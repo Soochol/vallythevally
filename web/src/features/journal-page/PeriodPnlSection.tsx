@@ -487,7 +487,6 @@ export function PeriodPnlSection({
                         tabIndex={0}
                         className={row.summary.count === 0 ? "jrn-psec-empty-row" : undefined}
                         data-testid={`period-pnl-row-${row.key}`}
-                        title={`클릭: ${DRILL_HINT[effectiveGrain]}`}
                         onClick={() => activateRow(row)}
                         onKeyDown={(e) => onRowKeyDown(e, row)}
                       >

@@ -506,7 +506,7 @@ export const ResultTable = memo(function ResultTable({
       ))}
     </colgroup>
     <TableHead className="sticky top-0 z-[var(--z-sticky)]">
-      <tr title={RESULT_KEYS_HINT}>
+      <tr>
       {columns.map(({ key, label }, index) => (
         <SortHead
           key={key}

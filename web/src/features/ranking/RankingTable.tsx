@@ -73,7 +73,7 @@ function RankingTableRowFrame({ windowId, row, columns, hidden, activeRow, onCho
         {places && <small className={`rk-tone-${places.tone}`} data-testid="ranking-places">{places.text}</small>}
       </td>
       <td className="rk-name">
-        <b title={[`${row.name} ${row.code}`, ...hidden.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
+        <b title={[row.name, ...hidden.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
       </td>
       {columns.map((c) => (
         <td key={c.key} data-col={c.key} className={`rk-num ${c.rate ? "" : `rk-tone-${c.cell(row).tone}`}`}>

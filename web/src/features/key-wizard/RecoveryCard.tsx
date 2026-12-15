@@ -62,7 +62,7 @@ export function RecoveryCard({
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {ips.map((ip) => (
-            <span key={ip} className="flex h-9 items-center rounded-m bg-bg px-3 font-mono text-m text-text">
+            <span key={ip} className="select-text flex h-9 items-center rounded-m bg-bg px-3 font-mono text-m text-text">
               {ip}
             </span>
           ))}

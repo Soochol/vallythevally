@@ -481,3 +481,64 @@ test("직결 키움 오류(502·연결 끊김·8050)가 나면 프론트도어�
 
   expect(new Set(fallbackServed)).toEqual(new Set(["bars", "themes", "order-book"]));
 });
+
+test.describe("정규장 마감 뒤 직결 KRX종가", () => {
+  test.use({ clockStart: "20261109170000" });
+
+  test("10호가창의 KRX종가는 직결 ka11081로 받고 ka10080과 프론트도어는 부르지 않는다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
+    await showDirectMeta(context, gateway);
+    kiwoom.apiAnswer = (request) => {
+      if (request.apiId === "ka10095") {
+        return {
+          body: JSON.stringify({
+            return_code: 0,
+            return_msg: "",
+            atn_stk_infr: [
+              {
+                stk_cd: `${CODE}_AL`,
+                cur_prc: "+172000",
+                base_pric: "170000",
+                open_pric: "+171000",
+                high_pric: "+172500",
+                low_pric: "+170500",
+                trde_qty: "100000",
+                trde_prica: "17150",
+                dt: "20261109",
+                cntr_tm: "165500",
+              },
+            ],
+          }),
+        };
+      }
+      if (request.apiId === "ka11081") {
+        return {
+          body: JSON.stringify({
+            return_code: 0,
+            return_msg: "",
+            result_list: [{ dt: "20261109", cur_prc: "-171700" }],
+          }),
+        };
+      }
+      return makeSyntheticMarketAnswer(request);
+    };
+    setupLinkedChartLayout(scenario, "D");
+    await bootDirectReady(page, kiwoom, owners);
+
+    const frontDoor: string[] = [];
+    const watched = new Set([`/api/symbols/${CODE}/krx-close`, `/api/symbols/${CODE}/day-summary`]);
+    page.on("request", (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (watched.has(pathname)) frontDoor.push(pathname);
+    });
+
+    await addWindow(page, /^10호가/);
+    const krxCloseSlot = page.getByTestId("ladder-info").and(page.locator('[data-label="KRX종가"]'));
+    await expect(krxCloseSlot.locator("b")).toHaveText("171,700");
+
+    expect(kiwoom.apiRequests.some((r) => r.apiId === "ka10095")).toBe(true);
+    const closeCall = kiwoom.apiRequests.find((r) => r.apiId === "ka11081");
+    expect(closeCall?.body).toEqual({ stk_cd: CODE, base_dt: expect.stringMatching(/^\d{8}$/), upd_stkpc_tp: "1" });
+    expect(kiwoom.apiRequests.filter((r) => r.apiId === "ka10080")).toEqual([]);
+    expect(frontDoor).toEqual([]);
+  });
+});

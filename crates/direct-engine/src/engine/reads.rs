@@ -30,7 +30,7 @@ use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_o
 use super::key::{AccountPhase, Entry, KeyPhase};
 use super::lifecycle::Rejection;
 use super::orders::CREDIT_INELIGIBLE_TEXT;
-use super::origin::Sharers;
+use super::origin::{Sharers, names};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
 
@@ -436,9 +436,9 @@ impl Engine {
                             order.credit = true;
                         }
                     }
-                    if !revoked {
+                    if !revoked && !changed_meanwhile.contains(&None) {
                         let open_nos: HashSet<&OrderNo> = items.iter().map(|order| &order.order_no).collect();
-                        entry.kis_credit_orders.retain(|order_no| open_nos.contains(order_no));
+                        entry.kis_credit_orders.retain(|order_no| open_nos.contains(order_no) || names(&changed_meanwhile, order_no));
                     }
                 }
                 if !revoked

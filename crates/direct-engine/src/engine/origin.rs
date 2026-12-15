@@ -10,6 +10,7 @@ use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::order::{amend_request, cancel_request};
 
 use crate::call::Output;
+use crate::command::AccountQuery;
 
 use super::orders::{Outbound, OutboundApi};
 use super::reads::{Purpose, Read, pages};
@@ -29,7 +30,7 @@ impl Change {
     }
 }
 
-fn names(changes: &[Option<OrderNo>], number: &OrderNo) -> bool {
+pub(super) fn names(changes: &[Option<OrderNo>], number: &OrderNo) -> bool {
     changes.iter().any(|changed| changed.as_ref().is_none_or(|changed| changed == number))
 }
 
@@ -98,7 +99,7 @@ impl Engine {
         });
         let waiting = self.queued_reads.iter_mut().map(|(_, read)| read);
         for read in sent.chain(waiting).filter(|read| read.key == owner) {
-            if let Purpose::Query { changed_meanwhile, .. } = &mut read.purpose {
+            if let Purpose::Query { query: AccountQuery::OpenOrders, changed_meanwhile, .. } = &mut read.purpose {
                 changed_meanwhile.push(changed.cloned());
             }
         }

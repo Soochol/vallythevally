@@ -4,7 +4,7 @@ import { classifyMarketRequest, ONE_YEAR_SECS, type FrontDoorReason } from "./di
 const NOW_SEC = 1_794_214_800;
 
 describe("directMarketRoute", () => {
-  test("classifies all 11 direct market REST endpoints into EngineMarketQuery", () => {
+  test("classifies all 12 direct market REST endpoints into EngineMarketQuery", () => {
     expect(classifyMarketRequest("GET", "/api/bars?symbol=005930&venue=combined&period=1m&limit=500", NOW_SEC)).toEqual({
       route: "direct",
       query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
@@ -42,6 +42,10 @@ describe("directMarketRoute", () => {
     expect(classifyMarketRequest("GET", "/api/symbols/005930/day-summary?venue=krx", NOW_SEC)).toEqual({
       route: "direct",
       query: { type: "day_summary", symbol: "005930", venue: "krx" },
+    });
+    expect(classifyMarketRequest("GET", "/api/symbols/005930/krx-close", NOW_SEC)).toEqual({
+      route: "direct",
+      query: { type: "krx_close", symbol: "005930" },
     });
     expect(classifyMarketRequest("GET", "/api/symbols/005930/fundamentals", NOW_SEC)).toEqual({
       route: "direct",
@@ -143,6 +147,7 @@ describe("directMarketRoute", () => {
       ["GET", "/api/symbols/IDX:001/trades"],
       ["GET", "/api/symbols/IDX:001/order-book"],
       ["GET", "/api/symbols/IDX:001/day-summary"],
+      ["GET", "/api/symbols/IDX:001/krx-close"],
       ["GET", "/api/symbols/IDX:001/fundamentals"],
       ["GET", "/api/symbols/005930/trades?limit=0"],
       ["GET", "/api/symbols/005930/trades?limit=501"],

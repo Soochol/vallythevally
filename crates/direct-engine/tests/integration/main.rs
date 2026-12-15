@@ -2,6 +2,7 @@ mod cancel_timeline;
 mod credit;
 mod invariants;
 mod kis;
+mod kis_credit_tag;
 mod market;
 mod origin_share;
 mod scenarios;

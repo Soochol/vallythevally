@@ -5,14 +5,14 @@ use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
 use super::api::{
-    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, StockBasicInfo, StockList, StockOrderBook,
+    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, RegularDailyChart, StockBasicInfo, StockList, StockOrderBook,
     StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
 };
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
-use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
+use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes, parse_regular_close};
 use browser_contract as api;
 use crate::market_source::{
-    ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals,
+    ChartPage, Cursor, DaySummary, Directory, MAX_LIST_PAGES, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, RegularClose, SourceError, SourceFailure, StockFundamentals,
     TapePage, directory_of,
 };
 
@@ -190,6 +190,12 @@ async fn day_summary<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, p
     Ok(parse_day_summary(&page.body, code, venue))
 }
 
+async fn regular_close<P: KiwoomPages>(pages: &P, code: StockCode, base: KstDate, priority: Priority) -> Result<Option<RegularClose>, SourceError>
+{
+    let page = pages.page(&RegularDailyChart::new(code, base), None, priority, MergeScope::default()).await.map_err(Into::into)?;
+    Ok(parse_regular_close(&page.body, base))
+}
+
 async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
 {
     const MINUTE: &str = "달력 봉이 아니면 분봉이다";
@@ -305,6 +311,10 @@ impl<S: KiwoomSource> MarketSource for S {
 
     fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
         self.kiwoom_day_summary(code, venue, priority)
+    }
+
+    fn regular_close(&self, code: StockCode, base: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<RegularClose>, SourceError>> {
+        Box::pin(regular_close(self, code, base, priority))
     }
 
     fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>> {

@@ -14,19 +14,16 @@ export type IndexSeriesColor = IndicatorToken | HexColor;
 export interface IndexSeriesMeta {
   readonly id: IndexSeries;
   readonly name: string;
-  readonly shortName: string;
   readonly symbol: SymbolCode | null;
   readonly defaultColor: IndicatorToken;
   readonly defaultWidth: IndexLineWidth;
-  readonly dashed: boolean;
   readonly available: boolean;
-  readonly lockedReason?: string;
 }
 
 export const INDEX_SERIES_ORDER: readonly IndexSeries[] = [
   "kospi",
-  "kospi200",
   "kosdaq",
+  "kospi200",
   "kospi200Futures",
 ];
 
@@ -42,45 +39,38 @@ export const INDEX_SERIES_META: Readonly<Record<IndexSeries, IndexSeriesMeta>> =
   kospi: {
     id: "kospi",
     name: "코스피",
-    shortName: "코스피",
     symbol: "IDX:001",
     defaultColor: "ind-1",
     defaultWidth: 2,
-    dashed: false,
     available: true,
   },
   kospi200: {
     id: "kospi200",
     name: "코스피200",
-    shortName: "K200",
     symbol: "IDX:201",
     defaultColor: "ind-2",
     defaultWidth: 2,
-    dashed: false,
     available: true,
   },
   kosdaq: {
     id: "kosdaq",
     name: "코스닥",
-    shortName: "코스닥",
     symbol: "IDX:101",
     defaultColor: "ind-3",
     defaultWidth: 2,
-    dashed: false,
     available: true,
   },
   kospi200Futures: {
     id: "kospi200Futures",
     name: "코스피200 선물",
-    shortName: "선물",
     symbol: null,
     defaultColor: "ind-4",
     defaultWidth: 2,
-    dashed: true,
     available: false,
-    lockedReason: "선물은 다른 증권사 연결이 필요합니다",
   },
 });
+
+export const SHOWN_INDEX_SERIES: readonly IndexSeries[] = INDEX_SERIES_ORDER.filter((id) => INDEX_SERIES_META[id].available);
 
 export const DEFAULT_INDEX_SPAN: IndexSpan = "regular";
 export const DEFAULT_INDEX_SCALE: IndexScale = "symmetric";
