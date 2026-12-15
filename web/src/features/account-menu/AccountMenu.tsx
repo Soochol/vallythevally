@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { appliedThemeMode, chooseThemeMode, DEFAULT_THEME_MODE, subscribeTheme, type ThemeMode } from "../../persist/theme";
+import { type KeyboardEvent, type MutableRefObject, type RefObject, useEffect, useRef, useState } from "react";
+import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { logoutPublic } from "../../session/accountActions";
 import { useSelectionStore } from "../../stores/selection";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
@@ -56,7 +57,7 @@ interface Props {
 }
 
 export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, escapeRef }: Props) {
-  const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
+  const mode = useThemeMode();
   const command = useCommand();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutItem = useRef<HTMLButtonElement>(null);
