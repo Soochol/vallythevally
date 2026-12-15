@@ -14,7 +14,7 @@ import { PERIOD_ORDER } from "./crosshairSync";
 import type { DaySeparators } from "./daySeparators";
 import type { FineBars } from "./fineBars";
 import type { IndicatorLayer } from "./indicators/layer";
-import type { InitialRange } from "./initialRange";
+import type { ChartViewport } from "./chartViewport";
 import type { JumpableFeed } from "./jumpFeed";
 import type { LegendScheduler } from "./legendScheduler";
 
@@ -43,18 +43,13 @@ export interface ChartTickReplayHost {
   readonly clearPendingDraw: () => void;
   readonly queuePendingDraw: (t: UnixSeconds, bar: Bar) => void;
   readonly exposeBarsToE2e: () => void;
-  readonly withDataGuard: (f: () => void) => void;
-  readonly preserveTime: (change: () => void) => void;
   readonly setBars: (bars: Bar[]) => void;
-  readonly fitInitialRange: () => void;
-  readonly fitEndingAt: (endT: UnixSeconds) => void;
-  readonly clearPendingEnd: () => void;
   readonly hideOlderLoading: () => void;
   readonly emitReady: () => void;
   readonly refreshReady: () => void;
   readonly updateHistoryEnd: () => void;
   readonly onStatus: (status: CellStatus) => void;
-  readonly initialRange: () => InitialRange;
+  readonly viewport: () => ChartViewport;
   readonly feed: () => JumpableFeed;
   readonly fineBars: () => FineBars;
   readonly indicators: () => IndicatorLayer;
@@ -90,7 +85,7 @@ export class ChartTickReplay {
       this.host.setHoverIndex(null);
       this.host.setFinancialHoverTime(null);
       this.host.clearPendingKeep();
-      this.host.initialRange().release();
+      this.host.viewport().release();
       this.host.setReady(null);
       this.host.clearPendingDraw();
       this.host.onStatus({ kind: "loading" });
@@ -220,12 +215,12 @@ export class ChartTickReplay {
 
   onJumpEntered(raw: History, jumpInterval: BarInterval | null): boolean {
     if (this.current === null) return false;
-    this.host.clearPendingEnd();
+    this.host.viewport().cancelWaitingEnd();
     this.current = { ...this.current, priorBars: displayBars(raw) };
     this.applyFrame(this.current.engine.getFrame(), false);
     const bars = this.host.bars();
     const end = jumpInterval ? lastBarBefore(bars, jumpInterval) : null;
-    if (end) this.host.fitEndingAt(bars[end.index]!.t);
+    if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
     this.host.compare().coverFrom(this.host.legendScheduler().leftT());
     this.host.updateHistoryEnd();
     return true;
@@ -305,7 +300,7 @@ export class ChartTickReplay {
       }
       this.host.legendScheduler().requestTailLegendSources(next.length - 1);
     } else if (plan.preserveRange) {
-      this.host.preserveTime(() => {
+      this.host.viewport().keep(() => {
         this.host.setBars(next);
         indicators.reset(plan.history);
       });
@@ -315,10 +310,10 @@ export class ChartTickReplay {
     } else {
       this.host.setHoverIndex(null);
       this.host.setFinancialHoverTime(null);
-      this.host.withDataGuard(() => {
+      this.host.viewport().silently(() => {
         this.host.setBars(next);
         indicators.reset(plan.history);
-        if ((refit || prev.length === 0) && next.length > 0) this.host.fitInitialRange();
+        if ((refit || prev.length === 0) && next.length > 0) this.host.viewport().showLatest();
       });
       this.host.legendScheduler().renderLegend();
     }

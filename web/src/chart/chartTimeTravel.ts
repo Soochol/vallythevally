@@ -1,4 +1,4 @@
-import type { IChartApi, IRange } from "lightweight-charts";
+import type { IChartApi } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { KstDate } from "../api/generated/KstDate";
 import type { Period } from "../api/generated/Period";
@@ -9,13 +9,13 @@ import { copyDisplayBars, displayBars, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
 import type { AxisSizer } from "./axisSizer";
 import type { ChartTickReplay } from "./chartTickReplay";
-import { barIndexAfter, barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
+import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
+import type { ChartViewport } from "./chartViewport";
 import type { CompareLayer } from "./compare";
 import type { BarInterval } from "./crosshairSync";
 import { cutoffAt, type DayCutoff, stepCutoff } from "./dayCutoff";
 import type { IndicatorLayer } from "./indicators/layer";
 import { isTailChange } from "./indicators/sync";
-import type { FitInput, InitialRange } from "./initialRange";
 import { dayInterval, stepTradingWeekday } from "./jumpDate";
 import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
 import type { JumpableFeed } from "./jumpFeed";
@@ -96,9 +96,6 @@ export interface ChartTimeTravelHost {
   readonly setBars: (bars: Bar[], owned?: boolean) => void;
   readonly clearPendingDraw: () => void;
   readonly exposeBarsToE2e: () => void;
-  readonly withDataGuard: (f: () => void) => void;
-  readonly preserveTime: (change: () => void) => void;
-  readonly preserveView: (change: () => void) => void;
   readonly syncFinancials: () => void;
   readonly syncCompare: () => void;
   readonly syncMicroFeeds: () => void;
@@ -107,7 +104,7 @@ export interface ChartTimeTravelHost {
   readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   readonly onNotice?: (message: string) => void;
   readonly feed: () => JumpableFeed;
-  readonly initialRange: () => InitialRange;
+  readonly viewport: () => ChartViewport;
   readonly savedMode: () => SavedMode;
   readonly indicators: () => IndicatorLayer;
   readonly compare: () => CompareLayer;
@@ -135,11 +132,8 @@ export class ChartTimeTravel {
       if (this.host.feed().filling) this.patchReady({ olderLoading: true });
     },
   );
-  private soughtPast = false;
   private reloadingShownBars = false;
   private preserveMicroOnReset = false;
-  private pendingEnd: UnixSeconds | null = null;
-  private fittedEnd: UnixSeconds | null = null;
   private dayCutoffState: DayCutoffState = LIVE_DAY_CUTOFF;
 
   constructor(private readonly host: ChartTimeTravelHost) {}
@@ -167,24 +161,12 @@ export class ChartTimeTravel {
     return this.dayCutoffState.kind !== "live";
   }
 
-  hasPendingEnd(): boolean {
-    return this.pendingEnd !== null;
-  }
-
-  clearPendingEnd(): void {
-    this.pendingEnd = null;
-  }
-
   clearPendingKeep(): void {
     this.pendingKeep = null;
   }
 
   coverNextFrame(): void {
     this.olderFill.coverNextFrame();
-  }
-
-  markSoughtPast(): void {
-    this.soughtPast = true;
   }
 
   onFocusVisibleRange(): void {
@@ -202,7 +184,7 @@ export class ChartTimeTravel {
     return (this.host.ready() !== null || this.reloadingShownBars)
       && this.host.bars().length > 0
       && this.pendingKeep === null
-      && this.pendingEnd === null
+      && !this.host.viewport().waitsForSize
       && this.exitingJump === null
       && !this.returningToLive
       && !this.host.tickReplay().isActive();
@@ -334,7 +316,7 @@ export class ChartTimeTravel {
       this.exitingJump = null;
       void feed.endMode();
       if (this.host.ready() === null && this.host.bars().length > 0) {
-        this.fitInitialRange();
+        this.host.viewport().showLatest();
         this.commitReady(false);
       }
       return;
@@ -355,47 +337,12 @@ export class ChartTimeTravel {
       return;
     }
     if (!this.settlingKeep && this.host.bars().length > 0) {
-      this.pendingEnd = null;
-      this.fitInitialRange();
+      this.host.viewport().showLatest();
     }
   }
 
   jumpBadgeState(): JumpBadgeState | null {
     return this.lastJumpBadge;
-  }
-
-  refitInitialRange(): IRange<number> | null {
-    const initial = this.host.initialRange();
-    if (!initial.held) return this.fitInitialRange();
-    this.soughtPast = false;
-    const input = this.fittedEnd !== null
-      ? this.endPinnedFitInput(this.fittedEnd)
-      : this.fitInput(this.host.bars(), this.host.axisSizer().rightOffset());
-    return initial.refit(input);
-  }
-
-  fitInitialRange(): IRange<number> | null {
-    this.fittedEnd = null;
-    this.soughtPast = false;
-    return this.host.initialRange().fit(this.fitInput(this.host.bars(), this.host.axisSizer().rightOffset()));
-  }
-
-  private fitInput(bars: readonly Bar[], rightOffset: number): FitInput {
-    const view = this.host.view();
-    return {
-      bars,
-      period: this.host.period(),
-      visibleBars: view?.settings.visibleBars ?? null,
-      narrow: this.host.axisSizer().narrow,
-      rightOffset,
-      replaying: this.host.tickReplay().isActive(),
-    };
-  }
-
-  private barsThrough(endT: UnixSeconds | null): readonly Bar[] {
-    const bars = this.host.bars();
-    const after = endT === null ? -1 : barIndexAfter(bars, endT);
-    return after === -1 ? bars : bars.slice(0, after);
   }
 
   private rightEdgeT(period = this.host.period()): UnixSeconds | null {
@@ -426,7 +373,7 @@ export class ChartTimeTravel {
       const h = this.host.deriveHistory(rawHistory);
       this.host.setHistory(h);
       const bars = copyDisplayBars(h);
-      this.host.withDataGuard(() => {
+      this.host.viewport().silently(() => {
         this.host.setBars(bars, true);
         this.host.indicators().reset(h);
         this.host.syncFinancials();
@@ -439,7 +386,7 @@ export class ChartTimeTravel {
     if (this.host.disposed() || token !== this.jumpToken || outcome === "cancelled") return outcome;
     if (!this.extendingJump && this.host.ready() === null) {
       if (this.host.bars().length > 0) {
-        if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
+        if (outcome === "empty" || outcome === "failed") this.host.viewport().showLatest();
         this.commitReady(this.isPastView());
       } else if (outcome === "empty" && this.host.history() !== null) {
         this.host.compare().coverFrom(this.host.legendScheduler().leftT());
@@ -462,7 +409,7 @@ export class ChartTimeTravel {
     const today = kstDateOf(nowSeconds());
     if (date >= today) {
       if (this.dayCutoffState.kind !== "live" || this.host.feed().mode !== null) this.endJumpMode();
-      else if (this.host.bars().length > 0) this.fitInitialRange();
+      else if (this.host.bars().length > 0) this.host.viewport().showLatest();
       return "live";
     }
     if (view.period === "D") return this.enterDayCutoff(date);
@@ -486,17 +433,16 @@ export class ChartTimeTravel {
         if (dir > 0) {
           if (idx === -1 || idx >= bars.length - 1) return { date: today, outcome: "noop" };
           if (idx + 1 >= bars.length - 1) {
-            this.pendingEnd = null;
-            this.fitInitialRange();
+            this.host.viewport().showLatest();
             return { date: today, outcome: "live" };
           }
           const nextBar = bars[idx + 1]!;
-          this.fitEndingAt(nextBar.t);
+          this.host.viewport().showEndingAt(nextBar.t);
           return { date: kstDateOf(nextBar.t), outcome: "moved" };
         }
         if (idx > 0) {
           const prevBar = bars[idx - 1]!;
-          this.fitEndingAt(prevBar.t);
+          this.host.viewport().showEndingAt(prevBar.t);
           return { date: kstDateOf(prevBar.t), outcome: "moved" };
         }
         if (idx === 0) {
@@ -512,7 +458,7 @@ export class ChartTimeTravel {
           const newIdx = barIndexAt(currentBars, firstT);
           if (newIdx > 0) {
             const prevBar = currentBars[newIdx - 1]!;
-            this.fitEndingAt(prevBar.t);
+            this.host.viewport().showEndingAt(prevBar.t);
             return { date: kstDateOf(prevBar.t), outcome: "moved" };
           }
           return { date: kstDateOf(firstT), outcome: reached === "failed" ? "failed" : "empty" };
@@ -526,8 +472,7 @@ export class ChartTimeTravel {
         if (atLiveEnd) return { date: today, outcome: "noop" };
         const target = stepTradingWeekday(kstDateOf(rightBar.t), 1);
         if (target >= today) {
-          this.pendingEnd = null;
-          this.fitInitialRange();
+          this.host.viewport().showLatest();
           return { date: today, outcome: "live" };
         }
         return { date: target, outcome: await this.jumpToDate(target) };
@@ -570,26 +515,25 @@ export class ChartTimeTravel {
     if (tail) {
       this.host.setBarsRef(bars, false);
       this.host.clearPendingDraw();
-      this.host.withDataGuard(() => {
+      this.host.viewport().silently(() => {
         updateMainBar(this.host.main(), addedBar);
         this.host.compare().realign(bars);
         this.host.exposeBarsToE2e();
         this.host.indicators().advance(h, addedBar, "confirmed");
         this.host.syncFinancials();
-        this.fitEndingAt(addedBar.t);
+        this.host.viewport().showEndingAt(addedBar.t);
       });
       this.host.legendScheduler().requestTailLegendSources(bars.length - 1);
     } else {
-      this.host.withDataGuard(() => {
+      this.host.viewport().silently(() => {
         this.host.setBars(copyDisplayBars(h), true);
         this.host.indicators().reset(h);
         this.host.syncFinancials();
         if (bars.length > 0) {
           if (fit === "live") {
-            this.pendingEnd = null;
-            this.fitInitialRange();
+            this.host.viewport().showLatest();
           } else {
-            this.fitEndingAt(bars[bars.length - 1]!.t);
+            this.host.viewport().showEndingAt(bars[bars.length - 1]!.t);
           }
         }
       });
@@ -618,7 +562,7 @@ export class ChartTimeTravel {
         const bars = copyDisplayBars(next);
         this.host.setHoverIndex(null);
         this.host.setFinancialHoverTime(null);
-        this.host.preserveTime(() => {
+        this.host.viewport().keep(() => {
           this.host.setBars(bars, true);
           this.host.indicators().reset(next);
           this.host.syncFinancials();
@@ -751,8 +695,7 @@ export class ChartTimeTravel {
       if (activeCutoff !== null) {
         this.endJumpMode();
       } else {
-        this.pendingEnd = null;
-        this.fitInitialRange();
+        this.host.viewport().showLatest();
       }
       return { date: today, outcome: "live" };
     }
@@ -868,7 +811,7 @@ export class ChartTimeTravel {
     if (outcome === "empty") return outcome;
     const bars = this.host.bars();
     const end = lastBarBefore(bars, request.interval, view.period);
-    if (end) this.fitEndingAt(bars[end.index]!.t);
+    if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
     return outcome;
   }
 
@@ -912,7 +855,7 @@ export class ChartTimeTravel {
       return;
     }
     if (this.host.bars().length > 0) {
-      this.fitInitialRange();
+      this.host.viewport().showLatest();
       this.commitReady(false);
       return;
     }
@@ -962,7 +905,7 @@ export class ChartTimeTravel {
     if (pendingDayCutoff !== null) this.dayCutoffState = LIVE_DAY_CUTOFF;
     const pendingKeep = this.pendingKeep;
     this.pendingKeep = null;
-    this.pendingEnd = null;
+    this.host.viewport().cancelWaitingEnd();
     if (pendingDayCutoff !== null && this.host.view()?.period === "D") {
       this.host.setHoverIndex(null);
       this.host.setFinancialHoverTime(null);
@@ -1005,12 +948,12 @@ export class ChartTimeTravel {
       this.host.syncFinancials();
     };
     if (keepsView && bars.length > 0) {
-      this.host.preserveView(applyBars);
+      this.host.viewport().reload(applyBars);
       this.olderFill.coverNextFrame();
     } else {
-      this.host.withDataGuard(() => {
+      this.host.viewport().silently(() => {
         applyBars();
-        if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.fitInitialRange();
+        if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.host.viewport().showLatest();
       });
     }
     if (fromExitingJump) {
@@ -1068,8 +1011,7 @@ export class ChartTimeTravel {
     }
     const pendingKeep = this.pendingKeep;
     this.pendingKeep = null;
-    this.pendingEnd = null;
-    this.host.initialRange().release();
+    this.host.viewport().release();
     this.host.setRawHistory(raw);
     const h = this.host.deriveHistory(raw);
     this.host.setHistory(h);
@@ -1079,7 +1021,7 @@ export class ChartTimeTravel {
     this.host.clearStalledAt();
     this.host.syncMicroFeeds();
     const bars = copyDisplayBars(h);
-    this.host.withDataGuard(() => {
+    this.host.viewport().silently(() => {
       this.host.setBars(bars, true);
       this.host.indicators().reset(h);
     });
@@ -1106,8 +1048,8 @@ export class ChartTimeTravel {
         void this.extendJumpToInterval(this.jumpInterval, this.jumpToken);
       } else {
         this.publishReady({ kind: "ready", latest, prev: bars[bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, historyEnd: null });
-        if (end) this.fitEndingAt(bars[end.index]!.t);
-        else this.fitInitialRange();
+        if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
+        else this.host.viewport().showLatest();
         if (feed.activeDate !== null) this.renderBadge();
       }
     } else if (this.host.regularFilterActive() && h.nextBefore !== null) {
@@ -1136,8 +1078,8 @@ export class ChartTimeTravel {
       const latest = bars[bars.length - 1];
       if (!latest) return;
       const end = lastBarBefore(bars, target);
-      if (end) this.fitEndingAt(bars[end.index]!.t);
-      else this.fitInitialRange();
+      if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
+      else this.host.viewport().showLatest();
       this.commitReady(true);
     } finally {
       if (token === this.jumpToken) {
@@ -1202,30 +1144,6 @@ export class ChartTimeTravel {
     this.host.onJumpBadge?.(next);
   }
 
-  fitEndingAt(endT: UnixSeconds): void {
-    this.pendingEnd = endT;
-    this.flushPendingEnd();
-  }
-
-  fitRangeEndingAt(endT: UnixSeconds): IRange<number> | null {
-    this.fittedEnd = endT;
-    this.soughtPast = false;
-    return this.host.initialRange().fit(this.endPinnedFitInput(endT));
-  }
-
-  private endPinnedFitInput(endT: UnixSeconds): FitInput {
-    const shown = barIndexAfter(this.host.bars(), endT);
-    return this.fitInput(this.barsThrough(endT), shown === -1 ? this.host.axisSizer().rightOffset() : 0);
-  }
-
-  flushPendingEnd(): void {
-    const endT = this.pendingEnd;
-    if (endT === null || this.host.disposed() || this.host.el.clientWidth === 0 || this.host.el.clientHeight === 0) return;
-    this.pendingEnd = null;
-    this.fitRangeEndingAt(endT);
-    if (this.isPastView()) this.renderBadge();
-  }
-
   onPrepended(raw: History, added: number, more = false): void {
     this.host.setRawHistory(raw);
     if (added > 0) this.olderFill.coverNextFrame();
@@ -1238,12 +1156,12 @@ export class ChartTimeTravel {
     const h = this.host.deriveHistory(raw);
     this.host.setHistory(h);
     const bars = copyDisplayBars(h);
-    if (bars.length > prevLen) this.soughtPast = false;
+    if (bars.length > prevLen) this.host.viewport().clearSoughtPast();
     if (wasLoadingEmpty) {
       if (this.enteringJump !== null) return;
       if (this.extendingJump) {
         if (bars.length > 0) {
-          this.host.withDataGuard(() => {
+          this.host.viewport().silently(() => {
             this.host.setBars(bars, true);
             this.host.indicators().reset(h);
           });
@@ -1254,10 +1172,10 @@ export class ChartTimeTravel {
       const latest = bars[bars.length - 1];
       if (latest) {
         this.pendingKeep = null;
-        this.host.withDataGuard(() => {
+        this.host.viewport().silently(() => {
           this.host.setBars(bars, true);
           this.host.indicators().reset(h);
-          if (pendingKeep === null) this.fitInitialRange();
+          if (pendingKeep === null) this.host.viewport().showLatest();
         });
         if (pendingKeep !== null) {
           this.host.setReady(null);
@@ -1276,7 +1194,7 @@ export class ChartTimeTravel {
         });
         if (this.host.feed().activeDate !== null && this.jumpInterval) {
           const end = lastBarBefore(bars, this.jumpInterval);
-          if (end) this.fitEndingAt(bars[end.index]!.t);
+          if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
         }
         this.host.compare().coverFrom(this.host.legendScheduler().leftT());
         this.host.legendScheduler().renderLegend();
@@ -1293,7 +1211,7 @@ export class ChartTimeTravel {
     if (!more) this.hideOlderLoading();
     if (added === 0) return this.updateHistoryEnd();
     if (bars.length === prevLen) return this.updateHistoryEnd();
-    this.host.preserveTime(() => {
+    this.host.viewport().keep(() => {
       this.host.setBars(bars, true);
       this.host.indicators().prepend(h);
     });
@@ -1340,7 +1258,7 @@ export class ChartTimeTravel {
     const r = this.host.chart().timeScale().getVisibleLogicalRange();
     const tickReplay = this.host.tickReplay();
     const canHitEnd = !tickReplay.isActive() || tickReplay.canLoadPrior();
-    const reached = this.soughtPast && canHitEnd && this.host.history()?.nextBefore === null && r !== null && r.from < 0.5;
+    const reached = this.host.viewport().soughtPast && canHitEnd && this.host.history()?.nextBefore === null && r !== null && r.from < 0.5;
     const end: HistoryEnd | null = !reached ? null : isIntraday(view.period) ? "intraday" : "longer";
     if (end !== ready.historyEnd) this.patchReady({ historyEnd: end });
   }
@@ -1362,7 +1280,7 @@ export class ChartTimeTravel {
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     this.pendingKeep = null;
     this.jumpInterval = null;
-    this.host.initialRange().release();
+    this.host.viewport().release();
     this.host.setReady(null);
     if (clearRaw) this.host.setRawHistory(null);
     this.host.setHistory(null);
