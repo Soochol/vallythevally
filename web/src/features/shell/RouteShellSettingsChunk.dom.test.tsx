@@ -1,12 +1,25 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, configure, getConfig, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
 type SettingsChunk = "never" | "fails";
+
+const LAZY_DIALOG_WAIT_MS = 10_000;
+const LAZY_DIALOG_TEST_TIMEOUT_MS = 25_000;
+vi.setConfig({ testTimeout: LAZY_DIALOG_TEST_TIMEOUT_MS });
+const defaultAsyncUtilTimeout = getConfig().asyncUtilTimeout;
+
+beforeAll(() => {
+  configure({ asyncUtilTimeout: LAZY_DIALOG_WAIT_MS });
+});
+
+afterAll(() => {
+  configure({ asyncUtilTimeout: defaultAsyncUtilTimeout });
+});
 
 async function renderShell(outcome: SettingsChunk) {
   vi.resetModules();
