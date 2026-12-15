@@ -264,69 +264,59 @@ def matching_specs_by_prefix(specs, prefixes):
     return matched
 
 
-def select_quick_e2e_specs(root, base="origin/main", changed=None):
-    specs = available_specs(root)
+def affected_specs(root, specs, changed_paths):
     spec_set = set(specs)
-    core = [spec for spec in CORE_E2E_SPECS if spec in spec_set]
-    changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
     direct_specs = []
-    seen_direct = set()
     domain_specs = []
-    seen_domain = set()
+    broad_paths = []
     importers = direct_import_importers(root, specs)
-    truncated = False
-    expand_all = False
 
     for path in changed_paths:
         if path.startswith("web/e2e/") and path.endswith(".spec.ts"):
             rel = path[len("web/"):]
-            if rel in spec_set and rel not in seen_direct:
-                seen_direct.add(rel)
+            if rel in spec_set:
                 direct_specs.append(rel)
             continue
         direct_users = sorted(importers.get(path, ()))
         if len(direct_users) > BROAD_IMPORT_THRESHOLD:
-            expand_all = True
+            broad_paths.append(path)
         else:
-            for spec in direct_users:
-                if spec not in seen_domain:
-                    seen_domain.add(spec)
-                    domain_specs.append(spec)
-        prefixes = domain_prefixes_for(path)
-        for spec in matching_specs_by_prefix(specs, prefixes):
-            if spec not in seen_domain:
-                seen_domain.add(spec)
-                domain_specs.append(spec)
+            domain_specs.extend(direct_users)
+        domain_specs.extend(matching_specs_by_prefix(specs, domain_prefixes_for(path)))
+    return list(dict.fromkeys(direct_specs)), list(dict.fromkeys(domain_specs)), broad_paths
 
-    chosen = []
-    seen = set()
-    for spec in [*direct_specs, *core]:
-        if spec not in seen:
-            seen.add(spec)
-            chosen.append(spec)
 
-    if expand_all:
-        remaining = [spec for spec in specs if spec not in seen]
-        chosen.extend(remaining)
-        return {
-            "specs": chosen,
-            "core": core,
-            "direct": direct_specs,
-            "domain": remaining,
-            "changed": changed_paths,
-            "truncated": False,
-        }
-
-    remaining_domain = [spec for spec in domain_specs if spec not in seen]
-    if len(remaining_domain) > MAX_QUICK_AFFECTED:
-        truncated = True
-        remaining_domain = remaining_domain[:MAX_QUICK_AFFECTED]
-    chosen.extend(remaining_domain)
+def select_quick_e2e_specs(root, base="origin/main", changed=None):
+    specs = available_specs(root)
+    core = [spec for spec in CORE_E2E_SPECS if spec in specs]
+    changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
+    direct_specs, domain_specs, broad_paths = affected_specs(root, specs, changed_paths)
+    chosen = list(dict.fromkeys([*direct_specs, *core]))
+    candidates = specs if broad_paths else domain_specs
+    remaining = [spec for spec in candidates if spec not in chosen]
+    truncated = not broad_paths and len(remaining) > MAX_QUICK_AFFECTED
+    if truncated:
+        remaining = remaining[:MAX_QUICK_AFFECTED]
     return {
-        "specs": chosen,
+        "specs": [*chosen, *remaining],
         "core": core,
         "direct": direct_specs,
-        "domain": remaining_domain,
+        "domain": remaining,
         "changed": changed_paths,
         "truncated": truncated,
+    }
+
+
+def select_changed_e2e_specs(root, base="origin/main", changed=None):
+    specs = available_specs(root)
+    changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
+    direct_specs, domain_specs, broad_paths = affected_specs(root, specs, changed_paths)
+    remaining = [spec for spec in domain_specs if spec not in direct_specs]
+    return {
+        "specs": [*direct_specs, *remaining[:MAX_QUICK_AFFECTED]],
+        "direct": direct_specs,
+        "domain": remaining[:MAX_QUICK_AFFECTED],
+        "changed": changed_paths,
+        "truncated": len(remaining) > MAX_QUICK_AFFECTED,
+        "broad": broad_paths,
     }
