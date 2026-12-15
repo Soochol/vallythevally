@@ -63,24 +63,17 @@ function putMessage(queryClient: QueryClient, index: number, before: TapeCell, a
   return `${number}번 칸: ${tapeSymbolName(queryClient, before.symbol)} → ${name}`;
 }
 
-export interface TapePutResult {
-  readonly replaced: boolean;
-}
-
 export function putTapeCell(
   queryClient: QueryClient,
   id: WindowId,
   index: number,
   symbol: { readonly code: SymbolCode; readonly name: string },
   venue?: Venue | null,
-): TapePutResult | null {
+): void {
   const previous = readTapeGrid(id);
   const next = putSymbol(previous, index, symbol.code, venue);
-  if (next === previous) return null;
-  const before = previous.cells[index] ?? null;
-  const replaced = before !== null;
-  commitWithUndo(id, previous, next, putMessage(queryClient, index, before, next.cells[index] ?? null, symbol.name));
-  return { replaced };
+  if (next === previous) return;
+  commitWithUndo(id, previous, next, putMessage(queryClient, index, previous.cells[index] ?? null, next.cells[index] ?? null, symbol.name));
 }
 
 export function clearTapeCell(queryClient: QueryClient, id: WindowId, index: number): void {

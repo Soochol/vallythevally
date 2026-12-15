@@ -16,7 +16,7 @@ export interface TapeBodySize {
   readonly height: number;
 }
 
-export interface TapeGridShape {
+interface TapeGridShape {
   readonly cols: number;
   readonly rows: number;
 }
@@ -39,7 +39,7 @@ export function tapeCellMinHeight(rowHeight: number, showTotals: boolean, metric
   return chrome(showTotals, metrics) + 2 * TAPE_DEPTH * rowHeight;
 }
 
-export interface TapeScrollAxes {
+interface TapeScrollAxes {
   readonly horizontal: boolean;
   readonly vertical: boolean;
 }

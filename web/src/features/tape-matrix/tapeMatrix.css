@@ -58,11 +58,6 @@
 .tm-tb-btn[aria-expanded="true"] {
   background: var(--accent-soft);
 }
-.tm-tb-btn-primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-}
 .tm-tb-icon {
   flex: none;
   width: var(--ctl-s);
@@ -98,12 +93,6 @@
   font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   color: var(--text-3);
-}
-.tm-pop-hr {
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: var(--s1) 0;
 }
 .tm-pop-flag {
   display: flex;

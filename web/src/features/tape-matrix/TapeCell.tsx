@@ -31,14 +31,14 @@ import { TapeDropLabel } from "./TapeDropLabel";
 import { useTapeCellDrop } from "./useTapeCellDrop";
 import { useVenueLastTrade } from "./useVenueLastTrade";
 
-export function priceToneClass(price: number, prevClose: number | null): string {
+function priceToneClass(price: number, prevClose: number | null): string {
   if (prevClose === null || prevClose <= 0) return "";
   if (price > prevClose) return "tm-up";
   if (price < prevClose) return "tm-down";
   return "";
 }
 
-export function tapeRejectedMessage(code: SubErrorCode): string {
+function tapeRejectedMessage(code: SubErrorCode): string {
   switch (code) {
     case "realtime_limit":
       return "실시간 슬롯 한도 초과로 갱신이 제한됩니다";
@@ -56,7 +56,7 @@ function rateOf(price: number, prevClose: number | null): number | null {
   return ((price - prevClose) / prevClose) * 100;
 }
 
-export interface TapeCellProps {
+interface TapeCellProps {
   readonly windowId: WindowId;
   readonly index: number;
   readonly symbol: SymbolCode;

@@ -17,7 +17,7 @@ export interface TapeGrid {
   readonly cells: readonly TapeCell[];
 }
 
-export interface TapeMatrixConfig {
+interface TapeMatrixConfig {
   readonly grid: TapeGrid;
   readonly show: TapeMatrixShow;
 }
@@ -129,7 +129,7 @@ function sameCell(a: TapeCell | undefined, b: TapeCell | undefined): boolean {
   return a.symbol === b.symbol && a.venue === b.venue;
 }
 
-export function sameTapeGrid(a: TapeGrid | undefined, b: TapeGrid | undefined): boolean {
+function sameTapeGrid(a: TapeGrid | undefined, b: TapeGrid | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
   const left = trimmed(a.cells);
@@ -143,7 +143,7 @@ function isCellValid(value: unknown): boolean {
   return absent(value.venue) || isVenueValue(value.venue);
 }
 
-export function isTapeGrid(value: unknown): value is TapeGrid {
+function isTapeGrid(value: unknown): value is TapeGrid {
   if (!isRecord(value) || !inRange(value.cols, MAX_TAPE_COLS) || !inRange(value.rows, MAX_TAPE_ROWS)) return false;
   return Array.isArray(value.cells) && value.cells.length <= MAX_TAPE_CELLS && value.cells.every(isCellValid);
 }
@@ -219,7 +219,7 @@ export function revealHidden(grid: TapeGrid): TapeGrid {
   return { ...grid, cols, rows };
 }
 
-export function defaultTapeMatrixConfig(): TapeMatrixConfig {
+function defaultTapeMatrixConfig(): TapeMatrixConfig {
   return { grid: DEFAULT_TAPE_GRID, show: DEFAULT_TAPE_MATRIX_SHOW };
 }
 
