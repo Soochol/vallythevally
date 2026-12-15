@@ -64,6 +64,10 @@ impl Store {
         self.0.connect_options().get_filename().to_owned()
     }
 
+    pub async fn close(&self) {
+        self.0.close().await;
+    }
+
     async fn open_with(options: SqliteConnectOptions) -> Result<Self, Failure> {
         let path = options.get_filename().to_owned();
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {

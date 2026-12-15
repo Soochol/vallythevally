@@ -592,8 +592,9 @@ fn link_status(st: &AppState, rest: &crate::kiwoom::rest::KiwoomRest, link: &cra
         registered_ip,
         at_start: None,
     };
+    let state = link.state();
     status.at_start = summary_present.then(|| if rest.auth().kept_disconnected() { KiwoomAtStart::KeptDisconnected } else { KiwoomAtStart::Connects });
-    match link.state() {
+    match state {
         LinkState::NoKey => match st.system.key_file_problem() {
             Some(problem) => {
                 status.state = KiwoomLinkState::Failed;

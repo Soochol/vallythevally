@@ -129,7 +129,7 @@ async fn failed_checkpoint_storage_never_announces_completion_and_can_resume_aft
     let fake = Fake::start().await;
     let dir = tempdir();
     let path = dir.path().join("run/financials.db");
-    open_test_store(&path).await;
+    open_test_store(&path).await.close().await;
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_checkpoint BEFORE INSERT ON financial_update WHEN NEW.body LIKE '%\"outcome\":{\"status\":\"complete\"}%' BEGIN SELECT RAISE(FAIL,'synthetic checkpoint failure'); END").execute(&mut connection).await.unwrap();
     let server = collector::Collector::open(&fake, dir.path(), "20171231120000", STOCKS).await;
@@ -231,7 +231,7 @@ async fn history_checkpoint_failure_stops_before_completion_and_resumes_after_re
         fake.state.lock().unwrap().integrated_financials = true;
         let dir = tempdir();
         let path = dir.path().join("run/financials.db");
-        open_test_store(&path).await;
+        open_test_store(&path).await.close().await;
             let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
         let trigger = if first { "CREATE TRIGGER fail_history BEFORE INSERT ON companies BEGIN SELECT RAISE(FAIL,'synthetic history checkpoint failure'); END" } else { "CREATE TRIGGER fail_history BEFORE INSERT ON companies WHEN NEW.body LIKE '%\"2015/11011\"%' BEGIN SELECT RAISE(FAIL,'synthetic history checkpoint failure'); END" };
         sqlx::query(trigger).execute(&mut connection).await.unwrap();
@@ -317,7 +317,7 @@ async fn response_checkpoint_failure_stops_without_completion_and_reopens_withou
     let fake = Fake::start().await;
     let dir = tempdir();
     let path = dir.path().join("run/financials.db");
-    open_test_store(&path).await;
+    open_test_store(&path).await.close().await;
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_response BEFORE INSERT ON financial_requests WHEN NEW.request LIKE 'json/list.json/%' BEGIN SELECT RAISE(FAIL,'synthetic response checkpoint failure'); END").execute(&mut connection).await.unwrap();
     let server = collector::Collector::open(&fake, dir.path(), "20151231120000", ONE).await;
@@ -337,6 +337,29 @@ async fn response_checkpoint_failure_stops_without_completion_and_reopens_withou
     for entry in std::fs::read_dir(dir.path().join("run")).unwrap().map(Result::unwrap).filter(|entry| entry.file_name().to_string_lossy().starts_with("financials.db")) {
         let bytes = std::fs::read(entry.path()).unwrap();
         assert!(!bytes.windows(KEY.len()).any(|window| window == KEY.as_bytes()), "response and archive checkpoints must not contain authentication secrets");
+    }
+}
+
+#[tokio::test]
+async fn crash_waits_for_sqlite_wal_files_to_close_before_returning() {
+    let fake = Fake::start().await;
+    let dir = tempdir();
+    let server = collector::Collector::open(&fake, dir.path(), "20151231120000", ONE).await;
+    server.start().await;
+    assert_eq!(server.finished(&fake).await["historyComplete"], true);
+    server.crash().await;
+    let run_dir = dir.path().join("run");
+    assert!(!run_dir.join("financials.db-wal").exists());
+    assert!(!run_dir.join("financials.db-shm").exists());
+    let entries: Vec<_> = std::fs::read_dir(&run_dir)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("financials.db"))
+        .map(|entry| entry.path())
+        .collect();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for path in entries {
+        std::fs::read(&path).unwrap();
     }
 }
 

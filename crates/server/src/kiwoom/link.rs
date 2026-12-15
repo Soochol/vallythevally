@@ -261,38 +261,31 @@ impl Link {
 
     async fn run_connect(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
         let record_epoch = self.0.rest.auth().record_epoch();
-        let outcome = self.connect_steps(acknowledged, epoch, attempt).await;
-        let (outcome, should_clear_records) = self.0.engine.with_epoch_lock(epoch, |same_epoch| {
-            if same_epoch {
-                if matches!(outcome, Ok(LinkState::Connected)) {
-                    self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
-                    return (outcome, true);
-                } else if self.restore_unsent_halt() {
+        let outcome = self.connect_steps(acknowledged, epoch, attempt, record_epoch).await;
+        let (outcome, pending_clear) = match outcome {
+            Ok((LinkState::Connected, pending_clear)) => (Ok(LinkState::Connected), pending_clear),
+            other => self.0.engine.with_epoch_lock(epoch, |same_epoch| {
+                if same_epoch && self.restore_unsent_halt() {
                     self.0.rest.set_access(Access::Closed);
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
-                    return (Ok(blocked), false);
+                    return (Ok(blocked), None);
                 }
-            }
-            (outcome, false)
-        });
-        if should_clear_records {
-            let inner = Arc::clone(&self.0);
-            self.0
-                .rest
-                .auth()
-                .clear_connect_records_if_unchanged_async(record_epoch, move || !inner.engine.aborted(epoch))
-                .await;
+                (other.map(|(state, _)| state), None)
+            }),
+        };
+        if let Some(pending_clear) = pending_clear {
+            self.0.rest.auth().persist_cleared_connect_records_async(pending_clear).await;
         }
         outcome
     }
 
-    async fn connect_steps(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
+    async fn connect_steps(&self, acknowledged: bool, epoch: u64, attempt: Attempt, record_epoch: u64) -> Result<(LinkState, Option<super::auth::PendingClearConnectRecords>), Stale> {
         let rest = &self.0.rest;
         let auth = rest.auth();
         let has_token = loop {
             match self.decide(acknowledged, epoch)? {
-                Decision::Done(state) => return Ok(state),
+                Decision::Done(state) => return Ok((state, None)),
                 Decision::WaitUntil(until) => self.wait_for_issue_interval(until, epoch).await?,
                 Decision::Proceed { has_token } => break has_token,
             }
@@ -303,22 +296,25 @@ impl Link {
         } else {
             self.0.engine.step(epoch, LinkState::Connecting(ConnectStep::Token))?;
             if let Err(error) = rest.issue_token().await {
-                return self.fail(&error, epoch);
+                return self.fail(&error, epoch).map(|state| (state, None));
             }
         }
         if self.has_market_duty() {
             self.0.engine.step(epoch, LinkState::Connecting(ConnectStep::Symbols))?;
             if let Err(error) = self.load_symbols(epoch).await {
-                return self.fail(&error, epoch);
+                return self.fail(&error, epoch).map(|state| (state, None));
             }
         }
         self.0.engine.step(epoch, LinkState::Connecting(ConnectStep::Realtime))?;
         let mut outcome = LinkState::Connected;
+        let mut pending_clear = None;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
                 outcome = LinkState::Failed(failure_of(&halt.into()));
                 rest.set_access(Access::Closed);
             } else {
+                self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
+                pending_clear = auth.clear_connect_records_in_memory(record_epoch);
                 rest.set_access(Access::Open);
             }
             self.set(outcome.clone());
@@ -326,7 +322,7 @@ impl Link {
         if outcome == LinkState::Connected {
             self.start_screener_update();
         }
-        Ok(outcome)
+        Ok((outcome, pending_clear))
     }
 
     async fn wait_for_issue_interval(&self, until: KstTime, epoch: u64) -> Result<(), Stale> {
@@ -639,5 +635,121 @@ mod tests {
         assert_eq!(shown.retry_at, Some(later));
         assert!(shown.message.contains(&later.to_string()), "{}", shown.message);
         assert!(!shown.message.contains(&KstTime::from_unix(1_800_000_000).to_string()), "{}", shown.message);
+    }
+
+    struct TokenOnlyTransport;
+
+    impl super::super::transport::Transport for TokenOnlyTransport {
+        fn send(&self, req: super::super::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
+            assert_eq!(req.api_id, Endpoint::ISSUE);
+            let body = r#"{"return_code":0,"return_msg":"ok","token":"FAKE-TOKEN-link","expires_dt":"20261124100000"}"#.to_owned();
+            Box::pin(async move { Ok(super::super::transport::HttpResponse { status: 200, next_key: None, body }) })
+        }
+    }
+
+    #[test]
+    fn kept_disconnected_is_already_cleared_when_connected_state_is_published() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = crate::instance::InstanceLock::acquire(&dir.path().join("server.lock")).unwrap();
+            let path = dir.path().join("state/vallythevally/token.json");
+            let file = super::super::token_file::TokenFile::new(path.clone(), &lock);
+            let clock = Clock::fake(crate::clock::kst(domain::KstDate::new(2026, 11, 23).unwrap(), 10, 0, 0));
+            let auth = super::super::auth::KiwoomAuth::new(Secret::new("FAKE-APPKEY-link".into()), Secret::new("FAKE-SECRET-link".into()), Some(file));
+            let rest = KiwoomRest::new(Arc::new(TokenOnlyTransport), auth, clock.clone());
+            let link = Link::account_only(rest.clone(), clock);
+
+            assert_eq!(link.connect(false).await, LinkState::Connected);
+            link.disconnect_by_user_async().await;
+            assert!(rest.auth().kept_disconnected());
+
+            let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = entered_tx.send(());
+                let _ = hold_rx.recv();
+            });
+            entered_rx.recv().unwrap();
+
+            let mut states = link.subscribe();
+            let connecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.connect(false).await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            let kept_at_connected = rest.auth().kept_disconnected();
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            assert!(!kept_at_connected, "Connected가 공개된 시점에 kept_disconnected가 남아 있으면 안 된다");
+
+            drop(link);
+            drop(rest);
+            let reopened = super::super::auth::KiwoomAuth::new(
+                Secret::new("FAKE-APPKEY-link".into()),
+                Secret::new("FAKE-SECRET-link".into()),
+                Some(super::super::token_file::TokenFile::new(path, &lock)),
+            );
+            assert!(!reopened.kept_disconnected());
+        });
+    }
+
+    #[test]
+    fn user_disconnect_right_after_connected_is_not_overwritten_by_pending_clear_persist() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = crate::instance::InstanceLock::acquire(&dir.path().join("server.lock")).unwrap();
+            let path = dir.path().join("state/vallythevally/token.json");
+            let file = super::super::token_file::TokenFile::new(path.clone(), &lock);
+            let clock = Clock::fake(crate::clock::kst(domain::KstDate::new(2026, 11, 23).unwrap(), 10, 0, 0));
+            let auth = super::super::auth::KiwoomAuth::new(Secret::new("FAKE-APPKEY-race".into()), Secret::new("FAKE-SECRET-race".into()), Some(file));
+            let rest = KiwoomRest::new(Arc::new(TokenOnlyTransport), auth, clock.clone());
+            let link = Link::account_only(rest.clone(), clock);
+
+            assert_eq!(link.connect(false).await, LinkState::Connected);
+            link.disconnect_by_user_async().await;
+            assert!(rest.auth().kept_disconnected());
+
+            let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = entered_tx.send(());
+                let _ = hold_rx.recv();
+            });
+            entered_rx.recv().unwrap();
+
+            let mut states = link.subscribe();
+            let connecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.connect(false).await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            assert!(!rest.auth().kept_disconnected());
+
+            let disconnecting = tokio::spawn({
+                let link = link.clone();
+                async move { link.disconnect_by_user_async().await }
+            });
+            tokio::task::yield_now().await;
+            assert!(rest.auth().kept_disconnected());
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            disconnecting.await.unwrap();
+            assert!(rest.auth().kept_disconnected());
+
+            drop(link);
+            drop(rest);
+            let reopened = super::super::auth::KiwoomAuth::new(
+                Secret::new("FAKE-APPKEY-race".into()),
+                Secret::new("FAKE-SECRET-race".into()),
+                Some(super::super::token_file::TokenFile::new(path, &lock)),
+            );
+            assert!(reopened.kept_disconnected());
+        });
     }
 }
