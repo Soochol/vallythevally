@@ -10,9 +10,11 @@ import {
   WATCH_COLUMN_LABEL,
   WATCH_COLUMNS,
 } from "../../lib/watchlist";
+import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { chooseWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon, SearchIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { confirmAction } from "../overlay/Confirm";
@@ -42,6 +44,7 @@ export function PhoneWatchHeader({
   onOpenSearch,
 }: PhoneWatchHeaderProps) {
   const openSearch = useSelectionStore((s) => s.openSearch);
+  const cap = useWatchlistSymbolCap();
   const [naming, setNaming] = useState<ListNaming | null>(null);
 
   return (
@@ -52,6 +55,11 @@ export function PhoneWatchHeader({
       ) : (
         <>
           <PhoneListMenu list={list} onName={setNaming} onNamingGroup={onNamingGroup} />
+          {cap !== null && (
+            <span data-testid="phone-watchlist-cap" className={`flex-none text-xs ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
+              {list.symbols.length} / {cap}종목
+            </span>
+          )}
           <span className="flex-1" />
           <button
             type="button"
@@ -99,6 +107,7 @@ function PhoneListMenu({
 }) {
   const lists = useWatchlistStore((s) => s.lists);
   const columns = useUiStore((s) => s.prefs.watchColumns);
+  const cap = useWatchlistSymbolCap();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -155,10 +164,14 @@ function PhoneListMenu({
       kind: "action",
       label: "복제",
       icon: <CopyIcon />,
-      disabled: lists.length >= MAX_WATCHLISTS,
+      disabled: lists.length >= MAX_WATCHLISTS || (cap !== null && list.symbols.length > cap),
       onSelect: () => {
         const id = crypto.randomUUID();
-        useWatchlistStore.getState().duplicate(list.id, id);
+        const { blocked, cap: currentCap } = useWatchlistStore.getState().duplicate(list.id, id);
+        if (blocked && currentCap !== null) {
+          useSelectionStore.getState().showToast(watchlistCapToast(currentCap));
+          return;
+        }
         chooseWatchlist(null, id);
       },
     },

@@ -10,6 +10,7 @@ import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { ArrowIcon, CloseIcon, CopyIcon, ListIcon, PlusIcon } from "../../ui/icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
@@ -350,7 +351,11 @@ function transferItems(
   const send = (to: Watchlist, how: Transfer) => {
     const { showToast } = useSelectionStore.getState();
     if (to.symbols.includes(code) && how === "copy") return showToast(`${name}은 이미 ${to.name}에 있습니다`);
-    useWatchlistStore.getState().transfer(list.id, to.id, row, how);
+    const { blocked, cap } = useWatchlistStore.getState().transfer(list.id, to.id, row, how);
+    if (blocked && cap !== null) {
+      showToast(watchlistCapToast(cap));
+      return;
+    }
     showToast(`${how === "move" ? "옮겼습니다" : "복사했습니다"}: ${name} → ${to.name}`);
   };
   const itemFor = (to: Watchlist, how: Transfer): MenuItem =>
@@ -383,7 +388,11 @@ function transferGroupItems(
       showToast(`${name}은 이미 ${to.name} · ${groupName}에 있습니다`);
       return;
     }
-    useWatchlistStore.getState().transfer(list.id, to.id, row, how, groupId);
+    const { blocked, cap } = useWatchlistStore.getState().transfer(list.id, to.id, row, how, groupId);
+    if (blocked && cap !== null) {
+      showToast(watchlistCapToast(cap));
+      return;
+    }
     showToast(`${verb}: ${name} → ${to.name} · ${groupName}`);
   };
   return [

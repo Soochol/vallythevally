@@ -111,7 +111,7 @@ const withGroups = (list: Watchlist, f: (groups: readonly WatchGroup[]) => reado
 const withoutCode = (groups: readonly WatchGroup[], code: SymbolCode): readonly WatchGroup[] =>
   groups.some((g) => g.symbols.includes(code)) ? groups.map((g) => g.symbols.includes(code) ? { ...g, symbols: g.symbols.filter((c) => c !== code) } : g) : groups;
 
-export type PutOutcome = "added" | "joined" | "already" | "missing";
+export type PutOutcome = "added" | "joined" | "already" | "missing" | "limit";
 
 function insertBefore(codes: readonly SymbolCode[], code: SymbolCode, before: SymbolCode | null): SymbolCode[] {
   const at = before === null ? -1 : codes.indexOf(before);
@@ -230,31 +230,71 @@ export function assertGrouped(list: Watchlist): void {
   }
 }
 
-export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
+function remainingSymbolSlots(list: Watchlist, symbolCap: number | null): number {
+  return symbolCap === null ? Number.POSITIVE_INFINITY : Math.max(0, symbolCap - list.symbols.length);
+}
+
+function admitSymbols(
+  list: Watchlist,
+  codes: readonly SymbolCode[],
+  alreadyInTarget: ReadonlySet<SymbolCode>,
+  symbolCap: number | null,
+): { readonly admitted: SymbolCode[]; readonly fresh: SymbolCode[]; readonly blocked: number } {
+  const listMembers = new Set(list.symbols);
+  const remaining = remainingSymbolSlots(list, symbolCap);
+  const admitted: SymbolCode[] = [];
+  const fresh: SymbolCode[] = [];
+  let blocked = 0;
+  for (const code of new Set(codes)) {
+    if (alreadyInTarget.has(code)) continue;
+    if (listMembers.has(code)) {
+      admitted.push(code);
+    } else if (fresh.length < remaining) {
+      admitted.push(code);
+      fresh.push(code);
+    } else {
+      blocked += 1;
+    }
+  }
+  return { admitted, fresh, blocked };
+}
+
+export function putSymbol(
+  list: Watchlist,
+  code: SymbolCode,
+  groupId: string,
+  before: SymbolCode | null = null,
+  symbolCap: number | null = null,
+): { list: Watchlist; outcome: PutOutcome } {
   const group = list.groups.find((g) => g.id === groupId);
   if (group === undefined) return { list, outcome: "missing" };
-  const member = list.symbols.includes(code);
   if (group.symbols.includes(code)) return { list, outcome: "already" };
+  const member = list.symbols.includes(code);
+  if (!member && symbolCap !== null && list.symbols.length >= symbolCap) return { list, outcome: "limit" };
   return {
     list: { ...list, symbols: member ? list.symbols : [...list.symbols, code], groups: list.groups.map((g) => g === group ? { ...g, symbols: insertBefore(g.symbols, code, before) } : g) },
     outcome: member ? "joined" : "added",
   };
 }
 
-export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string): { list: Watchlist; added: number } {
+export function putSymbols(
+  list: Watchlist,
+  codes: readonly SymbolCode[],
+  groupId: string,
+  symbolCap: number | null = null,
+): { list: Watchlist; added: number; blocked: number } {
   const group = list.groups.find((g) => g.id === groupId);
-  if (!group) return { list, added: 0 };
-  const nextGroupSymbols = addSymbols(group.symbols, codes);
-  const added = nextGroupSymbols.length - group.symbols.length;
-  if (added === 0) return { list, added: 0 };
-  const nextSymbols = addSymbols(list.symbols, nextGroupSymbols);
+  if (!group) return { list, added: 0, blocked: 0 };
+  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(group.symbols), symbolCap);
+  if (admitted.length === 0) return { list, added: 0, blocked };
   return {
     list: {
       ...list,
-      symbols: nextSymbols === list.symbols ? list.symbols : [...nextSymbols],
-      groups: list.groups.map((g) => (g === group ? { ...g, symbols: [...nextGroupSymbols] } : g)),
+      symbols: fresh.length === 0 ? list.symbols : [...list.symbols, ...fresh],
+      groups: list.groups.map((g) => (g === group ? { ...g, symbols: [...g.symbols, ...admitted] } : g)),
     },
-    added,
+    added: admitted.length,
+    blocked,
   };
 }
 
@@ -297,23 +337,42 @@ export function createGroup(list: Watchlist, id: string, name: string, codes: re
   return { ...list, groups: [...list.groups, { id, name, symbols: members }] };
 }
 
-export function createGroupWithSymbols(list: Watchlist, id: string, name: string, codes: readonly SymbolCode[]): { list: Watchlist; created: boolean } {
-  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) return { list, created: false };
-  const members = [...new Set(codes)];
-  const nextSymbols = addSymbols(list.symbols, members);
+export function createGroupWithSymbols(
+  list: Watchlist,
+  id: string,
+  name: string,
+  codes: readonly SymbolCode[],
+  symbolCap: number | null = null,
+): { list: Watchlist; created: boolean; added: number; blocked: number } {
+  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) {
+    return { list, created: false, added: 0, blocked: 0 };
+  }
+  const { admitted, fresh, blocked } = admitSymbols(list, codes, new Set(), symbolCap);
+  if (codes.length > 0 && admitted.length === 0 && blocked > 0) {
+    return { list, created: false, added: 0, blocked };
+  }
   return {
     list: {
       ...list,
-      symbols: nextSymbols === list.symbols ? list.symbols : [...nextSymbols],
-      groups: [...list.groups, { id, name, symbols: members }],
+      symbols: fresh.length === 0 ? list.symbols : [...list.symbols, ...fresh],
+      groups: [...list.groups, { id, name, symbols: admitted }],
     },
     created: true,
+    added: admitted.length,
+    blocked,
   };
 }
 
-export function addSymbolToNewGroup(list: Watchlist, code: SymbolCode, id: string, name: string): Watchlist {
+export function addSymbolToNewGroup(
+  list: Watchlist,
+  code: SymbolCode,
+  id: string,
+  name: string,
+  symbolCap: number | null = null,
+): Watchlist {
+  if (!list.symbols.includes(code) && symbolCap !== null && list.symbols.length >= symbolCap) return list;
   const created = createGroup(list, id, name);
-  return created === list ? list : putSymbol(created, code, id).list;
+  return created === list ? list : putSymbol(created, code, id, null, symbolCap).list;
 }
 
 export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {
@@ -436,6 +495,7 @@ export function transferSymbol(
   row: WatchRowRef,
   how: Transfer,
   targetGroupId?: string | null,
+  symbolCap: number | null = null,
 ): readonly Watchlist[] {
   const source = lists.find((l) => l.id === from);
   const target = lists.find((l) => l.id === to);
@@ -446,8 +506,9 @@ export function transferSymbol(
   const { code } = row;
   const alreadyInTargetGroup = targetGroup.symbols.includes(code);
   if (how === "copy" && alreadyInTargetGroup) return lists;
+  if (!target.symbols.includes(code) && symbolCap !== null && target.symbols.length >= symbolCap) return lists;
   return lists.map((l) => {
-    if (l.id === to) return alreadyInTargetGroup ? l : putSymbol(l, code, targetGroup.id).list;
+    if (l.id === to) return alreadyInTargetGroup ? l : putSymbol(l, code, targetGroup.id, null, symbolCap).list;
     if (l.id === from && how === "move") return removeRow(l, row);
     return l;
   });

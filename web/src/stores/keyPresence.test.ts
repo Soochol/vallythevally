@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, useKeyPresenceStore } from "./keyPresence";
+import { accountSignatureOf, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -340,5 +340,50 @@ describe("키 보유 스토어", () => {
     state().receiveEvent(view(B, "ready"));
     expect(seatDirectLive(state(), "000660")).toBe(true);
     expect([...liveDirectSeats(state())]).toEqual(["005930", "000660"]);
+  });
+
+  test("usableDirectKeyCount와 watchlistSymbolCap은 공개 모드와 사용 가능 키 수에 따라 198×N 또는 null을 돌려준다", () => {
+    expect(usableDirectKeyCount(state())).toBe(0);
+    expect(watchlistSymbolCap(state(), false)).toBeNull();
+    expect(watchlistSymbolCap(state(), true)).toBeNull();
+
+    state().setEngine("starting");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(usableDirectKeyCount(state())).toBe(0);
+    expect(watchlistSymbolCap(state(), true)).toBeNull();
+
+    state().setEngine("ready");
+    expect(usableDirectKeyCount(state())).toBe(1);
+    expect(watchlistSymbolCap(state(), false)).toBeNull();
+    expect(watchlistSymbolCap(state(), true)).toBe(198);
+
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(B, "owned");
+    expect(usableDirectKeyCount(state())).toBe(2);
+    expect(watchlistSymbolCap(state(), true)).toBe(396);
+
+    state().receiveKeys([LIST[0]!, { ...LIST[1]!, disabled: true }]);
+    expect(usableDirectKeyCount(state())).toBe(1);
+    expect(watchlistSymbolCap(state(), true)).toBe(198);
+
+    state().receiveKeys(LIST);
+    state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 } });
+    expect(usableDirectKeyCount(state())).toBe(1);
+    expect(watchlistSymbolCap(state(), true)).toBe(198);
+
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(B, "elsewhere");
+    expect(usableDirectKeyCount(state())).toBe(1);
+
+    state().receiveEvent(seats([], [], [], false));
+    expect(usableDirectKeyCount(state())).toBe(0);
+    expect(watchlistSymbolCap(state(), true)).toBeNull();
+
+    state().receiveEvent(seats([], [], [], true));
+    state().setOwner(B, "owned");
+    expect(usableDirectKeyCount(state())).toBe(2);
+    expect(watchlistSymbolCap(state(), true)).toBe(396);
   });
 });

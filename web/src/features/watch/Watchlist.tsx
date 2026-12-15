@@ -22,10 +22,12 @@ import {
 } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { densitySpec, listRowHeightPx } from "../../persist/density";
+import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useDensity, useUiStore } from "../../stores/ui";
 import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../stores/watchlist";
+import { watchlistCapToast, watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -129,10 +131,16 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const chosen = useUiStore((s) => s.prefs.watchColumns);
   const spec = densitySpec(useDensity());
   const view = useWindowWatchView(id);
+  const cap = useWatchlistSymbolCap();
   const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx, list.groups.length > 1);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />
+      {cap !== null && list.symbols.length > cap && (
+        <div role="status" data-testid="watchlist-over-cap" className="flex-none border-b border-line-subtle bg-[var(--warning-soft)] px-[var(--win-pad-x)] py-1 text-xs text-warning">
+          {watchlistOverCapNotice(cap)}
+        </div>
+      )}
       <WatchList sender={id} naming={naming} onNaming={onNaming} columns={columnPlan.shown} columnCount={columnPlan.count} scrollerRef={scroller} />
     </aside>
   );
@@ -151,6 +159,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const openSearch = useSelectionStore((s) => s.openSearch);
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
+  const cap = useWatchlistSymbolCap();
   return (
     <div className="flex h-[var(--win-head-h)] flex-none items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
@@ -159,7 +168,13 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
       ) : (
         <>
           <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
-          <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
+          {cap === null ? (
+            <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
+          ) : (
+            <span data-testid="watchlist-cap" className={`flex-none text-[var(--ctrl-fs-s)] ${list.symbols.length >= cap ? "text-warning" : "text-text-3"}`}>
+              {list.symbols.length} / {cap}종목
+            </span>
+          )}
           {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
           <WatchColumnPicker hidden={hidden} />
@@ -185,6 +200,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
   const lists = useWatchlistStore((s) => s.lists);
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const view = useWindowWatchView(window);
+  const cap = useWatchlistSymbolCap();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -226,9 +242,13 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
     { kind: "action", label: "새 그룹", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => startGroup(list, onNaming) },
     { kind: "action", label: "새 목록", icon: <PlusIcon />, disabled: lists.length >= MAX_WATCHLISTS, onSelect: () => onName({ kind: "create" }) },
     { kind: "action", label: "이름 바꾸기", onSelect: () => onName({ kind: "rename", id: list.id }) },
-    { kind: "action", label: "복제", icon: <CopyIcon />, disabled: lists.length >= MAX_WATCHLISTS, onSelect: () => {
+    { kind: "action", label: "복제", icon: <CopyIcon />, disabled: lists.length >= MAX_WATCHLISTS || (cap !== null && list.symbols.length > cap), onSelect: () => {
       const id = crypto.randomUUID();
-      useWatchlistStore.getState().duplicate(list.id, id);
+      const { blocked, cap: currentCap } = useWatchlistStore.getState().duplicate(list.id, id);
+      if (blocked && currentCap !== null) {
+        useSelectionStore.getState().showToast(watchlistCapToast(currentCap));
+        return;
+      }
       chooseWatchlist(window, id);
     } },
     ...layoutItems,

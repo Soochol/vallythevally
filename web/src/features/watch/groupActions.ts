@@ -4,6 +4,7 @@ import { nextGroupName, type PutOutcome, type WatchRowRef } from "../../lib/watc
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 import { removalUndo } from "./removalUndo";
 
 export interface GroupNaming {
@@ -27,7 +28,13 @@ export function startGroup(list: Watchlist, onNaming: GroupNaming["onNaming"], c
 }
 
 export function startGroupWithSymbol(list: Watchlist, onNaming: GroupNaming["onNaming"], code: SymbolCode) {
-  openNewGroup(list, onNaming, (id, name) => useWatchlistStore.getState().addToNewGroup(list.id, code, id, name));
+  const id = crypto.randomUUID();
+  const { added, blocked, cap } = useWatchlistStore.getState().addToNewGroup(list.id, code, id, nextGroupName(list));
+  if (blocked && cap !== null) {
+    useSelectionStore.getState().showToast(watchlistCapToast(cap));
+    return;
+  }
+  if (added) onNaming(id);
 }
 
 export function startGroupByMove(list: Watchlist, onNaming: GroupNaming["onNaming"], row: WatchRowRef) {
@@ -43,9 +50,10 @@ export function putSymbolWithToast(
   const targetGroup = list.groups.find((g) => g.id === groupId);
   if (targetGroup === undefined) return "missing";
   const targetName = list.groups.length > 1 ? targetGroup.name : list.name;
-  const { outcome, undo } = useWatchlistStore.getState().put(list.id, symbol.code, targetGroup.id, before);
+  const { outcome, undo, cap } = useWatchlistStore.getState().put(list.id, symbol.code, targetGroup.id, before);
   const selection = useSelectionStore.getState();
   if (outcome === "already") selection.showToast(`이미 ${targetName}에 있습니다`);
+  else if (outcome === "limit" && cap !== null) selection.showToast(watchlistCapToast(cap));
   else if (outcome === "added" || outcome === "joined") {
     selection.showToast(`${symbol.name} · ${targetName}에 넣었습니다`, removalUndo(undo) ?? undefined);
   }

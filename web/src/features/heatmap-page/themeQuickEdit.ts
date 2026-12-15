@@ -7,6 +7,7 @@ import { defaultPutGroup } from "../../lib/watchlist";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { useUiStore } from "../../stores/ui";
+import { watchlistCapToast } from "../../vault-client/directFeedCopy";
 
 export interface ThemeChoice {
   id: string;
@@ -86,9 +87,13 @@ export function addToActiveWatchlist(code: SymbolCode, symbolName: string): void
   const groupId = defaultPutGroup(watchlist, putTarget?.listId === watchlist.id ? putTarget.groupId : null);
   const targetGroup = watchlist.groups.find((group) => group.id === groupId) ?? watchlist.groups[0]!;
   const targetLabel = watchlist.groups.length > 1 ? `${watchlist.name} · ${targetGroup.name}` : watchlist.name;
-  const { outcome } = useWatchlistStore.getState().put(watchlist.id, code, targetGroup.id);
+  const { outcome, cap } = useWatchlistStore.getState().put(watchlist.id, code, targetGroup.id);
   if (outcome === "already") {
     toast(`이미 ${targetLabel}에 있습니다: ${symbolName}`);
+    return;
+  }
+  if (outcome === "limit" && cap !== null) {
+    toast(watchlistCapToast(cap));
     return;
   }
   if (outcome === "added" || outcome === "joined") {

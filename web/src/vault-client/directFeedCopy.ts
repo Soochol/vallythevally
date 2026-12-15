@@ -65,6 +65,18 @@ export const seatChipText = (keys: number): string => `실시간 · 계좌 ${key
 export const seatOverflowText = (keys: number): string => `실시간은 ${seatTotal(keys)}종목까지입니다. ${SEAT_OVERFLOW_ADVICE}`;
 export const seatUsageText = (used: number, keys: number, overflow: number): string => `자리 ${used} / ${seatTotal(keys)}${overflow > 0 ? ` · 넘친 종목 ${overflow}` : ""}`;
 
+export const watchlistCapToast = (cap: number): string =>
+  `관심종목은 ${cap}종목까지 넣을 수 있습니다. ${SEAT_OVERFLOW_ADVICE}`;
+
+export const watchlistOverCapNotice = (cap: number): string =>
+  `관심종목이 현재 한도(${cap}종목)를 넘었습니다. 기존 종목은 유지되며 새 종목은 넣을 수 없습니다.`;
+
+export const watchlistAtCapNotice = (cap: number): string =>
+  `관심종목이 한도(${cap}종목)에 찼습니다. ${SEAT_OVERFLOW_ADVICE}`;
+
+export const watchlistPartialAddToast = (targetName: string, added: number, blocked: number, cap: number): string =>
+  `${targetName}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다 (한도 ${cap}종목으로 ${blocked.toLocaleString("ko-KR")}종목 제외)`;
+
 const PLACE_NAME: Readonly<Record<KeyOwnerPlace, string>> = {
   app: "앱",
   web: "다른 브라우저",
@@ -89,6 +101,10 @@ export const DIRECT_TEXTS: readonly string[] = [
   NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, FIX_ACTION, APP_ORDER_TEXT, ROW_OK_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
   KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, HEAD_MENU_LABEL, SYNC_ACTION, IP_MENU_ACTION, CLOSE_ACTION,
   seatChipText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
+  watchlistCapToast(SEATS_PER_KEY),
+  watchlistOverCapNotice(SEATS_PER_KEY),
+  watchlistAtCapNotice(SEATS_PER_KEY),
+  watchlistPartialAddToast("기본", 2, 3, SEATS_PER_KEY),
   ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }),
   ownerText("elsewhere", { place: "web" }),
   ownerText("elsewhere", { place: "gateway", sinceMs: 1_700_000_000_000 }),

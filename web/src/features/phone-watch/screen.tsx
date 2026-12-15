@@ -12,11 +12,13 @@ import {
   type WatchSection,
   watchSections,
 } from "../../lib/watchlist";
+import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
 import { PlusIcon } from "../../ui/icons";
 import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
@@ -54,6 +56,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
   const collapsed = useUiStore((s) => s.prefs.collapsedWatchGroups);
   const offline = useBeforeConnect() !== null;
+  const cap = useWatchlistSymbolCap();
   const panelPrefix = useId();
 
   const [viewMode, setViewMode] = useState<PhoneWatchViewMode>("list");
@@ -449,6 +452,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         sort={sort}
         onSortChange={setSort}
       />
+
+      {cap !== null && list.symbols.length > cap && (
+        <div role="status" data-testid="watchlist-over-cap" className="flex-none border-b border-line-subtle bg-[var(--warning-soft)] px-3 py-1 text-xs text-warning">
+          {watchlistOverCapNotice(cap)}
+        </div>
+      )}
 
       {offline && <div className="phone-watch-offline">저장된 목록 · 시세 없음</div>}
 

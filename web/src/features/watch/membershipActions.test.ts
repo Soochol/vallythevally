@@ -1,8 +1,12 @@
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_WATCHLISTS, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../../lib/watchlist";
+import { useServerModeStore } from "../../api/serverMode";
+import { DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../../lib/watchlist";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { SEATS_PER_KEY, watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
+import { putSymbolWithToast, startGroupWithSymbol } from "./groupActions";
 import {
   applyWatchPackToList,
   createWatchGroupWithSymbol,
@@ -14,7 +18,20 @@ import {
 } from "./membershipActions";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 
+function enableSingleDirectKey() {
+  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+  const presence = useKeyPresenceStore.getState();
+  presence.setEngine("off");
+  presence.setEngine("ready");
+  const keyId = "A".repeat(43);
+  presence.receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌" }]);
+  presence.receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
+  presence.setOwner(keyId, "owned");
+}
+
 beforeEach(() => {
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useKeyPresenceStore.getState().setEngine("off");
   useSelectionStore.setState({ toast: null });
   useUiStore.getState().setActiveWatchlist(FIRST_WATCHLIST_ID);
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
@@ -97,4 +114,56 @@ test("새 목록 보내기는 되돌리기 없이 저장하고 목록 한도 초
   expect(useWatchlistStore.getState().lists).toHaveLength(MAX_WATCHLISTS);
   expect(useUiStore.getState().prefs.activeWatchlistId).toBe(activeBefore);
   expect(useSelectionStore.getState().toast).toBeNull();
+});
+
+test("키 사용자 한도에 걸리면 단건·묶음·일괄 추가가 중립 안내 토스트를 보이고 부분 추가를 알린다", () => {
+  enableSingleDirectKey();
+  const baseCodes = Array.from({ length: SEATS_PER_KEY - 1 }, (_, i) => String(i + 1).padStart(6, "0"));
+  useWatchlistStore.getState().load([{
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: baseCodes,
+    groups: [
+      { id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: baseCodes },
+      { id: "g2", name: "보조", symbols: [] },
+    ],
+  }]);
+
+  sendSymbolsToWatchGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID, ["900001", "900002", "900003"]);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toHaveLength(SEATS_PER_KEY);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistPartialAddToast("기본", 1, 2, SEATS_PER_KEY));
+
+  sendSymbolsToWatchGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID, ["900004"]);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  toggleWatchGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID, "900004", "테스트종목");
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  toggleWatchGroup(FIRST_WATCHLIST_ID, "g2", baseCodes[0]!, "기존종목");
+  expect(useSelectionStore.getState().toast?.text).toBe("기존종목 · 보조에 넣었습니다");
+
+  expect(createWatchGroupWithSymbol(FIRST_WATCHLIST_ID, "신규그룹", "900004", "테스트종목")).toBe(false);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  sendSymbolsToNewWatchGroup(FIRST_WATCHLIST_ID, "일괄그룹", ["900004", "900005"]);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  const semi = THEME_WATCH_PACKS[0]!;
+  applyWatchPackToList(FIRST_WATCHLIST_ID, semi);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  const list = useWatchlistStore.getState().lists[0]!;
+  expect(putSymbolWithToast(list, { code: "900004", name: "테스트종목" }, FIRST_WATCH_GROUP_ID)).toBe("limit");
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  let namedId: string | null = null;
+  startGroupWithSymbol(list, (id) => { namedId = id; }, "900004");
+  expect(namedId).toBeNull();
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistCapToast(SEATS_PER_KEY));
+
+  const bulkCodes = Array.from({ length: SEATS_PER_KEY + 5 }, (_, i) => String(200000 + i));
+  sendSymbolsToNewWatchlist("새 한도 목록", bulkCodes);
+  const created = useWatchlistStore.getState().lists.find((l) => l.name === "새 한도 목록")!;
+  expect(created.symbols).toHaveLength(SEATS_PER_KEY);
+  expect(useSelectionStore.getState().toast?.text).toBe(watchlistPartialAddToast("새 한도 목록", SEATS_PER_KEY, 5, SEATS_PER_KEY));
 });

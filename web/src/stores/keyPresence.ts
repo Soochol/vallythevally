@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import type { BrokerSessionState } from "../api/generated/contract/BrokerSessionState";
+import { usePublicMode } from "../api/serverMode";
 import { isBrokerDirectHere } from "../shell";
 import { accountRefOf } from "../orders/orders";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
+import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
@@ -147,8 +149,28 @@ const keyDirectReady = (key: Pick<PresenceKey, "owner" | "view"> & Partial<Pick<
 
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
+export const usableDirectKeyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
+  state.engine === "ready" && (state.pool === null || state.pool.type === "running")
+    ? state.keys.filter(keyDirectReady).length
+    : 0;
+
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
-  state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some(keyDirectReady);
+  usableDirectKeyCount(state) > 0;
+
+export function watchlistSymbolCap(
+  state: Pick<KeyPresenceState, "engine" | "pool" | "keys">,
+  publicMode: boolean,
+): number | null {
+  if (!publicMode) return null;
+  const usable = usableDirectKeyCount(state);
+  return usable > 0 ? usable * SEATS_PER_KEY : null;
+}
+
+export function useWatchlistSymbolCap(): number | null {
+  const publicMode = usePublicMode();
+  const usable = useKeyPresenceStore(usableDirectKeyCount);
+  return publicMode && usable > 0 ? usable * SEATS_PER_KEY : null;
+}
 
 export const directKiwoomUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   state.engine === "ready" &&
