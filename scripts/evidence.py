@@ -184,9 +184,12 @@ def source(root):
 class Run:
     def __init__(self, root, kind, command, directory=None):
         self.root = root
-        parent = root / "target" / ("dev-runs" if kind.startswith("dev-") else "web-runs")
-        parent.mkdir(parents=True, exist_ok=True)
-        self.directory = Path(directory or tempfile.mkdtemp(prefix=f"{kind}-", dir=parent)).resolve()
+        if not directory:
+            parent = root / "target" / ("dev-runs" if kind.startswith("dev-") else "web-runs")
+            parent.mkdir(parents=True, exist_ok=True)
+            self.directory = Path(tempfile.mkdtemp(prefix=f"{kind}-", dir=parent)).resolve()
+        else:
+            self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.result = None
         self.children = []

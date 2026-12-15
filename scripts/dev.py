@@ -80,13 +80,11 @@ def install(source, destination):
         staged.unlink(missing_ok=True)
 
 
-def cache_root(root):
-    configured = os.environ.get("VALLY_DEV_CACHE_DIR")
-    if configured:
-        location = Path(configured).expanduser()
-        if not location.is_absolute():
-            raise ValueError("VALLY_DEV_CACHE_DIR에는 절대 경로를 지정하세요")
-        return location.resolve()
+def cache_root(root, environment=None):
+    env = os.environ if environment is None else environment
+    configured = absolute_path_env(env, DEV_CACHE_DIR_ENV, None)
+    if configured is not None:
+        return configured
     worktrees = subprocess.check_output(["git", "worktree", "list", "--porcelain", "-z"], cwd=root)
     primary = next(field[9:] for field in worktrees.decode().split("\0") if field.startswith("worktree "))
     return Path(primary) / "target" / "dev-cache"
@@ -188,15 +186,17 @@ def prepare_duckdb(cache, pin, host):
                 shutil.copyfileobj(response, stream)
             if digest(archive) != artifact["archive_sha256"]:
                 raise ValueError("DuckDB 아카이브 SHA-256이 고정값과 다릅니다")
+            library_path = staged / artifact["library"]
             with tarfile.open(archive) as packed:
                 member = packed.getmember(artifact["library"])
                 if not member.isfile():
                     raise ValueError("DuckDB 라이브러리는 일반 파일이어야 합니다")
-                with packed.extractfile(member) as source, (staged / artifact["library"]).open("wb") as destination:
+                with packed.extractfile(member) as source, library_path.open("wb") as destination:
                     shutil.copyfileobj(source, destination)
+                os.utime(library_path, (member.mtime, member.mtime))
             if not valid_library(staged, artifact):
                 raise ValueError("DuckDB 라이브러리 SHA-256이 고정값과 다릅니다")
-            verify_engine(staged / artifact["library"], pin["engine_version"])
+            verify_engine(library_path, pin["engine_version"])
             archive.unlink()
             remove(entry)
             staged.replace(entry)
@@ -221,14 +221,53 @@ def build_jobs_for():
     return str(max(4, min(cpus, 8)))
 
 
+DEV_CACHE_DIR_ENV = "VALLY_DEV_CACHE_DIR"
+CARGO_TARGET_DIR_ENV = "VALLY_CARGO_TARGET_DIR"
+CARGO_BUILD_JOBS_ENV = "VALLY_CARGO_BUILD_JOBS"
 SCCACHE_ENV = "VALLY_SCCACHE"
 DEFAULT_SCCACHE_CACHE_SIZE = "20G"
 
 
+def positive_int_env(environment, name, default):
+    raw = environment.get(name)
+    if raw is None or raw == "":
+        return default
+    if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit():
+        raise ValueError(f"{name}는 1 이상의 정수여야 합니다: {raw}")
+    value = int(raw)
+    if value < 1:
+        raise ValueError(f"{name}는 1 이상의 정수여야 합니다: {raw}")
+    return value
+
+
+def absolute_path_env(environment, name, default):
+    configured = environment.get(name)
+    if configured is None or configured == "":
+        return default
+    if not isinstance(configured, str):
+        raise ValueError(f"{name}에는 절대 경로를 지정하세요: {configured!r}")
+    location = Path(configured).expanduser()
+    if not location.is_absolute():
+        raise ValueError(f"{name}에는 절대 경로를 지정하세요: {configured}")
+    return location.resolve()
+
+
+def cargo_target_dir(root, environment=None):
+    env = os.environ if environment is None else environment
+    return absolute_path_env(env, CARGO_TARGET_DIR_ENV, root / "target")
+
+
+def cargo_build_jobs(environment=None):
+    env = os.environ if environment is None else environment
+    configured = positive_int_env(env, CARGO_BUILD_JOBS_ENV, None)
+    return build_jobs_for() if configured is None else str(configured)
+
+
 def build_environment(root, cache, library):
     environment = os.environ.copy()
-    environment["CARGO_TARGET_DIR"] = str(root / "target")
-    environment["CARGO_BUILD_JOBS"] = build_jobs_for()
+    target_dir = cargo_target_dir(root, environment)
+    environment["CARGO_TARGET_DIR"] = str(target_dir)
+    environment["CARGO_BUILD_JOBS"] = cargo_build_jobs(environment)
     temporary = cache / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     environment["TMPDIR"] = str(temporary.resolve())
@@ -239,7 +278,7 @@ def build_environment(root, cache, library):
         environment["DUCKDB_LIB_DIR"] = str(library)
         environment["DUCKDB_DOWNLOAD_LIB"] = "0"
         environment.pop("DUCKDB_STATIC", None)
-        install(library / "libduckdb.so", root / "target/debug/libduckdb.so")
+        install(library / "libduckdb.so", target_dir / "debug/libduckdb.so")
     if shutil.which("ccache"):
         for name, compiler in (("CC", "cc"), ("CXX", "c++")):
             command = environment.get(name, compiler)
@@ -290,15 +329,7 @@ COMPILE_LOCK = "compile.lock"
 
 def compile_slots(environment=None):
     env = os.environ if environment is None else environment
-    raw = env.get(COMPILE_SLOTS_ENV)
-    if raw is None or raw == "":
-        return DEFAULT_COMPILE_SLOTS
-    if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit():
-        raise ValueError(f"{COMPILE_SLOTS_ENV}는 1 이상의 정수여야 합니다: {raw}")
-    count = int(raw)
-    if count < 1:
-        raise ValueError(f"{COMPILE_SLOTS_ENV}는 1 이상의 정수여야 합니다: {raw}")
-    return count
+    return positive_int_env(env, COMPILE_SLOTS_ENV, DEFAULT_COMPILE_SLOTS)
 
 
 def compile_lock_path(root):
@@ -601,9 +632,10 @@ def publish_binaries(source, entry, key, binaries=BINARIES):
         staged.replace(entry)
 
 
-def cached_build(root, cache, key, current_key, build, binaries=BINARIES):
+def cached_build(root, cache, key, current_key, build, binaries=BINARIES, target_dir=None):
     entry = cache / "binaries" / key
     destination = root / "target/dev/bin"
+    resolved_target = root / "target" if target_dir is None else Path(target_dir)
     with locked(cache / "locks" / f"binaries-{key}.lock"):
         if valid_binaries(entry, key, binaries):
             restore_binaries(entry, destination, binaries)
@@ -616,7 +648,7 @@ def cached_build(root, cache, key, current_key, build, binaries=BINARIES):
         build()
         if current_key() != key:
             raise ValueError("컴파일 중 빌드 입력이 바뀌어 공유 캐시에 게시하지 않았습니다. 다시 실행하세요")
-        publish_binaries(root / "target/debug", entry, key, binaries)
+        publish_binaries(resolved_target / "debug", entry, key, binaries)
         restore_binaries(entry, destination, binaries)
         say(f"실행 파일 캐시 저장: {key[:16]}")
         evidence.artifact("server", destination, "direct", key, files=binaries)
@@ -898,7 +930,7 @@ def execute(root, args):
     if args.action == "cargo":
         run_cargo(root, command, environment)
     else:
-        cached_build(root, cache, key, current_key, lambda: run_cargo(root, command, environment), binaries)
+        cached_build(root, cache, key, current_key, lambda: run_cargo(root, command, environment), binaries, target_dir=cargo_target_dir(root))
         if library is not None:
             install(library / "libduckdb.so", root / "target/dev/bin/libduckdb.so")
             evidence.artifact("duckdb", root / "target/dev/bin/libduckdb.so", "reused")

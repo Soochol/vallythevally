@@ -37,7 +37,7 @@ python3 scripts/dev.py cargo test -p contract
 python3 scripts/dev.py cargo test -p server --test integration -- contract
 ```
 
-도구는 `--locked`와 개발용 기능 선택을 붙인다. 컴파일만 저장소 공통 잠금 안에서 수행하며, 작업 수(`CARGO_BUILD_JOBS`)는 최대 8로 잡는다(호스트 CPU 수와 최소 4 사이로 맞춘다). `cargo test`는 `--no-run`으로 먼저 컴파일한 뒤 잠금 밖에서 실행한다. 이 명령에 외부 `flock`을 추가하면 같은 잠금을 이중으로 기다리므로 도구가 잠금을 관리하게 한다. 실행 단계는 환경에 `RUST_TEST_THREADS`가 없으면 8로 돌고, `RUST_TEST_THREADS=N` 또는 `-- --test-threads=N`으로 바꾼다.
+도구는 `--locked`와 개발용 기능 선택을 붙인다. 컴파일만 저장소 공통 잠금 안에서 수행하며, 작업 수(`CARGO_BUILD_JOBS`)는 기본으로 최대 8을 잡는다(호스트 CPU 수와 최소 4 사이로 맞춘다). 작업 수는 1 이상의 정수 환경변수 `VALLY_CARGO_BUILD_JOBS`로 바꿀 수 있다. `cargo test`는 `--no-run`으로 먼저 컴파일한 뒤 잠금 밖에서 실행한다. 이 명령에 외부 `flock`을 추가하면 같은 잠금을 이중으로 기다리므로 도구가 잠금을 관리하게 한다. 실행 단계는 환경에 `RUST_TEST_THREADS`가 없으면 8로 돌고, `RUST_TEST_THREADS=N` 또는 `-- --test-threads=N`으로 바꾼다.
 
 `dev.py`의 Cargo 컴파일은 저장소 공통 `.git` 디렉터리의 슬롯 파일(`compile-slot-0.lock`, `compile-slot-1.lock`) 풀을 사용한다. 기본 슬롯 수는 2개이며, 환경변수 `VALLY_COMPILE_SLOTS`에 1 이상의 정수를 지정해 바꿀 수 있다(0, 음수, 공백, 숫자 외 값은 오류다). 슬롯이 2개 이상이면 비차단 `flock`으로 빈 슬롯을 차례로 시도하고 모두 사용 중일 때만 짧게 대기한 뒤 다시 시도한다. 슬롯이 1개(`VALLY_COMPILE_SLOTS=1`)이면 `compile-slot-0.lock`에서 바로 대기한다. `web.py`의 WASM 준비는 `compile.lock`을 사용한다.
 
@@ -76,7 +76,7 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 python3 -I scripts/check-test-features.py
 ```
 
-시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `rust-checks` 작업의 배포 묶음별 `cargo check --lib --bins` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `.github/workflows/ci.yml`의 해당 단계도 함께 바꾼다.
+시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `rust-checks` 작업의 배포 묶음별 `cargo check --lib --bins` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `scripts/ci_rust_checks.py`(`.github/workflows/ci.yml`의 `rust-checks` 작업에서 실행)의 해당 목록도 함께 바꾼다.
 
 ## 크레이트 층 검사
 
@@ -145,7 +145,7 @@ python3 scripts/dev.py status --bin dart-smoke
 
 실행 파일 캐시 키는 workspace의 `crates/` 소스·시험 자료, `Cargo.toml`, `Cargo.lock`, `.cargo/` 및 상위·사용자 Cargo 설정, 개발 도구·DuckDB 고정값, Rust·Cargo·C/C++ 도구 체인과 빌드 환경을 포함한다. 각 크레이트의 `target` 안에 생긴 SQLx 시험 DB 등 빌드 출력, UI 파일과 Git 커밋 ID는 포함하지 않는다. 같은 소스가 다른 커밋·worktree에 있어도 재사용한다. 요청한 실행 파일(`vally-server` 또는 `dart-smoke`)마다 키를 구분한다. 테스트 실행 파일은 worktree 사이에서 공유하지 않는다.
 
-도구가 정하는 `CARGO_TARGET_DIR`, 작업 수와 C/C++ 캐시 경로는 키에서 제외한다. 개발 명령은 각 worktree의 `target`과 작업 수 최대 8을 사용한다. `CARGO_BUILD_TARGET`, Cargo 설정의 `build.target` 등 출력 경로를 바꾸는 사용자 target 설정은 실행 파일을 복원하기 전에 거절한다. 사용자 target 빌드는 일반 Cargo 명령을 사용한다.
+도구가 정하는 `CARGO_TARGET_DIR`, 작업 수와 C/C++ 캐시 경로는 키에서 제외한다. 개발 명령은 기본으로 각 worktree의 `target`과 작업 수 최대 8을 사용하며, 절대 경로 `VALLY_CARGO_TARGET_DIR`과 1 이상의 정수 `VALLY_CARGO_BUILD_JOBS`로 각각 바꿀 수 있다(`libduckdb.so`도 해당 target 아래 `debug`에 준비한다). `CARGO_BUILD_TARGET`, Cargo 설정의 `build.target` 등 출력 경로를 바꾸는 사용자 target 설정은 실행 파일을 복원하기 전에 거절한다. 사용자 target 빌드는 일반 Cargo 명령을 사용한다.
 
 각 캐시 항목은 잠금 아래에서 임시 디렉터리에 준비한 뒤 완성된 상태로 게시한다. 내려받기·컴파일·복사 실패나 빌드 도중 입력 변경은 새 실행 파일 캐시를 게시하지 않는다. 기존 항목이 손상되면 체크섬을 확인해 다시 준비한다. 빌드가 실패하면 명령은 실패로 끝나며 다른 버전의 서버를 대신 실행하지 않는다.
 

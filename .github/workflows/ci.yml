@@ -37,6 +37,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target/web/wasm.json
+            web/src/wasm
+          key: wasm-${{ runner.os }}-1.96.0-${{ hashFiles('.cargo/config.toml', 'rust-toolchain*', 'Cargo.toml', 'Cargo.lock', 'scripts/web.py', 'scripts/dev.py', 'web/scripts/build-wasm.sh', 'crates/accumulate-core/**', 'crates/accumulate-wasm/**', 'crates/backtest/**', 'crates/broker-core/**', 'crates/browser-contract/**', 'crates/contract/**', 'crates/direct-engine/**', 'crates/domain/**', 'crates/engine-wasm/**', 'crates/indicators/**', 'crates/indicators-wasm/**', 'crates/journal-core/**', 'crates/journal-wasm/**', 'crates/kis-core/**', 'crates/kiwoom-core/**', 'crates/script/**', 'crates/script-wasm/**') }}
       - uses: pnpm/action-setup@v6
         with:
           version: 11.6.0
@@ -61,14 +67,20 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
+      - name: Configure dev cache directory
+        run: echo "VALLY_DEV_CACHE_DIR=${{ runner.temp }}/vally-dev-cache" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v6
         with:
-          key: rust-checks
-      - name: Clippy with prebuilt DuckDB
-        run: python3 scripts/dev.py cargo clippy --workspace --all-targets -- -D warnings
+          path: ${{ runner.temp }}/vally-dev-cache/duckdb
+          key: duckdb-${{ runner.os }}-${{ hashFiles('scripts/duckdb-prebuilt.json') }}
+      - uses: Swatinem/rust-cache@v2
+        id: rust-cache
+        with:
+          key: rust-checks-v2
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST VALLY_DEV_CACHE_DIR
       - name: Check shared test build
         if: ${{ !cancelled() }}
         run: python3 -I scripts/check-test-features.py
@@ -81,15 +93,17 @@ jobs:
       - name: Test merge queue
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test-merge-queue.py
-      - name: Check deploy bundle server-build
+      - name: Test CI rust checks
         if: ${{ !cancelled() }}
-        run: python3 scripts/dev.py cargo check -p server --lib --bins
-      - name: Check deploy bundle multiuser-build
+        run: python3 -I scripts/test-ci-rust-checks.py
+      - name: Test CI desktop check
         if: ${{ !cancelled() }}
-        run: python3 scripts/dev.py cargo check -p server -p api -p feed-hub --lib --bins
-      - name: Check deploy bundle collector-build
+        run: python3 -I scripts/test-ci-desktop-check.py
+      - name: Clippy and deploy bundles
         if: ${{ !cancelled() }}
-        run: python3 scripts/dev.py cargo check -p collector --lib --bins
+        env:
+          RUST_CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+        run: python3 -I scripts/ci_rust_checks.py
 
   test:
     name: test (${{ matrix.group.name }})
@@ -116,34 +130,61 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
+      - name: Configure dev cache and sccache
+        run: |
+          {
+            echo "VALLY_DEV_CACHE_DIR=${{ runner.temp }}/vally-dev-cache"
+            echo "RUSTC_WRAPPER=sccache"
+            echo "SCCACHE_DIR=${{ runner.temp }}/vally-dev-cache/sccache"
+            echo "SCCACHE_CACHE_SIZE=1G"
+          } >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: taiki-e/install-action@v2
         with:
-          targets: wasm32-unknown-unknown
+          tool: sccache
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vally-dev-cache/duckdb
+          key: duckdb-${{ runner.os }}-${{ hashFiles('scripts/duckdb-prebuilt.json') }}
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vally-dev-cache/sccache
+          key: sccache-${{ matrix.group.name }}-${{ runner.os }}-1.96.0-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/Cargo.lock', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/src/**') }}
+          restore-keys: |
+            sccache-${{ matrix.group.name }}-${{ runner.os }}-
       - uses: Swatinem/rust-cache@v2
+        id: rust-cache
         with:
           key: test-${{ matrix.group.name }}
           workspaces: ${{ matrix.group.cache-workspaces }}
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST VALLY_DEV_CACHE_DIR
       - name: Build tests with prebuilt DuckDB
-        run: python3 scripts/dev.py cargo test ${{ matrix.group.packages }} --no-run
+        run: |
+          python3 scripts/dev.py cargo test ${{ matrix.group.packages }} --no-run
+          sccache --show-stats
+          sccache --stop-server || true
       - name: Test with loopback networking only
         env:
           TEST_PACKAGES: ${{ matrix.group.packages }}
         run: |
-          sudo --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,TEST_PACKAGES unshare --net bash -euc '
+          KEEP_ENV="PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,RUSTC_WRAPPER,SCCACHE_DIR,SCCACHE_CACHE_SIZE,VALLY_DEV_CACHE_DIR,TEST_PACKAGES"
+          sudo --preserve-env="$KEEP_ENV" unshare --net bash -euc '
             ip link set lo up
-            exec sudo -u "$SUDO_USER" --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,TEST_PACKAGES env -u XDG_RUNTIME_DIR python3 scripts/dev.py cargo test $TEST_PACKAGES
-          '
+            rc=0
+            sudo -u "$SUDO_USER" --preserve-env="$1" env -u XDG_RUNTIME_DIR python3 scripts/dev.py cargo test $TEST_PACKAGES || rc=$?
+            sudo -u "$SUDO_USER" --preserve-env="$1" env -u XDG_RUNTIME_DIR sccache --stop-server || true
+            exit "$rc"
+          ' _ "$KEEP_ENV"
       - name: Check generated TypeScript
         run: git diff --exit-code web/src/api/generated
       - name: Install Tauri system libraries
         if: ${{ matrix.group.desktop && !cancelled() }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev pkg-config
+        env:
+          RUST_CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+        run: python3 -I scripts/ci_desktop_check.py prepare
       - name: Check desktop shell
         if: ${{ matrix.group.desktop && !cancelled() }}
-        run: cargo check --locked
-        working-directory: desktop/src-tauri
+        run: python3 -I scripts/ci_desktop_check.py check
 
   ci-ok:
     name: ci-ok
