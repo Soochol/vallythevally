@@ -160,7 +160,7 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
             </button>
           ))}
         </div>
-        <button type="button" className="icon-btn crp-close" aria-label="패널 닫기" title="닫기 (Esc)" onClick={close}>
+        <button type="button" className="icon-btn crp-close" aria-label="패널 닫기" onClick={close}>
           <CloseIcon size={14} />
         </button>
       </header>

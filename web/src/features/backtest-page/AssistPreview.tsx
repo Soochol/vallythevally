@@ -12,7 +12,7 @@ interface Props {
 export function AssistPreview({ diff, attempts, stale, onApply, onDiscard }: Props) {
   const changed = diff.filter((line) => line.kind !== "same");
   return (
-    <div className="bt-preview" role="region" aria-label="AI 답 미리보기">
+    <div className="bt-preview select-text" role="region" aria-label="AI 답 미리보기">
       <p className="bt-preview-head">
         AI가 쓴 코드가 컴파일 검사를 통과했습니다{attempts > 1 ? `(${attempts}번째 답)` : ""}. 적용하기 전에는 코드가 바뀌지 않습니다.
       </p>

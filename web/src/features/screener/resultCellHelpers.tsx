@@ -74,7 +74,7 @@ export function withLiveScreenerQuote(
 export function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <SymbolName name={row.name} code={row.symbol} />
+      <SymbolName name={row.name} />
       {showNewBadge && <span data-new-badge className="scr-new-badge">신규</span>}
       <NotRealtimeBadge code={row.symbol} />
     </span>

@@ -27,7 +27,7 @@ export function AccountLabel({ choice, maskAccount, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const number = useAccountNumberText(choice, maskAccount);
-  if (!canPick(choice.accounts)) return <span className="od-account-label" data-testid="account-label" title={number.failure ?? number.text}>{number.text}</span>;
+  if (!canPick(choice.accounts)) return <span className="od-account-label select-text" data-testid="account-label" title={number.failure ?? number.text}>{number.text}</span>;
   const alias = selectedKeyAlias(choice);
   const labelText = alias === null ? number.text : `${alias} · ${number.text}`;
   const window = listWindowOf(opener.current);

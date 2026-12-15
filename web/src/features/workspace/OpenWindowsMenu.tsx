@@ -183,7 +183,7 @@ export function OpenWindowsMenu() {
                       type="button"
                       className="ow-act"
                       aria-label={`${row.name} 닫기`}
-                      title={closeBlocked ? LAST_CHART_REASON : "닫기"}
+                      title={closeBlocked ? LAST_CHART_REASON : undefined}
                       disabled={closeBlocked}
                       onClick={(event) => {
                         if (!consumeArmedAction(event)) return;

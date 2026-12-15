@@ -184,7 +184,6 @@ export function WorkspaceMenu() {
                     role="menuitem"
                     className="ws-act"
                     aria-label="이름 바꾸기"
-                    title={`이름 바꾸기: ${layout.name}`}
                     disabled={busy}
                     onClick={() => layoutMenu.startNaming("rename")}
                   >
@@ -196,7 +195,6 @@ export function WorkspaceMenu() {
                     role="menuitem"
                     className="ws-act"
                     aria-label="새 이름으로 저장"
-                    title="지금 배치를 새 이름으로 저장"
                     disabled={busy}
                     onClick={() => layoutMenu.startNaming("saveAs")}
                   >

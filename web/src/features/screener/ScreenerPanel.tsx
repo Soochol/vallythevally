@@ -471,7 +471,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
         <ScreenPicker windowId={windowId} screenEditing={screenEditing} entries={entries} chosen={chosen} />
         {chosen.dirty && <ChangedBadge />}
         <span className="flex-1" />
-        <button type="button" className="tb-btn h-[var(--ctl-m)] gap-1 px-2 text-s text-text-2 phone:h-11 phone:min-w-11" title="조건식 편집" onClick={() => openDialog(windowId)}>
+        <button type="button" className="tb-btn h-[var(--ctl-m)] gap-1 px-2 text-s text-text-2 phone:h-11 phone:min-w-11" onClick={() => openDialog(windowId)}>
           <PenIcon size={14} />
           편집
         </button>
@@ -504,7 +504,6 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
       <button
         ref={menu.button}
         type="button"
-        title="조건식 고르기"
         aria-label={`조건식: ${name}`}
         aria-haspopup="menu"
         aria-expanded={menu.open}

@@ -64,7 +64,7 @@ function Details({ text }: { text: string }) {
       <button ref={anchor} type="button" className="btn-ghost btn-sm flex-none" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>자세히</button>
       {open && (
         <Popover anchor={anchor} role="dialog" aria-label="자세히" placement="bottom" onClose={() => setOpen(false)} className="max-w-[420px] p-3 text-s">
-          <p className="break-words">{text}</p>
+          <p className="select-text break-words">{text}</p>
         </Popover>
       )}
     </>

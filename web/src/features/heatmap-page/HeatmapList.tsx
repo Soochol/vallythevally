@@ -572,7 +572,7 @@ const ListGroup = memo(function ListGroup({
           dragRef.current = null;
         }}
       >
-        <span className="hm-list-grip" aria-hidden="true" title={dndEnabled ? "끌어서 테마 순서 변경" : undefined}>
+        <span className="hm-list-grip" aria-hidden="true">
           <GripIcon size={11} />
         </span>
         <button
@@ -597,7 +597,6 @@ const ListGroup = memo(function ListGroup({
         ) : (
           <div
             className="hm-list-title"
-            title="클릭: 접기/펼치기 · 더블클릭: 이름 수정"
             onDoubleClick={(event) => {
               event.stopPropagation();
               onStartRename(section.key);

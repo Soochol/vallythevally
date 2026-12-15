@@ -59,7 +59,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, accoun
           <span className="od-kv-label">평단</span>
           <b title={holding === null ? undefined : formatPrice(holding.averagePrice, false)}>{holding === null ? "-" : formatPrice(holding.averagePrice, false)}</b>
         </div>
-        <button type="button" className="od-kv" data-testid="summary-profit" data-tone={tone} title="원과 % 사이를 바꿉니다" onClick={onUnit}>
+        <button type="button" className="od-kv" data-testid="summary-profit" data-tone={tone} onClick={onUnit}>
           <b className="od-profit-value" data-alt={profit.alternate} title={profit.current}><span>{profit.current}</span></b>
         </button>
       </div>

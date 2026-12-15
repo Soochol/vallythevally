@@ -300,11 +300,11 @@ export const TapeCard = memo(function TapeCard({
     >
       <header className="tm-card-head">
         {editMode && (
-          <span className="tm-card-act tm-card-grip" title="끌어서 순서 바꾸기">
+          <span className="tm-card-act tm-card-grip">
             <GripIcon size={12} />
           </span>
         )}
-        <span className="tm-card-title" title={`${name} (${code})`}>{name}</span>
+        <span className="tm-card-title" title={name}>{name}</span>
         {!editMode && badgeLabel !== null && <span className="tm-card-badge" data-testid={`tape-badge-${code}`}>{badgeLabel}</span>}
         <span className="tm-card-spacer" />
         {editMode ? (

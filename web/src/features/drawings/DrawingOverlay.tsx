@@ -253,7 +253,6 @@ export function KeepDrawingHud({ cellId }: { cellId: WindowId }) {
         data-drag-handle=""
         data-testid="keep-drawing-drag-handle"
         aria-label="연속 그리기 상태 바 옮기기"
-        title="끌어서 옮기기"
       >
         <GripIcon size={14} />
       </button>
@@ -401,7 +400,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
   const fillVal = common("fill") && tool.bar.fill ? tool.bar.fill.get(first.style) : null;
   const lineOpacityVal = common("lineOpacity") && tool.bar.lineOpacity ? tool.bar.lineOpacity.get(first.style) : undefined;
   return <div ref={root} style={{ position: "absolute", left: position?.x, top: position?.y, visibility: shown ? undefined : "hidden" }}>{position && <Popover anchor={root} follow solid focus={false} dismiss={false} blockChartKeys={false} restoreFocus={false} onClose={() => {}} role="toolbar" aria-label="드로잉 스타일" className="drawing-floating" onPointerDown={(e) => { if (e.target instanceof HTMLButtonElement) e.preventDefault(); }}>
-    <button type="button" className="draw-grip" aria-label="스타일 막대 옮기기" title="끌어서 막대 옮기기" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, baseX: position?.x ?? 0, baseY: position?.y ?? 0 }; }}
+    <button type="button" className="draw-grip" aria-label="스타일 막대 옮기기" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, baseX: position?.x ?? 0, baseY: position?.y ?? 0 }; }}
       onPointerMove={(e) => { const d = drag.current; if (d) useDrawingSession.getState().patchCell(cellId, { toolbarAt: { x: d.baseX + e.clientX - d.x, y: d.baseY + e.clientY - d.y } }); }} onPointerUp={() => { drag.current = null; }}><Icon path={DRAWING_ICONS.grip} /></button>
     {visibleSelected.length > 1 && <span className="draw-bar-count" aria-live="polite">{visibleSelected.length}개 선택</span>}
     {(common("lineColor") || common("width") || common("dash")) && <TemplatePicker first={first} change={change} />}

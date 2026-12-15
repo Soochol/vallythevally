@@ -103,7 +103,7 @@ export function ReadOnlyRow({ label, value }: { label: string; value: string }) 
   return (
     <div className="text-m flex items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
       <span className="w-16 flex-none text-text-2">{label}</span>
-      <span className={`min-w-0 break-all text-text ${value.includes("•") ? "font-mono" : ""}`}>{value}</span>
+      <span className={`select-text min-w-0 break-all text-text ${value.includes("•") ? "font-mono" : ""}`}>{value}</span>
     </div>
   );
 }

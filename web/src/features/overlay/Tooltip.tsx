@@ -8,6 +8,22 @@ const SWEEP_WINDOW_MS = 600;
 
 interface HeldTitle { target: HTMLElement; text: string | null; restore: (() => void) | null }
 
+const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
+const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
+
+function isCut(element: HTMLElement): boolean {
+  if (element.clientWidth <= 1) return false;
+  const style = getComputedStyle(element);
+  return (clips(style.overflowX) && element.scrollWidth > element.clientWidth)
+    || (clips(style.overflowY) && element.scrollHeight > element.clientHeight + 1);
+}
+
+function showsWholeText(target: HTMLElement, text: string): boolean {
+  if (withoutSpaces(target.innerText) !== withoutSpaces(text)) return false;
+  const holder = getComputedStyle(target).display === "inline" ? target.parentElement : null;
+  return ![target, ...(holder ? [holder] : []), ...target.querySelectorAll<HTMLElement>("*")].some(isCut);
+}
+
 const dropTitle = (target: HTMLElement) => Element.prototype.removeAttribute.call(target, "title");
 
 function suppressElementTitle(target: HTMLElement, onChange?: (text: string | null) => void): () => void {
@@ -60,7 +76,7 @@ export function TooltipHost() {
     };
     const showAfter = (next: HeldTitle, target: HTMLElement, delay: number) => {
       const reveal = () => {
-        if (!next.text) return;
+        if (!next.text || showsWholeText(target, next.text)) return;
         shown = true;
         setTip({ target, text: next.text });
       };
@@ -76,7 +92,7 @@ export function TooltipHost() {
       const restores: (() => void)[] = [
         suppressElementTitle(target, (text) => {
           next.text = text;
-          setTip((shown) => shown && (text ? { target, text } : null));
+          setTip((shown) => shown && (text && !showsWholeText(target, text) ? { target, text } : null));
         }),
       ];
       for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {

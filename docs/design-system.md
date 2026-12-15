@@ -194,7 +194,8 @@ ETF 화면(`web/src/features/etf-page/`)은 목록과 상세 두 칸이다. 목�
 - 일반 메뉴는 `features/menu/Menu.tsx`의 `MenuItem`으로 만든다. `radio`·`check`·`action`·`heading`·`separator`를 지원한다. ↑↓·Home·End·Enter·Space·글자 입력으로 이동/선택한다. 메뉴 키보드는 차트 단축키로 전파하지 않는다.
 - 폼의 선택 항목은 `Select`에 `label`, 현재 값, `options`, `onChange`를 전달한다. 브라우저 기본 select를 새로 만들지 않는다. 분봉은 `MinuteMenu`를 쓴다. 버튼은 마지막 분봉을 보이고, 활성 칸이 분봉이 아니면 누를 때 그 분봉으로 바꾸며, 분봉이면 1·3·5·10·15·30·60분을 한 줄씩 두고 오른쪽에 단축키를 적은 세로 목록을 연다. 자석 세기는 버튼의 우클릭·길게 누르기 메뉴를 쓴다.
 - 일반 대화상자는 `DialogFrame`을 사용한다. 되돌릴 수 없는 작업은 `confirmAction(문구, { action, danger })`의 결과를 기다린다. `action`에는 무엇을 하는지 적고(예: `목록 지우기`), 지우는 일에는 `danger`를 켠다. 기본 포커스는 취소다. 일반 알림은 `showToast(문구)`를 사용한다. 드로잉 삭제는 `DrawingSync.commitWithUndo(칸, 변경, 문구)`를 사용해 삭제 당시의 history 객체를 작업 식별자로 묶는다. 기록이 바뀌거나 취소된 알림의 되돌리기는 비활성화되고, 실행 시에도 같은 식별자인지 다시 검사한다. 알림의 되돌리기에 Ctrl+Z가 실제로 동작하는 경우(드로잉 삭제)만 `ToastUndo.shortcut`으로 키 칩을 보인다. 칩은 `aria-hidden`이고 `aria-keyshortcuts`로 알려 접근성 이름은 `되돌리기` 그대로다. 메뉴 항목에 단축키 힌트를 붙이면 접근성 이름이 바뀌므로 시험이 정확한 이름으로 찾는 항목에는 붙이지 않는다. 알림은 6초 동안 보인다.
-- `TooltipHost`는 기존 `title`을 공통 툴팁으로 표시한다. `이름 (키)` 모양의 title은 이름과 단축키 칩으로 나눠 그린다. 단축키가 있는 버튼의 title에는 키도 적는다. 기존 aria-label과 title은 바꾸지 않는다.
+- `TooltipHost`는 기존 `title`을 공통 툴팁으로 표시한다. `이름 (키)` 모양의 title은 이름과 단축키 칩으로 나눠 그린다. 단축키가 있는 버튼의 title에는 키도 적는다. title이 요소에 보이는 글자와 같고(공백 무시) 잘리지 않았으면 띄우지 않으므로, 잘릴 수 있는 글자에는 같은 글을 title로 준다. title은 못 누르는 이유, 값의 출처·신뢰도, 줄인 숫자의 정확한 값, 좁아서 숨긴 정보, 그림만 있는 버튼의 이름과 단축키에 쓴다. 끌기·누르기 안내, 글자가 보이는 버튼의 재설명, X 닫기 버튼에는 쓰지 않고 그림만 있는 버튼에는 `aria-label`을 둔다.
+- 화면 글자는 끌어서 선택되지 않는다(`body`의 `user-select: none`). 입력칸·편집 영역·`pre`·`code`는 선택되고, 복사할 글(IP 주소, 계좌번호, AI 답변)에는 `select-text`를 붙인다.
 - 차트 키 처리에는 `ownsChartKeyboard`를 먼저 검사한다. 열린 조작 표면이나 그 안의 이벤트를 차트 단축키가 가로채지 않는다. 알림만 `blockChartKeys={false}`를 사용해 차트의 Ctrl+Z를 유지한다.
 - React 밖에서 만드는 화면은 `topLayer.ts`의 `mountLayer`를 사용하고 반환한 정리 함수를 화면 제거 시 호출한다. 재무 보고기간의 `domSelect`도 같은 위치·닫기·포커스 처리를 쓴다.
 
