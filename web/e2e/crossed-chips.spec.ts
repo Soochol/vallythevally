@@ -120,7 +120,7 @@ test.describe("낮은 10호가 창 동시호가", () => {
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "10호가");
-    await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.top = "0px"; el.style.height = "422px"; });
+    await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.top = "0px"; el.style.height = "462px"; });
     const bookRows = page.getByTestId("book-window").getByTestId("price-ladder").locator(".mw-lr");
     await expect(bookRows).toHaveCount(10);
 

@@ -5,7 +5,7 @@ import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiSt
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
-import { buildDefaultLadder, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
+import { buildDefaultLadder, type LadderRow, LIMIT_ROW_COUNT, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
@@ -40,10 +40,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const { divider, skipSpreadGap, rate } = settings;
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
-  const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
   const { feed, replay, totals, view, liveView, trades } = market;
+  const limitRows = replay.kind === "live" && liveView !== null && market.liveQuotes !== null;
+  const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx, limitRows ? LIMIT_ROW_COUNT : 0);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
@@ -88,11 +89,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));
-    return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} limits={market.bounds} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
+    return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} limits={market.bounds} limitRows rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
   })();
 
   return (
-    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
+    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-limit-rows={limitRows ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} previousClose={feed.previousClose} nxtBadge trailing={settingsPopover} />
       ) : (
