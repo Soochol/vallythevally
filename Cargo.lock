@@ -1040,6 +1040,7 @@ dependencies = [
 name = "direct-engine"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "broker-core",
  "browser-contract",
  "contract",

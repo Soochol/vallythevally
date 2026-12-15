@@ -2,11 +2,14 @@ mod bars;
 mod history;
 mod intraday;
 
+use std::collections::{HashMap, VecDeque};
+
 use broker_core::limit::Priority;
 use broker_core::seats::KeyId;
 use browser_contract::InvestorUnit;
 use contract::Broker;
 use contract::secret::SecretText;
+use domain::SeriesKey;
 use kiwoom_core::api_id::ApiId;
 use kiwoom_core::error::{Category, judge};
 use serde::Serialize;
@@ -17,11 +20,13 @@ use crate::event::{EngineEvent, MarketQueryError, MarketQueryOutcome};
 
 use super::key::{Drain, KeyPhase};
 use super::lifecycle::Rejection;
-use super::{Engine, ORDER_RATE_LIMIT_RESENDS, Pending};
+use super::{Engine, Pending};
 
-use self::bars::{BarsCache, BarsJob, BarsRequest};
+use self::bars::{BarsCache, BarsJob, BarsRequest, ParsedBarsRequest};
 use self::history::{ForeignHoldingsJob, InvestorHistoryJob, InvestorKind, KiwoomThemeMembersJob, KiwoomThemesJob};
 use self::intraday::{DaySummaryJob, FundamentalsJob, OrderBookJob, ProgramTradesJob, TradesJob};
+
+const MARKET_RATE_LIMIT_RESENDS: u8 = 2;
 
 #[derive(Clone)]
 pub(super) struct MarketHttpSpec {
@@ -58,6 +63,13 @@ enum JobState {
 }
 
 impl JobState {
+    fn bars_key(&self) -> Option<SeriesKey> {
+        match self {
+            JobState::Bars(job) => Some(job.key()),
+            _ => None,
+        }
+    }
+
     fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
         match self {
             JobState::Bars(job) => job.on_answer(now_ms, answer, usable_keys, cache),
@@ -73,10 +85,10 @@ impl JobState {
         }
     }
 
-    fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
+    fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, cache: &mut BarsCache) -> JobStep {
         match self {
-            JobState::Bars(job) => job.on_kiwoom_error(now_ms, category, usable_keys, cache),
-            JobState::ProgramTrades(job) => job.on_day_error(map_category_error(category)),
+            JobState::Bars(job) => job.on_kiwoom_error(now_ms, category, cache),
+            JobState::ProgramTrades(job) => JobStep::Done(job.on_day_error(map_category_error(category))),
             _ => JobStep::Done(Err(map_category_error(category))),
         }
     }
@@ -88,7 +100,6 @@ pub(super) struct MarketJob {
     pub(super) last_key: Option<KeyId>,
     pub(super) last_spec: Option<MarketHttpSpec>,
     pub(super) resends: u8,
-    pub(super) revoked: bool,
     pub(super) cancelled: bool,
     state: JobState,
 }
@@ -101,11 +112,18 @@ struct QueuedMarketJob {
     job: MarketJob,
 }
 
+struct WaitingBars {
+    request: u64,
+    parsed: ParsedBarsRequest,
+}
+
 #[derive(Default)]
 pub(super) struct MarketRest {
     next_seq: u64,
     rr_cursor: usize,
     queued: Vec<QueuedMarketJob>,
+    active_bars: HashMap<SeriesKey, u64>,
+    waiting_bars: HashMap<SeriesKey, VecDeque<WaitingBars>>,
     bars_cache: BarsCache,
 }
 
@@ -118,6 +136,38 @@ impl MarketRest {
         let seq = self.next_seq;
         self.next_seq += 1;
         seq
+    }
+
+    fn pop_waiting_bars(&mut self, key: SeriesKey) -> Option<WaitingBars> {
+        let queue = self.waiting_bars.get_mut(&key)?;
+        let item = queue.pop_front();
+        if queue.is_empty() {
+            self.waiting_bars.remove(&key);
+        }
+        item
+    }
+
+    fn cancel_waiting_bars(&mut self, request: u64) -> bool {
+        let found = self
+            .waiting_bars
+            .iter()
+            .find_map(|(&key, queue)| queue.iter().position(|item| item.request == request).map(|pos| (key, pos)));
+        let Some((key, pos)) = found else {
+            return false;
+        };
+        if let Some(queue) = self.waiting_bars.get_mut(&key) {
+            queue.remove(pos);
+            if queue.is_empty() {
+                self.waiting_bars.remove(&key);
+            }
+        }
+        true
+    }
+
+    fn drain_all_waiting_bars(&mut self) -> Vec<WaitingBars> {
+        let mut drained: Vec<WaitingBars> = std::mem::take(&mut self.waiting_bars).into_values().flatten().collect();
+        drained.sort_by_key(|item| item.request);
+        drained
     }
 }
 
@@ -156,15 +206,24 @@ impl Engine {
     }
 
     pub(super) fn query_market(&mut self, now_ms: i64, request: u64, query: MarketQuery, out: &mut Vec<Output>) {
+        if let MarketQuery::Bars { symbol, venue, period, before, limit } = query {
+            let parsed = match ParsedBarsRequest::parse(BarsRequest { symbol: &symbol, venue, period, before, limit }) {
+                Ok(parsed) => parsed,
+                Err(reason) => return emit_market_result(request, Err(reason), out),
+            };
+            if self.usable_kiwoom_keys().is_empty() {
+                return emit_market_result(request, Err(MarketQueryError::NotConnected), out);
+            }
+            if self.market_rest.active_bars.contains_key(&parsed.key) {
+                self.market_rest.waiting_bars.entry(parsed.key).or_default().push_back(WaitingBars { request, parsed });
+                return;
+            }
+            self.start_bars_query(now_ms, request, parsed, out);
+            return;
+        }
         let usable = self.usable_kiwoom_keys();
         let built = match query {
-            MarketQuery::Bars { symbol, venue, period, before, limit } => BarsJob::start(
-                now_ms,
-                BarsRequest { symbol: &symbol, venue, period, before, limit },
-                &usable,
-                &mut self.market_rest.bars_cache,
-            )
-            .map(|(job, step)| (JobState::Bars(Box::new(job)), step)),
+            MarketQuery::Bars { .. } => unreachable!(),
             MarketQuery::Trades { symbol, venue, limit, pages, min_amount } => {
                 TradesJob::start(&symbol, venue, limit, pages, min_amount).map(|(job, spec)| (JobState::Trades(Box::new(job)), JobStep::Call(spec)))
             }
@@ -196,27 +255,83 @@ impl Engine {
             JobStep::Done(result) => emit_market_result(request, result, out),
             JobStep::Call(spec) => {
                 let seq = self.market_rest.fresh_seq();
-                let job = MarketJob { request, seq, last_key: None, last_spec: None, resends: 0, revoked: false, cancelled: false, state };
+                let job = MarketJob { request, seq, last_key: None, last_spec: None, resends: 0, cancelled: false, state };
                 self.dispatch_market_job(now_ms, job, spec, out);
             }
         }
     }
 
-    pub(super) fn cancel_market_query(&mut self, request: u64, out: &mut Vec<Output>) {
-        if let Some(pos) = self.market_rest.queued.iter().position(|item| item.job.request == request) {
-            self.market_rest.queued.remove(pos);
+    fn start_bars_query(&mut self, now_ms: i64, request: u64, parsed: ParsedBarsRequest, out: &mut Vec<Output>) {
+        let usable = self.usable_kiwoom_keys();
+        if usable.is_empty() {
+            return emit_market_result(request, Err(MarketQueryError::NotConnected), out);
+        }
+        let (bars_job, step) = match BarsJob::start(now_ms, parsed, &usable, &mut self.market_rest.bars_cache) {
+            Ok(pair) => pair,
+            Err(reason) => return emit_market_result(request, Err(reason), out),
+        };
+        match step {
+            JobStep::Done(result) => emit_market_result(request, result, out),
+            JobStep::Call(spec) => {
+                let key = bars_job.key();
+                self.market_rest.active_bars.insert(key, request);
+                let seq = self.market_rest.fresh_seq();
+                let job = MarketJob { request, seq, last_key: None, last_spec: None, resends: 0, cancelled: false, state: JobState::Bars(Box::new(bars_job)) };
+                self.dispatch_market_job(now_ms, job, spec, out);
+            }
+        }
+    }
+
+    fn finish_market_job(&mut self, now_ms: i64, job: MarketJob, result: Result<String, MarketQueryError>, out: &mut Vec<Output>) {
+        if !job.cancelled {
+            emit_market_result(job.request, result, out);
+        }
+        if let Some(key) = job.state.bars_key() {
+            self.release_bars_owner(now_ms, key, job.request, out);
+        }
+    }
+
+    fn release_bars_owner(&mut self, now_ms: i64, key: SeriesKey, request: u64, out: &mut Vec<Output>) {
+        if self.market_rest.active_bars.get(&key) != Some(&request) {
+            return;
+        }
+        self.market_rest.active_bars.remove(&key);
+        self.pump_waiting_bars(now_ms, key, out);
+    }
+
+    fn pump_waiting_bars(&mut self, now_ms: i64, key: SeriesKey, out: &mut Vec<Output>) {
+        while !self.market_rest.active_bars.contains_key(&key) {
+            let Some(waiting) = self.market_rest.pop_waiting_bars(key) else {
+                return;
+            };
+            self.start_bars_query(now_ms, waiting.request, waiting.parsed, out);
+        }
+    }
+
+    pub(super) fn cancel_market_query(&mut self, now_ms: i64, request: u64, out: &mut Vec<Output>) {
+        if self.market_rest.cancel_waiting_bars(request) {
             emit_market_result(request, Err(MarketQueryError::Cancelled), out);
             return;
         }
+        if let Some(pos) = self.market_rest.queued.iter().position(|item| item.job.request == request) {
+            let item = self.market_rest.queued.remove(pos);
+            self.finish_market_job(now_ms, item.job, Err(MarketQueryError::Cancelled), out);
+            return;
+        }
+        let mut released_bars = None;
         for pending in self.pending.values_mut() {
             if let Pending::Market(job) = pending
                 && job.request == request
                 && !job.cancelled
             {
                 job.cancelled = true;
+                released_bars = job.state.bars_key();
                 emit_market_result(request, Err(MarketQueryError::Cancelled), out);
-                return;
+                break;
             }
+        }
+        if let Some(key) = released_bars {
+            self.release_bars_owner(now_ms, key, request, out);
         }
     }
 
@@ -225,7 +340,7 @@ impl Engine {
         let chosen = match spec.pin_key {
             Some(pinned) => {
                 if !usable.contains(&pinned) {
-                    return emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+                    return self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
                 }
                 match self.keys.get_mut(&pinned).map(|entry| entry.windows.try_send(spec.api.as_str(), spec.priority, now_ms)) {
                     Some(Ok(())) => Some(pinned),
@@ -233,12 +348,12 @@ impl Engine {
                         self.market_rest.queued.push(QueuedMarketJob { wake_at, priority: spec.priority, seq: job.seq, spec, job });
                         return;
                     }
-                    None => return emit_market_result(job.request, Err(MarketQueryError::NotConnected), out),
+                    None => return self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out),
                 }
             }
             None => {
                 if usable.is_empty() {
-                    return emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+                    return self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
                 }
                 let start = self.market_rest.rr_cursor % usable.len();
                 let ready = (0..usable.len()).find_map(|offset| {
@@ -270,10 +385,10 @@ impl Engine {
             }
         };
         let Some(key_id) = chosen else {
-            return emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+            return self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
         };
         let Some(token) = self.authed_token(key_id) else {
-            return emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+            return self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
         };
         let call_id = self.fresh_id();
         job.last_key = Some(key_id);
@@ -305,10 +420,10 @@ impl Engine {
         let usable = self.usable_kiwoom_keys();
         for item in &mut self.market_rest.queued {
             let next = match item.spec.pin_key {
-                Some(pinned) => self.keys.get(&pinned).and_then(|entry| entry.windows.ready_at(item.spec.api.as_str(), item.spec.priority, now_ms)),
+                Some(pinned) => self.keys.get(&pinned).map(|entry| entry.windows.ready_at(item.spec.api.as_str(), item.spec.priority, now_ms).unwrap_or(now_ms)),
                 None => usable
                     .iter()
-                    .filter_map(|id| self.keys.get(id).and_then(|entry| entry.windows.ready_at(item.spec.api.as_str(), item.spec.priority, now_ms)))
+                    .filter_map(|id| self.keys.get(id).map(|entry| entry.windows.ready_at(item.spec.api.as_str(), item.spec.priority, now_ms).unwrap_or(now_ms)))
                     .min(),
             };
             if let Some(wake_at) = next {
@@ -317,7 +432,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn drain_market_queues(&mut self, scope: Drain, out: &mut Vec<Output>) {
+    pub(super) fn drain_market_queues(&mut self, now_ms: i64, scope: Drain, out: &mut Vec<Output>) {
         let usable_left = !self.usable_kiwoom_keys().is_empty();
         let covers = |id: KeyId| match scope {
             Drain::Key(key) => id == key,
@@ -327,9 +442,13 @@ impl Engine {
             .into_iter()
             .partition(|item| item.spec.pin_key.is_some_and(&covers) || (item.spec.pin_key.is_none() && !usable_left));
         self.market_rest.queued = kept;
+        let mut released_bars = Vec::new();
         for item in dropped {
             if !item.job.cancelled {
                 emit_market_result(item.job.request, Err(MarketQueryError::NotConnected), out);
+            }
+            if let Some(key) = item.job.state.bars_key() {
+                released_bars.push((key, item.job.request));
             }
         }
         let pending_drop: Vec<u64> = self
@@ -341,39 +460,48 @@ impl Engine {
             })
             .collect();
         for call_id in pending_drop {
-            if let Some(Pending::Market(job)) = self.pending.remove(&call_id)
-                && !job.cancelled
-            {
-                emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+            if let Some(Pending::Market(job)) = self.pending.remove(&call_id) {
+                if !job.cancelled {
+                    emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
+                }
+                if let Some(key) = job.state.bars_key() {
+                    released_bars.push((key, job.request));
+                }
+            }
+        }
+        if !usable_left {
+            for (key, request) in released_bars {
+                if self.market_rest.active_bars.get(&key) == Some(&request) {
+                    self.market_rest.active_bars.remove(&key);
+                }
+            }
+            for waiting in self.market_rest.drain_all_waiting_bars() {
+                emit_market_result(waiting.request, Err(MarketQueryError::NotConnected), out);
+            }
+        } else {
+            for (key, request) in released_bars {
+                self.release_bars_owner(now_ms, key, request, out);
             }
         }
     }
 
     pub(super) fn market_reply(&mut self, now_ms: i64, mut job: MarketJob, result: HttpResult, out: &mut Vec<Output>) {
         let Some(key_id) = job.last_key else {
-            if !job.cancelled {
-                emit_market_result(job.request, Err(MarketQueryError::BrokerUnavailable), out);
-            }
-            return;
+            return self.finish_market_job(now_ms, job, Err(MarketQueryError::BrokerUnavailable), out);
         };
         let Some(spec) = job.last_spec.clone() else {
-            if !job.cancelled {
-                emit_market_result(job.request, Err(MarketQueryError::BrokerUnavailable), out);
-            }
-            return;
+            return self.finish_market_job(now_ms, job, Err(MarketQueryError::BrokerUnavailable), out);
         };
         let (status, body, next_key, continues_without_key) = match result {
             HttpResult::Failed { .. } => {
                 if job.cancelled {
                     return;
                 }
-                let step = match &mut job.state {
+                let res = match &mut job.state {
                     JobState::ProgramTrades(prog) => prog.on_day_error(MarketQueryError::BrokerUnavailable),
-                    _ => JobStep::Done(Err(MarketQueryError::BrokerUnavailable)),
+                    _ => Err(MarketQueryError::BrokerUnavailable),
                 };
-                if let JobStep::Done(res) = step {
-                    emit_market_result(job.request, res, out);
-                }
+                self.finish_market_job(now_ms, job, res, out);
                 return;
             }
             HttpResult::Answered { status, body, next_key, continues_without_key } => (status, body, next_key, continues_without_key),
@@ -388,32 +516,30 @@ impl Engine {
                         }
                     }
                     self.refresh_market_wakes(now_ms);
+                    if self.market_rest.queued.iter().any(|item| item.wake_at <= now_ms) {
+                        self.drain_market_queue(now_ms, out);
+                    }
                     if job.cancelled {
                         return;
                     }
-                    if job.resends < ORDER_RATE_LIMIT_RESENDS {
+                    if job.resends < MARKET_RATE_LIMIT_RESENDS {
                         job.resends += 1;
                         self.dispatch_market_job(now_ms, job, spec, out);
                     } else {
-                        emit_market_result(job.request, Err(MarketQueryError::RateLimited), out);
+                        self.finish_market_job(now_ms, job, Err(MarketQueryError::RateLimited), out);
                     }
                 }
                 category => match Rejection::kiwoom_call(&failure) {
                     Some(rejection) => {
-                        if !job.revoked {
-                            self.reject(now_ms, key_id, rejection, out);
-                        }
-                        if !job.cancelled {
-                            emit_market_result(job.request, Err(MarketQueryError::NotConnected), out);
-                        }
+                        self.reject(now_ms, key_id, rejection, out);
+                        self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
                     }
                     None => {
                         if job.cancelled {
                             return;
                         }
-                        let usable = self.usable_kiwoom_keys();
-                        match job.state.on_kiwoom_error(now_ms, category, &usable, &mut self.market_rest.bars_cache) {
-                            JobStep::Done(res) => emit_market_result(job.request, res, out),
+                        match job.state.on_kiwoom_error(now_ms, category, &mut self.market_rest.bars_cache) {
+                            JobStep::Done(res) => self.finish_market_job(now_ms, job, res, out),
                             JobStep::Call(next_spec) => {
                                 job.resends = 0;
                                 self.dispatch_market_job(now_ms, job, next_spec, out);
@@ -430,7 +556,7 @@ impl Engine {
                 let usable = self.usable_kiwoom_keys();
                 let answer = MarketAnswer { key: key_id, body, next_key, continues_without_key };
                 match job.state.on_answer(now_ms, answer, &usable, &mut self.market_rest.bars_cache) {
-                    JobStep::Done(result) => emit_market_result(job.request, result, out),
+                    JobStep::Done(result) => self.finish_market_job(now_ms, job, result, out),
                     JobStep::Call(next_spec) => self.dispatch_market_job(now_ms, job, next_spec, out),
                 }
             }

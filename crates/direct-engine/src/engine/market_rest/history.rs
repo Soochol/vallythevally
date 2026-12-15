@@ -7,7 +7,7 @@ use browser_contract::{
 };
 use domain::{KstDate, KstTime, StockCode, Symbol};
 use kiwoom_core::market::investors::{StockForeignHoldings, StockInvestorDays, into_net_shares_history, is_intraday_session};
-use kiwoom_core::market::themes::{ThemeGroups, ThemeGroupsResponse, ThemeMembers, ThemeMembersResponse};
+use kiwoom_core::market::themes::{ThemeGroups, ThemeMembers, ThemeMembersResponse};
 use kiwoom_core::market::{DayPage, MarketRequest};
 
 use crate::event::MarketQueryError;
@@ -260,48 +260,73 @@ fn encode_investor(history: DayHistory<InvestorDay>, unit: InvestorUnit, kind: I
     }
 }
 
-pub(super) struct KiwoomThemesJob {
-    period_days: u8,
+enum ThemePageStep {
+    Next(MarketHttpSpec),
+    Done { complete: bool },
+    Error(MarketQueryError),
+}
+
+struct ThemePager<R: MarketRequest> {
     body: String,
-    bodies: Vec<ThemeGroupsResponse>,
+    bodies: Vec<R::Response>,
     used_keys: Vec<String>,
 }
 
-impl KiwoomThemesJob {
-    pub(super) fn start(period_days: u8, venue: browser_contract::Venue) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
-        let request = ThemeGroups::by_change_rate(period_days, venue.into()).ok_or(MarketQueryError::InvalidRequest)?;
-        let body = serde_json::to_string(&request).map_err(|_| MarketQueryError::InvalidRequest)?;
-        let spec = MarketHttpSpec { api: ThemeGroups::API_ID, body: body.clone(), continue_key: None, priority: Priority::Screen, pin_key: None };
-        Ok((KiwoomThemesJob { period_days, body, bodies: Vec::new(), used_keys: Vec::new() }, spec))
+impl<R: MarketRequest> ThemePager<R> {
+    fn start(request: &R) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
+        let body = serde_json::to_string(request).map_err(|_| MarketQueryError::InvalidRequest)?;
+        let spec = MarketHttpSpec { api: R::API_ID, body: body.clone(), continue_key: None, priority: Priority::Screen, pin_key: None };
+        Ok((ThemePager { body, bodies: Vec::new(), used_keys: Vec::new() }, spec))
     }
 
-    pub(super) fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer) -> JobStep {
-        let Ok(page) = serde_json::from_str::<ThemeGroupsResponse>(&answer.body) else {
-            return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
+    fn on_answer(&mut self, answer: MarketAnswer) -> ThemePageStep {
+        let Ok(page) = serde_json::from_str::<R::Response>(&answer.body) else {
+            return ThemePageStep::Error(MarketQueryError::BrokerUnavailable);
         };
         self.bodies.push(page);
         match answer.next_key {
-            Some(next) if self.used_keys.contains(&next) => JobStep::Done(Err(MarketQueryError::BrokerUnavailable)),
+            Some(next) if self.used_keys.contains(&next) => ThemePageStep::Error(MarketQueryError::BrokerUnavailable),
             Some(next) if self.bodies.len() < MAX_THEME_PAGES => {
                 self.used_keys.push(next.clone());
-                JobStep::Call(MarketHttpSpec {
-                    api: ThemeGroups::API_ID,
+                ThemePageStep::Next(MarketHttpSpec {
+                    api: R::API_ID,
                     body: self.body.clone(),
                     continue_key: Some(next),
                     priority: Priority::Screen,
                     pin_key: Some(answer.key),
                 })
             }
-            Some(_) => self.finish(now_ms, false),
-            None if answer.continues_without_key => JobStep::Done(Err(MarketQueryError::BrokerUnavailable)),
-            None => self.finish(now_ms, true),
+            Some(_) => ThemePageStep::Done { complete: false },
+            None if answer.continues_without_key => ThemePageStep::Error(MarketQueryError::BrokerUnavailable),
+            None => ThemePageStep::Done { complete: true },
+        }
+    }
+}
+
+pub(super) struct KiwoomThemesJob {
+    period_days: u8,
+    pager: ThemePager<ThemeGroups>,
+}
+
+impl KiwoomThemesJob {
+    pub(super) fn start(period_days: u8, venue: browser_contract::Venue) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
+        let request = ThemeGroups::by_change_rate(period_days, venue.into()).ok_or(MarketQueryError::InvalidRequest)?;
+        let (pager, spec) = ThemePager::start(&request)?;
+        Ok((KiwoomThemesJob { period_days, pager }, spec))
+    }
+
+    pub(super) fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer) -> JobStep {
+        match self.pager.on_answer(answer) {
+            ThemePageStep::Next(spec) => JobStep::Call(spec),
+            ThemePageStep::Done { complete } => self.finish(now_ms, complete),
+            ThemePageStep::Error(error) => JobStep::Done(Err(error)),
         }
     }
 
     fn finish(&self, now_ms: i64, complete: bool) -> JobStep {
         let mut seen = BTreeSet::new();
         let (mut themes, mut skipped) = (Vec::new(), 0);
-        for body in &self.bodies {
+        for body in &self.pager.bodies {
             let parsed = body.rows();
             skipped += parsed.skipped;
             for row in parsed.rows {
@@ -323,7 +348,7 @@ impl KiwoomThemesJob {
             period_days: self.period_days,
             fetched_at: UnixSeconds(now_ms.div_euclid(1000)),
             themes,
-            pages: u32::try_from(self.bodies.len()).unwrap_or(u32::MAX),
+            pages: u32::try_from(self.pager.bodies.len()).unwrap_or(u32::MAX),
             complete,
             skipped,
         };
@@ -334,46 +359,28 @@ impl KiwoomThemesJob {
 pub(super) struct KiwoomThemeMembersJob {
     code: String,
     period_days: u8,
-    body: String,
-    bodies: Vec<ThemeMembersResponse>,
-    used_keys: Vec<String>,
+    pager: ThemePager<ThemeMembers>,
 }
 
 impl KiwoomThemeMembersJob {
     pub(super) fn start(code: &str, period_days: u8, venue: browser_contract::Venue) -> Result<(Self, MarketHttpSpec), MarketQueryError> {
         let request = ThemeMembers::new(code, period_days, venue.into()).ok_or(MarketQueryError::InvalidRequest)?;
-        let body = serde_json::to_string(&request).map_err(|_| MarketQueryError::InvalidRequest)?;
-        let spec = MarketHttpSpec { api: ThemeMembers::API_ID, body: body.clone(), continue_key: None, priority: Priority::Screen, pin_key: None };
-        Ok((KiwoomThemeMembersJob { code: code.trim().to_owned(), period_days, body, bodies: Vec::new(), used_keys: Vec::new() }, spec))
+        let (pager, spec) = ThemePager::start(&request)?;
+        Ok((KiwoomThemeMembersJob { code: code.trim().to_owned(), period_days, pager }, spec))
     }
 
     pub(super) fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer) -> JobStep {
-        let Ok(page) = serde_json::from_str::<ThemeMembersResponse>(&answer.body) else {
-            return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
-        };
-        self.bodies.push(page);
-        match answer.next_key {
-            Some(next) if self.used_keys.contains(&next) => JobStep::Done(Err(MarketQueryError::BrokerUnavailable)),
-            Some(next) if self.bodies.len() < MAX_THEME_PAGES => {
-                self.used_keys.push(next.clone());
-                JobStep::Call(MarketHttpSpec {
-                    api: ThemeMembers::API_ID,
-                    body: self.body.clone(),
-                    continue_key: Some(next),
-                    priority: Priority::Screen,
-                    pin_key: Some(answer.key),
-                })
-            }
-            Some(_) => self.finish(now_ms, false),
-            None if answer.continues_without_key => JobStep::Done(Err(MarketQueryError::BrokerUnavailable)),
-            None => self.finish(now_ms, true),
+        match self.pager.on_answer(answer) {
+            ThemePageStep::Next(spec) => JobStep::Call(spec),
+            ThemePageStep::Done { complete } => self.finish(now_ms, complete),
+            ThemePageStep::Error(error) => JobStep::Done(Err(error)),
         }
     }
 
     fn finish(&self, now_ms: i64, complete: bool) -> JobStep {
         let mut seen = BTreeSet::new();
         let (mut members, mut skipped) = (Vec::new(), 0);
-        for body in &self.bodies {
+        for body in &self.pager.bodies {
             let parsed = body.rows();
             skipped += parsed.skipped;
             for row in parsed.rows {
@@ -390,7 +397,7 @@ impl KiwoomThemeMembersJob {
                 }
             }
         }
-        let first = self.bodies.first();
+        let first = self.pager.bodies.first();
         let response = KiwoomThemeMembers {
             code: self.code.clone(),
             period_days: self.period_days,
@@ -398,7 +405,7 @@ impl KiwoomThemeMembersJob {
             change_rate: first.and_then(ThemeMembersResponse::theme_change_rate),
             period_return: first.and_then(ThemeMembersResponse::theme_period_return),
             members,
-            pages: u32::try_from(self.bodies.len()).unwrap_or(u32::MAX),
+            pages: u32::try_from(self.pager.bodies.len()).unwrap_or(u32::MAX),
             complete,
             skipped,
         };

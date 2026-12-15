@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DirectMarketClient, type MarketEngineChannel } from "../feed/direct/marketClient";
 import type { EngineReply, EngineSink, EngineState } from "../feed/enginePort";
+import type { EngineKeyListing } from "../vault/protocol";
 import { directKiwoomUsable } from "../stores/keyPresence";
 import { FakeClock } from "../vault/engine/testkit";
 import { ApiRequestError, getJson, installApiSession, installDirectMarketRoute, resetApiSession, sendJson } from "./http";
@@ -37,6 +38,10 @@ class FakeChannel implements MarketEngineChannel {
   emitState(state: EngineState): void {
     this.ready = state === "ready";
     for (const sink of [...this.sinks]) sink.state?.(state);
+  }
+
+  emitKeys(keys: readonly EngineKeyListing[]): void {
+    for (const sink of [...this.sinks]) sink.keys?.(keys);
   }
 }
 
@@ -117,6 +122,40 @@ describe("directMarketFallback", () => {
     await expect(timeoutReq).resolves.toEqual({ source: "front-door" });
     expect(channel.cancelled).toContain(timedId);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+    client.dispose();
+  });
+
+  test("falls back transparently on beyond_direct_range, unknown_symbol for non-NXT venue=nxt, and empty keys drain", async () => {
+    const channel = new FakeChannel();
+    const clock = new FakeClock();
+    const client = new DirectMarketClient(channel, {
+      usable: () => true,
+      nowSec: () => 1_794_214_800,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    installDirectMarketRoute(client);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input) => new Response(JSON.stringify({ source: "front-door", path: String(input) }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+
+    const beyondReq = getJson<{ source: string }>("/api/bars?symbol=005930&venue=combined&period=1m&before=1794000000&limit=100");
+    channel.emitReply({ type: "market_query_result", id: channel.sent[0]!.id, outcome: { status: "err", reason: "beyond_direct_range" } });
+    await expect(beyondReq).resolves.toMatchObject({ source: "front-door" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const nxtBookReq = getJson<{ source: string }>("/api/symbols/005935/order-book?venue=nxt");
+    channel.emitReply({ type: "market_query_result", id: channel.sent[1]!.id, outcome: { status: "err", reason: "unknown_symbol" } });
+    await expect(nxtBookReq).resolves.toMatchObject({ source: "front-door" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    const inflightA = getJson<{ source: string }>("/api/symbols/005930/day-summary?venue=combined");
+    const inflightB = getJson<{ source: string }>("/api/symbols/005930/trades?venue=combined");
+    expect(channel.sent).toHaveLength(4);
+    channel.emitKeys([]);
+    await expect(inflightA).resolves.toMatchObject({ source: "front-door" });
+    await expect(inflightB).resolves.toMatchObject({ source: "front-door" });
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
     client.dispose();
   });
 

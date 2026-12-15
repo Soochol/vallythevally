@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
+use base64::Engine as _;
 use broker_core::limit::Priority;
 use domain::{KstDate, KstTime, StockCode, Symbol, Venue, Weekday};
 use kiwoom_core::market::MarketRequest;
 use kiwoom_core::market::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
-use kiwoom_core::market::quotes::{StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals};
+use kiwoom_core::market::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals};
 use serde::Serialize;
 
 use crate::event::MarketQueryError;
@@ -33,11 +34,14 @@ impl OrderBookJob {
     }
 
     pub(super) fn on_answer(&mut self, answer: MarketAnswer) -> JobStep {
-        let _ = self.venue;
         let Ok(response) = serde_json::from_str::<StockOrderBookResponse>(&answer.body) else {
             return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
         };
-        JobStep::Done(encode_json(&response.into_order_book(self.stock)))
+        let book = response.into_order_book(self.stock);
+        if self.venue == Venue::Nxt && is_empty_order_book(&book) {
+            return JobStep::Done(Err(MarketQueryError::UnknownSymbol));
+        }
+        JobStep::Done(encode_json(&book))
     }
 }
 
@@ -60,7 +64,11 @@ impl DaySummaryJob {
         let Ok(response) = serde_json::from_str::<StockQuotesResponse>(&answer.body) else {
             return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
         };
-        let summary = parse_day_summary(&response, self.stock, self.venue).into_symbol_day_summary(self.stock, self.venue);
+        let row = parse_day_summary(&response, self.stock, self.venue);
+        if self.venue == Venue::Nxt && is_empty_day_summary(&row) {
+            return JobStep::Done(Err(MarketQueryError::UnknownSymbol));
+        }
+        let summary = row.into_symbol_day_summary(self.stock, self.venue);
         JobStep::Done(encode_json(&summary))
     }
 }
@@ -113,7 +121,7 @@ impl TradeCursor {
 
     fn encode(&self) -> String {
         let json = serde_json::to_vec(self).unwrap_or_default();
-        base64url_no_pad(&json)
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&json)
     }
 }
 
@@ -199,29 +207,13 @@ impl TradesJob {
             }
         }
         if self.trades.len() >= self.limit {
-            let Some(next) = page_next else {
-                return self.finish(None, None);
+            return match page_next {
+                Some(next) => self.finish_at_page_boundary(next),
+                None => self.finish(None, None),
             };
-            if self.last_kept_sec.is_some() && self.last_raw_sec == self.last_kept_sec {
-                let next_cursor = self.last_kept_sec_start.as_ref().map(TradeCursor::encode);
-                let next_until_sec = self.last_kept_sec;
-                return self.finish(next_cursor, next_until_sec);
-            }
-            let next_until_sec = self.last_kept_sec.and_then(|s| s.checked_sub(1)).or(self.last_raw_sec);
-            let next_cursor = next_until_sec.map(|_| TradeCursor::at(Some(next), 0).encode());
-            return self.finish(next_cursor, next_until_sec);
         }
         match page_next {
-            Some(next) if self.page_index + 1 == self.max_pages => {
-                if self.last_kept_sec.is_some() && self.last_raw_sec == self.last_kept_sec {
-                    let next_cursor = self.last_kept_sec_start.as_ref().map(TradeCursor::encode);
-                    let next_until_sec = self.last_kept_sec;
-                    return self.finish(next_cursor, next_until_sec);
-                }
-                let next_until_sec = self.last_kept_sec.and_then(|s| s.checked_sub(1)).or(self.last_raw_sec);
-                let next_cursor = next_until_sec.map(|_| TradeCursor::at(Some(next), 0).encode());
-                self.finish(next_cursor, next_until_sec)
-            }
+            Some(next) if self.page_index + 1 == self.max_pages => self.finish_at_page_boundary(next),
             Some(next) if self.seen_keys.insert(next.clone()) => {
                 self.page_index += 1;
                 self.cont = Some(next.clone());
@@ -238,7 +230,20 @@ impl TradesJob {
         }
     }
 
+    fn finish_at_page_boundary(&mut self, next: String) -> JobStep {
+        if self.last_kept_sec.is_some() && self.last_raw_sec == self.last_kept_sec {
+            let next_cursor = self.last_kept_sec_start.as_ref().map(TradeCursor::encode);
+            return self.finish(next_cursor, self.last_kept_sec);
+        }
+        let next_until_sec = self.last_kept_sec.and_then(|s| s.checked_sub(1)).or(self.last_raw_sec);
+        let next_cursor = next_until_sec.map(|_| TradeCursor::at(Some(next), 0).encode());
+        self.finish(next_cursor, next_until_sec)
+    }
+
     fn finish(&mut self, next_cursor: Option<String>, next_until_sec: Option<u32>) -> JobStep {
+        if self.venue == Venue::Nxt && self.trades.is_empty() {
+            return JobStep::Done(Err(MarketQueryError::UnknownSymbol));
+        }
         let tape = browser_contract::TradeTape {
             symbol: browser_contract::SymbolCode(Symbol::Stock(self.stock).as_wire()),
             venue: self.venue.into(),
@@ -298,7 +303,7 @@ impl ProgramTradesJob {
 
     pub(super) fn on_answer(&mut self, answer: MarketAnswer) -> JobStep {
         let Ok(response) = serde_json::from_str::<StockProgramTradesResponse>(&answer.body) else {
-            return self.on_day_error(MarketQueryError::BrokerUnavailable);
+            return JobStep::Done(self.on_day_error(MarketQueryError::BrokerUnavailable));
         };
         let parsed = response.points();
         self.points.extend(parsed.rows);
@@ -332,11 +337,11 @@ impl ProgramTradesJob {
         }
     }
 
-    pub(super) fn on_day_error(&mut self, error: MarketQueryError) -> JobStep {
+    pub(super) fn on_day_error(&mut self, error: MarketQueryError) -> Result<String, MarketQueryError> {
         if self.past_checked > 0 {
             return self.finish_empty_today();
         }
-        JobStep::Done(Err(error))
+        Err(error)
     }
 
     fn finish_day(&mut self) -> JobStep {
@@ -355,7 +360,7 @@ impl ProgramTradesJob {
             self.today_skipped = self.skipped_rows;
         }
         if self.past_checked >= MAX_PAST_PROGRAM_DAYS {
-            return self.finish_empty_today();
+            return JobStep::Done(self.finish_empty_today());
         }
         let mut candidate = self.active_date;
         loop {
@@ -372,7 +377,7 @@ impl ProgramTradesJob {
         self.skipped_rows = 0;
         self.truncated = false;
         let Ok(body) = serde_json::to_string(&StockProgramTrades::new(self.stock, candidate)) else {
-            return self.finish_empty_today();
+            return JobStep::Done(self.finish_empty_today());
         };
         self.body = body.clone();
         let spec = MarketHttpSpec {
@@ -385,7 +390,7 @@ impl ProgramTradesJob {
         JobStep::Call(spec)
     }
 
-    fn finish_empty_today(&mut self) -> JobStep {
+    fn finish_empty_today(&mut self) -> Result<String, MarketQueryError> {
         let timeline = browser_contract::ProgramTradeTimeline {
             symbol: browser_contract::SymbolCode(Symbol::Stock(self.stock).as_wire()),
             points: Vec::new(),
@@ -393,8 +398,30 @@ impl ProgramTradesJob {
             date: None,
             truncated: None,
         };
-        JobStep::Done(encode_json(&timeline))
+        encode_json(&timeline)
     }
+}
+
+fn is_empty_day_summary(row: &DaySummaryRow) -> bool {
+    let DaySummaryRow { price_won, base_won, open_won, high_won, low_won, volume, trade_value_won, at } = row;
+    price_won.is_none()
+        && base_won.is_none()
+        && open_won.is_none()
+        && high_won.is_none()
+        && low_won.is_none()
+        && volume.is_none()
+        && trade_value_won.is_none()
+        && at.is_none()
+}
+
+fn is_empty_order_book(book: &browser_contract::OrderBook) -> bool {
+    book.asks.is_empty()
+        && book.bids.is_empty()
+        && book.total_ask_quantity == 0
+        && book.total_bid_quantity == 0
+        && book.after_hours_ask_quantity.unwrap_or(0) == 0
+        && book.after_hours_bid_quantity.unwrap_or(0) == 0
+        && book.expected.is_none()
 }
 
 pub(super) fn parse_stock(raw: &str) -> Result<StockCode, MarketQueryError> {
@@ -417,24 +444,4 @@ fn parse_hms(time: &str) -> Option<u32> {
     let minute: u32 = time[3..5].parse().ok()?;
     let second: u32 = time[6..8].parse().ok()?;
     (hour < 24 && minute < 60 && second < 60).then_some(hour * 3600 + minute * 60 + second)
-}
-
-fn base64url_no_pad(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 0x3f) as usize] as char);
-        }
-    }
-    out
 }

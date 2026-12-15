@@ -27,7 +27,7 @@ describe("directMarketRoute", () => {
       route: "direct",
       query: { type: "trades", symbol: "005930", venue: "combined", limit: 200, pages: 30, minAmount: 0 },
     });
-    expect(classifyMarketRequest("GET", "/api/symbols/005930/trades?venue=krx&limit=999&pages=50&min_amount=1000000", NOW_SEC)).toEqual({
+    expect(classifyMarketRequest("GET", "/api/symbols/005930/trades?venue=krx&limit=500&pages=30&min_amount=1000000", NOW_SEC)).toEqual({
       route: "direct",
       query: { type: "trades", symbol: "005930", venue: "krx", limit: 500, pages: 30, minAmount: 1_000_000 },
     });
@@ -145,8 +145,11 @@ describe("directMarketRoute", () => {
       ["GET", "/api/symbols/IDX:001/day-summary"],
       ["GET", "/api/symbols/IDX:001/fundamentals"],
       ["GET", "/api/symbols/005930/trades?limit=0"],
+      ["GET", "/api/symbols/005930/trades?limit=501"],
       ["GET", "/api/symbols/005930/trades?pages=0"],
+      ["GET", "/api/symbols/005930/trades?pages=31"],
       ["GET", "/api/symbols/005930/program-trades?pages=0"],
+      ["GET", "/api/symbols/005930/program-trades?pages=31"],
       ["GET", "/api/symbols/005930/foreign-holdings?from=2026-11-10&to=2026-11-09"],
       ["GET", "/api/symbols/005930/foreign-holdings?from=2026-02-31&to=2026-03-01"],
       ["GET", "/api/symbols/005930/investor-days?from=2026-11-01&to=2026-11-09&unit=invalid"],

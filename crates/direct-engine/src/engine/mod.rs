@@ -213,7 +213,7 @@ impl Engine {
             Command::SyncOrders { orders, claimed, announce } => self.sync_orders(now_ms, orders, claimed, announce, out),
             Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
             Command::QueryMarket { request, query } => self.query_market(now_ms, request, query, out),
-            Command::CancelMarketQuery { request } => self.cancel_market_query(request, out),
+            Command::CancelMarketQuery { request } => self.cancel_market_query(now_ms, request, out),
         }
     }
 

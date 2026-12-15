@@ -165,11 +165,11 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
       const venue = parseOptionalVenue(params);
       if (venue === null) return frontDoor("other");
       const rawLimit = params.get("limit");
-      const parsedLimit = rawLimit === null ? 200 : parseUnsignedInt(rawLimit);
-      if (parsedLimit === null || parsedLimit < 1) return frontDoor("other");
+      const limit = rawLimit === null ? 200 : parseUnsignedInt(rawLimit);
+      if (limit === null || limit < 1 || limit > 500) return frontDoor("other");
       const rawPages = params.get("pages");
-      const parsedPages = rawPages === null ? 30 : parseUnsignedInt(rawPages);
-      if (parsedPages === null || parsedPages < 1) return frontDoor("other");
+      const pages = rawPages === null ? 30 : parseUnsignedInt(rawPages);
+      if (pages === null || pages < 1 || pages > 30) return frontDoor("other");
       const rawMinAmount = params.get("min_amount");
       const minAmount = rawMinAmount === null ? 0 : parseUnsignedInt(rawMinAmount);
       if (minAmount === null) return frontDoor("other");
@@ -177,8 +177,8 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
         type: "trades",
         symbol: code,
         venue,
-        limit: Math.min(500, Math.max(1, parsedLimit)),
-        pages: Math.min(30, Math.max(1, parsedPages)),
+        limit,
+        pages,
         minAmount,
       });
     }
@@ -195,9 +195,9 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
     case "program-trades": {
       const rawPages = params.get("pages");
       if (rawPages === null) return direct({ type: "program_trades", symbol: code, pages: null });
-      const parsedPages = parseUnsignedInt(rawPages);
-      if (parsedPages === null || parsedPages < 1) return frontDoor("other");
-      return direct({ type: "program_trades", symbol: code, pages: Math.min(30, parsedPages) });
+      const pages = parseUnsignedInt(rawPages);
+      if (pages === null || pages < 1 || pages > 30) return frontDoor("other");
+      return direct({ type: "program_trades", symbol: code, pages });
     }
     case "foreign-holdings": {
       const range = parseDateRange(params);

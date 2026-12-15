@@ -204,6 +204,7 @@ enum BarsPhase {
 
 pub(super) struct BarsJob {
     key: SeriesKey,
+    cache_day: KstDate,
     before: Option<KstTime>,
     limit: usize,
     calls_sent: usize,
@@ -220,27 +221,44 @@ pub(super) struct BarsRequest<'a> {
     pub(super) limit: u32,
 }
 
-impl BarsJob {
-    pub(super) fn start(now_ms: i64, request: BarsRequest<'_>, usable_keys: &[KeyId], cache: &mut BarsCache) -> Result<(Self, JobStep), MarketQueryError> {
+pub(super) struct ParsedBarsRequest {
+    pub(super) key: SeriesKey,
+    pub(super) before: Option<KstTime>,
+    pub(super) limit: usize,
+}
+
+impl ParsedBarsRequest {
+    pub(super) fn parse(request: BarsRequest<'_>) -> Result<Self, MarketQueryError> {
         let symbol = Symbol::parse(request.symbol).map_err(|_| MarketQueryError::InvalidRequest)?;
         let feed = Feed::new(symbol, request.venue.map(Into::into)).ok_or(MarketQueryError::InvalidRequest)?;
         let period = Period::from(request.period);
         let limit = if request.limit == 0 { DEFAULT_LIMIT } else { (request.limit as usize).min(MAX_LIMIT) };
         let before = request.before.map(KstTime::from_unix);
-        let key = SeriesKey { feed, period };
+        Ok(ParsedBarsRequest { key: SeriesKey { feed, period }, before, limit })
+    }
+}
+
+impl BarsJob {
+    pub(super) fn key(&self) -> SeriesKey {
+        self.key
+    }
+
+    pub(super) fn start(now_ms: i64, request: ParsedBarsRequest, usable_keys: &[KeyId], cache: &mut BarsCache) -> Result<(Self, JobStep), MarketQueryError> {
         let now = KstTime::from_unix(now_ms.div_euclid(1000));
+        let cache_day = bars_cache_day(now);
         let (today, needs_refresh) = {
-            let series = cache.entry_mut(key, now, now_ms);
-            let needs_refresh = match before {
+            let series = cache.entry_mut(request.key, now, now_ms);
+            let needs_refresh = match request.before {
                 None => true,
                 Some(before_t) => series.unconfirmed_from.is_some_and(|bucket| bucket.start() < before_t && bucket.is_confirmed_at(now)),
             };
             (series.today, needs_refresh)
         };
         let mut job = BarsJob {
-            key,
-            before,
-            limit,
+            key: request.key,
+            cache_day,
+            before: request.before,
+            limit: request.limit,
             calls_sent: 0,
             extend_guard: ExtendGuard::new(),
             phase: BarsPhase::RefreshLatest,
@@ -256,6 +274,12 @@ impl BarsJob {
 
     pub(super) fn on_answer(&mut self, now_ms: i64, answer: MarketAnswer, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
         let now = KstTime::from_unix(now_ms.div_euclid(1000));
+        if bars_cache_day(now) != self.cache_day {
+            return match self.restart_after_rollover(now, cache) {
+                Ok(step) => step,
+                Err(error) => JobStep::Done(Err(error)),
+            };
+        }
         let raw_rows = match parse_chart_response(self.key, &answer.body) {
             Ok(ChartRows::Rows(rows)) => rows,
             Ok(ChartRows::UnknownSymbol) => return JobStep::Done(Err(MarketQueryError::UnknownSymbol)),
@@ -272,25 +296,30 @@ impl BarsJob {
         }
     }
 
-    pub(super) fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, usable_keys: &[KeyId], cache: &mut BarsCache) -> JobStep {
+    pub(super) fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, cache: &mut BarsCache) -> JobStep {
         if category == Category::InvalidRequest
             && let BarsPhase::ExtendViaCont { before_len, before_oldest } = self.phase
         {
             let now = KstTime::from_unix(now_ms.div_euclid(1000));
-            let _ = usable_keys;
-            return match self.start_follow_from(now, now_ms, before_len, before_oldest, cache) {
+            let next = if bars_cache_day(now) != self.cache_day {
+                self.restart_after_rollover(now, cache)
+            } else {
+                self.start_follow_from(now, now_ms, before_len, before_oldest, cache)
+            };
+            return match next {
                 Ok(step) => step,
                 Err(error) => JobStep::Done(Err(error)),
             };
         }
-        let error = match category {
-            Category::SymbolMismatch => MarketQueryError::UnknownSymbol,
-            Category::InvalidRequest => MarketQueryError::InvalidRequest,
-            Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate => MarketQueryError::NotConnected,
-            Category::RateLimit => MarketQueryError::RateLimited,
-            _ => MarketQueryError::BrokerUnavailable,
-        };
-        JobStep::Done(Err(error))
+        JobStep::Done(Err(super::map_category_error(category)))
+    }
+
+    fn restart_after_rollover(&mut self, now: KstTime, cache: &mut BarsCache) -> Result<JobStep, MarketQueryError> {
+        cache.touch_clock(now);
+        self.cache_day = bars_cache_day(now);
+        self.extend_guard = ExtendGuard::new();
+        self.phase = BarsPhase::RefreshLatest;
+        self.begin_fetch(now.kst_date(), None)
     }
 
     fn next_priority(&mut self) -> Priority {
@@ -318,11 +347,11 @@ impl BarsJob {
     }
 
     fn finish_or_continue_fetch(&mut self, now: KstTime, rows: Vec<PeriodBar>, key_id: KeyId, next_key: Option<String>) -> Result<FetchAdvance, MarketQueryError> {
-        match &mut self.fetch {
+        let next_monthly = match &mut self.fetch {
             FetchState::Direct { base } => {
                 let base = *base;
                 let next = next_key.map(|key| Cont { key, key_id, base, received_at: now, pending_months: Vec::new(), months_before: None });
-                Ok(FetchAdvance::Ready(FetchedPage { rows, next }))
+                return Ok(FetchAdvance::Ready(FetchedPage { rows, next }));
             }
             FetchState::Quarter { base, before, pending_months, progress } => {
                 let base = *base;
@@ -350,12 +379,13 @@ impl BarsJob {
                 }
                 let cursor = next_key.expect("next_key present");
                 progress.advance(pending_months.first().map(|m| m.bucket.start()), &cursor)?;
-                let priority = if self.calls_sent == 0 { Priority::Screen } else { Priority::ScreenBulk };
-                self.calls_sent += 1;
-                let spec = build_chart_spec(self.key, base, Some(cursor), priority, Some(key_id))?;
-                Ok(FetchAdvance::More(spec))
+                (base, cursor)
             }
-        }
+        };
+        let (base, cursor) = next_monthly;
+        let priority = self.next_priority();
+        let spec = build_chart_spec(self.key, base, Some(cursor), priority, Some(key_id))?;
+        Ok(FetchAdvance::More(spec))
     }
 
     fn apply_page(&mut self, now: KstTime, now_ms: i64, page: FetchedPage, usable_keys: &[KeyId], cache: &mut BarsCache) -> Result<JobStep, MarketQueryError> {

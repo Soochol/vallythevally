@@ -295,7 +295,8 @@ fn adr_0035_burst_12_ka10080_never_exceeds_5_in_any_1050ms_window() {
 
     let mut sent_times = Vec::new();
     for i in 1..=12u64 {
-        let out = rig.query(i, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
+        let symbol = format!("{:06}", 5930 + i);
+        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
         for call in http_calls(&out) {
             assert_eq!(call.api_id, "ka10080");
             sent_times.push(rig.now_ms - base_ms);
@@ -337,7 +338,8 @@ fn cross_tr_is_non_blocking_while_ka10080_is_full() {
     rig.add_authed_key(1);
 
     for i in 1..=6u64 {
-        let out = rig.query(i, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
+        let symbol = format!("{:06}", 5930 + i);
+        let out = rig.query(i, MarketQuery::Bars { symbol, venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 10 });
         if i <= 5 {
             assert_eq!(http_calls(&out).len(), 1);
         } else {
@@ -878,4 +880,262 @@ fn wire_json_schema_matches_contract_and_preserves_http_result_default() {
 
     let cont_missing: HttpResult = serde_json::from_str(r#"{"type":"answered","status":200,"body":"{}","continuesWithoutKey":true}"#).unwrap();
     assert_eq!(cont_missing, HttpResult::Answered { status: 200, body: "{}".into(), next_key: None, continues_without_key: true });
+}
+
+fn minute_bars_json(rows: &[(&str, &str)]) -> String {
+    let entries: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(tm, close)| {
+            serde_json::json!({
+                "cntr_tm": tm,
+                "open_pric": close,
+                "high_pric": close,
+                "low_pric": close,
+                "cur_prc": close,
+                "trde_qty": "100"
+            })
+        })
+        .collect();
+    serde_json::json!({ "return_code": 0, "return_msg": "", "stk_min_pole_chart_qry": entries }).to_string()
+}
+
+fn empty_order_book_json() -> String {
+    let mut map = serde_json::Map::new();
+    map.insert("return_code".into(), 0.into());
+    map.insert("return_msg".into(), "".into());
+    map.insert("bid_req_base_tm".into(), "".into());
+    map.insert("tot_sel_req".into(), "".into());
+    map.insert("tot_buy_req".into(), "".into());
+    map.insert("ovt_sel_req".into(), "".into());
+    map.insert("ovt_buy_req".into(), "".into());
+    map.insert("exp_cntr_pric".into(), "".into());
+    map.insert("exp_cntr_qty".into(), "".into());
+    for rank in 1..=10usize {
+        let (sp, sq, bp, bq) = if rank == 1 {
+            ("sel_fpr_bid".to_owned(), "sel_fpr_req".to_owned(), "buy_fpr_bid".to_owned(), "buy_fpr_req".to_owned())
+        } else {
+            (format!("sel_{rank}th_pre_bid"), format!("sel_{rank}th_pre_req"), format!("buy_{rank}th_pre_bid"), format!("buy_{rank}th_pre_req"))
+        };
+        map.insert(sp, "".into());
+        map.insert(sq, "".into());
+        map.insert(bp, "".into());
+        map.insert(bq, "".into());
+    }
+    serde_json::Value::Object(map).to_string()
+}
+
+#[test]
+fn concurrent_bars_on_same_series_serialize_reuse_cache_cancel_and_drain() {
+    let base_ms = kst_ms(2026, 11, 9, 10, 1, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let call1 = http_calls(&out1).pop().unwrap();
+    let p1 = minute_bars_json(&[("20261109095900", "71050"), ("20261109095800", "71000")]);
+    let page1: BarsPage = ok_dto(&rig.reply(call1.id, answer_next(&p1, "MIN-C2")), 1);
+    let before_0958 = page1.next_before.unwrap().0;
+    let before_0957 = kst_ms(2026, 11, 9, 9, 57, 0) / 1000;
+
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
+    let call2 = http_calls(&out2).pop().unwrap();
+    assert_eq!(call2.continue_key.as_deref(), Some("MIN-C2"));
+
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
+    let out4 = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0957), limit: 1 });
+    assert!(http_calls(&out3).is_empty());
+    assert!(market_results(&out3).is_empty());
+    assert!(http_calls(&out4).is_empty());
+    assert!(market_results(&out4).is_empty());
+
+    let p2 = minute_bars_json(&[("20261109095700", "70900"), ("20261109095600", "70800")]);
+    let res234 = rig.reply(call2.id, answer(&p2));
+    assert!(http_calls(&res234).is_empty());
+    let results: std::collections::BTreeMap<u64, MarketQueryOutcome> = market_results(&res234).into_iter().collect();
+    assert_eq!(results.len(), 3);
+    let decode = |req: u64| -> BarsPage {
+        let Some(MarketQueryOutcome::Ok { json }) = results.get(&req) else { panic!("missing ok for {req}: {results:?}") };
+        serde_json::from_str(json).unwrap()
+    };
+    let page2 = decode(2);
+    let page3 = decode(3);
+    let page4 = decode(4);
+    assert_eq!(page2.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70800.0, 70900.0]);
+    assert_eq!(page3.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70800.0, 70900.0]);
+    assert_eq!(page4.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70800.0]);
+    assert_eq!(page2.next_before, None);
+    assert_eq!(page3.next_before, None);
+
+    let out10 = rig.query(10, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let call10 = http_calls(&out10).pop().unwrap();
+    let out11 = rig.query(11, MarketQuery::Bars { symbol: "000660".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_0958), limit: 2 });
+    assert!(http_calls(&out11).is_empty());
+    let res10 = rig.reply(call10.id, answer_next(&p1, "HY-C2"));
+    let page10: BarsPage = ok_dto(&res10, 10);
+    assert_eq!(page10.bars.len(), 2);
+    let call11 = http_calls(&res10).pop().unwrap();
+    assert_eq!(call11.continue_key.as_deref(), Some("HY-C2"));
+    let page11: BarsPage = ok_dto(&rig.reply(call11.id, answer(&p2)), 11);
+    assert_eq!(page11.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70800.0, 70900.0]);
+
+    rig.now_ms += 1_100;
+    let out20 = rig.query(20, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let call20 = http_calls(&out20).pop().unwrap();
+    let out21 = rig.query(21, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let out22 = rig.query(22, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    assert!(http_calls(&out21).is_empty());
+    assert!(http_calls(&out22).is_empty());
+
+    let cancel21 = rig.cancel(21);
+    assert_eq!(market_results(&cancel21), vec![(21, MarketQueryOutcome::Err { reason: MarketQueryError::Cancelled })]);
+    assert!(http_calls(&cancel21).is_empty());
+
+    let cancel20 = rig.cancel(20);
+    assert_eq!(market_results(&cancel20), vec![(20, MarketQueryOutcome::Err { reason: MarketQueryError::Cancelled })]);
+    let call22 = http_calls(&cancel20).pop().unwrap();
+    assert_eq!(call22.api_id, "ka10080");
+
+    let late20 = rig.reply(call20.id, answer(&p1));
+    assert!(market_results(&late20).is_empty());
+    assert!(http_calls(&late20).is_empty());
+
+    let out23 = rig.query(23, MarketQuery::Bars { symbol: "035420".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    assert!(http_calls(&out23).is_empty());
+
+    let ip_drop = rig.reply(call22.id, HttpResult::Answered { status: 200, body: IP_8050_BODY.to_owned(), next_key: None, continues_without_key: false });
+    let dropped: std::collections::BTreeMap<u64, MarketQueryOutcome> = market_results(&ip_drop).into_iter().collect();
+    assert_eq!(dropped.get(&22), Some(&MarketQueryOutcome::Err { reason: MarketQueryError::NotConnected }));
+    assert_eq!(dropped.get(&23), Some(&MarketQueryOutcome::Err { reason: MarketQueryError::NotConnected }));
+}
+
+#[test]
+fn bars_0745_rollover_mid_flight_restarts_cleanly_without_writing_stale_page() {
+    let before_reset = kst_ms(2026, 11, 9, 7, 44, 0);
+    let mut rig = Rig::at(before_reset);
+    rig.add_authed_key(1);
+
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: None, limit: 2 });
+    let call1 = http_calls(&out1).pop().unwrap();
+    let p_latest = minute_bars_json(&[("20261106152000", "71200"), ("20261106151900", "71100")]);
+    let page1: BarsPage = ok_dto(&rig.reply(call1.id, answer_next(&p_latest, "OLD-C2")), 1);
+    let before_1519 = page1.next_before.unwrap().0;
+
+    rig.now_ms = kst_ms(2026, 11, 9, 7, 44, 50);
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1519), limit: 2 });
+    let call2 = http_calls(&out2).pop().unwrap();
+    assert_eq!(call2.continue_key.as_deref(), Some("OLD-C2"));
+
+    rig.now_ms = kst_ms(2026, 11, 9, 7, 45, 10);
+    let p_older = minute_bars_json(&[("20261106151800", "71000"), ("20261106151700", "70900")]);
+    let after_rollover = rig.reply(call2.id, answer(&p_older));
+    assert!(market_results(&after_rollover).is_empty());
+    let call3 = http_calls(&after_rollover).pop().unwrap();
+    assert_eq!(call3.continue_key, None);
+
+    let after_fresh_top = rig.reply(call3.id, answer_next(&p_latest, "NEW-C2"));
+    assert!(market_results(&after_fresh_top).is_empty());
+    let call4 = http_calls(&after_fresh_top).pop().unwrap();
+    assert_eq!(call4.continue_key.as_deref(), Some("NEW-C2"));
+
+    let page2: BarsPage = ok_dto(&rig.reply(call4.id, answer(&p_older)), 2);
+    assert_eq!(page2.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70900.0, 71000.0]);
+    assert_eq!(page2.next_before, None);
+
+    let before_1520 = kst_ms(2026, 11, 9, 7, 45, 10).min(kst_ms(2026, 11, 6, 15, 20, 0)) / 1000;
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M1, before: Some(before_1520), limit: 3 });
+    assert!(http_calls(&out3).is_empty());
+    let page3: BarsPage = ok_dto(&out3, 3);
+    assert_eq!(page3.bars.iter().map(|b| b.c).collect::<Vec<_>>(), vec![70900.0, 71000.0, 71100.0]);
+}
+
+#[test]
+fn nxt_empty_responses_return_unknown_symbol_while_combined_returns_ok() {
+    let base_ms = kst_ms(2026, 11, 9, 9, 30, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let empty_summary = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "atn_stk_infr": [{
+            "stk_cd": "005935_NX",
+            "cur_prc": "",
+            "base_pric": "",
+            "open_pric": "",
+            "high_pric": "",
+            "low_pric": "",
+            "trde_qty": "",
+            "trde_prica": "",
+            "dt": "",
+            "cntr_tm": ""
+        }]
+    })
+    .to_string();
+    let empty_book = empty_order_book_json();
+    let empty_trades = r#"{"return_code":0,"return_msg":"","cntr_infr":[]}"#;
+
+    let out_s_nxt = rig.query(1, MarketQuery::DaySummary { symbol: "005935".into(), venue: Venue::Nxt });
+    let call_s_nxt = http_calls(&out_s_nxt).pop().unwrap();
+    assert_eq!(market_results(&rig.reply(call_s_nxt.id, answer(&empty_summary))), vec![(1, MarketQueryOutcome::Err { reason: MarketQueryError::UnknownSymbol })]);
+
+    let out_b_nxt = rig.query(2, MarketQuery::OrderBook { symbol: "005935".into(), venue: Venue::Nxt });
+    let call_b_nxt = http_calls(&out_b_nxt).pop().unwrap();
+    assert_eq!(market_results(&rig.reply(call_b_nxt.id, answer(&empty_book))), vec![(2, MarketQueryOutcome::Err { reason: MarketQueryError::UnknownSymbol })]);
+
+    let out_t_nxt = rig.query(3, MarketQuery::Trades { symbol: "005935".into(), venue: Venue::Nxt, limit: 100, pages: 1, min_amount: 0 });
+    let call_t_nxt = http_calls(&out_t_nxt).pop().unwrap();
+    assert_eq!(market_results(&rig.reply(call_t_nxt.id, answer(empty_trades))), vec![(3, MarketQueryOutcome::Err { reason: MarketQueryError::UnknownSymbol })]);
+
+    let out_s_comb = rig.query(4, MarketQuery::DaySummary { symbol: "005935".into(), venue: Venue::Combined });
+    let call_s_comb = http_calls(&out_s_comb).pop().unwrap();
+    let summary: SymbolDaySummary = ok_dto(&rig.reply(call_s_comb.id, answer(&empty_summary)), 4);
+    assert_eq!(summary.price, None);
+
+    let out_b_comb = rig.query(5, MarketQuery::OrderBook { symbol: "005935".into(), venue: Venue::Combined });
+    let call_b_comb = http_calls(&out_b_comb).pop().unwrap();
+    let book: OrderBook = ok_dto(&rig.reply(call_b_comb.id, answer(&empty_book)), 5);
+    assert!(book.asks.is_empty());
+    assert!(book.bids.is_empty());
+
+    let out_t_comb = rig.query(6, MarketQuery::Trades { symbol: "005935".into(), venue: Venue::Combined, limit: 100, pages: 1, min_amount: 0 });
+    let call_t_comb = http_calls(&out_t_comb).pop().unwrap();
+    let tape: TradeTape = ok_dto(&rig.reply(call_t_comb.id, answer(empty_trades)), 6);
+    assert!(tape.trades.is_empty());
+}
+
+#[test]
+fn multi_key_429_does_not_delay_ready_key_wake_and_dispatches_immediately() {
+    let base_ms = kst_ms(2026, 11, 9, 10, 0, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    for i in 1..=5u64 {
+        let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
+        assert_eq!(http_calls(&out).len(), 1);
+    }
+
+    rig.now_ms = base_ms + 200;
+    rig.add_authed_key(2);
+    let mut key2_calls = Vec::new();
+    for i in 6..=10u64 {
+        let out = rig.query(i, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
+        key2_calls.extend(http_calls(&out));
+    }
+    assert_eq!(key2_calls.len(), 5);
+    assert_eq!(key2_calls[0].token.as_ref().unwrap().expose(), "TOKEN-2");
+
+    let q11 = rig.query(11, MarketQuery::OrderBook { symbol: "005930".into(), venue: Venue::Combined });
+    assert!(http_calls(&q11).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(base_ms + 1_050));
+
+    rig.now_ms = base_ms + 1_050;
+    let rate_body = r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=3, API ID=ka10004]"}"#;
+    let after_429 = rig.reply(
+        key2_calls[0].id,
+        HttpResult::Answered { status: 429, body: rate_body.to_owned(), next_key: None, continues_without_key: false },
+    );
+    let dispatched = http_calls(&after_429);
+    assert_eq!(dispatched.len(), 2);
+    assert!(dispatched.iter().all(|c| c.token.as_ref().unwrap().expose() == "TOKEN-1"));
+    assert_ne!(rig.engine.next_wake_ms(), Some(base_ms + 1_250));
 }

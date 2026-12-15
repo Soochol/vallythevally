@@ -302,7 +302,7 @@ impl Engine {
                 self.read_failed(now_ms, read, code, out);
             }
         }
-        self.drain_market_queues(scope, out);
+        self.drain_market_queues(now_ms, scope, out);
     }
 
     fn revoke_pending(&mut self, id: KeyId) {
@@ -310,7 +310,6 @@ impl Engine {
             match pending {
                 Pending::Order(sent) if sent.key == id => sent.revoked = true,
                 Pending::Read(read) if read.key == id => read.revoked = true,
-                Pending::Market(job) if job.last_key == Some(id) => job.revoked = true,
                 _ => {}
             }
         }

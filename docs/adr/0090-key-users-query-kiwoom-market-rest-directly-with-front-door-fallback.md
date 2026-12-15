@@ -16,7 +16,7 @@
 - **경로 판정은 웹 경로표 한 곳에서 하고, 실패·끊김은 정문으로 자동 폴백한다.**
   - `web/src/api/directMarketRoute.ts`의 `classifyMarketRequest`가 모든 경로를 `direct`와 `front_door`로 가른다.
   - `web/src/api/http.ts`가 `GET` 요청에서 정문 `RetryHold`와 `fetch`보다 먼저 `DirectMarketClient`를 부른다. 직결이 성공하면 정문 요청은 0건이고 정문의 `RetryHold`에 막히지 않는다.
-  - 직결 키가 없거나 준비 전이거나 잠김·IP 거절·연결 실패·시간 초과·`beyond_direct_range`·`unknown_symbol`(NXT 미지원 종목의 `_NX` 포함)이면 `null`을 돌려 정문 `fetch`로 이어진다. 사용자 중단(`AbortSignal`)은 폴백하지 않고 즉시 취소한다.
+  - 직결 키가 없거나 준비 전이거나 잠김·IP 거절·연결 실패·시간 초과·`beyond_direct_range`·`unknown_symbol`(NXT 미지원 종목의 빈 `Venue::Nxt` 봉·호가·현재가·체결 응답 포함)이면 `null`을 돌려 정문 `fetch`로 이어진다. 사용자 중단(`AbortSignal`)은 폴백하지 않고 즉시 취소한다.
 - **코덱은 `kiwoom-core::market` 한 벌만 둔다.**
   - 시세 TR 요청 생성기와 응답 파서를 `broker-io`에서 순수 Rust(`kiwoom-core::market`, `tokio`·`reqwest`·`tracing` 없음)로 옮겨 `broker-io`와 `direct-engine`이 같은 파서를 쓴다.
   - `InvestorDayHistory`, `KiwoomThemeList`, `KiwoomThemeMembers`는 `browser-contract`로 옮겨 `direct-engine`이 정문과 같은 DTO JSON을 만든다.
@@ -24,12 +24,12 @@
   - `direct-engine`의 `market_rest` 풀 스케줄러가 키별 `RateWindows`(1,000ms + 50ms 슬라이딩 창, 기본 5건, 화면 활성 10초 동안 `Order`·`Screen` 2칸 예약)와 5단계 우선순위 대기열을 적용한다.
   - 한 TR의 창이 차도 다른 TR 요청은 막지 않는다. 사용 가능한 키움 키가 여러 개면 즉시 보낼 수 있는 키로 라운드로빈 분산하고, 연속조회(`cont-yn`·`next-key`)는 첫 쪽을 보낸 키에 고정한다.
   - `429`(`Category::RateLimit`)를 받으면 그 TR 창을 붙잡고 `유량=N`이 있으면 한도를 조정해 최대 2회 다시 보낸 뒤 실패로 넘겨 정문 폴백이 동작하게 한다.
-  - 봉 연속조회 커서는 엔진 메모리 캐시(최대 64시리즈, KST 07:45 초기화, 커서 유효 15분)가 SharedWorker 단위로 공유한다.
+  - 봉 연속조회 커서는 엔진 메모리 캐시(최대 64시리즈, KST 07:45 초기화, 커서 유효 15분)가 SharedWorker 단위로 공유한다. 같은 시리즈의 동시 봉 조회는 시리즈별 대기열로 직렬화하고, KST 07:45 경계를 넘긴 진행 중 조회는 초기화 전 쪽을 새 날 캐시에 쓰지 않고 다시 시작한다.
   - 1분봉 실시간 씨앗(`web/src/feed/direct/pastBars.ts`의 `serverPastBars`, `MINUTE_SEED_DEFER_MS = 1000`)은 `fetchBarsPage`를 그대로 타므로 직결 시세 조회와 정문 폴백을 자동으로 함께 쓴다.
 
 ## 받아들인 위험
 
-- 직결 엔진은 전체 종목 사전을 갖지 않는다. NXT에서 거래되지 않는 종목을 `venue=nxt`로 직접 물으면 키움이 빈 행(`unknown_symbol`)을 주고 정문 폴백이 `combined`로 보정하므로 그 경우에만 정문 1회 왕복이 추가된다.
+- 직결 엔진은 전체 종목 사전을 갖지 않는다. NXT에서 거래되지 않는 종목을 `venue=nxt`로 직접 물으면 키움이 빈 응답(봉·호가·현재가·체결)을 주고 엔진이 이를 `unknown_symbol`로 정문에 넘긴다. 정문은 호가·현재가·체결을 `combined`로 보정하고 봉은 정문 규칙대로 답하므로 그 경우에만 정문 1회 왕복이 추가된다.
 - 직결 봉 캐시는 SharedWorker 메모리에만 있어 워커가 재시작되면 과거 분봉 연속조회 커서를 처음부터 다시 따라간다.
 - 직결이 실패할 때 정문으로 한 번 더 묻기 때문에 장애 시점의 단일 요청 지연이 직결 실패 판정 시간만큼 늘어난다.
 
