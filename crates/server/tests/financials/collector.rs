@@ -17,6 +17,7 @@ pub(super) fn directory(listing: &[domain::SymbolInfo]) -> Arc<server::symbols::
 
 pub(super) struct Collector {
     runtime: Option<tokio::runtime::Runtime>,
+    store: Option<Store>,
     pub service: Arc<Financials>,
     pub clock: Clock,
     listing: Vec<domain::SymbolInfo>,
@@ -40,19 +41,23 @@ impl Collector {
     async fn open_with(client: Option<Client>, dir: &std::path::Path, start: &str, stocks: &[(&str, bool)]) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let (path, clock) = (dir.join("run/financials.db"), clock_at(start));
-        let service = {
+        let (store, service) = {
             let clock = clock.clone();
-            runtime.spawn(async move { Financials::new(client, open_test_store(&path).await, clock) }).await.unwrap()
+            runtime.spawn(async move {
+                let store = open_test_store(&path).await;
+                let service = Financials::new(client, store.clone(), clock);
+                (store, service)
+            }).await.unwrap()
         };
         let listing = listing(stocks);
         let reader = server::financials::routes(service.clone(), directory(&listing));
-        Self { runtime: Some(runtime), service, clock, listing, reader }
+        Self { runtime: Some(runtime), store: Some(store), service, clock, listing, reader }
     }
 
     pub(super) fn attach(service: Arc<Financials>, clock: Clock, stocks: &[(&str, bool)]) -> Self {
         let listing = listing(stocks);
         let reader = server::financials::routes(service.clone(), directory(&listing));
-        Self { runtime: None, service, clock, listing, reader }
+        Self { runtime: None, store: None, service, clock, listing, reader }
     }
 
     pub(super) async fn run<T: Send + 'static>(&self, work: impl std::future::Future<Output = T> + Send + 'static) -> T {
@@ -119,10 +124,14 @@ impl Collector {
         self.snapshot().await
     }
 
-    pub(super) async fn crash(self) {
+    pub(super) async fn crash(mut self) {
+        let store = self.store.take();
         let service = Arc::downgrade(&self.service);
         drop(self);
         tokio::time::timeout(Duration::from_secs(5), async { while service.strong_count() > 0 { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("the killed collection lets go of the service and its writer lock");
+        if let Some(store) = store {
+            store.close().await;
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use domain::KstTime;
 
 use super::{
-    AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearCredentials, State, TokenGen,
+    AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearConnectRecords, PendingClearCredentials, State, TokenGen,
 };
 use kiwoom_core::secret::Secret;
 use crate::kiwoom::error::{CodeKey, Failure};
@@ -79,6 +79,25 @@ impl AuthInner {
             let mut st = self.lock();
             if st.record_epoch == expected_epoch {
                 st.disconnected = previous;
+            }
+        }
+    }
+
+    pub(super) fn persist_cleared_connect_records_blocking(&self, pending: PendingClearConnectRecords) {
+        let _io = self.lock_file();
+        let records = {
+            let st = self.lock();
+            if self.halted().is_some() || st.record_epoch != pending.expected_epoch {
+                return;
+            }
+            st.records()
+        };
+        if let Err(e) = Self::save_records_payload(records) {
+            tracing::warn!(error = %e, "연결했으니 끊어 둔 기록과 인증 차단 기록을 지워야 하는데 파일에 쓰지 못했습니다");
+            let mut st = self.lock();
+            if st.record_epoch == pending.expected_epoch {
+                st.disconnected = pending.previous_disconnected;
+                st.auth_block = pending.previous_auth_block;
             }
         }
     }

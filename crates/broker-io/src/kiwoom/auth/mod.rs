@@ -188,6 +188,12 @@ pub struct PendingClearCredentials {
     pub(super) token: Option<(TokenFile, Saved)>,
 }
 
+pub struct PendingClearConnectRecords {
+    pub(super) expected_epoch: u64,
+    pub(super) previous_disconnected: bool,
+    pub(super) previous_auth_block: Option<SavedAuthBlock>,
+}
+
 pub(super) struct AuthInner {
     pub(super) state: Mutex<State>,
     pub(super) file_lock: Mutex<()>,
@@ -426,6 +432,30 @@ impl KiwoomAuth {
         self.clear_connect_records_if_unchanged_async(epoch, || true).await;
     }
 
+    pub fn clear_connect_records_in_memory(&self, expected_epoch: u64) -> Option<PendingClearConnectRecords> {
+        let mut st = self.lock();
+        if self.inner.halted().is_some() || st.record_epoch != expected_epoch {
+            return None;
+        }
+        if !st.disconnected && st.auth_block.is_none() {
+            return None;
+        }
+        let previous_disconnected = std::mem::take(&mut st.disconnected);
+        let previous_auth_block = st.auth_block.take();
+        st.record_epoch = st.record_epoch.wrapping_add(1);
+        Some(PendingClearConnectRecords {
+            expected_epoch: st.record_epoch,
+            previous_disconnected,
+            previous_auth_block,
+        })
+    }
+
+    pub async fn persist_cleared_connect_records_async(&self, pending: PendingClearConnectRecords) {
+        let _ = self
+            .off_worker(move |inner| inner.persist_cleared_connect_records_blocking(pending))
+            .await;
+    }
+
     pub async fn clear_connect_records_if_unchanged_async(&self, expected_epoch: u64, still_current: impl Fn() -> bool + Send + 'static) {
         let _ = self
             .off_worker(move |inner| inner.clear_connect_records_if_unchanged_blocking(expected_epoch, still_current))
@@ -560,6 +590,7 @@ impl KiwoomAuth {
                 Some(detail) => {
                     let mut st = self.lock();
                     st.auth_block = Some(SavedAuthBlock { detail, credential: st.credentials.as_ref().map(|c| c.id.clone()), at: now.unix() });
+                    st.record_epoch = st.record_epoch.wrapping_add(1);
                     st.records().map(|(file, records)| PendingAuthBlock { file, records })
                 }
                 None => {
