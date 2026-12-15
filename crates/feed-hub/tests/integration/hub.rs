@@ -1144,3 +1144,51 @@ fn a_remembered_interruption_is_per_stream() {
     hub.client_message(ConnId(1), subscribe(FeedChannel::Book, "005930", None));
     assert!(sources_of(drain(&outbox)).is_empty());
 }
+
+#[test]
+fn resubscribing_an_active_stream_never_rewinds_the_cursor() {
+    let mut hub = Hub::new(HubConfig { ring_frames: 4, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch, .. }) = drain(&outbox).remove(0) else { panic!() };
+    for flush in 0..10u32 {
+        hub.ingest(trades("005930", vec![print(flush)]));
+        hub.flush();
+    }
+    drain(&outbox);
+    assert_eq!(hub.stats().status().frames_dropped, 0);
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Trades, FeedVenue::Combined, &code("005930")), 1);
+
+    let rewinds = [
+        resume(FeedChannel::Trades, "005930", Some(1), epoch),
+        resume(FeedChannel::Trades, "005930", Some(8), epoch),
+        subscribe(FeedChannel::Trades, "005930", None),
+        resume(FeedChannel::Trades, "005930", Some(1), epoch + 99),
+        resume(FeedChannel::Trades, "005930", Some(999), epoch),
+    ];
+    for message in rewinds {
+        hub.client_message(ConnId(1), message);
+        hub.flush();
+        let seen = drain(&outbox);
+        assert!(matches!(&seen[0], Seen::Control(FeedServerMessage::Subscribed { .. })));
+        let sent: Vec<(FrameKind, Sequence)> = frames(seen).into_iter().map(|frame| (frame.kind, frame.sequence)).collect();
+        assert_eq!(sent, vec![]);
+    }
+    assert_eq!(hub.stats().status().frames_dropped, 0);
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Trades, FeedVenue::Combined, &code("005930")), 1);
+
+    hub.ingest(trades("005930", vec![print(10)]));
+    hub.flush();
+    let next = frames(drain(&outbox));
+    assert_eq!(next.len(), 1);
+    assert_eq!((next[0].kind, next[0].sequence), (FrameKind::Delta, Sequence(11)));
+
+    hub.client_message(ConnId(1), FeedClientMessage::Unsubscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930") });
+    hub.ingest(trades("005930", vec![print(11)]));
+    hub.flush();
+    hub.client_message(ConnId(1), resume(FeedChannel::Trades, "005930", Some(11), epoch));
+    hub.flush();
+    let resumed = frames(drain(&outbox));
+    assert_eq!(resumed.len(), 1);
+    assert_eq!((resumed[0].kind, resumed[0].sequence), (FrameKind::Delta, Sequence(12)));
+}
