@@ -36,12 +36,13 @@ type Operation = { kind: "tab" } | { kind: "float-move"; rect: Rect } | { kind: 
 type ActiveDrag = { window: WindowId; operation: Operation };
 type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; area: Area; dock: DockPlacement; saved: DockPlacement; expected: DockPlacement | null; session: number; topology: string; capture: HTMLElement; grip: number; tabWidth: number };
 export type TabGrab = { window: WindowId; point: Point; detachHint: boolean };
-export type StripLanding = { kind: "strip"; group: string; own: boolean; window: WindowId; width: number; label: string; drop: StripDrop };
+export type StripLanding = { kind: "strip"; group: string; own: boolean; window: WindowId; width: number; label: string; refusal: string | null; drop: StripDrop };
 type Landing = { kind: "none" } | StripLanding | { kind: "area"; plan: Exclude<DockPlan, { kind: "unchanged" }> };
 type Outcome = { draft: DockPlacement; next: DockPlacement; landing: Landing; guides: Guides; atMinimum: boolean; grab: TabGrab | null };
 const NO_LANDING: Landing = { kind: "none" };
 const STRIP_SCROLL_SPEED = 600;
 const TAB_GLIDE_MS = 120;
+const FOLDED_ORDER_REASON = "자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다";
 export const floatPanelId = (id: WindowId) => `float-panel-${id}`;
 export const focusTab = (id: WindowId) => requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`) ?? document.querySelector<HTMLElement>(`[data-window-header="${id}"]`)));
 
@@ -128,8 +129,10 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       const dropped = evaluateStrip(view, grab);
       const planned = evaluateView({ saved: start.saved, drawn: start.dock }, { kind: "tab", window: start.window.id, group: target.id, at: dropped.at }, currentRoom);
       const changes = planned.plan.kind === "change";
-      const drop = own && !changes ? dropAt(view, grab, source.tabs.indexOf(start.window.id)) : dropped;
-      return { ...idle, next: changes ? planned.next : start.saved, landing: { kind: "strip", group: target.id, own, window: start.window.id, width: start.tabWidth, label: own ? "탭 순서 바꾸기" : "이 묶음에 탭으로 넣기", drop }, grab: own ? null : idle.grab };
+      const from = source.tabs.indexOf(start.window.id);
+      const drop = own && !changes ? dropAt(view, grab, from) : dropped;
+      const refusal = own && !changes && dropped.at !== from ? FOLDED_ORDER_REASON : null;
+      return { ...idle, next: changes ? planned.next : start.saved, landing: { kind: "strip", group: target.id, own, window: start.window.id, width: start.tabWidth, label: refusal ?? (own ? "탭 순서 바꾸기" : "이 묶음에 탭으로 넣기"), refusal, drop }, grab: own ? null : idle.grab };
     }
     const command = commandAt(root.current!, start.dock, start.window.id, point, currentRoom);
     const planned = command ? evaluateView({ saved: start.saved, drawn: start.dock }, command, currentRoom) : null;
@@ -163,6 +166,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       const result = wasDragging ? evaluate(start, point, shift) : null;
       if (result) {
         if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(result.landing.plan.label, { tone: "warning" });
+        if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
         if (result.atMinimum) minimumWindowNotice(start.window);
         if (start.operation.kind !== "tab" || result.next !== start.saved) choose(start.window.id);

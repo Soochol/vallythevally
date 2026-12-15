@@ -380,6 +380,48 @@ test.describe("탭 줄", () => {
     expect(left).toBeGreaterThan(60);
   });
 
+  test("줄이 넘칠 때 자기 탭을 줄 끝에 대고 있으면 양쪽으로 끝까지 스크롤되고 그 자리에 놓인다", async ({ page, scenario }) => {
+    const many = Array.from({ length: 8 }, (_, index) => chart(`cell-${index}`, index === 0 ? "a" : null, "005930"));
+    const ids = many.map((window) => window.id);
+    seed(scenario, [...many, ...SIDE], row(group("g1", ids), group("g2", ["watchlist", "screener"]), 0.22));
+    await open(page);
+    const scroller = scrollerOf(page, "g1");
+    const hiddenAfter = () => scroller.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft);
+    await expect.poll(hiddenAfter).toBeGreaterThan(100);
+    const view = await boxOf(scroller);
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: view.x + view.width - 4, y: view.y + view.height / 2 });
+    await expect.poll(hiddenAfter).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual([...ids.slice(1), "cell-0"]);
+    await settleScroll(scroller);
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: view.x + 4, y: view.y + view.height / 2 });
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(ids);
+  });
+
+  test("접혀 들어온 탭은 순서를 바꿀 수 없고 놓으면 이유를 알린다", async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    seed(scenario, [...CHARTS, ...SIDE], row(group("g1", ["cell-0"]), row(group("g2", ["cell-1"]), row(group("g3", ["watchlist", "screener"]), group("g4", ["cell-2"])))));
+    await open(page);
+    await expect.poll(() => tabOrder(page, "g3")).toEqual(["watchlist", "screener", "cell-2"]);
+    const before = savedGroups(scenario);
+    const scroller = scrollerOf(page, "g3");
+    await tabButton(page, "cell-2").scrollIntoViewIfNeeded();
+    await settleScroll(scroller);
+    const view = await boxOf(scroller);
+    await pickUp(page, "cell-2");
+    await dragTo(page, { x: view.x + 4, y: view.y + view.height / 2 });
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1);
+    await expect(slotOf(page, "g3")).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.getByText("자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다").first()).toBeVisible();
+    expect(await tabOrder(page, "g3")).toEqual(["watchlist", "screener", "cell-2"]);
+    expect(savedGroups(scenario)).toEqual(before);
+  });
+
   test("띄울 수 있는 탭을 줄 밖으로 끌면 이름표에 Shift 띄우기가 보이고 Shift를 누르고 놓으면 창이 뜬다", async ({ page, scenario }, info) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
