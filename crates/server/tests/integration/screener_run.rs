@@ -2646,3 +2646,134 @@ async fn a_halted_stock_is_adjusted_only_when_the_base_matches_neither_its_halt_
     }))
     .await;
 }
+
+fn rank(by: &str, within: u32) -> Value {
+    json!({"kind": "rank", "by": by, "within": within})
+}
+
+fn ma_below(length: u32) -> Value {
+    json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": length, "side": "below"})
+}
+
+fn mover(code: &str, days: &[KstDate], previous: u64, close: u64, volume: u64, traded: u64) -> KrxStock {
+    let last = days.len() - 1;
+    let mut bars = priced(&days[..last], |_| previous);
+    bars.push(KrxBar { day: days[last], open: close, high: close, low: close, close, volume, traded_million_won: traded, base: previous, adjustment_rate: None });
+    stock(code, bars)
+}
+
+fn places(result: &Value, by: &str) -> Value {
+    let rows = result["rows"].as_array().unwrap();
+    Value::Object(rows.iter().filter_map(|r| Some((r["symbol"].as_str()?.to_owned(), r["ranks"].get(by)?.clone()))).collect())
+}
+
+fn symbols(result: &Value) -> Vec<String> {
+    let mut found: Vec<String> = result["rows"].as_array().unwrap().iter().map(|r| r["symbol"].as_str().unwrap().to_owned()).collect();
+    found.sort();
+    found
+}
+
+fn ranked_day(days: &[KstDate]) -> Vec<KrxStock> {
+    vec![
+        mover("200010", days, 100, 110, 500, 50),
+        mover("200020", days, 100, 105, 400, 40),
+        mover("200030", days, 100, 105, 400, 40),
+        mover("200040", days, 100, 101, 300, 30),
+        mover("200050", days, 100, 90, 300, 20),
+        mover("200060", days, 100, 95, 200, 20),
+        mover("200070", days, 100, 95, 100, 10),
+        mover("200080", days, 100, 99, 50, 5),
+        mover("200090", days, 100, 100, 40, 4),
+    ]
+}
+
+#[tokio::test]
+async fn each_rank_kind_orders_its_own_figure_and_ties_share_a_place_and_skip_the_next() {
+    let days = fortnight();
+    let session = loaded(KrxMarket { days: days.clone(), stocks: ranked_day(&days) }).await;
+    let api = &session.api;
+    let cases = [
+        ("traded_value", json!({"200010": 1, "200020": 2, "200030": 2, "200040": 4, "200050": 5, "200060": 5, "200070": 7, "200080": 8, "200090": 9})),
+        ("volume", json!({"200010": 1, "200020": 2, "200030": 2, "200040": 4, "200050": 4, "200060": 6, "200070": 7, "200080": 8, "200090": 9})),
+        ("gain", json!({"200010": 1, "200020": 2, "200030": 2, "200040": 4})),
+        ("loss", json!({"200050": 1, "200060": 2, "200070": 2, "200080": 4})),
+    ];
+    for (by, want) in cases {
+        let result = api.result(&every(vec![rank(by, 9)])).await;
+        assert_eq!(places(&result, by), want, "{by}: 같은 값은 같은 순위이고 다음 순위는 그 수만큼 건너뛴다. 상승률은 오른 종목만, 하락률은 내린 종목만 센다");
+    }
+    let top_two = api.result(&every(vec![rank("traded_value", 2)])).await;
+    assert_eq!(symbols(&top_two), ["200010", "200020", "200030"], "2위 안에는 공동 2위가 둘 다 든다");
+    let top_four = api.result(&every(vec![rank("traded_value", 4)])).await;
+    assert_eq!(symbols(&top_four), ["200010", "200020", "200030", "200040"], "3위는 비고 4위가 든다");
+    let plain = api.result(&every(vec![value_range("D", 1, "close", Some(0.0), None)])).await;
+    assert!(plain["rows"].as_array().unwrap().iter().all(|r| r.get("ranks").is_none()), "순위 조건이 없으면 ranks가 없다: {plain}");
+}
+
+#[tokio::test]
+async fn a_rank_pool_follows_the_market_and_exclusions_but_not_the_other_conditions() {
+    let days = fortnight();
+    let flat = |code: &str, price: u64, traded: u64| mover(code, &days, price, price, 100, traded);
+    let stocks = vec![
+        flat("300010", 100, 50),
+        KrxStock { market_code: "8".into(), ..flat("300020", 100, 45) },
+        KrxStock { market_code: "10".into(), ..flat("300030", 200, 40) },
+        flat("300040", 200, 30),
+    ];
+    let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
+    let api = &session.api;
+    let with = |markets: &[&str], exclude: &[&str], mut conditions: Vec<Value>| {
+        conditions.insert(0, rank("traded_value", 4));
+        json!({"id": "S1", "name": "시험 조건식", "markets": markets, "exclude": exclude, "conditions": conditions})
+    };
+    let alone = api.result(&with(&[], &[], vec![])).await;
+    assert_eq!(places(&alone, "traded_value"), json!({"300010": 1, "300020": 2, "300030": 3, "300040": 4}));
+    let without_etf = api.result(&with(&[], &["etf"], vec![])).await;
+    assert_eq!(places(&without_etf, "traded_value"), json!({"300010": 1, "300030": 2, "300040": 3}), "ETF를 빼면 순위가 당겨진다");
+    let kospi = api.result(&with(&["kospi"], &[], vec![])).await;
+    assert_eq!(places(&kospi, "traded_value"), json!({"300010": 1, "300020": 2, "300040": 3}), "대상 시장 안에서만 매긴다");
+    let pricey = api.result(&with(&[], &[], vec![value_range("D", 1, "close", Some(150.0), None)])).await;
+    assert_eq!(places(&pricey, "traded_value"), json!({"300030": 3, "300040": 4}), "다른 봉 조건을 더해도 순위는 그대로다");
+    let tight = api.result(&with(&[], &[], vec![rank("traded_value", 3)])).await;
+    assert_eq!(places(&tight, "traded_value"), json!({"300010": 1, "300020": 2, "300030": 3}), "같은 종류의 순위 조건이 둘이면 둘 다 맞아야 한다");
+}
+
+#[tokio::test]
+async fn a_stock_without_a_quote_or_without_volume_today_takes_no_place() {
+    let days = fortnight();
+    let stocks = vec![
+        mover("400010", &days, 100, 100, 500, 50),
+        KrxStock { quoted: false, ..mover("400020", &days, 100, 100, 900, 90) },
+        mover("400030", &days, 100, 100, 0, 0),
+        mover("400040", &days, 100, 100, 100, 20),
+    ];
+    let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
+    let result = session.api.result(&every(vec![rank("traded_value", 9)])).await;
+    assert_eq!(places(&result, "traded_value"), json!({"400010": 1, "400040": 2}), "{result}");
+    assert_eq!(result["missingSummary"], 1, "시세가 없는 종목은 누락으로 센다");
+    let by_volume = session.api.result(&every(vec![rank("volume", 9)])).await;
+    assert_eq!(places(&by_volume, "volume"), json!({"400010": 1, "400040": 2}));
+}
+
+#[tokio::test]
+async fn a_rank_condition_runs_alone_and_meets_bar_conditions_in_an_intersection() {
+    let days = fortnight();
+    let session = loaded(KrxMarket { days: days.clone(), stocks: ranked_day(&days) }).await;
+    let api = &session.api;
+    let rank_only = api.result(&every(vec![rank("volume", 5)])).await;
+    assert_eq!(symbols(&rank_only), ["200010", "200020", "200030", "200040", "200050"]);
+    let below = api.result(&every(vec![ma_below(5)])).await;
+    assert_eq!(symbols(&below), ["200050", "200060", "200070", "200080"]);
+    let both = api.result(&every(vec![rank("volume", 5), ma_below(5)])).await;
+    assert_eq!(symbols(&both), ["200050"], "{both}");
+    assert_eq!(places(&both, "volume"), json!({"200050": 4}), "이동평균 조건이 순위를 바꾸지 않는다");
+}
+
+#[tokio::test]
+async fn a_rank_condition_with_a_zero_place_is_refused() {
+    let days = fortnight();
+    let session = loaded(KrxMarket { days: days.clone(), stocks: ranked_day(&days) }).await;
+    let (status, body) = session.api.run(&every(vec![rank("volume", 0)])).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.to_string().contains("within는 1 이상이어야 합니다"), "{body}");
+}
