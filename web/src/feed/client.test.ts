@@ -68,6 +68,47 @@ describe("탭 쪽 시세 허브", () => {
     expect(h.posted.at(-1)).toEqual({ type: "state", visible: true, wants: [TRADES] });
   });
 
+  test("떠난 직후 숨김 전환이 뒤따라도 state를 다시 보내지 않고, 다시 보일 때만 복귀한다", () => {
+    const h = harness();
+    h.feed.subscribe(TRADES, () => {});
+    h.leave();
+    expect(h.posted.at(-1)).toEqual({ type: "bye" });
+    const afterLeave = h.posted.length;
+    h.hide();
+    h.tick();
+    expect(h.posted).toHaveLength(afterLeave);
+    expect(h.posted.at(-1)).toEqual({ type: "bye" });
+    h.show();
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: true, wants: [TRADES] });
+    const afterShow = h.posted.length;
+    h.tick();
+    expect(h.posted).toHaveLength(afterShow + 1);
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: true, wants: [TRADES] });
+  });
+
+  test("떠난 직후 숨김 전환이 와도 숨김 유지 채널을 중복 구독하지 않고, 다시 보일 때만 재구독한다", async () => {
+    const h = createConnectedFeedHarness();
+    h.feed.subscribe(TRADES, () => {});
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADES, symbolId: 1, epoch: 1 });
+
+    h.leave();
+    h.hide();
+    const subscribes = () => h.sent().filter((m) => m.type === "subscribe");
+    expect(subscribes()).toEqual([{ type: "subscribe", ...TRADES }]);
+    expect(h.hub.tabCount()).toBe(0);
+    expect(h.hub.upstreamCount()).toBe(0);
+
+    h.show();
+    expect(subscribes()).toEqual([
+      { type: "subscribe", ...TRADES },
+      { type: "subscribe", ...TRADES },
+    ]);
+    expect(h.hub.tabCount()).toBe(1);
+    expect(h.hub.upstreamCount()).toBe(1);
+  });
+
   test("워커가 입장권을 물으면 한 번만 받아 돌려준다", async () => {
     const h = harness();
     h.send({ type: "need_ticket" });
