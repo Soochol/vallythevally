@@ -306,7 +306,36 @@ fn check_index_intraday(
 
 const MAX_TAPE_MATRIX_SYMBOLS: usize = 12;
 
-fn check_tape_matrix(window_id: &str, symbols: &Option<Vec<api::SymbolCode>>) -> Result<(), Refusal> {
+const MAX_TAPE_MATRIX_COLS: u8 = 10;
+const MAX_TAPE_MATRIX_ROWS: u8 = 5;
+const MAX_TAPE_MATRIX_CELLS: usize = 50;
+
+fn check_tape_matrix(window_id: &str, settings: &api::TapeMatrixSettings) -> Result<(), Refusal> {
+    if let Some(grid) = &settings.grid {
+        check_tape_matrix_grid(window_id, grid)?;
+    }
+    check_tape_matrix_symbols(window_id, &settings.symbols)
+}
+
+fn check_tape_matrix_grid(window_id: &str, grid: &api::TapeMatrixGrid) -> Result<(), Refusal> {
+    if !(1..=MAX_TAPE_MATRIX_COLS).contains(&grid.cols) {
+        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 열은 1~{MAX_TAPE_MATRIX_COLS}여야 합니다: {}", grid.cols)));
+    }
+    if !(1..=MAX_TAPE_MATRIX_ROWS).contains(&grid.rows) {
+        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 행은 1~{MAX_TAPE_MATRIX_ROWS}여야 합니다: {}", grid.rows)));
+    }
+    if grid.cells.len() > MAX_TAPE_MATRIX_CELLS {
+        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 칸은 최대 {MAX_TAPE_MATRIX_CELLS}개입니다: {}개", grid.cells.len())));
+    }
+    for cell in grid.cells.iter().flatten() {
+        if domain::StockCode::parse(&cell.symbol.0).is_err() {
+            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 주식 코드여야 합니다: {}", cell.symbol.0)));
+        }
+    }
+    Ok(())
+}
+
+fn check_tape_matrix_symbols(window_id: &str, symbols: &Option<Vec<api::SymbolCode>>) -> Result<(), Refusal> {
     let Some(items) = symbols else {
         return Ok(());
     };
@@ -338,7 +367,7 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
-        WindowContent::TapeMatrix(settings) => check_tape_matrix(id, &settings.symbols),
+        WindowContent::TapeMatrix(settings) => check_tape_matrix(id, settings),
         WindowContent::Chart { .. }
         | WindowContent::Ranking { .. }
         | WindowContent::Themes
@@ -774,6 +803,7 @@ mod tests {
         assert!(check_layout(
             "L1",
             &make_layout(WindowContent::TapeMatrix(api::TapeMatrixSettings {
+                grid: None,
                 symbols: Some(twelve.clone()),
                 cols: Some(api::TapeMatrixCols::Three),
                 depth: Some(api::TapeMatrixDepth::Five),
@@ -801,5 +831,109 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    fn tape_matrix_layout_with(settings: api::TapeMatrixSettings) -> api::LayoutInput {
+        api::LayoutInput {
+            id: "L1".to_string(),
+            name: "호가".to_string(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: Some(api::LinkColor::A),
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(domain::Feed::Stock(domain::StockCode::parse("005930").unwrap(), domain::Venue::Combined)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("tm1".to_string()).unwrap(),
+                    link: None,
+                    content: WindowContent::TapeMatrix(settings),
+                },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        }
+    }
+
+    fn tape_cell(symbol: &str, venue: Option<api::Venue>) -> Option<api::TapeMatrixCell> {
+        Some(api::TapeMatrixCell { symbol: api::SymbolCode(symbol.into()), venue })
+    }
+
+    fn tape_grid_settings(cols: u8, rows: u8, cells: Vec<Option<api::TapeMatrixCell>>) -> api::TapeMatrixSettings {
+        api::TapeMatrixSettings { grid: Some(api::TapeMatrixGrid { cols, rows, cells }), ..Default::default() }
+    }
+
+    #[test]
+    fn tape_matrix_grid_keeps_its_wire_shape() {
+        let wire = serde_json::json!({
+            "id": "tm1", "link": null, "kind": "tape_matrix",
+            "grid": {"cols": 3, "rows": 2, "cells": [
+                {"symbol": "005930", "venue": "nxt"}, null, {"symbol": "005930"}
+            ]}
+        });
+        let window: api::LayoutWindow = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            window.content,
+            WindowContent::TapeMatrix(tape_grid_settings(3, 2, vec![tape_cell("005930", Some(api::Venue::Nxt)), None, tape_cell("005930", None)]))
+        );
+        assert_eq!(serde_json::to_value(&window).unwrap(), wire);
+    }
+
+    #[test]
+    fn tape_matrix_grid_accepts_empty_cells_duplicates_venues_and_hidden_cells() {
+        let accepted = [
+            tape_grid_settings(1, 1, vec![]),
+            tape_grid_settings(10, 5, vec![None; 50]),
+            tape_grid_settings(2, 2, vec![tape_cell("005930", None), None, tape_cell("005930", Some(api::Venue::Krx)), tape_cell("005930", Some(api::Venue::Nxt))]),
+            tape_grid_settings(1, 1, vec![tape_cell("005930", None), tape_cell("000660", None), None, tape_cell("035720", Some(api::Venue::Combined))]),
+        ];
+        for settings in accepted {
+            assert!(check_layout("L1", &tape_matrix_layout_with(settings.clone())).is_ok(), "{settings:?}");
+        }
+        let fifty: Vec<_> = (0..50).map(|i| tape_cell(&format!("{:06}", 100_000 + i), None)).collect();
+        assert!(check_layout("L1", &tape_matrix_layout_with(tape_grid_settings(10, 5, fifty))).is_ok());
+    }
+
+    #[test]
+    fn tape_matrix_grid_refuses_bad_sizes_and_symbols() {
+        let fifty_one: Vec<_> = (0..51).map(|i| tape_cell(&format!("{:06}", 100_000 + i), None)).collect();
+        let refused = [
+            tape_grid_settings(0, 2, vec![]),
+            tape_grid_settings(11, 2, vec![]),
+            tape_grid_settings(2, 0, vec![]),
+            tape_grid_settings(2, 6, vec![]),
+            tape_grid_settings(10, 5, fifty_one),
+            tape_grid_settings(2, 2, vec![tape_cell("IDX:001", None)]),
+            tape_grid_settings(2, 2, vec![None, tape_cell("BAD", None)]),
+            tape_grid_settings(2, 2, vec![tape_cell("", None)]),
+        ];
+        for settings in refused {
+            assert!(check_layout("L1", &tape_matrix_layout_with(settings.clone())).is_err(), "{settings:?}");
+        }
+        let unknown_venue = serde_json::json!({
+            "id": "tm1", "link": null, "kind": "tape_matrix",
+            "grid": {"cols": 2, "rows": 2, "cells": [{"symbol": "005930", "venue": "bogus"}]}
+        });
+        assert!(serde_json::from_value::<api::LayoutWindow>(unknown_venue).is_err());
+    }
+
+    #[test]
+    fn tape_matrix_legacy_fields_still_validate_beside_a_grid() {
+        let legacy = api::TapeMatrixSettings {
+            symbols: Some(vec![api::SymbolCode("005930".into()), api::SymbolCode("000660".into())]),
+            cols: Some(api::TapeMatrixCols::Four),
+            depth: Some(api::TapeMatrixDepth::Ten),
+            ..Default::default()
+        };
+        assert!(check_layout("L1", &tape_matrix_layout_with(legacy)).is_ok());
+        let legacy_duplicate = api::TapeMatrixSettings {
+            symbols: Some(vec![api::SymbolCode("005930".into()), api::SymbolCode("005930".into())]),
+            ..tape_grid_settings(2, 2, vec![tape_cell("005930", None)])
+        };
+        assert!(check_layout("L1", &tape_matrix_layout_with(legacy_duplicate)).is_err());
     }
 }
