@@ -381,7 +381,7 @@ export function useOrderWrites(
       symbolCode: code,
       symbolName,
       coalesce: false,
-      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn },
+      mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn, credit: r.funding === "credit" },
       starting: statusOfSending(r.side, r.quantity, r.price),
       call: async (commandId) => {
         const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: r.price });

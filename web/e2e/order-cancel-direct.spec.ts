@@ -108,7 +108,7 @@ test("끌어서 취소한 주문이 거절되면 상태 막대가 이유를 알�
   const rejected = (targetOrderNo: string) => commandOf("cancel", { targetOrderNo, state: "rejected", reason: "order_not_found", orderNo: null });
   firstCancel.reply({ body: rejected("0000001") });
   secondCancel.reply({ body: rejected("0000002") });
-  await expect(status(page)).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("거절 · 정정·취소할 주문을 찾지 못했습니다");
   await expect(status(page)).toHaveAttribute("data-tone", "error");
   await expect(chipAt(page, "buy", BASE)).toHaveText("12");
   await expect(chipAt(page, "buy", BASE)).not.toHaveAttribute("data-pending", /.+/);

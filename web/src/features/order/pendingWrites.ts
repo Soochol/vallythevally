@@ -18,7 +18,7 @@ export type PendingWriteFilter =
   | { readonly scope: string; readonly code?: string; readonly owner?: string };
 
 export type PendingWrite = Stamped & (
-  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number }
+  | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number; readonly credit?: boolean }
   | { readonly kind: "canceling"; readonly key: string; readonly orderNo: string }
   | { readonly kind: "canceling-price"; readonly key: string; readonly side: OrderSide; readonly price: number }
   | { readonly kind: "modifying"; readonly key: string; readonly orderNo: string }

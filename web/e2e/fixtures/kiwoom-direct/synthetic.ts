@@ -44,6 +44,8 @@ export const BALANCE_PAGE = JSON.stringify({
   return_msg: "정상",
 });
 export const BUYING_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "213000", min_ord_alowq: "3", entr: "213000", uncla: "0", return_code: 0, return_msg: "정상" });
+export const CREDIT_BUYING_POWER = JSON.stringify({ stk_assr_rt: "B", stk_assr_rt_nm: "45%", min_amt: "10000000", min_qty: "140", out_alowa: "10000000", out_pos_qty: "140", return_code: 0, return_msg: "정상" });
+export const CREDIT_ELIGIBLE = JSON.stringify({ crd_alow_yn: "< A군 신용융자 가능 >", return_code: 0, return_msg: "정상" });
 export const FUNDS = JSON.stringify({ entr: "213000", d1_entra: "213000", d2_entra: "213000", pymn_alow_amt: "213000", loan_sum: "0", crd_grnt_rt: "0.00", return_code: 0, return_msg: "정상" });
 export const NO_FILLS = JSON.stringify({ acnt_ord_cntr_prps_dtl: [], return_code: 0, return_msg: "정상" });
 
@@ -249,6 +251,15 @@ export class SyntheticKiwoom {
         return { body: FUNDS };
       case "kt00011":
         return { body: BUYING_POWER };
+      case "kt00012":
+        return { body: CREDIT_BUYING_POWER };
+      case "kt20017":
+        return { body: CREDIT_ELIGIBLE };
+      case "kt10006":
+      case "kt10007":
+      case "kt10008":
+      case "kt10009":
+        return { body: ACK_OK("0000999") };
       default:
         return MARKET_REST_API_IDS.has(call.apiId) ? MARKET_REST_UNAVAILABLE : { body: ACK_OK("0000999") };
     }

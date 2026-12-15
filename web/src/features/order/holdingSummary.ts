@@ -90,7 +90,11 @@ export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, write
     if (credit === undefined) quantity += group.quantity;
     else quantity += group.orders.reduce((sum, order) => sum + (order.credit === credit ? order.openQuantity : 0), 0);
   }
-  for (const write of sendingSells(writes, code)) if (notYetListed(groups, write, listedAt)) quantity += write.quantity;
+  for (const write of sendingSells(writes, code)) {
+    if (credit !== undefined && (write.credit ?? false) !== credit) continue;
+    const listed = listedSellQuantity(groups, write.price);
+    if (listed === 0 ? credit !== undefined : notYetListed(groups, write, listedAt)) quantity += write.quantity;
+  }
   return quantity;
 }
 

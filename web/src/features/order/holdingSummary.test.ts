@@ -114,6 +114,17 @@ describe("매입수량 누르기", () => {
     expect(sellQuantityAtPrice(listed, writes, "005930", 71_000, 20)).toBe(80);
   });
 
+  it("현금·신용 구분 필터가 켜져도 새 가격으로 보내는 중인 같은 구분 매도를 빼먹지 않고 다른 구분은 섞지 않는다", () => {
+    const cashSending: PendingWrite = { kind: "sending", code: "005930", since: 10, key: "cash", side: "sell", price: 70_900, quantity: 10, listedWhenIn: 10, credit: false };
+    const creditSending: PendingWrite = { kind: "sending", code: "005930", since: 10, key: "credit", side: "sell", price: 71_200, quantity: 15, listedWhenIn: 15, credit: true };
+    const creditOpen = { ...sellOrder("2", 25, 71_100), credit: true };
+    const orders = [sellOrder("1", 50, 70_800), creditOpen];
+    const writes = [cashSending, creditSending];
+    const groups = groupWithPending(orders, writes, "005930");
+    expect(sellOrderQuantity(groups, writes, "005930", 20, false)).toBe(60);
+    expect(sellOrderQuantity(groups, writes, "005930", 20, true)).toBe(40);
+  });
+
   it("보내는 중 매도보다 먼저 읽은 목록은 수량이 기준에 닿아도 그 매도가 든 것으로 보지 않는다", () => {
     const writes = [sending("a", 71_000, 30, 80)];
     expect(ordered([sellOrder("1", 50), sellOrder("2", 30)], writes, 5)).toBe(110);

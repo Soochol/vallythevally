@@ -340,7 +340,7 @@ test("서버가 거절한 사유를 상태 줄에 그대로 보인다", async ({
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "rejected", reason: "out_of_limit", orderNo: null };
   await cellAt(page, "sell", 70_300).dblclick();
-  await expect(status(page)).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("거절 · 상·하한가 범위를 벗어난 가격입니다");
   api.placeReply = { state: "rejected", reason: "nxt_unavailable", orderNo: null };
   await cellAt(page, "sell", 70_400).dblclick();
   await expect(status(page)).toContainText("거절 · 이 종목은 선택한 시장에서 주문할 수 없습니다");
@@ -362,7 +362,7 @@ test("가능 수량·금액을 넘는 주문은 보내기 전에 상태 줄이 �
 
   await page.getByLabel("수량", { exact: true }).fill("10000");
   await cellAt(page, "buy", 70_000).dblclick();
-  await expect(status(page)).toContainText("현금 주문가능 500,000,000원을 넘습니다 (미수 막음) · 최대 7,142");
+  await expect(status(page)).toContainText("현금 한도 500,000,000원을 넘습니다 · 최대 7,142");
   expect(writesTo(api, "place")).toHaveLength(1);
 });
 
@@ -386,7 +386,7 @@ test("매수 가능 조회가 거절되면 칸이 -로 남고 거절 사유를 �
   api.buyableFailure = { status: 200, body: { return_code: 20, return_msg: "장이 열리지 않는 날입니다[2000:장이 열리지 않는 날입니다]" } };
   await openOrderWindow(page, scenario);
   const buyable = page.getByTestId("summary-buyable");
-  await expect(buyable).toHaveAttribute("title", "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요");
+  await expect(buyable).toHaveAttribute("title", "장이 열리지 않는 날입니다");
   await expect(buyable).not.toHaveAttribute("title", /키움|kt\d+|HTTP|return_code/);
   await expect(buyable.locator("b")).toHaveText("-");
   await expect(page.getByText("시세 조회 멈춤")).toHaveCount(0);
@@ -609,9 +609,9 @@ test("거절 알림은 시간이 지나도 남고 닫기 단추로 사라진다"
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "rejected", reason: "out_of_limit", orderNo: null };
   await cellAt(page, "sell", 70_300).dblclick();
-  await expect(status(page)).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("거절 · 상·하한가 범위를 벗어난 가격입니다");
   await page.clock.fastForward(10_000);
-  await expect(status(page)).toContainText("거절 · 주문이 받아들여지지 않았습니다");
+  await expect(status(page)).toContainText("거절 · 상·하한가 범위를 벗어난 가격입니다");
   await status(page).getByRole("button", { name: "닫기" }).click();
   await expect(status(page)).toHaveCount(0);
 });

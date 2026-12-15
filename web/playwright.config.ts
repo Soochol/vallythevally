@@ -43,6 +43,7 @@ const BROKER_SPECS = [
   "**/vi-history.spec.ts",
   "**/win-multi.spec.ts",
   "**/win-order.spec.ts",
+  "**/win-order-credit.spec.ts",
   "**/win-order-panels.spec.ts",
   "**/workspace-tick-replay.spec.ts",
 ];
