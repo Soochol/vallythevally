@@ -610,8 +610,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<InvestorPreset>(),
         generated::<InvestorView>(),
         generated::<InvestorViewUnit>(),
+        generated::<TapeMatrixCell>(),
         generated::<TapeMatrixCols>(),
         generated::<TapeMatrixDepth>(),
+        generated::<TapeMatrixGrid>(),
         generated::<TapeMatrixSettings>(),
         generated::<TapeMatrixShow>(),
     ];

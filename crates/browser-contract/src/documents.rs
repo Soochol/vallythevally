@@ -716,10 +716,41 @@ fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: 
     Ok(Option::<TapeMatrixShow>::deserialize(deserializer)?.and_then(TapeMatrixShow::normalized))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TapeMatrixCell {
+    pub symbol: SymbolCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub venue: Option<Venue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TapeMatrixGrid {
+    pub cols: u8,
+    pub rows: u8,
+    pub cells: Vec<Option<TapeMatrixCell>>,
+}
+
+impl TapeMatrixGrid {
+    pub fn normalized(mut self) -> Self {
+        while matches!(self.cells.last(), Some(None)) {
+            self.cells.pop();
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TapeMatrixSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub grid: Option<TapeMatrixGrid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub symbols: Option<Vec<SymbolCode>>,
@@ -737,6 +768,7 @@ pub struct TapeMatrixSettings {
 impl TapeMatrixSettings {
     pub fn normalized(self) -> Self {
         Self {
+            grid: self.grid.map(TapeMatrixGrid::normalized),
             symbols: self.symbols,
             cols: self.cols.filter(|c| *c != TapeMatrixCols::default()),
             depth: self.depth.filter(|d| *d != TapeMatrixDepth::default()),
@@ -745,7 +777,7 @@ impl TapeMatrixSettings {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.symbols.is_none() && self.cols.is_none() && self.depth.is_none() && self.show.is_none()
+        self.grid.is_none() && self.symbols.is_none() && self.cols.is_none() && self.depth.is_none() && self.show.is_none()
     }
 }
 
