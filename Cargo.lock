@@ -1041,6 +1041,7 @@ name = "direct-engine"
 version = "0.1.0"
 dependencies = [
  "broker-core",
+ "browser-contract",
  "contract",
  "domain",
  "kis-core",

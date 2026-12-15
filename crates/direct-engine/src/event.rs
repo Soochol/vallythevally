@@ -49,8 +49,28 @@ pub enum EngineEvent {
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     OrderOutsideEngine { key: IdempotencyKey },
     AccountQueryResult { request: u64, outcome: GatewayOutcome },
+    MarketQueryResult { request: u64, outcome: MarketQueryOutcome },
     RestResult { request: u64, outcome: RestOutcome },
     InvalidSymbols { symbols: Vec<SymbolCode> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum MarketQueryOutcome {
+    Ok { json: String },
+    Err { reason: MarketQueryError },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketQueryError {
+    NotConnected,
+    RateLimited,
+    BrokerUnavailable,
+    BeyondDirectRange,
+    InvalidRequest,
+    UnknownSymbol,
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

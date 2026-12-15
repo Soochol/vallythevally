@@ -96,6 +96,8 @@ pub enum HttpResult {
         body: String,
         #[serde(default)]
         next_key: Option<String>,
+        #[serde(default)]
+        continues_without_key: bool,
     },
     Failed { stage: FailStage, timed_out: bool },
 }

@@ -67,11 +67,11 @@ fn header_of<'a>(call: &'a HttpCall, name: &str) -> Option<&'a str> {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None, continues_without_key: false }
 }
 
 fn answer_more(body: &str, tr_cont: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: Some(tr_cont.to_owned()) }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: Some(tr_cont.to_owned()), continues_without_key: false }
 }
 
 fn results(outputs: &[Output], key: &IdempotencyKey) -> Vec<GatewayOutcome> {
@@ -222,7 +222,7 @@ fn a_kis_key_without_hts_id_is_ready_for_rest_without_opening_a_socket() {
 fn kis_issue_rate_limit_waits_ten_minutes_and_kiwoom_ip_halt_does_not_stop_kis() {
     let mut rig = Rig::with_kis(true);
     let added = rig.command(Command::AddKey { id: key_id(1), key: kis_key(None) });
-    let limited = rig.reply(calls(&added)[0].id, HttpResult::Answered { status: 403, body: r#"{"error_code":"EGW00133","error_description":"1분당 1회"}"#.to_owned(), next_key: None });
+    let limited = rig.reply(calls(&added)[0].id, HttpResult::Answered { status: 403, body: r#"{"error_code":"EGW00133","error_description":"1분당 1회"}"#.to_owned(), next_key: None, continues_without_key: false });
     assert!(calls(&limited).is_empty());
     assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + kis_core::auth::MIN_ISSUE_INTERVAL_MS));
 
@@ -387,7 +387,7 @@ fn a_kis_place_answered_by_a_server_error_stays_unresolved_instead_of_failed() {
     for status in [500, 502, 503, 504] {
         let mut rig = Rig::live();
         let sent = rig.command(Command::PlaceOrder { key: idem("down"), command: kis_place(account_plain(), 1) });
-        let answered = rig.reply(calls(&sent)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        let answered = rig.reply(calls(&sent)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None, continues_without_key: false });
         assert!(events(&answered).contains(&&EngineEvent::OrderUnresolved { key: idem("down") }), "{status}");
         assert!(calls(&answered).is_empty(), "{status}: 주문은 다시 보내지 않는다");
     }
@@ -398,7 +398,7 @@ fn a_kis_account_read_answered_by_a_server_error_says_the_broker_is_unavailable(
     for status in [500, 502, 503, 504] {
         let mut rig = Rig::live();
         let asked = rig.command(Command::QueryAccount { request: 7, target: target(account_plain()), query: AccountQuery::Balance });
-        let answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        let answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None, continues_without_key: false });
         assert_eq!(query_result(&answered, 7), vec![refused(GatewayErrorCode::BrokerUnavailable)], "{status}");
     }
 }
@@ -499,13 +499,13 @@ fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_re
     let mut retry_rig = Rig::live();
     let mut call_id = calls(&retry_rig.command(Command::PlaceOrder { key: idem("rl"), command: kis_place(account_dashed(), 1) }))[0].id;
     for _ in 0..2 {
-        let limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None });
+        let limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None, continues_without_key: false });
         assert!(results(&limited, &idem("rl")).is_empty());
         retry_rig.now = retry_rig.engine.next_wake_ms().unwrap_or(retry_rig.now);
         let released = if calls(&limited).is_empty() { retry_rig.send(Input::Tick) } else { limited };
         call_id = calls(&released)[0].id;
     }
-    let final_limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None });
+    let final_limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None, continues_without_key: false });
     assert_eq!(results(&final_limited, &idem("rl")), vec![refused(GatewayErrorCode::RateLimited)]);
 }
 
@@ -610,7 +610,7 @@ fn an_ip_rejection_command_leaves_a_kis_key_untouched() {
 
 #[test]
 fn a_kis_call_answered_with_an_invalid_token_blocks_the_key_unless_the_call_was_revoked() {
-    let denial = || HttpResult::Answered { status: 401, body: r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#.to_owned(), next_key: None };
+    let denial = || HttpResult::Answered { status: 401, body: r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#.to_owned(), next_key: None, continues_without_key: false };
     let view = KeyView::Blocked { reason: BlockView::TokenLost, since_ms: 1_000 };
 
     let mut ordering = Rig::live();

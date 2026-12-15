@@ -68,11 +68,11 @@ fn events(outputs: &[Output]) -> Vec<&EngineEvent> {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None, continues_without_key: false }
 }
 
 fn answer_with_next(body: &str, next: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: Some(next.to_owned()) }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: Some(next.to_owned()), continues_without_key: false }
 }
 
 fn results(outputs: &[Output], key: &IdempotencyKey) -> Vec<GatewayOutcome> {
@@ -221,7 +221,7 @@ fn a_lookup_answer_for_a_key_removed_and_added_again_never_sends_the_change() {
 
 #[test]
 fn a_rate_reply_for_a_key_removed_and_added_again_is_not_sent_again_but_an_acknowledgement_is_still_recorded() {
-    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10003]"}"#.to_owned(), next_key: None };
+    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10003]"}"#.to_owned(), next_key: None, continues_without_key: false };
     for (reply, wanted) in [(limited, refused(GatewayErrorCode::NotConnected)), (answer(ACK_BODY), accepted("0000999"))] {
         let mut rig = Rig::live();
         let lookup = rig.order("c", cancel("0000123", None));
@@ -376,7 +376,7 @@ fn every_unknown_place_reply_records_why_it_could_not_be_read() {
         (HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: false }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::AwaitResponse, timed_out: false, resends: 0 }),
         (HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true }, OrderUnknownCause::NoResponse { stage: OrderAnswerStage::ReadBody, timed_out: true, resends: 0 }),
         (answer(r#"{"return_code":0,"return_msg":"ok"}"#), OrderUnknownCause::UnreadableAck { status: 200, resends: 0 }),
-        (HttpResult::Answered { status: 503, body: String::new(), next_key: None }, OrderUnknownCause::BrokerFault { fault: OrderBrokerFault::UpstreamDown, status: 503, resends: 0 }),
+        (HttpResult::Answered { status: 503, body: String::new(), next_key: None, continues_without_key: false }, OrderUnknownCause::BrokerFault { fault: OrderBrokerFault::UpstreamDown, status: 503, resends: 0 }),
     ];
     for (reply, cause) in cases {
         let mut rig = Rig::live();
@@ -818,7 +818,7 @@ fn open_order_and_fill_queries_use_their_own_endpoints() {
 
 #[test]
 fn a_single_bad_gateway_page_is_asked_again_after_a_short_pause_and_only_a_second_one_fails_the_query() {
-    let page = || HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let page = || HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None, continues_without_key: false };
     let mut rig = Rig::live();
     let asked = rig.command(Command::QueryAccount { request: 1, target: target(), query: AccountQuery::OpenOrders });
     let first = rig.reply(calls(&asked)[0].id, page());
@@ -986,7 +986,7 @@ fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
 #[test]
 fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_page_again() {
     let mut rig = history_rig();
-    let page = HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let page = HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None, continues_without_key: false };
     let asked = rig.command(fills_on(1, "20261113", "20261113"));
     let held = rig.reply(calls(&asked)[0].id, page);
     assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());

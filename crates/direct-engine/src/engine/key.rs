@@ -222,6 +222,7 @@ impl Engine {
                         if ask {
                             self.ask_account(now_ms, id, out);
                         }
+                        self.drain_market_queue(now_ms, out);
                     }
                     Broker::Kis => {
                         let wants_socket = self.keys.get(&id).is_some_and(|entry| non_empty_hts_id(&entry.key).is_some());
@@ -301,6 +302,7 @@ impl Engine {
                 self.read_failed(now_ms, read, code, out);
             }
         }
+        self.drain_market_queues(scope, out);
     }
 
     fn revoke_pending(&mut self, id: KeyId) {
@@ -308,6 +310,7 @@ impl Engine {
             match pending {
                 Pending::Order(sent) if sent.key == id => sent.revoked = true,
                 Pending::Read(read) if read.key == id => read.revoked = true,
+                Pending::Market(job) if job.last_key == Some(id) => job.revoked = true,
                 _ => {}
             }
         }

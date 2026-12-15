@@ -2,6 +2,7 @@ mod diagnose;
 mod history;
 mod key;
 mod lifecycle;
+mod market_rest;
 mod orders;
 mod origin;
 mod reads;
@@ -29,6 +30,7 @@ use crate::market::Market;
 
 use self::key::{AccountPhase, Entry, KeyPhase, PhaseTarget, SocketPhase, TokenRefresh};
 use self::lifecycle::{KeyStates, Rejection};
+use self::market_rest::{MarketJob, MarketRest};
 use self::orders::Outbound;
 use self::reads::Read;
 use self::view::pool_view;
@@ -46,6 +48,7 @@ enum Pending {
     Approval(KeyId),
     Order(Outbound),
     Read(Box<Read>),
+    Market(Box<MarketJob>),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +83,7 @@ pub struct Engine {
     pending: HashMap<u64, Pending>,
     queued: Vec<(i64, Outbound)>,
     queued_reads: Vec<(i64, Read)>,
+    market_rest: MarketRest,
     waiters: HashMap<IdempotencyKey, u32>,
     unsent: VecDeque<IdempotencyKey>,
     unmarked: HashSet<IdempotencyKey>,
@@ -106,6 +110,7 @@ impl Engine {
             pending: HashMap::new(),
             queued: Vec::new(),
             queued_reads: Vec::new(),
+            market_rest: MarketRest::default(),
             waiters: HashMap::new(),
             unsent: VecDeque::new(),
             unmarked: HashSet::new(),
@@ -139,7 +144,7 @@ impl Engine {
         let keys = self.keys.values().filter_map(Entry::next_wake_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        keys.chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
+        keys.chain(queued).chain(queued_reads).chain(self.market_rest.next_wake_ms()).chain(self.book.next_due_ms()).min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
@@ -207,6 +212,8 @@ impl Engine {
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
             Command::SyncOrders { orders, claimed, announce } => self.sync_orders(now_ms, orders, claimed, announce, out),
             Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
+            Command::QueryMarket { request, query } => self.query_market(now_ms, request, query, out),
+            Command::CancelMarketQuery { request } => self.cancel_market_query(request, out),
         }
     }
 
@@ -286,6 +293,7 @@ impl Engine {
             Some(Pending::Approval(key)) => self.approval_reply(now_ms, key, id, result, out),
             Some(Pending::Order(sent)) => self.order_reply(now_ms, sent, result, out),
             Some(Pending::Read(read)) => self.read_reply(now_ms, *read, result, out),
+            Some(Pending::Market(job)) => self.market_reply(now_ms, *job, result, out),
             None => {}
         }
     }
@@ -307,7 +315,7 @@ impl Engine {
     fn rest_reply(&mut self, now_ms: i64, request: u64, id: KeyId, api: ApiId, result: HttpResult, out: &mut Vec<Output>) {
         let outcome = match result {
             HttpResult::Failed { timed_out, .. } => RestOutcome::Unreached { timed_out },
-            HttpResult::Answered { status, body, next_key } => {
+            HttpResult::Answered { status, body, next_key, .. } => {
                 if let Err(failure) = judge(api, status, &body)
                     && let Some(rejection) = Rejection::kiwoom_call(&failure)
                 {
@@ -348,6 +356,7 @@ impl Engine {
                 self.queued_reads.push((at_ms, read));
             }
         }
+        self.drain_market_queue(now_ms, out);
     }
 
     fn tick_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {

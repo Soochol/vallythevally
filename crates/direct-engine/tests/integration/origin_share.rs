@@ -82,7 +82,7 @@ fn body_of(call: &HttpCall) -> serde_json::Value {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None, continues_without_key: false }
 }
 
 fn results(outputs: &[Output], tag: &str) -> Vec<GatewayOutcome> {
@@ -282,7 +282,7 @@ fn withdrawing_an_order_that_has_left_the_engine_or_is_unknown_to_it_does_nothin
 fn an_order_the_broker_rate_limited_has_already_left_once_and_is_not_withdrawn() {
     let mut rig = Rig::live();
     let sent = rig.order("limited", place());
-    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10000]"}"#.to_owned(), next_key: None };
+    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10000]"}"#.to_owned(), next_key: None, continues_without_key: false };
     assert!(calls(&rig.reply(calls(&sent)[0].id, limited)).is_empty());
     assert!(results(&withdraw(&mut rig, "limited"), "limited").is_empty());
     rig.now = rig.engine.next_wake_ms().unwrap();
