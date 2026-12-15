@@ -59,7 +59,7 @@ impl RankTable {
 
 fn places_by(pool: &[(StockCode, DayFigures)], by: ScreenRankBy) -> HashMap<StockCode, u32> {
     let mut ranked: Vec<(StockCode, i64)> = pool.iter().filter_map(|(code, figures)| figures.strength(by).map(|strength| (*code, strength))).collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    ranked.sort_by_key(|&(_, strength)| std::cmp::Reverse(strength));
     let mut places = HashMap::with_capacity(ranked.len());
     let mut place = 0;
     for (index, &(code, strength)) in ranked.iter().enumerate() {
