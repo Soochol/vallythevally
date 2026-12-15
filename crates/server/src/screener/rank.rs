@@ -70,3 +70,69 @@ fn places_by(pool: &[(StockCode, DayFigures)], by: ScreenRankBy) -> HashMap<Stoc
     }
     places
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code(n: u32) -> StockCode {
+        StockCode::parse(&format!("{:06}", 100_000 + n)).unwrap()
+    }
+
+    fn price(centi: u64) -> Price {
+        Price::from_centi(centi).unwrap()
+    }
+
+    fn figures(volume: u64, traded: u64, close: u64, previous: Option<u64>) -> DayFigures {
+        DayFigures { volume, traded, close: price(close), previous: previous.map(price) }
+    }
+
+    fn table(pool: &[(StockCode, DayFigures)], by: ScreenRankBy) -> RankTable {
+        RankTable::of_pool(pool, &[RankRule { by, within: u32::MAX }])
+    }
+
+    fn places(table: &RankTable, by: ScreenRankBy, pool: &[(StockCode, DayFigures)]) -> Vec<Option<u32>> {
+        pool.iter().map(|(code, _)| table.place(by, code)).collect()
+    }
+
+    #[test]
+    fn equal_values_share_a_place_and_the_next_place_skips_that_many() {
+        let pool: Vec<_> = [50, 40, 40, 30, 20].iter().enumerate().map(|(n, &traded)| (code(n as u32), figures(1, traded, 100, None))).collect();
+        let ranked = table(&pool, ScreenRankBy::TradedValue);
+        assert_eq!(places(&ranked, ScreenRankBy::TradedValue, &pool), [Some(1), Some(2), Some(2), Some(4), Some(5)]);
+        assert!(ranked.admits(&[RankRule { by: ScreenRankBy::TradedValue, within: 2 }], &pool[2].0));
+        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::TradedValue, within: 3 }], &pool[3].0));
+    }
+
+    #[test]
+    fn gain_counts_only_risers_and_loss_only_fallers_and_neither_counts_a_stock_without_a_previous_close() {
+        let pool = vec![
+            (code(0), figures(1, 1, 11_000, Some(10_000))),
+            (code(1), figures(1, 1, 10_000, Some(10_000))),
+            (code(2), figures(1, 1, 9_000, Some(10_000))),
+            (code(3), figures(1, 1, 10_500, Some(10_000))),
+            (code(4), figures(1, 1, 20_000, None)),
+        ];
+        assert_eq!(places(&table(&pool, ScreenRankBy::Gain), ScreenRankBy::Gain, &pool), [Some(1), None, None, Some(2), None]);
+        assert_eq!(places(&table(&pool, ScreenRankBy::Loss), ScreenRankBy::Loss, &pool), [None, None, Some(1), None, None]);
+    }
+
+    #[test]
+    fn changes_that_show_the_same_two_decimals_tie() {
+        let pool = vec![
+            (code(0), figures(1, 1, 1_000_501, Some(1_000_000))),
+            (code(1), figures(1, 1, 1_000_502, Some(1_000_000))),
+            (code(2), figures(1, 1, 1_000_400, Some(1_000_000))),
+        ];
+        assert_eq!(places(&table(&pool, ScreenRankBy::Gain), ScreenRankBy::Gain, &pool), [Some(1), Some(1), Some(3)]);
+    }
+
+    #[test]
+    fn a_rule_without_a_place_for_the_stock_never_admits_and_a_kind_with_no_rule_is_not_ranked() {
+        let pool = vec![(code(0), figures(5, 5, 100, None))];
+        let ranked = table(&pool, ScreenRankBy::Gain);
+        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::Gain, within: 10 }], &pool[0].0));
+        assert!(!ranked.admits(&[RankRule { by: ScreenRankBy::Volume, within: 10 }], &pool[0].0));
+        assert!(ranked.places_of(&[RankRule { by: ScreenRankBy::Volume, within: 10 }], &pool[0].0).is_empty());
+    }
+}

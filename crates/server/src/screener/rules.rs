@@ -388,6 +388,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rank_condition_needs_a_place_of_at_least_one_and_counts_as_a_calendar_line() {
+        let rank = |by: &str, within: u32| json!({"kind": "rank", "by": by, "within": within});
+        for by in ["traded_value", "volume", "gain", "loss"] {
+            assert_eq!(judged(rank(by, 1)), Ok(()), "{by}");
+            assert_eq!(judged(rank(by, 0)), refused("within는 1 이상이어야 합니다"), "{by}");
+        }
+        let alone = parse_screen(&screen_of(vec![rank("volume", 50), rank("gain", 10)])).unwrap();
+        assert_eq!((alone.ranks.len(), alone.lines.len(), alone.has_calendar_lines(), alone.has_minute_lines()), (2, 0, true, false));
+        let minute = json!({"kind": "ma_position", "period": "5m", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"});
+        assert!(!parse_screen(&screen_of(vec![minute.clone()])).unwrap().has_calendar_lines());
+        assert!(parse_screen(&screen_of(vec![minute, rank("volume", 50)])).unwrap().has_calendar_lines(), "분봉 조건에 순위를 섞어도 새 스냅샷마다 다시 판정한다");
+    }
+
+    #[test]
     fn bar_conditions_need_a_positive_count() {
         let cases = [
             (example("new_high"), Ok(())),

@@ -468,6 +468,19 @@ mod tests {
     }
 
     #[test]
+    fn a_rank_condition_is_named_and_left_out_of_the_code() {
+        let screen: Screen = serde_json::from_value(json!({"id": "S6", "name": "순위", "markets": [], "exclude": [], "conditions": [
+            {"kind": "rank", "by": "gain", "within": 20},
+            {"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}}
+        ]})).unwrap();
+        let converted = convert(&screen);
+        assert_eq!(converted.conditions, 1);
+        assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
+        assert!(converted.unsupported[0].contains("순위 조건은"), "{}", converted.unsupported[0]);
+        script::compile(&converted.source).unwrap();
+    }
+
+    #[test]
     fn the_volume_pivot_breakout_is_named_and_left_out_of_the_code() {
         let screen: Screen = serde_json::from_value(json!({"id": "S5", "name": "기준봉", "markets": [], "exclude": [], "conditions": [
             {"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}
