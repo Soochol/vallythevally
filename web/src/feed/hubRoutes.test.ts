@@ -5,7 +5,7 @@ import type { Bar } from "../api/generated/Bar";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";
 import type { HubFeed } from "./client";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
+import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
@@ -772,7 +772,7 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(brokerState.grid.gapBefore).toEqual([false, true]);
   });
 
-  test("멀티탭에서 Tab A가 숨겨진 동안 Tab B가 델타를 받으면 복귀 시 trades·program·bars 모두 resync를 낸다", async () => {
+  test("멀티탭에서 Tab A가 숨겨진 동안 Tab B가 델타를 받으면 복귀 시 bars는 resync를 내고 trades·program은 끊김 없이 델타를 이어 받는다", async () => {
     const TRADE_REF: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
     const PROGRAM_REF: StreamRef = { channel: "program", venue: "combined", symbol: "005930" };
     const BARS_REF: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
@@ -820,9 +820,23 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     }
 
     h.show();
-    expect(tradeEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
-    expect(programEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(tradeEventsA.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(programEventsA.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(tradeEventsA.filter((event) => event.type === "feed_trades").flatMap((event) => event.trades.map((t) => t.price))).toEqual([70_100]);
+    expect(programEventsA.filter((event) => event.type === "feed_program").map((event) => event.row.t)).toEqual([11]);
     expect(barEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+  });
+
+  test("recoverAppendSnapshot은 빈 초기·접미 접두 겹침·내부 포함은 누락분만 돌려주고 겹침이 없거나 용량 이상이면 gap을 낸다", () => {
+    const eq = (a: number, b: number) => a === b;
+    expect(recoverAppendSnapshot([], [], eq, 5)).toEqual({ kind: "recovered", missing: [] });
+    expect(recoverAppendSnapshot([], [1, 2, 3], eq, 5)).toEqual({ kind: "recovered", missing: [1, 2, 3] });
+    expect(recoverAppendSnapshot([], [1, 2, 3, 4, 5], eq, 5)).toEqual({ kind: "gap" });
+    expect(recoverAppendSnapshot([1, 2], [], eq, 5)).toEqual({ kind: "gap" });
+    expect(recoverAppendSnapshot([1, 2, 3], [1, 2, 3], eq, 5)).toEqual({ kind: "recovered", missing: [] });
+    expect(recoverAppendSnapshot([1, 2, 3], [2, 3, 4, 5], eq, 5)).toEqual({ kind: "recovered", missing: [4, 5] });
+    expect(recoverAppendSnapshot([2, 3], [1, 2, 3, 4, 5], eq, 5)).toEqual({ kind: "recovered", missing: [4, 5] });
+    expect(recoverAppendSnapshot([1, 2, 3], [4, 5, 6], eq, 5)).toEqual({ kind: "gap" });
   });
 
   test("호가 채널은 동일 epoch 탭 복귀·재연결의 cache 재전달을 걸러 잔량 증감 초기화를 막고 신규 탭에는 전달한다", async () => {

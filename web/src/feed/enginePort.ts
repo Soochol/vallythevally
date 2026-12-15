@@ -7,6 +7,7 @@ import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus } from "../vault/protocol";
 import type { VaultLocation } from "../vault-client/config";
+import { sameSymbols } from "./seats";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
 
@@ -133,6 +134,9 @@ export class EnginePort {
   private current: EngineState = "off";
   private nextId = 1;
   private lastWants: readonly string[] = [];
+  private lastHiddenWants: readonly string[] = [];
+  private hiddenWantSet: ReadonlySet<string> = new Set();
+  private lastSentWants: readonly string[] = [];
   private released = false;
   private readyTimer: unknown = null;
   private hiddenTimer: unknown = null;
@@ -198,16 +202,26 @@ export class EnginePort {
     this.frame = null;
     this.released = false;
     this.lastWants = [];
+    this.lastHiddenWants = [];
+    this.hiddenWantSet = new Set();
+    this.lastSentWants = [];
     this.retryCount = 0;
     this.vaultKeys = 0;
     this.reportVault(VAULT_UNKNOWN);
     this.setState("off");
   }
 
+  setWants(symbols: readonly string[], hiddenSymbols: readonly string[] = []): void {
+    this.lastWants = symbols;
+    this.lastHiddenWants = hiddenSymbols;
+    this.hiddenWantSet = new Set(hiddenSymbols);
+    this.syncWants();
+  }
+
   command(command: EngineAppCommand): void {
     if (command.type === "want_symbols") {
-      this.lastWants = command.symbols;
-      if (this.released) return;
+      this.setWants(command.symbols, []);
+      return;
     }
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
     this.workerPort.postMessage({ type: "command", id: this.nextId++, command });
@@ -236,7 +250,23 @@ export class EnginePort {
     this.frame?.contentWindow?.postMessage({ ...message, id: this.nextId++ }, this.deps.vault.origin);
   }
 
+  private activeWants(): readonly string[] {
+    return this.released ? this.lastHiddenWants : this.lastWants;
+  }
+
+  private syncWants(): void {
+    const next = this.activeWants();
+    if (!sameSymbols(next, this.lastSentWants)) this.postWants(next);
+  }
+
+  private postWants(symbols: readonly string[]): void {
+    if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
+    this.lastSentWants = symbols;
+    this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols } });
+  }
+
   private closeWorkerPort(): void {
+    this.lastSentWants = [];
     const port = this.workerPort;
     if (!port) return;
     this.workerPort = null;
@@ -352,12 +382,14 @@ export class EnginePort {
         return;
       }
       case "market_bin": {
-        if (this.released || !(reply.buffer instanceof ArrayBuffer)) return;
+        if ((this.released && this.hiddenWantSet.size === 0) || !(reply.buffer instanceof ArrayBuffer)) return;
         const { measure, recordMeasure, epochNow } = this.deps;
         const timing = measure && recordMeasure && epochNow && typeof reply.timing === "object" && reply.timing !== null ? (reply.timing as MarketTiming) : null;
         const t4 = timing !== null && epochNow ? epochNow() : undefined;
-        const market = decodeMarketBatch(reply.buffer);
-        if (market === null) return;
+        const decoded = decodeMarketBatch(reply.buffer);
+        if (decoded === null) return;
+        const market = this.released ? decoded.filter((item) => this.hiddenWantSet.has(item.symbol)) : decoded;
+        if (this.released && market.length === 0) return;
         for (const sink of [...this.sinks]) sink.market?.(market);
         if (timing !== null && t4 !== undefined && recordMeasure && epochNow) {
           recordMeasure("market", { ...timing, t4, t5: epochNow(), markers: marketMarkersOf(market) });
@@ -424,9 +456,8 @@ export class EnginePort {
     this.clearRetryTimer();
     this.retryCount = 0;
     this.setState("ready");
-    if (!this.released && this.lastWants.length > 0 && this.workerPort !== null) {
-      this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: this.lastWants } });
-    }
+    const active = this.activeWants();
+    if (active.length > 0) this.postWants(active);
   }
 
   private retryDelayFor(cause: UnavailableCause): number | null {
@@ -462,9 +493,7 @@ export class EnginePort {
         this.hiddenTimer = null;
         if (!this.deps.visibility.hidden()) return;
         this.released = true;
-        if ((this.current === "ready" || this.current === "starting") && this.workerPort !== null) {
-          this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: [] } });
-        }
+        this.syncWants();
       }, HIDDEN_RELEASE_MS);
       return;
     }
@@ -472,9 +501,7 @@ export class EnginePort {
     this.hiddenTimer = null;
     if (!this.released) return;
     this.released = false;
-    if ((this.current === "ready" || this.current === "starting") && this.lastWants.length > 0 && this.workerPort !== null) {
-      this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: this.lastWants } });
-    }
+    this.syncWants();
   }
 }
 

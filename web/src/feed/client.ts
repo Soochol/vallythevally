@@ -1,6 +1,6 @@
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import { nextFeedCache, QUOTE_TIER_PRIORITY, StreamCache } from "./hub";
-import { type HubEvent, type HubFrame, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { keptWhileHidden, type HubEvent, type HubFrame, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
   post(message: TabMessage): void;
@@ -63,11 +63,11 @@ export class HubFeed {
     page.onLeave(() => {
       this.gone = true;
       this.stateDirty = false;
-      this.clearCache();
+      this.clearCache(false);
       worker.post({ type: "bye" });
     });
     page.every(() => {
-      if (!this.gone && this.page.visible()) this.postState();
+      if (!this.gone) this.postState();
     }, TAB_HEARTBEAT_MS);
     this.postState();
   }
@@ -141,8 +141,9 @@ export class HubFeed {
     if (want.link !== null && !want.link.live && want.handlers.has(handler)) handler(want.link);
   }
 
-  private clearCache(): void {
+  private clearCache(keepBackground = false): void {
     for (const want of this.wants.values()) {
+      if (keepBackground && keptWhileHidden(want.ref.channel)) continue;
       want.subscribed = false;
       want.rejected = null;
       want.link = null;
@@ -158,7 +159,7 @@ export class HubFeed {
       return;
     }
     const visible = this.page.visible();
-    if (!visible) this.clearCache();
+    if (!visible) this.clearCache(true);
     const wants: StreamRef[] = [];
     let tiers: Record<StreamId, QuoteTier> | undefined;
     for (const [id, want] of this.wants) {

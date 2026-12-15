@@ -48,14 +48,16 @@ const SPARK_HEIGHT = 84;
 const PROGRAM_HISTORY_STALE_MS = 15_000;
 
 export interface ProgramSectionProps {
+  readonly active: boolean;
   readonly live: boolean;
   readonly symbol: SymbolCode;
   readonly onOpenStock: (symbol: SymbolCode) => void;
 }
 
-function usePhoneSymbolProgram(code: SymbolCode, live: boolean) {
+function usePhoneSymbolProgram(code: SymbolCode, live: boolean, active: boolean) {
   const validSymbol = !isIndexCode(code);
-  const active = live && validSymbol;
+  const historyEnabled = live && validSymbol;
+  const feedActive = active && validSymbol;
   const serverTimeOrigin = useServerClock((state) => state.serverTimeOrigin);
   const today = useMemo(() => kstDateOf(serverNow(serverTimeOrigin)), [serverTimeOrigin]);
   const sourceRevision = useMarketSourceRevision();
@@ -66,7 +68,7 @@ function usePhoneSymbolProgram(code: SymbolCode, live: boolean) {
     queryKey: ["program-trades", code, today, sourceRevision],
     queryFn: ({ signal }) =>
       getJson<ProgramTradeTimeline>(`/api/symbols/${encodeURIComponent(code)}/program-trades`, signal),
-    enabled: active,
+    enabled: historyEnabled,
     staleTime: PROGRAM_HISTORY_STALE_MS,
     refetchOnWindowFocus: false,
     retry: false,
@@ -78,7 +80,7 @@ function usePhoneSymbolProgram(code: SymbolCode, live: boolean) {
       resetKeyRef.current = key;
       commitLive(() => EMPTY_PROGRAM_LIVE);
     }
-    if (!active) return;
+    if (!feedActive) return;
 
     const gaps = { open: (at: number, cause: FeedGapCause) => foldLive((state) => reduceProgramLive(state, { type: "gap", at, cause })) };
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (message) => {
@@ -91,7 +93,7 @@ function usePhoneSymbolProgram(code: SymbolCode, live: boolean) {
     });
 
     return stopFeed;
-  }, [code, today, sourceRevision, active, foldLive, commitLive]);
+  }, [code, today, sourceRevision, feedActive, foldLive, commitLive]);
 
   const past = useMemo(
     () => historyRows(history.data?.points ?? [], history.data?.truncated === true),
@@ -117,13 +119,13 @@ function formatKpiEok(value: number | null): string {
   return `${prefix}${signedEok(Math.round(value))}`;
 }
 
-export function ProgramSection({ live, symbol, onOpenStock }: ProgramSectionProps) {
+export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSectionProps) {
   const [market, setMarket] = useState<Market>("kospi");
   const flowOn = useOverviewOn("flow");
   const intradayOn = useOverviewOn("intradayFlow");
   const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
   const marketIntraday = useMarketIntraday(market, { enabled: live && intradayOn });
-  const symbolProgram = usePhoneSymbolProgram(symbol, live);
+  const symbolProgram = usePhoneSymbolProgram(symbol, live, active);
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
 
   const overview = useMemo(

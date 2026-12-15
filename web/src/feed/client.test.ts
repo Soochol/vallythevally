@@ -49,10 +49,14 @@ describe("탭 쪽 시세 허브", () => {
     expect(states(h.posted).at(-1)).toEqual({ type: "state", visible: true, wants: [BOOK] });
   });
 
-  test("가려지면 보이지 않는 상태를, 떠나면 bye를 보내고 돌아오면 다시 알린다", () => {
+  test("가려지면 보이지 않는 상태를 보내고 숨김 중에도 하트비트를 유지하며, 떠나면 bye를 보내고 돌아오면 다시 알린다", () => {
     const h = harness();
     h.feed.subscribe(TRADES, () => {});
     h.hide();
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: false, wants: [TRADES] });
+    const beforeHiddenTick = h.posted.length;
+    h.tick();
+    expect(h.posted.length).toBe(beforeHiddenTick + 1);
     expect(h.posted.at(-1)).toEqual({ type: "state", visible: false, wants: [TRADES] });
     h.leave();
     expect(h.posted.at(-1)).toEqual({ type: "bye" });

@@ -19,9 +19,10 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
+import { RingCache } from "./hub";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
-import type { FeedGapCause, HubEvent, HubFrameKind, StreamRef } from "./protocol";
+import { RECENT_PRINTS, RECENT_PROGRAM_ROWS, type FeedGapCause, type HubEvent, type HubFrameKind, type StreamRef } from "./protocol";
 
 export interface FeedRoute {
   handles(request: FeedRequest): boolean;
@@ -98,6 +99,77 @@ function rejectCode(reason: FeedRejectReason): SubErrorCode {
   }
 }
 
+export type SnapshotRecovery<T> =
+  | { readonly kind: "recovered"; readonly missing: readonly T[] }
+  | { readonly kind: "gap" };
+
+export function recoverAppendSnapshot<T>(
+  seen: readonly T[],
+  incoming: readonly T[],
+  equals: (a: T, b: T) => boolean,
+  capacity: number,
+): SnapshotRecovery<T> {
+  if (seen.length === 0) {
+    if (incoming.length === 0) return { kind: "recovered", missing: [] };
+    if (incoming.length < capacity) return { kind: "recovered", missing: incoming };
+    return { kind: "gap" };
+  }
+  if (incoming.length === 0) return { kind: "gap" };
+  const maxOverlap = Math.min(seen.length, incoming.length);
+  for (let k = maxOverlap; k >= 1; k--) {
+    let matched = true;
+    const seenStart = seen.length - k;
+    for (let i = 0; i < k; i++) {
+      if (!equals(seen[seenStart + i]!, incoming[i]!)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return { kind: "recovered", missing: incoming.slice(k) };
+  }
+  if (seen.length < incoming.length) {
+    const maxOffset = incoming.length - seen.length;
+    for (let offset = 1; offset <= maxOffset; offset++) {
+      let matched = true;
+      for (let i = 0; i < seen.length; i++) {
+        if (!equals(seen[i]!, incoming[offset + i]!)) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return { kind: "recovered", missing: incoming.slice(offset + seen.length) };
+    }
+  }
+  return { kind: "gap" };
+}
+
+function sameTradePrint(a: TradePrint, b: TradePrint): boolean {
+  return (
+    a.atMs === b.atMs &&
+    a.price === b.price &&
+    a.quantity === b.quantity &&
+    a.side === b.side &&
+    a.venue === b.venue &&
+    a.strengthCenti === b.strengthCenti &&
+    a.sameTimeRatioCenti === b.sameTimeRatioCenti
+  );
+}
+
+function sameProgramRow(a: ProgramRow, b: ProgramRow): boolean {
+  return (
+    a.atMs === b.atMs &&
+    a.price === b.price &&
+    a.sellQty === b.sellQty &&
+    a.sellAmountMw === b.sellAmountMw &&
+    a.buyQty === b.buyQty &&
+    a.buyAmountMw === b.buyAmountMw &&
+    a.netQty === b.netQty &&
+    a.netQtyChange === b.netQtyChange &&
+    a.netAmountMw === b.netAmountMw &&
+    a.netAmountChangeMw === b.netAmountChangeMw
+  );
+}
+
 type HubFeedKind = "trades" | "book" | "program" | "brokers";
 
 export class LegacyFeedEvents {
@@ -106,6 +178,8 @@ export class LegacyFeedEvents {
   private resynced = false;
   private lastBookAtMs: number | null = null;
   private lastBrokersAtMs: number | null = null;
+  private seenTrades: RingCache<TradePrint> | null = null;
+  private seenProgram: RingCache<ProgramRow> | null = null;
 
   constructor(
     private readonly sub: string,
@@ -161,27 +235,72 @@ export class LegacyFeedEvents {
           this.lastBrokersAtMs = body.data.atMs;
           return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
         }
-        if (body.channel !== "trades" && body.channel !== "program") return;
-        if (frame.kind === "cache") {
-          this.seen = true;
-          return;
-        }
-        if (frame.kind === "snapshot") {
-          if (this.seen && !this.resynced) this.deliver({ type: "resync", cause: "snapshot_resync" });
-          this.resynced = false;
-          this.seen = true;
-          return;
-        }
-        this.seen = true;
-        this.resynced = false;
         if (body.channel === "trades") {
-          if (body.data.length > 0) this.deliver({ type: "feed_trades", sub: this.sub, seq: frame.sequence, trades: body.data.map((print) => legacyTrade(print, event.stream.venue)) });
-          return;
+          return this.receiveAppend(
+            (this.seenTrades ??= new RingCache<TradePrint>(RECENT_PRINTS)),
+            frame.kind,
+            body.data,
+            sameTradePrint,
+            RECENT_PRINTS,
+            (items) => {
+              if (items.length > 0) this.deliver({ type: "feed_trades", sub: this.sub, seq: frame.sequence, trades: items.map((print) => legacyTrade(print, event.stream.venue)) });
+            },
+          );
         }
-        for (const row of body.data) this.deliver({ type: "feed_program", sub: this.sub, row: legacyProgramRow(row) });
+        if (body.channel === "program") {
+          return this.receiveAppend(
+            (this.seenProgram ??= new RingCache<ProgramRow>(RECENT_PROGRAM_ROWS)),
+            frame.kind,
+            body.data,
+            sameProgramRow,
+            RECENT_PROGRAM_ROWS,
+            (items) => {
+              for (const row of items) this.deliver({ type: "feed_program", sub: this.sub, row: legacyProgramRow(row) });
+            },
+          );
+        }
         return;
       }
     }
+  }
+
+  private receiveAppend<T>(
+    ring: RingCache<T>,
+    kind: HubFrameKind,
+    data: readonly T[],
+    equals: (a: T, b: T) => boolean,
+    cap: number,
+    emit: (items: readonly T[]) => void,
+  ): void {
+    if (kind === "cache") {
+      if (!this.seen) ring.pushMany(data);
+      this.seen = true;
+      return;
+    }
+    if (kind === "snapshot") {
+      if (!this.seen) {
+        ring.pushMany(data);
+        this.seen = true;
+        this.resynced = false;
+        return;
+      }
+      const recovery = recoverAppendSnapshot(ring.toArray(), data, equals, cap);
+      if (recovery.kind === "recovered") {
+        ring.pushMany(recovery.missing);
+        emit(recovery.missing);
+        this.resynced = false;
+        return;
+      }
+      ring.clear();
+      ring.pushMany(data);
+      if (!this.resynced) this.deliver({ type: "resync", cause: "snapshot_resync" });
+      this.resynced = false;
+      return;
+    }
+    this.seen = true;
+    this.resynced = false;
+    ring.pushMany(data);
+    emit(data);
   }
 }
 

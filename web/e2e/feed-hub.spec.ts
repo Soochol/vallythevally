@@ -106,27 +106,33 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   expect(legacyMarketFeeds(scenario)).toEqual([]);
 });
 
-test("가려진 창의 구독은 내려가고, 다시 보이면 마지막 순번부터 이어 받는다", async ({ page, context, scenario, hub }) => {
+test("가려진 창의 호가 구독은 내려가고 돌아오면 마지막 순번부터 이어 받으며 체결 구독은 유지된다", async ({ page, context, scenario, hub }) => {
   marketWindows(scenario);
-  await showTab(page, /^체결/, "trades-window");
+  await showTab(page, /^10호가/, "book-window");
   const second = await context.newPage();
-  await showTab(second, /^체결/, "trades-window");
+  await showTab(second, /^10호가/, "book-window");
+  await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
   await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "buy", venue: "unknown" }] });
-  await expect(rows(second).first()).toContainText("71,400");
+  hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:04"), asks: [{ price: 71_500, quantity: 100 }], bids: [{ price: 71_400, quantity: 200 }], totalAskQuantity: 4_100, totalBidQuantity: 8_100, expected: null } });
+  await expect(second.getByTestId("book-total-ask")).toHaveText("4,100");
 
   await setVisible(second, false);
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:05"), price: 71_500, quantity: 6, side: "buy", venue: "unknown" }] });
-  await expect(rows(page).first()).toContainText("71,500");
+  hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 100 }], bids: [{ price: 71_400, quantity: 200 }], totalAskQuantity: 4_200, totalBidQuantity: 8_200, expected: null } });
+  await expect(page.getByTestId("book-total-ask")).toHaveText("4,200");
+  expect(unsubscribes(hub, BOOK)).toHaveLength(0);
   expect(unsubscribes(hub, TRADES)).toHaveLength(0);
   await setVisible(page, false);
-  await expect.poll(() => unsubscribes(hub, TRADES).length).toBe(1);
+  await expect.poll(() => unsubscribes(hub, BOOK).length).toBe(1);
+  expect(unsubscribes(hub, TRADES)).toHaveLength(0);
 
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:06"), price: 71_600, quantity: 7, side: "buy", venue: "unknown" }] });
+  hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:06"), asks: [{ price: 71_500, quantity: 100 }], bids: [{ price: 71_400, quantity: 200 }], totalAskQuantity: 4_300, totalBidQuantity: 8_300, expected: null } });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:06"), price: 71_600, quantity: 7, side: "buy", venue: "krx", strengthCenti: 10_950 }] });
   await setVisible(page, true);
-  await expect.poll(() => subscribes(hub, TRADES).at(-1)).toEqual({ type: "subscribe", ...TRADES, resumeAfter: 2, resumeEpoch: hub.epoch });
+  await expect.poll(() => subscribes(hub, BOOK).at(-1)).toEqual({ type: "subscribe", ...BOOK, resumeAfter: 2, resumeEpoch: hub.epoch });
+  expect(subscribes(hub, TRADES)).toHaveLength(1);
   expect(hub.connections).toHaveLength(1);
-  await expect(rows(page).first()).toContainText("71,600");
+  await expect(page.getByTestId("book-total-ask")).toHaveText("4,300");
+  await expect(page.getByTestId("ladder-strength")).toContainText("109.50%");
 });
 
 test("분 차트의 봉 갱신은 허브 분봉으로 받고 기존 소켓에는 봉 구독을 보내지 않는다", async ({ page, scenario, hub }) => {

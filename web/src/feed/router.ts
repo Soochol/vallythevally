@@ -4,7 +4,7 @@ import { openDirectDayTape } from "../api/userData";
 import type { HubFeed } from "./client";
 import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
-import type { HubEvent, QuoteTier, StreamRef, SubscribeOptions } from "./protocol";
+import { keptWhileHidden, type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -64,13 +64,14 @@ interface Switching<Request, Event> {
   readonly engine: DirectEngine;
   readonly deps: RouterDeps;
   readonly priority: WantPriority;
+  readonly keepHidden?: boolean;
   readonly handler: (event: Event) => void;
   readonly directTap?: () => Tap<Event>;
 }
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const { kinds, deps } = o;
-  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority) : () => {};
+  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority, o.keepHidden ? { keepHidden: true } : undefined) : () => {};
   let awaitingDirectDrop = false;
   const markDirectLost = (): void => {
     awaitingDirectDrop = o.engine.presence.direct(o.symbol);
@@ -274,7 +275,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
   return {
     handles: () => true,
     subscribe: (request, sub, handler) =>
-      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), handler, directTap: dayTapeOf(request) }),
+      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), keepHidden: keptWhileHidden(request.kind), handler, directTap: dayTapeOf(request) }),
   };
 }
 
