@@ -496,6 +496,40 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
   }
 });
 
+test.each([
+  { name: "한투만 있으면 실시간 자리를 적지 않는다", brokers: ["kis"] as const, summary: "잔고를 이 앱에서 받습니다.", seats: null },
+  { name: "키움과 한투가 하나씩이면 키움 자리만 센다", brokers: ["kiwoom", "kis"] as const, summary: "실시간 자리 198 · 시세와 잔고를 이 앱에서 받습니다.", seats: "198" },
+])("데스크톱 앱 완료 화면은 $name", async ({ brokers, summary, seats }) => {
+  const cleanupMetas = installVaultMetas();
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true, writable: true });
+  useKeyPresenceStore.getState().setEngine("off");
+  try {
+    stubFetch(({ pathname }) => (pathname === "/v1/vault-blob" ? { status: 404, body: { code: "not_found" } } : { body: {} }));
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: brokers.length, brokers: [...brokers], connected: true } });
+    act(() => {
+      const presence = useKeyPresenceStore.getState();
+      const keys = brokers.map((broker, index) => ({ id: String(index).repeat(43), broker, alias: broker, disabled: false }));
+      presence.setEngine("ready");
+      presence.receiveKeys(keys);
+      for (const { id } of keys) {
+        presence.setOwner(id, "owned");
+        presence.receiveEvent({ type: "key", key: id, view: { type: "ready" } });
+      }
+    });
+    const connected = await screen.findByRole("list", { name: "연결한 계좌" });
+    expect(connected.querySelectorAll("li")).toHaveLength(brokers.length);
+    expect(connected.nextElementSibling?.textContent).toBe(summary);
+    expect(document.body.textContent?.match(/실시간 자리 (\d+)/)?.[1] ?? null).toBe(seats);
+    client.clear();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    cleanupMetas();
+  }
+});
+
 function stubRestorableVault() {
   stubFetch(({ pathname, method }) => {
     if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };

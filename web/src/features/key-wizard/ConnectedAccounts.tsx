@@ -7,7 +7,7 @@ export interface ConnectedAccount {
   readonly account: string | null;
 }
 
-export function ConnectedAccounts({ accounts, place }: { accounts: readonly ConnectedAccount[]; place: string }) {
+export function ConnectedAccounts({ accounts, seatKeys, place }: { accounts: readonly ConnectedAccount[]; seatKeys: number; place: string }) {
   return (
     <div className="flex flex-col gap-1">
       <ul aria-label="연결한 계좌" className="flex flex-col gap-1 text-m text-text">
@@ -21,7 +21,7 @@ export function ConnectedAccounts({ accounts, place }: { accounts: readonly Conn
         ))}
       </ul>
       <p className="text-s text-text-2">
-        실시간 자리 {seatTotal(accounts.length)} · 시세와 잔고를 {place}에서 받습니다.
+        {seatKeys > 0 ? `실시간 자리 ${seatTotal(seatKeys)} · 시세와 잔고를 ${place}에서 받습니다.` : `잔고를 ${place}에서 받습니다.`}
       </p>
     </div>
   );
