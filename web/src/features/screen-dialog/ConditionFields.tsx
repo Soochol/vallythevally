@@ -188,7 +188,7 @@ export function NumberBox({ ui, field, value, onChange }: NumberProps) {
   const name = fieldName(ui.kind, field);
   const { values, periodic } = presetsOf(ui.kind, field);
   const period = ui.numberPeriod.value;
-  const periodOptions = ui.kind !== "volume_high" && ui.kind !== "traded_value_high" && isMinuteOnlyKind(ui.kind)
+  const periodOptions = isMinuteOnlyKind(ui.kind)
     ? MINUTE_PERIOD_SELECT_OPTIONS
     : PERIOD_SELECT_OPTIONS;
   return <NumberToken label={`${ui.label} ${name}`} meaning={periodic ? `${name} (${UNIT[period]} 단위 봉 개수)` : name} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}

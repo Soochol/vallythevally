@@ -161,7 +161,8 @@ const TRADE_HIGHS = { volume_high: "volume", traded_value_high: "traded_value" }
 type TradeHigh = keyof typeof TRADE_HIGHS;
 const RANK_CHOICES = { traded_value_rank: "traded_value", volume_rank: "volume", gain_rank: "gain", loss_rank: "loss" } as const satisfies Record<string, ScreenRankBy>;
 type RankChoice = keyof typeof RANK_CHOICES;
-export type KindChoice = ConditionKind | TradeHigh | RankChoice;const TRADE_HIGH_START = { period: "D", n: "200" } as const;
+export type KindChoice = ConditionKind | TradeHigh | RankChoice;
+const TRADE_HIGH_START = { period: "D", n: "200" } as const;
 
 export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[] }[] = [
   { label: "순위", kinds: ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"] },
