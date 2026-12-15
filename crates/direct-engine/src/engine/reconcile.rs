@@ -3,9 +3,10 @@ use std::collections::HashSet;
 use broker_core::judge::{PROBE_RETRY_MS, resolved_outcome};
 use broker_core::ledger::{OrderState, Phase, Unresolved};
 use broker_core::reconcile::{day_changed, record_probe_failure, should_hold_unknown};
+use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
-use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderCommand, OrderNo};
+use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderCommand, OrderFunding, OrderNo};
 use kis_core::account::kis_account_parts;
 use kiwoom_core::account::KIWOOM_OPEN_ORDERS_BODY;
 use kiwoom_core::api_id::TradingApiId;
@@ -89,7 +90,19 @@ impl Engine {
         self.book.release(key);
         self.unmarked.remove(key);
         self.book.finish(key, resolved_outcome(order_no.as_ref()));
+        if let Some(order_no) = &order_no
+            && let Some(owner) = self.kis_credit_owner(key)
+        {
+            self.tag_kis_credit_order(owner, order_no);
+        }
         out.push(Output::Event(EngineEvent::OrderResolved { key: key.clone(), order_no, by }));
+    }
+
+    fn kis_credit_owner(&self, key: &IdempotencyKey) -> Option<KeyId> {
+        match &self.book.record(key)?.command {
+            OrderCommand::Place { target, funding: OrderFunding::Credit, .. } if target.broker == Broker::Kis => self.owner_for(target),
+            _ => None,
+        }
     }
 
     pub(super) fn resolve_by_user(&mut self, key: IdempotencyKey, order_no: Option<OrderNo>, out: &mut Vec<Output>) {

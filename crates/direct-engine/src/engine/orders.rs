@@ -324,13 +324,27 @@ impl Engine {
         }
     }
 
+    fn accepts_kis_credit(&self, sent: &Outbound) -> bool {
+        match sent.api {
+            OutboundApi::Kis(KisTradingApiId::CreditBuy | KisTradingApiId::CreditSell) => true,
+            OutboundApi::Kis(KisTradingApiId::ReviseCancel) => {
+                let amends = self.book.record(&sent.idempotency).is_some_and(|record| matches!(record.command, OrderCommand::Amend { .. }));
+                amends
+                    && sent.original.as_ref().is_some_and(|original| self.keys.get(&sent.key).is_some_and(|entry| entry.kis_credit_orders.contains(original)))
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn tag_kis_credit_order(&mut self, owner: KeyId, order_no: &OrderNo) {
+        let Some(entry) = self.keys.get_mut(&owner) else { return };
+        entry.kis_credit_orders.insert(order_no.clone());
+        self.spoil_open_listings(owner, Some(order_no));
+    }
+
     fn on_order_accepted(&mut self, now_ms: i64, sent: Outbound, order_no: OrderNo, out: &mut Vec<Output>) {
-        if !sent.revoked
-            && matches!(sent.api, OutboundApi::Kis(KisTradingApiId::CreditBuy | KisTradingApiId::CreditSell))
-            && let Some(entry) = self.keys.get_mut(&sent.key)
-        {
-            entry.kis_credit_orders.insert(order_no.clone());
-            self.spoil_open_listings(sent.key, Some(&order_no));
+        if !sent.revoked && self.accepts_kis_credit(&sent) {
+            self.tag_kis_credit_order(sent.key, &order_no);
         }
         let placed_symbol = self.book.record(&sent.idempotency).and_then(|record| match &record.command {
             OrderCommand::Place { symbol, .. } => Some(symbol.clone()),
