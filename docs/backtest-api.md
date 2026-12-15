@@ -91,7 +91,7 @@
 
 ## 조건식에서 열기 `POST /api/backtest/from-screen`
 
-조건식 메뉴의 "백테스트로 열기"가 보낸다. 본문은 조건식(`Screen`)이고, 응답 `BacktestFromScreen`은 `source`(전략 코드), `conditions`(옮긴 조건 수), `unsupported`(옮기지 못한 것과 이유)다. 변환 규칙은 `crates/server/src/screener/to_code.rs`이다.
+조건식을 전략 코드로 바꾼다. 웹 화면에는 이것을 부르는 자리가 없다. 본문은 조건식(`Screen`)이고, 응답 `BacktestFromScreen`은 `source`(전략 코드), `conditions`(옮긴 조건 수), `unsupported`(옮기지 못한 것과 이유)다. 변환 규칙은 `crates/server/src/screener/to_code.rs`이다.
 
 - 일봉 조건 14종(신고가·신저가·값 범위·등락률·근접·급증·이평 위치·정배열·이평 교차·RSI·MACD·스토캐스틱·볼린저·일목)은 같은 뜻의 식으로 옮긴다. 최근 N봉은 `count(조건, N) > 0`이다. 지표의 모든 선이 계산된 봉에서만 참이 되도록 `defined()`를 붙인다.
 - 같은 메모리 판·같은 관측일에서 변환 코드의 마지막 봉 선택이 스크리너 결과와 같음을 대조 시험(`screener::to_code::tests`)으로 고정한다.

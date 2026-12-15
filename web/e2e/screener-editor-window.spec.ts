@@ -57,10 +57,11 @@ test("창에서 고친 초안은 닫아도 남고 Ctrl+S로 저장하며 N으로
   await seed(scenario, page);
   await editButton(page).click();
   await editorWindow(page).getByRole("group", { name: "대상 시장" }).getByRole("button", { name: "코스닥", exact: true }).click();
-  await expect(panel(page).getByText("변경됨", { exact: true })).toBeVisible();
+  await expect(editorWindow(page).getByRole("button", { name: "저장", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(editorWindow(page)).toHaveCount(0);
-  await expect(panel(page).getByText("변경됨", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "저장", exact: true })).toBeVisible();
+  await expect(panel(page).getByText("변경됨", { exact: true })).toHaveCount(0);
   expect((await savedScreens(scenario))[0]!.markets).toEqual(["kospi"]);
 
   await editButton(page).click();
@@ -73,7 +74,6 @@ test("창에서 고친 초안은 닫아도 남고 Ctrl+S로 저장하며 N으로
   await expect(editorWindow(page).getByRole("list", { name: "조건" }).getByRole("listitem")).toHaveCount(2);
   await page.keyboard.press("Control+s");
   await pollSaved(async () => (await savedScreens(scenario))[0]).toMatchObject({ markets: ["kospi", "kosdaq"], conditions: [{ kind: "new_high" }, { kind: "rsi" }] });
-  await expect(panel(page).getByText("변경됨", { exact: true })).toHaveCount(0);
   await expect(editorWindow(page).getByRole("button", { name: "저장", exact: true })).toBeDisabled();
   await expect(editorWindow(page)).toBeVisible();
 });
@@ -234,7 +234,7 @@ test("숫자 토큰은 그 자리에서 고쳐 Enter로 적용하고 Esc로 원�
   await input.press("Escape");
   await expect(token).toHaveText("120");
   await expect(editorWindow(page)).toBeVisible();
-  await expect(panel(page).getByText("변경됨", { exact: true })).toBeVisible();
+  await expect(editorWindow(page).getByRole("button", { name: "저장", exact: true })).toBeEnabled();
 });
 
 test("문장 맨 앞 종류 낱말을 눌러 조건 종류를 바꾸고 줄 메뉴는 옮기기·복제·지우기만 둔다", async ({ scenario, page }) => {

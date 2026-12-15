@@ -39,7 +39,7 @@ async function setupLive(scenario: Scenario, screener: { showStatus(s: ReturnTyp
 test.describe("장중 자동 갱신", () => {
   test.use({ clockStart: "20261109100000" });
 
-  test("실행 토글은 중지 스피너와 상태 줄을 유지하며 nextCheckAt에 따라 자동 갱신하고 중지 시 결과를 유지한다", async ({ scenario, screener, page }) => {
+  test("실행 토글은 중지 단추와 상태 글자를 유지하며 nextCheckAt에 따라 자동 갱신하고 중지 시 결과를 유지한다", async ({ scenario, screener, page }) => {
     await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     const requests: ScreenerLiveRequest[] = [];
     const firstResult = resultRows([
@@ -87,7 +87,9 @@ test.describe("장중 자동 갱신", () => {
     await expect(rows(page)).toHaveCount(2);
     await expect(panel(page).getByRole("button", { name: "중지" })).toBeVisible();
     await expect(panel(page).getByRole("button", { name: "중지" })).toHaveAttribute("aria-pressed", "true");
-    await expect(results(page).locator('[data-live-status="waiting"]')).toContainText("자동 갱신 · 자료 따라(30초)");
+    await expect(results(page).locator('[data-live-status="waiting"]')).toHaveText(/^\d+초 전$/);
+    await expect(results(page).locator('[data-live-status="waiting"]')).toHaveAttribute("title", /^자동 갱신 · 자료 따라\(30초\) · 다음 약 \d+초$/);
+    await expect(panel(page).getByRole("button", { name: "중지" }).locator(".animate-spin")).toHaveCount(0);
     expect(requests[0]?.known).toBeNull();
 
     await page.clock.fastForward(32_000);
@@ -190,7 +192,8 @@ test.describe("장중 자동 갱신", () => {
 
     await page.clock.fastForward(32_000);
     await pollSaved(() => count).toBe(2);
-    await expect(results(page).locator('[data-live-status="backoff"]')).toContainText("요청 대기");
+    await expect(results(page).locator('[data-live-status="backoff"]')).toHaveText(/^\d+초 뒤 재시도$/);
+    await expect(results(page).locator('[data-live-status="backoff"]')).toHaveAttribute("title", "요청 대기: 요청이 너무 많습니다");
     await expect(rows(page)).toHaveCount(1);
 
     await page.clock.fastForward(20_000);
@@ -288,13 +291,6 @@ test.describe("장중 자동 갱신", () => {
     await expect(rows(page)).toHaveCount(2);
     await expect(results(page).locator('tr[data-code="110020"]')).toHaveCount(0);
     await expect(results(page).locator("[data-exited-bar]")).toHaveCount(0);
-
-    await panel(page).getByRole("button", { name: "스크리너 메뉴", exact: true }).click();
-    const menu = page.getByRole("menu", { name: "스크리너 메뉴", exact: true });
-    const badgeToggle = menu.getByRole("menuitemcheckbox", { name: "신규 배지", exact: true });
-    await expect(badgeToggle).toHaveAttribute("aria-checked", "true");
-    await badgeToggle.click();
-    await expect(rows(page).first().locator("[data-new-badge]")).toHaveCount(0);
   });
 });
 
@@ -329,7 +325,9 @@ test.describe("장 마감 뒤 08:00 자동 재개", () => {
 
     await runButton(page).click();
     await expect(rows(page)).toHaveCount(1);
-    await expect(results(page).locator('[data-live-status="closed"]')).toContainText("오늘 자료 끝 · 다음 장 08:00 자동 재개");
+    await expect(results(page).locator('[data-live-status="closed"]')).toHaveText("장 마감");
+    await expect(results(page).locator('[data-live-status="closed"]')).toHaveAttribute("title", "다음 장 08:00에 자동으로 다시 갱신합니다");
+    await expect(panel(page).getByRole("button", { name: "중지" }).locator(".animate-spin")).toHaveCount(0);
     await expect(panel(page).getByRole("button", { name: "중지" })).toBeVisible();
 
     await page.clock.fastForward(30_000);

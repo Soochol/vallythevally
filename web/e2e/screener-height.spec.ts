@@ -161,7 +161,7 @@ for (const { width, height } of surfaces) {
     }
     const menuToggle = panel(page).getByRole("button", { name: "스크리너 메뉴", exact: true });
     await menuToggle.click();
-    await expect(page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitem", { name: /^새 목록/ })).toBeEnabled();
+    await expect(page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitemcheckbox", { name: "새 종목 알림" })).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(menuToggle).toBeFocused();
     await runButton(page).scrollIntoViewIfNeeded();
@@ -315,7 +315,7 @@ test("창의 … 메뉴는 하나이고 조건식 일과 전체 다시 받기를
   const menu = page.getByRole("menu", { name: "스크리너 메뉴", exact: true });
   await expect(menu.getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "전체 다시 받기…", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "저장", exact: true })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "저장", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await renameScreen(head, "이름 바꾼 조건식");
   const save = head.getByRole("button", { name: "저장", exact: true });

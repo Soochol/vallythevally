@@ -1,7 +1,7 @@
 import { chartWindows, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../../ui/icons";
 import { IntegratedBadge } from "../market-window/parts";
-import { ScreenerBadge } from "../screener/ScreenerPanel";
+import { ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
@@ -23,7 +23,7 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
         <span className="window-title">{name}</span>
         <WindowSubject window={window} />
       </span>
-      {window.kind === "screener" && <ScreenerBadge id={window.id} />}
+      {window.kind === "screener" && <ScreenerUpdatingMark />}
       <IntegratedBadge id={window.id} kind={window.kind} />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}
         <span className="window-frame-ctl">{action ? (

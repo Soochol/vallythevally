@@ -62,7 +62,6 @@ interface WatchlistState {
   addAll(list: string, codes: readonly SymbolCode[]): { added: number; blocked: number; cap: number | null };
   remove(list: string, code: SymbolCode): void;
   put(list: string, code: SymbolCode, groupId: string, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null; cap: number | null };
-  putAll(list: string, codes: readonly SymbolCode[], groupId: string): { added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
   applyWatchPack(list: string, pack: WatchPack, groupId: string): { changed: boolean; groupId: string | null; added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
   createGroupWithSymbols(list: string, id: string, name: string, codes: readonly SymbolCode[]): { created: boolean; added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
@@ -165,18 +164,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
         outcome: result.outcome,
         undo: result.outcome === "added" || result.outcome === "joined" ? editWithUndo(list, () => result.list) : null,
         cap,
-      };
-    },
-    putAll: (list, codes, groupId) => {
-      const cap = currentWatchlistSymbolCap();
-      const source = get().lists.find((l) => l.id === list);
-      if (!source) return { added: 0, blocked: 0, cap, undo: null };
-      const result = putSymbols(source, codes, groupId, cap);
-      return {
-        added: result.added,
-        blocked: result.blocked,
-        cap,
-        undo: result.added > 0 ? editWithUndo(list, () => result.list) : null,
       };
     },
     applyWatchPack: (list, pack, groupId) => {

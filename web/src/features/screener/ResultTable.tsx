@@ -561,7 +561,7 @@ export const ResultTable = memo(function ResultTable({
       {visibleRows.map((row) => {
         const tracked = diff?.entries.get(row.symbol);
         const diffKind = tracked?.status.kind ?? "active";
-        const showNewBadge = diffKind === "entered" && (diff?.showNewBadge ?? true);
+        const showNewBadge = diffKind === "entered";
         const closeFlash = tracked?.flash?.close ?? null;
         const changeRateFlash = tracked?.flash?.changeRate ?? null;
         const flashTurn = tracked?.flash ? String(tracked.flash.seq % 2) : undefined;

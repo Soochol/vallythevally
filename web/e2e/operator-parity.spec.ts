@@ -11,7 +11,6 @@ import {
   BIG_POWER,
   createJournalSampleDay,
   installOperatorContextRoutes,
-  OPERATOR_CONVERTED_SCREEN,
   OPERATOR_SAMPLE_SCREEN,
   overlayOperatorDirectSession,
   SAMPLE_WHALE_SNAPSHOT,
@@ -28,7 +27,6 @@ import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harness";
 import { BASE, cellAt, openOrderWindow, status as orderStatus, win as orderWin } from "./order-window";
 import { openScreener, rows as screenerRows, runButton } from "./screener-page";
-import { screenAction, sentenceEditor } from "./sentence-editor";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261118093012" });
@@ -36,31 +34,16 @@ test.use({ clockStart: "20261118093012" });
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 const chartSettings = () => ({ v: 1 as const, style: "candle" as const, scale: "normal" as const, indicators: [], compare: [], panels: [] });
 
-const readEditorCode = (page: Page) =>
-  page.getByRole("textbox", { name: "전략 코드" }).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
-
 const layoutTrigger = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ });
 const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 
-test("백테스트: 전략 실행과 스크리너에서 백테스트로 열기 결과 표시 및 금지어 없음", async ({ page, scenario }) => {
-  const { fromScreenRequests } = setupOperatorBacktest(scenario);
+test("백테스트: 전략 실행 결과 표시 및 금지어 없음", async ({ page, scenario }) => {
+  setupOperatorBacktest(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/backtest");
 
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
   const totalKpi = page.locator('[data-kpi="total"]');
-  await expect(totalKpi).not.toHaveAttribute("data-value", "");
-  await assertNoForbiddenCopy(page);
-
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openScreener(page);
-  await screenAction(sentenceEditor(page), "백테스트로 열기");
-
-  await expect(page).toHaveURL(/\/backtest$/);
-  expect(fromScreenRequests).toHaveLength(1);
-  expect(fromScreenRequests[0]).toMatchObject({ name: OPERATOR_SAMPLE_SCREEN.name });
-  await expect.poll(() => readEditorCode(page)).toBe(OPERATOR_CONVERTED_SCREEN.source);
   await expect(totalKpi).not.toHaveAttribute("data-value", "");
   await assertNoForbiddenCopy(page);
 });

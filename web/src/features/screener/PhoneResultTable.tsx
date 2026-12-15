@@ -197,7 +197,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       defaultSort: "asc",
       render: (row) => {
         const tracked = diff?.entries.get(row.symbol);
-        const showNewBadge = tracked?.status.kind === "entered" && (diff?.showNewBadge ?? true);
+        const showNewBadge = tracked?.status.kind === "entered";
         return renderNameContent(row, showNewBadge);
       },
     };

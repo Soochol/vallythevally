@@ -4,14 +4,12 @@ import { Popover } from "../../ui/Popover";
 import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, PlayIcon, SpinnerIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
-import { ChangedBadge } from "./ChangedBadge";
 import { ScreenerMenu } from "./ScreenerMenu";
 import { SentenceFields } from "./SentenceFields";
 import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
-import { useBacktestOpener } from "../backtest-page/fromScreen";
 
 const KEEPS_DRAFT = "닫아도 편집 내용은 남습니다";
 const BLOCKED_HINT = "자료 상태를 확인한 뒤 실행하세요";
@@ -22,6 +20,7 @@ interface EditorProps {
   chosen: ChosenScreen;
   entries: readonly ScreenEntry[];
   blocked: boolean;
+  blockedHint: boolean;
   menu(screenItems: readonly MenuItem[]): ReactNode;
   editing: boolean;
   onEditingChange(editing: boolean): void;
@@ -29,8 +28,7 @@ interface EditorProps {
   runControl?: ReactNode;
 }
 
-export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, editing, onEditingChange, onRun, runControl }: EditorProps) {
-  const openInBacktest = useBacktestOpener();
+export function SentenceEditor({ screenEditing, chosen, entries, blocked, blockedHint, menu, editing, onEditingChange, onRun, runControl }: EditorProps) {
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -48,23 +46,24 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   };
   const screenItems: MenuItem[] = [
-    { kind: "action", label: "저장", shortcut: "Ctrl+S", disabled: !canSave, onSelect: save },
     { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = head.current?.querySelector<HTMLElement>(`[aria-label="${PANEL_MENU}"]`) ?? null; setRename(draft.name); } },
     { kind: "action", label: "복제", icon: <CopyIcon size={14} />, onSelect: () => create(true) },
-    { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
-    ...(openInBacktest ? [{ kind: "action" as const, label: "백테스트로 열기", onSelect: () => openInBacktest(chosen.screen) }] : []),
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
+  ];
+  const chooserItems: MenuItem[] = [
+    ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) })),
+    { kind: "separator" },
+    { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
   ];
   const invalid = !checked.ok;
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
-        <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
-        {chosen.dirty && <ChangedBadge />}
+        <ScreenerMenu label="조건식 고르기" items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[600]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
       <span className="min-w-1 flex-1" />
       {!editing && chosen.dirty && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
-      <button ref={opener} type="button" aria-haspopup="dialog" aria-expanded={editing} className="btn btn-sm flex-none gap-1 aria-expanded:border-accent aria-expanded:text-accent phone:h-11 phone:min-w-11" onClick={() => onEditingChange(!editing)}><PenIcon size={14} />편집</button>
+      <button ref={opener} type="button" aria-haspopup="dialog" aria-expanded={editing} aria-label="편집" className="icon-btn flex-none aria-expanded:text-accent phone:h-11 phone:w-11" onClick={() => onEditingChange(!editing)}><PenIcon size={14} /></button>
       {runControl ?? <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />}
       {menu(screenItems)}
     </div>
@@ -74,7 +73,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
         <button type="submit" className="btn-primary h-[var(--ctl-m)]">적용</button>
       </form>
     </Popover>}
-    {blocked && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
+    {blocked && blockedHint && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}

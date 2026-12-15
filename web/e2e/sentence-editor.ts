@@ -50,7 +50,6 @@ export async function toggleExclude(scope: Locator, group: "종류" | "상태", 
 }
 
 export async function savedEditor(scope: Locator) {
-  await expect(scope.getByText("변경됨", { exact: true })).toHaveCount(0);
   const save = scope.getByRole("button", { name: "저장", exact: true });
   const panelHeadOnly = await editorWindow(scope.page()).count() === 0 && await scope.evaluate((el) => el.tagName === "SECTION" && el.getAttribute("aria-label") === "조건식 편집");
   if (panelHeadOnly) await expect(save).toHaveCount(0);

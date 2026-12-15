@@ -25,11 +25,10 @@ function row(symbol: string, name: string): ScreenerRow {
 }
 
 describe("entryAlert 설정·문구·발송", () => {
-  test("기본 설정은 배지만 켜고 소리·브라우저 알림은 끈다", () => {
-    expect(DEFAULT_ENTRY_ALERT_PREFS).toEqual({ badge: true, sound: false, browser: false });
+  test("기본 설정은 소리·브라우저 알림을 끈다", () => {
+    expect(DEFAULT_ENTRY_ALERT_PREFS).toEqual({ sound: false, browser: false });
     expect(parseEntryAlertPrefs(null)).toEqual(DEFAULT_ENTRY_ALERT_PREFS);
-    expect(parseEntryAlertPrefs({ badge: false, sound: true, browser: "yes" })).toEqual({
-      badge: false,
+    expect(parseEntryAlertPrefs({ sound: true, browser: "yes" })).toEqual({
       sound: true,
       browser: false,
     });
@@ -43,8 +42,8 @@ describe("entryAlert 설정·문구·발송", () => {
         store.set(key, value);
       },
     };
-    saveEntryAlertPrefs({ badge: true, sound: true, browser: false }, storage);
-    expect(loadEntryAlertPrefs(storage)).toEqual({ badge: true, sound: true, browser: false });
+    saveEntryAlertPrefs({ sound: true, browser: false }, storage);
+    expect(loadEntryAlertPrefs(storage)).toEqual({ sound: true, browser: false });
 
     store.set(ENTRY_ALERT_STORAGE_KEY, "{broken");
     expect(loadEntryAlertPrefs(storage)).toEqual(DEFAULT_ENTRY_ALERT_PREFS);
@@ -80,7 +79,7 @@ describe("entryAlert 설정·문구·발송", () => {
       screenId: "s1",
       screenName: "신고가",
       enteredRows: [],
-      prefs: { badge: true, sound: true, browser: true },
+      prefs: { sound: true, browser: true },
       runtime: { player: { play }, notification: { permission: "granted", create } },
     });
     expect(empty).toEqual({ announcement: "", sounded: false, notified: false });
@@ -88,14 +87,14 @@ describe("entryAlert 설정·문구·발송", () => {
     expect(create).not.toHaveBeenCalled();
 
     const entered = [row("005930", "삼성전자"), row("000660", "SK하이닉스"), row("035420", "NAVER")];
-    const badgeOnly = notifyScreenerEntries({
+    const silent = notifyScreenerEntries({
       screenId: "s1",
       screenName: "신고가",
       enteredRows: entered,
       prefs: DEFAULT_ENTRY_ALERT_PREFS,
       runtime: { player: { play }, notification: { permission: "granted", create } },
     });
-    expect(badgeOnly).toEqual({ announcement: "신규 진입 3종목", sounded: false, notified: false });
+    expect(silent).toEqual({ announcement: "신규 진입 3종목", sounded: false, notified: false });
     expect(play).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
 
@@ -103,7 +102,7 @@ describe("entryAlert 설정·문구·발송", () => {
       screenId: "s1",
       screenName: "신고가",
       enteredRows: entered,
-      prefs: { badge: true, sound: true, browser: true },
+      prefs: { sound: true, browser: true },
       runtime: { player: { play }, notification: { permission: "granted", create } },
     });
     expect(allOn).toEqual({ announcement: "신규 진입 3종목", sounded: true, notified: true });
@@ -118,7 +117,7 @@ describe("entryAlert 설정·문구·발송", () => {
       screenId: "s1",
       screenName: "신고가",
       enteredRows: entered,
-      prefs: { badge: true, sound: false, browser: true },
+      prefs: { sound: false, browser: true },
       runtime: { player: { play }, notification: { permission: "denied", create } },
     });
     expect(denied.notified).toBe(false);

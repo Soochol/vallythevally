@@ -132,7 +132,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   await expect.poll(() => runCount).toBe(2);
 
   await basis.getByRole("group", { name: "결과 분봉 기준" }).getByRole("button", { name: "현재 봉 포함", exact: true }).click();
-  await expect(panel(page).getByText("변경됨", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "저장", exact: true })).toBeVisible();
   await expandEditor(page);
   await expect(editor(page, "조건식 편집").getByRole("group", { name: "분봉 기준" }).getByRole("button", { name: "현재 봉 포함", exact: true })).toHaveAttribute("aria-pressed", "true");
 });

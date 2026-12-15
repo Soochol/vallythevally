@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { LiveCadence } from "../../api/generated/LiveCadence";
 import { serverNow, useServerClock } from "../../api/serverClock";
-import { PlayIcon, SpinnerIcon } from "../../ui/icons";
+import { PlayIcon, SpinnerIcon, StopIcon } from "../../ui/icons";
 import { isLiveActive, type LivePhase } from "./useScreenerLive";
 
 const CADENCE_LABEL: Record<LiveCadence, string> = {
@@ -53,7 +53,7 @@ export function LiveControl({ phase, disabled, title, showShortcut = false, comp
       disabled={!active && disabled}
       onClick={onToggle}
     >
-      {active ? <SpinnerIcon /> : <PlayIcon />}
+      {phase.kind === "polling" ? <SpinnerIcon /> : active ? <StopIcon /> : <PlayIcon />}
       {label}
       {showShortcut && <kbd className="ml-1 text-xs phone:hidden">Ctrl+↵</kbd>}
     </button>
@@ -81,11 +81,9 @@ export function LiveStatusLine({ phase }: { phase: LivePhase }) {
     const ageSecs = Math.max(0, Math.floor((nowMs - phase.lastCheckedAt) / 1_000));
     const remainSecs = Math.max(0, Math.ceil((phase.nextCheckAt - nowMs) / 1_000));
     return (
-      <span data-live-status="waiting" role="status" className="inline-flex min-w-0 items-center gap-2 truncate text-xs text-text-2">
+      <span data-live-status="waiting" role="status" title={`자동 갱신 · ${CADENCE_LABEL[phase.cadence]} · 다음 약 ${remainSecs}초`} className="inline-flex min-w-0 items-center gap-2 truncate text-xs text-text-2">
         <span aria-hidden="true" className="h-1.5 w-1.5 flex-none rounded-full bg-accent" />
-        <span className="truncate">
-          자동 갱신 · {CADENCE_LABEL[phase.cadence]} · {ageSecs}초 전 · 다음 약 {remainSecs}초
-        </span>
+        <span className="truncate">{ageSecs}초 전</span>
       </span>
     );
   }
@@ -117,8 +115,8 @@ export function LiveStatusLine({ phase }: { phase: LivePhase }) {
 
   if (phase.kind === "closed") {
     return (
-      <span data-live-status="closed" role="status" className="inline-flex min-w-0 items-center gap-1 truncate text-xs text-text-2">
-        <span className="truncate">오늘 자료 끝 · 다음 장 08:00 자동 재개</span>
+      <span data-live-status="closed" role="status" title="다음 장 08:00에 자동으로 다시 갱신합니다" className="inline-flex min-w-0 items-center gap-1 truncate text-xs text-text-2">
+        <span className="truncate">장 마감</span>
       </span>
     );
   }
@@ -127,8 +125,8 @@ export function LiveStatusLine({ phase }: { phase: LivePhase }) {
     const remainSecs = Math.max(1, Math.ceil((phase.retryAt - nowMs) / 1_000));
     const prefix = phase.fromServerRetryAt ? "요청 대기" : "갱신 실패";
     return (
-      <span data-live-status="backoff" role="status" title={phase.message} className="inline-flex min-w-0 items-center gap-1 truncate text-xs text-warning">
-        <span className="truncate">{prefix} · {remainSecs}초 뒤 재시도</span>
+      <span data-live-status="backoff" role="status" title={`${prefix}: ${phase.message}`} className="inline-flex min-w-0 items-center gap-1 truncate text-xs text-warning">
+        <span className="truncate">{remainSecs}초 뒤 재시도</span>
       </span>
     );
   }

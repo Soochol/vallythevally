@@ -79,7 +79,7 @@ async function editorMarkup(editing: boolean, invalid = false) {
   const { entries, chosen } = screenEditing.view();
   if (!chosen) throw new Error("문장 편집기에 보일 조건식이 있어야 합니다");
   const client = new QueryClient();
-  const editor = createElement(SentenceEditor, { screenEditing, chosen, entries, blocked: false, menu: () => null, editing, onEditingChange: () => {}, onRun: () => {} });
+  const editor = createElement(SentenceEditor, { screenEditing, chosen, entries, blocked: false, blockedHint: true, menu: () => null, editing, onEditingChange: () => {}, onRun: () => {} });
   const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, editor));
   client.clear();
   return markup;

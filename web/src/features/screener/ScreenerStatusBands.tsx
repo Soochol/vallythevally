@@ -105,109 +105,49 @@ export function StatusErrorBand({ message, onRetry }: { message: string; onRetry
 
 type ScreenerWriter = NonNullable<ScreenerStatus["writer"]>;
 
-export function WriterBand({ status, writer }: { status: ScreenerStatus; writer: ScreenerWriter }) {
+interface WriterNotice {
+  readonly label: string;
+  readonly detail: string;
+  readonly tone: "accent" | "warning" | "danger";
+}
+
+export function writerNotice(status: ScreenerStatus, writer: ScreenerWriter): WriterNotice | null {
   const reference = status.needDay ?? status.lastDay;
-  const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 있습니다.` : "받은 자료가 없습니다.";
-  const stamp = writer.at !== null ? formatKstHm(writer.at) : null;
-  const frame = "flex-none border-b border-line-subtle bg-surface px-3 py-3";
-
-  if (writer.state === "updating") {
-    return (
-      <section aria-label="업데이트" role="status" data-writer-state="updating" className={frame}>
-        <div className="flex items-center gap-2">
-          <span className="text-accent">
-            <SpinnerIcon />
-          </span>
-          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬 업데이트 중</span>
-          <span className="flex-1" />
-          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-        </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
-          {stored} 수집기 데몬이 자료를 갱신하고 있습니다. 끝나면 사본이 자동으로 반영됩니다.
-        </p>
-      </section>
-    );
+  const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 받음` : "받은 자료 없음";
+  const detailOf = (text: string) => [stored, text, writer.at === null ? null : `${formatKstHm(writer.at)} 확인`].filter((part) => part !== null).join(" · ");
+  switch (writer.state) {
+    case "updating":
+      return { label: "자료 업데이트 중", detail: detailOf("끝나면 자동으로 반영됩니다"), tone: "accent" };
+    case "failed":
+      return { label: "수집기 멈춤", detail: detailOf("수집기에서 오류가 났습니다. 서버에서 수집기 상태를 확인하세요"), tone: "danger" };
+    case "not_running":
+      return { label: "수집기 응답 없음", detail: detailOf("상태 응답이 2분 넘게 끊겼습니다. 서버에서 수집기를 확인하세요"), tone: "danger" };
+    case "stale":
+    case "ready":
+      if (hasPendingRefetch(status)) return { label: "수정 이력 확인 중", detail: detailOf("수집기가 확인하면 자동으로 반영됩니다"), tone: "warning" };
+      if (writer.state === "ready") return null;
+      return {
+        label: status.lastDay === null ? "일봉 없음" : "자료 늦음",
+        detail: detailOf(status.needDay === null ? "수집기가 갱신하면 자동으로 반영됩니다" : `${dayLabel(status.needDay, status.needDay)} 자료가 필요합니다`),
+        tone: "warning",
+      };
   }
+}
 
-  if (writer.state === "failed") {
-    return (
-      <section aria-label="업데이트" role="alert" data-writer-state="failed" className={frame}>
-        <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="conn-dot" data-tone="red" />
-          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬 업데이트가 멈췄습니다</span>
-          <span className="flex-1" />
-          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-        </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
-          {stored} 수집기 데몬에서 오류가 발생했습니다. 서버에서 수집기 상태를 확인하세요.
-        </p>
-      </section>
-    );
-  }
+const NOTICE_TONE: Record<WriterNotice["tone"], { text: string; dot: "amber" | "red" | null }> = {
+  accent: { text: "text-accent", dot: null },
+  warning: { text: "text-warning", dot: "amber" },
+  danger: { text: "text-danger", dot: "red" },
+};
 
-  if (writer.state === "not_running") {
-    return (
-      <section aria-label="업데이트" role="alert" data-writer-state="not_running" className={frame}>
-        <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="conn-dot" data-tone="red" />
-          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬이 응답하지 않습니다</span>
-          <span className="flex-1" />
-          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-        </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
-          {stored} 상태 응답이 2분 넘게 끊겼습니다. 서버에서 수집기 데몬을 확인하세요.
-        </p>
-      </section>
-    );
-  }
-
-  if (writer.state === "stale") {
-    const title = status.lastDay === null
-      ? "아직 받은 KRX 일봉이 없습니다"
-      : hasPendingRefetch(status)
-        ? "수정 이력 확인 대기 중"
-        : "수집기 자료가 최신이 아닙니다";
-    const needText = status.needDay !== null ? ` ${dayLabel(status.needDay, status.needDay)} 자료가 필요합니다.` : "";
-    return (
-      <section aria-label="업데이트" role="status" data-writer-state="stale" className={frame}>
-        <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="conn-dot" data-tone="amber" />
-          <span className="min-w-0 truncate text-s font-[600]">{title}</span>
-          <span className="flex-1" />
-          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-        </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
-          {stored}{needText} 수집기 데몬이 갱신을 마치면 자동으로 반영됩니다.
-        </p>
-      </section>
-    );
-  }
-
-  if (hasPendingRefetch(status)) {
-    return (
-      <section aria-label="업데이트" role="status" data-writer-state="ready" className={frame}>
-        <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="conn-dot" data-tone="amber" />
-          <span className="min-w-0 truncate text-s font-[600]">수정 이력 확인 대기 중</span>
-          <span className="flex-1" />
-          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-        </div>
-        <p className="mt-2 text-xs leading-[1.45] text-text-2">
-          {stored} 수집기 데몬이 수정 이력을 확인하면 자동으로 반영됩니다.
-        </p>
-      </section>
-    );
-  }
-
+export function WriterStatus({ state, notice, detailed = false }: { state: ScreenerWriter["state"]; notice: WriterNotice; detailed?: boolean }) {
+  const { text, dot } = NOTICE_TONE[notice.tone];
   return (
-    <section aria-label="업데이트" data-writer-state="ready" className="flex flex-none items-center gap-2 border-b border-line-subtle bg-surface px-3 py-1">
-      <span aria-hidden="true" className="conn-dot" data-tone="mint" />
-      <span className="min-w-0 truncate text-xs text-text-2">
-        수집기 최신{status.lastDay && reference ? ` · ${dayLabel(status.lastDay, reference)}까지` : ""}
-      </span>
-      <span className="flex-1" />
-      {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
-    </section>
+    <span role={notice.tone === "danger" ? "alert" : "status"} data-writer-state={state} title={notice.detail} className={`inline-flex min-w-0 max-w-full items-center gap-1 text-xs ${text}`}>
+      {dot === null ? <SpinnerIcon size={11} /> : <span aria-hidden="true" className="conn-dot flex-none" data-tone={dot} />}
+      <span className={detailed ? "flex-none" : "truncate"}>{notice.label}</span>
+      {detailed && <span className="min-w-0 text-text-2">{notice.detail}</span>}
+    </span>
   );
 }
 

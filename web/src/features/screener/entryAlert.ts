@@ -1,15 +1,13 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { createTonePlayer, installSoundPrimer, type TonePlayer, type ToneStep } from "../../lib/sound/tonePlayer";
 
 export interface EntryAlertPrefs {
-  readonly badge: boolean;
   readonly sound: boolean;
   readonly browser: boolean;
 }
 
 export const DEFAULT_ENTRY_ALERT_PREFS: EntryAlertPrefs = {
-  badge: true,
   sound: false,
   browser: false,
 };
@@ -64,7 +62,6 @@ function readBooleanProperty(source: object, key: keyof EntryAlertPrefs, fallbac
 export function parseEntryAlertPrefs(raw: unknown): EntryAlertPrefs {
   if (typeof raw !== "object" || raw === null) return DEFAULT_ENTRY_ALERT_PREFS;
   return {
-    badge: readBooleanProperty(raw, "badge", DEFAULT_ENTRY_ALERT_PREFS.badge),
     sound: readBooleanProperty(raw, "sound", DEFAULT_ENTRY_ALERT_PREFS.sound),
     browser: readBooleanProperty(raw, "browser", DEFAULT_ENTRY_ALERT_PREFS.browser),
   };
@@ -193,7 +190,6 @@ export function notifyScreenerEntries({
 
 export function useEntryAlertPrefs(): {
   readonly prefs: EntryAlertPrefs;
-  readonly setBadge: (enabled: boolean) => void;
   readonly setSound: (enabled: boolean) => void;
   readonly setBrowser: (enabled: boolean) => void;
   readonly update: (patch: Partial<EntryAlertPrefs>) => void;
@@ -203,11 +199,10 @@ export function useEntryAlertPrefs(): {
   const update = useCallback((patch: Partial<EntryAlertPrefs>) => {
     setPrefs((current) => {
       const next: EntryAlertPrefs = {
-        badge: patch.badge ?? current.badge,
         sound: patch.sound ?? current.sound,
         browser: patch.browser ?? current.browser,
       };
-      if (next.badge === current.badge && next.sound === current.sound && next.browser === current.browser) {
+      if (next.sound === current.sound && next.browser === current.browser) {
         return current;
       }
       saveEntryAlertPrefs(next);
@@ -215,14 +210,13 @@ export function useEntryAlertPrefs(): {
     });
   }, []);
 
-  const setBadge = useCallback((badge: boolean) => update({ badge }), [update]);
   const setSound = useCallback((sound: boolean) => {
     if (sound) primeScreenerEntrySound();
     update({ sound });
   }, [update]);
   const setBrowser = useCallback((browser: boolean) => update({ browser }), [update]);
 
-  return { prefs, setBadge, setSound, setBrowser, update };
+  return { prefs, setSound, setBrowser, update };
 }
 
 export function useEntryNotificationAccess(): {
@@ -253,4 +247,30 @@ export function useEntryNotificationAccess(): {
   }, []);
 
   return { access, requestPermission };
+}
+
+export const entryAlertsOn = (prefs: EntryAlertPrefs): boolean => prefs.sound || prefs.browser;
+
+export function useEntryAlertToggle(): {
+  readonly prefs: EntryAlertPrefs;
+  readonly access: EntryNotificationAccess;
+  readonly toggle: () => void;
+} {
+  const { prefs, setSound, setBrowser, update } = useEntryAlertPrefs();
+  const { access, requestPermission } = useEntryNotificationAccess();
+  const wanted = useRef(entryAlertsOn(prefs));
+
+  const toggle = useCallback(() => {
+    wanted.current = !entryAlertsOn(prefs);
+    if (!wanted.current) {
+      update({ sound: false, browser: false });
+      return;
+    }
+    setSound(true);
+    void requestPermission().then((resolved) => {
+      if (wanted.current && resolved === "granted") setBrowser(true);
+    });
+  }, [prefs, requestPermission, setBrowser, setSound, update]);
+
+  return { prefs, access, toggle };
 }
