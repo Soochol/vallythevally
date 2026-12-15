@@ -24,8 +24,8 @@ dev = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(dev)
 
 
-def write_binaries(root):
-    destination = root / "target/debug"
+def write_binaries(root, target_dir=None):
+    destination = (root / "target" if target_dir is None else Path(target_dir)) / "debug"
     destination.mkdir(parents=True, exist_ok=True)
     for name in dev.BINARIES:
         path = destination / name
@@ -226,12 +226,13 @@ class DevCacheTest(unittest.TestCase):
         self.assertEqual((self.cache / "build-count").read_text(), "build\n")
         self.assertEqual(dev.digest(self.root / "target/dev/bin/vally-server"), dev.digest(second / "target/dev/bin/vally-server"))
 
-    def archive(self):
+    def archive(self, *, mtime=0):
         content = b"library bytes"
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
             member = tarfile.TarInfo("libduckdb.so")
             member.size = len(content)
+            member.mtime = mtime
             archive.addfile(member, io.BytesIO(content))
         packed = buffer.getvalue()
         artifact = {"library": "libduckdb.so", "url": "https://example.invalid/duckdb", "archive_sha256": hashlib.sha256(packed).hexdigest(), "library_sha256": hashlib.sha256(content).hexdigest()}
@@ -252,6 +253,13 @@ class DevCacheTest(unittest.TestCase):
         with patch.object(dev.urllib.request, "urlopen", return_value=io.BytesIO(packed)), patch.object(dev, "verify_engine"):
             dev.prepare_duckdb(self.cache, pin, "host")
         self.assertTrue(dev.valid_library(entry, artifact))
+
+    def test_prepare_duckdb_sets_deterministic_member_mtime(self):
+        expected_mtime = 1_700_000_123
+        packed, pin = self.archive(mtime=expected_mtime)
+        with patch.object(dev.urllib.request, "urlopen", return_value=io.BytesIO(packed)), patch.object(dev, "verify_engine"):
+            entry = dev.prepare_duckdb(self.cache, pin, "host")
+        self.assertEqual((entry / "libduckdb.so").stat().st_mtime, expected_mtime)
 
     def test_interrupted_download_never_publishes_partial_library(self):
         packed, pin = self.archive()
@@ -391,6 +399,40 @@ class DevCacheTest(unittest.TestCase):
             self.assertEqual(dev.build_jobs_for(), "8")
         with patch.object(dev.os, "cpu_count", return_value=2):
             self.assertEqual(dev.build_jobs_for(), "4")
+
+    def test_build_environment_respects_and_validates_target_dir_and_libduckdb(self):
+        library = Path(self.directory.name) / "duckdb-lib"
+        library.mkdir()
+        (library / "libduckdb.so").write_bytes(b"duckdb bytes")
+        for base in ({"CARGO_TARGET_DIR": "/tmp/ignored"}, {dev.CARGO_TARGET_DIR_ENV: "", "CARGO_TARGET_DIR": "/tmp/ignored"}):
+            with self.subTest(base=base), patch.dict(os.environ, base, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+                env = dev.build_environment(self.root, self.cache, library)
+                self.assertEqual(env["CARGO_TARGET_DIR"], str(self.root / "target"))
+                self.assertEqual((self.root / "target/debug/libduckdb.so").read_bytes(), b"duckdb bytes")
+        shutil.rmtree(self.root / "target")
+        custom_target = Path(self.directory.name) / "overlay-target"
+        with patch.dict(os.environ, {dev.CARGO_TARGET_DIR_ENV: str(custom_target / "nested" / "..")}, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+            env = dev.build_environment(self.root, self.cache, library)
+            self.assertEqual(env["CARGO_TARGET_DIR"], str(custom_target.resolve()))
+            self.assertEqual((custom_target.resolve() / "debug/libduckdb.so").read_bytes(), b"duckdb bytes")
+            self.assertFalse((self.root / "target/debug/libduckdb.so").exists())
+        for bad_path in ("relative/target", ".", "   "):
+            with self.subTest(bad_path=bad_path), patch.dict(os.environ, {dev.CARGO_TARGET_DIR_ENV: bad_path}, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(ValueError, dev.CARGO_TARGET_DIR_ENV):
+                    dev.build_environment(self.root, self.cache, None)
+
+    def test_build_environment_respects_and_validates_build_jobs(self):
+        with patch.dict(os.environ, {"CARGO_BUILD_JOBS": "99"}, clear=True), patch.object(dev, "build_jobs_for", return_value="6"), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+            self.assertEqual(dev.build_environment(self.root, self.cache, None)["CARGO_BUILD_JOBS"], "6")
+        with patch.dict(os.environ, {dev.CARGO_BUILD_JOBS_ENV: ""}, clear=True), patch.object(dev, "build_jobs_for", return_value="6"), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+            self.assertEqual(dev.build_environment(self.root, self.cache, None)["CARGO_BUILD_JOBS"], "6")
+        for valid_jobs in ("1", "3", "16"):
+            with self.subTest(valid_jobs=valid_jobs), patch.dict(os.environ, {dev.CARGO_BUILD_JOBS_ENV: valid_jobs}, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+                self.assertEqual(dev.build_environment(self.root, self.cache, None)["CARGO_BUILD_JOBS"], valid_jobs)
+        for bad_jobs in ("0", "-1", "abc", "1.5", " 2", "2 ", " ", "2\n", "٢"):
+            with self.subTest(bad_jobs=bad_jobs), patch.dict(os.environ, {dev.CARGO_BUILD_JOBS_ENV: bad_jobs}, clear=True), patch.object(dev, "lld_link_flags", return_value=""), patch.object(dev.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(ValueError, dev.CARGO_BUILD_JOBS_ENV):
+                    dev.build_environment(self.root, self.cache, None)
 
     def test_build_environment_sccache_configuration(self):
         def only_sccache(name):
@@ -787,6 +829,44 @@ class DevCacheTest(unittest.TestCase):
         failed = json.loads((directory / "manifest.json").read_text())
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["artifacts"], {})
+
+    def test_cached_build_publishes_binaries_from_custom_target_dir(self):
+        custom_target = Path(self.directory.name) / "custom-target"
+        ignored_target = Path(self.directory.name) / "ignored-env-target"
+        with patch.dict(os.environ, {dev.CARGO_TARGET_DIR_ENV: str(ignored_target)}, clear=False):
+            dev.cached_build(
+                self.root,
+                self.cache,
+                "custom-key",
+                lambda: "custom-key",
+                lambda: write_binaries(self.root, custom_target),
+                target_dir=custom_target,
+            )
+        self.assertTrue(dev.valid_binaries(self.cache / "binaries/custom-key", "custom-key"))
+        for name in dev.BINARIES:
+            self.assertTrue((self.root / "target/dev/bin" / name).is_file())
+        self.assertFalse((self.root / "target/debug").exists())
+        self.assertFalse(ignored_target.exists())
+
+    def test_cache_root_respects_and_validates_dev_cache_dir_env(self):
+        custom_cache = Path(self.directory.name) / "env-cache"
+        resolved = dev.cache_root(self.root, {dev.DEV_CACHE_DIR_ENV: str(custom_cache / "nested" / "..")})
+        self.assertEqual(resolved, custom_cache.resolve())
+        for bad_path in ("relative/cache", ".", "   "):
+            with self.subTest(bad_path=bad_path), self.assertRaisesRegex(ValueError, dev.DEV_CACHE_DIR_ENV):
+                dev.cache_root(self.root, {dev.DEV_CACHE_DIR_ENV: bad_path})
+
+    def test_evidence_run_with_explicit_directory_skips_target_runs_dir(self):
+        for kind in ("dev-cargo", "check"):
+            with self.subTest(kind=kind):
+                worktree = self.root / f"ev-{kind}"
+                worktree.mkdir()
+                explicit = Path(self.directory.name) / f"explicit-{kind}"
+                with patch.object(dev.evidence, "source", return_value={"head": "fixture", "dirty": False, "sha256": "fixed"}):
+                    with dev.evidence.Run(worktree, kind, ["cmd"], directory=explicit):
+                        pass
+                self.assertTrue((explicit / "manifest.json").is_file())
+                self.assertFalse((worktree / "target").exists())
 
 
 class DevServeAndSyncTest(unittest.TestCase):
