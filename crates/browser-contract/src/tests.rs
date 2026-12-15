@@ -1,5 +1,6 @@
 use crate::*;
 use serde_json::json;
+use std::collections::BTreeMap;
 
 #[test]
 fn bars_page_json_shape() {
@@ -228,6 +229,19 @@ fn websocket_message_json_shape() {
 }
 
 #[test]
+fn rank_conditions_carry_a_whole_number_within_and_keep_their_json() {
+    for (wire, by) in [("traded_value", ScreenRankBy::TradedValue), ("volume", ScreenRankBy::Volume), ("gain", ScreenRankBy::Gain), ("loss", ScreenRankBy::Loss)] {
+        let sent = json!({"kind": "rank", "by": wire, "within": 50});
+        let condition: Condition = serde_json::from_value(sent.clone()).unwrap();
+        assert_eq!(condition, Condition::Rank { by, within: 50 });
+        assert_eq!(serde_json::to_value(&condition).unwrap(), sent);
+    }
+    for within in [json!(-1), json!(1.5), json!(null), json!("50")] {
+        assert!(serde_json::from_value::<Condition>(json!({"kind": "rank", "by": "volume", "within": within})).is_err(), "{within}");
+    }
+}
+
+#[test]
 fn screener_json_shape() {
     let every_kind = json!(["etf", "preferred", "reit", "spac", "managed", "investment_caution_alert", "investment_warning",
                             "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"]);
@@ -259,7 +273,7 @@ fn screener_json_shape() {
         universe: 3957,
         excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2, minute_uncovered: 0 },
         minute_basis: None,
-        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None }],
+        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None, ranks: BTreeMap::new() }],
     };
     let result_json = json!({"asOf": "2026-11-10", "collectionStartedAt": 1, "collectionCompletedAt": 2, "missingSummary": 3, "universe": 3957, "excluded": {"listedTooShort": 14, "historyShort": 120, "unconfirmed": 2},
                              "rows": [{"symbol": "005930", "name": "삼성전자", "close": 193_400.0, "changeRate": null, "matchedDate": "2026-11-09", "latestBarDate": "2026-11-10", "provisional": true}]});
@@ -302,6 +316,7 @@ fn screener_json_shape() {
             program_net_million_won: None,
             whale_net_million_won: None,
             vi_count: None,
+            ranks: BTreeMap::from([(ScreenRankBy::TradedValue, 2), (ScreenRankBy::Gain, 14)]),
         }],
     };
     let minute_result_json = serde_json::to_value(&minute_result).unwrap();
@@ -309,6 +324,7 @@ fn screener_json_shape() {
     assert_eq!(minute_result_json["minuteBasis"]["session"], json!("open"));
     assert_eq!(minute_result_json["minuteBasis"]["periods"][0]["period"], json!("5m"));
     assert_eq!(minute_result_json["rows"][0]["matchedAt"], json!(1_796_260_800));
+    assert_eq!(minute_result_json["rows"][0]["ranks"], json!({"traded_value": 2, "gain": 14}));
     assert_eq!(serde_json::from_value::<ScreenerResult>(minute_result_json).unwrap(), minute_result);
     assert_eq!(serde_json::to_value(ApiErrorReason::MinuteUnavailable).unwrap(), json!("minute_unavailable"));
 
