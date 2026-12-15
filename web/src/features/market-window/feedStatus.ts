@@ -36,3 +36,27 @@ export function useFeedDownSince(connected: boolean): number | null {
   else if (since.current === null) since.current = Date.now();
   return since.current;
 }
+
+export interface ResolvableFeedStatus {
+  readonly connected: boolean;
+  readonly rejected: SubErrorCode | null;
+  readonly downSince: number | null;
+  readonly downReason?: FeedCloseReason | null;
+}
+
+export function resolveFeedStatus<T extends ResolvableFeedStatus>(feed: T, feedClosed: boolean): T {
+  if (!feedClosed) return feed;
+  const rejected = feed.rejected === "realtime_limit" ? null : feed.rejected;
+  const connected = feed.connected || feed.downReason !== "connection_limit";
+  const downSince = connected ? null : feed.downSince;
+  const downReason = connected ? null : feed.downReason;
+  if (
+    rejected === feed.rejected
+    && connected === feed.connected
+    && downSince === feed.downSince
+    && downReason === feed.downReason
+  ) {
+    return feed;
+  }
+  return { ...feed, connected, rejected, downSince, downReason };
+}

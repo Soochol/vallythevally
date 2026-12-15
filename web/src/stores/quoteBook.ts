@@ -1,7 +1,7 @@
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
-import { retryDelay, shouldRetry } from "../api/retry";
+import { nextQuoteRetryPlan, retryDelay, shouldRetry } from "../api/retry";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
@@ -94,10 +94,11 @@ export class QuoteBook {
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly primes = new Set<readonly SymbolCode[]>();
   private primeAsked = new Set<SymbolCode>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private scheduled = false;
   private live = true;
 
-  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages }) {
+  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages; now?: () => number }) {
     deps.socket.onQuotes((e) => this.onEvent(e));
     deps.socket.watch?.((c) => this.onConnection(c));
   }
@@ -122,6 +123,7 @@ export class QuoteBook {
 
   setVenue(venue: Venue): void {
     if (venue === this.venue) return;
+    this.cancelTimers();
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
     this.primeAsked = new Set();
@@ -135,6 +137,7 @@ export class QuoteBook {
   }
 
   clear(): void {
+    this.cancelTimers();
     this.leases.clear();
     this.venue = "combined";
     this.watched = [];
@@ -227,6 +230,23 @@ export class QuoteBook {
     for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPrimedPage(page, failures);
   }
 
+  private now(): number {
+    return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  private after(ms: number, task: () => void): void {
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      task();
+    }, ms);
+    this.timers.add(id);
+  }
+
+  private cancelTimers(): void {
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+  }
+
   private async loadPrimedPage(page: QuotePage, failures: number): Promise<void> {
     const asked = this.primeAsked;
     const sameVenue = () => asked === this.primeAsked;
@@ -234,15 +254,16 @@ export class QuoteBook {
     try {
       quotes = await page.quotes;
     } catch (e) {
-      if (!shouldRetry(failures, e)) return;
-      setTimeout(() => {
+      const now = this.now();
+      if (!shouldRetry(failures, e, now)) return;
+      this.after(retryDelay(failures, e, now), () => {
         if (!sameVenue()) return;
         const primed = new Set(union(this.primes));
         const missing = page.symbols.filter((c) => primed.has(c) && this.needsPrime(c));
         const retried = new Set(missing);
         for (const code of page.symbols) if (!retried.has(code)) asked.delete(code);
         if (missing.length > 0) this.loadPrimed(missing, failures + 1);
-      }, retryDelay(failures, e));
+      });
       return;
     }
     if (!sameVenue()) return;
@@ -292,25 +313,41 @@ export class QuoteBook {
     this.load(symbols, 0, true);
   }
 
-  private load(symbols: readonly SymbolCode[], failures: number, acceptStale: boolean): void {
-    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, failures, acceptStale);
+  private load(symbols: readonly SymbolCode[], attempts: number, acceptStale: boolean, inRecovery = false): void {
+    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, attempts, acceptStale, inRecovery);
   }
 
-  private async loadPage(page: QuotePage, failures: number, acceptStale: boolean): Promise<void> {
+  private async loadPage(page: QuotePage, attempts: number, acceptStale: boolean, inRecovery = false): Promise<void> {
     const asked = new Map(page.symbols.map((c) => [c, this.entries.get(c)] as const));
     const sameEntry = (c: SymbolCode) => asked.has(c) && asked.get(c) === this.entries.get(c);
     let quotes: Quote[];
     try {
       quotes = await page.quotes;
     } catch (e) {
-      if (!shouldRetry(failures, e)) return;
-      setTimeout(() => {
-        const missing = page.symbols.filter((c) => sameEntry(c) && (this.needsQuote(c, acceptStale) || this.needsBackfill(c)));
-        if (missing.length > 0) this.load(missing, failures + 1, acceptStale);
-      }, retryDelay(failures, e));
+      this.scheduleRetry(page.symbols, sameEntry, attempts, e, acceptStale, inRecovery);
       return;
     }
     this.applyPolled(quotes, sameEntry, acceptStale);
+    this.scheduleRetry(page.symbols, sameEntry, attempts, null, acceptStale, inRecovery);
+  }
+
+  private scheduleRetry(
+    symbols: readonly SymbolCode[],
+    sameEntry: (code: SymbolCode) => boolean,
+    attempts: number,
+    error: unknown,
+    acceptStale: boolean,
+    inRecovery: boolean,
+  ): void {
+    const plan = nextQuoteRetryPlan(attempts, error, this.now(), inRecovery);
+    if (plan === null) return;
+    const needs = (c: SymbolCode) =>
+      sameEntry(c) && (plan.emptyOnly ? this.get(c).quote === undefined : this.needsQuote(c, acceptStale) || this.needsBackfill(c));
+    if (!symbols.some(needs)) return;
+    this.after(plan.delayMs, () => {
+      const missing = symbols.filter(needs);
+      if (missing.length > 0) this.load(missing, attempts + 1, acceptStale, plan.emptyOnly);
+    });
   }
 
   private needsQuote(code: SymbolCode, acceptStale: boolean): boolean {

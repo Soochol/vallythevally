@@ -150,6 +150,7 @@ export class ChartController {
   private realtimeLive = false;
   private lastRealtimeAt: UnixSeconds | null = null;
   private stalledAt: UnixSeconds | null = null;
+  private lastSubError: SubErrorCode | null = null;
   private readonly unwatch: () => void;
   private readonly detachWheelZoomGuard: () => void;
   private readonly microFeeds: ChartMicroFeeds;
@@ -462,7 +463,10 @@ export class ChartController {
         reloadCoverFrom: () => this.timeTravel.reloadCoverFrom(),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
-        subError: (code) => this.legend.setNotice(code === null ? null : SUB_ERROR_TEXT[code]),
+        subError: (code) => {
+          this.lastSubError = code;
+          this.syncSubErrorNotice();
+        },
       },
       deps.socket,
     );
@@ -530,6 +534,7 @@ export class ChartController {
   apply(next: CellView): void {
     const prev = this.view;
     this.view = next;
+    if (prev?.symbol !== next.symbol) this.lastSubError = null;
     const isIndex = isIndexCode(next.symbol);
     this.legend.setHead({
       name: next.info?.name ?? next.symbol,
@@ -574,6 +579,7 @@ export class ChartController {
         this.history = null;
         this.initialRange.release();
         this.ready = null;
+        this.lastSubError = null;
         this.legend.setNotice(null);
         this.savedMode.reset();
         this.setBars([], true);
@@ -589,6 +595,7 @@ export class ChartController {
         this.financialHoverTime = null;
       }
     }
+    if (prev?.regularClosed !== next.regularClosed) this.syncSubErrorNotice();
     const configsChanged = prev?.period !== next.period || (prev !== null && isIndexCode(prev.symbol) !== isIndex) || prev?.settings.indicators !== next.settings.indicators || prev?.settings.panels !== next.settings.panels;
     if (targetChanged) {
       this.indicators.setQuoteTarget({ symbol: next.symbol, venue: next.venue, period: next.period }, !configsChanged);
@@ -628,6 +635,14 @@ export class ChartController {
     this.legend.setDisplay(next.settings);
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.legendScheduler.renderLegend();
+  }
+
+  private syncSubErrorNotice(): void {
+    if (this.lastSubError === null || (this.lastSubError === "realtime_limit" && this.view?.regularClosed === true)) {
+      this.legend.setNotice(null);
+      return;
+    }
+    this.legend.setNotice(SUB_ERROR_TEXT[this.lastSubError]);
   }
 
   subscribePointedBar(listener: PointedBarListener): () => void {

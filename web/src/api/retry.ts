@@ -1,9 +1,39 @@
+import type { ApiErrorReason } from "./generated/ApiErrorReason";
 import { ApiRequestError } from "./http";
 
 const MAX_AUTO_WAIT_MS = 60_000;
 const MAX_AUTO_RETRIES = 2;
 const NETWORK_BACKOFF_MS = 1_000;
 export const RETRY_JITTER_MS = 1_000;
+const MISSING_RECOVERY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
+
+const TERMINAL_RECOVERY_CODES = new Set<ApiRequestError["code"]>([
+  "bad_request",
+  "forbidden",
+  "kiwoom_auth_failed",
+  "method_not_allowed",
+  "not_found",
+  "payload_too_large",
+  "signed_out",
+  "unknown_symbol",
+]);
+
+const TERMINAL_RECOVERY_REASONS = new Set<ApiErrorReason>([
+  "auth_blocked",
+  "business_rejected",
+  "invalid_request",
+  "not_configured",
+  "symbol_mismatch",
+  "token_file",
+  "token_invalid",
+  "unsupported",
+  "unsupported_by_source",
+]);
+
+export interface QuoteRetryPlan {
+  readonly delayMs: number;
+  readonly emptyOnly: boolean;
+}
 
 function autoWaitMs(error: unknown, attempt: number, now: number): number | null {
   if (!(error instanceof ApiRequestError)) return null;
@@ -22,4 +52,32 @@ export function retryDelay(failureCount: number, error: unknown, now = Date.now(
   if (wait === null) return 0;
   const scheduledByServer = error instanceof ApiRequestError && error.code !== "network";
   return scheduledByServer ? wait + Math.floor(random() * RETRY_JITTER_MS) : wait;
+}
+
+function isRecoverableQuoteError(error: unknown): error is ApiRequestError {
+  if (!(error instanceof ApiRequestError) || error.manualActionRequired) return false;
+  if (TERMINAL_RECOVERY_CODES.has(error.code)) return false;
+  if (error.reason !== null && TERMINAL_RECOVERY_REASONS.has(error.reason)) return false;
+  return true;
+}
+
+export function nextQuoteRetryPlan(
+  attempts: number,
+  error: unknown,
+  now = Date.now(),
+  inRecovery = false,
+  random: () => number = Math.random,
+): QuoteRetryPlan | null {
+  if (!inRecovery && error !== null && shouldRetry(attempts, error, now)) {
+    return { delayMs: retryDelay(attempts, error, now, random), emptyOnly: false };
+  }
+  if (error !== null && !isRecoverableQuoteError(error)) return null;
+  const step = MISSING_RECOVERY_DELAYS_MS[Math.min(attempts, MISSING_RECOVERY_DELAYS_MS.length - 1)]!;
+  if (error instanceof ApiRequestError && error.retryAt !== null) {
+    const untilMs = Math.max(0, Math.ceil(error.retryAt * 1000 - now));
+    if (untilMs > step) {
+      return { delayMs: untilMs + Math.floor(random() * RETRY_JITTER_MS), emptyOnly: true };
+    }
+  }
+  return { delayMs: step, emptyOnly: true };
 }

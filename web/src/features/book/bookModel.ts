@@ -58,11 +58,11 @@ function hasLevels(view: BookView): boolean {
 
 const hasQuantity = (levels: readonly { readonly quantity: number }[]): boolean => levels.some((level) => level.quantity > 0);
 
-const hasDepth = (view: Pick<BookView, "asks" | "bids">): boolean => hasQuantity(view.asks) || hasQuantity(view.bids);
+export const hasDepth = (view: Pick<BookView, "asks" | "bids">): boolean => hasQuantity(view.asks) || hasQuantity(view.bids);
 
 const depthStamp = (view: Pick<BookView, "asks" | "bids">, at: UnixSeconds | null): UnixSeconds | undefined => (at !== null && hasDepth(view) ? at : undefined);
 
-function zeroChangeLevels(levels: readonly BookLevel[]): readonly BookLevel[] {
+export function zeroChangeLevels(levels: readonly BookLevel[]): readonly BookLevel[] {
   return levels.every((level) => level.change === 0) ? levels : withChange(null, levels);
 }
 
@@ -208,13 +208,22 @@ const viewOf = (book: BookState): BookView | null => (book.phase === "empty" ? n
 
 export function keepClosingDepth(kept: BookView | null, book: BookState): BookView | null {
   const view = viewOf(book);
-  return view?.depthAt !== undefined && isWithinClosingBook(view.depthAt) ? view : kept;
+  if (view?.depthAt === undefined || !isWithinClosingBook(view.depthAt)) return kept;
+  if (kept?.depthAt !== undefined && kstDay(kept.depthAt) === kstDay(view.depthAt) && kept.depthAt > view.depthAt) {
+    return kept;
+  }
+  return view;
 }
 
 const isFromToday = (view: BookView | null, now: UnixSeconds): boolean => view?.depthAt !== undefined && kstDay(view.depthAt) === kstDay(now);
 
 function latestDepthToday(book: BookState, kept: BookView | null, now: UnixSeconds): BookView | null {
-  return [viewOf(book), kept].find((view) => isFromToday(view, now)) ?? null;
+  const current = viewOf(book);
+  const currentToday = isFromToday(current, now) ? current : null;
+  const keptToday = isFromToday(kept, now) ? kept : null;
+  if (currentToday === null) return keptToday;
+  if (keptToday === null) return currentToday;
+  return (keptToday.depthAt ?? 0) > (currentToday.depthAt ?? 0) ? keptToday : currentToday;
 }
 
 export function needsClosingDepth(book: BookState, kept: BookView | null, now: UnixSeconds): boolean {

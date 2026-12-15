@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
+import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
@@ -18,7 +19,8 @@ const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) =
 test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 페이지가 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).getByRole("button")).toHaveCount(0);
+  await expect(rail(page).getByRole("button")).toHaveCount(1);
+  await expect(rail(page).getByRole("button")).toHaveAccessibleName("화이트 모드로 바꾸기");
   for (const [label, path] of PAGES) {
     await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
@@ -295,5 +297,95 @@ test.describe("390×844", () => {
     await tabs.getByRole("button", { name: "홈", exact: true }).click();
     await expect(page).toHaveURL(/\/\?tab=home$/);
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  });
+});
+
+const themeToggle = (page: Page) => rail(page).getByRole("button", { name: /모드로 바꾸기$/ });
+const storedTheme = (page: Page) => page.evaluate(() => localStorage.getItem("vally.theme"));
+
+test("레일 맨 아래 버튼은 바뀔 모드를 보이고 누르면 화면 색을 바꿔 새로 고침 뒤에도 지킨다", async ({ page }) => {
+  await page.goto("/");
+  const html = page.locator("html");
+  await expect(themeToggle(page)).toHaveText("화이트");
+  await expect(themeToggle(page)).toHaveAccessibleName("화이트 모드로 바꾸기");
+  await themeToggle(page).click();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(themeToggle(page)).toHaveText("다크");
+  await expect(themeToggle(page)).toHaveAccessibleName("다크 모드로 바꾸기");
+  await expect.poll(() => storedTheme(page)).toBe("editorial-light");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(themeToggle(page)).toHaveText("다크");
+  await themeToggle(page).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => storedTheme(page)).toBe("editorial-dark");
+});
+
+test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서로 따라 바뀐다", async ({ page }) => {
+  await page.goto("/");
+  const menuItem = (name: string) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name });
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  const setting = (name: string) => settings.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name, exact: true });
+
+  await themeToggle(page).click();
+  await accountMenuButton(page).click();
+  await expect(menuItem("화이트")).toHaveAttribute("aria-checked", "true");
+  await menuItem("다크").click();
+  await expect(themeToggle(page)).toHaveText("화이트");
+  await page.keyboard.press("Escape");
+
+  await openSystemSettings(page);
+  await settings.getByRole("tab", { name: /^일반/ }).click();
+  await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
+  await setting("화이트").click();
+  await expect(rail(page).locator(".page-rail-theme")).toHaveText("다크");
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  await accountMenuButton(page).click();
+  await expect(menuItem("화이트")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await themeToggle(page).click();
+  await openSystemSettings(page);
+  await settings.getByRole("tab", { name: /^일반/ }).click();
+  await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
+});
+
+test("색상 모드 버튼은 모든 쪽에서 레일 항목과 겹치지 않고 맨 아래에 44px로 있다", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  for (const label of ["작업 영역", ...PAGES.map(([name]) => name), "백테스트"]) {
+    await railLink(page, label).click();
+    await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
+    await expect(themeToggle(page)).toBeVisible();
+    const button = (await themeToggle(page).boundingBox())!;
+    const last = (await rail(page).getByRole("link").last().boundingBox())!;
+    const frame = (await rail(page).boundingBox())!;
+    expect(button.height).toBe(44);
+    expect(button.y).toBeGreaterThanOrEqual(last.y + last.height);
+    expect(frame.y + frame.height - (button.y + button.height)).toBe(4);
+  }
+});
+
+test("색상 모드 버튼은 Tab으로 닿고 키보드 Enter와 Space로 바뀐다", async ({ page }) => {
+  await page.goto("/market");
+  const html = page.locator("html");
+  await railLink(page, "백테스트").focus();
+  await page.keyboard.press("Tab");
+  await expect(themeToggle(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(themeToggle(page)).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(html).toHaveAttribute("data-theme", "dark");
+});
+
+test.describe("휴대폰 폭", () => {
+  test.use(PHONE);
+
+  test("색상 모드 버튼이 보이지 않는다", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("navigation").first()).toBeVisible();
+    await expect(page.locator(".page-rail-theme")).toHaveCount(0);
   });
 });

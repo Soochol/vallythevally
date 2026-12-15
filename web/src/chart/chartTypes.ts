@@ -75,6 +75,7 @@ export interface CellView {
   previewIndicator?: string | null;
   compareNames?: Readonly<Partial<Record<SymbolCode, string>>>;
   keepDateOnPeriodChange?: boolean;
+  regularClosed?: boolean;
 }
 
 export type HistoryEnd = "intraday" | "longer";

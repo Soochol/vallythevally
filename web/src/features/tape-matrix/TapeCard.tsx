@@ -6,6 +6,7 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
 import { viForExpected } from "../../stores/expectedHistory";
+import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { quoteBook } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
@@ -13,7 +14,7 @@ import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
 import { CloseIcon, GripIcon, RetryIcon } from "../../ui/icons";
-import { feedDownText } from "../market-window/feedStatus";
+import { feedDownText, resolveFeedStatus } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
@@ -176,8 +177,10 @@ export const TapeCard = memo(function TapeCard({
   useEffect(() => (active ? quoteBook.lease([code]) : undefined), [code, active]);
 
   const info = useSymbolInfo(code).data;
+  const feedClosed = useSymbolRegularClosed(code);
   const watchQuote = useWatchQuote(code);
   const feed = useBookFeed(code, venue, null, active, { summary: false });
+  const feedStatus = resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: null, downReason: feed.downReason }, feedClosed);
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nowSeconds = useMarketSessionSeconds(active, venue === "combined" && nxtVi?.active === true);
@@ -282,7 +285,7 @@ export const TapeCard = memo(function TapeCard({
       data-selected={selected && !editMode ? "" : undefined}
       data-rate={show.rate ? "" : undefined}
       data-nobars={show.bars ? undefined : ""}
-      data-stale={!feed.connected && hasLevels ? "" : undefined}
+      data-stale={!feedStatus.connected && hasLevels ? "" : undefined}
       data-dragging={dragging ? "" : undefined}
       data-drag-over={dragOver ? "" : undefined}
       draggable={editMode}
@@ -382,9 +385,9 @@ export const TapeCard = memo(function TapeCard({
               <span>받지 못했습니다</span>
               <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
             </div>
-          ) : feed.rejected !== null && feed.rejected !== "realtime_limit" ? (
-            <div className="tm-book-empty">{tapeRejectedMessage(feed.rejected)}</div>
-          ) : feed.rejected === null && !feed.connected ? (
+          ) : feedStatus.rejected !== null && feedStatus.rejected !== "realtime_limit" ? (
+            <div className="tm-book-empty">{tapeRejectedMessage(feedStatus.rejected)}</div>
+          ) : feedStatus.rejected === null && !feedStatus.connected ? (
             <div className="tm-book-empty">연결 대기 중</div>
           ) : (
             <div className="tm-book-empty">호가 대기 중</div>
@@ -420,14 +423,14 @@ export const TapeCard = memo(function TapeCard({
           </>
         )}
       </div>
-      {feed.rejected !== null ? (
+      {feedStatus.rejected !== null ? (
         <div
           className="tm-card-status"
-          data-testid={feed.rejected === "realtime_limit" ? `tape-limit-${code}` : `tape-rejected-${code}`}
+          data-testid={feedStatus.rejected === "realtime_limit" ? `tape-limit-${code}` : `tape-rejected-${code}`}
         >
-          <span>{tapeRejectedMessage(feed.rejected)}</span>
+          <span>{tapeRejectedMessage(feedStatus.rejected)}</span>
         </div>
-      ) : !feed.connected ? (
+      ) : !feedStatus.connected ? (
         <div className="tm-card-status" data-testid={`tape-disconnected-${code}`}>
           <span>{disconnectedText}</span>
         </div>

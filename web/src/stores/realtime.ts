@@ -158,7 +158,7 @@ export function startRealtime(mode: ServerModeKind): void {
   stopPublicWhaleGate = bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore);
 }
 
-export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });
+export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages, now: () => serverNow(useServerClock.getState().serverTimeOrigin) });
 export const viBook = new ViBook(marketSocket);
 export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBook);
 export const whaleBook = new WhaleBook(marketSocket);

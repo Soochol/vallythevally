@@ -13,6 +13,7 @@ import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
+import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
@@ -63,6 +64,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const crosshairScope = useUiStore((s) => (s.prefs.crosshairSync.enabled ? s.prefs.crosshairSync.scope : null));
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
   const info = useSymbolInfo(cell.symbol).data;
+  const regularClosed = useSymbolRegularClosed(cell.symbol);
   const appVenue = useVenue();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const venue = shownVenue(cell.symbol, appVenue, info);
@@ -145,8 +147,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, layoutId, layoutSession, crosshairScope, cell.symbol, cell.link]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange });
-  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange]);
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange, regularClosed });
+  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange, regularClosed]);
 
   useEffect(() => {
     const root = chartEl.current;

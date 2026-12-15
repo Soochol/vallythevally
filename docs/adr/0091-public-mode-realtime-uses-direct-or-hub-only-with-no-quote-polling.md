@@ -1,10 +1,10 @@
 # 공개 모드 실시간 현재가는 직결이나 허브만 쓰고 주기 조회를 없앤다
 
-다중 사용자 공개 모드에서 브라우저 탭마다 `/api/quotes`를 5초 간격으로, `/api/heatmap/board`를 30초 간격으로 되풀이 조회하면 키 유무와 관계없이 공용 조회 풀과 서버 읽기 한도를 소모한다. 시세 허브(`feed-hub`)는 수집 탭의 `0B` 체결로 `quote` 채널을 발행하고, 사용자 PC 직결 엔진(`EngineFeed`)도 같은 `0B` 체결을 `kiwoom-core::quote_data`로 변환해 같은 `QuoteState` 계약으로 전달할 수 있다. 따라서 공개 모드의 REST 현재가와 히트맵 보드 조회는 처음 열 때 한 번으로 한정한다.
+다중 사용자 공개 모드에서 브라우저 탭마다 `/api/quotes`를 5초 간격으로, `/api/heatmap/board`를 30초 간격으로 되풀이 조회하면 키 유무와 관계없이 공용 조회 풀과 서버 읽기 한도를 소모한다. 시세 허브(`feed-hub`)는 수집 탭의 `0B` 체결로 `quote` 채널을 발행하고, 사용자 PC 직결 엔진(`EngineFeed`)도 같은 `0B` 체결을 `kiwoom-core::quote_data`로 변환해 같은 `QuoteState` 계약으로 전달할 수 있다. 따라서 공개 모드의 REST 현재가와 히트맵 보드 조회는 처음 열 때 한 번으로 한정하고, 첫 `/api/quotes` 조회에서 값을 못 받아 비어 있는 보이는 줄만 제한된 간격으로 복구한다.
 
 ## 정한 것
 
-- **주기 REST 조회 제거.** 공개 모드에서 `/api/quotes` 5초 되풀이 조회(`restWatchRoute`)와 `/api/heatmap/board` 30초 되풀이 조회를 없앤다. 관심종목과 히트맵은 열 때 처음 값만 REST로 한 번 받는다.
+- **주기 REST 조회 제거와 빈 줄 복구.** 공개 모드에서 `/api/quotes` 5초 되풀이 조회(`restWatchRoute`)와 `/api/heatmap/board` 30초 되풀이 조회를 없앤다. 관심종목과 히트맵은 열 때 처음 값만 REST로 한 번 받으며, 값이 한 번이라도 들어온 줄은 REST로 다시 묻지 않는다. 다만 첫 `/api/quotes` 응답에서 일부 종목이 빠졌거나 일시 실패해 값이 한 번도 없는 보이는 줄(`QuoteBook`의 `lease` 중 `quote === undefined`)은 빈 채로 굳지 않도록 빠진 종목만 `5초 → 15초 → 30초 → 60초`(한 묶음 첫 1분 4회 이하, 이후 분당 1회 이하) 간격으로 다시 묻고 값이 채워지면 멈춘다. `manualActionRequired` 실패와 영구 오류는 다시 묻지 않고, 서버가 `retryAt`을 주면 그 시각 전에는 다시 묻지 않는다.
 - **실시간 경로 단일화.** 공개 모드 관심종목·히트맵의 이후 현재가 갱신은 `publicWatchRoute`(`MarketSocket.routeWatch`)가 직결 엔진(`EngineFeed` `quote`·`index` 채널)이나 시세 허브(`feed-hub` `quote`·`index` 채널)로만 받는다.
 - **거래소별 `quote` 분리.** `quote` 채널은 `combined`·`krx`·`nxt`를 모두 지원한다. `kiwoom-core::quote_data`는 통합(`combined`)에 통합 누적거래량·거래대금·시고저가를 싣고, 체결 거래소가 `KRX` 또는 `NXT`로 밝혀진 체결은 해당 거래소 `quote`로 현재가와 기준가만 보낸다(`open`·`high`·`low`·`volume`·`traded_won`은 `0`). `QuoteBook`은 단일 거래소 실시간 현재가를 합칠 때 `volume === 0`이면 처음 REST로 받은 그 거래소의 거래량·거래대금을 유지해 통합 값이 섞이지 않게 한다.
 - **지수 허브 우선과 직결 폴백.** 지수(`IDX:*`)는 허브 `index` 채널을 먼저 구독해 직결 자리를 아낀다. 허브 연결당 구독 상한(`max_subscriptions`)은 주식 스트림에만 적용하고 비주식(`index`·`vi`·`whales`)은 별도 상한(`MAX_NON_STOCK_SUBSCRIPTIONS = 64`)으로 분리한다. 허브가 없거나 지수 구독을 거절하고 직결 엔진이 있으면 `publicWatchRoute`가 직결 `index` 채널(`0J`, `TAG_INDEX`)로 폴백한다.

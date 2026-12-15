@@ -1,5 +1,5 @@
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { keepPreviousData, QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
 import type { Fundamentals } from "./generated/Fundamentals";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolInfo } from "./generated/SymbolInfo";
@@ -49,9 +49,14 @@ export function useSymbolSearch(normalized: string, filters: SymbolSearchFilters
   return { ...useQuery(symbolSearchQuery(q, filters)), query: q };
 }
 
+const DETACHED_QUERY_CLIENT = new QueryClient({
+  defaultOptions: { queries: { enabled: false, retry: false, gcTime: 0 } },
+});
+
 /** `GET /api/symbols/:code`. 없으면 unknown_symbol. */
 export function useSymbolInfo(code: SymbolCode | null) {
-  return useQuery(symbolInfoQuery(code ?? ""));
+  const queryClient = useContext(QueryClientContext);
+  return useQuery(symbolInfoQuery(code ?? "", queryClient !== undefined), queryClient ?? DETACHED_QUERY_CLIENT);
 }
 
 export function fetchSymbolInfo(code: SymbolCode, signal?: AbortSignal): Promise<SymbolInfo> {
