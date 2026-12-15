@@ -5,7 +5,7 @@ import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
-import { FILL_PARTIAL_MS, MAX_FILL_PAGES, olderPageLimit } from "./olderCover";
+import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
 import { isRegularHours } from "../lib/time";
 
 /** 칸 하나가 지금 가진 봉. bars는 확정 봉(t 오름차순), current는 진행 중 구간의 봉. */
@@ -134,6 +134,7 @@ export interface FeedListener {
   /** 과거 페이지를 받지 못했다. 가진 봉은 그대로다. `retryOlder`나 다시 열기 전까지 과거 페이지를 받지 않는다. */
   olderFailed(error: ApiRequestError): void;
   olderLoading?(): void;
+  reloadCoverFrom?(): UnixSeconds | null;
   /** 실시간으로 현재 봉이 바뀌었다. bar의 t는 가진 봉의 마지막 t보다 이르지 않다. */
   live(history: History, bar: Bar): void;
   confirmed(history: History, bar: Bar): void;
@@ -195,7 +196,7 @@ export class BarFeed {
     this.seqFloor = null;
     this.olderFailed = false;
     if (this.socket && !this.unsubscribe) this.unsubscribe = this.socket.subscribe(key, (m) => this.onSocket(m));
-    this.fetchPage(key, this.abort.signal).then(
+    this.fetchLatestCovering(key, gen, this.abort.signal).then(
       (page) => {
         if (gen !== this.generation) return;
         const buffered = this.buffer ?? [];
@@ -214,6 +215,20 @@ export class BarFeed {
         this.listener.failed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
       },
     );
+  }
+
+  private async fetchLatestCovering(key: SeriesKey, gen: number, signal: AbortSignal): Promise<FetchedPage> {
+    let page = await this.fetchPage(key, signal);
+    for (let pages = 0; pages < MAX_FILL_PAGES && gen === this.generation; pages++) {
+      const coverFrom = this.listener.reloadCoverFrom?.() ?? null;
+      const first = page.bars[0];
+      if (coverFrom === null || !first || first.t <= coverFrom || page.nextBefore === null) break;
+      const older = await this.fetchPage({ ...key, before: page.nextBefore, limit: OLDER_PAGE_MAX }, signal);
+      const bars = barsBefore(older.bars, first);
+      if (bars.length === 0 && older.nextBefore === page.nextBefore) break;
+      page = { ...page, bars: bars.concat(page.bars), nextBefore: older.nextBefore };
+    }
+    return page;
   }
 
   get filling(): boolean {

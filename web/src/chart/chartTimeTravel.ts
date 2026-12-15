@@ -98,6 +98,7 @@ export interface ChartTimeTravelHost {
   readonly exposeBarsToE2e: () => void;
   readonly withDataGuard: (f: () => void) => void;
   readonly preserveTime: (change: () => void) => void;
+  readonly preserveView: (change: () => void) => void;
   readonly syncFinancials: () => void;
   readonly syncCompare: () => void;
   readonly syncMicroFeeds: () => void;
@@ -135,6 +136,7 @@ export class ChartTimeTravel {
     },
   );
   private soughtPast = false;
+  private reloadingShownBars = false;
   private pendingEnd: UnixSeconds | null = null;
   private fittedEnd: UnixSeconds | null = null;
   private dayCutoffState: DayCutoffState = LIVE_DAY_CUTOFF;
@@ -190,7 +192,22 @@ export class ChartTimeTravel {
     this.extendingJump = false;
   }
 
+  reloadCoverFrom(): UnixSeconds | null {
+    return this.keepsViewOnReset() ? this.host.legendScheduler().leftT() : null;
+  }
+
+  private keepsViewOnReset(): boolean {
+    return (this.host.ready() !== null || this.reloadingShownBars)
+      && this.host.bars().length > 0
+      && this.pendingKeep === null
+      && this.pendingEnd === null
+      && this.exitingJump === null
+      && !this.returningToLive
+      && !this.host.tickReplay().isActive();
+  }
+
   onReloadReset(): void {
+    this.reloadingShownBars = this.host.feed().activeDate === null && this.keepsViewOnReset();
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
@@ -232,6 +249,7 @@ export class ChartTimeTravel {
     const wasExtendingJump = this.extendingJump;
     const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
     this.jumpToken++;
+    this.reloadingShownBars = false;
     this.enteringJump = null;
     this.exitingJump = null;
     this.returningToLive = false;
@@ -923,6 +941,8 @@ export class ChartTimeTravel {
   }
 
   onReset(raw: History): void {
+    const keepsView = this.keepsViewOnReset();
+    this.reloadingShownBars = false;
     this.returningToLive = false;
     this.host.setRawHistory(raw);
     if (this.host.tickReplay().onReset(raw)) return;
@@ -961,7 +981,7 @@ export class ChartTimeTravel {
         if (notice) this.host.onNotice?.(notice);
       }
     }
-    const replacing = this.host.savedMode().consumeReplace() && this.host.ready() !== null && pendingKeep === null && !fromExitingJump;
+    this.host.savedMode().consumeReplace();
     const h = this.host.deriveHistory(raw);
     this.host.setHistory(h);
     this.host.setHoverIndex(null);
@@ -974,8 +994,9 @@ export class ChartTimeTravel {
       this.host.indicators().reset(h);
       this.host.syncFinancials();
     };
-    if (replacing && bars.length > 0) {
-      this.host.preserveTime(applyBars);
+    if (keepsView && bars.length > 0) {
+      this.host.preserveView(applyBars);
+      this.olderFill.coverNextFrame();
     } else {
       this.host.withDataGuard(() => {
         applyBars();

@@ -4,9 +4,13 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { JumpBarsPage } from "../src/api/generated/JumpBarsPage";
 import type { Period } from "../src/api/generated/Period";
 import { defaultChartSettings } from "../src/chart/settings";
+import type { StreamRef } from "../src/feed/protocol";
 import { installChartProbe } from "./chart-probe";
+import { FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
+import { maintenanceReply } from "./fixtures/kiwoom-outage";
 import { openAdd } from "./indicator-ui";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, SEARCH_BUTTON_TITLE, test, withFirstChart, type Scenario } from "./harness";
+import { PHONE } from "./phone";
 
 type Idle = { period: Extract<Period, "1m" | "D">; visibleBars: number | null; open: "layout" | "pick"; sessionEnd?: number };
 type LiveFrame = { bar: Bar; type?: "bar" | "confirmed" };
@@ -59,10 +63,14 @@ function pageBefore(all: Bar[], url: URL, before: number | null) {
   return { bars, nextBefore: start > 0 ? bars[0]!.t : null };
 }
 
-function serve(scenario: Scenario, all: Bar[], period: string) {
+type Outage = { failing: "none" | "latest" | "older" };
+type Serving = { bars?: Bar[]; outage?: Outage; subscribed?: () => boolean };
+
+function serve(scenario: Scenario, all: Bar[], period: string, outage: Outage = { failing: "none" }) {
   scenario.on((url) => url.pathname === "/api/bars", (request) => {
     const url = new URL(request.url());
     const before = url.searchParams.get("before");
+    if (outage.failing === (before === null ? "latest" : "older")) return maintenanceReply(null);
     const body: BarsPage = { symbol: url.searchParams.get("symbol")!, venue: null, period: period as never, ...pageBefore(all, url, before === null ? null : Number(before)), current: null, seq: null };
     return { body };
   });
@@ -100,10 +108,10 @@ async function settled(page: Page) {
   });
 }
 
-async function openIdle(page: Page, scenario: Scenario, idle: Idle): Promise<string> {
+async function openIdle(page: Page, scenario: Scenario, idle: Idle, { bars = history(idle.period, idle.sessionEnd ?? NOW), outage, subscribed }: Serving = {}): Promise<string> {
   await page.clock.install({ time: scenario.now });
   await page.addInitScript(installChartProbe);
-  serve(scenario, history(idle.period, idle.sessionEnd ?? NOW), idle.period);
+  serve(scenario, bars, idle.period, outage);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: SYMBOL, venue: "combined", period: idle.period, chartSettings: { ...defaultChartSettings(idle.period), visibleBars: idle.visibleBars } }) });
   await openChart(page, "/");
@@ -125,7 +133,7 @@ async function openIdle(page: Page, scenario: Scenario, idle: Idle): Promise<str
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     symbol = PICKED.code;
   }
-  await pollSaved(() => scenario.live.subscriptions().some((s) => s.symbol === symbol)).toBe(true);
+  await pollSaved(subscribed ?? (() => scenario.live.subscriptions().some((s) => s.symbol === symbol))).toBe(true);
   await settled(page);
   return symbol;
 }
@@ -259,3 +267,157 @@ for (const [change, apply] of Object.entries(SETTING_CHANGES)) {
     expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(opened));
   });
 }
+
+type Placement = { from: number; to: number };
+
+const PLACEMENTS: Record<string, (view: View) => Placement> = {
+  "moved to the past": ({ range }) => ({ from: range.from - 60, to: range.to - 60 }),
+  "zoomed in on the past": ({ series }) => ({ from: series - 200, to: series - 150 }),
+  "zoomed in at the latest bar": ({ series, rightOffset }) => ({ from: series - 60, to: series - 1 + rightOffset }),
+  "moved before the latest page": ({ range, series }) => ({ from: range.from - series, to: range.to - series }),
+};
+
+const latestPage = (page: Page, symbol: string) => page.waitForResponse((response) => {
+  const url = new URL(response.url());
+  return url.pathname === "/api/bars" && url.searchParams.get("symbol") === symbol && !url.searchParams.has("before") && url.searchParams.get("limit") !== "1";
+});
+
+function signalReload(scenario: Scenario, symbol: string) {
+  const subscription = scenario.live.subscriptions().find((s) => s.symbol === symbol)!;
+  scenario.live.emit({ type: "reload", sub: subscription.sub, seq: 1_000_000, reason: "gap_filled", from: null });
+}
+
+async function place(page: Page, rangeOf: (view: View) => Placement): Promise<View> {
+  const opened = await viewOf(page);
+  await page.evaluate((range) => window.chartProbe.chart.timeScale().setVisibleLogicalRange(range), rangeOf(opened));
+  await page.clock.fastForward(TICK_STEP_MS);
+  await settled(page);
+  const placed = await viewOf(page);
+  expect(barsOnScreen(placed)).not.toEqual(barsOnScreen(opened));
+  return placed;
+}
+
+async function reloadBars(page: Page, scenario: Scenario, symbol: string) {
+  const latest = latestPage(page, symbol);
+  signalReload(scenario, symbol);
+  await latest;
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.clock.fastForward(TICK_STEP_MS);
+  await settled(page);
+}
+
+for (const [placement, rangeOf] of Object.entries(PLACEMENTS)) {
+  test("bars reload after the user " + placement + " keeps the visible range", async ({ page, scenario }) => {
+    const symbol = await openIdle(page, scenario, { ...MINUTE_AUTO, open: "layout" });
+    const placed = await place(page, rangeOf);
+    await reloadBars(page, scenario, symbol);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+  });
+}
+
+const MISSED_MINUTES = 10;
+
+for (const [placement, rangeOf] of Object.entries({ "left the first fit alone": null, "zoomed in at the latest bar": PLACEMENTS["zoomed in at the latest bar"]! })) {
+  test("bars reload with missed minutes after the user " + placement + " follows the latest bar", async ({ page, scenario }) => {
+    const bars = history("1m", NOW);
+    const symbol = await openIdle(page, scenario, { ...MINUTE_AUTO, open: "layout" }, { bars });
+    if (rangeOf !== null) await page.evaluate((range) => window.chartProbe.chart.timeScale().setVisibleLogicalRange(range), rangeOf(await viewOf(page)));
+    await page.clock.fastForward(TICK_STEP_MS);
+    await settled(page);
+    const placed = await viewOf(page);
+    const last = bars.at(-1)!;
+    for (let minute = 1; minute <= MISSED_MINUTES; minute++) bars.push({ ...last, t: last.t + minute * MINUTE });
+    await reloadBars(page, scenario, symbol);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-last-bar-t", String(last.t + MISSED_MINUTES * MINUTE));
+    expect(windowOf(await viewOf(page))).toEqual(windowOf(placed));
+  });
+}
+
+const FAILURES: readonly { failing: "latest" | "older"; placement: string }[] = [
+  { failing: "latest", placement: "moved to the past" },
+  { failing: "older", placement: "moved before the latest page" },
+];
+
+for (const { failing, placement } of FAILURES) {
+  test("bars reload that fails on the " + failing + " page and is retried keeps the visible range", async ({ page, scenario }) => {
+    const outage: Outage = { failing: "none" };
+    const symbol = await openIdle(page, scenario, { ...MINUTE_AUTO, open: "layout" }, { outage });
+    const placed = await place(page, PLACEMENTS[placement]!);
+    outage.failing = failing;
+    signalReload(scenario, symbol);
+    const kept = cell(page).getByTestId("cell-kept-bars");
+    await expect(kept).toBeVisible();
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+
+    outage.failing = "none";
+    await kept.getByRole("button", { name: "다시 시도" }).click();
+    await expect(kept).toHaveCount(0);
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+  });
+}
+
+const hubTest = test.extend<{ hub: FakeFeedHub }>({
+  hub: async ({ context }, use) => {
+    const hub = await FakeFeedHub.start();
+    await showFeedHubMeta(context, hub.url);
+    await hub.routeApi(context);
+    await use(hub);
+    await hub.close();
+  },
+});
+
+const HUB_BARS: StreamRef = { channel: "bars", venue: "combined", symbol: SYMBOL };
+const HIDDEN_MS = 50_000;
+
+for (const period of ["1m", "D"] as const) {
+  hubTest("tab hidden until the hub drops its " + period + " bars, then shown, keeps the visible range", async ({ page, scenario, hub }) => {
+    const sent = (type: "subscribe" | "unsubscribe") => hub.messages().filter((m) => m.type === type && m.channel === "bars" && m.symbol === SYMBOL).length;
+    await openIdle(page, scenario, { period, visibleBars: null, open: "layout" }, { subscribed: () => sent("subscribe") > 0 });
+    const chart = chartOf(cell(page));
+    const pushMinute = (minute: number, close: number) => hub.push(HUB_BARS, { channel: "bars", data: { coveredFromMs: (NOW - MINUTE) * 1000, bars: [{ startMs: (NOW + minute * MINUTE) * 1000, open: close, high: close, low: close, close, volume: 1 }] } });
+    pushMinute(0, 995_100);
+    await expect(chart).toHaveAttribute("data-last-close", "995100");
+    const placed = await place(page, PLACEMENTS["moved to the past"]!);
+
+    await setVisible(page, false);
+    await expect.poll(() => sent("unsubscribe")).toBe(1);
+    await page.clock.fastForward(HIDDEN_MS);
+    hub.epoch += 1;
+    pushMinute(0, 995_200);
+    const latest = latestPage(page, SYMBOL);
+    await setVisible(page, true);
+    await latest;
+    await expect(chart).toHaveAttribute("data-last-close", "995200");
+    await page.clock.fastForward(TICK_STEP_MS);
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+  });
+}
+
+test.describe("phone", () => {
+  test.use({ ...PHONE });
+
+  test("phone chart hidden and resumed keeps the visible range", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await page.addInitScript(installChartProbe);
+    serve(scenario, history("D", NOW), "D");
+    await openChart(page, "/?screen=stock&code=" + SYMBOL);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    await settled(page);
+    const placed = await place(page, PLACEMENTS["moved to the past"]!);
+    const live = page.locator('[data-phone-live="true"]').filter({ has: cell(page) });
+    await setVisible(page, false);
+    await page.clock.fastForward(HIDDEN_MS);
+    await expect(live).toHaveCount(0);
+    const latest = latestPage(page, SYMBOL);
+    await setVisible(page, true);
+    await latest;
+    await expect(live).toHaveCount(1);
+    await page.clock.fastForward(TICK_STEP_MS);
+    await settled(page);
+    expect(barsOnScreen(await viewOf(page))).toEqual(barsOnScreen(placed));
+  });
+});

@@ -214,6 +214,7 @@ export class JumpableFeed {
       subError: (code) => {
         this.listener.subError(code);
       },
+      reloadCoverFrom: () => this.listener.reloadCoverFrom?.() ?? null,
     };
   }
 
