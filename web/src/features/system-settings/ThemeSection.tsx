@@ -1,9 +1,9 @@
-import { useSyncExternalStore } from "react";
-import { appliedThemeMode, chooseThemeMode, DEFAULT_THEME_MODE, subscribeTheme, THEME_MODE_OPTIONS } from "../../persist/theme";
+import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { Segmented } from "../ui/Segmented";
 
 export function ThemeSection() {
-  const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
+  const mode = useThemeMode();
   return (
     <section aria-label="화면 색상" className="sys-section sys-section-loose border-t border-line bg-transparent">
       <div className="flex flex-wrap items-center justify-between gap-3">
