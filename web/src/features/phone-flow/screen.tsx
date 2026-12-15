@@ -9,6 +9,7 @@ import { WhaleSection } from "./WhaleSection";
 import "./phoneFlow.css";
 
 export default function PhoneFlowScreen({
+  active,
   liveActive,
   symbol,
   section,
@@ -24,7 +25,7 @@ export default function PhoneFlowScreen({
       case "whale":
         return <WhaleSection live={liveActive} onOpenStock={onOpenStock} />;
       case "program":
-        return <ProgramSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
+        return <ProgramSection active={active} live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       case "investors":
         return <InvestorsSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       case "brokers":

@@ -18,10 +18,19 @@ export interface SeatWantsDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
+export interface WantOptions {
+  readonly keepHidden?: boolean;
+}
+
 interface Want {
   readonly symbol: string;
   readonly priority: WantPriority;
   readonly order: number;
+  readonly keepHidden: boolean;
+}
+
+export function sameSymbols(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((symbol, index) => symbol === b[index]);
 }
 
 export class SeatWants {
@@ -29,16 +38,17 @@ export class SeatWants {
   private nextOrder = 0;
   private timer: unknown = null;
   private sent: readonly string[] = [];
+  private sentHidden: readonly string[] = [];
   private suspended = false;
 
   constructor(
-    private readonly send: (symbols: readonly string[]) => void,
+    private readonly send: (symbols: readonly string[], hiddenSymbols: readonly string[]) => void,
     private readonly deps: SeatWantsDeps,
   ) {}
 
-  add(symbol: string, priority: WantPriority): () => void {
+  add(symbol: string, priority: WantPriority, options?: WantOptions): () => void {
     if (!WANT_SYMBOL.test(symbol)) return () => {};
-    const want: Want = { symbol, priority, order: this.nextOrder++ };
+    const want: Want = { symbol, priority, order: this.nextOrder++, keepHidden: options?.keepHidden === true };
     this.wants.add(want);
     this.schedule();
     return () => {
@@ -53,8 +63,17 @@ export class SeatWants {
   }
 
   list(): string[] {
+    return this.ranked(() => true);
+  }
+
+  hiddenList(): string[] {
+    return this.ranked((want) => want.keepHidden);
+  }
+
+  private ranked(predicate: (want: Want) => boolean): string[] {
     const best = new Map<string, Want>();
     for (const want of this.wants) {
+      if (!predicate(want)) continue;
       const known = best.get(want.symbol);
       if (!known || want.priority < known.priority || (want.priority === known.priority && want.order < known.order)) best.set(want.symbol, want);
     }
@@ -69,9 +88,11 @@ export class SeatWants {
     this.timer = this.deps.setTimer(() => {
       this.timer = null;
       const next = this.suspended ? [] : this.list();
-      if (next.length === this.sent.length && next.every((symbol, index) => symbol === this.sent[index])) return;
+      const nextHidden = this.suspended ? [] : this.hiddenList();
+      if (sameSymbols(next, this.sent) && sameSymbols(nextHidden, this.sentHidden)) return;
       this.sent = next;
-      this.send(next);
+      this.sentHidden = nextHidden;
+      this.send(next, nextHidden);
     }, WANT_DEBOUNCE_MS);
   }
 }

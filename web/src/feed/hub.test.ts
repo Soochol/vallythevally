@@ -65,6 +65,7 @@ const state = (tab: Tab, visible: boolean, wants: StreamRef[], tiers?: Readonly<
   hub.receive(tab, tiers !== undefined ? { type: "state", visible, wants, tiers } : { type: "state", visible, wants });
 const grant = (tab: Tab) => hub.receive(tab, { type: "ticket", grant: { url: URL_BASE, ticket: "t/1+" } });
 const trades = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "trades", data: [{ atMs: 1_000 * sequence, price, quantity: 1, side: "buy", venue: "unknown" }] } });
+const book = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "krx", symbol: 4, sequence, body: { channel: "book", data: { atMs: 1_000 * sequence, asks: [{ price, quantity: 1 }], bids: [], totalAskQuantity: 1, totalBidQuantity: 0, expected: null } } });
 
 function openWith(tab: Tab) {
   grant(tab);
@@ -308,41 +309,45 @@ describe("확장 채널 캐시", () => {
 });
 
 describe("가려진 탭", () => {
-  test("모든 탭이 가려져야 구독을 내리고, 다시 보이면 마지막 순번부터 이어 받는다", () => {
+  test("모든 탭이 가려져야 호가 구독을 내리고 다시 보이면 마지막 순번부터 이어 받으며, 체결은 가린 탭에서도 유지된다", () => {
     const a = new Tab();
     const b = new Tab();
     state(a, true, [TRADES, BOOK]);
-    state(b, true, [TRADES]);
+    state(b, true, [BOOK]);
     openWith(a);
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
-    socket().frame(trades(4, 70_000, "snapshot"));
-    state(b, false, [TRADES]);
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 4, epoch: 11 });
+    socket().frame(book(4, 70_000, "snapshot"));
+    state(b, false, [BOOK]);
     expect(socket().sent.filter((m) => m.type === "unsubscribe")).toEqual([]);
     state(a, false, [TRADES, BOOK]);
     expect(socket().sent.filter((m) => m.type === "unsubscribe")).toEqual([
-      { type: "unsubscribe", ...TRADES },
       { type: "unsubscribe", ...BOOK },
     ]);
-    expect(hub.upstreamCount()).toBe(0);
+    expect(hub.upstreamCount()).toBe(1);
 
-    socket().frame(trades(5, 70_200));
-    expect(a.events().filter((e) => e.type === "frame")).toHaveLength(1);
+    socket().frame(book(5, 70_200));
+    expect(a.events().filter((e) => e.type === "frame" && e.stream.channel === "book")).toHaveLength(1);
 
-    state(a, true, [TRADES]);
-    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...TRADES, resumeAfter: 4, resumeEpoch: 11 });
+    state(a, true, [TRADES, BOOK]);
+    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...BOOK, resumeAfter: 4, resumeEpoch: 11 });
   });
 
-  test("가려진 탭에는 프레임을 보내지 않는다", () => {
+  test("가려진 탭에는 호가 프레임을 보내지 않고 체결 프레임은 계속 보낸다", () => {
     const a = new Tab();
     const b = new Tab();
-    state(a, true, [TRADES]);
-    state(b, true, [TRADES]);
+    state(a, true, [BOOK, TRADES]);
+    state(b, true, [BOOK, TRADES]);
     openWith(a);
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 4, epoch: 11 });
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
-    state(b, false, [TRADES]);
+    state(b, false, [BOOK, TRADES]);
+    socket().frame(book(1, 70_000, "snapshot"));
     socket().frame(trades(1, 70_000, "snapshot"));
-    expect(a.events().filter((e) => e.type === "frame")).toHaveLength(1);
-    expect(b.events().filter((e) => e.type === "frame")).toHaveLength(0);
+    expect(a.events().filter((e) => e.type === "frame" && e.stream.channel === "book")).toHaveLength(1);
+    expect(b.events().filter((e) => e.type === "frame" && e.stream.channel === "book")).toHaveLength(0);
+    expect(a.events().filter((e) => e.type === "frame" && e.stream.channel === "trades")).toHaveLength(1);
+    expect(b.events().filter((e) => e.type === "frame" && e.stream.channel === "trades")).toHaveLength(1);
   });
 
   test("소식이 끊긴 탭은 정리되고 그 구독도 내려간다", () => {
@@ -432,19 +437,19 @@ describe("끊김과 이어 받기", () => {
 
   test("다시 구독한 뒤 늦게 온 옛 델타는 버린다", () => {
     const a = new Tab();
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     openWith(a);
-    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
-    socket().frame(trades(5, 70_000, "snapshot"));
-    socket().frame(trades(6, 70_100));
-    state(a, false, [TRADES]);
-    state(a, true, [TRADES]);
-    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...TRADES, resumeAfter: 6, resumeEpoch: 11 });
-    socket().frame(trades(7, 70_200));
-    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
-    socket().frame(trades(6, 70_100));
-    socket().frame(trades(7, 70_200));
-    socket().frame(trades(8, 70_300));
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 4, epoch: 11 });
+    socket().frame(book(5, 70_000, "snapshot"));
+    socket().frame(book(6, 70_100));
+    state(a, false, [BOOK]);
+    state(a, true, [BOOK]);
+    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...BOOK, resumeAfter: 6, resumeEpoch: 11 });
+    socket().frame(book(7, 70_200));
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 4, epoch: 11 });
+    socket().frame(book(6, 70_100));
+    socket().frame(book(7, 70_200));
+    socket().frame(book(8, 70_300));
     const sequences = a.events().flatMap((e) => (e.type === "frame" && e.frame.kind !== "cache" ? [e.frame.sequence] : []));
     expect(sequences).toEqual([5, 6, 7, 8]);
   });
@@ -567,101 +572,101 @@ describe("끊김과 이어 받기", () => {
 
   test("4029 백오프 중 탭이 숨겨졌다가 60초 뒤 복귀해 일반 재시도로 전환해도 connection_limit 사유를 지운다", () => {
     const a = new Tab();
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, reason: "connection_limit", cause: "socket_close" });
 
-    state(a, false, [TRADES]);
+    state(a, false, [BOOK]);
     advance(CONNECTION_LIMIT_RETRY_MS);
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     expect(a.ticketAsks()).toBe(2);
     hub.receive(a, { type: "ticket", grant: null });
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    state(a, false, [TRADES]);
+    state(a, false, [BOOK]);
     advance(CONNECTION_LIMIT_RETRY_MS);
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     hub.receive(a, { type: "ticket", grant: { url: URL_BASE, ticket: "t-next" } });
     socket().on.close(1006, "");
-    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
   });
 
   test("4029 백오프 중 숨긴 탭이 이탈하거나 다른 탭이 창을 닫고 일반 백오프로 전환해도 각 탭의 connection_limit 수명주기가 정확하다", () => {
     const a = new Tab();
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     openWith(a);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    state(a, false, [TRADES]);
+    state(a, false, [BOOK]);
     advance(TAB_SILENCE_MS + 1);
     hub.sweep();
     advance(CONNECTION_LIMIT_RETRY_MS);
     const fresh = new Tab();
-    state(fresh, true, [TRADES]);
+    state(fresh, true, [BOOK]);
     hub.receive(fresh, { type: "ticket", grant: null });
     expect(fresh.events()).toEqual([]);
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(fresh);
     const hidden = new Tab();
-    state(hidden, true, [TRADES]);
+    state(hidden, true, [BOOK]);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    state(hidden, false, [TRADES]);
+    state(hidden, false, [BOOK]);
     state(fresh, true, []);
     advance(CONNECTION_LIMIT_RETRY_MS);
-    state(hidden, true, [TRADES]);
+    state(hidden, true, [BOOK]);
     hub.receive(fresh, { type: "ticket", grant: null });
-    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
+    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
 
     advance(RECONNECT_DELAYS_MS[0]);
     openWith(fresh);
     const active = new Tab();
-    state(active, true, [TRADES]);
+    state(active, true, [BOOK]);
     socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
-    state(hidden, false, [TRADES]);
+    state(hidden, false, [BOOK]);
     state(fresh, false, []);
     advance(CONNECTION_LIMIT_RETRY_MS);
     hub.receive(active, { type: "ticket", grant: null });
-    expect(active.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
-    state(hidden, true, [TRADES]);
-    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, cause: "socket_close" });
+    expect(active.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
+    state(hidden, true, [BOOK]);
+    expect(hidden.events().at(-1)).toEqual({ type: "link", stream: BOOK, live: false, atMs: now, cause: "socket_close" });
   });
 
   test("재구독 응답 전 합류한 탭에는 선행 subscribed를 보내지 않고, 거절 뒤에 합류한 탭에는 rejected를 즉시 전달한다", () => {
     const a = new Tab();
-    state(a, true, [TRADES]);
+    state(a, true, [BOOK]);
     openWith(a);
-    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
-    socket().frame(trades(5, 70_000, "snapshot"));
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 4, epoch: 11 });
+    socket().frame(book(5, 70_000, "snapshot"));
 
-    state(a, false, [TRADES]);
-    state(a, true, [TRADES]);
+    state(a, false, [BOOK]);
+    state(a, true, [BOOK]);
     const b = new Tab();
-    state(b, true, [TRADES]);
+    state(b, true, [BOOK]);
     expect(b.events()).toEqual([]);
 
-    socket().reply({ type: "subscribed", ...TRADES, symbolId: 9, epoch: 11 });
+    socket().reply({ type: "subscribed", ...BOOK, symbolId: 9, epoch: 11 });
     expect(b.events()).toEqual([
-      { type: "subscribed", stream: TRADES },
-      { type: "frame", stream: TRADES, frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 5, body: { channel: "trades", data: [{ atMs: 5_000, price: 70_000, quantity: 1, side: "buy", venue: "unknown" }] } } },
+      { type: "subscribed", stream: BOOK },
+      { type: "frame", stream: BOOK, frame: { kind: "snapshot", venue: "krx", symbol: 9, sequence: 5, body: { channel: "book", data: { atMs: 5_000, asks: [{ price: 70_000, quantity: 1 }], bids: [], totalAskQuantity: 1, totalBidQuantity: 0, expected: null } } } },
     ]);
 
-    state(a, false, [TRADES]);
-    state(b, false, [TRADES]);
-    state(a, true, [TRADES]);
-    socket().reply({ type: "rejected", ...TRADES, reason: "subscription_limit" });
+    state(a, false, [BOOK]);
+    state(b, false, [BOOK]);
+    state(a, true, [BOOK]);
+    socket().reply({ type: "rejected", ...BOOK, reason: "subscription_limit" });
     const c = new Tab();
-    state(c, true, [TRADES]);
-    expect(c.events()).toEqual([{ type: "rejected", stream: TRADES, reason: "subscription_limit" }]);
+    state(c, true, [BOOK]);
+    expect(c.events()).toEqual([{ type: "rejected", stream: BOOK, reason: "subscription_limit" }]);
 
     state(a, true, []);
     state(c, true, []);
     const d = new Tab();
-    state(d, true, [TRADES]);
-    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...TRADES });
+    state(d, true, [BOOK]);
+    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...BOOK });
   });
 
   test("탭 A가 bye로 떠난 뒤 열린 새 탭 B가 동일 epoch subscribed만 받아도 캐시 스냅샷을 수신한다", () => {

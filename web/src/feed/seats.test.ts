@@ -151,4 +151,41 @@ describe("원하는 종목 목록", () => {
     expect(seated).toContain(sym(338));
     expect(ordered.slice(SEATS_PER_KEY)).toEqual([sym(339)]);
   });
+
+  test("keepHidden 종목은 hiddenList로 따로 모아 전달하고 전체 목록이 같아도 hiddenList가 바뀌면 다시 알린다", () => {
+    const pairs: [readonly string[], readonly string[]][] = [];
+    const timers: { at: number; run: () => void; live: boolean }[] = [];
+    let now = 0;
+    const wants = new SeatWants((symbols, hidden) => pairs.push([symbols, hidden]), {
+      setTimer: (run, ms) => {
+        const timer = { at: now + ms, run, live: true };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimer: (handle) => ((handle as { live: boolean }).live = false),
+    });
+    const advance = (ms: number) => {
+      now += ms;
+      for (const timer of timers) if (timer.live && timer.at <= now) {
+        timer.live = false;
+        timer.run();
+      }
+    };
+
+    wants.add("005930", WANT_PRIORITY.book);
+    wants.add("000660", WANT_PRIORITY.other, { keepHidden: true });
+    advance(WANT_DEBOUNCE_MS);
+    expect(pairs).toEqual([[["005930", "000660"], ["000660"]]]);
+
+    wants.add("005930", WANT_PRIORITY.trades, { keepHidden: true });
+    advance(WANT_DEBOUNCE_MS);
+    expect(pairs).toEqual([
+      [["005930", "000660"], ["000660"]],
+      [["005930", "000660"], ["005930", "000660"]],
+    ]);
+
+    wants.suspend(true);
+    advance(WANT_DEBOUNCE_MS);
+    expect(pairs.at(-1)).toEqual([[], []]);
+  });
 });

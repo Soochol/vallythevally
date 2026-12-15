@@ -9,9 +9,10 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ChartMicroFeeds } from "../chart/microFeeds";
 import type { IndicatorLayer } from "../chart/indicators/layer";
 import { MicroIndicatorController } from "../chart/indicators/microFamily";
-import type { IndicatorConfig } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../chart/settings";
 import type { ThemeTokens } from "../chart/theme";
 import { createTodayBrokerFeed } from "../features/brokers/dayFeed";
+import { shownVenue } from "../lib/venue";
 import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION } from "../vault/protocol";
 import { HubFeed } from "./client";
@@ -518,7 +519,10 @@ function createDirectRig() {
   const seatListeners = new Set<() => void>();
   const wantCommands: (readonly string[])[] = [];
 
-  const feed = new EngineFeed({ past: async () => null, now: () => now });
+  const feed = new EngineFeed({
+    past: async (q) => ({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [], current: null, nextBefore: null, seq: null }),
+    now: () => now,
+  });
   const workerPort: WorkerPort = {
     postMessage: (m: unknown) => {
       const msg = m as { type?: string; command?: { type?: string; symbols?: readonly string[] } };
@@ -529,7 +533,7 @@ function createDirectRig() {
         for (const listener of seatListeners) listener();
       }
     },
-    set onmessage(handler) {
+    set onmessage(handler: ((event: { readonly data: unknown }) => void) | null) {
       workerOnMsg = handler;
     },
     start: () => {},
@@ -560,7 +564,7 @@ function createDirectRig() {
     },
   });
   port.subscribe({ market: (data) => feed.receiveMarket(data) });
-  const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), {
+  const wants = new SeatWants((symbols, hiddenSymbols) => port.setWants(symbols, hiddenSymbols), {
     setTimer: (run, ms) => {
       const id = nextTimer++;
       timers.set(id, { at: now + ms, run });
@@ -657,7 +661,7 @@ describe("직결 경로 가린 탭 자리 유지와 반납", () => {
     expect(r.hasSeat(SYMBOL)).toBe(true);
 
     const pushSample = (val: number) => {
-      if (kind === "trades") r.pushMarket([{ type: "trades", symbol: SYMBOL, prints: [{ atMs: r.now(), price: val, quantity: 1, side: "buy", venue: "krx" }] }]);
+      if (kind === "trades") r.pushMarket([{ type: "trades", symbol: SYMBOL, venue: "combined", prints: [{ atMs: r.now(), price: val, quantity: 1, side: "buy", venue: "krx" }] }]);
       else if (kind === "program") r.pushMarket([{ type: "program", symbol: SYMBOL, rows: [{ atMs: r.now(), price: val, sellQty: 0, sellAmountMw: 0, buyQty: val, buyAmountMw: 1, netQty: val, netQtyChange: 1, netAmountMw: 1, netAmountChangeMw: 1 }] }]);
       else r.pushMarket([{ type: "brokers", symbol: SYMBOL, state: { atMs: r.now(), sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: val, changeQty: 1 }], foreignNet: val, foreignChange: 1 } }]);
     };
@@ -801,9 +805,10 @@ describe("실시간 거래원 창과 차트 지표 가린 탭 검증", () => {
       feeds.sync(
         {
           symbol: SYMBOL,
-          venue: "combined",
+          venue: shownVenue(SYMBOL, "combined", undefined),
           period: "1m",
-          settings: { v: 1, style: "candle", scale: "normal", indicators: configs, compare: [], panels: [] },
+          info: undefined,
+          settings: { ...SAVED_CHART_BASE_SETTINGS, indicators: configs, panels: [] },
         },
         true,
         true,

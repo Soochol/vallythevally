@@ -81,7 +81,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const onVisible = () => {
     if (document.visibilityState === "visible") void ledger?.refresh();
   };
-  const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
+  const wants = new SeatWants((symbols, hiddenSymbols) => port.setWants(symbols, hiddenSymbols), browserSeatWantsDeps);
   wants.suspend(lightMode.on());
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());

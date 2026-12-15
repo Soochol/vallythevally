@@ -219,6 +219,40 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(delivered).toHaveLength(1);
   });
 
+  test("setWants의 hiddenSymbols는 60초 숨김 뒤에도 유지되고 숨김 중 market_bin은 해당 종목만 전달한다", () => {
+    const rig = new Rig();
+    const delivered: unknown[][] = [];
+    rig.port.subscribe({ market: (data) => delivered.push([...data]) });
+    rig.port.start();
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+    rig.port.setWants(["005930", "000660"], ["005930"]);
+    rig.workerPort.posted.length = 0;
+
+    rig.setHidden(true);
+    rig.advance(HIDDEN_RELEASE_MS);
+    expect(rig.workerPort.posted).toEqual([{ type: "command", id: 3, command: { type: "want_symbols", symbols: ["005930"] } }]);
+
+    rig.workerPort.fromWorker({
+      type: "market_bin",
+      buffer: encodeMarketBatch([
+        { type: "program", symbol: "005930", rows: [] },
+        { type: "program", symbol: "000660", rows: [] },
+      ]),
+    });
+    expect(delivered).toEqual([[{ type: "program", symbol: "005930", rows: [] }]]);
+
+    rig.workerPort.fromWorker({
+      type: "market_bin",
+      buffer: encodeMarketBatch([{ type: "program", symbol: "000660", rows: [] }]),
+    });
+    expect(delivered).toHaveLength(1);
+
+    rig.setHidden(false);
+    expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["005930", "000660"] } });
+  });
+
   test("키 목록·사건·시세를 워커 포트에서 직접 받고, 측정 표시가 있을 때만 t4·t5를 기록한다", () => {
     const plain = new Rig();
     const got: unknown[] = [];
