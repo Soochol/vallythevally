@@ -5,7 +5,7 @@ import { formatPrice } from "../../lib/format";
 import { formatQuantity, formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, POLICY_LABEL } from "../../orders/order/funds";
-import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, remainingToSell, sellableFill } from "./holdingSummary";
+import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, sellableFill } from "./holdingSummary";
 
 interface Props {
   readonly id: string;
@@ -43,7 +43,6 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, holdin
         <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>
           <b>{holding === null ? "-" : formatQuantity(holding.quantity)}</b>
-          {holding !== null && sellOrdered > 0 && <i className="od-remaining" data-testid="summary-remaining">남은 {formatQuantity(Math.max(0, remainingToSell(holding, sellOrdered)))}</i>}
         </button>
         <div className="od-kv od-average" data-testid="summary-average">
           <span className="od-kv-label">평단</span>
