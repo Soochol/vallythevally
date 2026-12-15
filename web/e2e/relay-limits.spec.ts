@@ -69,12 +69,12 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(chip(page)).toHaveText("실시간 · 상위 종목 100까지 · 0.1초 묶음");
+    await expect(chip(page)).toHaveText("실시간 · 상위 종목 200까지 · 0.1초 묶음");
 
     await chip(page).click();
     const explanation = page.getByRole("dialog", { name: "실시간 안내" });
     await expect(explanation).toContainText("거래대금 상위 약 760종목");
-    await expect(explanation).toContainText("100종목까지");
+    await expect(explanation).toContainText("200종목까지");
     await expect(explanation).toContainText("0.1초씩 묶어");
     await expect(explanation).toContainText("호가는 10단계까지");
     await expect(explanation).toContainText("처음 받은 값만 보여 줍니다");
@@ -114,13 +114,13 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
     await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText(line);
   });
 
-  test("100종목 몫을 넘은 종목은 몫 초과 문구를 보이고 거절이 풀리면 사라진다", async ({ page, scenario, hub, rejects }) => {
+  test("200종목 몫을 넘은 종목은 몫 초과 문구를 보이고 거절이 풀리면 사라진다", async ({ page, scenario, hub, rejects }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     rejects.set(CODE, "subscription_limit");
     marketWindows(scenario);
     await showTab(page, /^체결/, "trades-window");
     await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
-    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 100종목까지입니다 · 처음 받은 값만 보입니다");
+    await expect(page.getByTestId("trades-window").getByTestId("relay-limit-notice")).toHaveText("실시간 아님 · 실시간은 200종목까지입니다 · 처음 받은 값만 보입니다");
 
     rejects.delete(CODE);
     await page.reload();

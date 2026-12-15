@@ -1,3 +1,4 @@
+import type { Quote } from "../../api/generated/Quote";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -5,6 +6,7 @@ import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatS
 import { matchedDateText, type ScreenerExtraColumn } from "../../lib/screener";
 import { ClockIcon } from "../../ui/icons";
 import { PriceText, RateBadge, SymbolName } from "../list/listRow";
+import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 
 export interface ColumnMaxes {
   readonly traded: number;
@@ -47,14 +49,34 @@ export function barWidthPct(value: number, maxAbs: number): number {
   return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
 }
 
+export function withLiveScreenerQuote(
+  row: ScreenerRow,
+  quote: Quote | undefined,
+  collectionCompletedAt: number | undefined,
+): ScreenerRow {
+  const liveQuote =
+    quote !== undefined &&
+    (quote.source === "realtime" ||
+      quote.source === "expected" ||
+      (collectionCompletedAt !== undefined && quote.t > collectionCompletedAt))
+      ? quote
+      : undefined;
+  if (liveQuote === undefined) return row;
+  return {
+    ...row,
+    close: liveQuote.price,
+    changeRate: liveQuote.changeRate,
+    tradedMillionWon: liveQuote.tradedMillionWon ?? row.tradedMillionWon,
+  };
+}
+
 export function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
-  return showNewBadge ? (
+  return (
     <span className="flex min-w-0 items-center gap-1">
       <SymbolName name={row.name} code={row.symbol} />
-      <span data-new-badge className="scr-new-badge">신규</span>
+      {showNewBadge && <span data-new-badge className="scr-new-badge">신규</span>}
+      <NotRealtimeBadge code={row.symbol} />
     </span>
-  ) : (
-    <SymbolName name={row.name} code={row.symbol} />
   );
 }
 

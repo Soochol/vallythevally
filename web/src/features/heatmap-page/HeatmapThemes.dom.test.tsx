@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { HeatmapThemes } from "../../api/generated/HeatmapThemes";
@@ -8,6 +8,7 @@ import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog
 import { useServerModeStore } from "../../api/serverMode";
 import { useSessionCapabilitiesStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
+import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -457,4 +458,27 @@ test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화
   const pubDlg = await screen.findByRole("dialog", { name: "서버 공용 테마로 게시" });
   expect(within(pubDlg).getByRole("button", { name: "v13로 게시" })).toBeTruthy();
   view2.client.clear();
+});
+
+test("히트맵 페이지는 heatmap tier로 종목을 lease하고 확대 시 확대된 테마 종목만 lease한다", async () => {
+  setupHeatmap(INITIAL_THEMES);
+  const leaseSpy = vi.spyOn(quoteBook, "lease");
+  try {
+    const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+    await screen.findByRole("region", { name: "반도체 목록" });
+    await waitFor(() => {
+      expect(leaseSpy).toHaveBeenCalledWith(["005930", "000660", "028260", "086520"], { tier: "heatmap" });
+    });
+    view1.client.clear();
+    view1.unmount();
+
+    leaseSpy.mockClear();
+    const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?zoom=chips" });
+    await waitFor(() => {
+      expect(leaseSpy).toHaveBeenCalledWith(["005930", "000660"], { tier: "heatmap" });
+    });
+    view2.client.clear();
+  } finally {
+    leaseSpy.mockRestore();
+  }
 });

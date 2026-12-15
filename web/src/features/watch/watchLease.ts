@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { LeaseOptions } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { watchMicroBook } from "../../stores/watchMicro";
-import { capWatchLeases, dedupeSymbols, WATCH_LEASE_CAP, WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
+import { capWatchLeases, dedupeSymbols, WATCH_LEASE_DEBOUNCE_MS } from "./watchColumns";
 import { sameSymbols } from "./watchVirtual";
 
 export interface WatchLeaseTarget {
-  lease(symbols: readonly SymbolCode[]): () => void;
+  lease(symbols: readonly SymbolCode[], options?: LeaseOptions): () => void;
 }
 
 interface WatchLeaseSlot {
@@ -34,7 +35,7 @@ export class WatchLeaseCoordinator {
   constructor(
     private readonly quotes: WatchLeaseTarget,
     private readonly micro: WatchLeaseTarget,
-    private readonly cap = WATCH_LEASE_CAP,
+    private readonly cap = Number.POSITIVE_INFINITY,
     private readonly debounceMs = WATCH_LEASE_DEBOUNCE_MS,
   ) {}
 
@@ -118,7 +119,7 @@ export class WatchLeaseCoordinator {
       : dedupeSymbols(microWanted).filter((code) => leasedSet.has(code));
 
     if (!sameSymbols(this.leased, leased)) {
-      const nextRelease = leased.length > 0 ? this.quotes.lease(leased) : null;
+      const nextRelease = leased.length > 0 ? this.quotes.lease(leased, { tier: "watch" }) : null;
       this.quoteRelease?.();
       this.quoteRelease = nextRelease;
       this.leased = leased;
@@ -167,5 +168,9 @@ export function useWatchLeaseLimited(code: SymbolCode): boolean {
     (listener: () => void) => watchLeaseCoordinator.subscribeOverflow(code, listener),
     [code],
   );
-  return useSyncExternalStore(subscribe, () => watchLeaseCoordinator.isOverflow(code));
+  return useSyncExternalStore(
+    subscribe,
+    () => watchLeaseCoordinator.isOverflow(code),
+    () => watchLeaseCoordinator.isOverflow(code),
+  );
 }

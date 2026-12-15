@@ -21,12 +21,16 @@ import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
+import { useWatchQuote } from "../../stores/watchQuote";
 import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { SortHead, TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
+import { sameSymbols } from "../watch/watchVirtual";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
+import { useScreenerWindowLease } from "./screenerLease";
 import {
   LIST_COLUMN_GAP,
   LIST_PRICE_WIDTH,
@@ -42,6 +46,7 @@ import {
   renderNameContent,
   renderPriceContent,
   renderRateContent,
+  withLiveScreenerQuote,
 } from "./resultCellHelpers";
 import type { ResultTableDiff, RowDiffStatus, ValueFlashDirection } from "./resultDiff";
 import { computeAnchoredScrollTop } from "./results";
@@ -72,6 +77,7 @@ interface ResultRowProps {
   readonly desktop: boolean;
   readonly screen: Screen;
   readonly asOf: ScreenerResult["asOf"];
+  readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"] | undefined;
   readonly lastIndex: number;
   readonly activeExtra: readonly ScreenerExtraColumn[];
   readonly showBars: boolean;
@@ -94,6 +100,7 @@ const ResultRow = memo(function ResultRow({
   desktop,
   screen,
   asOf,
+  collectionCompletedAt,
   lastIndex,
   activeExtra,
   showBars,
@@ -107,6 +114,8 @@ const ResultRow = memo(function ResultRow({
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
+  const { quote } = useWatchQuote(row.symbol);
+  const displayRow = withLiveScreenerQuote(row, quote, collectionCompletedAt);
   const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
@@ -152,21 +161,21 @@ const ResultRow = memo(function ResultRow({
         data-flash-turn={closeFlash !== null ? flashTurn : undefined}
         className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
       >
-        {renderPriceContent(row, asOf)}
+        {renderPriceContent(displayRow, asOf)}
       </td>
       <td
         data-flash={changeRateFlash ?? undefined}
         data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
         className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-[var(--win-pad-x)]" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
       >
-        {renderRateContent(row)}
+        {renderRateContent(displayRow)}
       </td>
       {activeExtra.map((col, extraIdx) => {
         const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`;
         if (col === "tradedMillionWon") {
           return (
             <td key={col} className={`${pad} text-right text-row`}>
-              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
+              {renderExtraContent(col, displayRow, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -208,6 +217,7 @@ interface Props {
   windowId?: WindowId | null;
   screen: Screen;
   asOf: ScreenerResult["asOf"];
+  collectionCompletedAt?: ScreenerResult["collectionCompletedAt"];
   rows: readonly ScreenerRow[];
   selected: SymbolCode | null;
   keyboardFocus?: KeyboardFocusRequest | null;
@@ -225,6 +235,7 @@ export const ResultTable = memo(function ResultTable({
   windowId = null,
   screen,
   asOf,
+  collectionCompletedAt,
   rows,
   selected,
   keyboardFocus = null,
@@ -450,6 +461,19 @@ export const ResultTable = memo(function ResultTable({
   const bottomSpacerHeight = (rows.length - range.end) * viewport.rowHeight;
   const visibleRows = rows.slice(range.start, range.end);
 
+  const leaseRange = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, 0);
+  const rawLeased = useMemo(
+    () => rows.slice(leaseRange.start, leaseRange.end).map((row) => row.symbol),
+    [rows, leaseRange.start, leaseRange.end],
+  );
+  const stableLeasedRef = useRef<readonly SymbolCode[]>(rawLeased);
+  if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
+    stableLeasedRef.current = rawLeased;
+  }
+  const leasedSymbols = stableLeasedRef.current;
+  const windowVisible = useWindowVisible();
+  useScreenerWindowLease(windowVisible && leasedSymbols.length > 0, leasedSymbols);
+
   const lastIndex = columns.length - 1;
   return <>
   {diff?.announcement !== undefined && (
@@ -557,6 +581,7 @@ export const ResultTable = memo(function ResultTable({
             desktop={desktop}
             screen={screen}
             asOf={asOf}
+            collectionCompletedAt={collectionCompletedAt}
             lastIndex={lastIndex}
             activeExtra={activeExtra}
             showBars={showBars}

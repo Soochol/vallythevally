@@ -17,7 +17,6 @@ export type { WatchArrange, WatchColumnCount, WatchView };
 export const WATCH_COLUMN_GAP = 1;
 export const WATCH_MAX_COLUMNS = 4;
 export const WATCH_MULTICOL_MIN_WIDTH = WATCH_MIN_COLUMN_WIDTH * 2 + WATCH_COLUMN_GAP;
-export const WATCH_LEASE_CAP = 120;
 export const WATCH_LEASE_DEBOUNCE_MS = 120;
 
 export { WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH };
@@ -162,10 +161,13 @@ export function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): Symbol
 
 export function capWatchLeases(
   lists: readonly (readonly SymbolCode[])[],
-  cap = WATCH_LEASE_CAP,
+  cap = Number.POSITIVE_INFINITY,
 ): WatchLeaseCapResult {
-  const limit = Math.max(0, Math.floor(cap));
   const unique = dedupeSymbols(lists);
+  if (!Number.isFinite(cap)) {
+    return { leased: unique, overflow: [] };
+  }
+  const limit = Math.max(0, Math.floor(cap));
   return {
     leased: unique.slice(0, limit),
     overflow: unique.slice(limit),
@@ -274,7 +276,7 @@ export function planWatchFlow(input: FlowPlanInput): FlowPlan {
   }
 
   const visibleDeduped = dedupeSymbols([visibleRaw]);
-  const capped = capWatchLeases([visibleDeduped], input.leaseCap ?? WATCH_LEASE_CAP);
+  const capped = capWatchLeases([visibleDeduped], input.leaseCap ?? Number.POSITIVE_INFINITY);
 
   return {
     columnCount,

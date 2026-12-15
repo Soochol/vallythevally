@@ -9,7 +9,6 @@ import {
   planWatchFlow,
   WATCH_AUTO_COLUMN_WIDTH,
   WATCH_COLUMN_GAP,
-  WATCH_LEASE_CAP,
   WATCH_MAX_COLUMNS,
   WATCH_MIN_COLUMN_WIDTH,
   WATCH_MULTICOL_MIN_WIDTH,
@@ -346,7 +345,7 @@ describe("planWatchFlow", () => {
     expect(planPage3.leased).toEqual(symbols.slice(120, 160));
   });
 
-  test("한 화면 종목이 lease 상한 120을 넘으면 앞쪽 120개만 lease하고 나머지는 overflow로 분리한다", () => {
+  test("기본 planWatchFlow와 capWatchLeases는 120종목을 넘어도 보이는 종목 전체를 lease한다", () => {
     const symbols = makeCodes(140);
     const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchFlow({
@@ -360,15 +359,40 @@ describe("planWatchFlow", () => {
     });
 
     expect(plan.visibleSymbols).toHaveLength(140);
-    expect(plan.leased).toHaveLength(WATCH_LEASE_CAP);
+    expect(plan.leased).toEqual(symbols);
+    expect(plan.overflow).toEqual([]);
+
+    const winA = makeCodes(90, 100_000);
+    const winB = [...winA.slice(0, 20), ...makeCodes(60, 200_000)];
+    const uncapped = capWatchLeases([winA, winB]);
+    expect(uncapped.leased).toEqual([...winA, ...makeCodes(60, 200_000)]);
+    expect(uncapped.overflow).toEqual([]);
+  });
+
+  test("명시한 lease 상한을 넘으면 앞쪽 상한 개수만 lease하고 나머지는 overflow로 분리한다", () => {
+    const symbols = makeCodes(140);
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
+    const plan = planWatchFlow({
+      sections,
+      grouped: false,
+      collapsed: [],
+      columnCount: 4,
+      viewportHeight: 35 * 22,
+      rowHeight: 22,
+      scrollTop: 0,
+      leaseCap: 120,
+    });
+
+    expect(plan.visibleSymbols).toHaveLength(140);
+    expect(plan.leased).toHaveLength(120);
     expect(plan.leased).toEqual(symbols.slice(0, 120));
     expect(plan.overflow).toEqual(symbols.slice(120));
   });
 
-  test("여러 창 lease를 합칠 때 중복을 제거하고 상한 120에서 자른다", () => {
+  test("여러 창 lease를 합칠 때 중복을 제거하고 명시한 상한에서 자른다", () => {
     const winA = makeCodes(90, 100_000);
     const winB = [...winA.slice(0, 20), ...makeCodes(60, 200_000)];
-    const result = capWatchLeases([winA, winB], WATCH_LEASE_CAP);
+    const result = capWatchLeases([winA, winB], 120);
     expect(result.leased).toHaveLength(120);
     expect(result.leased.slice(0, 90)).toEqual(winA);
     expect(result.leased.slice(90)).toEqual(makeCodes(30, 200_000));

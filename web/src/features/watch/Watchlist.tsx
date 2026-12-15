@@ -46,7 +46,6 @@ import {
   flowColumnTailGroupId,
   planWatchColumns,
   planWatchFlow,
-  WATCH_LEASE_CAP,
   type WatchColumnCount,
 } from "./watchColumns";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget } from "./watchKeys";
@@ -431,7 +430,6 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
         viewportHeight: viewport.height,
         rowHeight: viewport.rowHeight,
         scrollTop: viewport.top,
-        leaseCap: WATCH_LEASE_CAP,
       })
       : null),
     [isFlow, sections, grouped, effectiveCollapsed, columnCount, viewport.height, viewport.rowHeight, viewport.top],

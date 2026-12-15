@@ -1,6 +1,6 @@
 import type { RelayLimitReason } from "../../stores/relayLimits";
 
-export const RELAY_SYMBOL_LIMIT = 100;
+export const RELAY_SYMBOL_LIMIT = 200;
 export const RELAY_CANDIDATE_COUNT = 760;
 export const RELAY_BATCH_SECONDS = 0.1;
 export const RELAY_BOOK_DEPTH = 10;
