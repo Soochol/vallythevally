@@ -1,8 +1,8 @@
 .acct-menu-anchor { display: inline-flex; flex: none; align-items: center; margin-inline-start: var(--size-6); }
-.acct-trigger { display: inline-grid; place-items: center; width: var(--size-32); height: var(--size-32); padding: 0; border: 0; border-radius: var(--r-round); background: transparent; color: var(--text-2); cursor: pointer; }
-.acct-trigger:hover { background: var(--hover); }
+.acct-trigger { display: inline-grid; place-items: center; width: var(--ctl-m); height: var(--ctl-m); padding: 0; border: 0; border-radius: var(--r-round); background: transparent; color: var(--text-2); cursor: pointer; }
+.acct-trigger:hover { background: var(--hover); box-shadow: 0 0 0 var(--s0) var(--hover); }
 .acct-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.acct-trigger[aria-expanded="true"] { background: var(--hover); }
+.acct-trigger[aria-expanded="true"] { background: var(--hover); box-shadow: 0 0 0 var(--s0) var(--hover); }
 
 .acct-avatar { --seed-h: 214; position: relative; display: inline-grid; flex: none; place-items: center; border-radius: var(--r-round); background: hsl(var(--seed-h) 42% 34%); color: hsl(var(--seed-h) 70% 92%); font-weight: 600; line-height: 1; }
 [data-theme="light"] .acct-avatar { background: hsl(var(--seed-h) 62% 84%); color: hsl(var(--seed-h) 55% 24%); }
