@@ -1,5 +1,5 @@
 use super::period::{is_minute, period_name};
-use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, Side, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Converted {
@@ -82,7 +82,12 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::Stochastic { .. } => "스토캐스틱",
         Condition::Bollinger { .. } => "볼린저",
         Condition::Ichimoku { .. } => "일목",
-        Condition::Rank { .. } => "순위",
+        Condition::Rank { by, .. } => match by {
+            ScreenRankBy::TradedValue => "거래대금 순위",
+            ScreenRankBy::Volume => "거래량 순위",
+            ScreenRankBy::Gain => "상승률 순위",
+            ScreenRankBy::Loss => "하락률 순위",
+        },
         Condition::MarketCap { .. } => "시가총액",
         Condition::ProgramNetBuy { .. } => "프로그램 순매수",
         Condition::WhaleNetBuy { .. } => "고래 순매수",
@@ -476,7 +481,7 @@ mod tests {
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
         assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
-        assert!(converted.unsupported[0].contains("순위 조건은"), "{}", converted.unsupported[0]);
+        assert!(converted.unsupported[0].contains("상승률 순위 조건은"), "{}", converted.unsupported[0]);
         script::compile(&converted.source).unwrap();
     }
 

@@ -2777,3 +2777,30 @@ async fn a_rank_condition_with_a_zero_place_is_refused() {
     assert_eq!(status, 400, "{body}");
     assert!(body.to_string().contains("within는 1 이상이어야 합니다"), "{body}");
 }
+
+#[tokio::test]
+async fn before_the_open_gain_and_loss_places_compare_the_last_observed_day_with_the_day_before_it() {
+    let today = day(2026, 11, 9);
+    let days = last_open_days(20, today.add_days(-1));
+    let last = days.len() - 1;
+    let closing_at = |code: &str, close: u64| stock(code, priced(&days, |i| if i == last { close } else { 100 }));
+    let market = KrxMarket { days: days.clone(), stocks: vec![closing_at("300000", 120), closing_at("300001", 110), closing_at("300002", 90)] };
+    let (fake, dir) = seeded(&market);
+    let untraded = |code: &str, close: u64| {
+        let mut row = summary_row(code, today, close, close, 0, 0);
+        for price in ["open_pric", "high_pric", "low_pric"] {
+            row[price] = "0".into();
+        }
+        row["base_pric"] = close.to_string().into();
+        row
+    };
+    fake.set_quote_rows(vec![untraded("300000", 120), untraded("300001", 110), untraded("300002", 90)]);
+    let server = boot(&fake, dir.path(), &at(today, "0755"));
+    let api = Api::of(&server).await;
+    let gain = api.result(&every(vec![rank("gain", 5)])).await;
+    assert_eq!(gain["asOf"], days[last].to_string());
+    assert_eq!(places(&gain, "gain"), json!({"300000": 1, "300001": 2}), "{gain}");
+    let loss = api.result(&every(vec![rank("loss", 5)])).await;
+    assert_eq!(places(&loss, "loss"), json!({"300002": 1}), "{loss}");
+    server.stop().await;
+}

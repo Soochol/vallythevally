@@ -265,6 +265,7 @@ struct DailyClose {
     provisional: bool,
     close: Price,
     previous: Option<Price>,
+    volume: u64,
     traded_million_won: u64,
 }
 
@@ -343,8 +344,8 @@ pub(super) fn screen(
             Err(_) => false,
         });
         if available && !screen.ranks.is_empty() {
-            let quote_base = summary_entry.and_then(|entry| entry.result.as_ref().ok()).map(|quote| quote.base);
-            if let Some(figures) = rank_figures(edition, stock, quote_base, as_of)? {
+            let quote_base = summary_entry.and_then(|entry| entry.result.as_ref().ok()).filter(|quote| quote.day == as_of).map(|quote| quote.base);
+            if let Some(figures) = daily_close(edition, stock, as_of)?.and_then(|daily| rank_figures(daily, quote_base, as_of)) {
                 rank_pool.push((stock.code, figures));
             }
         }
@@ -1010,34 +1011,14 @@ fn daily_close(edition: &Edition, stock: &Stock<'_>, as_of: KstDate) -> Result<O
     let traded = bars.column(BarField::TradedValue);
     let stored_close = |from_end: usize| (range.len() > from_end).then(|| close.at(range.end - 1 - from_end) as u64).map(price_of).transpose();
     if let Some(today) = stock.today.filter(|bar| bar.volume > 0) {
-        return Ok(Some(DailyClose { day: as_of, provisional: true, close: price_of(today.close)?, previous: stored_close(0)?, traded_million_won: today.traded }));
+        return Ok(Some(DailyClose { day: as_of, provisional: true, close: price_of(today.close)?, previous: stored_close(0)?, volume: today.volume, traded_million_won: today.traded }));
     }
     let Some(&cell) = bars.cells(range.clone()).last() else { return Ok(None) };
-    Ok(Some(DailyClose { day: edition.calendar_days[cell as usize], provisional: false, close: price_of(close.at(range.end - 1) as u64)?, previous: stored_close(1)?, traded_million_won: traded.at(range.end - 1) as u64 }))
+    Ok(Some(DailyClose { day: edition.calendar_days[cell as usize], provisional: false, close: price_of(close.at(range.end - 1) as u64)?, previous: stored_close(1)?, volume: bars.column(BarField::Volume).at(range.end - 1) as u64, traded_million_won: traded.at(range.end - 1) as u64 }))
 }
 
-fn rank_figures(edition: &Edition, stock: &Stock<'_>, quote_base: Option<Price>, as_of: KstDate) -> Result<Option<DayFigures>, StoreError> {
-    let bars = edition.bars(CalendarPeriod::Day);
-    let range = bars.range(stock.stored);
-    let close = bars.column(BarField::Close);
-    let stored_close = |from_end: usize| (range.len() > from_end).then(|| close.at(range.end - 1 - from_end) as u64).map(price_of).transpose();
-    if let Some(today) = stock.today.filter(|bar| bar.volume > 0) {
-        let previous = match quote_base {
-            Some(base) => Some(base),
-            None => stored_close(0)?,
-        };
-        return Ok(Some(DayFigures { volume: today.volume, traded: today.traded, close: price_of(today.close)?, previous }));
-    }
-    let Some(&cell) = bars.cells(range.clone()).last() else { return Ok(None) };
-    let volume = bars.column(BarField::Volume).at(range.end - 1) as u64;
-    if edition.calendar_days[cell as usize] != as_of || volume == 0 {
-        return Ok(None);
-    }
-    let previous = match quote_base {
-        Some(base) => Some(base),
-        None => stored_close(1)?,
-    };
-    Ok(Some(DayFigures { volume, traded: bars.column(BarField::TradedValue).at(range.end - 1) as u64, close: price_of(close.at(range.end - 1) as u64)?, previous }))
+fn rank_figures(daily: DailyClose, quote_base: Option<Price>, as_of: KstDate) -> Option<DayFigures> {
+    (daily.day == as_of && daily.volume > 0).then(|| DayFigures { volume: daily.volume, traded: daily.traded_million_won, close: daily.close, previous: quote_base.or(daily.previous) })
 }
 
 pub(super) fn change_rate(close: Price, previous: Price) -> f64 {
