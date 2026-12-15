@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -8,8 +9,8 @@ import { askUntilSettled, type Received, receivedAfterGiveUp, receivedFrom } fro
 import { kstDay, kstIsoDate } from "../../lib/kst";
 import { CLOSE_MINUTE_BOOK_READY_SECOND } from "../../lib/marketSession";
 import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
-import { lastDepthUntil } from "./bookModel";
-import { regularCloseOf } from "./sessionWindows";
+import { type BookState, type BookView, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
+import { closingBookNote, regularCloseOf } from "./sessionWindows";
 
 function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): boolean {
   const day = kstDay(closeAt);
@@ -30,4 +31,48 @@ export const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: strin
 export function useClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds, wanted: boolean): QuoteDepthPoint | null {
   const query = closingDepthQuery(code, venue, kstIsoDate(now), regularCloseOf(now));
   return useQuery({ ...query, enabled: wanted }).data ?? null;
+}
+
+export interface ClosingBookInput {
+  readonly code: SymbolCode;
+  readonly venue: Venue;
+  readonly book: BookState;
+  readonly closingDepth: BookView | null;
+  readonly nowSeconds: UnixSeconds;
+  readonly nxtEnabled: boolean | undefined;
+  readonly fetchEnabled: boolean;
+  readonly showNote: boolean;
+}
+
+export interface ClosingBookState {
+  readonly book: BookState;
+  readonly closingNote: string | null;
+}
+
+export function useClosingBook({
+  code,
+  venue,
+  book,
+  closingDepth,
+  nowSeconds,
+  nxtEnabled,
+  fetchEnabled,
+  showNote,
+}: ClosingBookInput): ClosingBookState {
+  const nxtUnsupported = nxtEnabled === false;
+  const servedDepth = useClosingDepth(
+    code,
+    venue,
+    nowSeconds,
+    fetchEnabled && nxtUnsupported && needsClosingDepth(book, closingDepth, nowSeconds),
+  );
+  const resolvedBook = useMemo(
+    () => (nxtUnsupported ? krxOnlyBook(book, closingDepth, servedDepth, nowSeconds) : book),
+    [nxtUnsupported, book, closingDepth, servedDepth, nowSeconds],
+  );
+  const closingNote =
+    showNote && resolvedBook.phase !== "empty"
+      ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, !nxtUnsupported)
+      : null;
+  return { book: resolvedBook, closingNote };
 }
