@@ -399,12 +399,13 @@ test("상한가에 매도 호가가 정말 없으면 매도 쪽이 비고 매수
 });
 
 async function emitChangedTenLevels(page: Page, scenario: Scenario, bookSub: string): Promise<string[]> {
+  const baseTime = Math.floor(scenario.now / 1000);
   const asks = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 + 100 * i, 10 + i]);
   const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(asks, bids, [1_000, 3_000]), t: baseTime } });
   const updatedAsks: [number, number][] = asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]);
   const updatedBids: [number, number][] = bids.map(([price, qty], i) => [price, i === 0 ? qty - 10 : qty]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: 2 } });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: baseTime + 1 } });
   await expect(page.locator(".mw-qty-change")).toHaveCount(2);
   return ladderRows(page).locator(".mw-qty-value").allTextContents();
 }
@@ -413,11 +414,12 @@ test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 �
   await open(page, scenario, 70_000);
   const bookSub = await subOf(scenario, "book");
   const shown = await emitChangedTenLevels(page, scenario, bookSub);
+  const baseTime = Math.floor(scenario.now / 1000);
 
   scenario.live.emit({
     type: "feed_book",
     sub: bookSub,
-    book: { t: 3, asks: Array<null>(10).fill(null), bids: Array<null>(10).fill(null), totalAskQty: 0, totalBidQty: 0, expected: null },
+    book: { t: baseTime + 2, asks: Array<null>(10).fill(null), bids: Array<null>(10).fill(null), totalAskQty: 0, totalBidQty: 0, expected: null },
   });
   await expect(page.locator(".mw-qty-change")).toHaveCount(0);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveText(shown);
@@ -426,7 +428,7 @@ test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 �
 
   const nxtAsks = Array.from({ length: 10 }, (_, i): [number, number] => [70_200 + 100 * i, 50 + i]);
   const nxtBids = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 - 100 * i, 60 + i]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(nxtAsks, nxtBids, [545, 645]), t: 4 } });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(nxtAsks, nxtBids, [545, 645]), t: baseTime + 3 } });
   await expect(page.getByTestId("book-total-ask")).toHaveText("545");
   await expect(page.getByTestId("book-total-bid")).toHaveText("645");
   await expect(ladderRows(page).nth(9).locator(".mw-px-num")).toHaveText("70,200");
