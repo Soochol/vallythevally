@@ -43,6 +43,7 @@ export const fetchOpenOrders = (account: string | null, _signal?: AbortSignal) =
 export const fetchCommands = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.commands(account));
 export const fetchOrderable = (account: string | null, code: string, side: OrderSide, price: number, _signal?: AbortSignal) =>
   withOrders((orders) => orders.orderable(account, code, side, price));
+export const fetchFunds = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.funds(account));
 export const fetchBalance = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.balance(account));
 export const fetchExecutions = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.executions(account));
 export const fetchAccountNumber = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.accountNumber(account));

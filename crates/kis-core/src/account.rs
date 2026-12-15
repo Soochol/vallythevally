@@ -1,4 +1,4 @@
-use contract::gateway::{AccountBalance, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde::Deserialize;
 
 use broker_core::account::*;
@@ -51,11 +51,37 @@ struct KisBalanceSummary {
     evlu_amt_smtl_amt: String,
     #[serde(default)]
     evlu_pfls_smtl_amt: String,
+    #[serde(default)]
+    nass_amt: String,
+    #[serde(default)]
+    dnca_tot_amt: String,
+    #[serde(default)]
+    nxdy_excc_amt: String,
+    #[serde(default)]
+    prvs_rcdl_excc_amt: String,
+    #[serde(default)]
+    tot_loan_amt: String,
+}
+
+fn summary_of(pages: &[KisBalancePage]) -> Result<&KisBalanceSummary, Unreadable> {
+    pages.first().and_then(|page| page.output2.first()).ok_or(Unreadable("빈 응답"))
 }
 
 pub fn kis_balance(pages: &[KisBalancePage]) -> Result<AccountBalance, Unreadable> {
-    let summary = pages.first().and_then(|page| page.output2.first()).ok_or(Unreadable("빈 응답"))?;
-    Ok(AccountBalance { purchase_won: integer(&summary.pchs_amt_smtl_amt)?, evaluation_won: integer(&summary.evlu_amt_smtl_amt)?, profit_won: integer(&summary.evlu_pfls_smtl_amt)? })
+    let summary = summary_of(pages)?;
+    Ok(AccountBalance { purchase_won: integer(&summary.pchs_amt_smtl_amt)?, evaluation_won: integer(&summary.evlu_amt_smtl_amt)?, profit_won: integer(&summary.evlu_pfls_smtl_amt)?, asset_won: integer(&summary.nass_amt).ok() })
+}
+
+pub fn kis_funds(pages: &[KisBalancePage]) -> Result<AccountFunds, Unreadable> {
+    let summary = summary_of(pages)?;
+    Ok(AccountFunds {
+        deposit_won: integer(&summary.dnca_tot_amt)?,
+        next_day_deposit_won: integer(&summary.nxdy_excc_amt)?,
+        settled_deposit_won: integer(&summary.prvs_rcdl_excc_amt)?,
+        withdrawable_won: None,
+        loan_won: non_negative(&summary.tot_loan_amt).ok(),
+        collateral_rate_centi: None,
+    })
 }
 
 pub fn kis_holdings(pages: &[KisBalancePage]) -> Result<Vec<Holding>, Unreadable> {
@@ -184,8 +210,6 @@ pub struct KisBuyingPage {
 #[derive(Debug, Deserialize, Default)]
 struct KisBuyingOutput {
     #[serde(default)]
-    ord_psbl_cash: String,
-    #[serde(default)]
     nrcvb_buy_amt: String,
     #[serde(default)]
     nrcvb_buy_qty: String,
@@ -203,7 +227,7 @@ pub fn kis_buying_power(page: &KisBuyingPage) -> Result<BuyingPower, Unreadable>
         cash_quantity: non_negative(&output.nrcvb_buy_qty)?,
         margin_won: margin.map(|(amount, _)| amount),
         margin_quantity: margin.map(|(_, quantity)| quantity),
-        deposit_won: non_negative(&output.ord_psbl_cash)?,
+        deposit_won: None,
         unpaid_won: 0,
         stock_rate_centi: None,
         account_rate_centi: None,

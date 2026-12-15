@@ -58,6 +58,7 @@ pub enum AccountQuery {
     Fills,
     FillsRange { from: String, to: String },
     BuyingPower { symbol: SymbolCode, price: u32 },
+    Funds,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

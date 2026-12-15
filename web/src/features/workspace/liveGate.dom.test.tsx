@@ -159,7 +159,7 @@ test("숨긴 주문 창 폴링 훅은 30초 동안 요청 0건을 유지하고 �
       commands: async () => { counts.commands += 1; return { accountRef: "kiwoom:5000000100", blocked: false, commands: [] }; },
       executions: async () => { counts.executions += 1; return { accountRef: "kiwoom:5000000100", executions: [] }; },
       orderable: async () => { counts.orderable += 1; return { accountRef: "kiwoom:5000000100", code: "005930", side: "buy", price: 70_000, amount: 0, quantity: 0, policy: "cash_only", cashAmount: 0, cashQuantity: 0, marginAmount: null, marginQuantity: null, deposit: 0, unpaid: 0, stockRate: 100, accountRate: 40, appliedRate: 100 }; },
-      balance: async () => { counts.balance += 1; return { accountRef: "kiwoom:5000000100", holdings: [], creditHoldings: [], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 }; },
+      balance: async () => { counts.balance += 1; return { accountRef: "kiwoom:5000000100", holdings: [], creditHoldings: [], totalPurchase: 0, totalEvaluation: 0, totalProfit: 0, estimatedAsset: null }; },
     },
   } as unknown as ReturnType<typeof import("../../orders/start").ordersRuntime>);
   stubFetch(({ pathname }) => {

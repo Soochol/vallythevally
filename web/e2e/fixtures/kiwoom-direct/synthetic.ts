@@ -44,6 +44,7 @@ export const BALANCE_PAGE = JSON.stringify({
   return_msg: "정상",
 });
 export const BUYING_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "213000", min_ord_alowq: "3", entr: "213000", uncla: "0", return_code: 0, return_msg: "정상" });
+export const FUNDS = JSON.stringify({ entr: "213000", d1_entra: "213000", d2_entra: "213000", pymn_alow_amt: "213000", loan_sum: "0", crd_grnt_rt: "0.00", return_code: 0, return_msg: "정상" });
 export const NO_FILLS = JSON.stringify({ acnt_ord_cntr_prps_dtl: [], return_code: 0, return_msg: "정상" });
 
 export class SyntheticSocket {
@@ -244,6 +245,8 @@ export class SyntheticKiwoom {
         return { body: NO_FILLS };
       case "kt00018":
         return { body: BALANCE_PAGE };
+      case "kt00001":
+        return { body: FUNDS };
       case "kt00011":
         return { body: BUYING_POWER };
       default:

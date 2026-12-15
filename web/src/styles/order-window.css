@@ -373,6 +373,21 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-funds-facts dd { margin:0; font-size:var(--ctrl-fs-s); font-weight:600; font-variant-numeric:tabular-nums; }
 .od-funds-facts em { margin-left:var(--s2); color:var(--text-3); font-style:normal; font-weight:400; font-size:var(--ctrl-fs-sub); }
 .od-funds-facts [data-danger] dt, .od-funds-facts [data-danger] dd { color:var(--danger); }
+.od-funds-facts [data-tone=up] dd, .od-funds-facts [data-tone=up] em { color:var(--up); }
+.od-funds-facts [data-tone=down] dd, .od-funds-facts [data-tone=down] em { color:var(--down); }
+.od-funds-sub { display:flex; justify-content:space-between; align-items:baseline; gap:var(--ctrl-gap); margin:var(--s3) 0 var(--s1); color:var(--text-3); font-size:var(--ctrl-fs-sub); font-variant-numeric:tabular-nums; }
+.od-funds-head + .od-funds-sub { margin-top:0; }
+.od-funds-sub h5 { margin:0; font-size:inherit; font-weight:500; }
+.od-funds-sub + .od-funds-facts { margin-top:0; }
+.od-funds-days { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); margin:0; padding:var(--s2) 0; border-radius:var(--r-m); background:var(--accent-soft); font-variant-numeric:tabular-nums; }
+.od-funds-days > div { min-width:0; padding:0 var(--s2); }
+.od-funds-days dt, .od-funds-change { color:var(--text-3); font-size:var(--ctrl-fs-sub); }
+.od-funds-days dd { margin:0; overflow-wrap:anywhere; }
+.od-funds-days dd:not(.od-funds-change) { font-size:var(--ctrl-fs-s); font-weight:600; }
+.od-funds-days [data-danger] dd:not(.od-funds-change) { color:var(--danger); }
+.od-funds-pending { display:inline-block; width:60%; height:var(--s2); border-radius:var(--r-s); background:var(--line-strong); }
+.od-funds-shortage { margin:var(--s2) 0 0; padding:var(--s2); border-radius:var(--r-m); background:var(--danger-soft); color:var(--text); font-size:var(--ctrl-fs-s); }
+.od-funds-failure { display:flex; justify-content:space-between; align-items:center; gap:var(--ctrl-gap); margin-top:var(--s2); color:var(--text-2); font-size:var(--ctrl-fs-sub); }
 .od-funds-note { margin:var(--ctrl-gap) 0 0; color:var(--text-3); font-size:var(--ctrl-fs-sub); }
 .od-funds-note[data-tone=error] { color:var(--danger); }
 .od-funds-confirm { margin-top:var(--ctrl-gap); padding:var(--ctrl-pad-x); border-radius:var(--r-m); background:var(--warning-soft); color:var(--text); font-size:var(--ctrl-fs-sub); }

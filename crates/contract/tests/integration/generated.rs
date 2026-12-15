@@ -90,6 +90,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<RecipientKeyId>(),
         generated::<GatewayAccount>(),
         generated::<BuyingPower>(),
+        generated::<AccountFunds>(),
         generated::<Fill>(),
         generated::<RequestId>(),
         generated::<BrokerAccountNo>(),

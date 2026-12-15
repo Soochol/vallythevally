@@ -314,6 +314,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<TradingOpenOrder>(),
         generated::<TradingOpenOrders>(),
         generated::<TradingOrderable>(),
+        generated::<TradingFunds>(),
         generated::<WindowContent>(),
         generated::<WindowId>(),
         generated::<LineId>(),

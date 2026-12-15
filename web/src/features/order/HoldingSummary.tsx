@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
@@ -10,6 +11,8 @@ import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, sellableFi
 interface Props {
   readonly id: string;
   readonly account: string | null;
+  readonly accountText: string;
+  readonly balance: TradingBalance | null;
   readonly holding: TradingHolding | null;
   readonly orderable: TradingOrderable | null;
   readonly buyableProblem: string | null;
@@ -19,7 +22,7 @@ interface Props {
   readonly onFill: (input: string) => void;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ id, account, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
+export const HoldingSummary = memo(function HoldingSummary({ id, account, accountText, balance, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
@@ -59,7 +62,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, holdin
         {orderable !== null && orderable.unpaid > 0 && <i className="od-unpaid-dot" aria-label="미수금 있음" />}
         <b title={orderable === null ? undefined : formatWon(orderable.amount)}>{orderable === null ? "-" : formatWon(orderable.amount)}</b>
       </button>
-      {funds && orderable !== null && <FundsPopover account={account} orderable={orderable} opener={opener} onClose={() => setFunds(false)} />}
+      {funds && orderable !== null && <FundsPopover account={account} accountText={accountText} balance={balance} orderable={orderable} opener={opener} onClose={() => setFunds(false)} />}
     </div>
   );
 });

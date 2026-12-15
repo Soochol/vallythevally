@@ -411,8 +411,9 @@ fn samples() -> &'static [Sample] {
 
 const MARKET_TRS_WITHOUT_REQUEST_TYPE: [ApiId; 1] = [ApiId::Ka10100];
 
-const TRADING_TRS: [TradingApiId; 9] = [
+const TRADING_TRS: [TradingApiId; 10] = [
     TradingApiId::Ka00001,
+    TradingApiId::Kt00001,
     TradingApiId::Kt00018,
     TradingApiId::Ka10075,
     TradingApiId::Kt00011,

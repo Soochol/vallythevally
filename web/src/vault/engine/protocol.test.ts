@@ -96,7 +96,7 @@ const signed = (command: unknown) => ({ deviceKey: DEVICE, command, idempotencyK
 describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
   test("계좌 조회는 증권사·계좌·종류를 검사한다", () => {
     const target = { broker: "kiwoom", brokerAccount: "5000000100" };
-    for (const query of [{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "buying_power", symbol: "005930", price: 70_000 }]) {
+    for (const query of [{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "funds" }, { type: "buying_power", symbol: "005930", price: 70_000 }]) {
       expect(parseAppPortMessage({ type: "query", id: 1, target, query })).toEqual({ type: "query", id: 1, target, query });
     }
     for (const bad of [

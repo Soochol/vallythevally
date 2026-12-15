@@ -9,13 +9,13 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderNo};
 use contract::secret::SecretText;
-use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_fills, kis_holdings, kis_open_orders};
+use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_fills, kis_funds, kis_holdings, kis_open_orders};
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
 use kis_core::classify::kis_code;
 use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
 use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
-use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders};
+use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_FUNDS_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomFundsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_funds, kiwoom_holdings, kiwoom_open_orders};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
@@ -34,6 +34,7 @@ use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
 
 pub(super) enum KisReadKind {
     Balance,
+    Funds,
     OpenOrders,
     Fills { from: String, to: String },
     BuyingPower { symbol: SymbolCode, price: u32 },
@@ -141,6 +142,7 @@ impl Engine {
                         (TradingApiId::Kt00007, kiwoom_fills_body(&span.from.yyyymmdd()))
                     }
                     AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
+                    AccountQuery::Funds => (TradingApiId::Kt00001, KIWOOM_FUNDS_BODY.to_owned()),
                 };
                 Read::kiwoom(owner, api, body, Purpose::asked(request, history, query, Broker::Kiwoom, target.broker_account))
             }
@@ -166,6 +168,7 @@ impl Engine {
                         (KisTradingApiId::DailyFills, KisReadKind::Fills { from: span.from.max(oldest).yyyymmdd(), to: span.to.yyyymmdd() })
                     }
                     AccountQuery::BuyingPower { symbol, price } => (KisTradingApiId::Buyable, KisReadKind::BuyingPower { symbol: symbol.clone(), price: *price }),
+                    AccountQuery::Funds => (KisTradingApiId::Balance, KisReadKind::Funds),
                 };
                 Read::kis(owner, api, parts, kind, Purpose::asked(request, history, query, Broker::Kis, target.broker_account))
             }
@@ -209,7 +212,7 @@ impl Engine {
             ReadSpec::Kiwoom { api, body, cursor, .. } => HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(body.clone()), cursor.clone(), None),
             ReadSpec::Kis { api, account, kind, cursor, next_page, .. } => {
                 let query = match kind {
-                    KisReadKind::Balance => balance_query(account, cursor),
+                    KisReadKind::Balance | KisReadKind::Funds => balance_query(account, cursor),
                     KisReadKind::OpenOrders => open_orders_query(account, cursor),
                     KisReadKind::Fills { from, to } => fills_query(account, from, to, cursor),
                     KisReadKind::BuyingPower { symbol, price } => buying_power_query(account, symbol, *price),
@@ -280,7 +283,7 @@ impl Engine {
                 }
             }
             ReadSpec::Kis { kind, cursor, next_page, seen, .. } => {
-                let paged = !matches!(kind, KisReadKind::BuyingPower { .. });
+                let paged = !matches!(kind, KisReadKind::BuyingPower { .. } | KisReadKind::Funds);
                 match kis_judge_market(status, &body) {
                     None => {
                         let more = paged && has_more_pages(next_key.as_deref());
@@ -463,6 +466,7 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
             AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
+            AccountQuery::Funds => Some(GatewayReply::Funds { funds: kiwoom_funds(pages::<KiwoomFundsPage>(bodies)?.first()?).ok()? }),
             AccountQuery::FillsRange { .. } => None,
         },
         Broker::Kis => match query {
@@ -471,6 +475,7 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kis_open_orders(&pages::<KisOpenOrdersPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::Fills => Some(GatewayReply::Fills { items: kis_fills(&pages::<KisFillsPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kis_buying_power(pages::<KisBuyingPage>(bodies)?.first()?).ok()? }),
+            AccountQuery::Funds => Some(GatewayReply::Funds { funds: kis_funds(&pages::<KisBalancePage>(bodies)?).ok()? }),
             AccountQuery::FillsRange { .. } => None,
         },
     }
