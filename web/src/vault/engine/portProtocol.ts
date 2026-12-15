@@ -149,6 +149,11 @@ export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
       if (!isStockSymbol(symbol) || !isVenue(venue)) return null;
       return { type: "day_summary", symbol, venue };
     }
+    case "krx_close": {
+      const { symbol } = raw;
+      if (!isStockSymbol(symbol)) return null;
+      return { type: "krx_close", symbol };
+    }
     case "fundamentals": {
       const { symbol } = raw;
       if (!isStockSymbol(symbol)) return null;

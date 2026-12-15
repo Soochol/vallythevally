@@ -11,6 +11,7 @@ import type { KiwoomThemeMembers } from "../../api/generated/KiwoomThemeMembers"
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
+import type { SymbolKrxClose } from "../../api/generated/SymbolKrxClose";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import { EngineHandle, initSync } from "../../wasm/engine/engine.js";
 import { EngineHost } from "./host";
@@ -193,6 +194,15 @@ describe("real WASM market REST cross-boundary verification", () => {
               atn_stk_infr: [{ stk_cd: "005930_AL", cur_prc: "+71200", base_pric: "70500", open_pric: "+70800", high_pric: "+71500", low_pric: "+70700", trde_qty: "123456", trde_prica: "8800", dt: "20261109", cntr_tm: "093005" }],
             }),
           };
+        case "ka11081":
+          expect(JSON.parse(_body)).toEqual({ stk_cd: "005930", base_dt: "20261109", upd_stkpc_tp: "1" });
+          return {
+            body: JSON.stringify({
+              return_code: 0,
+              return_msg: "",
+              result_list: [{ dt: "20261109", cur_prc: "-171700" }],
+            }),
+          };
         case "ka10001":
           return {
             body: JSON.stringify({
@@ -304,6 +314,9 @@ describe("real WASM market REST cross-boundary verification", () => {
 
     const summary = await ask<SymbolDaySummary>(6, { type: "day_summary", symbol: "005930", venue: "combined" });
     expect(summary.price).toBe(71200);
+
+    const krxClose = await ask<SymbolKrxClose>(15, { type: "krx_close", symbol: "005930" });
+    expect(krxClose).toEqual({ symbol: "005930", date: "2026-11-09", price: 171_700 });
 
     const fundamentals = await ask<Fundamentals>(7, { type: "fundamentals", symbol: "005930" });
     expect(fundamentals.per).toBe(14.5);
