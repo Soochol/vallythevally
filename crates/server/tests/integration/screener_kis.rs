@@ -206,18 +206,26 @@ impl Api {
         body
     }
 
-    async fn until_kis_connected(&self) {
+    async fn until_key_connected(&self, key_id: &str) {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let (_, keys) = self.send(reqwest::Method::GET, "/api/system/kiwoom/keys", None).await;
-                if keys["keys"].as_array().is_some_and(|keys| keys.iter().any(|key| key["keyId"] == "env-kis" && key["link"]["state"] == "connected")) {
+                if keys["keys"].as_array().is_some_and(|keys| keys.iter().any(|key| key["keyId"] == key_id && key["link"]["state"] == "connected")) {
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .expect("한투 키가 연결되지 않았다");
+        .unwrap_or_else(|_| panic!("{key_id} 키가 연결되지 않았다"));
+    }
+
+    async fn until_kis_connected(&self) {
+        self.until_key_connected("env-kis").await;
+    }
+
+    async fn until_kiwoom_connected(&self) {
+        self.until_key_connected("env").await;
     }
 }
 
@@ -417,6 +425,7 @@ async fn with_both_a_kiwoom_key_and_kis_connected_the_summary_comes_from_kiwoom_
     scene.kiwoom.set_quote_rows((0..STOCKS).map(|i| kiwoom_row(&code_of(i), today, if i == 0 { ACTIVE } else { QUIET })).collect());
     let server = scene.boot(&[]);
     let api = Api::of(&server).await;
+    api.until_kiwoom_connected().await;
     api.until_kis_connected().await;
 
     let result = api.result(&value_is("close", 120.0)).await;
