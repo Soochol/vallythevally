@@ -1,9 +1,6 @@
 use shared_data::MinuteInstrument;
 
-use crate::shared::real_frame::{EntryValues, ItemVenue, TradeFields, for_each_real_entry, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
-
-const STOCK_TYPE: &str = "0B";
-const INDEX_TYPE: &str = "0J";
+use crate::shared::real_frame::{ItemVenue, seconds_of_day, split_item, unsigned_magnitude, unsigned_quantity};
 
 pub fn mentions_minute_type(text: &str) -> bool {
     text.contains("\"0B\"") || text.contains("\"0J\"")
@@ -25,48 +22,6 @@ pub struct RawTick<'a> {
     pub price: f64,
     pub volume: i64,
     pub cumulative_value: Option<i64>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Reading {
-    pub ticks: u64,
-    pub skipped: u64,
-}
-
-pub fn read_ticks(text: &str, mut sink: impl FnMut(RawTick<'_>)) -> Result<Reading, serde_json::Error> {
-    let mut reading = Reading::default();
-    let bad_entries = for_each_real_entry::<TradeFields<'_>, _, _>(
-        text,
-        |kind, _| kind == STOCK_TYPE || kind == INDEX_TYPE,
-        |kind, item, entry_values| {
-            let instrument = if kind == STOCK_TYPE { MinuteInstrument::Stock } else { MinuteInstrument::Index };
-            let values = match entry_values {
-                EntryValues::Parsed(values) => values,
-                EntryValues::Missing => TradeFields::default(),
-                EntryValues::Malformed => {
-                    reading.skipped += 1;
-                    return;
-                }
-            };
-            match tick_from_fields(
-                item,
-                instrument,
-                values.time.as_deref(),
-                values.price.as_deref(),
-                values.quantity.as_deref(),
-                values.cumulative_value.as_deref(),
-                values.exchange.as_deref(),
-            ) {
-                Some(tick) => {
-                    reading.ticks += 1;
-                    sink(tick);
-                }
-                None => reading.skipped += 1,
-            }
-        },
-    )?;
-    reading.skipped += bad_entries;
-    Ok(reading)
 }
 
 pub(crate) fn tick_from_fields<'a>(
@@ -106,21 +61,23 @@ fn price_of(text: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::trade_lane::read_trade_and_minute_frame;
 
     type Seen = (String, MinuteInstrument, Exchange, u32, f64, i64, Option<i64>);
 
-    fn ticks_of(text: &str) -> (Vec<Seen>, Reading) {
+    fn ticks_of(text: &str) -> (Vec<Seen>, u64) {
         let mut seen = Vec::new();
-        let reading = read_ticks(text, |tick| seen.push((tick.symbol.to_owned(), tick.instrument, tick.exchange, tick.sec, tick.price, tick.volume, tick.cumulative_value))).unwrap();
-        (seen, reading)
+        let reading = read_trade_and_minute_frame(text, |tick| seen.push((tick.symbol.to_owned(), tick.instrument, tick.exchange, tick.sec, tick.price, tick.volume, tick.cumulative_value)), |_| {}, |_| {}).unwrap();
+        assert_eq!(reading.minute_ticks, seen.len() as u64);
+        (seen, reading.minute_skipped)
     }
 
     #[test]
     fn reads_a_stock_trade_with_its_exchange_and_drops_the_signs() {
         let frame = r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"-71000","15":"-12","9081":"NXT"}}]}"#;
-        let (ticks, reading) = ticks_of(frame);
+        let (ticks, skipped) = ticks_of(frame);
         assert_eq!(ticks, [("005930".into(), MinuteInstrument::Stock, Exchange::Nxt, 32401, 71000.0, 12, None)]);
-        assert_eq!(reading, Reading { ticks: 1, skipped: 0 });
+        assert_eq!(skipped, 0);
     }
 
     #[test]
@@ -139,16 +96,16 @@ mod tests {
             {"type":"0B","item":"000004_AL","values":{"10":"100","15":"1"}},
             {"type":"0D","item":"000005_AL","values":{"21":"090001"}},
             {"type":"0B","item":"000006_AL","values":{"20":"090002","10":"100","15":"3"}}]}"#;
-        let (ticks, reading) = ticks_of(frame);
+        let (ticks, skipped) = ticks_of(frame);
         assert_eq!(ticks.len(), 1);
         assert_eq!(ticks[0].0, "000006");
-        assert_eq!(reading, Reading { ticks: 1, skipped: 4 });
+        assert_eq!(skipped, 4);
     }
 
     #[test]
     fn an_unreadable_frame_is_an_error_and_other_frames_are_empty() {
-        assert!(read_ticks("not json", |_| {}).is_err());
-        assert_eq!(read_ticks(r#"{"trnm":"PING"}"#, |_| panic!("no tick")).unwrap(), Reading::default());
+        assert!(read_trade_and_minute_frame("not json", |_| {}, |_| {}, |_| {}).is_err());
+        assert_eq!(ticks_of(r#"{"trnm":"PING"}"#), (Vec::new(), 0));
     }
 
     #[test]

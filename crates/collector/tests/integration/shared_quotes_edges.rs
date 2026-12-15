@@ -128,8 +128,8 @@ async fn a_full_queue_counts_what_it_drops() {
     for _ in 0..capacity + overflow {
         feed.offer(at_ms, &frame);
     }
-    feed.link_down(DAY_ONE_START_MS + i64::from(down_sec) * 1000);
-    feed.link_live(DAY_ONE_START_MS + i64::from(live_sec) * 1000);
+    feed.link(DAY_ONE_START_MS + i64::from(down_sec) * 1000, false);
+    feed.link(DAY_ONE_START_MS + i64::from(live_sec) * 1000, true);
     assert_eq!(stats.dropped(), overflow as u64);
 
     drop(feed);

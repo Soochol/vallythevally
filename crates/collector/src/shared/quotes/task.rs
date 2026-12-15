@@ -11,7 +11,6 @@ use shared_data::{
     CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE,
     live_quote_cell_root,
 };
-use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
@@ -21,7 +20,7 @@ use super::state::{Applied, LiveQuotes};
 use crate::collect::session::WallClock;
 use crate::kst::KstTime;
 use crate::protocol::KeyName;
-use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::{BlockingStore, Frame, LaneFeed, LaneItem, LaneQueue, LinkChange, REPORT_EVERY, delayed_interval, finish_task, lane};
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(5);
 const DATE_FOLDER_LEN: usize = 8;
@@ -30,7 +29,7 @@ const DATE_FOLDER_LEN: usize = 8;
 pub struct QuoteStats {
     books: AtomicU64,
     too_late: AtomicU64,
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
     store_errors: AtomicU64,
     skipped: AtomicU64,
     unreadable: AtomicU64,
@@ -65,39 +64,18 @@ impl QuoteStats {
     }
 }
 
-struct Frame {
-    recv_ms: i64,
-    text: Utf8Bytes,
-}
-
-enum Signal {
-    Down { recv_ms: i64 },
-    Live { recv_ms: i64 },
-}
-
 #[derive(Clone)]
-pub struct QuoteFeed {
-    frames: mpsc::Sender<Frame>,
-    signals: mpsc::UnboundedSender<Signal>,
-    stats: Arc<QuoteStats>,
-}
+pub struct QuoteFeed(LaneFeed);
 
 impl QuoteFeed {
     pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
-        if !mentions_quote_type(text.as_str()) {
-            return;
-        }
-        if self.frames.try_send(Frame { recv_ms, text: text.clone() }).is_err() {
-            QuoteStats::add(&self.stats.dropped, 1);
+        if mentions_quote_type(text.as_str()) {
+            self.0.offer(recv_ms, text);
         }
     }
 
-    pub fn link_down(&self, recv_ms: i64) {
-        let _ = self.signals.send(Signal::Down { recv_ms });
-    }
-
-    pub fn link_live(&self, recv_ms: i64) {
-        let _ = self.signals.send(Signal::Live { recv_ms });
+    pub fn link(&self, recv_ms: i64, live: bool) {
+        self.0.link(recv_ms, live);
     }
 }
 
@@ -142,12 +120,11 @@ fn spawn_inner(
     wall_clock: Option<Arc<dyn WallClock>>,
     parse_stats: Arc<TapParseStats>,
 ) -> (QuoteFeed, QuoteWorker) {
-    let (frames_tx, frames_rx) = mpsc::channel(INPUT_CAPACITY);
-    let (signals_tx, signals_rx) = mpsc::unbounded_channel();
     let stats = Arc::new(QuoteStats::default());
+    let (feed, queue) = lane(stats.dropped.clone());
     let store = QuoteStore::new(shared_dir, key);
-    let task = tokio::spawn(run(frames_rx, signals_rx, store, stats.clone(), now_ms, wall_clock, parse_stats));
-    (QuoteFeed { frames: frames_tx, signals: signals_tx, stats: stats.clone() }, QuoteWorker { task, stats })
+    let task = tokio::spawn(run(queue, store, stats.clone(), now_ms, wall_clock, parse_stats));
+    (QuoteFeed(feed), QuoteWorker { task, stats })
 }
 
 pub fn prune_old_quote_cell_live_dirs(shared_dir: &Path, current_date: u32) -> io::Result<usize> {
@@ -370,8 +347,7 @@ struct Aggregator {
 }
 
 async fn run(
-    mut frames: mpsc::Receiver<Frame>,
-    mut signals: mpsc::UnboundedReceiver<Signal>,
+    mut queue: LaneQueue,
     store: QuoteStore,
     stats: Arc<QuoteStats>,
     now_ms: i64,
@@ -393,20 +369,14 @@ async fn run(
         parse_stats,
     };
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
-    let mut frames_open = true;
-    let mut signals_open = true;
-    while frames_open || signals_open {
+    loop {
         tokio::select! {
-            received = frames.recv(), if frames_open => match received {
-                Some(frame) => aggregator.take_frame(frame).await,
-                None => frames_open = false,
-            },
-            received = signals.recv(), if signals_open => match received {
-                Some(signal) => aggregator.take_signal(signal).await,
-                None => signals_open = false,
+            received = queue.recv() => match received {
+                Some(item) => aggregator.take(item).await,
+                None => break,
             },
             _ = flush.tick() => {
-                aggregator.take_queued(&mut frames, &mut signals).await;
+                aggregator.take_queued(&mut queue).await;
                 aggregator.advance_from_wall_clock();
                 aggregator.flush().await;
                 QuoteStats::add(&aggregator.stats.flushes, 1);
@@ -414,10 +384,10 @@ async fn run(
             _ = report.tick() => aggregator.report(),
         }
     }
-    aggregator.drain_signals(&mut signals).await;
     aggregator.advance_from_wall_clock();
     aggregator.flush().await;
     aggregator.finish().await;
+    aggregator.report();
 }
 
 impl Aggregator {
@@ -478,40 +448,31 @@ impl Aggregator {
         }
     }
 
-    async fn take_signal(&mut self, signal: Signal) {
-        match signal {
-            Signal::Down { recv_ms } => {
-                let kst = self.ensure_day(recv_ms).await;
-                if self.down_since.is_none() {
-                    self.down_since = Some(kst.ms_of_day / 1000);
-                }
-            }
-            Signal::Live { recv_ms } => {
-                let kst = self.ensure_day(recv_ms).await;
-                if let Some(from_sec) = self.down_since.take() {
-                    let to_sec = kst.ms_of_day / 1000;
-                    if to_sec >= from_sec {
-                        self.pending_gaps.push((from_sec, to_sec));
-                    }
-                }
-            }
+    async fn take_link(&mut self, change: LinkChange) {
+        let kst = self.ensure_day(change.recv_ms).await;
+        let sec = kst.ms_of_day / 1000;
+        if !change.live {
+            self.down_since.get_or_insert(sec);
+            return;
+        }
+        if let Some(from_sec) = self.down_since.take()
+            && sec >= from_sec
+        {
+            self.pending_gaps.push((from_sec, sec));
         }
     }
 
-    async fn drain_signals(&mut self, signals: &mut mpsc::UnboundedReceiver<Signal>) {
-        while let Ok(signal) = signals.try_recv() {
-            self.take_signal(signal).await;
+    async fn take(&mut self, item: LaneItem) {
+        match item {
+            LaneItem::Frame(frame) => self.take_frame(frame).await,
+            LaneItem::Link(change) => self.take_link(change).await,
         }
     }
 
-    async fn take_queued(&mut self, frames: &mut mpsc::Receiver<Frame>, signals: &mut mpsc::UnboundedReceiver<Signal>) {
-        for _ in 0..frames.len() {
-            match frames.try_recv() {
-                Ok(frame) => self.take_frame(frame).await,
-                Err(_) => break,
-            }
+    async fn take_queued(&mut self, queue: &mut LaneQueue) {
+        for item in queue.take_queued() {
+            self.take(item).await;
         }
-        self.drain_signals(signals).await;
     }
 
     fn advance_from_wall_clock(&mut self) {

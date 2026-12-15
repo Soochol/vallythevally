@@ -182,18 +182,18 @@ async fn an_outage_and_a_restart_become_gaps() {
     let shared = folder.path().join("shared");
     let (feed, worker) = started(&shared, ms(9, 0, 0));
     let books = [row(sec(9, 0, 1), 10), row(sec(9, 0, 30), 20), row(sec(9, 1, 10), 30)];
-    feed.link_live(ms(9, 0, 0));
+    feed.link(ms(9, 0, 0), true);
     for book in &books {
         feed.offer(DAY_START_MS + i64::from(book.sec) * 1000 + 300, &frame(CODE, book));
     }
-    feed.link_down(ms(9, 1, 20));
-    feed.link_down(ms(9, 1, 25));
-    feed.link_live(ms(9, 1, 40));
+    feed.link(ms(9, 1, 20), false);
+    feed.link(ms(9, 1, 25), false);
+    feed.link(ms(9, 1, 40), true);
     flushed(&worker.stats()).await;
     let running = day(&shared).unwrap();
     assert_eq!(running.minutes, [folded(&books[..2]), folded(&books[2..])]);
     assert_eq!(running.gaps, [(sec(9, 1, 20), sec(9, 1, 40))]);
-    feed.link_down(ms(9, 1, 50));
+    feed.link(ms(9, 1, 50), false);
     drop(feed);
     let stats = worker.stats();
     worker.finish().await;
@@ -201,7 +201,7 @@ async fn an_outage_and_a_restart_become_gaps() {
     assert_eq!(day(&shared).unwrap().gaps.len(), 1);
 
     let (feed, worker) = started(&shared, ms(9, 1, 55));
-    feed.link_live(ms(9, 1, 56));
+    feed.link(ms(9, 1, 56), true);
     let after = row(sec(9, 1, 58), 40);
     feed.offer(ms(9, 1, 58), &frame(CODE, &after));
     flushed(&worker.stats()).await;

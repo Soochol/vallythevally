@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::Utf8Bytes;
 use super::socket::{FIXED_BODY_BYTES, FOLDER_MODE, LENGTH_PREFIX_BYTES, MAX_BATCH_BYTES, RecordKind, SOCKET_MODE, encode_record, socket_path};
 use crate::collect::link::Events;
 use crate::protocol::{HubTapLine, KeyName};
-use crate::shared::live_tap::{INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::{INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
 
 pub const BATCH_WINDOW: Duration = Duration::from_millis(1);
 pub const STALL_LIMIT: Duration = Duration::from_secs(1);

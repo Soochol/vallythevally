@@ -2,23 +2,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-use tokio_tungstenite::tungstenite::Utf8Bytes;
-
 use super::archive::CLOSE_AFTER_MS_OF_DAY;
-use crate::shared::TapParseStats;
-use super::read::{RawTick, mentions_minute_type, read_ticks};
+use super::read::RawTick;
 use super::state::{Applied, Day, max_sec_for_day};
 use super::store::MinuteStore;
 use crate::kst::KstTime;
-use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::BlockingStore;
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Default)]
 pub struct MinuteStats {
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
     ticks: AtomicU64,
     skipped: AtomicU64,
     unreadable: AtomicU64,
@@ -29,6 +24,10 @@ pub struct MinuteStats {
 }
 
 impl MinuteStats {
+    pub(crate) fn counting_drops_in(dropped: Arc<AtomicU64>) -> MinuteStats {
+        MinuteStats { dropped, ..MinuteStats::default() }
+    }
+
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
@@ -54,54 +53,6 @@ impl MinuteStats {
     }
 }
 
-struct Frame {
-    recv_ms: i64,
-    text: Utf8Bytes,
-}
-
-#[derive(Clone)]
-pub struct MinuteFeed {
-    input: mpsc::Sender<Frame>,
-    stats: Arc<MinuteStats>,
-}
-
-impl MinuteFeed {
-    pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
-        if !mentions_minute_type(text.as_str()) {
-            return;
-        }
-        if self.input.try_send(Frame { recv_ms, text: text.clone() }).is_err() {
-            MinuteStats::add(&self.stats.dropped, 1);
-        }
-    }
-}
-
-pub struct MinuteWorker {
-    task: JoinHandle<()>,
-    stats: Arc<MinuteStats>,
-}
-
-impl MinuteWorker {
-    pub fn stats(&self) -> Arc<MinuteStats> {
-        self.stats.clone()
-    }
-
-    pub async fn finish(self) {
-        finish_task(self.task, "분봉 집계가 정한 시간 안에 끝나지 않아 멈춥니다").await;
-    }
-}
-
-pub fn spawn(store: Box<dyn MinuteStore>, now_ms: i64) -> (MinuteFeed, MinuteWorker) {
-    spawn_counted(store, now_ms, Arc::new(TapParseStats::default()))
-}
-
-pub(crate) fn spawn_counted(store: Box<dyn MinuteStore>, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (MinuteFeed, MinuteWorker) {
-    let (input, frames) = mpsc::channel(INPUT_CAPACITY);
-    let stats = Arc::new(MinuteStats::default());
-    let task = tokio::spawn(run(frames, store, stats.clone(), now_ms, parse_stats));
-    (MinuteFeed { input, stats: stats.clone() }, MinuteWorker { task, stats })
-}
-
 pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn MinuteStore>>,
     day: Option<Day>,
@@ -112,37 +63,10 @@ pub(crate) struct Aggregator {
     closed_date: Option<u32>,
     dirty_since_close: bool,
     stats: Arc<MinuteStats>,
-    parse_stats: Arc<TapParseStats>,
-}
-
-async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn MinuteStore>, stats: Arc<MinuteStats>, now_ms: i64, parse_stats: Arc<TapParseStats>) {
-    let mut flush = delayed_interval(FLUSH_EVERY);
-    let mut report = delayed_interval(REPORT_EVERY);
-    let mut aggregator = Aggregator::with_counter(store, now_ms, stats, parse_stats);
-    aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
-    loop {
-        tokio::select! {
-            received = frames.recv() => match received {
-                Some(frame) => aggregator.take(frame).await,
-                None => break,
-            },
-            _ = flush.tick() => {
-                aggregator.take_queued(&mut frames).await;
-                aggregator.flush().await;
-            }
-            _ = report.tick() => aggregator.report(),
-        }
-    }
-    aggregator.flush().await;
-    aggregator.finish().await;
 }
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn MinuteStore>, now_ms: i64, stats: Arc<MinuteStats>) -> Aggregator {
-        Aggregator::with_counter(store, now_ms, stats, Arc::new(TapParseStats::default()))
-    }
-
-    fn with_counter(store: Box<dyn MinuteStore>, now_ms: i64, stats: Arc<MinuteStats>, parse_stats: Arc<TapParseStats>) -> Aggregator {
         Aggregator {
             store: BlockingStore::new(store),
             day: None,
@@ -153,7 +77,6 @@ impl Aggregator {
             closed_date: None,
             dirty_since_close: false,
             stats,
-            parse_stats,
         }
     }
 
@@ -229,29 +152,6 @@ impl Aggregator {
 
     pub(crate) fn record_unreadable(&self) {
         MinuteStats::add(&self.stats.unreadable, 1);
-    }
-
-    pub(crate) fn record_dropped(&self, count: u64) {
-        MinuteStats::add(&self.stats.dropped, count);
-    }
-
-    async fn take(&mut self, frame: Frame) {
-        self.prepare_day(frame.recv_ms).await;
-        self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
-        let read = read_ticks(frame.text.as_str(), |tick| self.apply_tick(&tick));
-        match read {
-            Ok(reading) => self.record_skipped(reading.skipped),
-            Err(_) => self.record_unreadable(),
-        }
-    }
-
-    async fn take_queued(&mut self, frames: &mut mpsc::Receiver<Frame>) {
-        for _ in 0..frames.len() {
-            match frames.try_recv() {
-                Ok(frame) => self.take(frame).await,
-                Err(_) => break,
-            }
-        }
     }
 
     pub(crate) async fn flush(&mut self) {
@@ -348,10 +248,14 @@ mod tests {
         minute_path,
     };
     use tokio::sync::Notify;
+    use tokio_tungstenite::tungstenite::Utf8Bytes;
 
     use super::*;
     use crate::protocol::KeyName;
+    use crate::collect::session::WallClock;
     use crate::shared::minute::FileMinuteStore;
+    use crate::shared::trade_lane::read_trade_and_minute_frame;
+    use crate::shared::{LiveTapConfig, spawn_live_tap};
 
     fn kst_ms(ymd: &str, h: u32, m: u32, s: u32) -> i64 {
         let date = KstDate::parse_yyyymmdd(ymd).unwrap();
@@ -363,6 +267,20 @@ mod tests {
         Utf8Bytes::from(format!(
             r#"{{"trnm":"REAL","data":[{{"type":"0B","item":"{code}_AL","values":{{"20":"{hhmmss}","10":"{price}","15":"{qty}","9081":"KRX"}}}}]}}"#
         ))
+    }
+
+    struct FixedWall(i64);
+
+    impl WallClock for FixedWall {
+        fn now_ms(&self) -> i64 {
+            self.0
+        }
+    }
+
+    async fn take(agg: &mut Aggregator, recv_ms: i64, text: Utf8Bytes) {
+        agg.prepare_day(recv_ms).await;
+        let reading = read_trade_and_minute_frame(text.as_str(), |tick| agg.apply_tick(&tick), |_| {}, |_| {}).unwrap();
+        agg.record_skipped(reading.minute_skipped);
     }
 
     struct TrackedStore {
@@ -448,17 +366,18 @@ mod tests {
         let appended = Arc::new(Notify::new());
         let closed = Arc::new(Notify::new());
         let close_count = Arc::new(AtomicUsize::new(0));
-        let store = Box::new(TrackedStore {
+        let store = TrackedStore {
             inner: FileMinuteStore::new(shared.clone(), KeyName::parse("k1").unwrap()),
             opened: opened.clone(),
             appended: appended.clone(),
             closed: closed.clone(),
             close_count: close_count.clone(),
-        });
-        let (feed, worker) = spawn(store, start_ms);
+        };
+        let config = LiveTapConfig { minutes: Some(Box::new(store)), ..LiveTapConfig::none() };
+        let (feed, worker) = spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(FixedWall(start_ms))).unwrap();
         opened.notified().await;
 
-        feed.offer(start_ms, &stock_frame("005930", "151900", 70000, 10));
+        feed.offer_frame(start_ms, &stock_frame("005930", "151900", 70000, 10));
         tokio::time::advance(FLUSH_EVERY).await;
         appended.notified().await;
         assert_eq!(close_count.load(Ordering::SeqCst), 0);
@@ -475,7 +394,7 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(close_count.load(Ordering::SeqCst), 1);
 
-        feed.offer(kst_ms("20261123", 20, 0, 8), &stock_frame("005930", "153000", 71000, 20));
+        feed.offer_frame(kst_ms("20261123", 20, 0, 8), &stock_frame("005930", "153000", 71000, 20));
         tokio::time::advance(FLUSH_EVERY).await;
         closed.notified().await;
         assert_eq!(close_count.load(Ordering::SeqCst), 2);
@@ -496,18 +415,10 @@ mod tests {
         let mut agg = Aggregator::new(store, kst_ms("20261123", 15, 0, 0), Arc::new(MinuteStats::default()));
         agg.open_day(20261123).await;
 
-        agg.take(Frame {
-            recv_ms: kst_ms("20261123", 15, 1, 0),
-            text: stock_frame("005930", "150100", 70000, 10),
-        })
-        .await;
+        take(&mut agg, kst_ms("20261123", 15, 1, 0), stock_frame("005930", "150100", 70000, 10)).await;
         assert!(minute_closed::available_days(&shared, ClosedMinutePeriod::M1).unwrap().is_empty());
 
-        agg.take(Frame {
-            recv_ms: kst_ms("20261124", 9, 0, 1),
-            text: stock_frame("005930", "090001", 72000, 5),
-        })
-        .await;
+        take(&mut agg, kst_ms("20261124", 9, 0, 1), stock_frame("005930", "090001", 72000, 5)).await;
         agg.flush().await;
         agg.finish().await;
 
@@ -526,16 +437,8 @@ mod tests {
         let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 0, 0), stats.clone());
         agg.open_day(20261123).await;
 
-        agg.take(Frame {
-            recv_ms: kst_ms("20261123", 9, 0, 10),
-            text: stock_frame("005930", "235959", 70000, 10),
-        })
-        .await;
-        agg.take(Frame {
-            recv_ms: kst_ms("20261123", 9, 0, 11),
-            text: stock_frame("000660", "090011", 100000, 5),
-        })
-        .await;
+        take(&mut agg, kst_ms("20261123", 9, 0, 10), stock_frame("005930", "235959", 70000, 10)).await;
+        take(&mut agg, kst_ms("20261123", 9, 0, 11), stock_frame("000660", "090011", 100000, 5)).await;
         agg.flush().await;
         agg.finish().await;
 
@@ -577,11 +480,7 @@ mod tests {
         let stats = Arc::new(MinuteStats::default());
         let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 5, 0), stats.clone());
         agg.open_day(20261123).await;
-        agg.take(Frame {
-            recv_ms: kst_ms("20261123", 9, 5, 10),
-            text: stock_frame("000660", "090510", 100000, 5),
-        })
-        .await;
+        take(&mut agg, kst_ms("20261123", 9, 5, 10), stock_frame("000660", "090510", 100000, 5)).await;
         assert_eq!(stats.too_late.load(Ordering::Relaxed), 0);
         assert_eq!(stats.ticks(), 1);
         agg.finish().await;
@@ -597,9 +496,9 @@ mod tests {
         agg.open_day(20261123).await;
 
         let recv_ms = kst_ms("20261123", 9, 5, 0);
-        agg.take(Frame { recv_ms, text: stock_frame("005930", "090600", 70000, 1) }).await;
-        agg.take(Frame { recv_ms, text: stock_frame("005930", "090601", 70000, 1) }).await;
-        agg.take(Frame { recv_ms, text: stock_frame("000660", "090100", 100000, 1) }).await;
+        take(&mut agg, recv_ms, stock_frame("005930", "090600", 70000, 1)).await;
+        take(&mut agg, recv_ms, stock_frame("005930", "090601", 70000, 1)).await;
+        take(&mut agg, recv_ms, stock_frame("000660", "090100", 100000, 1)).await;
         agg.finish().await;
 
         assert_eq!(stats.ticks(), 2);

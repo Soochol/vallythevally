@@ -4,4 +4,4 @@ mod store;
 pub(crate) mod task;
 
 pub use store::{FileTradeMinuteStore, TradeMinuteStore};
-pub use task::{TradeMinuteFeed, TradeMinuteStats, TradeMinuteWorker, spawn};
+pub use task::TradeMinuteStats;

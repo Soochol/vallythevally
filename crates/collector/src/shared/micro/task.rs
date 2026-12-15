@@ -6,7 +6,6 @@ use std::time::Duration;
 use domain::{FreshWallTracker, MicroEventDetector};
 use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE, change_to_flow_row};
 use shared_data::FlowRow;
-use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
@@ -15,7 +14,7 @@ use super::read::{MicroInput, mentions_micro_type, read_micro_frame};
 use super::{MICRO_FIDS, MICRO_TYPE_CODE, event_to_flow_row};
 use crate::kst::KstTime;
 use crate::shared::flow::FileFlowStore;
-use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
+use crate::shared::lane::{BlockingStore, Frame, LaneFeed, LaneItem, LaneQueue, LinkChange, REPORT_EVERY, delayed_interval, finish_task, lane};
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(1);
 const MAX_PENDING_ROWS_PER_STREAM: usize = 16_384;
@@ -24,7 +23,7 @@ const SYMBOL_IDLE_EVICT_MS: i64 = 10 * 60 * 1_000;
 
 #[derive(Debug, Default)]
 pub struct MicroStats {
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
     books: AtomicU64,
     trades: AtomicU64,
     events: AtomicU64,
@@ -66,31 +65,18 @@ impl MicroStats {
     }
 }
 
-enum Input {
-    Frame { recv_ms: i64, text: Utf8Bytes },
-    Link { live: bool },
-}
-
 #[derive(Clone)]
-pub struct MicroFeed {
-    input: mpsc::Sender<Input>,
-    stats: Arc<MicroStats>,
-}
+pub struct MicroFeed(LaneFeed);
 
 impl MicroFeed {
     pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
-        if !mentions_micro_type(text.as_str()) {
-            return;
-        }
-        if self.input.try_send(Input::Frame { recv_ms, text: text.clone() }).is_err() {
-            MicroStats::add(&self.stats.dropped, 1);
+        if mentions_micro_type(text.as_str()) {
+            self.0.offer(recv_ms, text);
         }
     }
 
-    pub fn link(&self, _recv_ms: i64, live: bool) {
-        if self.input.try_send(Input::Link { live }).is_err() {
-            MicroStats::add(&self.stats.dropped, 1);
-        }
+    pub fn link(&self, recv_ms: i64, live: bool) {
+        self.0.link(recv_ms, live);
     }
 }
 
@@ -114,10 +100,10 @@ pub fn spawn(store: FileFlowStore, now_ms: i64) -> (MicroFeed, MicroWorker) {
 }
 
 pub(crate) fn spawn_counted(store: FileFlowStore, now_ms: i64, parse_stats: Arc<TapParseStats>) -> (MicroFeed, MicroWorker) {
-    let (input, receiver) = mpsc::channel(INPUT_CAPACITY);
     let stats = Arc::new(MicroStats::default());
-    let task = tokio::spawn(run(receiver, store, stats.clone(), now_ms, parse_stats));
-    (MicroFeed { input, stats: stats.clone() }, MicroWorker { task, stats })
+    let (feed, queue) = lane(stats.dropped.clone());
+    let task = tokio::spawn(run(queue, store, stats.clone(), now_ms, parse_stats));
+    (MicroFeed(feed), MicroWorker { task, stats })
 }
 
 struct SymbolState {
@@ -157,7 +143,7 @@ struct Runner {
     parse_stats: Arc<TapParseStats>,
 }
 
-async fn run(mut receiver: mpsc::Receiver<Input>, store: FileFlowStore, stats: Arc<MicroStats>, now_ms: i64, parse_stats: Arc<TapParseStats>) {
+async fn run(mut queue: LaneQueue, store: FileFlowStore, stats: Arc<MicroStats>, now_ms: i64, parse_stats: Arc<TapParseStats>) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
     let mut runner = Runner {
@@ -170,43 +156,35 @@ async fn run(mut receiver: mpsc::Receiver<Input>, store: FileFlowStore, stats: A
     };
     loop {
         tokio::select! {
-            received = receiver.recv() => match received {
+            received = queue.recv() => match received {
                 Some(item) => {
                     runner.take(item);
                     for _ in 0..63 {
-                        match receiver.try_recv() {
-                            Ok(next) => runner.take(next),
-                            Err(_) => break,
+                        match queue.try_next() {
+                            Some(next) => runner.take(next),
+                            None => break,
                         }
                     }
                 }
                 None => break,
             },
             _ = flush.tick() => {
-                runner.take_queued(&mut receiver);
+                queue.take_queued().into_iter().for_each(|item| runner.take(item));
                 runner.flush().await;
             }
             _ = report.tick() => runner.report(),
         }
     }
     runner.flush().await;
+    runner.report();
 }
 
 impl Runner {
-    fn take(&mut self, item: Input) {
+    fn take(&mut self, item: LaneItem) {
         match item {
-            Input::Frame { recv_ms, text } => self.take_frame(recv_ms, text),
-            Input::Link { live: false } => self.symbols.clear(),
-            Input::Link { live: true } => {}
-        }
-    }
-
-    fn take_queued(&mut self, receiver: &mut mpsc::Receiver<Input>) {
-        for _ in 0..receiver.len() {
-            match receiver.try_recv() {
-                Ok(item) => self.take(item),
-                Err(_) => break,
-            }
+            LaneItem::Frame(Frame { recv_ms, text }) => self.take_frame(recv_ms, text),
+            LaneItem::Link(LinkChange { live: false, .. }) => self.symbols.clear(),
+            LaneItem::Link(LinkChange { live: true, .. }) => {}
         }
     }
 

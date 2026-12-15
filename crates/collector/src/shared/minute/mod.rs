@@ -9,4 +9,4 @@ pub use archive::{
     backfill_missing_days, close_day, prune_archives, publish_quote_day,
 };
 pub use store::{FileMinuteStore, MinuteStore};
-pub use task::{FLUSH_EVERY, MinuteFeed, MinuteStats, MinuteWorker, spawn};
+pub use task::{FLUSH_EVERY, MinuteStats};

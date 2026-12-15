@@ -13,8 +13,8 @@ use collector::collect::session::{Finish, Timings, WallClock};
 use collector::collect::ws::{Connector, Socket};
 use collector::protocol::{Command, KeyName, RealType, Registration};
 use collector::raw_read::{RawContent, RawItem, read_day};
-use collector::shared::LiveTapConfig;
-use collector::shared::minute::{FLUSH_EVERY, FileMinuteStore, MinuteStore, spawn};
+use collector::shared::{LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
+use collector::shared::minute::{FLUSH_EVERY, FileMinuteStore, MinuteStore};
 use collector::shared::trade_minute::TradeMinuteStore;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::BoxFuture;
@@ -443,6 +443,11 @@ async fn a_minute_split_between_two_key_files_merges_to_the_hand_computed_bar() 
     assert_eq!(merged_all, expect("005930", ALL, 540, [70000.0, 71000.0, 69900.0, 69900.0], (19, 1_331_350, 5), (32401, 32459)));
 }
 
+fn start_tap(minutes: Box<dyn MinuteStore>) -> (LiveTapFeed, LiveTapWorker) {
+    let config = LiveTapConfig { minutes: Some(minutes), ..LiveTapConfig::none() };
+    spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(Wall)).unwrap()
+}
+
 struct Gate {
     state: Mutex<(bool, bool)>,
     changed: Condvar,
@@ -548,10 +553,10 @@ async fn a_full_aggregation_queue_drops_frames_on_the_aggregation_side_and_count
     let gate = Gate::new();
     let _release_on_failure = ReleaseOnDrop(gate.clone());
     let held = HeldStore { inner: file_store(&shared, "k1").0, gate: gate.clone() };
-    let (feed, worker) = spawn(Box::new(held), DAY_START_MS + 9 * 3_600_000);
-    let stats = worker.stats();
+    let (feed, worker) = start_tap(Box::new(held));
+    let stats = worker.minute_stats().unwrap();
     let frame = tokio_tungstenite::tungstenite::Utf8Bytes::from(stock("005930", "090001", "70000", "1", "KRX"));
-    feed.offer(DAY_START_MS, &frame);
+    feed.offer_frame(DAY_START_MS, &frame);
     settle().await;
     tokio::time::advance(FLUSH_EVERY).await;
     gate.until_arrived().await;
@@ -559,7 +564,7 @@ async fn a_full_aggregation_queue_drops_frames_on_the_aggregation_side_and_count
     assert_eq!(stats.ticks(), 1);
     let capacity = 16_384;
     for _ in 0..capacity + 25 {
-        feed.offer(DAY_START_MS, &frame);
+        feed.offer_frame(DAY_START_MS, &frame);
     }
     assert_eq!(stats.dropped(), 25);
     drop(feed);
@@ -579,9 +584,9 @@ async fn a_wait_with_no_new_write_signal_fails_naming_what_it_waited_for() {
     let held = HeldStore { inner: file_store(&shared, "k1").0, gate: gate.clone() };
     let written = Beacon::new();
     let watched = Watched { inner: Box::new(held), written: written.clone() };
-    let (feed, worker) = spawn(Box::new(watched), DAY_START_MS + 9 * 3_600_000);
+    let (feed, worker) = start_tap(Box::new(watched));
     let frame = tokio_tungstenite::tungstenite::Utf8Bytes::from(stock("005930", "090001", "70000", "1", "KRX"));
-    feed.offer(DAY_START_MS, &frame);
+    feed.offer_frame(DAY_START_MS, &frame);
     settle().await;
     tokio::time::advance(FLUSH_EVERY).await;
     gate.until_arrived().await;
