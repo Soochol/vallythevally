@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Fundamentals } from "./generated/Fundamentals";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { SymbolInfo } from "./generated/SymbolInfo";
-import { kstIsoDate } from "../lib/kst";
+import { fundamentalsFreshness } from "./fundamentalsFreshness";
 import { getJson } from "./http";
 import { useMarketSessionSeconds } from "./serverClock";
 
@@ -88,11 +88,19 @@ export function useSymbolInfos(
 
 const FUNDAMENTALS_STALE_MS = 60_000;
 
-export function useFundamentals(code: SymbolCode) {
-  const kstDate = kstIsoDate(useMarketSessionSeconds(true, false));
-  return useQuery({
-    queryKey: ["fundamentals", code, kstDate],
+export function useFundamentalsWithFreshness(code: SymbolCode) {
+  const nowSeconds = useMarketSessionSeconds(true, false);
+  const { epoch } = fundamentalsFreshness(nowSeconds, false);
+  const query = useQuery({
+    queryKey: ["fundamentals", code, epoch],
     queryFn: ({ signal }) => getJson<Fundamentals>(`/api/symbols/${encodeURIComponent(code)}/fundamentals`, signal),
     staleTime: FUNDAMENTALS_STALE_MS,
+    placeholderData: (previous) => (previous?.symbol === code ? previous : undefined),
   });
+  const { limitsUsable } = fundamentalsFreshness(nowSeconds, query.data !== undefined && !query.isPlaceholderData);
+  return { query, limitsUsable };
+}
+
+export function useFundamentals(code: SymbolCode) {
+  return useFundamentalsWithFreshness(code).query;
 }

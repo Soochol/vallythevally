@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Venue } from "../../api/generated/Venue";
-import { useFundamentals, useSymbolInfo } from "../../api/queries";
+import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
 import { marketSocket } from "../../stores/realtime";
@@ -20,7 +20,7 @@ import { useTradeTape } from "../trades/useTradeTape";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useKeylessRelay } from "../relay-limits/useKeylessRelay";
 import { useFeedDownSince } from "./feedStatus";
-import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
+import { type LadderBounds, type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { useKrxClose } from "./useKrxClose";
 import { tradeRows } from "./recentTrades";
@@ -28,6 +28,7 @@ import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
 
 const HISTORY_PAGES = 1;
+const NO_LIMIT_ROW_BOUNDS: LadderBounds = { lower: null, upper: null };
 
 export interface InfoPager {
   readonly page: InfoPage;
@@ -62,6 +63,7 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly replay: ReplayView;
   readonly symbolInfo: SymbolInfo | undefined;
   readonly info: readonly InfoLine[];
+  readonly limitRowBounds: LadderBounds;
   readonly downSince: number | null;
   readonly closingNote: string | null;
 }
@@ -85,7 +87,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   );
 
   const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled);
-  const fundamentals = useFundamentals(code).data;
+  const { query: fundamentalsQuery, limitsUsable } = useFundamentalsWithFreshness(code);
+  const fundamentals = fundamentalsQuery.data;
   const symbolInfo = useSymbolInfo(code).data;
   const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: windowVisible }).data ?? null;
 
@@ -141,6 +144,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     replay,
     symbolInfo,
     info,
+    limitRowBounds: limitsUsable ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
     downSince,
     closingNote,
   };

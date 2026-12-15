@@ -23,9 +23,11 @@ const KST_OFFSET_SECONDS = 9 * 3600;
 const DAY_SECONDS = 86_400;
 const kstSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
+export const FIRST_SESSION_OPEN_KST_SECOND = kstSec(8, 0);
+
 export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze([
   kstSec(0, 0),
-  kstSec(8, 0),
+  FIRST_SESSION_OPEN_KST_SECOND,
   kstSec(8, 30),
   kstSec(8, 41),
   kstSec(8, 50),

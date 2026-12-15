@@ -92,6 +92,7 @@ interface Props {
   readonly dayPrices?: DayPrices | null;
   readonly limits?: LadderBounds | null;
   readonly limitRows?: boolean;
+  readonly limitRowBounds?: LadderBounds | null;
   readonly expectedPrice?: number | null;
   readonly firstBidIndex?: number;
   readonly rateShown?: boolean;
@@ -221,14 +222,14 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, 64px) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(84px + 48px)) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, 64px)" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, limitRows = false, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, limitRows = false, limitRowBounds = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
   const cardRows = infoCardRows(rows);
   const renewed = useRenewedDayTags(dayPrices);
   const limit = limitSideOf(rows, limits);
-  const fixed = limitRows ? limitRowsOf(rows, limits, previousClose) : null;
+  const fixed = limitRows ? limitRowsOf(rows, limitRowBounds, previousClose) : null;
   const fixedLine = (kind: LimitKind, row: LadderRow) => (
     <LadderLine key={row.key} row={row} side={kind === "upper" ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown} markTitle={null} dayTags=""
       limit={kind === "upper" ? "up" : "down"} limitKind={kind} expected={false} left={slots?.left?.(row)} right={slots?.right?.(row)}

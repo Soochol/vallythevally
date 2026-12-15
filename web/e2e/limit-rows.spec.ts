@@ -213,34 +213,50 @@ test("전체호가를 켜면 상한가·하한가 줄은 사라지고 끄면 사
   await expect(order.locator(".mw-lr")).toHaveCount(20);
 });
 
-test.describe("자정을 넘기는 호가주문창", () => {
+test.describe("밤새 열어 둔 호가주문창", () => {
   test.use({ clockStart: "20261215235930" });
 
-  test("날짜가 바뀌면 상한가·하한가를 다시 받고 새 값이 오기 전에는 전날 값으로 주문하지 않는다", async ({ page, scenario }) => {
+  test("날짜가 바뀐 뒤 서버가 전날 값을 줘도 08:00에 다시 받은 값이 오기 전에는 두 줄을 비우고 주문하지 않는다", async ({ page, scenario }) => {
     ordersOn(scenario);
     const api = tradingApi(scenario);
     await page.clock.install({ time: scenario.now });
     await openOrderWindow(page, scenario);
     const order = win(page);
     const fundamentals = () => scenario.requests.filter((request) => new URL(request.url()).pathname === `/api/symbols/${CODE}/fundamentals`).length;
+    const isFundamentals = (url: URL) => url.pathname === `/api/symbols/${CODE}/fundamentals`;
+    const yesterday = { symbol: CODE, upperLimit: UPPER, lowerLimit: LOWER, ...FIGURES };
     await expect(limitRow(order, "upper")).toContainText("91,000");
-    const before = fundamentals();
-    const next = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`);
+    const opened = fundamentals();
+
+    const afterMidnight = scenario.hold(isFundamentals);
     await page.clock.runFor(60_000);
-    await next.received;
-    expect(fundamentals()).toBe(before + 1);
+    await afterMidnight.received;
+    expect(fundamentals()).toBe(opened + 1);
+    afterMidnight.reply({ body: yesterday });
     for (const kind of ["upper", "lower"] as const) await expect(limitRow(order, kind)).toHaveAttribute("data-empty", "");
     await expect(order.locator(`[data-order-cell][data-price="${UPPER}"]`)).toHaveCount(0);
     await limitRow(order, "upper").locator(".od-cell").last().dblclick({ force: true });
     await cellAt(page, "buy", 70_000).dblclick();
     await expect.poll(() => writesTo(api, "place")).toHaveLength(1);
     expect(writesTo(api, "place")[0]!.body).toMatchObject({ side: "buy", price: 70_000 });
-    next.reply({ body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FIGURES } });
+
+    const atOpen = scenario.hold(isFundamentals);
+    await page.clock.fastForward(28_800_000);
+    await atOpen.received;
+    expect(fundamentals()).toBe(opened + 2);
+    for (const kind of ["upper", "lower"] as const) await expect(limitRow(order, kind)).toHaveAttribute("data-empty", "");
+    await expect(order.locator(`[data-order-cell][data-price="${UPPER}"]`)).toHaveCount(0);
+    await limitRow(order, "upper").locator(".od-cell").last().dblclick({ force: true });
+    await cellAt(page, "sell", 70_100).dblclick();
+    await expect.poll(() => writesTo(api, "place")).toHaveLength(2);
+    expect(writesTo(api, "place")[1]!.body).toMatchObject({ side: "sell", price: 70_100 });
+
+    atOpen.reply({ body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FIGURES } });
     await expect(limitRow(order, "upper")).toContainText("95,000");
     await expect(limitRow(order, "lower")).toContainText("50,000");
     await limitCell(order, "upper", "buy").dblclick();
-    await expect.poll(() => writesTo(api, "place")).toHaveLength(2);
-    expect(writesTo(api, "place")[1]!.body).toMatchObject({ side: "buy", price: 95_000 });
+    await expect.poll(() => writesTo(api, "place")).toHaveLength(3);
+    expect(writesTo(api, "place")[2]!.body).toMatchObject({ side: "buy", price: 95_000 });
   });
 });
 

@@ -149,7 +149,7 @@ test("시가·고가·저가가 맞는 가격 행 왼쪽에 시·고·저 뱃지
 });
 
 test("상한가·하한가 줄은 사다리 줄 위아래에 구분 없이 붙고 사다리 줄 수를 바꾸지 않는다", () => {
-  const html = render({ limitRows: true, limits: { lower: 49_000, upper: 91_000 } });
+  const html = render({ limitRows: true, limitRowBounds: { lower: 49_000, upper: 91_000 } });
   expect(html.match(/class="mw-lr"/g)).toHaveLength(20);
   expect(html.match(/class="mw-limit"/g)).toHaveLength(2);
   expect(html.match(/data-limit-rows=""/g)).toHaveLength(1);
@@ -165,10 +165,18 @@ test("상한가·하한가 줄은 사다리 줄 위아래에 구분 없이 붙�
 });
 
 test("상한가가 사다리 줄 안에 있으면 상한가 줄은 비워 같은 가격을 한 번만 보인다", () => {
-  const html = render({ limitRows: true, limits: { lower: 49_000, upper: 71_700 } });
+  const html = render({ limitRows: true, limitRowBounds: { lower: 49_000, upper: 71_700 } });
   expect(html.match(/71,700/g)).toHaveLength(1);
   expect(html).toMatch(/class="mw-limit" data-limit-row="upper" data-side="ask" data-empty=""/);
   expect(html.match(/data-limit-row="lower"[^>]*data-price="49000"/g)).toHaveLength(1);
+});
+
+test("줄에 쓸 가격을 받지 못했으면 상·하한가 줄은 사다리의 상·하한 표시가 있어도 비어 있다", () => {
+  const html = render({ limitRows: true, limits: { lower: 49_000, upper: 91_000 } });
+  expect(html.match(/class="mw-limit"/g)).toHaveLength(2);
+  expect(html.match(/class="mw-limit"[^>]*data-empty=""/g)).toHaveLength(2);
+  expect(html).not.toContain("91,000");
+  expect(html).not.toContain("49,000");
 });
 
 test("상·하한가 줄은 요청하지 않으면 만들지 않는다", () => {
