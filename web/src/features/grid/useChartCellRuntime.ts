@@ -20,7 +20,7 @@ import { serverNow, useServerClock } from "../../api/serverClock";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
-import { replayPointScheduler } from "../../replay/pointScheduler";
+import { clearBookReplayPointing, replayPointScheduler } from "../../replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
@@ -98,9 +98,10 @@ export function useChartCellRuntime({
     const controller = ctl.current;
     if (!controller) return;
     const stock = !isIndexCode(symbol);
-    const unsub = controller.subscribePointedBar((bar, close) => {
+    const unsub = controller.subscribePointedBar((bar, close, afterLastBar) => {
       if (bar === null) {
-        useBookReplayStore.getState().clearHovered(cellId);
+        if (afterLastBar && isIntraday(period)) clearBookReplayPointing();
+        else useBookReplayStore.getState().clearHovered(cellId);
         return;
       }
       if (!isIntraday(bar.period)) {
@@ -114,7 +115,7 @@ export function useChartCellRuntime({
       unsub();
       useBookReplayStore.getState().clearHovered(cellId);
     };
-  }, [exploreMode, cellId, symbol, ctl]);
+  }, [exploreMode, cellId, symbol, period, ctl]);
 
   useEffect(() => {
     const controller = ctl.current;

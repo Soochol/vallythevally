@@ -63,6 +63,16 @@ async function pointAt(page: Page, time: number): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
+async function hoverAfterLastBar(page: Page): Promise<void> {
+  const pos = await page.evaluate(() => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    return { x: box.x + probe.chart.timeScale().width() - 10, y: box.y + box.height * 0.5 };
+  });
+  await page.mouse.move(pos.x, pos.y);
+}
+
 test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 세로 높이를 늘리지 않고 헤더 줄에 잠금을 보이며 외곽선 강조가 없다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario, { replayOn: false });
   const slot = win(page).getByTestId("order-status-slot");
@@ -170,6 +180,26 @@ test("호가 복기 ON 직후 차트를 가리키기 전에도 신규·정정·�
   const openRow = page.getByTestId("account-open-order");
   await expect(openRow.getByRole("button", { name: "취소" })).toBeDisabled();
   await expect(openRow.getByRole("button", { name: "취소" })).toHaveAttribute("title", LOCK_TEXT);
+  expect(api.writes).toEqual([]);
+});
+
+test("마지막 봉 오른쪽 빈 영역에서 실시간 호가를 보는 동안에도 신규·정정·취소가 잠겨 있다", async ({ page, scenario }) => {
+  const api = await openReady(page, scenario);
+  await pointAt(page, at(9, 0));
+  await expect(win(page)).toHaveAttribute("data-replay", "past");
+  await hoverAfterLastBar(page);
+  await expect(win(page)).not.toHaveAttribute("data-replay");
+  await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,000");
+  await expect(win(page)).toHaveAttribute("data-replay-locked", "");
+
+  await cellAt(page, "buy", 70_100).dblclick();
+  await expect(status(page)).toContainText(LOCK_TEXT);
+  await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 70_200)));
+  await chipAt(page, "buy", 70_000).click({ button: "right" });
+  const chipMenu = page.getByRole("menu", { name: "주문 목록" });
+  await expect(chipMenu.getByRole("menuitem").nth(0)).toBeDisabled();
+  await expect(chipMenu.getByRole("menuitem").nth(1)).toBeDisabled();
+  await expect(win(page)).not.toHaveAttribute("data-replay");
   expect(api.writes).toEqual([]);
 });
 

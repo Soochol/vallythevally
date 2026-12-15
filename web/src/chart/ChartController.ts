@@ -48,7 +48,7 @@ import { compareEntries, LegendScheduler } from "./legendScheduler";
 import { CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
-import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar } from "./crosshairSync";
+import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar, type PointedBarListener } from "./crosshairSync";
 import { DaySeparators } from "./daySeparators";
 import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
@@ -116,7 +116,7 @@ export class ChartController {
   private readonly extremeTags: ExtremeTags;
   private readonly daySeparators: DaySeparators;
   private readonly crosshairMarker: CrosshairMarker;
-  private readonly pointedListeners = new Set<(bar: PointedBar, close: number | null) => void>();
+  private readonly pointedListeners = new Set<PointedBarListener>();
   private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
@@ -497,8 +497,9 @@ export class ChartController {
       if (p.sourceEvent) this.pointerOwnsCrosshair = true;
       if (this.pointedListeners.size === 0 || !this.pointerOwnsCrosshair) return;
       const bar = this.hoverIndex === null ? undefined : this.bars[this.hoverIndex];
-      const visible = p.point !== undefined && bar !== undefined && this.elVisible && this.el.isConnected;
-      this.emitPointedBar(visible ? barInterval(bar.t, this.period()) : null, visible ? bar.c : null);
+      const onChart = p.point !== undefined && this.elVisible && this.el.isConnected;
+      if (onChart && bar !== undefined) this.emitPointedBar(barInterval(bar.t, this.period()), bar.c);
+      else this.emitPointedBar(null, null, onChart && p.point !== undefined && this.isAfterLastBar(p.point.x));
     });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
       if (this.settingData) return;
@@ -644,7 +645,7 @@ export class ChartController {
     this.legend.setNotice(SUB_ERROR_TEXT[this.lastSubError]);
   }
 
-  subscribePointedBar(listener: (bar: PointedBar, close: number | null) => void): () => void {
+  subscribePointedBar(listener: PointedBarListener): () => void {
     if (this.pointedListeners.size === 0) this.pointerOwnsCrosshair = false;
     this.pointedListeners.add(listener);
     return () => {
@@ -683,8 +684,15 @@ export class ChartController {
     return true;
   }
 
-  private emitPointedBar(bar: PointedBar, close: number | null): void {
-    for (const listener of this.pointedListeners) listener(bar, close);
+  private emitPointedBar(bar: PointedBar, close: number | null, afterLastBar = false): void {
+    for (const listener of this.pointedListeners) listener(bar, close, afterLastBar);
+  }
+
+  private isAfterLastBar(x: number): boolean {
+    const last = this.bars.at(-1);
+    if (last === undefined) return false;
+    const lastX = this.chart.timeScale().timeToCoordinate(toChartTime(last.t));
+    return lastX !== null && x > lastX;
   }
 
   private readonly refreshVisibility = (): void => {

@@ -195,4 +195,52 @@ describe("ChartController elVisible recovery without resize", () => {
 
     controller.dispose();
   });
+
+  test("마지막 봉 오른쪽 빈 자리만 afterLastBar로 알리고 왼쪽 빈 자리와 차트 밖은 알리지 않는다", async () => {
+    const el = document.createElement("div");
+    Object.defineProperty(el, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(el, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(el, "checkVisibility", { value: () => true, configurable: true });
+    document.body.append(el);
+    const normal: ((value: BarsPage) => void)[] = [];
+    const controller = new ChartController(el, {
+      tokens: readThemeTokens(),
+      onStatus: () => {},
+      fetchPage: () => new Promise((resolve) => { normal.push(resolve); }),
+      fetchJump: () => new Promise<JumpBarsPage>(() => {}),
+      indicators: () => ({ chart: 1, post: () => {}, close: () => {} }),
+    });
+    const pointed: { bar: PointedBar; afterLastBar: boolean }[] = [];
+    controller.subscribePointedBar((nextBar, _close, afterLastBar) => {
+      pointed.push({ bar: nextBar, afterLastBar });
+    });
+    const sourceEvent = new MouseEvent("mousemove");
+    const t0 = kst("2026-11-23T09:00:00");
+    controller.apply({
+      symbol: "005930",
+      venue: shownVenue("005930", "combined", undefined),
+      period: "5m",
+      settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10 },
+      info: undefined,
+      keepDateOnPeriodChange: false,
+    });
+    crosshairListener!({ point: { x: 140, y: 100 }, sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: null, afterLastBar: false });
+    normal.shift()!(pageOf("5m", [bar(t0, 71_200)]));
+    await flush();
+    controller.setActive(true);
+
+    crosshairListener!({ time: toChartTime(t0), point: { x: 103, y: 100 }, sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: barInterval(t0, "5m"), afterLastBar: false });
+    crosshairListener!({ point: { x: 140, y: 100 }, sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: null, afterLastBar: true });
+    crosshairListener!({ time: toChartTime(t0 + 300), point: { x: 108, y: 100 }, sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: null, afterLastBar: true });
+    crosshairListener!({ point: { x: 60, y: 100 }, sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: null, afterLastBar: false });
+    crosshairListener!({ sourceEvent });
+    expect(pointed.at(-1)).toEqual({ bar: null, afterLastBar: false });
+
+    controller.dispose();
+  });
 });
