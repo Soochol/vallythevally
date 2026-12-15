@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { symbolInfoQuery } from "../../api/queries";
+import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { renderWithProviders } from "../../test/domHarness";
+import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { NotRealtimeBadge } from "./NotRealtimeBadge";
 import { QuoteCells, quoteCellIds } from "../watch/QuoteCells";
@@ -30,12 +32,18 @@ vi.mock("../../stores/watchQuote", () => ({
 resetDomAfterEach();
 
 beforeEach(() => {
+  stubFetch(() => undefined);
   harnessState.keyless = true;
   harnessState.directUsable = false;
   harnessState.quotes.clear();
+  useServerClock.setState({ serverTimeOrigin: null });
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   useRelayLimitsStore.setState({ reasons: {} });
   useWizardStore.setState({ open: false });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 test("키 없는 사용자의 상태 줄 칩은 한도를 보이고 누르면 설명과 키 등록 단추를 연다", () => {
@@ -159,3 +167,62 @@ test("NotRealtimeBadge와 QuoteCells는 키 없음·키 있음 제한 판정과 
   expect(screen.getByTestId("not-realtime-badge").getAttribute("data-reason")).toBeNull();
   expect(document.getElementById(ids.limited)?.textContent).toBe("실시간 자리 없음");
 });
+
+const ETF_INFO = { code: "069500", name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } as const;
+
+function renderEtfWatchRow(isoKst: string) {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse(`${isoKst}+09:00`));
+  harnessState.keyless = false;
+  harnessState.directUsable = true;
+  useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+  useRelayLimitsStore.setState({ reasons: { "069500": "not_collected" } });
+  harnessState.quotes.set("069500", {
+    quote: {
+      symbol: "069500",
+      price: 35_400,
+      change: 400,
+      changeRate: 1.14,
+      volume: 2_500_000,
+      t: Math.floor(Date.parse(`${isoKst}+09:00`) / 1000),
+      source: "polled",
+      venue: "combined",
+    },
+    limited: true,
+    stale: true,
+  });
+  const client = createTestQueryClient();
+  client.setQueryData(symbolInfoQuery("069500").queryKey, ETF_INFO);
+  const ids = quoteCellIds("row-069500", ["price", "changeRate"]);
+  renderWithProviders(
+    <div>
+      <NotRealtimeBadge code="069500" />
+      <QuoteCells code="069500" columns={["price", "changeRate"]} ids={ids} />
+    </div>,
+    { client },
+  );
+  return { ids };
+}
+
+test("ETF는 정규장 중 실시간 자리가 없으면 배지·경고 점·흐린 가격 색을 보인다", () => {
+  const { ids } = renderEtfWatchRow("2026-11-27T10:00:00");
+  expect(screen.getByTestId("not-realtime-badge").textContent).toContain("실시간 자리 없음");
+  expect(document.querySelector(".bg-warning")).not.toBeNull();
+  const priceSpan = document.querySelector('[data-cell="price"] > span');
+  expect(priceSpan?.className).toContain("text-text-2");
+  expect(priceSpan?.className).not.toContain("text-text-price");
+  expect(document.getElementById(ids.limited)?.textContent).toBe("실시간 자리 없음");
+});
+
+test.each(["2026-11-27T16:30:00", "2026-11-27T21:00:00"])(
+  "ETF는 장 마감 뒤(%s) 실시간 자리 없음 배지·경고 점을 숨기고 평소 가격 색을 유지한다",
+  (isoKst) => {
+    const { ids } = renderEtfWatchRow(isoKst);
+    expect(screen.queryByTestId("not-realtime-badge")).toBeNull();
+    expect(document.querySelector(".bg-warning")).toBeNull();
+    const priceSpan = document.querySelector('[data-cell="price"] > span');
+    expect(priceSpan?.className).toContain("text-text-price");
+    expect(priceSpan?.className).not.toContain("text-text-2");
+    expect(document.getElementById(ids.limited)?.textContent).toBe("");
+  },
+);

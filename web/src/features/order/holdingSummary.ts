@@ -3,7 +3,7 @@ import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { isMarketOpen } from "../../lib/time";
 import { formatPercent, MINUS } from "../../lib/format";
-import { isEtfOrEtn } from "../../lib/symbol";
+import { isAfterMarketUnsupported } from "../../lib/marketSession";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
@@ -131,7 +131,7 @@ export interface EtfOrEtnSymbol {
 export const ETF_ETN_AFTER_HOURS_TEXT = "ETF·ETN은 15:30 뒤 거래되지 않습니다";
 
 export function isEtfOrEtnAfterHours(now: UnixSeconds, symbol: EtfOrEtnSymbol | null): boolean {
-  if (!isMarketOpen(now) || symbol === null || !isEtfOrEtn(symbol.kind) || symbol.nxtEnabled) return false;
+  if (!isMarketOpen(now) || !isAfterMarketUnsupported(symbol)) return false;
   const second = secondOfDay(now);
   return second >= AFTER_HOURS_START_SECOND && second < AFTER_HOURS_END_SECOND;
 }

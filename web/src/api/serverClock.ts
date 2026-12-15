@@ -135,9 +135,11 @@ const marketBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayM
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const frozen = useMemo(() => readServerSecond(origin), [origin, enabled]);
+  const getFrozen = () => frozen;
   return useSyncExternalStore(
     enabled ? store.subscribe : EMPTY_SUBSCRIBE,
-    enabled ? store.getSnapshot : () => frozen,
+    enabled ? store.getSnapshot : getFrozen,
+    getFrozen,
   );
 }
 

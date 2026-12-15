@@ -14,7 +14,7 @@ import { BrokersWindow } from "../brokers/BrokersWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
-import { feedDownText, feedRejectionText } from "./feedStatus";
+import { feedDownText, feedRejectionText, resolveFeedStatus } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -41,6 +41,29 @@ test("feedDownText는 connection_limit 사유일 때 동시 연결 상한 초과
   expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"))).toBe("실시간 끊김 · 10:00:05부터 · 다시 잇는 중");
   expect(feedDownText(null, "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
   expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"), "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+});
+
+test("resolveFeedStatus는 정규장 마감 종목에서 realtime_limit과 일반 끊김만 숨기고 다른 오류는 유지한다", () => {
+  expect(resolveFeedStatus({ connected: false, rejected: "realtime_limit", downSince: 1000, downReason: null }, true)).toEqual({
+    connected: true,
+    rejected: null,
+    downSince: null,
+    downReason: null,
+  });
+  expect(resolveFeedStatus({ connected: false, rejected: "unknown_symbol", downSince: 1000, downReason: null }, true)).toEqual({
+    connected: true,
+    rejected: "unknown_symbol",
+    downSince: null,
+    downReason: null,
+  });
+  expect(resolveFeedStatus({ connected: false, rejected: null, downSince: 1000, downReason: "connection_limit" }, true)).toEqual({
+    connected: false,
+    rejected: null,
+    downSince: 1000,
+    downReason: "connection_limit",
+  });
+  const live = { connected: false, rejected: "realtime_limit" as const, downSince: 1000, downReason: null };
+  expect(resolveFeedStatus(live, false)).toBe(live);
 });
 
 test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김·구독 거절을 같은 구조로 보이고 구분선 설정을 공유한다", async () => {

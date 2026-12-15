@@ -6,6 +6,8 @@ import type { Venue } from "../../api/generated/Venue";
 import { useFundamentalsWithFreshness, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
+import { isSymbolRegularClosed } from "../../lib/marketSession";
+import { useServerMarketClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
@@ -64,6 +66,7 @@ export interface LadderMarket extends ResolvedLadderMarket {
   readonly limitRowBounds: LadderBounds;
   readonly downSince: number | null;
   readonly closingNote: string | null;
+  readonly feedClosed: boolean;
 }
 
 export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId): LadderMarket {
@@ -94,6 +97,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const nxtVi = useSymbolVi(code, "nxt");
   const viActive = vi?.active === true || nxtVi?.active === true;
   const nowSeconds = useMarketSessionSeconds(liveClock, viActive);
+  const closedToday = useServerMarketClosed();
+  const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday);
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
   const downSince = useFeedDownSince(feed.connected);
   const relayHidesExtras = useKeylessRelay();
@@ -148,5 +153,6 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     limitRowBounds: limitsUsable ? resolved.bounds : NO_LIMIT_ROW_BOUNDS,
     downSince,
     closingNote,
+    feedClosed,
   };
 }

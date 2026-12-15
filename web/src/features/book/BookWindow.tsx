@@ -8,6 +8,7 @@ import { useViSession } from "../../stores/viSession";
 import { buildDefaultLadder, type LadderRow, LIMIT_ROW_COUNT, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
+import { resolveFeedStatus } from "../market-window/feedStatus";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
@@ -74,8 +75,8 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     [settings, setSettings],
   );
   const feedStatus = useMemo(
-    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }),
-    [feed.connected, feed.rejected, market.downSince, feed.downReason],
+    () => resolveFeedStatus({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }, market.feedClosed),
+    [feed.connected, feed.rejected, market.downSince, feed.downReason, market.feedClosed],
   );
 
   const ladder = (() => {
@@ -93,7 +94,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   })();
 
   return (
-    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-limit-rows={limitRows ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
+    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feedStatus.connected ? "" : undefined} data-limit-rows={limitRows ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} previousClose={feed.previousClose} nxtBadge trailing={settingsPopover} />
       ) : (
@@ -111,7 +112,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
           onToggleEnded={expectedPanel.endedControl.onToggle}
         />
       ))}
-      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-state={view === null ? "" : undefined}>
+      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feedStatus.connected ? "" : undefined} data-state={view === null ? "" : undefined}>
         <ExpectedMiniPanelAnchor
           view={expectedPanel.view}
           previousClose={market.headPreviousClose}
@@ -150,6 +151,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         replayEnabled={market.replayEnabled}
         liveNotice={otherLinkTickReplay ? "실시간 · 다른 연동 색에서 틱 복기 중" : null}
         closingNote={market.closingNote}
+        feedClosed={market.feedClosed}
       />
     </div>
   );

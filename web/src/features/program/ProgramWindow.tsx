@@ -9,6 +9,7 @@ import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
+import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { marketSocket } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
@@ -19,6 +20,7 @@ import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { NO_SYMBOL_DATA_EDGE } from "../../lib/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
+import { resolveFeedStatus } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { useFeedDownSince } from "../market-window/feedStatus";
 import { type FeedGapCause, recordFeedGap } from "../../feed/lossGate";
@@ -258,7 +260,8 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (!liveActive) resumeRun.current += 1;
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch, showFreshLive]);
-  const feedStatus = { connected, rejected, downSince, downReason };
+  const feedClosed = useSymbolRegularClosed(code);
+  const feedStatus = resolveFeedStatus({ connected, rejected, downSince, downReason }, feedClosed);
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;
   const isFallbackHistory = historyDate !== null && historyDate !== today;
@@ -308,6 +311,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       subject="프로그램"
       replay={replay}
       replayEnabled={replayEnabled}
+      feedClosed={feedClosed}
     />
   );
 
