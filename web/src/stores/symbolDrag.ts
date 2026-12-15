@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Venue } from "../api/generated/Venue";
+import { isVenue } from "../lib/venue";
 import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
@@ -7,10 +9,16 @@ import { tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
+export interface SymbolDragCell {
+  readonly index: number;
+  readonly venue?: Venue;
+}
+
 export interface SymbolDragPayload {
   readonly code: SymbolCode;
   readonly name: string;
   readonly sourceWindow: WindowId | null;
+  readonly cell?: SymbolDragCell;
 }
 
 export interface SymbolDropTarget {
@@ -59,10 +67,18 @@ export function readDraggedSymbol(dataTransfer: DataTransfer | null): SymbolDrag
   try {
     const parsed = JSON.parse(raw) as Partial<SymbolDragPayload>;
     if (typeof parsed.code !== "string" || typeof parsed.name !== "string") return null;
-    return { code: parsed.code as SymbolCode, name: parsed.name, sourceWindow: parsed.sourceWindow ?? null };
+    const cell = readDragCell(parsed.cell);
+    return { code: parsed.code as SymbolCode, name: parsed.name, sourceWindow: parsed.sourceWindow ?? null, ...(cell ? { cell } : {}) };
   } catch {
     return null;
   }
+}
+
+function readDragCell(raw: unknown): SymbolDragCell | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { index, venue } = raw as { index?: unknown; venue?: unknown };
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) return null;
+  return typeof venue === "string" && isVenue(venue) ? { index, venue } : { index };
 }
 
 export function hasDraggedSymbol(dataTransfer: DataTransfer | null): boolean {
@@ -89,7 +105,7 @@ export function emptyDragImage(): HTMLCanvasElement {
 }
 
 export function symbolDropBadgeText(kind: WindowKind, payload: SymbolDragPayload): string {
-  if (kind === "tape_matrix") return `미니 그리드 빈 칸에 ${payload.name}(${payload.code}) 추가`;
+  if (kind === "tape_matrix") return `미니 그리드 첫 빈 칸에 ${payload.name}(${payload.code}) 추가`;
   return `${payload.name}(${payload.code})로 전환`;
 }
 
@@ -120,7 +136,7 @@ export function applySymbolDrop(
   surface: "panel" | "tab",
 ): void {
   if (kind === "tape_matrix") {
-    const result = useLayoutStore.getState().addTapeMatrixSymbol(windowId, payload.code);
+    const result = useLayoutStore.getState().addTapeMatrixSymbol(windowId, payload.code, payload.cell?.venue);
     const notice = tapeMatrixAddNotice(result);
     if (notice) useSelectionStore.getState().showToast(notice);
     if (surface === "tab") useLayoutStore.getState().selectTab(windowId);

@@ -288,13 +288,14 @@ function sameShow(a: TapeMatrixShow | undefined, b: TapeMatrixShow | undefined):
 export function addSymbolToTapeMatrixFields(
   current: StoredTapeMatrixFields,
   code: SymbolCode,
+  venue?: Venue,
 ): { readonly result: TapeMatrixAddResult; readonly grid?: TapeGrid } {
   const normalized = code.trim().toUpperCase();
   if (!isStockCode(normalized)) return { result: "invalid" };
   const grid = current.grid ?? DEFAULT_TAPE_GRID;
   const index = firstEmptyCell(grid);
   if (index === null) return { result: "full" };
-  return { result: "added", grid: putSymbol(grid, index, normalized) };
+  return { result: "added", grid: putSymbol(grid, index, normalized, venue) };
 }
 
 export function tapeMatrixAddNotice(result: TapeMatrixAddResult): string | null {

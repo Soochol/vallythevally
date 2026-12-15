@@ -22,6 +22,7 @@ export const MAX_TOASTS = 3;
 const isUndo = (value: ToastUndo | ToastOptions): value is ToastUndo => "run" in value;
 
 export type SearchPurpose = "open" | "watch" | "page";
+export interface TapeCellTarget { windowId: WindowId; index: number }
 export interface PutTarget { listId: string; groupId: string }
 export type AddSection = "indicators" | "compare";
 export type ChartRightPanelTab = "indicators" | "settings";
@@ -38,6 +39,7 @@ export type ChartRightPanelState = {
 };
 export type Dialog =
   | { kind: "search"; purpose: SearchPurpose }
+  | { kind: "search"; purpose: "tape-cell"; target: TapeCellTarget }
   | { kind: "screen"; window: WindowId | null }
   | { kind: "hotkey-sheet" }
   | { kind: "system-settings"; menu: SystemMenuId | null };
@@ -61,6 +63,8 @@ interface SelectionState {
   setHoveredCell(cellId: WindowId): void;
   clearHoveredCell(cellId?: WindowId): void;
   openSearch(purpose?: SearchPurpose, putTarget?: PutTarget): void;
+  openTapeCellSearch(target: TapeCellTarget): void;
+  setTapeCellSearchTarget(index: number): void;
   setPutTarget(putTarget: PutTarget | null): void;
   openChartPop(pop: ChartPop): void;
   closeChartPop(): void;
@@ -101,6 +105,8 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
     s.hoveredCell !== null && (cellId === undefined || s.hoveredCell === cellId) ? { hoveredCell: null } : s
   )),
   openSearch: (purpose = "open", putTarget) => set({ dialog: { kind: "search", purpose }, ...(putTarget ? { putTarget } : {}) }),
+  openTapeCellSearch: (target) => set({ dialog: { kind: "search", purpose: "tape-cell", target } }),
+  setTapeCellSearchTarget: (index) => set((s) => (s.dialog?.kind === "search" && s.dialog.purpose === "tape-cell" ? { dialog: { ...s.dialog, target: { ...s.dialog.target, index } } } : s)),
   setPutTarget: (putTarget) => set({ putTarget }),
   openChartPop: (chartPop) => set({ chartPop, activeCell: chartPop.cellId, hoveredCell: null }),
   closeChartPop: () => set((s) => (s.chartPop === null ? s : { chartPop: null })),
