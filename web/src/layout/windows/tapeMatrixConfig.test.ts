@@ -248,11 +248,17 @@ describe("firstEmptyCell", () => {
     expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }]))).toBe(1);
   });
 
-  it("from 이후만 찾고 보이는 칸이 모두 차면 null이다", () => {
-    const cells = [{ symbol: "005930" }, null, { symbol: "000660" }];
-    expect(firstEmptyCell(grid(2, 2, cells), 2)).toBe(3);
-    expect(firstEmptyCell(grid(2, 2, cells), 4)).toBeNull();
+  it("from부터 찾아 끝에서 처음으로 돌아간다", () => {
+    const cells = [null, { symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }];
+    expect(firstEmptyCell(grid(2, 2, cells), 2)).toBe(0);
+    expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }]), 2)).toBe(3);
+    expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }, { symbol: "035420" }]), 3)).toBe(1);
+    expect(firstEmptyCell(grid(2, 2, cells), 4)).toBe(0);
+  });
+
+  it("보이는 칸이 모두 차면 from과 상관없이 null이다", () => {
     expect(firstEmptyCell(grid(2, 1, [{ symbol: "005930" }, { symbol: "000660" }]))).toBeNull();
+    expect(firstEmptyCell(grid(2, 1, [{ symbol: "005930" }, { symbol: "000660" }]), 1)).toBeNull();
     expect(firstEmptyCell(grid(1, 1, [{ symbol: "005930" }, null, { symbol: "000660" }]))).toBeNull();
   });
 });
@@ -287,16 +293,26 @@ describe("addSymbolToTapeMatrixFields · tapeMatrixAddNotice", () => {
 });
 
 describe("patchTapeMatrixFields", () => {
-  it("기본 배열과 기본 표시 설정은 저장 필드에서 빠진다", () => {
+  it("기본 표시 설정은 저장 필드에서 빠지고 명시한 기본 배열은 남는다", () => {
     const next = patchTapeMatrixFields({ grid: grid(3, 2, [{ symbol: "005930" }]) }, { grid: grid(2, 2, [null, null]), show: { ...DEFAULT_TAPE_MATRIX_SHOW } });
-    expect(next).toEqual({ changed: true });
+    expect(next).toEqual({ changed: true, grid: { cols: 2, rows: 2, cells: [] } });
+  });
+
+  it("칸을 모두 비워 2×2 빈 칸이 되어도 grid 필드를 남긴다", () => {
+    const filled = { grid: grid(2, 2, [{ symbol: "005930" }, { symbol: "000660" }]) };
+    const next = patchTapeMatrixFields(filled, { grid: clearGrid(filled.grid) });
+    expect(next).toEqual({ changed: true, grid: { cols: 2, rows: 2, cells: [] } });
+  });
+
+  it("필드가 없는 창에 기본 배열을 명시하면 저장 필드가 생기고 아무것도 주지 않으면 필드가 없는 채로다", () => {
+    expect(patchTapeMatrixFields({}, { grid: DEFAULT_TAPE_GRID })).toEqual({ changed: true, grid: { cols: 2, rows: 2, cells: [] } });
+    expect(patchTapeMatrixFields({}, {})).toEqual({ changed: false });
   });
 
   it("바뀐 것이 없으면 changed가 false다", () => {
     const current = { grid: grid(3, 2, [{ symbol: "005930", venue: "krx" as const }]), show: { ...DEFAULT_TAPE_MATRIX_SHOW, bars: false } };
     expect(patchTapeMatrixFields(current, {}).changed).toBe(false);
     expect(patchTapeMatrixFields(current, { grid: grid(3, 2, [{ symbol: "005930", venue: "krx" }]) }).changed).toBe(false);
-    expect(patchTapeMatrixFields({}, { grid: DEFAULT_TAPE_GRID }).changed).toBe(false);
   });
 
   it("patch의 grid와 show만 바꾸고 나머지는 현재 값을 지킨다", () => {
@@ -319,10 +335,17 @@ describe("restoreTapeMatrixFields · hasStoredTapeMatrixFields", () => {
     expect(restored).toEqual({ grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   });
 
-  it("옛 symbols가 비었거나 열만 있으면 기본 배열이라 grid를 저장하지 않는다", () => {
-    expect(restoreTapeMatrixFields({ symbols: [] })).toEqual({});
-    expect(restoreTapeMatrixFields({ cols: "3" })).toEqual({});
+  it("종목 없는 옛 필드는 명시한 2×2 빈 칸 grid가 되고 필드가 아예 없는 창은 그대로 비어 있다", () => {
+    const explicit = { grid: { cols: 2, rows: 2, cells: [] } };
+    expect(restoreTapeMatrixFields({ symbols: [] })).toEqual(explicit);
+    expect(restoreTapeMatrixFields({ cols: "3" })).toEqual(explicit);
+    expect(restoreTapeMatrixFields({ depth: "5" })).toEqual(explicit);
     expect(restoreTapeMatrixFields({})).toEqual({});
+  });
+
+  it("명시해 저장한 기본 배열은 복원에서 없어지지 않는다", () => {
+    expect(restoreTapeMatrixFields({ grid: { cols: 2, rows: 2, cells: [] } })).toEqual({ grid: { cols: 2, rows: 2, cells: [] } });
+    expect(hasStoredTapeMatrixFields(restoreTapeMatrixFields({ grid: { cols: 2, rows: 2, cells: [] } }))).toBe(true);
   });
 
   it("grid가 있으면 옛 필드보다 grid를 따른다", () => {

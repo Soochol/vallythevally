@@ -5,6 +5,7 @@ import type { TapeMatrixShow } from "../../api/generated/TapeMatrixShow";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../kinds";
 import { isStockCode } from "../../lib/symbol";
+import { isVenue } from "../../lib/venue";
 
 export type { TapeMatrixShow };
 
@@ -59,9 +60,8 @@ const STORAGE_PREFIX = "vally:tape-matrix:";
 const SHOW_KEYS = ["rate", "bars", "totals", "vi", "skip"] as const satisfies readonly (keyof TapeMatrixShow)[];
 const LEGACY_COLS: readonly TapeMatrixCols[] = ["auto", "2", "3", "4"];
 const LEGACY_DEPTHS: readonly TapeMatrixDepth[] = ["fit", "5", "10"];
-const VENUES: readonly Venue[] = ["combined", "krx", "nxt"];
 
-const isVenue = (value: unknown): value is Venue => VENUES.includes(value as Venue);
+const isVenueValue = (value: unknown): value is Venue => typeof value === "string" && isVenue(value);
 const isLegacyCols = (value: unknown): value is TapeMatrixCols => LEGACY_COLS.includes(value as TapeMatrixCols);
 const isLegacyDepth = (value: unknown): value is TapeMatrixDepth => LEGACY_DEPTHS.includes(value as TapeMatrixDepth);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -104,10 +104,6 @@ function dimensionsFitting(count: number, cols: number): { cols: number; rows: n
   return { cols: width, rows: Math.ceil(count / width) };
 }
 
-export function isDefaultTapeGrid(grid: TapeGrid): boolean {
-  return grid.cols === DEFAULT_TAPE_GRID.cols && grid.rows === DEFAULT_TAPE_GRID.rows && trimmed(grid.cells).length === 0;
-}
-
 export function gridFromLegacy(symbols: readonly SymbolCode[] | undefined, cols: TapeMatrixCols | undefined): TapeGrid {
   const codes = cleanLegacySymbols(symbols ?? []);
   if (codes.length === 0) return DEFAULT_TAPE_GRID;
@@ -144,7 +140,7 @@ export function sameTapeGrid(a: TapeGrid | undefined, b: TapeGrid | undefined): 
 function isCellValid(value: unknown): boolean {
   if (value === null) return true;
   if (!isRecord(value) || !isStockCode(value.symbol)) return false;
-  return absent(value.venue) || isVenue(value.venue);
+  return absent(value.venue) || isVenueValue(value.venue);
 }
 
 export function isTapeGrid(value: unknown): value is TapeGrid {
@@ -160,7 +156,7 @@ function sanitizeGrid(raw: unknown): TapeGrid | undefined {
     if (!isRecord(item) || typeof item.symbol !== "string") return null;
     const symbol = item.symbol.trim().toUpperCase();
     if (!isStockCode(symbol)) return null;
-    return isVenue(item.venue) ? { symbol, venue: item.venue } : { symbol };
+    return isVenueValue(item.venue) ? { symbol, venue: item.venue } : { symbol };
   });
   return { cols, rows, cells: trimmed(cells) };
 }
@@ -170,7 +166,10 @@ function visibleCount(grid: TapeGrid): number {
 }
 
 export function firstEmptyCell(grid: TapeGrid, from = 0): number | null {
-  for (let index = Math.max(0, from); index < visibleCount(grid); index += 1) {
+  const count = visibleCount(grid);
+  const start = Math.max(0, Math.trunc(from)) % count;
+  for (let step = 0; step < count; step += 1) {
+    const index = (start + step) % count;
     if (!grid.cells[index]) return index;
   }
   return null;
@@ -260,8 +259,8 @@ export function hasStoredTapeMatrixFields(fields: TapeMatrixFields | undefined):
 }
 
 export function restoreTapeMatrixFields(raw: TapeMatrixFields): StoredTapeMatrixFields {
-  const stored = sanitizeGrid(raw.grid) ?? (raw.symbols !== undefined || raw.cols !== undefined ? gridFromLegacy(raw.symbols, raw.cols) : undefined);
-  const grid = stored !== undefined && !isDefaultTapeGrid(stored) ? stored : undefined;
+  const hasLegacyFields = raw.symbols !== undefined || raw.cols !== undefined || raw.depth !== undefined;
+  const grid = sanitizeGrid(raw.grid) ?? (hasLegacyFields ? gridFromLegacy(raw.symbols, raw.cols) : undefined);
   const show = normalizeTapeMatrixShowOption(raw.show);
   return { ...(grid !== undefined ? { grid } : {}), ...(show !== undefined ? { show } : {}) };
 }
@@ -270,8 +269,7 @@ export function patchTapeMatrixFields(
   current: StoredTapeMatrixFields,
   patch: TapeMatrixWindowPatch,
 ): StoredTapeMatrixFields & { changed: boolean } {
-  const wantedGrid = patch.grid !== undefined ? (sanitizeGrid(patch.grid) ?? current.grid) : current.grid;
-  const nextGrid = wantedGrid !== undefined && !isDefaultTapeGrid(wantedGrid) ? wantedGrid : undefined;
+  const nextGrid = patch.grid !== undefined ? (sanitizeGrid(patch.grid) ?? current.grid) : current.grid;
   const nextShow = normalizeTapeMatrixShowOption(patch.show !== undefined ? patch.show : current.show);
   const changed = !sameTapeGrid(current.grid, nextGrid) || !sameShow(current.show, nextShow);
   return {
