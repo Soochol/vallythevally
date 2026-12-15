@@ -94,7 +94,7 @@ test.beforeEach(async ({ page }) => {
 
 const CARD_ROW_HEIGHT = 21;
 
-test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
+test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·KRX종가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   await expect(ladderRows(page)).toHaveCount(20);
   await expect(ladderRows(page).locator(".mw-px-num")).toHaveText([
@@ -103,9 +103,9 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   ]);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(20);
   const info = page.getByTestId("ladder-info");
-  await expect(info).toHaveCount(6);
+  await expect(info).toHaveCount(7);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "-", "69,000", "123만", "864억"]);
   await expect(info.filter({ hasText: "시가" }).locator("b")).toHaveAttribute("data-tone", "up");
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
 
@@ -115,7 +115,7 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   expect(card.y).toBeCloseTo(rowTops[0]!, 0);
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   expect(card.x).toBeGreaterThanOrEqual(price.x + price.width - 1);
-  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5].map((row) => rowTops[row]));
+  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
   const tabs = infoCard(page).getByRole("tablist", { name: "상세 정보" });
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await expect(tabs).toHaveText("");
@@ -133,10 +133,10 @@ test("종목 탭을 누르면 상·하한가·시가총액이 보이고 시세 �
   await open(page, scenario, 70000);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 
-  await page.getByTestId("ladder-info").nth(3).click();
+  await page.getByTestId("ladder-info").nth(4).click();
   await expect(infoTab(page, "시세")).toHaveAttribute("aria-selected", "true");
-  await expect(infoLabels(page).nth(3)).toHaveText("평균가");
-  await page.getByTestId("ladder-info").nth(3).click();
+  await expect(infoLabels(page).nth(4)).toHaveText("평균가");
+  await page.getByTestId("ladder-info").nth(4).click();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 
   await infoTab(page, "종목").click();
@@ -217,7 +217,7 @@ test("탭은 초점이 가면 화살표·Enter·Space로 바뀐다", async ({ pa
 
 test("고가·저가가 없으면 대시로 보이고 정보란 높이와 아래 점 자리는 그대로다", async ({ page, scenario }) => {
   await open(page, scenario, 70000, 1000, [], { high: null, low: null });
-  await expect(infoValues(page)).toHaveText(["69,900", "-", "-", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "-", "-", "-", "69,000", "123만", "864억"]);
   const card = (await infoCard(page).boundingBox())!;
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   const pager = (await infoCard(page).getByRole("tablist", { name: "상세 정보" }).boundingBox())!;
@@ -337,7 +337,7 @@ test("동시호가 6호가는 매도 3단이 가운데 선 위, 매수 3단이 �
   await expect(bids).toHaveText(["3,012", "61", "57"]);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(6);
   const info = page.getByTestId("ladder-info");
-  await expect(info).toHaveCount(6);
+  await expect(info).toHaveCount(7);
   for (const label of INFO_PAGE_1) await expect(info.filter({ hasText: label })).toBeVisible();
 });
 
@@ -458,12 +458,12 @@ test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재�
 
 test("총잔량 띠가 사다리 아래에 있고 정보 6항목이 카드 안 사다리 1~10행 자리에 있다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
-  await expect(page.getByTestId("ladder-info")).toHaveCount(6);
+  await expect(page.getByTestId("ladder-info")).toHaveCount(7);
   const ladder = (await page.getByTestId("price-ladder").boundingBox())!;
   const strip = (await page.getByTestId("book-total-ask").boundingBox())!;
   expect(strip.y).toBeGreaterThanOrEqual(ladder.y + ladder.height);
   const rowTops = await tops(ladderRows(page));
-  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4, 5].map((row) => rowTops[row]));
+  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
 });
 
 test("첫 실시간 호가가 스냅샷을 대신하고 체결이 현재가 행을 옮기며 증감 글자가 잔량 칸 안에 보인다", async ({ page, scenario }) => {
@@ -1031,13 +1031,13 @@ test.describe("동시호가 예상체결", () => {
       scenario.live.emit({ type: "feed_book", sub: bookSub, book: frame(scenario, [[70100, 50], [70200, 40]], [[70000, 80], [69900, 60]], EXPECTED) });
       await expect(info(page, "예상체결가").locator("b")).toHaveText("70,000");
       await expect(info(page, "예상체결량").locator("b")).toHaveText("300");
-      await expect(page.getByTestId("ladder-info")).toHaveCount(8);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(9);
       await expect(info(page, "예상체결가").locator("b")).toHaveAttribute("data-tone", "warning");
       await expect(page.locator(".mw-lr[data-expected]")).toHaveCount(1);
       await expect(page.locator(".mw-lr[data-expected]")).toContainText("70,000");
       const rowTops = await tops(ladderRows(page));
-      expect(await tops(info(page, "예상체결가"))).toEqual([rowTops[6]]);
-      expect(await tops(info(page, "예상체결량"))).toEqual([rowTops[7]]);
+      expect(await tops(info(page, "예상체결가"))).toEqual([rowTops[7]]);
+      expect(await tops(info(page, "예상체결량"))).toEqual([rowTops[8]]);
       expect((await infoCard(page).boundingBox())!.height).toBe(10 * CARD_ROW_HEIGHT);
       expect(await shape(page)).toEqual(without);
     });
@@ -1092,7 +1092,7 @@ test.describe("동시호가 예상체결", () => {
     test("실시간 호가가 없고 조회 호가만 있으면 예상체결 항목이 없다", async ({ page, scenario }) => {
       await open(page, scenario, 70000);
       await expect(ladderRows(page)).toHaveCount(20);
-      await expect(page.getByTestId("ladder-info")).toHaveCount(6);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(7);
       await expect(info(page, "예상체결가")).toHaveCount(0);
       await expect(page.locator("[data-expected]")).toHaveCount(0);
     });
@@ -1101,7 +1101,7 @@ test.describe("동시호가 예상체결", () => {
   test.describe("수요일 10:00", () => {
     test.use({ clockStart: "20261118100000" });
 
-    test("같은 예상체결이 와도 보이지 않고 1쪽 여섯 칸이 그대로다", async ({ page, scenario }) => {
+    test("같은 예상체결이 와도 보이지 않고 1쪽 일곱 칸이 그대로다", async ({ page, scenario }) => {
       await open(page, scenario, 70000);
       const bookSub = await subOf(scenario, "book");
       scenario.live.emit({ type: "feed_book", sub: bookSub, book: frame(scenario, [[70100, 50], [70200, 40]], [[70000, 80], [69900, 60]], EXPECTED) });
@@ -1109,7 +1109,7 @@ test.describe("동시호가 예상체결", () => {
       await expect(info(page, "예상체결가")).toHaveCount(0);
       await expect(info(page, "예상체결량")).toHaveCount(0);
       await expect(page.locator("[data-expected]")).toHaveCount(0);
-      await expect(page.getByTestId("ladder-info")).toHaveCount(6);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(7);
     });
   });
 

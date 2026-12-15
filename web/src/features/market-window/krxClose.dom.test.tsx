@@ -57,7 +57,7 @@ test("KRX종가를 누르면 시가·고가·저가와 함께 등락률로 바�
   const env = await openAt("16:05:00", [...REGULAR, CLOSE_BAR]);
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
-  await waitFor(() => expect(infoSlotEl("KRX종가")).toBeTruthy());
+  await waitFor(() => expect(infoSlotEl("KRX종가")?.textContent).toContain("188,700"));
   fireEvent.click(infoSlotEl("KRX종가")!);
   await waitFor(() => expect(infoSlotEl("종가 등락")).toBeTruthy());
   expect(infoSlotEl("종가 등락")?.textContent).toContain("+");
@@ -69,12 +69,12 @@ test("KRX종가를 누르면 시가·고가·저가와 함께 등락률로 바�
   view.unmount();
 });
 
-test("정규장 마감 전에는 KRX종가 줄을 숨기고 15:31이 되면 묻는다", async () => {
+test("정규장 마감 전에는 KRX종가 칸을 대시로 두고 15:31이 되면 묻는다", async () => {
   const env = await openAt("15:29:30", [...REGULAR, CLOSE_BAR]);
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
-  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
   expect(env.barsCalls()).toBe(0);
 
   await act(async () => {
@@ -86,12 +86,12 @@ test("정규장 마감 전에는 KRX종가 줄을 숨기고 15:31이 되면 묻�
   view.unmount();
 });
 
-test("15:30 봉을 아직 받지 못하면 숨기고 30초마다 다시 물어 받으면 보인다", async () => {
+test("15:30 봉을 아직 받지 못하면 대시로 두고 30초마다 다시 물어 받으면 보인다", async () => {
   const env = await openAt("15:32:00", REGULAR);
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(env.barsCalls()).toBe(1));
-  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
   await act(async () => {
     vi.advanceTimersByTime(29_000);
   });
@@ -112,7 +112,7 @@ test("15:30 체결이 없는 종목은 15:35에 그 전 마지막 정규장 봉�
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(infoSlotEl("저가")).toBeTruthy());
-  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
   for (let elapsed = 0; elapsed < 4 * 60_000; elapsed += 30_000) {
     await act(async () => {
       vi.advanceTimersByTime(30_000);
@@ -166,7 +166,7 @@ test("10호가창과 호가주문창을 함께 열어도 KRX 1분봉은 한 번�
       <OrderWindow id={windowId("order")} />
     </>,
   );
-  await waitFor(() => expect(screen.getAllByTestId("ladder-info").filter((el) => el.getAttribute("data-label") === "KRX종가")).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByTestId("ladder-info").filter((el) => el.getAttribute("data-label") === "KRX종가" && el.textContent?.includes("188,700"))).toHaveLength(2));
   expect(env.barsCalls()).toBe(1);
   view.client.clear();
   view.unmount();
@@ -205,7 +205,7 @@ test("16:00 뒤 처음 연 창에서 봉 조회가 한 번 실패해도 다시 �
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(failures).toBe(1));
-  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
   await act(async () => {
     vi.advanceTimersByTime(31_000);
   });
@@ -224,7 +224,7 @@ test("16:00 뒤에 받은 자료에 정규장 봉이 없으면 더 묻지 않는
     vi.advanceTimersByTime(5 * 60_000);
   });
   expect(env.barsCalls()).toBe(1);
-  expect(infoSlotEl("KRX종가")).toBeUndefined();
+  expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
   view.client.clear();
   view.unmount();
 });
@@ -236,7 +236,7 @@ for (const { name, date, clock, shown } of [
   { name: "다음 평일 08:00 전", date: "2026-11-10", clock: "07:30:00", shown: true },
   { name: "주말", date: "2026-11-14", clock: "10:00:00", shown: true },
 ]) {
-  test(`당일 요약이 전날 날짜인 채 ${name}에는 전날 KRX종가를 ${shown ? "그 요약과 같은 날의 값으로 보인다" : "숨긴다"}`, async () => {
+  test(`당일 요약이 전날 날짜인 채 ${name}에는 전날 KRX종가를 ${shown ? "그 요약과 같은 날의 값으로 보인다" : "대시로 둔다"}`, async () => {
     const env = await openAt(clock, [...REGULAR, CLOSE_BAR], date);
     const view = renderWithProviders(<BookWindow id={windowId("book")} />);
     await screen.findByTestId("price-ladder");
@@ -247,7 +247,7 @@ for (const { name, date, clock, shown } of [
       await act(async () => {
         vi.advanceTimersByTime(2_000);
       });
-      expect(infoSlotEl("KRX종가")).toBeUndefined();
+      expect(infoSlotEl("KRX종가")?.querySelector("b")?.textContent).toBe("-");
       expect(env.barsCalls()).toBe(0);
     }
     expect(SUMMARY_DAY < date).toBe(true);

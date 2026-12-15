@@ -4,7 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { CODE, FUNDAMENTAL_FIGURES, infoTab, nxtTraded, pinQuote } from "./order-window";
+import { CODE, FUNDAMENTAL_FIGURES, infoRowTops, infoTab, nxtTraded, pinQuote } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const BASE = 190_000;
@@ -67,6 +67,18 @@ test.describe("정규장 마감 뒤", () => {
     await expect(info(page, "시가 등락")).toBeVisible();
     await info(page, "저가 등락").click();
     await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+  });
+
+  test("10호가창은 KRX종가를 받기 전에도 칸을 대시로 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
+    const closeBars = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m");
+    await openBook(page, scenario);
+    await closeBars.received;
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("-");
+    const before = await infoRowTops(page);
+
+    closeBars.reply({ body: { symbol: CODE, venue: "krx", period: "1m", bars: [bar("15:29:00", 188_500), bar("15:30:00", 188_700)], current: null, nextBefore: null, seq: null } });
+    await expect(info(page, "KRX종가").locator("b")).toHaveText("188,700");
+    expect(await infoRowTops(page)).toEqual(before);
   });
 
   test("NXT 미지원 종목은 창을 15:30 뒤에 새로 열어도 마지막 잔량이 15:30 마감 호가로 보인다", async ({ page, scenario }) => {
