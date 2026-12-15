@@ -1,8 +1,8 @@
-use browser_contract::{Broker, DayHistory, FeedExpected, ForeignHoldingDay, Fundamentals, InvestorDay, InvestorNetSharesDay, KiwoomLimitMove, KstDate as ApiDate, OrderBook, OrderBookLevel, ProgramTradePoint, RangeCoverage, SymbolCode, SymbolDaySummary, TradePrint, UnixSeconds, Venue as ApiVenue};
+use browser_contract::{Broker, DayHistory, FeedExpected, ForeignHoldingDay, Fundamentals, InvestorDay, InvestorNetSharesDay, KiwoomLimitMove, KstDate as ApiDate, OrderBook, OrderBookLevel, ProgramTradePoint, RangeCoverage, SymbolCode, SymbolDaySummary, SymbolKrxClose, TradePrint, UnixSeconds, Venue as ApiVenue};
 use domain::{IndexCode, KstDate, KstTime, Period, StockCode, TimeOfDay, Venue, Volume};
 use serde_json::json;
 
-use super::bars::{ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, MinuteChart, MinuteChartResponse, parse_chart, parse_chart_observing};
+use super::bars::{ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, MinuteChart, MinuteChartResponse, RegularCloseRow, RegularDailyChart, RegularDailyChartResponse, parse_chart, parse_chart_observing, parse_regular_close};
 use super::intraday::{StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
 use super::investors::{InvestorUnit, StockForeignHoldings, StockForeignHoldingsResponse, StockInvestorDays, StockInvestorDaysResponse, into_net_shares_history, is_intraday_session};
 use super::quotes::{DaySummaryRow, StockBasicInfo, StockBasicInfoResponse, StockQuotes, StockQuotesResponse, parse_day_summary, parse_fundamentals, parse_quotes};
@@ -246,4 +246,51 @@ fn investor_and_theme_codecs_convert_days_sessions_and_limits() {
     assert_eq!(member.limit.map(KiwoomLimitMove::from), Some(KiwoomLimitMove::Upper));
     assert_eq!(KiwoomLimitMove::from(LimitMove::Lower), KiwoomLimitMove::Lower);
     assert_eq!((members.theme_change_rate(), members.theme_period_return()), (Some(2.0), Some(4.5)));
+}
+
+#[test]
+fn regular_daily_chart_requests_krx_code_and_parses_regular_close_without_sign() {
+    let base = day(2026, 12, 15);
+    let code = stock("005930");
+    assert_eq!(RegularDailyChart::API_ID, crate::api_id::ApiId::Ka11081);
+    assert_eq!(RegularDailyChart::API_ID.path(), "/api/dostk/chart");
+    assert_eq!(RegularDailyChart::API_ID.as_str(), "ka11081");
+    assert_eq!(
+        serde_json::to_value(RegularDailyChart::new(code, base)).unwrap(),
+        json!({"stk_cd": "005930", "base_dt": "20261215", "upd_stkpc_tp": "1"})
+    );
+
+    let descending: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "20261216", "cur_prc": "+172000"},
+        {"dt": "20261215", "cur_prc": "-171700"},
+        {"dt": "20261215", "cur_prc": "-171500"},
+        {"dt": "20261214", "cur_prc": "+170000"}
+    ]})).unwrap();
+    let parsed = parse_regular_close(&descending, base).unwrap();
+    assert_eq!(parsed, RegularCloseRow { day: base, close_won: 171_700 });
+    assert_eq!(
+        parsed.into_symbol_krx_close(code),
+        SymbolKrxClose { symbol: SymbolCode("005930".into()), date: Some(ApiDate(base)), price: Some(171_700.0) }
+    );
+
+    let ascending_plus: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "20261214", "cur_prc": "170000"},
+        {"dt": "20261215", "cur_prc": "+171700"}
+    ]})).unwrap();
+    assert_eq!(parse_regular_close(&ascending_plus, base), Some(RegularCloseRow { day: base, close_won: 171_700 }));
+
+    let with_noise: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [
+        {"dt": "", "cur_prc": ""},
+        {"dt": "20261215", "cur_prc": "0"},
+        {"dt": "20261215", "cur_prc": ""},
+        {"dt": "20261214", "cur_prc": "-170500"}
+    ]})).unwrap();
+    assert_eq!(parse_regular_close(&with_noise, base), Some(RegularCloseRow { day: day(2026, 12, 14), close_won: 170_500 }));
+
+    let empty: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": []})).unwrap();
+    assert_eq!(parse_regular_close(&empty, base), None);
+    let null_list: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": null})).unwrap();
+    assert_eq!(parse_regular_close(&null_list, base), None);
+    let blank: RegularDailyChartResponse = serde_json::from_value(json!({"result_list": [{"dt": "", "cur_prc": ""}]})).unwrap();
+    assert_eq!(parse_regular_close(&blank, base), None);
 }

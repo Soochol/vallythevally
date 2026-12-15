@@ -22,7 +22,7 @@ pub use index_futures::{FuturesFlowSource, FuturesNet, IndexFutures};
 pub use generation::{GenerationScoped, GenerationTicket, SourceGeneration};
 pub use overview::*;
 pub use types::{
-    ChartPage, Cursor, DaySummary, MergeScope, OrderBookSnapshot, PeriodBar, Priority, QuoteRow, ScreenerListing, StockFundamentals, TapePage,
+    ChartPage, Cursor, DaySummary, MergeScope, OrderBookSnapshot, PeriodBar, Priority, QuoteRow, RegularClose, ScreenerListing, StockFundamentals, TapePage,
 };
 
 use browser_contract as api;
@@ -39,6 +39,9 @@ pub trait MarketSource: Send + Sync + 'static {
     fn fundamentals(&self, code: StockCode, priority: Priority) -> BoxFuture<'_, Result<Option<StockFundamentals>, SourceError>>;
     fn quotes(&self, rows: Vec<(StockCode, Venue)>, priority: Priority) -> BoxFuture<'_, Result<Vec<QuoteRow>, SourceError>>;
     fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>>;
+    fn regular_close(&self, _code: StockCode, _base: KstDate, _priority: Priority) -> BoxFuture<'_, Result<Option<RegularClose>, SourceError>> {
+        Box::pin(async { Ok(None) })
+    }
     fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>>;
     fn order_book(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<OrderBookSnapshot, SourceError>>;
     fn trades_page(&self, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::TradePrint>, SourceError>>;

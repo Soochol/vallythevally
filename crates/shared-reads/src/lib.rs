@@ -406,6 +406,7 @@ impl Reads {
                     .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.bars_page(&q)).await }))
                     .route("/api/bars/jump", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.jump_bars_page(&q)).await }))
                     .route("/api/symbols/{code}/day-summary", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.day_summary(&code, &q)).await }))
+                    .route("/api/symbols/{code}/krx-close", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.shown(|reads| reads.krx_close(&code)).await }))
                     .route("/api/symbols/{code}/fundamentals", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.shown(|reads| reads.fundamentals(&code)).await }))
                     .route("/api/symbols/{code}/order-book", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.order_book(&code, &q)).await }))
                     .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.trades(&code, &q)).await }))

@@ -432,6 +432,16 @@ impl broker_io::market_source::MarketSource for FakeBroker {
         Box::pin(async { Ok(broker_io::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
     }
 
+    fn regular_close(&self, code: domain::StockCode, base: KstDate, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<broker_io::market_source::RegularClose>, broker_io::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("krx-close {} {base}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = broker_io::market_source::SourceFailure::new(browser_contract::ApiErrorCode::KiwoomAuthFailed, browser_contract::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
+            return Box::pin(async move { Err(broker_io::market_source::SourceError::Failed(failure)) });
+        }
+        let row = (code.as_str() == "005930").then_some(broker_io::market_source::RegularClose { day: base, close_won: 171_700 });
+        Box::pin(async move { Ok(row) })
+    }
+
     fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<broker_io::market_source::Cursor>, _: broker_io::market_source::Priority, _: broker_io::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::ChartPage, broker_io::market_source::SourceError>> {
         let given: usize = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((key.period, base.to_string(), cursor.map(|cursor| cursor.as_str().to_owned())));
@@ -2260,4 +2270,26 @@ async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regula
     assert_eq!(body["venueShare"]["status"], "failed", "{body}");
     assert_eq!(body["attribution"]["status"], "failed", "{body}");
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
+}
+
+#[tokio::test]
+async fn shared_reads_serves_krx_close_via_regular_close_without_minute_bars() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    assert!(not_prepared(&h.get("/api/symbols/005930/krx-close").await));
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let (status, body) = h.get("/api/symbols/005930/krx-close").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body, json!({"symbol": "005930", "date": "2026-11-09", "price": 171_700.0}));
+    assert_eq!(broker.calls(), vec![(domain::Period::Day, "krx-close 005930 2026-11-09".to_owned(), None)]);
+
+    let (status, empty) = h.get("/api/symbols/000660/krx-close").await;
+    assert_eq!((status, empty), (200, json!({"symbol": "000660", "date": null, "price": null})));
+
+    let before = broker.calls().len();
+    assert_eq!(h.get("/api/symbols/999999/krx-close").await.1["error"]["code"], "unknown_symbol");
+    assert_eq!(h.get("/api/symbols/IDX:001/krx-close").await.1["error"]["code"], "bad_request");
+    assert_eq!(broker.calls().len(), before);
 }

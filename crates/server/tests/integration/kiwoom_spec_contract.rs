@@ -17,7 +17,7 @@ use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
     IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
-    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
+    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
     TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart, TradingApiId,
 };
@@ -352,6 +352,7 @@ fn market_samples() -> Vec<Sample> {
     let kospi = IndexCode::KOSPI;
     vec![
         sample(DailyChart::new(code, Venue::Combined, today)),
+        sample(RegularDailyChart::new(code, today)),
         sample(WeeklyChart::new(code, Venue::Krx, today)),
         sample(MonthlyChart::new(code, Venue::Nxt, today)),
         sample(YearlyChart::new(code, Venue::Combined, today)),
@@ -510,6 +511,10 @@ const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
     (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(docs/vault.md)"),
 ];
 
+const TRS_ABSENT_FROM_SPEC: &[(&str, &str)] = &[
+    ("ka11081", "주식일봉차트정규장조회요청. 저장소의 third_party/kiwoom-rest-api/kiwoom_api_spec.json 스냅샷에 아직 없다"),
+];
+
 fn key(tr: &str, kind: Kind, field: &str) -> String {
     format!("{tr} {kind:?} {field}")
 }
@@ -564,9 +569,12 @@ fn every_tr_variant_is_covered_by_this_contract() {
 #[test]
 fn every_tr_we_call_is_in_the_spec_with_the_same_url_and_method() {
     let mut problems = Vec::new();
+    let mut absent_from_spec = BTreeSet::new();
     for (id, path) in our_trs() {
         match spec().trs.get(id) {
-            None => problems.push(format!("{id}: 명세에 없다")),
+            None => {
+                absent_from_spec.insert(id);
+            }
             Some(tr) => {
                 if tr.url != path {
                     problems.push(format!("{id}: URL이 다르다. 우리 {path}, 명세 {}", tr.url));
@@ -576,6 +584,14 @@ fn every_tr_we_call_is_in_the_spec_with_the_same_url_and_method() {
                 }
             }
         }
+    }
+    let explained: BTreeSet<&str> = TRS_ABSENT_FROM_SPEC.iter().map(|(id, _)| *id).collect();
+    for id in absent_from_spec.difference(&explained) {
+        problems.push(format!("{id}: 명세에 없다(고치거나 이유와 함께 TRS_ABSENT_FROM_SPEC에 둔다)"));
+    }
+    for id in explained.difference(&absent_from_spec) {
+        let reason = TRS_ABSENT_FROM_SPEC.iter().find(|(tr, _)| tr == id).map_or("", |(_, reason)| *reason);
+        problems.push(format!("{id}: TRS_ABSENT_FROM_SPEC에 있지만 이제 명세에 있거나 호출하지 않는다(지운다) ({reason})"));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
@@ -597,7 +613,9 @@ fn undocumented_response_paths<'a>(tr: &SpecTr, paths: &'a BTreeSet<String>) -> 
 fn request_field_names_are_documented_in_the_spec() {
     let mut found = BTreeSet::new();
     for sample in samples() {
-        let tr = &spec().trs[sample.api.as_str()];
+        let Some(tr) = spec().trs.get(sample.api.as_str()) else {
+            continue;
+        };
         for name in undocumented_request_fields(tr, sample.body.as_object().unwrap()) {
             found.insert(key(sample.api.as_str(), Kind::UndocumentedRequestField, name));
         }
@@ -609,7 +627,9 @@ fn request_field_names_are_documented_in_the_spec() {
 fn required_request_fields_are_never_omitted() {
     let mut found = BTreeSet::new();
     for sample in samples() {
-        let tr = &spec().trs[sample.api.as_str()];
+        let Some(tr) = spec().trs.get(sample.api.as_str()) else {
+            continue;
+        };
         for name in omitted_required_fields(tr, sample.body.as_object().unwrap()) {
             found.insert(key(sample.api.as_str(), Kind::RequiredRequestFieldOmitted, name));
         }
@@ -621,7 +641,9 @@ fn required_request_fields_are_never_omitted() {
 fn response_field_names_we_read_are_documented_in_the_spec() {
     let mut found = BTreeSet::new();
     for sample in samples() {
-        let tr = &spec().trs[sample.api.as_str()];
+        let Some(tr) = spec().trs.get(sample.api.as_str()) else {
+            continue;
+        };
         for path in undocumented_response_paths(tr, &(sample.read)()) {
             found.insert(key(sample.api.as_str(), Kind::UndocumentedResponseField, path));
         }
@@ -633,11 +655,13 @@ fn response_field_names_we_read_are_documented_in_the_spec() {
 fn response_types_expose_their_fields_and_list_rows() {
     let mut found = BTreeSet::new();
     for sample in samples() {
-        let tr = &spec().trs[sample.api.as_str()];
         let paths = (sample.read)();
         if paths.is_empty() {
             found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, "(최상위)"));
         }
+        let Some(tr) = spec().trs.get(sample.api.as_str()) else {
+            continue;
+        };
         for path in &paths {
             let is_list = tr.response.get(path).is_some_and(|spec_field| spec_field.kind == "LIST");
             if is_list && !paths.iter().any(|row| row.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {

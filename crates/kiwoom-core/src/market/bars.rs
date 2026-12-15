@@ -1,4 +1,4 @@
-use domain::{Bucket, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, TimeOfDay, Venue, Volume};
+use domain::{Bucket, IndexCode, KstDate, KstTime, Ohlcv, Period, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
 use serde::{Deserialize, Serialize};
 
 use crate::api_id::ApiId;
@@ -51,6 +51,24 @@ stock_chart!(DailyChart, Ka10081, DailyChartResponse);
 stock_chart!(WeeklyChart, Ka10082, WeeklyChartResponse);
 stock_chart!(MonthlyChart, Ka10083, MonthlyChartResponse);
 stock_chart!(YearlyChart, Ka10094, YearlyChartResponse);
+
+#[derive(Serialize)]
+pub struct RegularDailyChart {
+    stk_cd: String,
+    base_dt: String,
+    upd_stkpc_tp: &'static str,
+}
+
+impl RegularDailyChart {
+    pub fn new(code: StockCode, base_dt: KstDate) -> Self {
+        RegularDailyChart { stk_cd: kiwoom_stock_code(code, Venue::Krx), base_dt: base_dt.yyyymmdd(), upd_stkpc_tp: ADJUSTED_PRICE }
+    }
+}
+
+impl MarketRequest for RegularDailyChart {
+    const API_ID: ApiId = ApiId::Ka11081;
+    type Response = RegularDailyChartResponse;
+}
 index_chart!(IndexDailyChart, Ka20006, IndexDailyChartResponse);
 index_chart!(IndexWeeklyChart, Ka20007, IndexWeeklyChartResponse);
 index_chart!(IndexMonthlyChart, Ka20008, IndexMonthlyChartResponse);
@@ -231,4 +249,55 @@ pub fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {
 
 pub fn index_price(s: &str) -> Result<Price, WireError> {
     Price::from_centi(unsigned(s)?).ok_or_else(|| WireError(format!("가격이 0입니다: {s:?}")))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct RegularDailyRow {
+    pub dt: String,
+    pub cur_prc: String,
+}
+
+fn null_as_empty<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Vec<T>, D::Error> {
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RegularDailyChartResponse {
+    #[serde(deserialize_with = "null_as_empty")]
+    pub result_list: Vec<RegularDailyRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegularCloseRow {
+    pub day: KstDate,
+    pub close_won: u64,
+}
+
+impl RegularCloseRow {
+    pub fn into_symbol_krx_close(self, code: StockCode) -> browser_contract::SymbolKrxClose {
+        browser_contract::SymbolKrxClose {
+            symbol: browser_contract::SymbolCode(Symbol::Stock(code).as_wire()),
+            date: Some(browser_contract::KstDate(self.day)),
+            price: Some(self.close_won as f64),
+        }
+    }
+}
+
+pub fn parse_regular_close(body: &RegularDailyChartResponse, base_dt: KstDate) -> Option<RegularCloseRow> {
+    body.result_list
+        .iter()
+        .filter_map(|row| {
+            let day = KstDate::parse_yyyymmdd(&row.dt)?;
+            if day > base_dt {
+                return None;
+            }
+            let close_won = unsigned(&row.cur_prc).ok().filter(|n| *n > 0)?;
+            Some(RegularCloseRow { day, close_won })
+        })
+        .fold(None, |best: Option<RegularCloseRow>, row| match best {
+            Some(current) if current.day >= row.day => Some(current),
+            _ => Some(row),
+        })
 }

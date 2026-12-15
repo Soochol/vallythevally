@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::stream::{DesiredFeeds, MarketStream, SeatRules, StreamEvent, StreamKind};
 use super::vi::ViHistory;
-use super::{ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, StockFundamentals, TapePage};
+use super::{ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, RegularClose, SourceError, StockFundamentals, TapePage};
 use crate::api;
 use crate::clock::Clock;
 use crate::symbols::Directory;
@@ -90,6 +90,11 @@ impl MarketSource for ActiveSource {
     fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
         let source = self.current();
         Box::pin(async move { source.day_summary(code, venue, priority).await })
+    }
+
+    fn regular_close(&self, code: StockCode, base: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<RegularClose>, SourceError>> {
+        let source = self.current();
+        Box::pin(async move { source.regular_close(code, base, priority).await })
     }
 
     fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>> {

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use domain::{Feed, IndexCode, KstTime, Period, Price, SeriesKey, StockCode, Symbol, Venue};
+use domain::{Feed, IndexCode, KstDate, KstTime, Period, Price, SeriesKey, StockCode, Symbol, Venue};
 
 use crate::api;
 use crate::bars::{BarError, BarService};
@@ -145,6 +145,14 @@ pub async fn day_summary(source: &dyn MarketSource, code: StockCode, requested: 
         volume: row.volume,
         trade_value_won: row.trade_value_won,
         t: row.at.map(|at| api::UnixSeconds(at.unix())),
+    })
+}
+
+pub async fn krx_close(source: &dyn MarketSource, code: StockCode, today: KstDate) -> Result<api::SymbolKrxClose, BarError> {
+    crate::bars::require_feature(source, MarketFeature::Quotes)?;
+    Ok(match source.regular_close(code, today, Priority::Screen).await? {
+        Some(row) => row.into_symbol_krx_close(code),
+        None => api::SymbolKrxClose::empty(code),
     })
 }
 

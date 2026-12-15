@@ -1,11 +1,12 @@
 use browser_contract::{
     BarsPage, Broker as ContractBroker, DayHistory, ForeignHoldingDay, Fundamentals, InvestorDayHistory, InvestorNetSharesDay, InvestorUnit, KiwoomThemeList, KiwoomThemeMembers, OrderBook, Period,
-    ProgramTradeTimeline, RangeCoverage, SymbolDaySummary, TradeTape, Venue,
+    ProgramTradeTimeline, RangeCoverage, SymbolDaySummary, SymbolKrxClose, TradeTape, Venue,
 };
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::BrokerAccountNo;
 use contract::secret::SecretText;
+use direct_engine::call::FailStage;
 use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, MarketQuery, MarketQueryError, MarketQueryOutcome, Output};
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde::de::DeserializeOwned;
@@ -1138,4 +1139,78 @@ fn multi_key_429_does_not_delay_ready_key_wake_and_dispatches_immediately() {
     assert_eq!(dispatched.len(), 2);
     assert!(dispatched.iter().all(|c| c.token.as_ref().unwrap().expose() == "TOKEN-1"));
     assert_ne!(rig.engine.next_wake_ms(), Some(base_ms + 1_250));
+}
+
+#[test]
+fn krx_close_runs_concurrently_with_day_summary_via_ka11081_and_handles_missing_and_errors() {
+    let close_ms = kst_ms(2026, 12, 15, 16, 10, 0);
+    let mut rig = Rig::at(close_ms);
+    rig.add_authed_key(1);
+
+    let out_summary = rig.query(1, MarketQuery::DaySummary { symbol: "005930".into(), venue: Venue::Combined });
+    let out_close = rig.query(2, MarketQuery::KrxClose { symbol: "005930".into() });
+    let call_summary = http_calls(&out_summary).pop().unwrap();
+    let call_close = http_calls(&out_close).pop().unwrap();
+    assert_eq!(call_summary.api_id, "ka10095");
+    assert_eq!(call_close.api_id, "ka11081");
+    assert_eq!(call_close.path, "/api/dostk/chart");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(call_close.body.expose()).unwrap(),
+        serde_json::json!({"stk_cd": "005930", "base_dt": "20261215", "upd_stkpc_tp": "1"})
+    );
+
+    let summary_body = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "atn_stk_infr": [{
+            "stk_cd": "005930_AL",
+            "cur_prc": "+172000",
+            "base_pric": "170000",
+            "open_pric": "+171000",
+            "high_pric": "+172500",
+            "low_pric": "+170500",
+            "trde_qty": "100000",
+            "trde_prica": "17150",
+            "dt": "20261215",
+            "cntr_tm": "161000"
+        }]
+    })
+    .to_string();
+    let close_body = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "result_list": [
+            {"dt": "20261215", "cur_prc": "-171700"},
+            {"dt": "20261214", "cur_prc": "+170000"}
+        ]
+    })
+    .to_string();
+    let summary: SymbolDaySummary = ok_dto(&rig.reply(call_summary.id, answer(&summary_body)), 1);
+    let close: SymbolKrxClose = ok_dto(&rig.reply(call_close.id, answer(&close_body)), 2);
+    assert_eq!(summary.price, Some(172_000.0));
+    assert_eq!(close.symbol.0, "005930");
+    assert_eq!(close.date, Some(browser_contract::KstDate(KstDate::new(2026, 12, 15).unwrap())));
+    assert_eq!(close.price, Some(171_700.0));
+
+    let out_prev = rig.query(3, MarketQuery::KrxClose { symbol: "005930".into() });
+    let call_prev = http_calls(&out_prev).pop().unwrap();
+    let prev_body = r#"{"return_code":0,"return_msg":"","result_list":[{"dt":"20261214","cur_prc":"+170000"}]}"#;
+    let prev: SymbolKrxClose = ok_dto(&rig.reply(call_prev.id, answer(prev_body)), 3);
+    assert_eq!(prev.date, Some(browser_contract::KstDate(KstDate::new(2026, 12, 14).unwrap())));
+    assert_eq!(prev.price, Some(170_000.0));
+
+    let out_empty = rig.query(4, MarketQuery::KrxClose { symbol: "005935".into() });
+    let call_empty = http_calls(&out_empty).pop().unwrap();
+    let empty: SymbolKrxClose = ok_dto(&rig.reply(call_empty.id, answer(r#"{"return_code":0,"return_msg":"","result_list":[]}"#)), 4);
+    assert_eq!(empty.symbol.0, "005935");
+    assert_eq!((empty.date, empty.price), (None, None));
+
+    let out_err = rig.query(5, MarketQuery::KrxClose { symbol: "005930".into() });
+    let call_err = http_calls(&out_err).pop().unwrap();
+    let failed = rig.reply(call_err.id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    assert_eq!(market_results(&failed), vec![(5, MarketQueryOutcome::Err { reason: MarketQueryError::BrokerUnavailable })]);
+
+    let out_idx = rig.query(6, MarketQuery::KrxClose { symbol: "IDX:001".into() });
+    assert!(http_calls(&out_idx).is_empty());
+    assert_eq!(market_results(&out_idx), vec![(6, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })]);
 }

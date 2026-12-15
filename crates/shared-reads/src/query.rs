@@ -17,11 +17,12 @@ use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
 
-pub const QUERY_PATHS: [&str; 14] = [
+pub const QUERY_PATHS: [&str; 15] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
     "/api/symbols/{code}/day-summary",
+    "/api/symbols/{code}/krx-close",
     "/api/symbols/{code}/fundamentals",
     "/api/symbols/{code}/order-book",
     "/api/symbols/{code}/trades",

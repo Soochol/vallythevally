@@ -24,7 +24,7 @@ use super::{Engine, Pending};
 
 use self::bars::{BarsCache, BarsJob, BarsRequest, ParsedBarsRequest};
 use self::history::{ForeignHoldingsJob, InvestorHistoryJob, InvestorKind, KiwoomThemeMembersJob, KiwoomThemesJob};
-use self::intraday::{DaySummaryJob, FundamentalsJob, OrderBookJob, ProgramTradesJob, TradesJob};
+use self::intraday::{DaySummaryJob, FundamentalsJob, KrxCloseJob, OrderBookJob, ProgramTradesJob, TradesJob};
 
 const MARKET_RATE_LIMIT_RESENDS: u8 = 2;
 
@@ -54,6 +54,7 @@ enum JobState {
     Trades(Box<TradesJob>),
     OrderBook(OrderBookJob),
     DaySummary(DaySummaryJob),
+    KrxClose(KrxCloseJob),
     Fundamentals(FundamentalsJob),
     ProgramTrades(Box<ProgramTradesJob>),
     ForeignHoldings(Box<ForeignHoldingsJob>),
@@ -76,6 +77,7 @@ impl JobState {
             JobState::Trades(job) => job.on_answer(answer),
             JobState::OrderBook(job) => job.on_answer(answer),
             JobState::DaySummary(job) => job.on_answer(answer),
+            JobState::KrxClose(job) => job.on_answer(answer),
             JobState::Fundamentals(job) => job.on_answer(answer),
             JobState::ProgramTrades(job) => job.on_answer(answer),
             JobState::ForeignHoldings(job) => job.on_answer(answer),
@@ -229,6 +231,7 @@ impl Engine {
             }
             MarketQuery::OrderBook { symbol, venue } => OrderBookJob::start(&symbol, venue).map(|(job, spec)| (JobState::OrderBook(job), JobStep::Call(spec))),
             MarketQuery::DaySummary { symbol, venue } => DaySummaryJob::start(&symbol, venue).map(|(job, spec)| (JobState::DaySummary(job), JobStep::Call(spec))),
+            MarketQuery::KrxClose { symbol } => KrxCloseJob::start(now_ms, &symbol).map(|(job, spec)| (JobState::KrxClose(job), JobStep::Call(spec))),
             MarketQuery::Fundamentals { symbol } => FundamentalsJob::start(&symbol).map(|(job, spec)| (JobState::Fundamentals(job), JobStep::Call(spec))),
             MarketQuery::ProgramTrades { symbol, pages } => ProgramTradesJob::start(now_ms, &symbol, pages).map(|(job, spec)| (JobState::ProgramTrades(Box::new(job)), JobStep::Call(spec))),
             MarketQuery::ForeignHoldings { symbol, from, to } => {

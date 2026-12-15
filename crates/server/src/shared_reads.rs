@@ -151,6 +151,10 @@ impl crate::market_source::MarketSource for NoBroker {
         refused()
     }
 
+    fn regular_close(&self, _: domain::StockCode, _: domain::KstDate, _: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<crate::market_source::RegularClose>, crate::market_source::SourceError>> {
+        refused()
+    }
+
     fn chart_page(&self, _: domain::SeriesKey, _: domain::KstDate, _: Option<crate::market_source::Cursor>, _: crate::market_source::Priority, _: crate::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<crate::market_source::ChartPage, crate::market_source::SourceError>> {
         refused()
     }
@@ -343,6 +347,10 @@ impl crate::market_source::MarketSource for CollectedFirst {
         self.inner.day_summary(code, venue, priority)
     }
 
+    fn regular_close(&self, code: domain::StockCode, base: domain::KstDate, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<crate::market_source::RegularClose>, crate::market_source::SourceError>> {
+        self.inner.regular_close(code, base, priority)
+    }
+
     fn chart_page(&self, key: domain::SeriesKey, base: domain::KstDate, cursor: Option<crate::market_source::Cursor>, priority: crate::market_source::Priority, scope: crate::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<crate::market_source::ChartPage, crate::market_source::SourceError>> {
         match cursor {
             None => match self.collected_today(key, base) {
@@ -489,6 +497,10 @@ impl OperatorReads {
     pub async fn day_summary(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::api::SymbolDaySummary, ApiFailure> {
         let collected_first = crate::http::SourceReads { source: self.bars.source().as_ref(), ..self.reads() };
         crate::http::day_summary_from(&collected_first, code, query).await
+    }
+
+    pub async fn krx_close(&self, code: &str) -> Result<crate::api::SymbolKrxClose, ApiFailure> {
+        crate::http::krx_close_from(&self.reads(), code).await
     }
 
     pub async fn fundamentals(&self, code: &str) -> Result<crate::api::Fundamentals, ApiFailure> {

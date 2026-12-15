@@ -148,6 +148,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .route("/api/symbols/{code}", get(symbol))
         .route("/api/symbols/{code}/fundamentals", get(fundamentals))
         .route("/api/symbols/{code}/day-summary", get(day_summary))
+        .route("/api/symbols/{code}/krx-close", get(krx_close))
         .route("/api/bars", get(bars))
         .route("/api/bars/jump", get(jump_bars))
         .route("/api/quotes", get(quotes))
@@ -618,6 +619,21 @@ pub(crate) async fn day_summary_from(reads: &SourceReads<'_>, code: &str, q: &Ha
     crate::quotes::day_summary(reads.source, stock, venue, nxt_enabled).await.map_err(failure)
 }
 
+async fn krx_close(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::SymbolKrxClose>, ApiFailure> {
+    krx_close_from(&SourceReads::of(&st), &code).await.map(Json)
+}
+
+pub(crate) async fn krx_close_from(reads: &SourceReads<'_>, code: &str) -> Result<api::SymbolKrxClose, ApiFailure> {
+    let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
+        return Err(ApiFailure::bad_request("지수에는 KRX 종가가 없습니다"));
+    };
+    let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
+    if reads.listing()?.is_some_and(|listed| listed.get(Symbol::Stock(stock)).is_none()) {
+        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    }
+    crate::quotes::krx_close(reads.source, stock, reads.clock.now().kst_date()).await.map_err(failure)
+}
+
 pub(crate) struct BarsQuery {
     pub(crate) key: SeriesKey,
     pub(crate) before: Option<KstTime>,
@@ -949,6 +965,15 @@ mod tests {
                     {"cntr_tm": "20261106195000", "open_pric": "-193600", "high_pric": "+193800", "low_pric": "-193500", "cur_prc": "-193700", "trde_qty": "1000"}
                 ], "return_code": 0}), None);
             }
+            if s.api_id == ApiId::Ka11081 {
+                if s.body.contains("005935") {
+                    return ok(json!({"result_list": [], "return_code": 0}), None);
+                }
+                return ok(json!({"result_list": [
+                    {"dt": "20261109", "cur_prc": "-171700"},
+                    {"dt": "20261106", "cur_prc": "+170000"}
+                ], "return_code": 0}), None);
+            }
             ok(json!({"stk_dt_pole_chart_qry": [
                 {"dt": "20261106", "open_pric": "185000", "high_pric": "196500", "low_pric": "175300", "cur_prc": "193400", "trde_qty": "56147847"},
                 {"dt": "20261105", "open_pric": "211500", "high_pric": "214000", "low_pric": "199800", "cur_prc": "201500", "trde_qty": "38560685"}
@@ -1201,6 +1226,31 @@ mod tests {
         assert_eq!(f.fake.market_sent().len(), before, "거절한 요청은 키움에 묻지 않는다");
         let f = fixture(true, true).await;
         let (s, v) = json(&f.app, "/api/symbols/005930/day-summary").await;
+        assert_eq!((s, code(&v)), (StatusCode::SERVICE_UNAVAILABLE, "kiwoom_unavailable"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn krx_close_reads_ka11081_regular_daily_chart_and_rejects_indexes() {
+        let f = fixture(false, true).await;
+        let (s, v) = json(&f.app, "/api/symbols/005930/krx-close").await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v, json!({"symbol": "005930", "date": "2026-11-09", "price": 171_700.0}));
+        let bodies: Vec<String> = f.fake.market_sent().into_iter().filter(|s| s.api_id == ApiId::Ka11081).map(|s| s.body).collect();
+        assert_eq!(bodies, [r#"{"stk_cd":"005930","base_dt":"20261109","upd_stkpc_tp":"1"}"#]);
+        assert!(f.fake.market_sent().into_iter().all(|s| s.api_id != ApiId::Ka10080));
+
+        let (s, v) = json(&f.app, "/api/symbols/005935/krx-close").await;
+        assert_eq!((s, v), (StatusCode::OK, json!({"symbol": "005935", "date": null, "price": null})));
+
+        let before = f.fake.market_sent().len();
+        for uri in ["/api/symbols/IDX:001/krx-close", "/api/symbols/bad/krx-close"] {
+            let (s, v) = json(&f.app, uri).await;
+            assert_eq!((s, code(&v)), (StatusCode::BAD_REQUEST, "bad_request"), "{uri}: {v}");
+        }
+        assert_eq!(f.fake.market_sent().len(), before);
+
+        let f = fixture(true, true).await;
+        let (s, v) = json(&f.app, "/api/symbols/005930/krx-close").await;
         assert_eq!((s, code(&v)), (StatusCode::SERVICE_UNAVAILABLE, "kiwoom_unavailable"));
     }
 

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::common::{SymbolCode, UnixSeconds, Venue};
+use crate::common::{KstDate, SymbolCode, UnixSeconds, Venue};
 use crate::replay::BookReplayCoverage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -313,6 +313,21 @@ pub struct SymbolDaySummary {
     #[ts(type = "number | null")]
     pub trade_value_won: Option<u64>,
     pub t: Option<UnixSeconds>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SymbolKrxClose {
+    pub symbol: SymbolCode,
+    pub date: Option<KstDate>,
+    pub price: Option<f64>,
+}
+
+impl SymbolKrxClose {
+    pub fn empty(code: domain::StockCode) -> Self {
+        SymbolKrxClose { symbol: SymbolCode(domain::Symbol::Stock(code).as_wire()), date: None, price: None }
+    }
 }
 
 /// `GET /api/symbols/:code/fundamentals` → 주식의 기본 정보(ka10001, 통합 시세). 지수는 400 `bad_request`.
