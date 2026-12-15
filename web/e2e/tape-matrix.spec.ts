@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
+import type { DockNode } from "../src/layout/placement";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
 import { BASE, snapshot } from "./order-window";
 
@@ -389,4 +390,100 @@ test("같은 연동 색 칸 클릭은 10호가창 종목을 바꾸고 선택 테
   await cellAt(page, 1).click();
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "000660");
   await expect(cellAt(page, 1)).toHaveAttribute("data-selected", "");
+});
+
+const WATCH_SYMBOLS = { lists: [{ id: "main", name: "기본", symbols: ["005930", "086520", "005935"] }] };
+
+const dockGroup = (id: string, tabs: string[]) => ({ kind: "group", id, tabs, active: tabs[0]! }) as DockNode;
+
+function seedDockedTape(scenario: Scenario, grid: TapeMatrixGrid) {
+  stubBooks(scenario);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const baseChart = firstChart(layout);
+  const windows: LayoutWindow[] = [
+    { ...baseChart, id: "chart-a", link: "a", symbol: "005930" },
+    { id: TAPE_ID, link: null, kind: "tape_matrix", grid },
+    { id: "watchlist", link: "a", kind: "watchlist" },
+  ];
+  const root: DockNode = {
+    kind: "split",
+    dir: "row",
+    ratio: 0.5,
+    first: dockGroup("g1", ["chart-a", TAPE_ID]),
+    second: dockGroup("g2", ["watchlist"]),
+  };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows,
+    placement: { v: 1, dock: { root, floats: [] }, canvas: null },
+  });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
+  scenario.documents.saveWatchlists({ revision: scenario.documents.watchlists().revision + 1, ...WATCH_SYMBOLS });
+}
+
+test("창 탭에 놓으면 첫 빈 칸에 들어가며 그 창이 앞으로 오고 빈 칸이 없으면 알림만 뜬다", async ({ page, scenario }) => {
+  seedDockedTape(scenario, { cols: 2, rows: 1, cells: [{ symbol: "005930" }] });
+  await page.goto("/");
+  await expect(watchRow(page, "086520")).toBeVisible();
+  const tapeTab = page.locator(`#window-tab-${TAPE_ID}`);
+
+  await watchRow(page, "086520").dragTo(tapeTab);
+  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
+  await expect(tapeTab).toHaveAttribute("aria-selected", "true");
+  await expect(cellAt(page, 1)).toHaveAttribute("data-code", "086520");
+
+  await page.locator("#window-tab-chart-a").click();
+  await expect(tapeTab).toHaveAttribute("aria-selected", "false");
+  await watchRow(page, "005935").dragTo(tapeTab);
+  await expect(page.getByText("빈 칸이 없습니다")).toBeVisible();
+  expect(await savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
+});
+
+test("칸의 바꾸기·비우기 단추는 가리키거나 초점이 있을 때만 보인다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/");
+  await expect(cellAt(page, 0)).toHaveAttribute("data-state", "filled");
+  const actions = (index: number) => [cellAt(page, index).getByTestId(`tape-change-${index}`), cellAt(page, index).getByTestId(`tape-clear-${index}`)];
+  const expectActions = async (index: number, visible: boolean) => {
+    for (const button of actions(index)) await (visible ? expect(button).toBeVisible() : expect(button).toBeHidden());
+  };
+
+  await expectActions(0, false);
+  await expectActions(1, false);
+
+  await cellAt(page, 0).hover();
+  await expectActions(0, true);
+  await expectActions(1, false);
+
+  await page.mouse.move(0, 0);
+  await expectActions(0, false);
+
+  await cellAt(page, 1).focus();
+  await expectActions(1, true);
+  await expectActions(0, false);
+});
+
+test("칸 검색을 Esc로 닫으면 초점이 넣을 칸으로 간다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }] } });
+  await page.goto("/");
+  await cellAt(page, 1).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "종목 검색" }).fill("086520");
+  const option = dialog.getByRole("option").filter({ hasText: "086520" });
+  await expect(option).toHaveAttribute("aria-disabled", "false");
+  await option.click();
+  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 3번");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(cellAt(page, 2)).toBeFocused();
+});
+
+test("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/");
+  await cellAt(page, 0).hover();
+  await cellAt(page, 0).getByTestId("tape-clear-0").click();
+  await expect.poll(() => savedCells(scenario)()).toEqual([null, { symbol: "000660" }]);
+  await expect(cellAt(page, 0)).toBeFocused();
 });
