@@ -99,9 +99,11 @@ test("한 페이지만 실패하면 그 페이지 종목만 retry 규칙의 대�
   expect(["A", "B", "C", "D"].map((code) => book.get(code).quote?.price)).toEqual([100, 100, 200, 200]);
 });
 
-test("실패 횟수는 다시 부른 페이지마다 따로 세어 두 번까지만 다시 묻는다", async () => {
-  const { book, pages } = setup();
+test("실패 횟수는 다시 부른 페이지마다 따로 세어 두 번 빠른 재시도 뒤 보이는 빈 줄만 느린 복구로 넘어간다", async () => {
+  const { book, pages, answer } = setup();
   book.lease(["A", "B", "C"]);
+  await settle();
+  answer(pages[0]!, 100);
   await settle();
   const network = new ApiRequestError("network", "서버에 연결하지 못했습니다");
   pages[1]!.reject(network);
@@ -110,7 +112,7 @@ test("실패 횟수는 다시 부른 페이지마다 따로 세어 두 번까지
   await vi.advanceTimersByTimeAsync(retryDelay(1, network));
   pages[3]!.reject(network);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(pages.map((page) => page.symbols)).toEqual([["A", "B"], ["C"], ["C"], ["C"]]);
+  expect(pages.map((page) => page.symbols)).toEqual([["A", "B"], ["C"], ["C"], ["C"], ["C"]]);
 });
 
 test("페이지가 늦게 오는 사이 거래소를 바꾸면 그 페이지 값은 쓰지 않는다", async () => {

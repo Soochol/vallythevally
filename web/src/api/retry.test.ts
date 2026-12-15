@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiRequestError } from "./http";
-import { RETRY_JITTER_MS, retryDelay, shouldRetry } from "./retry";
+import { RETRY_JITTER_MS, nextQuoteRetryPlan, retryDelay, shouldRetry } from "./retry";
 
 const NOW = 1_794_182_400_000;
 const at = (secondsFromNow: number) => NOW / 1000 + secondsFromNow;
@@ -44,4 +44,32 @@ test("서버에 닿지 못했을 때만 브라우저가 스스로 다시 보낸�
 
 test("코드가 kiwoom_unavailable이라는 것만으로는 다시 보내지 않는다", () => {
   expect(shouldRetry(0, new ApiRequestError("kiwoom_unavailable", "옛 서버"), NOW)).toBe(false);
+});
+
+test("빈 줄 복구 계획은 5·15·30·60초로 커지고 복구 중 네트워크 오류가 나도 짧은 대기로 되돌아가지 않는다", () => {
+  expect(nextQuoteRetryPlan(0, null, NOW)).toEqual({ delayMs: 5_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(1, null, NOW)).toEqual({ delayMs: 15_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(2, null, NOW)).toEqual({ delayMs: 30_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(3, null, NOW)).toEqual({ delayMs: 60_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(5, null, NOW)).toEqual({ delayMs: 60_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(1, new ApiRequestError("network", "offline"), NOW, true)).toEqual({ delayMs: 15_000, emptyOnly: true });
+});
+
+test("빈 줄 복구 계획은 서버 retryAt 전에는 실행하지 않고 지터를 더해 흩는다", () => {
+  const long = kiwoom({ reason: "rate_limited", retryAt: at(90), manualActionRequired: false });
+  expect(nextQuoteRetryPlan(0, long, NOW, false, () => 0)).toEqual({ delayMs: 90_000, emptyOnly: true });
+  expect(nextQuoteRetryPlan(0, long, NOW, false, () => 0.5)).toEqual({ delayMs: 90_000 + RETRY_JITTER_MS / 2, emptyOnly: true });
+
+  const afterAuto = kiwoom({ reason: "rate_limited", retryAt: at(45), manualActionRequired: false });
+  expect(nextQuoteRetryPlan(2, afterAuto, NOW, false, () => 0)).toEqual({ delayMs: 45_000, emptyOnly: true });
+});
+
+test("빈 줄 복구 계획은 manualActionRequired, 인증·영구 코드, 영구 reason에서는 멈춘다", () => {
+  expect(nextQuoteRetryPlan(0, kiwoom({ reason: "unknown_failure", retryAt: null, manualActionRequired: true }), NOW)).toBeNull();
+  for (const code of ["bad_request", "forbidden", "kiwoom_auth_failed", "method_not_allowed", "not_found", "payload_too_large", "signed_out", "unknown_symbol"] as const) {
+    expect(nextQuoteRetryPlan(0, new ApiRequestError(code, "m"), NOW)).toBeNull();
+  }
+  for (const reason of ["auth_blocked", "business_rejected", "invalid_request", "not_configured", "symbol_mismatch", "token_file", "token_invalid", "unsupported", "unsupported_by_source"] as const) {
+    expect(nextQuoteRetryPlan(0, kiwoom({ reason, retryAt: null, manualActionRequired: false }), NOW)).toBeNull();
+  }
 });
