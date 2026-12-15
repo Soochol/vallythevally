@@ -40,6 +40,7 @@ import { BeforeConnectButton } from "../status/BeforeConnectCard";
 import { SearchPreview } from "./SearchPreview";
 import { useSearchQuotes } from "./useSearchQuotes";
 import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
+import { TapeHeldCells } from "../tape-matrix/TapeHeldCells";
 import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
 
 type CommandRowGroup = "frequent" | CommandGroup;
@@ -289,6 +290,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
+                  {tapeTarget !== null && <TapeHeldCells windowId={tapeTarget.windowId} code={row.info.code} />}
                   {variant.purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
                 </span>
                 <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s bg-raised px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>

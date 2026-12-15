@@ -189,6 +189,27 @@ describe("칸 종목검색", () => {
     expect(screen.getAllByRole("option").every((option) => /\d{6}/.test(option.textContent ?? ""))).toBe(true);
   });
 
+  it("이미 보이는 칸에 있는 종목에는 몇 번 칸에 있는지 붙고 가려진 칸과 없는 종목에는 붙지 않는다", async () => {
+    seed({ cols: 2, rows: 2, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "005930", venue: "krx" }, null, { symbol: "035420" }] });
+    renderWithProviders(<Harness />);
+    fireEvent.click(screen.getByTestId("tape-cell-3"));
+    await searchFor("0");
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBe(3));
+    const held = (code: string) => within(document.querySelector<HTMLElement>(`[data-symbol="${code}"]`)!).queryByTestId("tape-search-held")?.textContent ?? null;
+    expect(held("005930")).toBe("1·3번 칸에 있음");
+    expect(held("000660")).toBe("2번 칸에 있음");
+    expect(held("035420")).toBeNull();
+  });
+
+  it("네 칸 이상에 있는 종목은 앞 세 칸 번호 뒤에 나머지 수를 붙인다", async () => {
+    seed({ cols: 3, rows: 2, cells: [{ symbol: "005930" }, { symbol: "005930" }, { symbol: "005930" }, { symbol: "005930" }, { symbol: "005930" }] });
+    renderWithProviders(<Harness />);
+    fireEvent.click(screen.getByTestId("tape-cell-5"));
+    await searchFor("005930");
+    const option = await screen.findByRole("option", { name: /005930/ });
+    expect(within(option).getByTestId("tape-search-held").textContent).toBe("1·2·3번 외 2 칸에 있음");
+  });
+
   it("바닥에 칸 지도가 있어 칸 번호를 누르면 넣을 칸이 바뀐다", async () => {
     seed({ cols: 3, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] });
     renderWithProviders(<Harness />);

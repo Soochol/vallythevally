@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { WindowId } from "../../layout/kinds";
-import { firstEmptyCell } from "../../layout/windows/tapeMatrixConfig";
+import { firstEmptyCell, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { activeWindowId } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import type { TapeCellTarget } from "../../stores/selection";
@@ -21,6 +22,17 @@ export function tapeCellSearchTarget(id: WindowId): TapeCellTarget {
     return { windowId: id, index: focusedIndex };
   }
   return { windowId: id, index: firstEmptyCell(grid) ?? 0 };
+}
+
+const HELD_CELLS_SHOWN = 3;
+
+export function heldCellsLabel(grid: TapeGrid, code: SymbolCode): string | null {
+  const visible = grid.cols * grid.rows;
+  const numbers: number[] = [];
+  for (let index = 0; index < visible; index += 1) if (grid.cells[index]?.symbol === code) numbers.push(index + 1);
+  if (numbers.length === 0) return null;
+  const rest = numbers.length - HELD_CELLS_SHOWN;
+  return `${numbers.slice(0, HELD_CELLS_SHOWN).join("·")}번${rest > 0 ? ` 외 ${rest}` : ""} 칸에 있음`;
 }
 
 export function putFromTapeCellSearch(queryClient: QueryClient, target: TapeCellTarget, info: SymbolInfo): number | null {
