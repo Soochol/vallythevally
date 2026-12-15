@@ -57,6 +57,7 @@ export class HubFeed {
   ) {
     worker.listen((message) => this.onWorker(message));
     page.onChange(() => {
+      if (this.gone && !this.page.visible()) return;
       this.gone = false;
       this.postState();
     });
