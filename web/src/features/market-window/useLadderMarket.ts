@@ -102,7 +102,8 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     venue,
     feed,
     nxtEnabled: symbolInfo?.nxtEnabled,
-    enabled: liveEnabled,
+    fetchEnabled: liveEnabled,
+    showNote: replay.kind === "live",
   });
 
   const resolved = useMemo(

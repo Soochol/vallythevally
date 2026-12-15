@@ -125,7 +125,7 @@ interface ReplayOrClosingLineProps {
   readonly subject?: string;
   readonly showVenueBadge?: boolean;
   readonly closingNote?: string | null;
-  readonly trailing?: ReactNode;
+  readonly replayTrailing?: ReactNode;
 }
 
 export function ReplayOrClosingLine({
@@ -133,18 +133,18 @@ export function ReplayOrClosingLine({
   subject = "호가",
   showVenueBadge = true,
   closingNote = null,
-  trailing,
+  replayTrailing,
 }: ReplayOrClosingLineProps) {
   if (replay !== null) {
     const note = closingNote === null ? null : <ClosingBookNote text={closingNote} />;
     const content =
-      note !== null && trailing !== undefined ? (
+      note !== null && replayTrailing !== undefined ? (
         <>
           {note}
-          {trailing}
+          {replayTrailing}
         </>
       ) : (
-        note ?? trailing
+        note ?? replayTrailing
       );
     return <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} trailing={content} />;
   }

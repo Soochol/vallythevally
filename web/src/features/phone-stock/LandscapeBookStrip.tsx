@@ -38,7 +38,8 @@ export function LandscapeBookStrip({
     venue,
     feed,
     nxtEnabled: info?.nxtEnabled,
-    enabled,
+    fetchEnabled: enabled,
+    showNote: true,
   });
 
   if (isIndex || beforeConnect !== null) {
@@ -177,7 +178,7 @@ function StripRow({
       <strong className={`relative text-s font-[600] ${DIR_CLASS[dir]}`}>
         {formatPrice(level.price, false)}
       </strong>
-      <span className="relative text-xs text-text-2">{formatQuantity(level.quantity)}</span>
+      <span data-land-book-qty="" className="relative text-xs text-text-2">{formatQuantity(level.quantity)}</span>
     </div>
   );
 }

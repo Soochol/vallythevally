@@ -116,7 +116,8 @@ function StockBookContent({
     venue,
     feed,
     nxtEnabled: info?.nxtEnabled,
-    enabled: liveBookEnabled,
+    fetchEnabled: liveBookEnabled,
+    showNote: replay.kind === "live",
   });
   const fundamentals = useFundamentals(code).data;
   const market = resolveLadderMarket({

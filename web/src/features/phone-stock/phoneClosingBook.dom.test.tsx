@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { QueryClient } from "@tanstack/react-query";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
@@ -210,13 +210,13 @@ const portraitQuantities = (): string[] =>
   [...screen.getByTestId("phone-book-ladder").querySelectorAll(".phone-stock-book-qty")].map((el) => el.textContent ?? "");
 
 const landscapeQuantities = (): string[] =>
-  [...screen.getByTestId("phone-stock-landscape-book").querySelectorAll("[data-land-book-row] span.relative")].map(
+  [...screen.getByTestId("phone-stock-landscape-book").querySelectorAll("[data-land-book-qty]")].map(
     (el) => el.textContent ?? "",
   );
 
 interface PhoneBookSurface {
   readonly name: string;
-  readonly element: (nxtEnabled: boolean) => ReactElement;
+  readonly element: (nxtEnabled: boolean, liveActive?: boolean) => ReactElement;
   readonly readyTestId: string;
   readonly noteTestId: string;
   readonly slotTestId: string | null;
@@ -226,8 +226,8 @@ interface PhoneBookSurface {
 const SURFACES: readonly PhoneBookSurface[] = [
   {
     name: "StockBookSection",
-    element: (nxtEnabled) => (
-      <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(nxtEnabled)} liveActive depth={5} onToggleDepth={() => {}} />
+    element: (nxtEnabled, liveActive = true) => (
+      <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(nxtEnabled)} liveActive={liveActive} depth={5} onToggleDepth={() => {}} />
     ),
     readyTestId: "phone-book-ladder",
     noteTestId: "closing-book",
@@ -236,7 +236,9 @@ const SURFACES: readonly PhoneBookSurface[] = [
   },
   {
     name: "LandscapeBookStrip",
-    element: () => <LandscapeBookStrip code={CODE} liveActive onPriceLongPress={() => {}} />,
+    element: (_nxtEnabled, liveActive = true) => (
+      <LandscapeBookStrip code={CODE} liveActive={liveActive} onPriceLongPress={() => {}} />
+    ),
     readyTestId: "phone-stock-landscape-book",
     noteTestId: "phone-land-closing-book",
     slotTestId: null,
@@ -331,6 +333,29 @@ for (const surface of SURFACES) {
     expect(screen.queryByTestId(surface.noteTestId)).toBeNull();
     expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
     if (surface.slotTestId !== null) expect(screen.queryByTestId(surface.slotTestId)).toBeNull();
+  });
+
+  test(`${surface.name}: 화면이 잠시 비활성이 되어도 15:30 마감 잔량과 안내를 잃지 않는다`, async () => {
+    const env = setupPhoneBookEnv("15:40:00");
+    env.orderBook = EMPTY_BOOK;
+    env.quoteDepthPoints = [depthPoint("15:29:00", 2)];
+    let setLiveActive!: (active: boolean) => void;
+    function Harness() {
+      const [liveActive, update] = useState(true);
+      setLiveActive = update;
+      return surface.element(false, liveActive);
+    }
+    mountView(<Harness />);
+    await screen.findByTestId(surface.readyTestId);
+    await waitFor(() => expect(surface.quantities()).toContain("1,000"));
+    expect(screen.getByTestId(surface.noteTestId).textContent).toBe(CLOSING_NOTE);
+
+    await act(async () => {
+      setLiveActive(false);
+    });
+    expect(surface.quantities()).toContain("1,000");
+    expect(surface.quantities()).toContain("1,200");
+    expect(screen.getByTestId(surface.noteTestId).textContent).toBe(CLOSING_NOTE);
   });
 }
 

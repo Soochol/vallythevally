@@ -40,7 +40,8 @@ export interface ClosingBookInput {
   readonly venue: Venue;
   readonly feed: Pick<BookFeed, "book" | "closingDepth">;
   readonly nxtEnabled: boolean | undefined;
-  readonly enabled: boolean;
+  readonly fetchEnabled: boolean;
+  readonly showNote: boolean;
 }
 
 export interface ClosingBookState {
@@ -53,22 +54,23 @@ export function useClosingBook({
   venue,
   feed,
   nxtEnabled,
-  enabled,
+  fetchEnabled,
+  showNote,
 }: ClosingBookInput): ClosingBookState {
-  const nowSeconds = useMarketSessionSeconds(enabled, false);
+  const nowSeconds = useMarketSessionSeconds(fetchEnabled, false);
   const nxtUnsupported = nxtEnabled === false;
   const servedDepth = useClosingDepth(
     code,
     venue,
     nowSeconds,
-    enabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds),
+    fetchEnabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds),
   );
   const resolvedBook = useMemo(
-    () => (enabled && nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds) : feed.book),
-    [enabled, nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds],
+    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds) : feed.book),
+    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds],
   );
   const closingNote =
-    enabled && nxtUnsupported && resolvedBook.phase !== "empty"
+    showNote && nxtUnsupported && resolvedBook.phase !== "empty"
       ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, false)
       : null;
   return { book: resolvedBook, closingNote };

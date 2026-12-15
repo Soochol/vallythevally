@@ -4,13 +4,13 @@ import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import type { BookReplayTradesDay } from "../src/api/generated/BookReplayTradesDay";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import type { QuoteDepthPoint } from "../src/api/generated/QuoteDepthPoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
+import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fixtures/closing-book";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
-import { emptyOrderBook, FUNDAMENTAL_FIGURES, nxtTraded, stubClosingDepth } from "./order-window";
+import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -414,13 +414,6 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
 
 test.describe("모바일 정규장 마감 호가", () => {
   test.use({ ...PHONE, clockStart: "20261109154000" });
-
-  const closeAt = (clock: string): number => Math.floor(Date.parse(`2026-11-09T${clock}+09:00`) / 1000);
-  const closeDepthPoint = (clock: string, scale: number): QuoteDepthPoint => ({
-    t: closeAt(clock),
-    asks: [[70_100, 500 * scale], [70_200, 400 * scale]],
-    bids: [[70_000, 600 * scale], [69_900, 300 * scale]],
-  });
 
   test("NXT 미지원 종목은 15:30 뒤 잔량 0 실시간 호가가 와도 마감 잔량과 15:30 마감 호가 안내를 유지한다", async ({ page, scenario }) => {
     nxtTraded(scenario, false);

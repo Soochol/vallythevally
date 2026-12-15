@@ -52,7 +52,7 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
         <ReplayOrClosingLine
           replay={replay}
           closingNote={closingNote}
-          trailing={<span className="od-replay-lock">주문 잠금</span>}
+          replayTrailing={<span className="od-replay-lock">주문 잠금</span>}
         />
       )}
     </MarketStatusSlot>
