@@ -358,18 +358,18 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     const x = probe?.chart.timeScale().timeToCoordinate(time);
     return x !== null && x !== undefined;
-  }, { time: toChartTime(dailyBars[idx - 12]!.t) })).toBe(true);
+  }, { time: toChartTime(dailyBars[idx]!.t) })).toBe(true);
 
   const clickAt = await page.evaluate(({ time }) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     const x = probe!.chart.timeScale().timeToCoordinate(time)!;
     const box = probe!.chart.chartElement().getBoundingClientRect();
     return { x: box.x + x, y: box.y + box.height * 0.4 };
-  }, { time: toChartTime(dailyBars[idx - 12]!.t) });
+  }, { time: toChartTime(dailyBars[idx]!.t) });
 
   await page.mouse.click(clickAt.x, clickAt.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
-  await menu.getByRole("menuitem", { name: `5분봉 차트로 이동 · ${targetDate}` }).click();
+  await menu.getByRole("menuitem", { name: `분봉차트에서 보기 · ${targetDate}` }).click();
 
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(jumpRegularBars.at(-1)!.t));
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-bar-count", String(jumpRegularBars.length));

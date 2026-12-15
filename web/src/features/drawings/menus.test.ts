@@ -4,7 +4,6 @@ import type { Drawing } from "../../api/generated/Drawing";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ChartController } from "../../chart/ChartController";
-import { jumpAnchor } from "../../chart/barJump";
 import type { Clip } from "../../chart/drawings/clipboard";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { windowId } from "../../layout/kinds";
@@ -340,50 +339,45 @@ describe("emptyAreaMenu reorganized groups and diet", () => {
     expect(actionLabels(items)).not.toContain("축 자동 맞춤");
   });
 
-  test("더 짧은 주기 차트 수에 따라 이동 항목을 숨기거나 대상 주기·요약 문구를 표시한다", () => {
-    const attach = (bar: Bar, period: Period) => {
-      detachController?.();
-      const stub = { jumpAnchor: () => jumpAnchor(bar, period) } as unknown as ChartController;
-      detachController = attachController(CELL, stub);
-    };
+  describe("더 짧은 주기 차트에서 보기", () => {
+    const jumpItem = (period: Period, barTime: number | null) =>
+      emptyAreaMenu(makeSurface({ period, bars: period === "60m" ? intradayBars : dailyBars, barTime }), { x: 100, y: 120 })
+        .find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label.includes("차트에서 보기"));
+    const clicked = dailyBars[0]!.t;
 
-    attach(dailyBars[2]!, "D");
-    setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+    test.each<{ name: string; source: Period; targets: Period[]; barTime: number; label: string }>([
+      { name: "분봉 하나", source: "D", targets: ["15m"], barTime: clicked, label: "분봉차트에서 보기 · 2026-11-05" },
+      { name: "분봉 여럿", source: "D", targets: ["5m", "1m"], barTime: clicked, label: "분봉차트에서 보기 · 2026-11-05" },
+      { name: "일봉 하나", source: "W", targets: ["D"], barTime: dailyBars[2]!.t, label: "일봉차트에서 보기 · 2026-11-15" },
+      { name: "주봉 하나", source: "M", targets: ["W"], barTime: barAt("2026-11-01").t, label: "주봉차트에서 보기 · 2026-11-30" },
+      { name: "일봉과 분봉", source: "W", targets: ["D", "5m"], barTime: dailyBars[2]!.t, label: "짧은 주기 차트에서 보기 · 2026-11-15" },
+      { name: "분봉에서 더 짧은 분봉", source: "60m", targets: ["5m"], barTime: intradayBars[0]!.t, label: "분봉차트에서 보기 · 2026-11-09 09:00" },
+    ])("$name: 누른 봉 날짜와 대상 이름을 보이고 단축키는 표시하지 않는다", ({ source, targets, barTime, label }) => {
+      const ids = [CELL_1, CELL_2];
+      setLayoutCharts([{ id: CELL, symbol: "005930", period: source }, ...targets.map((period, i) => ({ id: ids[i]!, symbol: "005930", period }))]);
+      const item = jumpItem(source, barTime);
+      expect(item?.label).toBe(label);
+      expect(item?.hint).toBeUndefined();
+    });
 
-    setLayoutCharts([
-      { id: CELL, symbol: "005930", period: "D" },
-      { id: CELL_1, symbol: "000660", period: "5m" },
-    ]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+    test("같은 종목의 더 짧은 주기 차트가 없으면 숨긴다", () => {
+      setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }, { id: CELL_1, symbol: "000660", period: "5m" }]);
+      expect(jumpItem("D", clicked)).toBeUndefined();
+    });
 
-    setLayoutCharts([
-      { id: CELL, symbol: "005930", period: "D" },
-      { id: CELL_1, symbol: "005930", period: "5m" },
-    ]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09");
+    test("봉이 없는 오른쪽 여백에서는 숨긴다", () => {
+      setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }, { id: CELL_1, symbol: "005930", period: "5m" }]);
+      expect(jumpItem("D", clicked)).toBeDefined();
+      expect(jumpItem("D", null)).toBeUndefined();
+    });
 
-    attach(dailyBars[2]!, "W");
-    setLayoutCharts([
-      { id: CELL, symbol: "005930", period: "W" },
-      { id: CELL_1, symbol: "005930", period: "D" },
-    ]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "W", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("일봉 차트로 이동 · 2026-11-15");
-
-    attach(intradayBars[1]!, "60m");
-    setLayoutCharts([
-      { id: CELL, symbol: "005930", period: "60m" },
-      { id: CELL_1, symbol: "005930", period: "5m" },
-    ]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "60m", bars: intradayBars, barTime: null }), { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09 10:00");
-
-    attach(dailyBars[2]!, "D");
-    setLayoutCharts([
-      { id: CELL, symbol: "005930", period: "D" },
-      { id: CELL_1, symbol: "005930", period: "5m" },
-      { id: CELL_2, symbol: "005930", period: "1m" },
-    ]);
-    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("짧은 주기 차트로 이동 · 2026-11-09");
+    test("고르면 누른 봉의 날짜로 대상 차트를 옮긴다", () => {
+      setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }, { id: CELL_1, symbol: "005930", period: "5m" }]);
+      const jumpTo = vi.fn(async () => "moved" as const);
+      detachController = attachController(CELL_1, { jumpTo } as unknown as ChartController);
+      jumpItem("D", clicked)?.onSelect();
+      expect(jumpTo).toHaveBeenCalledWith(expect.objectContaining({ date: "2026-11-05" }));
+    });
   });
 
   test("드로잉 0개·숨김/잠금 OFF·클립보드 없음이면 드로잉 블록 전체를 숨기고 조건이 하나라도 켜지면 다시 표시한다", () => {
