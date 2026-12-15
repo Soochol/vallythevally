@@ -402,7 +402,7 @@ _Avoid_: 파일 꼬리 읽기
 _Avoid_: 허브 종목
 
 **허브 몫**:
-**시세 허브**가 계정 하나에 주는 서로 다른 주식 200개. 창·관심종목·스크리너·히트맵의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 200개. 창·관심종목·히트맵의 모든 채널 구독을 합쳐 세고 같은 종목은 1로 친다. 지수·VI·고래와 **수집 종목** 밖은 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 구독 한도, 쿼터
 
 **키 주인**:
