@@ -5,7 +5,7 @@ import { type AmendOutcome, type AmendPorts, type Exclusion, runAmendBatch, stat
 import type { NotedCommand } from "../../orders/order/notedCommand";
 
 const order = (orderNo: string, price: number, openQuantity: number, side: "buy" | "sell" = "buy"): TradingOpenOrder =>
-  ({ orderNo, code: "005930", name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" });
+  ({ orderNo, code: "005930", name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit: false });
 
 const command = (patch: Partial<NotedCommand>): NotedCommand =>
   ({ commandId: "c", accountRef: "a", kind: "modify", code: "005930", venue: "krx", quantity: 5, price: 69_800, targetOrderNo: "1", state: "accepted", reason: null, orderNo: "9", reconciled: false, createdAt: 1, updatedAt: 1, ...patch });

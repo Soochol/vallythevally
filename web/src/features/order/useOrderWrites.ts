@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
+import type { NotedCommand } from "../../orders/order/notedCommand";
 import type { OrderCommands } from "../../api/generated/OrderCommands";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
@@ -120,6 +122,7 @@ export interface PlaceRequest {
   readonly confirmHighValue: boolean;
   readonly listedWhenIn: number;
   readonly margin?: number;
+  readonly funding?: OrderFunding;
 }
 
 export interface OrderWriteGuard {
@@ -140,15 +143,15 @@ export interface OrderWrites {
   dismiss(): void;
 }
 
-const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number): TradingOpenOrder =>
-  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue });
+const openOrderOf = (orderNo: string, code: string, venue: Venue, side: OrderSide, price: number, quantity: number, credit = false): TradingOpenOrder =>
+  ({ orderNo, code, name: "", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "", originalOrderNo: null, venue, credit });
 
 const amendKey = (orderNo: string): string => `amend|${orderNo}`;
 const failedKey = (orderNo: string): string => `failed|${orderNo}`;
 
 function amendedDrafts(code: string, order: TradingOpenOrder, price: number, newOrderNo: string | null): readonly PendingDraft[] {
   const replaced: PendingDraft = { kind: "gone", code, orderNo: order.orderNo };
-  return newOrderNo === null ? [replaced] : [replaced, { kind: "placed", code, replaces: order.orderNo, order: openOrderOf(newOrderNo, code, order.venue, order.side, price, order.openQuantity) }];
+  return newOrderNo === null ? [replaced] : [replaced, { kind: "placed", code, replaces: order.orderNo, order: openOrderOf(newOrderNo, code, order.venue, order.side, price, order.openQuantity, order.credit) }];
 }
 
 export function useOrderWrites(
@@ -384,7 +387,8 @@ export function useOrderWrites(
         const mine = placeFlights.open({ account: accountRef, code, side: r.side, price: r.price });
         flight = mine;
         try {
-          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue }, mine);
+          const funding = r.funding === "credit" ? { funding: "credit" as const } : {};
+          return await placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue, ...funding }, mine);
         } finally {
           mine.land();
         }
@@ -393,12 +397,13 @@ export function useOrderWrites(
         const sweep = sweepOf();
         if (sweep !== null && (command.state !== "rejected" || neverLeft(command))) return sweep.status();
         const orderNo = acceptedOrderNo(command);
-        const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
+        const noted = (command as NotedCommand).note !== undefined;
+        const filled = orderNo === null || accountRef === null || (r.margin ?? 0) > 0 || noted ? null : noticesOf(queryClient).fillSeen(accountRef, orderNo);
         return filled === null ? withMargin(statusOfCommand(command), r.margin ?? 0) : statusOfFill(filled);
       },
       settled: (command) => {
         const orderNo = acceptedOrderNo(command);
-        return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity) }];
+        return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity, r.funding === "credit") }];
       },
       onResult: (command) => {
         const sweep = sweepOf();

@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { DialogFrame } from "../../ui/DialogParts";
 import { formatWon } from "../market-window/format";
-import { SIDE_LABEL } from "./orderRules";
+import { orderSideLabel } from "./orderRules";
 
 export type OrderVerb = "주문" | "정정" | "취소";
 
@@ -18,16 +18,18 @@ export interface OrderConfirmRequest {
   readonly account: string;
   readonly route: string | null;
   readonly mock: boolean;
+  readonly credit?: boolean;
   readonly run: () => void;
 }
 
-const badgeText = ({ side, verb }: OrderConfirmRequest): string => {
+const badgeText = ({ side, verb, credit }: OrderConfirmRequest): string => {
   if (side === null) return verb;
-  return verb === "주문" ? SIDE_LABEL[side] : `${SIDE_LABEL[side]} ${verb}`;
+  const sideText = orderSideLabel(side, credit);
+  return verb === "주문" ? sideText : `${sideText} ${verb}`;
 };
 
-export const sendLabel = ({ side, verb, count }: Pick<OrderConfirmRequest, "side" | "verb" | "count">): string =>
-  [side === null ? null : SIDE_LABEL[side], count > 1 ? `${count}건` : null, verb, "보내기"].filter((word) => word !== null).join(" ");
+export const sendLabel = ({ side, verb, count, credit }: Pick<OrderConfirmRequest, "side" | "verb" | "count" | "credit">): string =>
+  [side === null ? null : orderSideLabel(side, credit), count > 1 ? `${count}건` : null, verb, "보내기"].filter((word) => word !== null).join(" ");
 
 export function OrderConfirm({ request, onClose }: { request: OrderConfirmRequest; onClose: () => void }) {
   const [checked, setChecked] = useState(false);

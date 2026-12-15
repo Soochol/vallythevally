@@ -8,12 +8,12 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import type { Broker } from "../../api/generated/Broker";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { ExecutionForensics } from "../../api/generated/ExecutionForensics";
 import type { ExpectedHistoryDay } from "../../api/generated/ExpectedHistoryDay";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { Bar } from "../../api/generated/Bar";
 import type { OrderBook } from "../../api/generated/OrderBook";
@@ -23,11 +23,14 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
+import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOrderable";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingFunds } from "../../api/generated/TradingFunds";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import { type FundingStore, memoryFunding } from "../../orders/orders";
+import { marginLocked } from "../../orders/order/funds";
 import * as ordersStart from "../../orders/start";
 import { capabilitiesOf } from "../../orders/order/orderCapabilities";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
@@ -95,7 +98,7 @@ export const defaultOrdersStatus = (accounts?: OrdersAccount[]): OrdersStatus =>
   ],
 });
 
-export const openOrder = (orderNo: string, side: "buy" | "sell", price: number, quantity: number, code = CODE, name = "삼성전자"): TradingOpenOrder => ({
+export const openOrder = (orderNo: string, side: "buy" | "sell", price: number, quantity: number, code = CODE, name = "삼성전자", credit = false): TradingOpenOrder => ({
   orderNo,
   code,
   name,
@@ -107,6 +110,7 @@ export const openOrder = (orderNo: string, side: "buy" | "sell", price: number, 
   orderedAt: "093000",
   originalOrderNo: null,
   venue: "krx",
+  credit,
 });
 
 export interface OrderTestEnv {
@@ -117,12 +121,12 @@ export interface OrderTestEnv {
   openOrders: TradingOpenOrder[];
   executions: TradingExecution[];
   orderable: Partial<TradingOrderable>;
-  policy: MarginPolicy;
-  policyFailMessage: string | null;
+  creditOrderable: Partial<TradingCreditOrderable>;
   buyableFailMessage: string | null;
+  creditBuyableFailMessage: string | null;
   funds: Partial<TradingFunds>;
   fundsFailMessage: string | null;
-  placeReply: Partial<OrderCommand> | null;
+  placeReply: Partial<OrderCommand & { note?: string }> | null;
   forensics: ExecutionForensics | null;
   daySummaryOpen: number | null;
   orderBook: OrderBook;
@@ -138,6 +142,7 @@ export interface OrderTestEnv {
   expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
   fundsCalls: () => number;
+  creditOrderableCalls: () => number;
   seenAccounts: () => readonly string[];
   statusCalls: () => number;
   commandCalls: (kind: "place" | "modify" | "cancel") => number;
@@ -146,7 +151,7 @@ export interface OrderTestEnv {
   quoteDepthCalls: () => number;
   barsCalls: () => number;
   placedBodies: () => Record<string, unknown>[];
-  policyWrites: () => { policy: MarginPolicy; account?: string }[];
+  fundingStore: FundingStore;
   emitAccountUpdate: (notice?: AccountUpdate) => void;
 }
 
@@ -176,6 +181,7 @@ export function resetOrderStores(envType: "real" | "mock" = "real", accounts?: O
   });
   useLayoutStore.setState((s) => ({
     ...s,
+    groupSymbols: { a: CODE },
     layout: {
       ...s.layout,
       windows: [
@@ -194,8 +200,10 @@ export function setupOrderEnv(opts: {
   creditHoldings?: TradingHolding[];
   openOrders?: TradingOpenOrder[];
   executions?: TradingExecution[];
-  policy?: MarginPolicy;
+  funding?: OrderFunding;
+  fundingStore?: FundingStore;
   orderable?: Partial<TradingOrderable>;
+  creditOrderable?: Partial<TradingCreditOrderable>;
   forensics?: ExecutionForensics | null;
   nxtEnabled?: boolean;
   quotePrice?: number;
@@ -204,18 +212,19 @@ export function setupOrderEnv(opts: {
   resetOrderStores(opts.environment ?? "real", opts.ordersStatus?.accounts);
   const ordersStatus = opts.ordersStatus ?? defaultOrdersStatus();
   const placed: Record<string, unknown>[] = [];
-  const policies: { policy: MarginPolicy; account?: string }[] = [];
+  const fundingStore = opts.fundingStore ?? memoryFunding();
+  if (opts.funding !== undefined) fundingStore.save(ordersStatus.accountRef ?? ACCOUNT, opts.funding);
   let seq = 1;
 
-  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "fundsCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "policyWrites" | "emitAccountUpdate"> = {
+  const state: Omit<OrderTestEnv, "socket" | "api" | "balanceCalls" | "fundsCalls" | "creditOrderableCalls" | "seenAccounts" | "statusCalls" | "commandCalls" | "forensicsCalls" | "daySummaryCalls" | "quoteDepthCalls" | "barsCalls" | "placedBodies" | "fundingStore" | "emitAccountUpdate"> = {
     holdings: opts.holdings ?? [],
     creditHoldings: opts.creditHoldings ?? [],
     openOrders: opts.openOrders ?? [],
     executions: opts.executions ?? [],
     orderable: opts.orderable ?? {},
-    policy: opts.policy ?? "cash_only",
-    policyFailMessage: null,
+    creditOrderable: opts.creditOrderable ?? {},
     buyableFailMessage: null,
+    creditBuyableFailMessage: null,
     funds: {},
     fundsFailMessage: null,
     placeReply: null,
@@ -343,6 +352,7 @@ export function setupOrderEnv(opts: {
 
   let balanceCount = 0;
   let fundsCount = 0;
+  let creditOrderableCount = 0;
   let statusCount = 0;
   const cmdCounts = { place: 0, modify: 0, cancel: 0 };
   const seenAccounts: string[] = [];
@@ -395,15 +405,16 @@ export function setupOrderEnv(opts: {
         if (state.buyableFailMessage) throw new ApiRequestError("internal", state.buyableFailMessage);
         const cashAmount = state.orderable.cashAmount ?? 500_000_000;
         const marginAmount = state.orderable.marginAmount === undefined ? 1_500_000_000 : state.orderable.marginAmount;
-        const margined = state.policy === "allow_margin" && marginAmount !== null;
+        const accountRate = state.orderable.accountRate === undefined ? 40 : state.orderable.accountRate;
+        const includesMargin = marginAmount !== null && !marginLocked(accountRate);
+        const amount = includesMargin ? marginAmount : cashAmount;
         return {
           accountRef: account ?? ACCOUNT,
           code,
           side,
           price,
-          amount: margined ? marginAmount : cashAmount,
-          quantity: Math.floor((margined ? marginAmount : cashAmount) / Math.max(1, price)),
-          policy: state.policy,
+          amount,
+          quantity: Math.floor(amount / Math.max(1, price)),
           cashAmount,
           cashQuantity: Math.floor(cashAmount / Math.max(1, price)),
           marginAmount,
@@ -411,17 +422,33 @@ export function setupOrderEnv(opts: {
           deposit: 520_000_000,
           unpaid: 0,
           stockRate: 100,
-          accountRate: 40,
+          accountRate,
           appliedRate: 100,
           ...state.orderable,
         };
       },
-      setMarginPolicy: async (policy: MarginPolicy, account: string | null) => {
-        if (state.policyFailMessage) throw new ApiRequestError("bad_request", state.policyFailMessage);
-        policies.push(account === null ? { policy } : { policy, account });
-        state.policy = policy;
-        return { accountRef: account ?? ACCOUNT, policy: state.policy };
+      creditOrderable: async (account: string | null, code: string, price: number): Promise<TradingCreditOrderable> => {
+        creditOrderableCount += 1;
+        if (state.creditBuyableFailMessage) throw new ApiRequestError("kiwoom_unavailable", state.creditBuyableFailMessage);
+        const amount = state.creditOrderable.amount ?? 1_000_000_000;
+        return {
+          accountRef: account ?? ACCOUNT,
+          code,
+          price,
+          eligible: true,
+          amount,
+          quantity: Math.floor(amount / Math.max(1, price)),
+          depositRate: 45,
+          reason: null,
+          ...state.creditOrderable,
+        };
       },
+      funding: (accountRef: string) => fundingStore.load(accountRef),
+      setFunding: (funding: OrderFunding, accountRef: string) => {
+        fundingStore.save(accountRef, funding);
+        return funding;
+      },
+      subscribeFunding: (listener: () => void) => fundingStore.subscribe(listener),
       place: async (req: OrderPlaceInput) => {
         cmdCounts.place += 1;
         const rawReq = req as unknown as Record<string, unknown>;
@@ -518,6 +545,7 @@ export function setupOrderEnv(opts: {
     api,
     balanceCalls: () => balanceCount,
     fundsCalls: () => fundsCount,
+    creditOrderableCalls: () => creditOrderableCount,
     seenAccounts: () => seenAccounts,
     statusCalls: () => statusCount,
     commandCalls: (kind: "place" | "modify" | "cancel") => cmdCounts[kind],
@@ -527,7 +555,7 @@ export function setupOrderEnv(opts: {
     quoteDepthCalls: () => api.calls.filter((c) => c.pathname.endsWith("/quote-depth")).length,
     barsCalls: () => api.calls.filter((c) => c.pathname === "/api/bars").length,
     placedBodies: () => placed,
-    policyWrites: () => policies,
+    fundingStore,
     emitAccountUpdate: (notice?: AccountUpdate) => {
       for (const listener of [...accountWatchers]) listener(notice);
     },

@@ -4,7 +4,6 @@ import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderCommand } from "../src/api/generated/OrderCommand";
-import type { MarginPolicy } from "../src/api/generated/MarginPolicy";
 import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
 import type { OrderSide } from "../src/api/generated/OrderSide";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
@@ -70,7 +69,7 @@ export interface Api {
   fundsFail?: boolean;
   orderableQueries: string[];
   buyableFailure: { status: number; body: unknown } | null;
-  policy: MarginPolicy;
+  policy: "cash_only" | "allow_margin";
   orderable: Partial<TradingOrderable>;
   policyWrites: Record<string, unknown>[];
   policyFailure: { status: number; body: unknown } | null;
@@ -95,8 +94,8 @@ export const cellAt = (page: Page, side: OrderSide, price: number): Locator => p
 export const chipAt = (page: Page, side: OrderSide, price: number): Locator => cellAt(page, side, price).getByTestId("order-chip");
 export const writesTo = (api: Api, name: string): Write[] => api.writes.filter((w) => w.path === `/api/trading/commands/${name}`);
 
-export const openOrder = (orderNo: string, side: OrderSide, price: number, openQuantity: number): TradingOpenOrder => ({
-  orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx",
+export const openOrder = (orderNo: string, side: OrderSide, price: number, openQuantity: number, credit = false): TradingOpenOrder => ({
+  orderNo, code: CODE, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit,
 });
 
 export const commandOf = (kind: OrderCommand["kind"], patch: Partial<OrderCommand> = {}): OrderCommand => ({

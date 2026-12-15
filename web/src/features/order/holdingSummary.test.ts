@@ -64,13 +64,13 @@ describe("매입수량 누르기", () => {
   });
 
   it("매도 주문 잔량은 접수된 매도 주문의 합이고 매수는 세지 않는다", () => {
-    const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number) => ({ orderNo, code: "005930", name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" as const });
+    const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number) => ({ orderNo, code: "005930", name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" as const, credit: false });
     const groups = groupOpenOrders([order("1", "sell", 71_000, 30), order("2", "sell", 72_000, 20), order("3", "buy", 69_000, 40)], "005930");
     expect(sellOrderQuantity(groups, [], "005930", 0)).toBe(50);
     expect(sellOrderQuantity(new Map(), [], "005930", 0)).toBe(0);
   });
 
-  const sellOrder = (orderNo: string, quantity: number, price = 71_000) => ({ orderNo, code: "005930", name: "삼성전자", side: "sell" as const, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" as const });
+  const sellOrder = (orderNo: string, quantity: number, price = 71_000) => ({ orderNo, code: "005930", name: "삼성전자", side: "sell" as const, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" as const, credit: false });
   const sending = (key: string, price: number, quantity: number, listedWhenIn: number, code = "005930", side: "buy" | "sell" = "sell"): PendingWrite => ({ kind: "sending", code, since: 10, key, side, price, quantity, listedWhenIn });
   const ordered = (orders: ReturnType<typeof sellOrder>[], writes: PendingWrite[], listedAt = 20) => sellOrderQuantity(groupWithPending(orders, writes, "005930"), writes, "005930", listedAt);
 

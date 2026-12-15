@@ -16,7 +16,7 @@ export function orderSigningInput(command: OrderCommand, idempotencyKey: string,
   const head = `tikk-order-v1\n${idempotencyKey}\n${signedAtMs}\n${command.target.broker}\n${command.target.brokerAccount}\n`;
   switch (command.type) {
     case "place":
-      return `${head}place\n${command.symbol}\n${command.side}\n${command.venue}\n${priceText(command.price)}\n${command.quantity}`;
+      return `${head}place\n${command.symbol}\n${command.side}\n${command.venue}\n${priceText(command.price)}\n${command.quantity}${command.funding === "credit" ? "\ncredit" : ""}`;
     case "amend":
       return `${head}amend\n${command.symbol}\n${command.originalOrderNo}\n${priceText(command.price)}\n${command.quantity}`;
     case "cancel":

@@ -1,4 +1,4 @@
-import type { MarginPolicy } from "../../api/generated/MarginPolicy";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderCancelInput } from "../../api/generated/OrderCancelInput";
 import type { OrderModifyInput } from "../../api/generated/OrderModifyInput";
 import type { OrderPlaceInput } from "../../api/generated/OrderPlaceInput";
@@ -43,9 +43,20 @@ export const fetchOpenOrders = (account: string | null, _signal?: AbortSignal) =
 export const fetchCommands = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.commands(account));
 export const fetchOrderable = (account: string | null, code: string, side: OrderSide, price: number, _signal?: AbortSignal) =>
   withOrders((orders) => orders.orderable(account, code, side, price));
+export const fetchCreditOrderable = (account: string | null, code: string, price: number, _signal?: AbortSignal) =>
+  withOrders((orders) => orders.creditOrderable(account, code, price));
 export const fetchFunds = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.funds(account));
 export const fetchBalance = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.balance(account));
 export const fetchExecutions = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.executions(account));
 export const fetchAccountNumber = (account: string | null, _signal?: AbortSignal) => withOrders((orders) => orders.accountNumber(account));
 
-export const putMarginPolicy = (policy: MarginPolicy, account: string | null) => withOrders((orders) => orders.setMarginPolicy(policy, account));
+export const getOrderFunding = (account: string | null): OrderFunding =>
+  account === null ? "cash" : (gateway()?.funding(account) ?? "cash");
+
+export const setOrderFunding = (funding: OrderFunding, account: string | null): OrderFunding => {
+  if (account === null) return "cash";
+  return gateway()?.setFunding(funding, account) ?? "cash";
+};
+
+export const subscribeOrderFunding = (listener: () => void): (() => void) =>
+  gateway()?.subscribeFunding(listener) ?? (() => {});

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../../api/queries";
@@ -49,7 +50,7 @@ import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
-import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
+import { type OrderAccess, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 
@@ -121,6 +122,7 @@ function OrderBody({
   onPickAccount,
   route,
   access,
+  funding,
   balance,
   writes,
   accountPanel,
@@ -135,6 +137,7 @@ function OrderBody({
   onPickAccount: (accountRef: string) => void;
   route: OrderRoute;
   access: OrderAccess;
+  funding: OrderFunding;
   balance: AccountBalanceState;
   writes: OrderWrites;
   accountPanel: AccountPanelKind | null;
@@ -177,7 +180,7 @@ function OrderBody({
     [explorerOn, fullPrices, liveQuotes, referencePrice],
   );
 
-  const data = useOrderData(accountRef, code, access.open, referencePrice, balance);
+  const data = useOrderData(accountRef, code, access.open, referencePrice, balance, route.capabilities.credit, funding, settings.includeMarginInBuyRatio);
   const fellBack = choice.fallback !== "none";
   useEffect(() => {
     if (fellBack) writes.say({ tone: "info", text: FALLBACK_NOTICE, fades: true });
@@ -196,7 +199,8 @@ function OrderBody({
     if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
   }, [replayLocked, writes.status?.text, writes.dismiss]);
 
-  const holding = useMemo(() => atLivePrice(holdingOf(data.balance?.holdings ?? [], code), feed.lastPrice), [data.balance, code, feed.lastPrice]);
+  const activeHoldings = funding === "credit" ? (data.balance?.creditHoldings ?? []) : (data.balance?.holdings ?? []);
+  const holding = useMemo(() => atLivePrice(holdingOf(activeHoldings, code), feed.lastPrice), [activeHoldings, code, feed.lastPrice]);
   const engineChecks = useEngineRoute(accountRef);
   const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
   const engineHold = useEngineHold(accountRef);
@@ -212,6 +216,7 @@ function OrderBody({
       currentAccount: choice.current,
       orderVenue,
       capabilities: route.capabilities,
+      funding,
       mock,
       nxtNotTraded,
       replayLocked,
@@ -291,7 +296,7 @@ function OrderBody({
     ),
     [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
   );
-  const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
+  const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
   const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
@@ -323,6 +328,7 @@ function OrderBody({
         maskAccount={settings.maskAccount}
         openOrders={data.openOrders}
         balance={data.balance}
+        funding={funding}
         holding={holding}
         executions={data.executions}
         writable={canOrder}
@@ -333,7 +339,7 @@ function OrderBody({
         onPanelChange={onAccountPanelChange}
         trailing={bandTrailing}
       />
-      <HoldingSummary id={summaryId} account={accountRef} accountText={accountNumberText(choice.current?.brokerTag ?? null, choice.current?.tail ?? null)} balance={data.balance} holding={holding} orderable={data.orderable} buyableProblem={data.buyableProblem} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} />
+      <HoldingSummary id={summaryId} account={accountRef} accountText={accountNumberText(choice.current?.brokerTag ?? null, choice.current?.tail ?? null)} balance={data.balance} holding={holding} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} />
       <QuantityRow
         input={input}
         mode={settings.presetMode}
@@ -385,7 +391,8 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
   const { choice, pick: pickAccount } = usePickableOrderAccount();
   const route = useOrderRoute(choice);
   const access = useOrderAccess(choice);
-  const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
+  const funding = useOrderFunding(choice.current?.ref ?? null);
+  const balance = useAccountBalance(choice.current?.ref ?? null, access.open, funding);
   const symbolName = useSymbolInfo(code).data?.name ?? null;
   const replayLocked = useBookReplayOrderLock(code, id);
   const writes = useOrderWrites(
@@ -411,6 +418,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       onPickAccount={pickAccount}
       route={route}
       access={access}
+      funding={funding}
       balance={balance}
       writes={writes}
       accountPanel={accountPanel}

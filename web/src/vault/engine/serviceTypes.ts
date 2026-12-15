@@ -95,7 +95,7 @@ export function makeTarget(port: AppPort, measure: () => boolean): AppPortTarget
         ...(text === undefined ? {} : { text }),
         ...(measure() && timing !== undefined ? { timing } : {}),
       }),
-    queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
+    queryResult: (id, outcome, text) => port.postMessage({ type: "query_result", id, outcome, ...(text === undefined ? {} : { text }) }),
     marketQueryResult: (id, outcome) => port.postMessage({ type: "market_query_result", id, outcome }),
     failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
   };

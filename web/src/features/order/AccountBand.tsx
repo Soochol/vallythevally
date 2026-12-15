@@ -1,4 +1,5 @@
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
@@ -19,7 +20,7 @@ import { formatFillTime } from "./holdingSummary";
 import { HoldingRow } from "./HoldingRow";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
-import { SIDE_LABEL } from "./orderRules";
+import { orderSideLabel, SIDE_LABEL } from "./orderRules";
 import { type GoToSymbol, SymbolName } from "./SymbolName";
 
 export type AccountPanelKind = "open" | "holdings" | "fills";
@@ -40,6 +41,7 @@ interface Props {
   readonly maskAccount: boolean;
   readonly openOrders: readonly TradingOpenOrder[];
   readonly balance: TradingBalance | null;
+  readonly funding?: OrderFunding;
   readonly holding: TradingHolding | null;
   readonly executions: readonly TradingExecution[];
   readonly writable: boolean;
@@ -72,7 +74,7 @@ function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { 
         {orders.map((order) => (
           <li key={order.orderNo} data-side={order.side} data-testid="account-open-order">
             <span className="od-time">{formatFillTime(order.orderedAt)}</span>
-            <span className="od-side">{SIDE_LABEL[order.side]}</span>
+            <span className="od-side">{orderSideLabel(order.side, order.credit)}</span>
             <SymbolName code={order.code} name={order.name} goTo={goTo} />
             <span className="od-figure">{formatQuantity(order.openQuantity)}</span>
             <b className="od-figure">{formatPrice(order.price, false)}원</b>
@@ -84,8 +86,7 @@ function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { 
   );
 }
 
-function HoldingsPanel({ balance, activeHolding, goTo }: { balance: TradingBalance | null; activeHolding: TradingHolding | null; goTo: GoToSymbol }) {
-  const holdings = balance?.holdings ?? [];
+function HoldingsPanel({ holdings, activeHolding, goTo }: { holdings: readonly TradingHolding[]; activeHolding: TradingHolding | null; goTo: GoToSymbol }) {
   if (holdings.length === 0) return <p className="od-list-empty">보유종목이 없습니다</p>;
   return (
     <>
@@ -137,6 +138,7 @@ export const AccountBand = memo(function AccountBand({
   maskAccount,
   openOrders,
   balance,
+  funding = "cash",
   holding,
   executions,
   writable,
@@ -164,7 +166,8 @@ export const AccountBand = memo(function AccountBand({
       setAnchorReady((n) => n + 1);
     }
   }, [panel]);
-  const counts: Record<AccountPanelKind, number> = { open: openOrders.length, holdings: balance?.holdings.length ?? 0, fills: executions.length };
+  const activeHoldings = (funding === "credit" ? balance?.creditHoldings : balance?.holdings) ?? [];
+  const counts: Record<AccountPanelKind, number> = { open: openOrders.length, holdings: activeHoldings.length, fills: executions.length };
   const activeAnchor = panel === null ? null : (tabButtons.current[panel] ?? opener.current);
   const listWindow = listWindowOf(activeAnchor);
   const label = TABS.find((tab) => tab.kind === panel)?.label;
@@ -234,7 +237,7 @@ export const AccountBand = memo(function AccountBand({
           data-panel={panel}
         >
           {panel === "open" && <OpenPanel orders={openOrders} writable={writable} cancelDisabledTitle={cancelDisabledTitle} onCancel={onCancel} goTo={goTo} />}
-          {panel === "holdings" && <HoldingsPanel balance={balance} activeHolding={holding} goTo={goTo} />}
+          {panel === "holdings" && <HoldingsPanel holdings={activeHoldings} activeHolding={holding} goTo={goTo} />}
           {panel === "fills" && <FillsPanel executions={executions} goTo={goTo} />}
         </Popover>
       )}

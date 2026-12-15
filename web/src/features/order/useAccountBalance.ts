@@ -1,5 +1,6 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { invalidateOrdersOnStaleError } from "../../session/system";
 import { marketSocket, quoteBook } from "../../stores/realtime";
@@ -73,7 +74,7 @@ export interface AccountBalanceState {
   readonly refetch: () => void;
 }
 
-export function useAccountBalance(account: string | null, enabled: boolean): AccountBalanceState {
+export function useAccountBalance(account: string | null, enabled: boolean, funding: OrderFunding = "cash"): AccountBalanceState {
   const client = useQueryClient();
   const live = useLiveGate(enabled);
   const pollMs = useOutagePausedInterval(BALANCE_POLL_MS);
@@ -96,7 +97,8 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
     return hubOf(client).acquire(account);
   }, [client, enabled, account]);
 
-  const codesKey = live ? (balance.data?.holdings ?? []).map((holding) => holding.code).join("\0") : "";
+  const activeHoldings = funding === "credit" ? (balance.data?.creditHoldings ?? []) : (balance.data?.holdings ?? []);
+  const codesKey = live ? activeHoldings.map((holding) => holding.code).join("\0") : "";
   useEffect(() => {
     if (codesKey === "") return;
     return quoteBook.lease(codesKey.split("\0"), { front: true });

@@ -8,9 +8,9 @@ const OK: GatewayOutcome = { status: "ok", reply: { type: "balance", balance: { 
 const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 
 class FakeTarget implements QueryTarget {
-  readonly replies: { id: number; outcome: GatewayOutcome }[] = [];
-  queryResult(id: number, outcome: GatewayOutcome): void {
-    this.replies.push({ id, outcome });
+  readonly replies: { id: number; outcome: GatewayOutcome; text?: string }[] = [];
+  queryResult(id: number, outcome: GatewayOutcome, text?: string): void {
+    this.replies.push(text === undefined ? { id, outcome } : { id, outcome, text });
   }
 }
 
@@ -61,5 +61,15 @@ describe("계좌 조회 데스크(워커 안)", () => {
     expect(b.replies).toEqual([{ id: 2, outcome: NOT_CONNECTED }]);
     r.desk.onEvent({ type: "account_query_result", request: requestOf(r.sent[1]), outcome: OK });
     expect(b.replies).toHaveLength(1);
+  });
+
+  test("조회 결과에 거절 문구가 실려 오면 포트에 함께 전달한다", () => {
+    const r = rig();
+    const port = new FakeTarget();
+    r.desk.ask(port, 7, TARGET, { type: "credit_buying_power", symbol: "005930", price: 70_000 });
+    expect(r.sent[0]).toMatchObject({ type: "query_account", target: TARGET, query: { type: "credit_buying_power", symbol: "005930", price: 70_000 } });
+    const refused: GatewayOutcome = { status: "err", error: { code: "business_rejected", manualActionRequired: false } };
+    r.desk.onEvent({ type: "account_query_result", request: requestOf(r.sent[0]), outcome: refused, text: "신용 약정이 등록되지 않았습니다" });
+    expect(port.replies).toEqual([{ id: 7, outcome: refused, text: "신용 약정이 등록되지 않았습니다" }]);
   });
 });

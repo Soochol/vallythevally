@@ -205,26 +205,41 @@ function engineRig(rows: readonly EngineAccountRow[] = [{ target: KIWOOM, label:
 }
 
 describe("엔진 호출기", () => {
-  test("조회 네 가지와 주문 가능 금액은 엔진 조회로 바꾼다", async () => {
+  test("조회 네 가지와 현금·신용 주문 가능 금액은 엔진 조회로 바꾸고 조회 거절 문구는 한 번만 꺼낸다", async () => {
     const { caller, channel, answers } = engineRig();
     answers.balance = ok({ type: "balance", balance: { purchaseWon: 1, evaluationWon: 2, profitWon: 1 } });
     answers.buying_power = ok({ type: "buying_power", power: { cashWon: 1_000_000, cashQuantity: 14, depositWon: 1_000_000, unpaidWon: 0 } });
+    answers.credit_buying_power = ok({ type: "credit_buying_power", power: { eligible: true, amountWon: 2_000_000, quantity: 28, depositRateCenti: 4500 } });
     for (const type of ["balance", "holdings", "open_orders", "fills"] as const) await caller.call({ type, target: KIWOOM });
     const power = await caller.call({ type: "buying_power", target: KIWOOM, symbol: "005930", price: 71_000 });
+    const credit = await caller.call({ type: "credit_buying_power", target: KIWOOM, symbol: "005930", price: 71_000 });
     expect(power).toEqual(answers.buying_power);
-    expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "buying_power", symbol: "005930", price: 71_000 }]);
+    expect(credit).toEqual(answers.credit_buying_power);
+    expect(channel.requests.map((request) => request.message.query)).toEqual([
+      { type: "balance" },
+      { type: "holdings" },
+      { type: "open_orders" },
+      { type: "fills" },
+      { type: "buying_power", symbol: "005930", price: 71_000 },
+      { type: "credit_buying_power", symbol: "005930", price: 71_000 },
+    ]);
     expect(channel.requests.every((request) => (request.message.target as typeof KIWOOM).brokerAccount === "5000000100")).toBe(true);
+
+    channel.onRequest = (id) => queueMicrotask(() => channel.fromVault({ type: "query_result", id, outcome: err("business_rejected"), text: "신용 약정 없음" }));
+    expect(await caller.call({ type: "credit_buying_power", target: KIWOOM, symbol: "005930", price: 71_000 })).toEqual(err("business_rejected"));
+    expect(caller.takeQueryNote("kiwoom:5000000100|credit_buying_power")).toBe("신용 약정 없음");
+    expect(caller.takeQueryNote("kiwoom:5000000100|credit_buying_power")).toBeUndefined();
   });
 
-  test("주문은 현금 전용 표시를 버리고 서명 주문만 엔진에 보내며, 중립 문구는 한 번만 꺼낸다", async () => {
+  test("주문은 서명 주문만 엔진에 보내며, 중립 문구는 한 번만 꺼낸다", async () => {
     const { caller, channel, answers } = engineRig();
     answers.order = err("business_rejected");
     const order = signedOrder();
-    await caller.call({ type: "order", order, cashOnly: true });
+    await caller.call({ type: "order", order });
     expect(channel.requests[0]!.message).toEqual({ type: "order", order });
     expect(caller.takeNote(KEY)).toBeUndefined();
     channel.onRequest = (id) => queueMicrotask(() => channel.fromVault({ type: "order_result", id, key: KEY, outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" }));
-    await caller.call({ type: "order", order, cashOnly: false });
+    await caller.call({ type: "order", order });
     expect(caller.takeNote(KEY)).toBe("주문할 수 없는 종목입니다");
     expect(caller.takeNote(KEY)).toBeUndefined();
   });
@@ -325,9 +340,9 @@ describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음",
     });
 
     expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(readyRig.answers.balance);
-    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(readyRig.answers.order);
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM) })).toEqual(readyRig.answers.order);
     expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
-    expect(await direct.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(err("unsupported"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIS) })).toEqual(err("unsupported"));
     for (const call of [
       { type: "lease", until: { type: "forever" } },
       { type: "bars", symbol: "005930", venue: "combined", period: "1m", cursor: null },
@@ -338,7 +353,7 @@ describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음",
 
     ready = false;
     expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(err("not_connected"));
-    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM) })).toEqual(err("not_connected"));
     expect(await direct.call({ type: "resolve_order", resolution: { deviceKey: "D", idempotencyKey: KEY, signedAtMs: NOW, signature: "S" } })).toEqual(err("unsupported"));
     expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
 
@@ -387,7 +402,7 @@ describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음",
         appOnlyRows: () => [],
       });
       expect(await withBridge.call({ type: "balance", target: KIS })).toEqual(appRig.answers.balance);
-      expect(await withBridge.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(appRig.answers.order);
+      expect(await withBridge.call({ type: "order", order: signedOrder(KIS) })).toEqual(appRig.answers.order);
 
       const noBridgeRig = engineRig([{ target: KIWOOM, label: "키움" }]);
       const withoutBridge = new DirectCaller({
@@ -396,7 +411,7 @@ describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음",
         appOnlyRows: () => [{ target: KIS, label: "한투" }],
       });
       expect(await withoutBridge.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
-      expect(await withoutBridge.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(err("unsupported"));
+      expect(await withoutBridge.call({ type: "order", order: signedOrder(KIS) })).toEqual(err("unsupported"));
     } finally {
       if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
       else Reflect.deleteProperty(globalThis, "window");

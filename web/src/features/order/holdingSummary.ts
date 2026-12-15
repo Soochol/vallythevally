@@ -83,9 +83,13 @@ const notYetListed = (groups: ReadonlyMap<string, PriceGroup>, write: { readonly
 export const sellQuantityAtPrice = (groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, price: number, listedAt: number): number =>
   (groups.get(groupKey("sell", price))?.quantity ?? 0) + sendingSells(writes, code).reduce((sum, write) => sum + (write.price === price && notYetListed(groups, write, listedAt) ? write.quantity : 0), 0);
 
-export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, listedAt: number): number {
+export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, writes: readonly PendingWrite[], code: string, listedAt: number, credit?: boolean): number {
   let quantity = 0;
-  for (const group of groups.values()) if (group.side === "sell") quantity += group.quantity;
+  for (const group of groups.values()) {
+    if (group.side !== "sell") continue;
+    if (credit === undefined) quantity += group.quantity;
+    else quantity += group.orders.reduce((sum, order) => sum + (order.credit === credit ? order.openQuantity : 0), 0);
+  }
   for (const write of sendingSells(writes, code)) if (notYetListed(groups, write, listedAt)) quantity += write.quantity;
   return quantity;
 }

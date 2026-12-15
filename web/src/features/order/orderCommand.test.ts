@@ -6,6 +6,15 @@ import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 
+const cashBuying = (amount: number, cashAmount = amount, ratioAmount = cashAmount) => ({
+  funding: "cash" as const,
+  amount,
+  ratioAmount,
+  cashAmount,
+  creditEligible: true,
+  creditUnavailableReason: null,
+});
+
 function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommandContext {
   return {
     code: "005930",
@@ -20,7 +29,7 @@ function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommand
     keepLastEntry: true,
     capacity: {
       sellableQuantity: 50,
-      buying: { policy: "cash_only", cashAmount: 10_000_000, amount: 10_000_000 },
+      buying: cashBuying(10_000_000),
     },
     groups: new Map(),
     openOrdersListedAt: 1_000,
@@ -59,6 +68,7 @@ const SAMPLE_ORDER: TradingOpenOrder = {
   orderedAt: "090000",
   originalOrderNo: null,
   venue: "combined",
+  credit: false,
 };
 
 describe("createOrderCommands", () => {
@@ -105,7 +115,7 @@ describe("createOrderCommands", () => {
 
     const tightCtx = makeContext({
       quantity: 20,
-      capacity: { sellableQuantity: 50, buying: { policy: "cash_only", cashAmount: 350_000, amount: 350_000 } },
+      capacity: { sellableQuantity: 50, buying: cashBuying(350_000) },
     });
     const tightSink = makeSink();
     createOrderCommands(() => tightCtx, tightSink.sink).place("buy", 70_000);
@@ -138,7 +148,7 @@ describe("createOrderCommands", () => {
   it("requires high-value confirmation and re-checks replay lock when confirmed", () => {
     let ctx = makeContext({
       quantity: 2_000,
-      capacity: { sellableQuantity: 2_000, buying: { policy: "cash_only", cashAmount: 300_000_000, amount: 300_000_000 } },
+      capacity: { sellableQuantity: 2_000, buying: cashBuying(300_000_000) },
     });
     const { sink, confirms } = makeSink();
     const commands = createOrderCommands(() => ctx, sink);
@@ -158,7 +168,7 @@ describe("createOrderCommands", () => {
     const ctx = makeContext({
       quantity: 15,
       buyRatio: 75,
-      capacity: { sellableQuantity: 50, buying: { policy: "cash_only", cashAmount: 10_000_000, amount: 10_000_000 } },
+      capacity: { sellableQuantity: 50, buying: cashBuying(10_000_000) },
     });
     const { sink } = makeSink();
     const commands = createOrderCommands(() => ctx, sink);
@@ -178,7 +188,7 @@ describe("createOrderCommands", () => {
     let ctx = makeContext({
       quantity: 10,
       buyRatio: 50,
-      capacity: { sellableQuantity: 50, buying: { policy: "cash_only", cashAmount: 300_000_000, amount: 300_000_000 } },
+      capacity: { sellableQuantity: 50, buying: cashBuying(300_000_000) },
     });
     const { sink, confirms } = makeSink();
     const commands = createOrderCommands(() => ctx, sink);
@@ -205,24 +215,52 @@ describe("createOrderCommands", () => {
     const tinyCtx = makeContext({
       quantity: 1,
       buyRatio: 100,
-      capacity: { sellableQuantity: 0, buying: { policy: "cash_only", cashAmount: 65_000, amount: 65_000 } },
+      capacity: { sellableQuantity: 0, buying: cashBuying(65_000) },
     });
     const tinySink = makeSink();
     createOrderCommands(() => tinyCtx, tinySink.sink).place("buy", 70_000);
     expect(tinySink.sink.place).not.toHaveBeenCalled();
     expect(tinySink.sink.clearBuyRatio).not.toHaveBeenCalled();
-    expect(tinySink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "현금 주문가능 65,000원을 넘습니다 (미수 막음) · 살 수 있는 수량이 없습니다" });
+    expect(tinySink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "현금 한도 65,000원을 넘습니다 · 살 수 있는 수량이 없습니다" });
 
     const subShareCtx = makeContext({
       quantity: 1,
       buyRatio: 25,
-      capacity: { sellableQuantity: 0, buying: { policy: "cash_only", cashAmount: 200_000, amount: 200_000 } },
+      capacity: { sellableQuantity: 0, buying: cashBuying(200_000) },
     });
     const subShareSink = makeSink();
     createOrderCommands(() => subShareCtx, subShareSink.sink).place("buy", 70_000);
     expect(subShareSink.sink.place).not.toHaveBeenCalled();
     expect(subShareSink.sink.clearBuyRatio).not.toHaveBeenCalled();
     expect(subShareSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "25% 계산 결과가 1주 미만입니다" });
+  });
+
+  it("신용 불가 종목은 보내기 전에 사유로 막고, 신용 가능 주문은 funding=credit과 확인 표시를 넘긴다", () => {
+    const blockedCtx = makeContext({
+      funding: "credit",
+      capacity: {
+        sellableQuantity: 0,
+        buying: { funding: "credit", amount: 0, ratioAmount: 0, cashAmount: 0, creditEligible: false, creditUnavailableReason: "신용 불가 종목입니다" },
+      },
+    });
+    const blockedSink = makeSink();
+    createOrderCommands(() => blockedCtx, blockedSink.sink).place("buy", 70_000);
+    expect(blockedSink.sink.place).not.toHaveBeenCalled();
+    expect(blockedSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "신용 불가 종목입니다", action: undefined });
+
+    const okCtx = makeContext({
+      funding: "credit",
+      confirmOrders: true,
+      capacity: {
+        sellableQuantity: 0,
+        buying: { funding: "credit", amount: 10_000_000, ratioAmount: 10_000_000, cashAmount: 0, creditEligible: true, creditUnavailableReason: null },
+      },
+    });
+    const okSink = makeSink();
+    createOrderCommands(() => okCtx, okSink.sink).place("buy", 70_000);
+    expect(okSink.confirms[0]?.credit).toBe(true);
+    okSink.confirms[0]?.run();
+    expect(okSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 10, funding: "credit" }));
   });
 });
 
@@ -251,7 +289,7 @@ describe("합계 칸 전체 정정", () => {
 
   it("매수를 올려 늘어나는 금액의 합이 주문가능 금액을 넘으면 보내지 않는다", () => {
     const { sink } = makeSink();
-    const capacity = { sellableQuantity: 0, buying: { policy: "cash_only" as const, cashAmount: 1_000, amount: 1_000 } };
+    const capacity = { sellableQuantity: 0, buying: cashBuying(1_000) };
     createOrderCommands(() => makeContext({ groups: RESTING, capacity }), sink).amendSide("buy", 70_100);
     expect(sink.amendAll).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("정정으로 늘어난 1,600원");

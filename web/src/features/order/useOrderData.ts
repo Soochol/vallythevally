@@ -1,23 +1,26 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
+import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../session/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import type { CreditFundsState } from "../../orders/order/funds";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
 import { observeOrderExecutions } from "../../stores/orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
-import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
+import { fetchCommands, fetchCreditOrderable, fetchExecutions, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import { detailOf, noticesOf } from "./orderLive";
-import { accountQueryKey, balanceQueryKey, commandsQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
+import { accountQueryKey, balanceQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
@@ -70,6 +73,14 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
   return orderAccessOf(choice, link, keys, needsReconnect);
 }
 
+export function useOrderFunding(account: string | null): OrderFunding {
+  return useSyncExternalStore(
+    subscribeOrderFunding,
+    () => getOrderFunding(account),
+    () => "cash",
+  );
+}
+
 export interface OrderDataProblem {
   readonly kind: "failed" | "refreshing";
   readonly label: string;
@@ -83,6 +94,7 @@ export interface OrderBoardData {
   readonly blocked: boolean;
   readonly capacity: Capacity;
   readonly orderable: TradingOrderable | null;
+  readonly credit: CreditFundsState;
   readonly buyableProblem: string | null;
   readonly problem: OrderDataProblem | null;
   readonly openOrders: readonly TradingOpenOrder[];
@@ -92,12 +104,19 @@ export interface OrderBoardData {
   readonly pending: readonly PendingWrite[];
 }
 
-function sellableQuantityOf(balance: TradingBalance | null, code: string): number | null {
-  if (balance === null) return null;
-  return holdingOf(balance.holdings, code)?.sellableQuantity ?? 0;
+const NONE: readonly never[] = [];
+
+const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
+
+function activeHoldingsOf(balance: TradingBalance | null, funding: OrderFunding): readonly TradingHolding[] {
+  if (balance === null) return NONE;
+  return funding === "credit" ? balance.creditHoldings : balance.holdings;
 }
 
-const NONE: readonly never[] = [];
+function sellableQuantityOf(balance: TradingBalance | null, code: string, funding: OrderFunding): number | null {
+  if (balance === null) return null;
+  return holdingOf(activeHoldingsOf(balance, funding), code)?.sellableQuantity ?? 0;
+}
 
 export function useOrderData(
   account: string | null,
@@ -105,6 +124,9 @@ export function useOrderData(
   open: boolean,
   referencePrice: number | null,
   balanceState: AccountBalanceState,
+  creditSupported = true,
+  funding: OrderFunding = "cash",
+  includeMarginInBuyRatio = false,
 ): OrderBoardData {
   const client = useQueryClient();
   const live = useLiveGate(open);
@@ -141,6 +163,8 @@ export function useOrderData(
   });
   const orderableEnabled = live && referencePrice !== null;
   const buyable = useQuery({ queryKey: [...orderableAccountQueryKey(account), code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
+  const creditOrderableEnabled = orderableEnabled && creditSupported;
+  const creditBuyable = useQuery({ queryKey: [...creditOrderableAccountQueryKey(account), code], queryFn: ({ signal }) => guardOrders(() => fetchCreditOrderable(account, code, referencePrice!, signal)), enabled: creditOrderableEnabled, refetchInterval: live ? slowPollMs : false, staleTime: POLL_MS, ...ORDER_READ_RETRY });
   const wasLiveRef = useRef(live);
   useEffect(() => {
     if (!wasLiveRef.current && live) {
@@ -148,16 +172,36 @@ export function useOrderData(
       if (referencePrice !== null && !buyable.isStale) {
         void client.invalidateQueries({ queryKey: [...orderableAccountQueryKey(account), code, "buy"] });
       }
+      if (referencePrice !== null && creditSupported && !creditBuyable.isStale) {
+        void client.invalidateQueries({ queryKey: [...creditOrderableAccountQueryKey(account), code] });
+      }
     }
     wasLiveRef.current = live;
-  }, [live, client, account, code, referencePrice, executions.isStale, buyable.isStale]);
+  }, [live, client, account, code, referencePrice, creditSupported, executions.isStale, buyable.isStale, creditBuyable.isStale]);
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);
   const fetchedAt = openOrders.dataUpdatedAt;
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
   const groups = useMemo(() => groupWithPending(orders ?? NONE, writes, code), [orders, writes, code]);
-  const capacity = useMemo(() => ({ sellableQuantity: sellableQuantityOf(balance, code), buying: buyingPowerOf(buyable.data ?? null) }), [balance, buyable.data, code]);
+  const credit = useMemo<CreditFundsState>(() => {
+    if (!creditSupported) return { kind: "unavailable", reason: CREDIT_UNSUPPORTED_TEXT };
+    if (creditBuyable.isError) {
+      return {
+        kind: "unavailable",
+        reason: creditBuyable.error instanceof Error ? creditBuyable.error.message : "신용 주문 가능 금액을 불러오지 못했습니다",
+      };
+    }
+    if (creditBuyable.data !== undefined) return { kind: "ready", data: creditBuyable.data };
+    return { kind: "loading" };
+  }, [creditSupported, creditBuyable.isError, creditBuyable.error, creditBuyable.data]);
+  const capacity = useMemo(
+    () => ({
+      sellableQuantity: sellableQuantityOf(balance, code, funding),
+      buying: buyingPowerOf(funding, buyable.data ?? null, credit, includeMarginInBuyRatio),
+    }),
+    [balance, buyable.data, code, credit, funding, includeMarginInBuyRatio],
+  );
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;
@@ -191,6 +235,7 @@ export function useOrderData(
     balance,
     executions: executions.data?.executions ?? NONE,
     orderable: buyable.data ?? null,
+    credit,
     capacity,
     buyableProblem: open ? (buyable.error?.message ?? null) : null,
     problem,

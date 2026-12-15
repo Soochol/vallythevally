@@ -168,9 +168,9 @@ test("한도 거절이 이어지면 다시 받기를 멈추고 직전 값과 함
 
 const notice = (orderNo: string, state: AccountUpdateOrderState, remainingQuantity: number, originalOrderNo?: string): AccountUpdate => ({
   type: "order_changed",
-  order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state, ...(originalOrderNo === undefined ? {} : { originalOrderNo }) },
+  order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state, credit: false, ...(originalOrderNo === undefined ? {} : { originalOrderNo }) },
 });
-const holdingNotice = (quantity: number): AccountUpdate => ({ type: "balance_changed", holding: { symbol: "005930", quantity, sellableQuantity: quantity, averagePrice: 70_000 } });
+const holdingNotice = (quantity: number): AccountUpdate => ({ type: "balance_changed", holding: { symbol: "005930", quantity, sellableQuantity: quantity, averagePrice: 70_000, credit: false } });
 const restingAt = (view: Awaited<ReturnType<typeof mount>>) => view.result.current.data.openOrders.map((order) => [order.orderNo, order.openQuantity]);
 const holdingAt = (view: Awaited<ReturnType<typeof mount>>) => view.result.current.balance.data?.holdings.map((holding) => holding.quantity);
 
@@ -240,7 +240,7 @@ test("알림보다 늦게 시작한 조회 답은 알림 고침을 지운다", a
 
 test("알림으로 끝난 주문은 접수 답이 남긴 임시 표시도 지운다", async () => {
   const view = await mount();
-  pendingWrites.begin({ kind: "placed", code: "005930", order: { orderNo: "0000007", code: "005930", name: "", side: "buy", quantity: 10, price: 70_000, openQuantity: 10, status: "접수", orderedAt: "", originalOrderNo: null, venue: "krx" } });
+  pendingWrites.begin({ kind: "placed", code: "005930", order: { orderNo: "0000007", code: "005930", name: "", side: "buy", quantity: 10, price: 70_000, openQuantity: 10, status: "접수", orderedAt: "", originalOrderNo: null, venue: "krx", credit: false } });
   await advance(10);
   expect(view.result.current.data.groups.size).toBe(1);
 
@@ -254,7 +254,7 @@ test("알림으로 끝난 주문은 접수 답이 남긴 임시 표시도 지운
 const filled = (orderNo: string, remainingQuantity: number, fill: { readonly fillNo: string; readonly quantity: number; readonly price: number }): AccountUpdate => ({
   type: "order_changed",
   filledQuantity: fill.quantity,
-  order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state: "filled", fillPrice: fill.price, fillNo: fill.fillNo },
+  order: { orderNo, symbol: "005930", side: "buy", price: { kind: "limit", price: 70_000 }, quantity: 10, remainingQuantity, state: "filled", fillPrice: fill.price, fillNo: fill.fillNo, credit: false },
 });
 
 test("체결 알림은 조회를 기다리지 않고 그 체결의 값으로 소리와 문구를 한 번만 내고, 뒤의 체결 내역 조회도 다시 울리지 않는다", async () => {

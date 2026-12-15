@@ -1,7 +1,8 @@
-import type { MarginPolicy } from "../../api/generated/MarginPolicy";
+import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import type { CreditFundsState } from "../../orders/order/funds";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
 export const HIGH_VALUE_WON = 100_000_000;
@@ -11,6 +12,8 @@ export const orderAmount = (price: number, quantity: number): number => price * 
 export const needsHighValueConfirm = (price: number, quantity: number): boolean => orderAmount(price, quantity) >= HIGH_VALUE_WON;
 
 export const SIDE_LABEL: Readonly<Record<OrderSide, string>> = { buy: "매수", sell: "매도" };
+
+export const orderSideLabel = (side: OrderSide, credit = false): string => (credit ? `신용 ${SIDE_LABEL[side]}` : SIDE_LABEL[side]);
 
 export const orderCountOf = (groups: readonly { readonly orders: readonly unknown[] }[]): number => groups.reduce((sum, group) => sum + group.orders.length, 0);
 
@@ -220,10 +223,15 @@ export function quantityForRatio(baseQuantity: number, percent: number): number 
   return percent >= 100 ? whole : Math.floor((whole * percent) / 100);
 }
 
+export const CREDIT_INELIGIBLE_TEXT = "이 종목은 신용으로 살 수 없습니다";
+
 export interface BuyingPower {
-  readonly policy: MarginPolicy;
+  readonly funding: OrderFunding;
   readonly amount: number;
+  readonly ratioAmount: number;
   readonly cashAmount: number;
+  readonly creditEligible: boolean;
+  readonly creditUnavailableReason: string | null;
 }
 
 export interface Capacity {
@@ -231,8 +239,48 @@ export interface Capacity {
   readonly buying: BuyingPower | null;
 }
 
-export const buyingPowerOf = (orderable: TradingOrderable | null): BuyingPower | null =>
-  orderable === null ? null : { policy: orderable.policy, amount: orderable.amount, cashAmount: orderable.cashAmount };
+export function buyingPowerOf(
+  funding: OrderFunding,
+  orderable: TradingOrderable | null,
+  credit: CreditFundsState,
+  includeMarginInBuyRatio: boolean,
+): BuyingPower | null {
+  if (funding === "cash") {
+    if (orderable === null) return null;
+    return {
+      funding: "cash",
+      amount: orderable.amount,
+      ratioAmount: includeMarginInBuyRatio ? orderable.amount : orderable.cashAmount,
+      cashAmount: orderable.cashAmount,
+      creditEligible: true,
+      creditUnavailableReason: null,
+    };
+  }
+  switch (credit.kind) {
+    case "loading":
+      return null;
+    case "unavailable":
+      return {
+        funding: "credit",
+        amount: 0,
+        ratioAmount: 0,
+        cashAmount: 0,
+        creditEligible: false,
+        creditUnavailableReason: credit.reason,
+      };
+    case "ready": {
+      const amount = credit.data.eligible ? credit.data.amount : 0;
+      return {
+        funding: "credit",
+        amount,
+        ratioAmount: amount,
+        cashAmount: 0,
+        creditEligible: credit.data.eligible,
+        creditUnavailableReason: credit.data.eligible ? null : (credit.data.reason ?? CREDIT_INELIGIBLE_TEXT),
+      };
+    }
+  }
+}
 
 export const maxBuyQuantity = (price: number, amount: number): number => (price > 0 ? Math.floor(amount / price) : 0);
 
@@ -249,7 +297,7 @@ export function orderQuantityForPrice(
   buying: BuyingPower | null,
   buyRatio: BuyRatioPercent | null,
 ): number {
-  if (side === "buy" && buyRatio !== null && buying !== null) return buyQuantityForRatio(price, buying.amount, buyRatio);
+  if (side === "buy" && buyRatio !== null && buying !== null) return buyQuantityForRatio(price, buying.ratioAmount, buyRatio);
   return quantity;
 }
 
@@ -280,7 +328,7 @@ export function resolveQuantityDisplay({
   const fromHover = hoveredPrice !== null && hoveredPrice > 0;
   const price = fromHover ? hoveredPrice : referencePrice;
   if (price === null || !(price > 0)) return { kind: "fixed", text: input };
-  const quantity = buyQuantityForRatio(price, buying.amount, buyRatio);
+  const quantity = buyQuantityForRatio(price, buying.ratioAmount, buyRatio);
   return {
     kind: "buyRatio",
     text: String(quantity),
@@ -290,15 +338,16 @@ export function resolveQuantityDisplay({
   };
 }
 
-const LIMIT_NAME: Readonly<Record<MarginPolicy, string>> = { cash_only: "현금 주문가능", allow_margin: "미수 포함 주문가능" };
+const LIMIT_NAME: Readonly<Record<OrderFunding, string>> = { cash: "현금 한도", credit: "신용 한도" };
 
 export const marginOf = (won: number, buying: BuyingPower | null): number =>
-  buying !== null && buying.policy === "allow_margin" ? Math.max(0, won - buying.cashAmount) : 0;
+  buying !== null && buying.funding === "cash" ? Math.max(0, won - buying.cashAmount) : 0;
 
 export type BuyPreview = "over" | "margin";
 
 export function buyPreview(price: number, quantity: number, buying: BuyingPower | null): BuyPreview | null {
   if (buying === null || !(quantity > 0)) return null;
+  if (buying.funding === "credit" && !buying.creditEligible) return "over";
   const won = orderAmount(price, quantity);
   if (won > buying.amount) return "over";
   return marginOf(won, buying) > 0 ? "margin" : null;
@@ -310,12 +359,16 @@ export interface BuyBlock {
 }
 
 const overText = (buying: BuyingPower): string =>
-  `${LIMIT_NAME[buying.policy]} ${buying.amount.toLocaleString("ko-KR")}원을 넘습니다${buying.policy === "cash_only" ? " (미수 막음)" : ""}`;
+  `${LIMIT_NAME[buying.funding]} ${buying.amount.toLocaleString("ko-KR")}원을 넘습니다`;
 
 export function buyBlock(price: number, quantity: number, buying: BuyingPower | null): BuyBlock | null {
+  if (buying === null || !(quantity > 0)) return null;
+  if (buying.funding === "credit" && !buying.creditEligible) {
+    return { text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, maxQuantity: 0 };
+  }
   if (buyPreview(price, quantity, buying) !== "over") return null;
-  const maxQuantity = maxBuyQuantity(price, buying!.amount);
-  return { text: `${overText(buying!)} · ${maxQuantity > 0 ? `최대 ${maxQuantity.toLocaleString("ko-KR")}` : "살 수 있는 수량이 없습니다"}`, maxQuantity };
+  const maxQuantity = maxBuyQuantity(price, buying.amount);
+  return { text: `${overText(buying)} · ${maxQuantity > 0 ? `최대 ${maxQuantity.toLocaleString("ko-KR")}` : "살 수 있는 수량이 없습니다"}`, maxQuantity };
 }
 
 const addedAmountProblem = (added: number, buying: BuyingPower | null): string | null =>

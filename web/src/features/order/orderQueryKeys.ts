@@ -1,5 +1,6 @@
 export const ORDER_QUERY_KEY = ["order"] as const;
 export const ORDERABLE_QUERY_KEY = [...ORDER_QUERY_KEY, "orderable"] as const;
+export const CREDIT_ORDERABLE_QUERY_KEY = [...ORDER_QUERY_KEY, "credit-orderable"] as const;
 
 const NO_ACCOUNT = "none";
 
@@ -12,3 +13,4 @@ export const executionsQueryKey = (account: string | null) => [...accountQueryKe
 export const balanceQueryKey = (account: string | null) => [...accountQueryKey(account), "balance"] as const;
 export const fundsQueryKey = (account: string | null) => [...accountQueryKey(account), "funds"] as const;
 export const orderableAccountQueryKey = (account: string | null) => [...ORDERABLE_QUERY_KEY, accountScopeOf(account)] as const;
+export const creditOrderableAccountQueryKey = (account: string | null) => [...CREDIT_ORDERABLE_QUERY_KEY, accountScopeOf(account)] as const;

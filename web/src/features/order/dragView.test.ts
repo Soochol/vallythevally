@@ -4,7 +4,7 @@ import { type BestQuotes, departureOf, dragPill, dragVerdict, type DragView, dro
 import type { DragSource, DragTarget, PriceGroup } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, quantity: number): TradingOpenOrder =>
-  ({ orderNo, code: "005930", name: "삼성전자", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx" });
+  ({ orderNo, code: "005930", name: "삼성전자", side, quantity, price, openQuantity: quantity, status: "접수", orderedAt: "100000", originalOrderNo: null, venue: "krx", credit: false });
 
 const group = (side: "buy" | "sell", price: number, quantities: number[]): PriceGroup => ({
   side, price, quantity: quantities.reduce((sum, quantity) => sum + quantity, 0), orders: quantities.map((quantity, index) => order(`000000${index + 1}`, side, price, quantity)),
