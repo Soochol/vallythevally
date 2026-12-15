@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use contract::SymbolCode;
 use contract::device::DeviceKeyFingerprint;
@@ -53,7 +53,13 @@ impl Write for Captured {
     }
 }
 
+fn keep_second_dispatcher_alive() {
+    static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing_subscriber::registry()));
+}
+
 fn dispatch_for(filter: &str, captured: &Captured) -> tracing::Dispatch {
+    keep_second_dispatcher_alive();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
@@ -473,27 +479,33 @@ fn source_state_transitions_coalesce_within_one_second() {
     );
 }
 
+fn hub_with_ring_resyncs(account: AccountId) -> Hub {
+    let mut hub = Hub::new(HubConfig { ring_frames: 4, epoch_seed: 1_000, ..HubConfig::default() });
+    for n in 0..10u32 {
+        let print = TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
+        hub.ingest(IngestEvent::Data { data: MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints: vec![print] } });
+        hub.flush();
+    }
+    for conn in 1..=3 {
+        hub.connect(ConnId(conn), account, Outbox::default());
+        hub.client_message(
+            ConnId(conn),
+            FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930"), resume_after: Some(Sequence(2)), resume_epoch: Some(1_001) },
+        );
+        hub.flush();
+    }
+    hub
+}
+
 #[test]
 fn ring_overflow_snapshot_resync_logs_summary_without_account_id() {
     let captured = Captured::default();
     let dispatch = dispatch_for("info", &captured);
     let account = AccountId::from_bytes([0xab; 16]);
+    std::thread::spawn(move || drop(hub_with_ring_resyncs(account))).join().unwrap();
 
     tracing::dispatcher::with_default(&dispatch, || {
-        let mut hub = Hub::new(HubConfig { ring_frames: 4, epoch_seed: 1_000, ..HubConfig::default() });
-        for n in 0..10u32 {
-            let print = TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown, strength_centi: None, same_time_ratio_centi: None };
-            hub.ingest(IngestEvent::Data { data: MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints: vec![print] } });
-            hub.flush();
-        }
-        for conn in 1..=3 {
-            hub.connect(ConnId(conn), account, Outbox::default());
-            hub.client_message(
-                ConnId(conn),
-                FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930"), resume_after: Some(Sequence(2)), resume_epoch: Some(1_001) },
-            );
-            hub.flush();
-        }
+        let mut hub = hub_with_ring_resyncs(account);
         assert!(matching_lines(&captured.text(), "링 버퍼 초과로 스냅샷을 다시 보냈다").is_empty());
         for _ in 0..7 {
             hub.flush();
