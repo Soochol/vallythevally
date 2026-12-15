@@ -322,6 +322,7 @@ async fn a_kis_key_the_user_disconnected_stays_disconnected_after_a_restart_unti
     let (fake, kis, env) = (ScriptedTransport::new(), FakeKis::new(), Env::new());
     let server = env.spawn(&fake, &kis, &WITH_KIS_ENV);
     let client = Client::of(&server).await;
+    client.until_key_state("env", "connected").await;
     client.until_key_state("env-kis", "connected").await;
     let (status, body) = client.send(reqwest::Method::POST, "/api/system/kiwoom/keys/env-kis/disconnect", None).await;
     assert_eq!(status, 200, "{body}");
