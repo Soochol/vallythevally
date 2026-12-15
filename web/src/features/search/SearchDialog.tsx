@@ -5,7 +5,7 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
-import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
@@ -14,7 +14,7 @@ import {
   useLayoutStore,
   windowName,
 } from "../../stores/layout";
-import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
+import { type SearchPurpose, type TapeCellTarget, useSelectionStore } from "../../stores/selection";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
@@ -32,13 +32,15 @@ import { CommandFrame } from "../commands/CommandFrame";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { defaultSearchCommands } from "./commands";
 import { keyParts } from "../hotkey-sheet/sheetRows";
-import { highlight } from "./highlight";
+import { highlight, normalizeQuery } from "./highlight";
 import { GROUP_LABEL, searchList, type SearchGroup } from "./searchList";
 import { MARKET_FILTERS, SEARCH_FILTERS, matchesMarket, matchingCommands, type MarketFilter, searchMode } from "./searchMode";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectButton } from "../status/BeforeConnectCard";
 import { SearchPreview } from "./SearchPreview";
 import { useSearchQuotes } from "./useSearchQuotes";
+import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
+import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
@@ -59,10 +61,11 @@ const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
   const dialog = useSelectionStore((s) => s.dialog);
-  return dialog?.kind === "search" ? <SearchDialogBody purpose={dialog.purpose} /> : null;
+  if (dialog?.kind !== "search") return null;
+  return <SearchDialogBody purpose={dialog.purpose} tapeTarget={dialog.purpose === "tape-cell" ? dialog.target : null} />;
 }
 
-function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
+function SearchDialogBody({ purpose, tapeTarget }: { purpose: SearchPurpose | "tape-cell"; tapeTarget: TapeCellTarget | null }) {
   const close = useSelectionStore((s) => s.closeDialog);
   const cellId = useSelectionStore((s) => s.activeCell);
   const activeList = useActiveWatchlist();
@@ -96,7 +99,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
   const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
   const putName = watchlist.groups.length > 1 ? putGroup.name : watchlist.name;
-  const mode = searchMode(input);
+  const mode = tapeTarget !== null ? ({ kind: "symbols", query: normalizeQuery(input) } as const) : searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
   const beforeConnect = useBeforeConnect();
@@ -107,10 +110,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const rows: ResultRow[] = [
     ...(mode.kind === "symbols"
       ? symbolList.rows
+        .filter((row) => tapeTarget === null || isStockCode(row.info.code))
         .filter((row) => query !== "" || matchesMarket(row.info, market))
         .map((row): ResultRow => ({ kind: "symbol", ...row }))
       : []),
-    ...(query === "" || mode.kind === "commands" ? commandRowsOf(commands, query, mode.kind === "commands") : []),
+    ...(tapeTarget === null && (query === "" || mode.kind === "commands") ? commandRowsOf(commands, query, mode.kind === "commands") : []),
   ];
   const selectable = mode.kind === "commands" || (!offline && symbolList.selectable);
   const activeIndex = selectable ? Math.min(active, rows.length - 1) : -1;
@@ -133,9 +137,20 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       useSelectionStore.getState().showToast(`${watchlist.name}에서 뺐습니다: ${info.name}`);
     } else put(info);
   };
-  const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page") => {
+  const chooseSymbol = (info: SymbolInfo, action: "open" | "watch" | "toggleWatch" | "compare" | "page" | "tape-cell") => {
     queryClient.setQueryData(["symbol", info.code], info);
     const selection = useSelectionStore.getState();
+    if (action === "tape-cell" && tapeTarget !== null) {
+      const next = putFromTapeCellSearch(queryClient, tapeTarget, info);
+      if (next === null) {
+        close();
+        focusTapeCell(tapeTarget);
+        return;
+      }
+      selection.setTapeCellSearchTarget(next);
+      resetInput();
+      return;
+    }
     if (action === "compare") {
       if (!getWorkspaceSurface().supportsCompare) {
         close();
@@ -178,11 +193,10 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const choose = (row: ResultRow, modifiers = { ctrlKey: false, metaKey: false, shiftKey: false }) => {
     if (!selectable) return;
     if (row.kind === "symbol") {
-      const action = (modifiers.ctrlKey || modifiers.metaKey)
-        ? "toggleWatch"
-        : modifiers.shiftKey && surface.supportsCompare
-          ? "compare"
-          : purpose;
+      const action = tapeTarget !== null ? "tape-cell"
+        : (modifiers.ctrlKey || modifiers.metaKey) ? "toggleWatch"
+        : modifiers.shiftKey && surface.supportsCompare ? "compare"
+        : purpose;
       return chooseSymbol(row.info, action);
     }
     close();
@@ -223,7 +237,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
 
   return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
-      <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
+      <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : tapeTarget !== null ? "미니 그리드에 넣을 종목 검색" : "종목 검색"}</h2>
       {purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
         <div role="status" className="flex flex-none items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning" data-testid="search-lock-warning">
           <span className="inline-flex items-center gap-1"><LockIcon size={13} />활성 창({windowName(layoutWindows, activeWin)})은 종목 고정 상태입니다.</span>
@@ -262,7 +276,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         <p className="text-m text-text">시세에 연결하면 검색할 수 있습니다</p>
         {beforeConnect && <BeforeConnectButton notice={beforeConnect} />}
       </div> : <div className="flex min-h-0 flex-1">
-        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={purpose === "watch" ? "관심종목에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
+        <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={purpose === "watch" ? "관심종목에 넣을 종목" : tapeTarget !== null ? "미니 그리드에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
           aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
           {rows.map((row, i) => <Fragment key={row.kind === "symbol" ? `${row.group}-${row.info.code}` : row.command.id}>
             {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs text-text-3 phone-land:pt-1">{row.kind === "command" ? COMMAND_ROW_LABEL[row.group] : GROUP_LABEL[row.group]}</li>}
@@ -297,7 +311,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
           : commandMode ? null
           : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-semibold text-text">종목·명령 찾기</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p><p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p></aside>}
       </div>}
-      {purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
+      {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
+      : purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
         <PutTargetPill list={watchlist} group={putGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>

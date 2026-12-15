@@ -13,6 +13,7 @@ import { wizardVisible, useWizardStore } from "../stores/setupWizardOpen";
 import { getWorkspaceSurface } from "./surface/workspaceSurface";
 import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";
+import { activeTapeMatrixWindow, tapeCellSearchTarget } from "./tape-matrix/tapeCellSearch";
 
 const CHART_CELL = "section[aria-label^='칸 ']";
 
@@ -44,7 +45,8 @@ export function useHotkeys(enabled: boolean) {
       }
       if (action.kind === "search") {
         e.preventDefault();
-        return sel.openSearch();
+        const tapeWindow = activeTapeMatrixWindow();
+        return tapeWindow === null ? sel.openSearch() : sel.openTapeCellSearch(tapeCellSearchTarget(tapeWindow));
       }
       const surface = getWorkspaceSurface();
       const target = surface.activeChart();
