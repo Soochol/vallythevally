@@ -16,6 +16,15 @@ pub enum Priority {
     Background,
 }
 
+impl Priority {
+    pub const fn continuation(self) -> Priority {
+        match self {
+            Priority::Screen => Priority::ScreenBulk,
+            other => other,
+        }
+    }
+}
+
 /// 같은 요청 합치기의 범위. 범위가 다르면 내용이 같아도 합치지 않고 따로 보낸다.
 /// `BarService`는 07:45 비우기마다 범위를 바꿔, 비우기 전 조회의 응답이 새 캐시에 들어가지 않게 한다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -121,4 +130,18 @@ pub struct ScreenerListing {
     pub excludable_as: Vec<ExcludeKind>,
     pub market: api::Market,
     pub listed_shares: Option<NonZeroU64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Priority;
+
+    #[test]
+    fn continuation_downgrades_only_screen_to_screen_bulk() {
+        assert_eq!(Priority::Order.continuation(), Priority::Order);
+        assert_eq!(Priority::Screen.continuation(), Priority::ScreenBulk);
+        assert_eq!(Priority::ScreenBulk.continuation(), Priority::ScreenBulk);
+        assert_eq!(Priority::Recovery.continuation(), Priority::Recovery);
+        assert_eq!(Priority::Background.continuation(), Priority::Background);
+    }
 }
