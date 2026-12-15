@@ -113,7 +113,7 @@ export class InitialRange {
 
   refit(input: FitInput): IRange<number> | null {
     const held = this.fitted;
-    if (!held || held.shape !== fitShapeOf(input) || showsWholeHistory(input)) return this.fit(input);
+    if (!held || held.shape !== fitShapeOf(input) || (showsWholeHistory(input) && this.pending)) return this.fit(input);
     const anchor = this.anchorOf(input);
     if (!anchor) return null;
     const shift = anchor.end - held.endIndex;

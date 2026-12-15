@@ -119,57 +119,35 @@ function pickBarAnchor(
   return index === null ? null : { index, time };
 }
 
-export function preserveTimeRange(
+export function captureTimeRange(
   scale: ChartTimeScale,
   period: Period,
   scroll: PendingScroll,
-  change: () => void,
   bars?: readonly AnchorBar[],
-): void {
+): () => void {
   const range = scale.getVisibleLogicalRange();
-  const barAnchor = range && bars ? pickBarAnchor(scale, bars, range) : null;
-  const fallbackIndex = range ? Math.max(0, Math.floor(range.to)) : 0;
-  const fallbackAnchor = barAnchor === null && range ? chartTimeProjection(scale, period).toTime(fallbackIndex) : null;
+  if (!range) return () => {};
+  const barAnchor = bars ? pickBarAnchor(scale, bars, range) : null;
+  const fallbackIndex = Math.max(0, Math.floor(range.to));
+  const fallbackAnchor = barAnchor === null ? chartTimeProjection(scale, period).toTime(fallbackIndex) : null;
   const unappliedShift = scroll.position(scale) - scale.scrollPosition();
-  change();
-  if (!range) return;
-  let beforeIndex: number;
-  let moved: number | null;
-  if (barAnchor !== null) {
-    beforeIndex = barAnchor.index;
-    moved = scale.timeToIndex(toChartTime(barAnchor.time), false) ?? chartTimeProjection(scale, period).toLogical(barAnchor.time);
-  } else if (fallbackAnchor !== null) {
-    beforeIndex = fallbackIndex;
-    moved = chartTimeProjection(scale, period).toLogical(fallbackAnchor);
-  } else {
-    return;
-  }
-  const current = scale.getVisibleLogicalRange();
-  if (moved === null || !current) return;
-  const shift = range.to + moved - beforeIndex - current.to;
-  if (Math.abs(shift) > 1e-9 || unappliedShift !== 0) {
-    scroll.scrollTo(scale, scale.scrollPosition() + unappliedShift + shift);
-  }
-}
-
-export function preserveInitialOrTimeRange(
-  scale: ChartTimeScale,
-  period: Period,
-  scroll: PendingScroll,
-  change: () => void,
-  bars: readonly AnchorBar[] | undefined,
-  refitInitial: (() => { readonly to: number } | null) | null,
-): void {
-  if (refitInitial !== null) {
-    const userShift = scroll.unpaintedUserShift;
-    change();
-    const drawn = scale.getVisibleLogicalRange();
-    const lastPointIndex = drawn ? drawn.to - scale.scrollPosition() : null;
-    const fitted = refitInitial();
-    if (userShift !== 0 && fitted && lastPointIndex !== null) {
-      scroll.scrollTo(scale, fitted.to - lastPointIndex + userShift);
+  return () => {
+    let beforeIndex: number;
+    let moved: number | null;
+    if (barAnchor !== null) {
+      beforeIndex = barAnchor.index;
+      moved = scale.timeToIndex(toChartTime(barAnchor.time), false) ?? chartTimeProjection(scale, period).toLogical(barAnchor.time);
+    } else if (fallbackAnchor !== null) {
+      beforeIndex = fallbackIndex;
+      moved = chartTimeProjection(scale, period).toLogical(fallbackAnchor);
+    } else {
+      return;
     }
-    return;
-  }
-  preserveTimeRange(scale, period, scroll, change, bars);
+    const current = scale.getVisibleLogicalRange();
+    if (moved === null || !current) return;
+    const shift = range.to + moved - beforeIndex - current.to;
+    if (Math.abs(shift) > 1e-9 || unappliedShift !== 0) {
+      scroll.scrollTo(scale, scale.scrollPosition() + unappliedShift + shift);
+    }
+  };
 }

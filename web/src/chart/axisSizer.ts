@@ -15,6 +15,7 @@ import { AXIS_WIDTH, axisPriceFormat, NARROW_AXIS_WIDTH, type AxisGeometry } fro
 import type { AxisLabelCache } from "./axisLabelCache";
 import type { CellView } from "./chartTypes";
 import type { IndicatorLayer } from "./indicators/layer";
+import type { ChartViewport } from "./chartViewport";
 import { RIGHT_OFFSET } from "./initialRange";
 import type { LastPriceHost } from "./lastPriceTag";
 import type { MainSeries } from "./series";
@@ -41,9 +42,7 @@ export interface AxisSizerHost {
   readonly view: () => CellView | null;
   readonly tokens: () => ThemeTokens;
   readonly period: () => Period;
-  readonly initialRangeHeld: () => boolean;
-  readonly withDataGuard: (f: () => void) => void;
-  readonly refitInitialRange: () => void;
+  readonly viewport: () => ChartViewport;
   readonly markPaneLayoutDirty: () => void;
   readonly scheduleFrame: () => void;
 }
@@ -126,11 +125,9 @@ export class AxisSizer {
     const fixedWidth = this.axisWidth();
     if (chart.options().rightPriceScale.fixedWidth === fixedWidth) return;
     this.host.markPaneLayoutDirty();
-    const keepInitial = this.host.initialRangeHeld();
-    this.host.withDataGuard(() => {
+    this.host.viewport().keep(() => {
       chart.priceScale("right").applyOptions({ fixedWidth });
       this.syncLeftPriceScale();
-      if (keepInitial) this.host.refitInitialRange();
     });
   }
 
