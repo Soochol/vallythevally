@@ -41,17 +41,17 @@ type Landing = { kind: "none" } | StripLanding | { kind: "area"; plan: Exclude<D
 type Outcome = { draft: DockPlacement; next: DockPlacement; landing: Landing; guides: Guides; atMinimum: boolean; grab: TabGrab | null };
 const NO_LANDING: Landing = { kind: "none" };
 const STRIP_SCROLL_SPEED = 600;
+const TAB_GLIDE_MS = 120;
 export const floatPanelId = (id: WindowId) => `float-panel-${id}`;
 export const focusTab = (id: WindowId) => requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`) ?? document.querySelector<HTMLElement>(`[data-window-header="${id}"]`)));
 
 function glideToPlace(window: WindowId, from: number) {
   requestAnimationFrame(() => {
     const tab = document.querySelector<HTMLElement>(`[data-tab-window="${window}"]`);
-    if (!tab || reducesMotion() || typeof tab.animate !== "function") return;
+    if (!tab || reducesMotion()) return;
     const distance = from - tab.getBoundingClientRect().left;
     if (Math.abs(distance) < 1) return;
-    const style = getComputedStyle(tab);
-    tab.animate({ transform: [`translateX(${distance}px)`, "translateX(0)"] }, { duration: parseFloat(style.getPropertyValue("--dur")) || 120, easing: style.getPropertyValue("--ease") || "ease-out" });
+    tab.animate({ transform: [`translateX(${distance}px)`, "translateX(0)"] }, { duration: TAB_GLIDE_MS, easing: getComputedStyle(tab).getPropertyValue("--ease") });
   });
 }
 

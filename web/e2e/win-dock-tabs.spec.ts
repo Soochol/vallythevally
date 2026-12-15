@@ -264,6 +264,39 @@ test.describe("탭 줄", () => {
     expect(await tabOrder(page, "g1")).toEqual(["cell-1", "cell-0", "cell-2"]);
   });
 
+  test("끄는 탭은 겹친 뒤쪽 탭보다 위에 그려진다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const start = await pickUp(page, "cell-0");
+    await dragTo(page, { x: start.x + 30, y: start.y });
+    const stacked = await page.evaluate(({ x, y }) => [...new Set(document.elementsFromPoint(x, y).flatMap((element) => element.closest<HTMLElement>("[data-tab-window]")?.dataset.tabWindow ?? []))], { x: second.x + 8, y: second.y + second.height / 2 });
+    expect(stacked).toEqual(["cell-0", "cell-1"]);
+    await page.mouse.up();
+  });
+
+  for (const { reducedMotion, durations } of [{ reducedMotion: "no-preference", durations: [120] }, { reducedMotion: "reduce", durations: [] }] as const) {
+    test(`움직임 설정이 ${reducedMotion}이면 놓은 탭이 미끄러지는 시간은 ${durations[0] ?? 0}ms다`, async ({ page, scenario }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (keyframes, options) {
+          if (this instanceof HTMLElement && this.dataset.tabWindow && typeof options === "object") document.documentElement.dataset.glides = [document.documentElement.dataset.glides, options.duration].filter(Boolean).join(",");
+          return animate.call(this, keyframes, options);
+        };
+      });
+      seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+      await open(page);
+      const second = await boxOf(tabSlot(page, "cell-1"));
+      const start = await pickUp(page, "cell-0");
+      await dragTo(page, { x: start.x + second.width / 2 + 20, y: start.y });
+      await page.mouse.up();
+      await expect(tabButton(page, "cell-0")).toBeFocused();
+      await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
+      expect(await page.evaluate(() => document.documentElement.dataset.glides ?? "")).toBe(durations.join(","));
+    });
+  }
+
   test("맨 위 묶음의 탭 줄 안에서 세로로 더 움직여도 순서 바꾸기로만 동작한다", async ({ page, scenario }) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
