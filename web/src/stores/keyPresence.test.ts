@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { countsAsSeatKey } from "../vault-client/keyStates";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
+import { accountSignatureOf, countsAsSeatKey, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
