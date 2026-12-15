@@ -77,7 +77,6 @@ export interface ScreenerTableSlotProps {
   readonly windowId: WindowId | null;
   readonly screen: Screen;
   readonly asOf: ScreenerResult["asOf"];
-  readonly collectionCompletedAt: ScreenerResult["collectionCompletedAt"];
   readonly rows: readonly ScreenerRow[];
   readonly selected: SymbolCode | null;
   readonly keyboardFocus: KeyboardFocusRequest | null;
@@ -503,7 +502,6 @@ function ResultList({
     windowId,
     screen,
     asOf: result.asOf,
-    collectionCompletedAt: result.collectionCompletedAt,
     rows: filteredRows,
     selected,
     keyboardFocus,
