@@ -61,6 +61,6 @@ describe("호가 칸의 서버 구독", () => {
     const socket = mountWith([{ symbol: "005930" }, { symbol: "005930" }, { symbol: "005930" }, { symbol: "000660" }]);
     await waitFor(() => expect(watchedSymbols(socket.sent)).toEqual(expect.arrayContaining(["005930", "000660"])));
     expect([...watchedSymbols(socket.sent)].sort()).toEqual(["000660", "005930"]);
-    expect(new Set(bookSubs(socket.sent))).toEqual(new Set(["005930:combined", "000660:combined"]));
+    await waitFor(() => expect(new Set(bookSubs(socket.sent))).toEqual(new Set(["005930:combined", "000660:combined"])));
   });
 });

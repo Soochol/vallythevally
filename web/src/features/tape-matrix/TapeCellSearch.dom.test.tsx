@@ -189,6 +189,15 @@ describe("칸 종목검색", () => {
     expect(screen.getAllByRole("option").every((option) => /\d{6}/.test(option.textContent ?? ""))).toBe(true);
   });
 
+  it("명령을 찾을 수 없으므로 명령 안내를 보이지 않는다", async () => {
+    seed({ cols: 2, rows: 1, cells: [] });
+    renderWithProviders(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /1번 빈 호가창/ }));
+    await searchFor("없는종목");
+    expect(await screen.findByText("종목 이름·코드·초성을 입력하세요.")).toBeTruthy();
+    expect(screen.queryByText(/명령/)).toBeNull();
+  });
+
   it("이미 보이는 칸에 있는 종목에는 몇 번 칸에 있는지 붙고 가려진 칸과 없는 종목에는 붙지 않는다", async () => {
     seed({ cols: 2, rows: 2, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "005930", venue: "krx" }, null, { symbol: "035420" }] });
     renderWithProviders(<Harness />);

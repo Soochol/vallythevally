@@ -1,15 +1,16 @@
 import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
+import { isStockCode } from "../lib/symbol";
 import { isVenue } from "../lib/venue";
 import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
-import { tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
+import { TAPE_INDEX_NOTICE, tapeMatrixAddNotice } from "../layout/windows/tapeMatrixConfig";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
-export interface SymbolDragCell {
+interface SymbolDragCell {
   readonly index: number;
   readonly venue?: Venue;
 }
@@ -105,6 +106,7 @@ export function emptyDragImage(): HTMLCanvasElement {
 }
 
 export function symbolDropBadgeText(kind: WindowKind, payload: SymbolDragPayload): string {
+  if (kind === "tape_matrix" && !isStockCode(payload.code)) return TAPE_INDEX_NOTICE;
   if (kind === "tape_matrix") return `미니 그리드 첫 빈 칸에 ${payload.name}(${payload.code}) 추가`;
   return `${payload.name}(${payload.code})로 전환`;
 }

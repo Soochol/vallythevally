@@ -178,6 +178,10 @@ describe("symbolDrag", () => {
     expect(symbolDropBadgeText("tape_matrix", { code: "005930", name: "삼성전자", sourceWindow: null })).toBe("미니 그리드 첫 빈 칸에 삼성전자(005930) 추가");
   });
 
+  it("tells the user in the drop badge that a tape matrix does not take an index", () => {
+    expect(symbolDropBadgeText("tape_matrix", { code: "IDX:001", name: "코스피", sourceWindow: null })).toBe("지수는 호가 미니 그리드에 넣을 수 없습니다");
+  });
+
   it("updates a chartless link group through sendSymbol and linkedWindowSymbol", () => {
     useLayoutStore.getState().load({
       ...DEFAULT_LAYOUT,
