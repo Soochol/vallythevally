@@ -1,6 +1,6 @@
 import { type RefObject, useId, useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
-import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_STEP, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, UNIT } from "../../lib/screener";
+import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_STEP, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP, UNIT } from "../../lib/screener";
 import { CHOICE_LABEL, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
@@ -109,7 +109,7 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       {index > 0 && <span className="text-text-3">그리고</span>}
-      <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
+      <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" title={line.kind === "rank" ? RANK_TOOLTIP : undefined} onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
       {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} onQuery={setKindQuery} onPick={(kind) => { setKindQuery(null); onKind(kind); }} onClose={() => setKindQuery(null)} />}
       {isBar && <>
         <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-2" />

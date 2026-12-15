@@ -57,10 +57,10 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(24);
+  expect(conditionChoices("")).toHaveLength(28);
   expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
   expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
-  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
+  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
   expect(conditionChoices("기준봉").map((choice) => choice.kind)).toEqual(["volume_pivot_breakout"]);
   expect(conditionChoices("거래량 %").map((choice) => choice.kind)).toEqual(["volume_percent"]);
   expect(conditionChoices("%").map((choice) => choice.kind)).toEqual(["volume_percent"]);
@@ -71,6 +71,9 @@ test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 
   expect(conditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals"]);
   expect(conditionChoices("호가벽").map((choice) => choice.kind)).toEqual(["quote_wall"]);
   expect(conditionChoices("총잔량").map((choice) => choice.kind)).toEqual(["quote_totals"]);
+  expect(conditionChoices("거래대금").map((choice) => choice.kind)).toEqual(["traded_value_rank", "traded_value_high"]);
+  expect(conditionChoices("순위").map((choice) => [choice.group, choice.label])).toEqual([["순위", "거래대금 순위"], ["순위", "거래량 순위"], ["순위", "상승률 순위"], ["순위", "하락률 순위"]]);
+  expect(conditionChoices("").slice(0, 4).map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]);
   expect(conditionChoices("없는 조건")).toEqual([]);
 });
 
@@ -125,4 +128,24 @@ test("거래량 % 문장은 봉 주기에 맞춰 전일·전주·전월대비 �
     expect(markup).toContain(`<span>${compare} 거래량</span>`);
     expect(markup).toMatch(/aria-label="조건 1 거래량 %"[^>]*>200<\/button>%<\/span><span>이상인<\/span>/);
   }
+});
+
+test("순위 줄은 '<종류> 50위 안이다' 문장이고 봉 주기·최근 기간 칸 없이 종류 이름에 풍선말을 둔다", () => {
+  for (const [kind, label] of [["traded_value_rank", "거래대금 순위"], ["volume_rank", "거래량 순위"], ["gain_rank", "상승률 순위"], ["loss_rank", "하락률 순위"]] as const) {
+    const markup = markupOf(changeKind(addCondition(draftOf(null)), 0, kind));
+    expect(markup, kind).toMatch(new RegExp(`class="sentence-kind"[^>]*>${label}<`));
+    expect(markup, kind).toMatch(/aria-label="조건 1 순위"[^>]*>50<\/button>위<\/span><span>안이다<\/span>/);
+    expect(markup, kind).toContain('title="오늘 순위 · 대상 시장과 제외를 적용한 종목끼리 매깁니다"');
+    expect(markup, kind).not.toContain('aria-label="조건 1 봉 주기"');
+    expect(markup, kind).not.toContain('aria-label="조건 1 최근 기간"');
+    expect(markup, kind).not.toContain("봉이 있다");
+  }
+  expect(markupOf(addCondition(draftOf(null)))).not.toContain("오늘 순위");
+});
+
+test("순위 줄의 잘못된 숫자는 순위 이름을 붙인 오류를 줄 아래에 보인다", () => {
+  const line = { ...changeKind(addCondition(draftOf(null)), 0, "volume_rank").conditions[0]!, within: "0" };
+  const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onKind: () => {} }));
+  expect(markup).toContain('aria-describedby="t-condition-0-within-error"');
+  expect(markup).toContain("순위: 1 이상의 정수를 넣으세요");
 });

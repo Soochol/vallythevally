@@ -20,6 +20,7 @@ import type { QuoteWallTest } from "../api/generated/QuoteWallTest";
 import type { RefetchMismatch } from "../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
+import type { ScreenRankBy } from "../api/generated/ScreenRankBy";
 import type { ScreenerExcluded } from "../api/generated/ScreenerExcluded";
 import type { ScreenerMinuteBasis } from "../api/generated/ScreenerMinuteBasis";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
@@ -108,9 +109,12 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   program_net_buy: "프로그램 순매수",
   whale_net_buy: "고래 순매수",
   vi_triggered: "VI 발동 이력",
+  rank: "순위",
   quote_wall: "호가벽 도달",
   quote_totals: "호가 총잔량 우위",
 };
+export const RANK_LABEL: Record<ScreenRankBy, string> = { traded_value: "거래대금 순위", volume: "거래량 순위", gain: "상승률 순위", loss: "하락률 순위" };
+export const RANK_TOOLTIP = "오늘 순위 · 대상 시장과 제외를 적용한 종목끼리 매깁니다";
 export const QUOTE_WALL_SIDE_LABEL: Record<QuoteWallSide, string> = { ask: "매도벽", bid: "매수벽" };
 export const QUOTE_WALL_BASIS_LABEL: Record<QuoteWallBasis, string> = { same: "같은 봉", previous: "직전 봉" };
 export const QUOTE_WALL_TEST_LABEL: Record<QuoteWallTest, string> = { fresh_reach: "다가와 도달", reach: "도달", break: "돌파" };
@@ -133,15 +137,15 @@ export type NewHighCondition = Extract<Condition, { kind: "new_high" }>;
 
 export const newHighLines = (screen: Screen): NewHighCondition[] => screen.conditions.filter((c): c is NewHighCondition => c.kind === "new_high");
 
-type NonBarKind = "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered";
-const NON_BAR_KINDS: ReadonlySet<ConditionKind> = new Set<NonBarKind>(["market_cap", "program_net_buy", "whale_net_buy", "vi_triggered"]);
+type NonBarKind = "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered" | "rank";
+const NON_BAR_KINDS: ReadonlySet<ConditionKind> = new Set<NonBarKind>(["market_cap", "program_net_buy", "whale_net_buy", "vi_triggered", "rank"]);
 export type BarCondition = Exclude<Condition, { kind: NonBarKind }>;
 
 export const isBarKind = (kind: ConditionKind): boolean => !NON_BAR_KINDS.has(kind);
 export const isBarCondition = (condition: Condition): condition is BarCondition => !NON_BAR_KINDS.has(condition.kind);
 
 const MINUTE_ONLY_KINDS: ReadonlySet<ConditionKind> = new Set(["quote_wall", "quote_totals"]);
-export const isMinuteOnlyKind = (kind: ConditionKind): boolean => MINUTE_ONLY_KINDS.has(kind);
+export const isMinuteOnlyKind = (kind: string): boolean => MINUTE_ONLY_KINDS.has(kind as ConditionKind);
 
 export const hasQuoteWallConditions = (screen: Pick<Screen, "conditions">): boolean =>
   screen.conditions.some((condition) => condition.kind === "quote_wall");
@@ -401,6 +405,7 @@ export function conditionSentence(condition: Condition): string {
   if (condition.kind === "market_cap") return `시가총액이 ${copula(range(condition.min, condition.max, eokWon))}`;
   if (condition.kind === "program_net_buy") return `최근 ${count(condition.days)}일 프로그램 순매수가 ${copula(range(condition.minMillionWon, condition.maxMillionWon, millionWon))}`;
   if (condition.kind === "whale_net_buy") return `최근 ${count(condition.days)}일 고래 순매수가 ${copula(range(condition.minMillionWon, condition.maxMillionWon, millionWon))}`;
+  if (condition.kind === "rank") return `${RANK_LABEL[condition.by]} ${count(condition.within)}위 안이다`;
   if (condition.kind === "vi_triggered") return `최근 ${count(condition.days)}일 VI 발동이 ${count(condition.minCount)}회 이상이다`;
   const claim = claimOf(condition);
   const { period, recentBars } = condition;
@@ -534,11 +539,22 @@ export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstD
   return { text: shown, current: false };
 }
 
-export type ResultSortKey = "name" | "close" | "changeRate" | "tradedMillionWon" | "matchedDate" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount";
+export type RankColumn = "rankTradedValue" | "rankVolume" | "rankGain" | "rankLoss";
 
-export type ScreenerExtraColumn = "tradedMillionWon" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount" | "matchedDate";
+export const RANK_COLUMN: Record<ScreenRankBy, RankColumn> = { traded_value: "rankTradedValue", volume: "rankVolume", gain: "rankGain", loss: "rankLoss" };
+const RANK_COLUMN_BY: Record<RankColumn, ScreenRankBy> = { rankTradedValue: "traded_value", rankVolume: "volume", rankGain: "gain", rankLoss: "loss" };
+export const isRankColumn = (column: string): column is RankColumn => Object.hasOwn(RANK_COLUMN_BY, column);
+export const rankOf = (row: ScreenerRow, column: RankColumn): number | undefined => row.ranks?.[RANK_COLUMN_BY[column]];
+
+export type ResultSortKey = "name" | "close" | "changeRate" | "tradedMillionWon" | "matchedDate" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount" | RankColumn;
+
+export type ScreenerExtraColumn = "tradedMillionWon" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount" | "matchedDate" | RankColumn;
 
 export const SCREENER_EXTRA_COLUMNS: readonly ScreenerExtraColumn[] = [
+  "rankTradedValue",
+  "rankVolume",
+  "rankGain",
+  "rankLoss",
   "tradedMillionWon",
   "programNetMillionWon",
   "whaleNetMillionWon",
@@ -552,6 +568,10 @@ export const SCREENER_COLUMN_LABEL: Record<ScreenerExtraColumn, string> = {
   whaleNetMillionWon: "고래",
   viCount: "VI",
   matchedDate: "매칭일",
+  rankTradedValue: RANK_LABEL.traded_value,
+  rankVolume: RANK_LABEL.volume,
+  rankGain: RANK_LABEL.gain,
+  rankLoss: RANK_LABEL.loss,
 };
 
 export interface ScreenerQuickPreset {
@@ -628,6 +648,10 @@ const FIRST_DESCENDING: Record<ResultSortKey, boolean> = {
   programNetMillionWon: true,
   whaleNetMillionWon: true,
   viCount: true,
+  rankTradedValue: false,
+  rankVolume: false,
+  rankGain: false,
+  rankLoss: false,
 };
 
 export const nextSort = (sort: ResultSort, key: ResultSortKey): ResultSort =>
@@ -650,6 +674,10 @@ const COMPARE: Record<ResultSortKey, (a: ScreenerRow, b: ScreenerRow) => number>
   programNetMillionWon: (a, b) => (a.programNetMillionWon ?? 0) - (b.programNetMillionWon ?? 0),
   whaleNetMillionWon: (a, b) => (a.whaleNetMillionWon ?? 0) - (b.whaleNetMillionWon ?? 0),
   viCount: (a, b) => (a.viCount ?? 0) - (b.viCount ?? 0),
+  rankTradedValue: (a, b) => (rankOf(a, "rankTradedValue") ?? 0) - (rankOf(b, "rankTradedValue") ?? 0),
+  rankVolume: (a, b) => (rankOf(a, "rankVolume") ?? 0) - (rankOf(b, "rankVolume") ?? 0),
+  rankGain: (a, b) => (rankOf(a, "rankGain") ?? 0) - (rankOf(b, "rankGain") ?? 0),
+  rankLoss: (a, b) => (rankOf(a, "rankLoss") ?? 0) - (rankOf(b, "rankLoss") ?? 0),
 };
 
 const isMissing = (row: ScreenerRow, key: ResultSortKey): boolean => {
@@ -658,6 +686,7 @@ const isMissing = (row: ScreenerRow, key: ResultSortKey): boolean => {
   if (key === "programNetMillionWon") return row.programNetMillionWon === undefined;
   if (key === "whaleNetMillionWon") return row.whaleNetMillionWon === undefined;
   if (key === "viCount") return row.viCount === undefined;
+  if (isRankColumn(key)) return rankOf(row, key) === undefined;
   return false;
 };
 

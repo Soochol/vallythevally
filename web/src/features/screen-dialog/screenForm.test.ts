@@ -125,6 +125,7 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     program_net_buy: { kind: "program_net_buy", days: 5, minMillionWon: 1000, maxMillionWon: null },
     whale_net_buy: { kind: "whale_net_buy", days: 5, minMillionWon: 500, maxMillionWon: null },
     vi_triggered: { kind: "vi_triggered", days: 5, minCount: 1 },
+    rank: { kind: "rank", by: "traded_value", within: 50 },
     quote_wall: { kind: "quote_wall", period: "5m", recentBars: 3, side: "ask", basis: "same", test: "fresh_reach", minWallWon: 100_000_000 },
     quote_totals: { kind: "quote_totals", period: "5m", recentBars: 3, mode: "buy_dominant", minRatio: null, minTotalWon: null },
   };
@@ -168,8 +169,9 @@ test("신고가 값으로 거래량·거래대금을 골라 저장한 줄은 신
   expect(checkCondition({ ...draft.conditions[2]!, recentBars: "13" }).ok).toBe(true);
 });
 
-test("종류 메뉴는 가격, 거래, 이동평균, 보조지표, 수급·미시, 호가 (분봉), 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
+test("종류 메뉴는 순위, 가격, 거래, 이동평균, 보조지표, 수급·미시, 호가 (분봉), 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
   expect(KIND_GROUPS.map((g) => [g.label, g.kinds])).toEqual([
+    ["순위", ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]],
     ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme"]],
     ["거래", ["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]],
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
@@ -598,4 +600,71 @@ test("호가벽 도달과 호가 총잔량 우위는 분봉으로 자동 전환�
     ],
   };
   expect(draftOf(saved).conditions.map(conditionOf)).toEqual(saved.conditions);
+});
+
+const RANK_BYS = [
+  ["traded_value_rank", "traded_value"],
+  ["volume_rank", "volume"],
+  ["gain_rank", "gain"],
+  ["loss_rank", "loss"],
+] as const;
+
+test("순위 네 종류는 종류 목록 맨 위 묶음이고, 고르면 50위 안 줄이 봉 주기와 최근 기간 없이 만들어진다", () => {
+  expect(KIND_GROUPS[0]).toEqual({ label: "순위", kinds: RANK_BYS.map(([choice]) => choice) });
+  for (const [choice, by] of RANK_BYS) {
+    const line = firstLine(changeKind(oneLine(), 0, choice));
+    expect(line).toMatchObject({ kind: "rank", by, within: "50" });
+    expect(kindChoiceOf(line)).toBe(choice);
+    expect(JSON.stringify(conditionOf(line))).toBe(`{"kind":"rank","by":"${by}","within":50}`);
+  }
+});
+
+test("순위 종류를 바꿔도 입력한 순위 숫자는 남고, 다른 종류로 바꾸면 그 종류의 기본값이다", () => {
+  const edited = editCondition(changeKind(oneLine(), 0, "volume_rank"), { ...asKind("rank"), by: "volume", within: "30" });
+  const gain = changeKind(edited, 0, "gain_rank");
+  expect(conditionOf(firstLine(gain))).toEqual({ kind: "rank", by: "gain", within: 30 });
+  expect(changeKind(gain, 0, "gain_rank")).toEqual(gain);
+  expect(conditionOf(firstLine(changeKind(gain, 0, "market_cap")))).toEqual({ kind: "market_cap", min: 300_000_000_000, max: null });
+});
+
+test("순위는 빈 값, 0, 음수, 소수를 막고 1 이상의 정수와 쉼표 숫자를 받는다", () => {
+  for (const within of ["", "  ", "0", "-5", "1.5", "abc"]) {
+    expect(errorsIn({ ...asKind("rank"), within }), within).toEqual({ within: "1 이상의 정수를 넣으세요" });
+  }
+  expect(conditionOf({ ...asKind("rank"), within: "1" })).toEqual({ kind: "rank", by: "traded_value", within: 1 });
+  expect(conditionOf({ ...asKind("rank"), within: "1,200" })).toEqual({ kind: "rank", by: "traded_value", within: 1200 });
+});
+
+test("순위 줄은 봉 조건이 아니라 분봉 설정과 필요 봉 수에 끼지 않는다", () => {
+  const draft = changeKind(oneLine(), 0, "loss_rank");
+  expect(draftNeededBars(firstLine(draft))).toBeNull();
+  const check = checkDraft(named(draft), "new", []);
+  expect(check.ok && check.screen.minuteBars).toBeUndefined();
+});
+
+test("저장한 순위 조건식은 다른 조건과 섞여도 그대로 열리고 다시 저장하면 같은 JSON이다", () => {
+  const saved: Screen = {
+    id: "rank",
+    name: "순위와 이평",
+    markets: ["kospi"],
+    exclude: ["etf"],
+    conditions: [
+      { kind: "rank", by: "gain", within: 20 },
+      { kind: "ma_alignment", period: "D", recentBars: 1, method: "sma", lengths: [5, 20, 60], order: "bullish" },
+      { kind: "rank", by: "loss", within: 200 },
+    ],
+  };
+  const draft = draftOf(saved);
+  expect(draft.conditions.map(kindChoiceOf)).toEqual(["gain_rank", "ma_alignment", "loss_rank"]);
+  const check = checkDraft(draft, saved.id, [saved]);
+  expect(check).toEqual({ ok: true, screen: saved });
+  expect(check.ok && JSON.stringify(check.screen)).toBe(JSON.stringify(saved));
+});
+
+test("순위 조건이 없는 기존 조건식의 저장 형식은 그대로다", () => {
+  for (const screen of [weekly, everyKind, everyIndicator]) {
+    const check = checkDraft(draftOf(screen), screen.id, [screen]);
+    expect(check.ok && JSON.stringify(check.screen)).toBe(JSON.stringify(screen));
+    expect(JSON.stringify(screen)).not.toContain("rank");
+  }
 });

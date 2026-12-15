@@ -14,6 +14,8 @@ import {
   excludedText,
   firstMinutePeriod,
   hasMinuteConditions,
+  isBarCondition,
+  isBarKind,
   isMinutePeriod,
   marketsInOrder,
   matchedDateText,
@@ -582,4 +584,29 @@ test("호가벽 도달과 호가 총잔량 우위 문장과 필요 봉 수를 �
   expect(
     conditionNeededBars({ kind: "quote_totals", period: "5m", recentBars: 2, mode: "to_buy", minRatio: 1.5, minTotalWon: null }),
   ).toBe(3);
+});
+
+test("순위 조건 문장은 종류와 순위로 읽고 봉 조건이 아니다", () => {
+  expect(conditionSentence({ kind: "rank", by: "traded_value", within: 50 })).toBe("거래대금 순위 50위 안이다");
+  expect(conditionSentence({ kind: "rank", by: "volume", within: 10 })).toBe("거래량 순위 10위 안이다");
+  expect(conditionSentence({ kind: "rank", by: "gain", within: 200 })).toBe("상승률 순위 200위 안이다");
+  expect(conditionSentence({ kind: "rank", by: "loss", within: 1000 })).toBe("하락률 순위 1,000위 안이다");
+  expect(isBarKind("rank")).toBe(false);
+  expect(isBarCondition({ kind: "rank", by: "gain", within: 5 })).toBe(false);
+  expect(screenPeriod({ id: "r", name: "r", markets: [], exclude: [], conditions: [{ kind: "rank", by: "gain", within: 5 }] })).toBe("D");
+});
+
+test("순위 열은 작은 순위부터 정렬하고 첫 클릭은 오름차순이며 순위가 없는 행은 방향과 무관하게 끝이다", () => {
+  const ranked: readonly ScreenerRow[] = [
+    { ...row("000100", "나", 5000, 1.5, "2026-11-10"), ranks: { traded_value: 7 } },
+    { ...row("000200", "가", 7000, 2, "2026-11-10") },
+    { ...row("000300", "다", 3000, -2, "2026-11-10"), ranks: { traded_value: 2, volume: 9 } },
+    { ...row("000050", "라", 7000, 3, "2026-11-10"), ranks: { traded_value: 2 } },
+  ];
+  const first = nextSort(DEFAULT_SORT, "rankTradedValue");
+  expect(first).toEqual({ key: "rankTradedValue", descending: false });
+  expect(order(sortRows(ranked, first))).toEqual(["000050", "000300", "000100", "000200"]);
+  expect(order(sortRows(ranked, nextSort(first, "rankTradedValue")))).toEqual(["000100", "000050", "000300", "000200"]);
+  expect(order(sortRows(ranked, { key: "rankVolume", descending: false }))).toEqual(["000300", "000050", "000100", "000200"]);
+  expect(order(sortRows(ranked, { key: "rankGain", descending: true }))).toEqual(["000050", "000100", "000200", "000300"]);
 });
